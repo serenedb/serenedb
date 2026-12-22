@@ -56,7 +56,7 @@ physical_plan	<REGEX>:.*TOP_N.*
 query
 EXPLAIN SELECT count(*) FROM iv GROUP BY d LIMIT 1
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1.*
 
 query
 EXPLAIN SELECT c FROM (SELECT {'d': d} AS s, count(*) AS c FROM iv GROUP BY s LIMIT 1)

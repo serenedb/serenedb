@@ -60,12 +60,12 @@ class SharedGroups {
     return _size.load(std::memory_order_relaxed) < _most;
   }
 
-  void CountNew(std::span<const duckdb::hash_t> hashes,
-                std::vector<size_t>& new_before);
   size_t Select(std::span<const duckdb::hash_t> hashes,
                 duckdb::SelectionVector& sel);
 
  private:
+  friend class GroupCounter;
+
   enum class Answer : uint8_t {
     Added,
     Known,
@@ -79,7 +79,7 @@ class SharedGroups {
 
   Answer Add(duckdb::hash_t hash, bool is_open);
   template<bool MostlyNew>
-  void AddAll(std::span<const duckdb::hash_t> hashes, const auto& use);
+  void AddAll(size_t count, const auto& hash_of, const auto& use);
 
   const size_t _most;
   const size_t _mask;
@@ -88,13 +88,35 @@ class SharedGroups {
   ABSL_CACHELINE_ALIGNED std::atomic<size_t> _size{0};
 };
 
-struct KnownGroups {
-  KnownGroups(duckdb::Allocator& allocator, size_t limit, size_t threads,
-              duckdb::SortKeyBoundary& boundary)
-    : groups{allocator, 4 * limit + 16384, threads}, rows{limit, boundary} {}
+class KnownGroups {
+ public:
+  KnownGroups(duckdb::Allocator& allocator, size_t first_most, size_t threads)
+    : _allocator{allocator}, _first_most{first_most}, _threads{threads} {}
 
-  SharedGroups groups;
-  KnownRows rows;
+  SharedGroups& Set(size_t i);
+  void Reset(size_t threads);
+
+ private:
+  duckdb::Allocator& _allocator;
+  const size_t _first_most;
+  absl::Mutex _mutex;
+  size_t _threads ABSL_GUARDED_BY(_mutex);
+  std::vector<std::unique_ptr<SharedGroups>> _sets ABSL_GUARDED_BY(_mutex);
+};
+
+class GroupCounter {
+ public:
+  explicit GroupCounter(KnownGroups& known) : _known{known} {}
+
+  void MarkNew(std::span<const duckdb::hash_t> hashes,
+               std::span<uint8_t> is_new);
+
+ private:
+  SharedGroups& Set(size_t i);
+
+  KnownGroups& _known;
+  std::vector<SharedGroups*> _sets;
+  std::vector<size_t> _refused;
 };
 
 using GroupStatistics =
@@ -109,23 +131,20 @@ class GroupBound {
 
   bool Contains(const std::string& key) const;
   bool HasEnoughGroups() const {
-    return _groups.load(std::memory_order_relaxed) >= limit;
+    return _groups.load(std::memory_order_relaxed) >= 2 * limit;
   }
   void AddGroups(size_t count);
-  std::shared_ptr<KnownGroups> NextKnown(const KnownGroups* last);
   void Reset(size_t threads);
 
   const std::vector<duckdb::column_t> columns;
   const size_t limit;
   const KeyedRows keys;
   duckdb::SortKeyBoundary boundary;
+  KnownGroups known_groups;
+  KnownRows known_rows;
 
  private:
-  duckdb::Allocator& _allocator;
   ABSL_CACHELINE_ALIGNED std::atomic<size_t> _groups{0};
-  absl::Mutex _mutex;
-  size_t _threads ABSL_GUARDED_BY(_mutex);
-  std::shared_ptr<KnownGroups> _known ABSL_GUARDED_BY(_mutex);
 };
 
 class GroupBoundFilter {
@@ -191,12 +210,13 @@ class BoundedGroups {
   void AddSample(duckdb::GroupedAggregateHashTable& table,
                  const duckdb::DataChunk& groups, size_t count);
   void AddToBatch(duckdb::GroupedAggregateHashTable& table, size_t created);
-  void CountBatch();
-  void CountShared(const SortedBatch& batch);
+  void CountBatch(bool publishes = false);
+  void CountShared(const SortedBatch& batch, bool publishes);
+  void NoteFirstKey(const SortedBatch& batch);
 
   GroupBound& _bound;
   KnownRows _own_rows;
-  std::shared_ptr<KnownGroups> _known;
+  GroupCounter _counter;
   bool _can_repeat;
   GroupBoundFilter _filter;
   duckdb::SelectionVector _sel{STANDARD_VECTOR_SIZE};
@@ -215,7 +235,7 @@ class BoundedGroups {
   duckdb::DataChunk _batch;
   std::vector<duckdb::hash_t> _hashes;
   std::vector<duckdb::hash_t> _counted;
-  std::vector<size_t> _new_before;
+  std::vector<uint8_t> _is_new;
   BatchSorter _sorter;
   std::vector<KnownRows::Point> _points;
   std::string _first_key;

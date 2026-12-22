@@ -1,6 +1,7 @@
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 
 #include "iresearch/common/sorting/ordered_words.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include <absl/algorithm/container.h>
@@ -31,12 +32,21 @@ bool GroupedAggregateData::CanLimitGroups(const std::vector<std::unique_ptr<Expr
 	return true;
 }
 
-bool GroupedAggregateData::LimitCutsGroups(ClientContext &context, const idx_t limit, const idx_t group_count) {
-	static constexpr idx_t GROUPS_PER_LIMIT = 2;
-	static constexpr idx_t MEMORY_PER_GROUP = 256;
+static idx_t LeastGroupsPerLimit(ClientContext &context, const bool stops_without_bound) {
+	static constexpr idx_t MAXIMUM_THREADS_WITH_LOOKUPS = 2;
+	if (TaskScheduler::QueryThreads(context) <= MAXIMUM_THREADS_WITH_LOOKUPS) {
+		return 2;
+	}
+	return stops_without_bound ? 32 : 4;
+}
+
+bool GroupedAggregateData::LimitCutsGroups(ClientContext &context, const idx_t limit, const idx_t group_count,
+                                           const bool stops_without_bound) {
+	static constexpr idx_t MEMORY_PER_GROUP = 512;
 	const auto memory = BufferManager::GetBufferManager(context).GetOperatorMemoryLimit();
 	return limit <= MAXIMUM_UNPARTITIONED_GROUPS ||
-	       limit <= MinValue(group_count / GROUPS_PER_LIMIT, memory / MEMORY_PER_GROUP);
+	       limit <= MinValue(group_count / LeastGroupsPerLimit(context, stops_without_bound),
+	                         memory / MEMORY_PER_GROUP);
 }
 
 bool GroupedAggregateData::HasNestedKeys(const std::vector<std::unique_ptr<Expression>> &groups) {

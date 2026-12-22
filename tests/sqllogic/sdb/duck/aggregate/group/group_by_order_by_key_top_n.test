@@ -118,7 +118,7 @@ physical_plan	<REGEX>:.*TOP_N.*Top: 5000.*HASH_GROUP_BY.*Group Limit: 5000.*
 query
 EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 2048
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 2048.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 2048.*
 
 query
 EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 2049
@@ -267,7 +267,7 @@ SET disabled_optimizers TO 'top_n'
 query
 EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 10
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 10.*
 
 query
 SELECT count(*), bool_and(c = (SELECT count(*) FROM t t2 WHERE t2.k = r.k)) FROM (SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 10) r
@@ -555,7 +555,7 @@ SELECT count(*), min(c), max(c) FROM (SELECT s, count(*) AS c FROM twice_strings
 query
 EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 10
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 10.*
 
 query
 SELECT count(*), bool_and(c = (SELECT count(*) FROM t t2 WHERE t2.k = r.k)) FROM (SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 10) r
@@ -682,7 +682,7 @@ physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
 query
 EXPLAIN SELECT k, GROUPING(k) AS g, count(DISTINCT v) AS c FROM t GROUP BY k LIMIT 10
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 10.*
 
 query
 SELECT DISTINCT g FROM (SELECT k, GROUPING(k) AS g, count(DISTINCT v) AS c FROM t GROUP BY k ORDER BY k LIMIT 10)

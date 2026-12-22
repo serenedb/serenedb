@@ -21,7 +21,9 @@
 #include "iresearch/common/sorting/known_rows.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <mutex>
+#include <span>
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
@@ -29,67 +31,46 @@
 
 namespace irs {
 
-void KnownRows::Add(std::vector<Point>& points) {
+void KnownRows::Add(std::vector<Point>& points, bool publishes) {
+  constexpr size_t kBoundsPerLimit = 8;
   if (points.empty()) {
     return;
   }
-  if (const std::unique_lock guard{_mutex, std::try_to_lock}) {
-    Take(points);
-    if (_rows >= (_bound.empty() ? _limit : _limit + _limit / 8)) {
-      Tighten();
-    }
+  const std::unique_lock guard{_mutex, std::try_to_lock};
+  if (!guard) {
+    return;
   }
-}
-
-void KnownRows::Take(std::vector<Point>& points) {
   for (Point& point : points) {
-    if (_bound.empty() || point.key < _bound) {
-      _rows += point.rows;
-      _points.push_back(std::move(point));
-    }
+    Take(point);
   }
   points.clear();
+  if (_rows >= _limit &&
+      (publishes || _unpublished > _limit / kBoundsPerLimit)) {
+    _unpublished = 0;
+    _boundary.Update(duckdb::string_t{_points.front().key});
+  }
 }
 
-void KnownRows::Tighten() {
-  const auto by_key = [](const Point& lhs, const Point& rhs) {
-    return lhs.key < rhs.key;
-  };
-  const auto added = _points.begin() + _sorted;
-  std::sort(added, _points.end(), by_key);
-  std::inplace_merge(_points.begin(), added, _points.end(), by_key);
-  JoinPoints();
-  while (_rows - _points.back().rows >= _limit) {
+void KnownRows::Take(Point& point) {
+  _unpublished += point.rows;
+  if (_rows >= _limit && point.key >= _points.front().key) {
+    return;
+  }
+  _rows += point.rows;
+  _points.push_back(std::move(point));
+  std::ranges::push_heap(_points, {}, &Point::key);
+  while (_rows - _points.front().rows >= _limit) {
+    std::ranges::pop_heap(_points, {}, &Point::key);
     _rows -= _points.back().rows;
     _points.pop_back();
   }
-  _sorted = _points.size();
-  _bound = _points.back().key;
-  _boundary.Update(duckdb::string_t{_bound});
-}
-
-void KnownRows::JoinPoints() {
-  constexpr size_t kPointsPerLimit = 128;
-  size_t last = 0;
-  for (size_t i = 1; i < _points.size(); ++i) {
-    if (_points[last].rows + _points[i].rows <= _limit / kPointsPerLimit) {
-      _points[i].rows += _points[last].rows;
-    } else {
-      ++last;
-    }
-    if (last != i) {
-      _points[last] = std::move(_points[i]);
-    }
-  }
-  _points.resize(last + 1);
 }
 
 void KnownRows::Reset() {
   const absl::MutexLock guard{_mutex};
   _points.clear();
-  _sorted = 0;
   _rows = 0;
-  _bound.clear();
+  _unpublished = 0;
 }
 
 SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin) {
@@ -108,17 +89,19 @@ SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin) {
   keys.Load(items, count, 0);
 
   SortedBatch batch;
+  batch.in_order =
+    std::ranges::adjacent_find(items, items + count, std::greater_equal{},
+                               &ordering::WordRow::word) == items + count;
   if (count >= _limit) {
-    ordering::SelectRows(items, count, _limit - 1, keys);
+    if (!batch.in_order) {
+      ordering::SelectRows(items, count, _limit - 1, keys);
+    }
     batch.bound = _columns.SortKeyOf(rows, items[_limit - 1].row);
     count = _limit;
   }
-  if (count > _most_rows) {
-    ordering::SelectRows(items, count, _most_rows - 1, keys);
-    count = _most_rows;
-  }
   batch.rows.reserve(count);
-  for (const ordering::WordRow& item : _items.Sort(count, keys)) {
+  for (const ordering::WordRow& item :
+       batch.in_order ? std::span{items, count} : _items.Sort(count, keys)) {
     batch.rows.push_back(static_cast<duckdb::sel_t>(item.row));
   }
   const auto add_quantile = [&](size_t row) {

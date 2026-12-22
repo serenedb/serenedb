@@ -42,7 +42,7 @@ TopNRows::TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns,
                 columns.KeyRanges()},
     _keys{columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()},
     _next_cut{_limit},
-    _sorter{columns, _limit, MostCountedRows(_limit, threads)} {
+    _sorter{columns, _limit} {
   SDB_ASSERT(_limit != 0);
   columns.Initialize(allocator, _input);
 }

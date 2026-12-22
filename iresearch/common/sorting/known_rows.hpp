@@ -52,21 +52,19 @@ class KnownRows {
   size_t Limit() const { return _limit; }
   duckdb::SortKeyBoundary& Boundary() { return _boundary; }
 
-  void Add(std::vector<Point>& points) ABSL_NO_THREAD_SAFETY_ANALYSIS;
+  void Add(std::vector<Point>& points,
+           bool publishes = false) ABSL_NO_THREAD_SAFETY_ANALYSIS;
   void Reset();
 
  private:
-  void Take(std::vector<Point>& points) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  void Tighten() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  void JoinPoints() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void Take(Point& point) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   const size_t _limit;
   duckdb::SortKeyBoundary& _boundary;
   absl::Mutex _mutex;
   std::vector<Point> _points ABSL_GUARDED_BY(_mutex);
-  size_t _sorted ABSL_GUARDED_BY(_mutex) = 0;
   size_t _rows ABSL_GUARDED_BY(_mutex) = 0;
-  std::string _bound ABSL_GUARDED_BY(_mutex);
+  size_t _unpublished ABSL_GUARDED_BY(_mutex) = 0;
 };
 
 struct SortedBatch {
@@ -94,14 +92,14 @@ struct SortedBatch {
   std::vector<duckdb::sel_t> rows;
   std::vector<Quantile> quantiles;
   std::string bound;
+  bool in_order = false;
 };
 
 class BatchSorter {
  public:
-  BatchSorter(const KeyedRows& columns, size_t limit, size_t most_rows)
+  BatchSorter(const KeyedRows& columns, size_t limit)
     : _columns{columns},
       _limit{limit},
-      _most_rows{most_rows},
       _keys{columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()} {}
 
   SortedBatch Sort(const duckdb::DataChunk& rows, size_t begin);
@@ -109,7 +107,6 @@ class BatchSorter {
  private:
   const KeyedRows& _columns;
   const size_t _limit;
-  const size_t _most_rows;
   KeyVectors _keys;
   ordering::SortBuffer<ordering::WordRow> _items;
 };
@@ -117,10 +114,6 @@ class BatchSorter {
 inline size_t BatchRows(size_t limit, size_t threads, size_t least,
                         size_t most) {
   return std::clamp(limit / (2 * threads), least, most);
-}
-
-inline size_t MostCountedRows(size_t limit, size_t threads) {
-  return std::min(limit, std::max<size_t>(2 * limit / threads, 16));
 }
 
 }  // namespace irs

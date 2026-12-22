@@ -33,7 +33,7 @@ static bool TryLimitGroups(ClientContext &context, PhysicalOperator &plan, const
 		group_limit.AddColumn(source.column.GetIndex(), order.type, order.null_order);
 	}
 	if (group_limit.LeadsByGroup(data.groups.size()) &&
-	    !GroupedAggregateData::LimitCutsGroups(context, limit, aggregate->estimated_cardinality)) {
+	    !GroupedAggregateData::LimitCutsGroups(context, limit, aggregate->estimated_cardinality, false)) {
 		return false;
 	}
 	if (data.group_limit.FilterColumn() == group_limit.columns[0]) {
@@ -41,7 +41,7 @@ static bool TryLimitGroups(ClientContext &context, PhysicalOperator &plan, const
 		group_limit.filter_column = group_limit.columns[0];
 	}
 	data.group_limit = std::move(group_limit);
-	return !data.group_limit.RanksByAggregate(data.groups.size()) && aggregate->TryFuseTopN(context, op.offset) &&
+	return !data.group_limit.RanksByAggregate(data.groups.size()) && aggregate->TryFuseTopN(context, true, op.offset) &&
 	       aggregate->groupings[0].ReturnsSortedGroups();
 }
 

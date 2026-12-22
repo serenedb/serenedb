@@ -91,32 +91,33 @@ std::vector<T> Distinct(std::vector<T> values) {
   return values;
 }
 
-TEST(SharedGroupsTest, CountsEachGroupOnce) {
+TEST(KnownGroupsTest, CountsEachGroupOnceInOneSetAndInMany) {
   constexpr size_t kThreads = 8;
   Rng rng{11};
   for (const size_t distinct : {1, 700, 100000}) {
-    SCOPED_TRACE(absl::StrCat("groups ", distinct));
     const auto rows = RandomRows(400000, distinct, rng);
     const size_t groups_in_rows = Distinct(rows).size();
-    irs::SharedGroups groups{duckdb::Allocator::DefaultAllocator(),
-                             2 * distinct, kThreads};
-    std::vector<size_t> counts(kThreads);
-    OnThreads(kThreads, [&](size_t worker) {
-      std::vector<size_t> new_before;
-      VisitChunks(rows, worker, kThreads, [&](auto chunk) {
-        groups.CountNew(chunk, new_before);
-        ASSERT_EQ(chunk.size() + 1, new_before.size());
-        ASSERT_EQ(0, new_before.front());
-        for (size_t i = 0; i != chunk.size(); ++i) {
-          ASSERT_LE(new_before[i + 1] - new_before[i], 1);
-        }
-        counts[worker] += new_before.back();
+    for (const size_t first_most : {2 * distinct, distinct / 50 + 1}) {
+      SCOPED_TRACE(absl::StrCat("groups ", distinct, ", first set for ",
+                                first_most));
+      irs::KnownGroups known{duckdb::Allocator::DefaultAllocator(), first_most,
+                             kThreads};
+      std::vector<size_t> counts(kThreads);
+      OnThreads(kThreads, [&](size_t worker) {
+        irs::GroupCounter counter{known};
+        VisitChunks(rows, worker, kThreads, [&](auto chunk) {
+          std::vector<uint8_t> is_new(chunk.size(), 2);
+          counter.MarkNew(chunk, is_new);
+          for (const size_t added : is_new) {
+            ASSERT_LE(added, 1);
+            counts[worker] += added;
+          }
+        });
       });
-    });
-    const size_t count = absl::c_accumulate(counts, size_t{0});
-    EXPECT_LE(count, groups_in_rows);
-    EXPECT_GE(count, groups_in_rows - groups_in_rows / 1000);
-    EXPECT_TRUE(groups.IsOpen());
+      const size_t count = absl::c_accumulate(counts, size_t{0});
+      EXPECT_LE(count, groups_in_rows);
+      EXPECT_GE(count, groups_in_rows - groups_in_rows / 500);
+    }
   }
 }
 
@@ -253,6 +254,65 @@ TEST(BoundedGroupsTest, ThreadsKeepTheFirstGroupsAndFewMore) {
             EXPECT_LT(kept.groups.size(), kRows / 4);
           }
         }
+      }
+    }
+  }
+}
+
+TEST(BoundedGroupsTest, TheFirstOfManyThreadsWithRowsInOrderStopsAtTheLimit) {
+  constexpr size_t kRowsPerThread = 60 * STANDARD_VECTOR_SIZE;
+  auto& context = sdb::test::EngineContext();
+  auto& allocator = duckdb::BufferAllocator::Get(context);
+  const std::vector<LogicalType> types{LogicalType::BIGINT};
+  struct Worker {
+    std::unique_ptr<duckdb::GroupedAggregateHashTable> table;
+    std::unique_ptr<irs::BoundedGroups> groups;
+  };
+  for (const size_t threads : {1, 2, 32, 192}) {
+    for (const size_t limit : {10, 1000, 10000}) {
+      for (const size_t rows_per_group : {1, 10}) {
+        SCOPED_TRACE(absl::StrCat("threads ", threads, ", limit ", limit, ", ",
+                                  rows_per_group, " rows per group"));
+        duckdb::GroupLimit group_limit;
+        group_limit.limit = limit;
+        group_limit.AddColumn(0, duckdb::OrderType::ASCENDING,
+                              duckdb::OrderByNullType::NULLS_LAST);
+        irs::GroupBound bound{allocator, types, {}, group_limit, threads};
+        std::vector<Worker> workers;
+        for (size_t i = 0; i != threads; ++i) {
+          workers.emplace_back(
+            std::make_unique<duckdb::GroupedAggregateHashTable>(
+              context, allocator, types),
+            std::make_unique<irs::BoundedGroups>(allocator, bound, types,
+                                                 threads));
+        }
+        duckdb::DataChunk chunk;
+        chunk.Initialize(allocator, types);
+        duckdb::DataChunk payload;
+        const auto add = [&](size_t worker, size_t vectors) {
+          chunk.Reset();
+          const size_t row =
+            worker * kRowsPerThread + vectors * STANDARD_VECTOR_SIZE;
+          auto* const data =
+            FlatVector::GetDataMutable<int64_t>(chunk.data[0]);
+          for (size_t i = 0; i != STANDARD_VECTOR_SIZE; ++i) {
+            data[i] = static_cast<int64_t>((row + i) / rows_per_group);
+          }
+          chunk.SetChildCardinality(STANDARD_VECTOR_SIZE);
+          return workers[worker].groups->AddTo(*workers[worker].table, chunk,
+                                               payload, {});
+        };
+        size_t vectors = 0;
+        while (add(0, vectors)) {
+          for (size_t i = 1; i != threads; ++i) {
+            add(i, vectors);
+          }
+          ++vectors;
+        }
+        const size_t needed =
+          (limit * rows_per_group - 1) / STANDARD_VECTOR_SIZE + 1;
+        EXPECT_GE(vectors, needed);
+        EXPECT_LE(vectors, needed + needed / 10 + 1);
       }
     }
   }

@@ -68,7 +68,7 @@ physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 2.*
 query
 EXPLAIN SELECT k, count(*) FROM t GROUP BY k LIMIT 2000 OFFSET 48
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 2048.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 2048.*
 
 query
 EXPLAIN SELECT k, count(*) FROM t GROUP BY k LIMIT 2000 OFFSET 49
@@ -123,7 +123,7 @@ physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
 query
 EXPLAIN SELECT k, entropy(v) FROM modes GROUP BY k LIMIT 10
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 10.*
 
 query
 EXPLAIN SELECT k, round(entropy(v), 9) FROM modes GROUP BY k ORDER BY k LIMIT 10
@@ -456,7 +456,7 @@ query
 EXPLAIN SELECT 200000 - r AS k, string_agg(repeat('x', 20) || r, ',' ORDER BY r) AS s
 FROM range(200000) t(r) GROUP BY k LIMIT 2048
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 2048.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 2048.*
 
 query
 SELECT count(*), bool_and(s = repeat('x', 20) || (200000 - k))

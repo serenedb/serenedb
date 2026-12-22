@@ -209,22 +209,57 @@ bool RowGroupPruner::OrderScan(ClientContext &context, LogicalOperator &child, c
 	return true;
 }
 
-OrderType RowGroupPruner::GroupLimitEnd(ClientContext &context, LogicalOperator &child,
-                                        const BoundColumnRefExpression &key) {
+std::vector<PartitionStatistics> RowGroupPruner::RowGroupsOf(ClientContext &context, LogicalOperator &child,
+                                                             const BoundColumnRefExpression &key,
+                                                             StorageIndex &storage_index) {
 	const auto &type = key.GetReturnType();
 	if (!type.IsNumeric() && !type.IsTemporal() && type != LogicalType::VARCHAR) {
-		return OrderType::ASCENDING;
+		return {};
 	}
 	ColumnIndex column_index;
 	auto logical_get =
 	    FindOrderedScan(JoinFilterPushdownOptimizer::GetBoundFilterTargets(child, key.Binding(), true), column_index);
-	StorageIndex storage_index;
 	if (!logical_get || !logical_get->function.get_partition_stats ||
 	    !logical_get->TryGetStorageIndex(column_index, storage_index)) {
-		return OrderType::ASCENDING;
+		return {};
 	}
 	GetPartitionStatsInput input(logical_get->function, logical_get->bind_data.get());
 	input.row_groups = true;
+	return logical_get->function.get_partition_stats(context, input);
+}
+
+bool RowGroupPruner::SkipsHalfOfScan(ClientContext &context, LogicalOperator &child,
+                                     const BoundColumnRefExpression &key, const OrderType order_type,
+                                     const double needed_part) {
+	StorageIndex storage_index;
+	const auto row_groups = RowGroupsOf(context, child, key, storage_index);
+	std::vector<RowGroupReorderer::PartitionOrderStatistics> statistics;
+	statistics.reserve(row_groups.size());
+	idx_t rows = 0;
+	for (auto &row_group : row_groups) {
+		if (auto &access = row_group.partition_row_group) {
+			statistics.push_back({access->GetColumnStatistics(storage_index), access->MinMaxIsExact(storage_index)});
+		} else {
+			statistics.emplace_back();
+		}
+		rows += row_group.count;
+	}
+	const auto needed_rows = LossyNumericCast<idx_t>(needed_part * static_cast<double>(rows));
+	const auto order_by = order_type == OrderType::ASCENDING ? OrderByStatistics::MIN : OrderByStatistics::MAX;
+	const auto column_type =
+	    key.GetReturnType() == LogicalType::VARCHAR ? OrderByColumnType::STRING : OrderByColumnType::NUMERIC;
+	const RowGroupOrderOptions options(storage_index, order_by, order_type, OrderByNullType::NULLS_LAST, column_type,
+	                                   needed_rows);
+	const auto count_of = [&](idx_t row_group) { return row_groups[row_group].count; };
+	idx_t read = 0;
+	for (const auto row_group : RowGroupReorderer::OrderPartitions(options, statistics, count_of)) {
+		read += count_of(row_group);
+	}
+	return 2 * read < rows;
+}
+
+OrderType RowGroupPruner::GroupLimitEnd(ClientContext &context, LogicalOperator &child,
+                                        const BoundColumnRefExpression &key) {
 	struct End {
 		RowGroupOrderKey key;
 		idx_t reached = 0;
@@ -243,7 +278,8 @@ OrderType RowGroupPruner::GroupLimitEnd(ClientContext &context, LogicalOperator 
 	};
 	End min;
 	End max;
-	for (auto &partition : logical_get->function.get_partition_stats(context, input)) {
+	StorageIndex storage_index;
+	for (auto &partition : RowGroupsOf(context, child, key, storage_index)) {
 		if (!partition.partition_row_group) {
 			continue;
 		}

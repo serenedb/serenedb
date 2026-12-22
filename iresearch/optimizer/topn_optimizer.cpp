@@ -187,12 +187,20 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 		return;
 	}
 	auto aggregate = GroupLimitAggregate(limit);
-	if (total == 0 || !aggregate || aggregate->expressions.empty() ||
-	    !GroupedAggregateData::LimitCutsGroups(context, total, aggregate->EstimateCardinality(context))) {
+	if (total == 0 || !aggregate || aggregate->expressions.empty()) {
+		return;
+	}
+	const auto groups = aggregate->EstimateCardinality(context);
+	if (!GroupedAggregateData::LimitCutsGroups(context, total, groups, false)) {
 		return;
 	}
 	const auto key = GroupReference(*aggregate, 0);
 	const auto end = RowGroupPruner::GroupLimitEnd(context, *aggregate, key);
+	if (!GroupedAggregateData::LimitCutsGroups(context, total, groups, true) &&
+	    !RowGroupPruner::SkipsHalfOfScan(context, *aggregate, key, end,
+	                                     static_cast<double>(total) / static_cast<double>(groups))) {
+		return;
+	}
 	auto filter = PushGroupFilter(*aggregate, 0, BoundComparison(end), false);
 	if (!filter) {
 		return;

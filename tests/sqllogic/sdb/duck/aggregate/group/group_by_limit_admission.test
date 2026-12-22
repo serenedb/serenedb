@@ -19,7 +19,7 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN SELECT g, count(*) FROM t GROUP BY g LIMIT 10
 ----
-physical_plan	<REGEX>:.*Top: 10.*
+physical_plan	<REGEX>:.*Group Limit: 10.*
 
 query
 EXPLAIN SELECT DISTINCT s FROM t LIMIT 3
@@ -29,7 +29,7 @@ physical_plan	<REGEX>:.*LIMITED_DISTINCT.*
 query
 EXPLAIN SELECT g, count(*) FROM t GROUP BY g LIMIT 5 OFFSET 3
 ----
-physical_plan	<REGEX>:.*Top: 8.*
+physical_plan	<REGEX>:.*Group Limit: 8.*
 
 query
 EXPLAIN SELECT g, count(*) FROM t GROUP BY g HAVING count(*) > 0 LIMIT 10
@@ -39,7 +39,7 @@ physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
 query
 EXPLAIN SELECT g, count(DISTINCT s) FROM t GROUP BY g LIMIT 10
 ----
-physical_plan	<REGEX>:.*Top: 10.*
+physical_plan	<REGEX>:.*Group Limit: 10.*
 
 query
 SELECT count(*), bool_and(cd = 7) FROM (SELECT g, count(DISTINCT s) AS cd FROM t GROUP BY g LIMIT 10)
@@ -185,7 +185,7 @@ physical_plan	<!REGEX>:.*Dynamic Filter.*
 query
 EXPLAIN SELECT k, count(DISTINCT s) FROM d GROUP BY k LIMIT 10
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 10.*
 
 query
 EXPLAIN SELECT k, count(DISTINCT s) FROM d GROUP BY k LIMIT 10

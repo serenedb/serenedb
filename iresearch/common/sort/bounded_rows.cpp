@@ -34,7 +34,7 @@ BoundedRows::BoundedRows(duckdb::Allocator& allocator, const KeyedRows& columns,
     _known{known},
     _batch_rows{
       BatchRows(known.Limit(), threads, STANDARD_VECTOR_SIZE, size_t{1} << 16)},
-    _sorter{columns, known.Limit(), known.Limit()} {}
+    _sorter{columns, known.Limit()} {}
 
 void BoundedRows::Add(const duckdb::DataChunk& rows) {
   if (_rows.ColumnCount() == 0) {

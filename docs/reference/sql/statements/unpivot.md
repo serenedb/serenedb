@@ -16,6 +16,8 @@ import DocCallout from "@site/src/components/DocCallout";
 The `UNPIVOT` statement allows multiple columns to be stacked into fewer columns.
 In the basic case, multiple columns are stacked into two columns: a `NAME` column (which contains the name of the source column) and a `VALUE` column (which contains the value from the source column).
 
+A row whose value is `NULL` is left out, and with several value columns one `NULL` among them is enough. To keep these rows, write `UNPIVOT INCLUDE NULLS`.
+
 SereneDB implements both the SQL Standard `UNPIVOT` syntax and a simplified `UNPIVOT` syntax. Both can utilize a [`COLUMNS` expression](../expressions/star.md#columns-expression) to automatically detect the columns to unpivot. `PIVOT_LONGER` may also be used in place of the `UNPIVOT` keyword.
 
 <DocCallout type="tip">

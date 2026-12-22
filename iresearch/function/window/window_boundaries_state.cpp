@@ -6,6 +6,7 @@
 #include "iresearch/execution/execution_context.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/shared.hpp"
 
 #include <bit>
 
@@ -79,6 +80,10 @@ idx_t WindowBoundariesState::FindPrevStart(const ValidityMask &mask, const idx_t
 	return l;
 }
 
+[[noreturn]] static IRS_NO_INLINE void ThrowInvalidGroupsOffset(const bool preceding) {
+	throw OutOfRangeException(preceding ? "Invalid GROUPS PRECEDING value" : "Invalid GROUPS FOLLOWING value");
+}
+
 int64_t WindowBoundariesState::GroupOffset(WindowInputExpression &boundary, const idx_t chunk_idx,
                                            const bool preceding) const {
 	if (boundary.CellIsNull(chunk_idx)) {
@@ -86,7 +91,7 @@ int64_t WindowBoundariesState::GroupOffset(WindowInputExpression &boundary, cons
 	}
 	const auto offset = boundary.GetCell<int64_t>(chunk_idx);
 	if (offset < 0) {
-		throw OutOfRangeException(preceding ? "Invalid GROUPS PRECEDING value" : "Invalid GROUPS FOLLOWING value");
+		ThrowInvalidGroupsOffset(preceding);
 	}
 	const auto groups = MinValue(offset, UnsafeNumericCast<int64_t>(input_size));
 	return preceding ? -groups : groups;

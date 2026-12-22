@@ -4,7 +4,6 @@
 #include "iresearch/common/operator/abs.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/subtract.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/planner/expression.hpp"
 
@@ -326,10 +325,8 @@ AggregateFunction GetTypedMedianAbsoluteDeviationAggregateFunction(const Logical
 	fun.SetStructStateExport(QuantileStateLayout<STATE>);
 	fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
 	fun.SetIsHolistic(true);
-#if !DUCKDB_SMALLER_BINARY(mad_window)
 	fun.SetWindowBatchCallback(OP::template Window<STATE, INPUT_TYPE, TARGET_TYPE>);
 	fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
-#endif
 	return fun;
 }
 

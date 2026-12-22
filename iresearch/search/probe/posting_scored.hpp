@@ -64,7 +64,7 @@ class PostingProbeScored : public PostingLeaf<InputType, kProbeScoredShape> {
     if (!this->OpenList(meta, doc_in, field.meta().index_features,
                         field.HasScoreBounds())) {
       this->SetInline(meta);
-      _leaf.Inline(meta.docs_count, ShapeOf(meta) == PostingShape::Range);
+      _leaf.Inline(meta.docs_count, InlineKindOf(meta));
     }
   }
 

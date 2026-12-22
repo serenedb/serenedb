@@ -1,10 +1,6 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
+# SereneDB accepts URI for an Iceberg catalog. ENDPOINT belongs to S3.
 # description: unquoted SQL uses uppercase folding consistently across cold, listing and transaction caches
 
 statement ok
@@ -75,16 +71,19 @@ ATTACH '' AS unquoted_cache (
 query
 SELECT id FROM unquoted_cache.unquoted_case.orders;
 ----
+id
 1
 
 query
 SELECT id FROM unquoted_cache.unquoted_case.ORDERS;
 ----
+id
 1
 
 query
 SELECT id FROM unquoted_cache.unquoted_case.OrDeRs;
 ----
+id
 1
 
 statement error does not exist
@@ -102,6 +101,7 @@ USE unquoted_cache.unquoted_case;
 query
 SELECT id FROM orders;
 ----
+id
 1
 
 # List both case-distinct names, then repeat the identical unquoted SQL.
@@ -109,21 +109,25 @@ SELECT id FROM orders;
 query
 SELECT count(*) FROM sdb_tables() WHERE database_name = 'UNQUOTED_CACHE' AND schema_name = 'UNQUOTED_CASE';
 ----
+count
 4
 
 query
 SELECT id FROM unquoted_cache.unquoted_case.orders;
 ----
+id
 1
 
 query
 SELECT id FROM unquoted_cache.unquoted_case.ORDERS;
 ----
+id
 1
 
 query
 SELECT id FROM unquoted_cache.unquoted_case.OrDeRs;
 ----
+id
 1
 
 statement error does not exist
@@ -138,6 +142,7 @@ SELECT id FROM unquoted_cache.unquoted_case.lower_t;
 query
 SELECT id FROM orders;
 ----
+id
 1
 
 # Same transaction: warm ORDERS, then select each exact stored name with folding disabled.
@@ -148,6 +153,7 @@ BEGIN;
 query
 SELECT id FROM orders;
 ----
+id
 1
 
 statement ok
@@ -156,21 +162,25 @@ SET preserve_identifier_case = 'preserve_case';
 query
 SELECT id FROM unquoted_cache.UNQUOTED_CASE.Orders;
 ----
+id
 4
 
 query
 SELECT id FROM unquoted_cache.UNQUOTED_CASE.ORDERS;
 ----
+id
 1
 
 query
 SELECT id FROM unquoted_cache.UNQUOTED_CASE.MixedCase;
 ----
+id
 2
 
 query
 SELECT id FROM unquoted_cache.UNQUOTED_CASE.lower_t;
 ----
+id
 3
 
 statement ok
@@ -179,6 +189,7 @@ SET preserve_identifier_case = 'uppercase';
 query
 SELECT id FROM orders;
 ----
+id
 1
 
 statement ok
@@ -192,26 +203,27 @@ SET preserve_identifier_case = 'preserve_case';
 statement error does not exist
 SELECT id FROM unquoted_cache.UNQUOTED_CASE.orders;
 
+# The second ATTACH stored the alias in uppercase, which needs its exact spelling once USE has left it.
 statement ok
 USE ${__DATABASE__}.public;
 
 statement ok
-DROP TABLE unquoted_cache.UNQUOTED_CASE.ORDERS;
+DROP TABLE UNQUOTED_CACHE.UNQUOTED_CASE.ORDERS;
 
 statement ok
-DROP TABLE unquoted_cache.UNQUOTED_CASE.MixedCase;
+DROP TABLE UNQUOTED_CACHE.UNQUOTED_CASE.MixedCase;
 
 statement ok
-DROP TABLE unquoted_cache.UNQUOTED_CASE.lower_t;
+DROP TABLE UNQUOTED_CACHE.UNQUOTED_CASE.lower_t;
 
 statement ok
-DROP TABLE unquoted_cache.UNQUOTED_CASE.Orders;
+DROP TABLE UNQUOTED_CACHE.UNQUOTED_CASE.Orders;
 
 statement ok
-DROP SCHEMA unquoted_cache.UNQUOTED_CASE;
+DROP SCHEMA UNQUOTED_CACHE.UNQUOTED_CASE;
 
 statement ok
-DETACH unquoted_cache;
+DETACH UNQUOTED_CACHE;
 
 statement ok
 RESET preserve_identifier_case;

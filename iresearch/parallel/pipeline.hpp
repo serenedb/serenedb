@@ -179,7 +179,8 @@ public:
 	}
 
 	bool HasSourceState() {
-		return bool(GetSourceState());
+		const absl::ReaderMutexLock guard(&source_state_lock);
+		return static_cast<bool>(source_state);
 	}
 
 	//! Returns whether any of the operators in the pipeline care about preserving order

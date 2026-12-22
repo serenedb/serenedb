@@ -285,11 +285,6 @@ public:
 	                                                                 const EntryLookupInfo &schema_lookup,
 	                                                                 OnEntryNotFound if_not_found) = 0;
 
-	//! Whether schema strings can denote nested paths as well as literal schema names.
-	virtual bool SupportsNestedSchemas() const {
-		return false;
-	}
-
 	DUCKDB_API optional_ptr<SchemaCatalogEntry>
 	GetSchema(NoCheckTag, ClientContext &context, const EntryLookupInfo &schema_lookup, OnEntryNotFound if_not_found);
 	[[deprecated("Pass NoCheck, or look the name up through a CatalogEntryRetriever")]] optional_ptr<SchemaCatalogEntry>
@@ -510,7 +505,7 @@ public:
 		return {};
 	}
 	virtual ErrorData SupportsCreateTable(BoundCreateTableInfo &info);
-	virtual ErrorData SupportsCreateSchema(CreateSchemaInfo &info);
+	ErrorData SupportsCreateSchema(CreateSchemaInfo &info);
 	//! Alter a schema of this catalog (e.g. ALTER SCHEMA ... SET/RESET (<options>))
 	virtual void AlterSchema(CatalogTransaction transaction, SchemaCatalogEntry &schema, AlterSchemaInfo &info);
 
@@ -521,10 +516,10 @@ public:
 	//! Execute a full (non-query) statement remotely - the returned table ref yields the statement's result
 	virtual std::unique_ptr<TableRef> RemoteExecute(ClientContext &context, std::unique_ptr<SQLStatement> statement);
 	virtual std::unique_ptr<TableRef> RemoteExecute(ClientContext &context, const std::string &sql);
-	virtual bool SupportsPushdown(const ParsedExpression &expression);
-	virtual bool SupportsPushdown(const TableRef &ref);
-	virtual bool SupportsPushdown(const QueryNode &node);
-	virtual bool SupportsPushdown(const SQLStatement &statement);
+	bool SupportsPushdown(const ParsedExpression &expression);
+	bool SupportsPushdown(const TableRef &ref);
+	bool SupportsPushdown(const QueryNode &node);
+	bool SupportsPushdown(const SQLStatement &statement);
 	//! User-facing short identifier for this catalog (e.g. shown in the CLI prompt when CONNECT-ed).
 	//! Defaults to the AttachedDatabase name (the AS alias). Remote catalogs override to expose
 	//! backend-specific information — the URI for quack, host:port/dbname for postgres, etc.
@@ -645,8 +640,7 @@ private:
 	optional_ptr<CatalogEntry> GetEntryInCatalog(CatalogEntryRetriever &retriever, const EntryLookupInfo &lookup_info,
 	                                             OnEntryNotFound if_not_found);
 	//! Lookup an entry in the schema (taken from the lookup_info), returning the entry and schema if they exist
-	virtual CatalogEntryLookup TryLookupEntryInternal(CatalogTransaction transaction,
-	                                                  const EntryLookupInfo &lookup_info);
+	CatalogEntryLookup TryLookupEntryInternal(CatalogTransaction transaction, const EntryLookupInfo &lookup_info);
 	//! Looks the entry up within this catalog only, using the schema carried in the lookup_info. Does not resolve the
 	//! catalog by name, so it is safe during WAL replay where the catalog may not yet be registered by name.
 	CatalogEntryLookup TryLookupEntry(CatalogEntryRetriever &retriever, const EntryLookupInfo &lookup_info,

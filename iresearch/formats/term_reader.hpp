@@ -83,11 +83,13 @@ struct TermReader {
   virtual PostingMeta Lookup(bytes_view term) const = 0;
 
   PostingRecord LookupRecord(bytes_view term) const {
-    auto it = iterator();
-    if (!it || !it->seek(term)) {
-      return {};
-    }
-    return {.meta = it->cookie(), .pos = it->positions()};
+    PostingRecord record;
+    LookupBatch(
+      1, [&](size_t) { return term; },
+      [&](size_t, const PostingMeta& meta, PositionsOf positions) {
+        record = {.meta = meta, .pos = positions()};
+      });
+    return record;
   }
 
   virtual bool Prefetch(bytes_view term) const { return false; }

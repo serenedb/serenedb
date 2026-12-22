@@ -98,7 +98,7 @@ pk	label
 5	unit-z
 
 
-# LIMIT > non-NULL count -- faiss returns 3 results (the non-NULL
+# LIMIT > non-NULL count -- the index returns 3 results (the non-NULL
 # vectors); the engine doesn't pad with NULL rows.
 query
 SELECT pk, label FROM (

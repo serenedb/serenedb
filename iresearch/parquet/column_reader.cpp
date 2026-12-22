@@ -348,7 +348,7 @@ void ColumnReader::PrepareRead(optional_ptr<const TableFilter> filter, optional_
 			throw InvalidInputException("Failed to read file \"%s\": Invalid dictionary page header (num_values < 0)",
 			                            Reader().GetFileName());
 		}
-		dictionary_decoder.InitializeDictionary(dictionary_size, filter, filter_state, HasDefines());
+		dictionary_decoder.InitializeDictionary(dictionary_size, filter_state, HasDefines());
 		break;
 	}
 	default:

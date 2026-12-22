@@ -102,11 +102,11 @@ jobs:
       - name: Check out the submodules the suites read
         env:
           SUITE_ARGS: ${{ inputs.TEST_ARGS }} ${{ inputs.BIGLAKE_TEST_ARGS }}
+          ALL_SUITES: ${{ !contains(inputs.TEST_ARGS, '--suite ') }}
         run: |
           paths=()
-          [[ " $SUITE_ARGS " == *" --suite croaring "* ]] && paths+=(third_party/croaring)
-          [[ " $SUITE_ARGS " == *" --suite re2 "* ]] && paths+=(third_party/re2)
-          [[ " $SUITE_ARGS " == *pg-regress* ]] && paths+=(third_party/postgres)
+          [[ "$ALL_SUITES" == true || " $SUITE_ARGS " == *" --suite croaring "* ]] && paths+=(third_party/croaring)
+          [[ "$ALL_SUITES" == true || " $SUITE_ARGS " == *" --suite re2 "* ]] && paths+=(third_party/re2)
           if ((${#paths[@]})); then
             git submodule update --init --depth=1 -- "${paths[@]}"
           fi
@@ -117,8 +117,6 @@ jobs:
           SPEC: ${{ fromJSON(inputs.RUNS)[matrix.shard].spec }}
           PLAN: ${{ fromJSON(inputs.RUNS)[matrix.shard].plan }}
           BIGLAKE_TEST_ARGS: ${{ inputs.BIGLAKE_TEST_ARGS }}
-          SEARCHBENCH_S3_KEY_ID: ${{ secrets.SEARCHBENCH_S3_KEY_ID }}
-          SEARCHBENCH_S3_SECRET: ${{ secrets.SEARCHBENCH_S3_SECRET }}
           BIGLAKE_PROJECT: ${{ secrets.BIGLAKE_PROJECT }}
           BIGLAKE_CATALOG: ${{ secrets.BIGLAKE_CATALOG }}
           BIGLAKE_CLIENT_EMAIL: ${{ secrets.BIGLAKE_CLIENT_EMAIL }}

@@ -12,7 +12,6 @@
 #include "iresearch/common/enums/filter_reorder.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include <memory>
-#include <optional>
 
 namespace duckdb {
 
@@ -29,36 +28,23 @@ class TableFilterCache {
 public:
 	virtual ~TableFilterCache() = default;
 
+	void BindTo(std::shared_ptr<const TableFilterCacheIdentity> identity_p) {
+		identity = std::move(identity_p);
+	}
 	bool IsValidFor(const TableFilterState &state) const;
-	void Filter(const SelectionVector &value_indices, SelectionVector &sel, idx_t &count);
-	void FilterConstant(idx_t value_index, idx_t &count);
-	//! Selection indexes runs; row_counts supplies the logical row weight of each run.
-	void FilterRuns(const SelectionVector &value_indices, array_ptr<const idx_t> row_counts, SelectionVector &sel,
-	                idx_t &count);
-	bool CanSkipAll() const;
+	bool CanSkipAll() const {
+		return (!identity || identity->valid) && MatchesNothing();
+	}
 	//! Whether this batch can be filtered without reading value indices. Does not advance adaptive feedback.
-	bool CanAcceptAll() const;
-	//! Borrow a pure root mask while the cache and its filter state remain alive.
-	std::optional<array_ptr<const bool>> GetPureMask() const;
-
-protected:
-	virtual std::optional<array_ptr<const bool>> GetPureMaskInternal() const {
-		return {};
-	}
-	virtual bool CanAcceptAllInternal() const {
-		return false;
-	}
-	virtual bool CanSkipAllInternal() const {
-		return false;
-	}
-	virtual void FilterInternal(const SelectionVector &value_indices, SelectionVector &sel, idx_t &count) = 0;
-	virtual void FilterConstantInternal(idx_t value_index, idx_t &count) = 0;
-	virtual void FilterRunsInternal(const SelectionVector &value_indices, array_ptr<const idx_t> row_counts,
-	                                SelectionVector &sel, idx_t &count) = 0;
+	virtual bool CanAcceptAll() const = 0;
+	virtual void Filter(const SelectionVector &value_indices, SelectionVector &sel, idx_t &count) = 0;
 
 private:
-	friend struct TableFilterState;
-	std::shared_ptr<TableFilterCacheIdentity> identity;
+	virtual bool MatchesNothing() const {
+		return false;
+	}
+
+	std::shared_ptr<const TableFilterCacheIdentity> identity;
 };
 
 struct ExpressionFilterExecutor {
@@ -101,6 +87,7 @@ public:
 	bool can_throw = false;
 	//! Whether a pure cache plan is available for this filter.
 	bool can_cache = false;
+	std::shared_ptr<TableFilterCacheIdentity> cache_identity;
 
 public:
 	template <class TARGET>
@@ -113,10 +100,6 @@ public:
 		DynamicCastCheck<TARGET>(this);
 		return reinterpret_cast<const TARGET &>(*this);
 	}
-
-private:
-	friend class TableFilterCache;
-	std::shared_ptr<TableFilterCacheIdentity> cache_identity;
 };
 
 struct ExpressionFilterState : public TableFilterState {

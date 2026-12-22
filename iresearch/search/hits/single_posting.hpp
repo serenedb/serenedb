@@ -20,69 +20,32 @@
 
 #pragma once
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
+#include <algorithm>
+
+#include "iresearch/search/detail/inline_hits.hpp"
 #include "iresearch/search/hits/root.hpp"
-#include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::hits {
 
-class SinglePosting : public Root {
- public:
-  void Prepare(const PostingMeta& meta, const SegmentView& segment,
-               const TermReader& field, const irs::detail::ScoreArgs& args) {
-    SDB_ASSERT(meta.docs_count == 1);
-    _doc = meta.first;
-    _score = irs::detail::SingleDocScore(segment, field, _doc, meta.freq, args);
-  }
-
-  uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* docs,
-               score_t* scores) final {
-    if (!doc_limits::valid(_doc) || _doc < min || _doc >= max) {
-      return 0;
-    }
-    docs[0] = _doc;
-    scores[0] = _score;
-    _doc = doc_limits::kInvalid;
-    return 1;
-  }
-
- private:
-  doc_id_t _doc = doc_limits::kInvalid;
-  score_t _score = 0;
-};
-
 class InlinePosting : public Root {
  public:
-  void Prepare(const PostingMeta& meta, const SegmentView& segment,
-               const TermReader& field, const irs::detail::ScoreArgs& args) {
-    SDB_ASSERT(IsInline(meta) && meta.docs_count > 1);
-    _len = irs::detail::InlineScores(segment, field, meta, args, _docs.data(),
-                                     _scores);
-    _at = 0;
-  }
+  InlinePosting(const PostingMeta& meta, const SegmentView& segment,
+                const TermReader& field, const irs::detail::ScoreArgs& args)
+    : _hits{meta, segment, field, args} {}
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* docs,
                score_t* scores) final {
-    auto at = _at;
-    while (at != _len && _docs[at] < min) {
-      ++at;
-    }
-    uint32_t n = 0;
-    for (; at != _len && _docs[at] < max; ++at, ++n) {
-      docs[n] = _docs[at];
-      scores[n] = _scores[at];
-    }
-    _at = at;
-    return n;
+    return _hits.Take(
+      min, max,
+      [&](const doc_id_t* taken, const score_t* taken_scores, uint32_t n) {
+        std::copy_n(taken, n, docs);
+        std::copy_n(taken_scores, n, scores);
+      });
   }
 
  private:
-  DocsBuf _docs;
-  score_t _scores[doc_limits::kBlockSize];
-  uint32_t _len = 0;
-  uint32_t _at = 0;
+  irs::detail::InlineHits _hits;
 };
 
 }  // namespace irs::hits

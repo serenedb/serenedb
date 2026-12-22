@@ -65,7 +65,7 @@ struct AggregateFrameKernels {
 	bool has_strings;
 };
 
-template <class STATE, class INPUT_TYPE, class OP>
+template <typename STATE, typename INPUT_TYPE, typename OP>
 struct AggregateUnaryFrameReader {
 	static constexpr bool HAS_STRINGS = std::is_same_v<INPUT_TYPE, string_t>;
 
@@ -88,7 +88,7 @@ struct AggregateUnaryFrameReader {
 	AggregateUnaryInput input;
 };
 
-template <class STATE, class A_TYPE, class B_TYPE, class OP>
+template <typename STATE, typename A_TYPE, typename B_TYPE, typename OP>
 struct AggregateBinaryFrameReader {
 	static constexpr bool HAS_STRINGS = std::is_same_v<A_TYPE, string_t> || std::is_same_v<B_TYPE, string_t>;
 
@@ -114,7 +114,7 @@ struct AggregateBinaryFrameReader {
 	AggregateBinaryInput input;
 };
 
-template <class STATE, class RESULT_TYPE, class OP, class READER>
+template <typename STATE, typename RESULT_TYPE, typename OP, typename READER>
 class AggregateFrameKernel {
 	static_assert(std::is_trivially_copyable_v<STATE>, "The states of a sliding aggregate must be plain values");
 
@@ -221,18 +221,23 @@ class AggregateFrameKernel {
 		const auto suffixes = reinterpret_cast<const STATE *>(slide.suffixes);
 		const auto targets = reinterpret_cast<STATE *>(slide.targets);
 		ResultWriter writer(slide.finalize);
+		const bool finalizes = static_cast<bool>(slide.finalize);
+		const auto frame_begins = slide.frame_begins;
+		const auto frame_ends = slide.frame_ends;
+		const auto frame_count = slide.frame_count;
+		const auto rows_end = rows.end;
 		const auto begin = slide.begin;
 		const auto suffix_count = slide.middle - slide.begin;
 		STATE rest = *reinterpret_cast<const STATE *>(slide.rest);
 		auto end = slide.end;
-		for (; frame < slide.frame_count; ++frame) {
-			const auto frame_begin = slide.frame_begins[frame];
-			const auto frame_end = slide.frame_ends[frame];
+		for (; frame < frame_count; ++frame) {
+			const auto frame_begin = frame_begins[frame];
+			const auto frame_end = frame_ends[frame];
 			STATE state;
 			if (frame_begin >= frame_end) {
 				AggregateExecutor::InitializeState<STATE, OP>(state);
 			} else {
-				if (frame_begin - begin >= suffix_count || frame_end < end || frame_end > rows.end) {
+				if (frame_begin - begin >= suffix_count || frame_end < end || frame_end > rows_end) {
 					break;
 				}
 				UpdateRows<SKIPS>(reader, rows, end, frame_end, rest);
@@ -240,7 +245,7 @@ class AggregateFrameKernel {
 				state = suffixes[frame_begin - begin];
 				OP::template Combine<STATE, OP>(rest, state, aggr_input);
 			}
-			if (slide.finalize) {
+			if (finalizes) {
 				writer.Write(state, frame);
 			} else {
 				OP::template Combine<STATE, OP>(state, targets[frame], *slide.target_input);
@@ -275,11 +280,13 @@ class AggregateFrameKernel {
 	template <bool SKIPS>
 	static STATE RunRows(READER &reader, const AggregateFrameRows &rows, STATE state, AggregateFinalizeData &finalize) {
 		ResultWriter writer(finalize);
-		for (auto row = rows.begin; row < rows.end; ++row) {
-			if (!SKIPS || !Skip(reader, rows, row)) {
-				reader.Update(state, row - rows.begin);
+		const auto begin = rows.begin;
+		const auto count = rows.end - begin;
+		for (idx_t row = 0; row < count; ++row) {
+			if (!SKIPS || !Skip(reader, rows, begin + row)) {
+				reader.Update(state, row);
 			}
-			writer.Write(state, row - rows.begin);
+			writer.Write(state, row);
 		}
 		return state;
 	}
@@ -304,7 +311,7 @@ public:
 	                                                READER::HAS_STRINGS};
 };
 
-template <class OP>
+template <typename OP>
 concept AggregateHasPlainState = requires { requires OP::PLAIN_STATE; };
 
 } // namespace duckdb

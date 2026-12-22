@@ -13,7 +13,7 @@
 #include "iresearch/parser/tableref/column_data_ref.hpp"
 #include "iresearch/shell/shell_renderer.hpp"
 #ifdef HAVE_LINENOISE
-#include "iresearch/shell/linenoise/history.hpp"
+#include "linenoise/history.hpp"
 #endif
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,8 +42,7 @@ static std::unique_ptr<FunctionData> GetEnvBind(BindScalarFunctionInput &input) 
 }
 
 std::unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, ReplacementScanInput &input) {
-	auto &table_name = input.table_name;
-	if (table_name != "_" || !duckdb_shell::ShellState::GetReference()) {
+	if (input.name.Name() != "_" || !duckdb_shell::ShellState::GetReference()) {
 		return nullptr;
 	}
 	auto &state = duckdb_shell::ShellState::Get();

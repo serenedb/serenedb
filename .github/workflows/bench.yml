@@ -106,8 +106,6 @@ jobs:
           BENCH_NAMES: ${{ inputs.BENCHMARKS }}
           BENCH_SCALES: ${{ inputs.SCALE }}
           SDB_BENCH_LATEST: ${{ inputs.LATEST }}
-          SEARCHBENCH_S3_KEY_ID: ${{ secrets.SEARCHBENCH_S3_KEY_ID }}
-          SEARCHBENCH_S3_SECRET: ${{ secrets.SEARCHBENCH_S3_SECRET }}
         run: |
           set -f
           args=()

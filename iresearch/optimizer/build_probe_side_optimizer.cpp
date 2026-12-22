@@ -111,16 +111,21 @@ static inline idx_t ComputeOverlappingBindings(const std::vector<ColumnBinding> 
 	return result;
 }
 
-static idx_t MaxDynamicFilterTargetCardinality(LogicalOperator &op, const Expression &expr) {
-	JoinFilterPushdownColumn column;
-	if (!JoinFilterPushdownUtil::PushdownJoinFilterExpression(expr, column)) {
-		return 0;
-	}
-
+static idx_t MaxDynamicFilterTargetCardinality(LogicalComparisonJoin &join, const idx_t probe_idx) {
 	std::vector<JoinFilterPushdownColumn> columns;
-	columns.push_back(std::move(column));
-	std::vector<PushdownFilterTarget> targets;
-	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(op, columns, targets, EqualityPropagation::ENABLED);
+	columns.reserve(join.conditions.size());
+	for (auto &cond : join.conditions) {
+		if (!cond.IsComparison() || cond.GetComparisonType() != ExpressionType::COMPARE_EQUAL) {
+			continue;
+		}
+		JoinFilterPushdownColumn column;
+		if (JoinFilterPushdownUtil::PushdownJoinFilterExpression(probe_idx == 0 ? cond.GetLHS() : cond.GetRHS(),
+		                                                         column)) {
+			columns.push_back(std::move(column));
+		}
+	}
+	const auto targets = JoinFilterPushdownOptimizer::GetPushdownFilterTargets(*join.children[probe_idx], columns,
+	                                                                           EqualityPropagation::ENABLED);
 
 	// Dynamic filters are applied at the scan target found here. Estimate the work that the
 	// filter can avoid at that point, even if later filters reduce the cardinality at the join.
@@ -139,15 +144,7 @@ static double DynamicFilterBuildBonus(LogicalComparisonJoin &join, const idx_t p
 		return 1;
 	}
 
-	idx_t max_target_cardinality = 0;
-	for (auto &cond : join.conditions) {
-		if (!cond.IsComparison() || cond.GetComparisonType() != ExpressionType::COMPARE_EQUAL) {
-			continue;
-		}
-		auto &probe_expr = probe_idx == 0 ? cond.GetLHS() : cond.GetRHS();
-		max_target_cardinality =
-		    MaxValue(max_target_cardinality, MaxDynamicFilterTargetCardinality(*join.children[probe_idx], probe_expr));
-	}
+	const auto max_target_cardinality = MaxDynamicFilterTargetCardinality(join, probe_idx);
 	if (max_target_cardinality < JoinFilterBuildSideHeuristics::MIN_FILTER_TARGET_CARDINALITY) {
 		return 1;
 	}
@@ -156,19 +153,6 @@ static double DynamicFilterBuildBonus(LogicalComparisonJoin &join, const idx_t p
 		return 1;
 	}
 	return static_cast<double>(max_target_cardinality) / static_cast<double>(MaxValue<idx_t>(build_cardinality, 1));
-}
-
-static idx_t MaxDynamicFilterTargetCardinality(LogicalComparisonJoin &join, const idx_t probe_idx) {
-	idx_t max_target_cardinality = 0;
-	for (auto &cond : join.conditions) {
-		if (!cond.IsComparison() || cond.GetComparisonType() != ExpressionType::COMPARE_EQUAL) {
-			continue;
-		}
-		auto &probe_expr = probe_idx == 0 ? cond.GetLHS() : cond.GetRHS();
-		max_target_cardinality =
-		    MaxValue(max_target_cardinality, MaxDynamicFilterTargetCardinality(*join.children[probe_idx], probe_expr));
-	}
-	return max_target_cardinality;
 }
 
 BuildSize BuildProbeSideOptimizer::GetBuildSizes(const LogicalOperator &op, const idx_t lhs_cardinality,

@@ -48,11 +48,11 @@ protected:
 	OptionalMatcher &Optional(Matcher &matcher) const;
 	RepeatMatcher &Repeat(Matcher &matcher) const;
 
-	virtual std::unique_ptr<KeywordMatcher> CreateKeyword(const std::string &keyword, const KeywordInfo &info) const;
-	virtual std::unique_ptr<ListMatcher> CreateList() const;
-	virtual std::unique_ptr<ChoiceMatcher> CreateChoice(std::vector<std::reference_wrapper<Matcher>> &&matchers) const;
-	virtual std::unique_ptr<OptionalMatcher> CreateOptional(Matcher &matcher) const;
-	virtual std::unique_ptr<RepeatMatcher> CreateRepeat(Matcher &matcher) const;
+	std::unique_ptr<KeywordMatcher> CreateKeyword(const std::string &keyword, const KeywordInfo &info) const;
+	std::unique_ptr<ListMatcher> CreateList() const;
+	std::unique_ptr<ChoiceMatcher> CreateChoice(std::vector<std::reference_wrapper<Matcher>> &&matchers) const;
+	std::unique_ptr<OptionalMatcher> CreateOptional(Matcher &matcher) const;
+	std::unique_ptr<RepeatMatcher> CreateRepeat(Matcher &matcher) const;
 
 	void AddKeywordOverride(const char *name, KeywordInfo keyword_info);
 	void AddRuleOverride(const char *name, std::unique_ptr<Matcher> &&matcher_p);

@@ -17,7 +17,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "re2/stringpiece.h"
 #include "util/utf.h"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -143,13 +143,13 @@ static void RegexpMatchesFunction(DataChunk &args, ExpressionState &state, Vecto
 
 	if (info.constant_pattern) {
 		auto &lstate = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
-		UnaryExecutor::Execute<string_t, bool>(strings, result, [&](string_t input) {
+		UnaryExecutor::Execute<string_t, bool>(strings, result, [&](const string_t &input) {
 			return OP::Operation(CreateStringPiece(input), lstate.constant_pattern);
 		});
 	} else {
 		auto &cache = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexPatternCacheState>().cache;
 		BinaryExecutor::Execute<string_t, string_t, bool>(
-		    strings, patterns, result, [&](string_t input, string_t pattern) {
+		    strings, patterns, result, [&](const string_t &input, const string_t &pattern) {
 			    return OP::Operation(CreateStringPiece(input), cache.Get(CreateStringPiece(pattern)));
 		    });
 	}
@@ -176,7 +176,7 @@ bool RegexpReplaceBindData::Equals(const FunctionData &other_p) const {
 	return RegexpBaseBindData::Equals(other) && global_replace == other.global_replace;
 }
 
-static void PostgresReplacementToRewrite(string_t replace, int groups, std::string &rewrite) {
+static void PostgresReplacementToRewrite(const string_t &replace, int groups, std::string &rewrite) {
 	rewrite.clear();
 	const auto data = replace.GetData();
 	const auto size = replace.GetSize();
@@ -249,7 +249,6 @@ static bool RegexpGlobalReplace(ExpressionState &state, duckdb_re2::StringPiece 
 	}
 	const char *p = str.data();
 	const char *ep = p + str.size();
-	const char *lastend = nullptr;
 	out.clear();
 	idx_t count = 0;
 	idx_t unchecked = 0;
@@ -269,7 +268,10 @@ static bool RegexpGlobalReplace(ExpressionState &state, duckdb_re2::StringPiece 
 		if (p < vec[0].data()) {
 			out.append(p, vec[0].data() - p);
 		}
-		if (vec[0].data() == lastend && vec[0].empty()) {
+		re.Rewrite(&out, rewrite, vec, nvec);
+		p = vec[0].data() + vec[0].size();
+		count++;
+		if (vec[0].empty()) {
 			if (re.options().encoding() == RE2::Options::EncodingUTF8 &&
 			    duckdb_re2::fullrune(p, static_cast<int>(MinValue<ptrdiff_t>(4, ep - p)))) {
 				duckdb_re2::Rune r;
@@ -288,12 +290,7 @@ static bool RegexpGlobalReplace(ExpressionState &state, duckdb_re2::StringPiece 
 				out.append(p, 1);
 			}
 			p++;
-			continue;
 		}
-		re.Rewrite(&out, rewrite, vec, nvec);
-		p = vec[0].data() + vec[0].size();
-		lastend = p;
-		count++;
 	}
 	if (count == 0) {
 		return false;
@@ -334,7 +331,7 @@ static void RegexReplaceFunction(DataChunk &args, ExpressionState &state, Vector
 	const string_t *constant_replace = constant_rewrite ? ConstantVector::GetData<string_t>(replaces) : nullptr;
 	bool rewrite_checked = false;
 	duckdb_re2::StringPiece checked_piece;
-	auto replace_row = [&](string_t input, const RE2 &re, string_t replace) {
+	auto replace_row = [&](const string_t &input, const RE2 &re, const string_t &replace) {
 		auto replace_piece =
 		    rewrite_checked ? checked_piece : rewrite_of(re, constant_replace ? *constant_replace : replace);
 		if (!rewrite_checked) {
@@ -358,11 +355,14 @@ static void RegexReplaceFunction(DataChunk &args, ExpressionState &state, Vector
 		auto &lstate = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
 		BinaryExecutor::Execute<string_t, string_t, string_t>(
 		    strings, replaces, result,
-		    [&](string_t input, string_t replace) { return replace_row(input, lstate.constant_pattern, replace); });
+		    [&](const string_t &input, const string_t &replace) {
+			    return replace_row(input, lstate.constant_pattern, replace);
+		    });
 	} else {
 		auto &cache = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexPatternCacheState>().cache;
 		TernaryExecutor::Execute<string_t, string_t, string_t, string_t>(
-		    strings, patterns, replaces, result, [&](string_t input, string_t pattern, string_t replace) {
+		    strings, patterns, replaces, result,
+		    [&](const string_t &input, const string_t &pattern, const string_t &replace) {
 			    return replace_row(input, cache.Get(CreateStringPiece(pattern)), replace);
 		    });
 	}
@@ -404,13 +404,13 @@ static void RegexExtractFunction(DataChunk &args, ExpressionState &state, Vector
 	if (info.constant_pattern) {
 		auto &lstate = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
 		const auto &re = lstate.constant_pattern;
-		UnaryExecutor::Execute<string_t, string_t>(strings, result, [&](string_t input) {
+		UnaryExecutor::Execute<string_t, string_t>(strings, result, [&](const string_t &input) {
 			return ExtractCaptureGroup(input, re, info.group_index, info.no_match_returns_input);
 		});
 	} else {
 		auto &cache = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexPatternCacheState>().cache;
 		BinaryExecutor::Execute<string_t, string_t, string_t>(
-		    strings, patterns, result, [&](string_t input, string_t pattern) {
+		    strings, patterns, result, [&](const string_t &input, const string_t &pattern) {
 			    return ExtractCaptureGroup(input, cache.Get(CreateStringPiece(pattern)), info.group_index,
 			                               info.no_match_returns_input);
 		    });
@@ -440,11 +440,11 @@ static void RegexSubstringFunction(DataChunk &args, ExpressionState &state, Vect
 	if (info.constant_pattern) {
 		auto &lstate = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
 		UnaryExecutor::Execute<string_t, string_t>(
-		    strings, result, [&](string_t input) { return ExtractSubstring(input, lstate.constant_pattern); });
+		    strings, result, [&](const string_t &input) { return ExtractSubstring(input, lstate.constant_pattern); });
 	} else {
 		auto &cache = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexPatternCacheState>().cache;
 		BinaryExecutor::Execute<string_t, string_t, string_t>(
-		    strings, patterns, result, [&](string_t input, string_t pattern) {
+		    strings, patterns, result, [&](const string_t &input, const string_t &pattern) {
 			    return ExtractSubstring(input, cache.Get(CreateStringPiece(pattern)));
 		    });
 	}

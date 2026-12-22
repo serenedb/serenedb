@@ -607,14 +607,7 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 			if (!per_row) {
 				all_distinct_on_columns.push_back(std::move(distinct_on_columns));
 			}
-			std::unique_ptr<ParsedExpression> condition;
-			if (and_children.size() == 1) {
-				condition = std::move(and_children[0]);
-			} else {
-				// AND together
-				condition = std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(and_children));
-			}
-			join_conditions.push_back(std::move(condition));
+			join_conditions.push_back(ConjunctionExpression::Conjoin(std::move(and_children)));
 		}
 		std::unique_ptr<ParsedExpression> join_condition;
 		if (join_conditions.size() == 1) {

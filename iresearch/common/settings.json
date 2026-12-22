@@ -421,9 +421,6 @@
         "custom_implementation": [
             "set"
         ],
-        "aliases": [
-            "null_order"
-        ],
         "rebind": true,
         "context": "user"
     },
@@ -918,9 +915,6 @@
         "type": "VARCHAR",
         "scope": "local",
         "custom_implementation": true,
-        "aliases": [
-            "streaming_buffer_size"
-        ],
         "context": "user"
     },
     {
@@ -1064,9 +1058,6 @@
         "type": "VARCHAR",
         "scope": "local",
         "custom_implementation": true,
-        "aliases": [
-            "profile_output"
-        ],
         "superuser_read": true
     },
     {
@@ -1158,9 +1149,6 @@
         "type": "BIGINT",
         "scope": "global_local",
         "custom_implementation": true,
-        "aliases": [
-            "worker_threads"
-        ],
         "context": "user"
     },
     {

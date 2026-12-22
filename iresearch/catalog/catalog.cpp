@@ -530,11 +530,6 @@ optional_ptr<SchemaCatalogEntry> Catalog::GetSchema(NoCheckTag, ClientContext &c
 	return FindSchema(retriever, schema_lookup, if_not_found).schema;
 }
 
-struct SchemaPathCandidateList {
-	std::vector<std::vector<Identifier>> candidates;
-	std::string parse_error;
-};
-
 optional_ptr<SchemaCatalogEntry>
 Catalog::LookupSchemaPath(CatalogTransaction transaction, const EntryLookupInfo &schema_lookup,
                           OnEntryNotFound if_not_found,

@@ -463,7 +463,7 @@ private:
 	                  std::unique_ptr<E[]> &scratch) {
 		const auto count = wavelet.Size();
 		const auto begin = task.chunk * kBuildChunk;
-		const auto end = MinValue(begin + kBuildChunk, count);
+		const auto end = MinValue<idx_t>(begin + kBuildChunk, count);
 		auto current = task.level % 2 ? scratch.get() : ranks.get();
 		switch (task.stage) {
 		case BuildStage::SCATTER:

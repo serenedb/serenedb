@@ -425,6 +425,10 @@ MetadataResult RunBackslashCommand(ShellState &state, const std::string &command
 		PrintInfo(text);
 		return MetadataResult::SUCCESS;
 	}
+	if (command == "e" && state.safe_mode) {
+		state.Print(PrintOutput::STDERR, "\\e cannot be used in -safe mode\n");
+		return MetadataResult::FAIL;
+	}
 	if (command == "i" || command == "include") {
 		if (!line.NextArgument(argument)) {
 			state.Print(PrintOutput::STDERR, absl::StrCat(context, ": missing required argument\n"));
@@ -511,7 +515,12 @@ int ShellState::DoBackslashCommand(std::string_view text, std::string_view query
 	std::string command;
 	std::string argument;
 	while (line.NextCommand(command)) {
-		auto result = RunBackslashCommand(*this, command, line, query_buffer, query_consumed);
+		auto result = MetadataResult::FAIL;
+		try {
+			result = RunBackslashCommand(*this, command, line, query_buffer, query_consumed);
+		} catch (const std::exception &ex) {
+			PrintDatabaseError(ErrorData(ex));
+		}
 		if (result == MetadataResult::EXIT) {
 			return 2;
 		}

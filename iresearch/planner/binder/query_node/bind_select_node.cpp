@@ -427,12 +427,7 @@ void Binder::BindWhereStarExpression(std::unique_ptr<ParsedExpression> &expr) {
 	}
 
 	// set up an AND conjunction between the expanded conditions
-	expr = std::move(new_conditions[0]);
-	for (idx_t i = 1; i < new_conditions.size(); i++) {
-		auto and_conj = std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(expr),
-		                                                 std::move(new_conditions[i]));
-		expr = std::move(and_conj);
-	}
+	expr = ConjunctionExpression::Conjoin(std::move(new_conditions));
 }
 
 void Binder::NormalizeFilterStarExpression(ParsedExpression &expr) {

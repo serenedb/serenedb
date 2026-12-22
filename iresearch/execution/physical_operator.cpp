@@ -328,10 +328,6 @@ bool PhysicalOperator::AllSourcesSupport(const OperatorPartitionInfo &partition_
 	return true;
 }
 
-bool PhysicalOperator::AllSourcesSupportBatchIndex() const {
-	return AllSourcesSupport(OperatorPartitionInfo::BatchIndex());
-}
-
 void PhysicalOperator::Verify() {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();

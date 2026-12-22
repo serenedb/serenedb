@@ -4,8 +4,10 @@
 
 #include <array>
 #include <bit>
+#include "iresearch/common/types/row/key_type_axis.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/execution/ht_entry.hpp"
+#include "iresearch/utils/dispatch.hpp"
 
 namespace duckdb {
 
@@ -60,55 +62,58 @@ void PerfectHashJoinTable::ConvertToDictionary(Allocator &allocator, idx_t point
 	type = Type::DICTIONARY;
 }
 
-template <class T>
-static uhugeint_t KeyDistance(T max, T min) {
-	return uhugeint_t(0, static_cast<uint64_t>(max) - static_cast<uint64_t>(min));
+namespace {
+
+template <typename T>
+IRS_FORCE_INLINE uhugeint_t KeyDistance(T high, T low) {
+	if constexpr (sizeof(T) == sizeof(uhugeint_t)) {
+		return uhugeint_t(static_cast<uint64_t>(high.upper), high.lower) -
+		       uhugeint_t(static_cast<uint64_t>(low.upper), low.lower);
+	} else {
+		return uhugeint_t(0, static_cast<uint64_t>(high) - static_cast<uint64_t>(low));
+	}
 }
 
-template <>
-uhugeint_t KeyDistance(hugeint_t max, hugeint_t min) {
-	return uhugeint_t(static_cast<uint64_t>(max.upper) - static_cast<uint64_t>(min.upper) - (max.lower < min.lower),
-	                  max.lower - min.lower);
+IRS_FORCE_INLINE void SetBitShared(std::atomic<uint64_t> &word, uint64_t mask) {
+	if (!(word.load(std::memory_order_relaxed) & mask)) {
+		word.fetch_or(mask, std::memory_order_relaxed);
+	}
 }
 
-template <>
-uhugeint_t KeyDistance(uhugeint_t max, uhugeint_t min) {
-	return uhugeint_t(max.upper - min.upper - (max.lower < min.lower), max.lower - min.lower);
-}
-
-template <class T>
-class TypedPerfectHashJoinTable : public PerfectHashJoinTable {
+template <typename T>
+class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
 public:
 	TypedPerfectHashJoinTable(Type type, bool nulls_equal, bool track_matches)
 	    : PerfectHashJoinTable(type, nulls_equal, track_matches) {
 	}
 
-	void UpdateBounds(const Vector &keys) override {
+	void UpdateBounds(const Vector &keys) final {
 		if (range_too_large) {
 			return;
 		}
-		auto values = keys.Values<T>();
+		const auto values = keys.Values<T>();
 		const auto count =
 		    keys.GetVectorType() == VectorType::CONSTANT_VECTOR ? MinValue<idx_t>(keys.size(), 1) : keys.size();
-		T chunk_min {};
-		T chunk_max {};
-		bool has_values = false;
-		for (idx_t i = 0; i < count; i++) {
-			auto entry = values[i];
-			if (entry.IsValid()) {
-				const auto value = entry.GetValue();
-				chunk_min = has_values ? MinValue(chunk_min, value) : value;
-				chunk_max = has_values ? MaxValue(chunk_max, value) : value;
-				has_values = true;
+		auto chunk_min = NumericLimits<T>::Maximum();
+		auto chunk_max = NumericLimits<T>::Minimum();
+		irs::Resolve(values.CanHaveNull(), [&]<bool HAS_NULL> {
+			for (idx_t i = 0; i < count; i++) {
+				const auto entry = values[i];
+				if (HAS_NULL && !entry.IsValid()) {
+					continue;
+				}
+				const auto value = entry.GetValueUnsafe();
+				chunk_min = MinValue(chunk_min, value);
+				chunk_max = MaxValue(chunk_max, value);
 			}
-		}
-		if (has_values) {
+		});
+		if (chunk_min <= chunk_max) {
 			WidenBounds(chunk_min, chunk_max);
+			CheckRange();
 		}
-		CheckRange();
 	}
 
-	void MergeBounds(const PerfectHashJoinTable &other_p) override {
+	void MergeBounds(const PerfectHashJoinTable &other_p) final {
 		auto &other = static_cast<const TypedPerfectHashJoinTable &>(other_p);
 		range_too_large = range_too_large || other.range_too_large;
 		if (!range_too_large && other.has_bounds) {
@@ -117,7 +122,7 @@ public:
 		}
 	}
 
-	idx_t EstimateSize(idx_t build_count, idx_t pointer_table_size) const override {
+	idx_t EstimateSize(idx_t build_count, idx_t pointer_table_size) const final {
 		if (range_too_large || build_count == 0) {
 			return 0;
 		}
@@ -133,7 +138,7 @@ public:
 		return bytes * (track_matches ? 2 : 1);
 	}
 
-	bool Initialize(Allocator &allocator, idx_t build_count, idx_t pointer_table_size) override {
+	bool Initialize(Allocator &allocator, idx_t build_count, idx_t pointer_table_size) final {
 		const auto size = EstimateSize(build_count, pointer_table_size);
 		if (!size) {
 			return false;
@@ -147,180 +152,185 @@ public:
 		return true;
 	}
 
-	bool Insert(const Vector &rows, const TupleDataLayout &layout, idx_t pointer_offset, bool parallel) override {
-		auto row_values = rows.Values<data_ptr_t>();
-		const auto key_offset = layout.GetOffsets()[0];
-		const auto column_count = layout.ColumnCount();
-		auto directory = GetEntries();
-		auto atomic_directory = GetAtomicEntries();
-		bool has_chains = false;
-		for (auto entry : row_values) {
-			auto row = entry.GetValue();
-			const auto valid = TemplatedValidityMask<uint8_t>(row, column_count).RowIsValid(0);
-			if (!valid && !nulls_equal) {
-				continue;
-			}
-			const auto slot = valid ? GetIndex(Load<T>(row + key_offset)) : domain_size;
-			D_ASSERT(slot <= domain_size);
-			if (IsBitmap()) {
-				const auto mask = static_cast<uint64_t>(1) << (slot % 64);
-				if (parallel) {
-					auto &word = atomic_directory[slot / 64];
-					if (!(word.load(std::memory_order_relaxed) & mask)) {
-						word.fetch_or(mask, std::memory_order_relaxed);
-					}
-				} else {
-					directory[slot / 64] |= mask;
-				}
-			} else {
-				const auto pointer = cast_pointer_to_uint64(row);
-				const auto previous =
-				    parallel ? atomic_directory[slot].exchange(pointer, std::memory_order_relaxed) : directory[slot];
-				if (!parallel) {
-					directory[slot] = pointer;
-				}
-				Store<uint64_t>(previous, row + pointer_offset);
-				has_chains = has_chains || previous != 0;
-			}
-		}
-		return has_chains;
+	bool Insert(const Vector &rows, const TupleDataLayout &layout, idx_t pointer_offset, bool parallel) final {
+		return irs::Resolve(IsBitmap(), [&]<bool BITMAP> IRS_FORCE_INLINE {
+			return irs::Resolve(
+			    parallel, [&]<bool PARALLEL> { return InsertRows<BITMAP, PARALLEL>(rows, layout, pointer_offset); });
+		});
 	}
 
 	void GetRowPointers(const Vector &keys, optional_ptr<const SelectionVector> sel, idx_t &count, Vector &pointers,
-	                    SelectionVector &matches) const override {
+	                    SelectionVector &matches) const final {
 		D_ASSERT(GetType() == Type::ROWS);
-		auto values = keys.Values<T>();
-		auto directory = GetEntries();
+		Slots slots;
+		FindSlots(keys.Values<T>(), sel, count, slots);
 		FlatVector::SetSize(pointers, count_t(keys.size()));
-		auto writer = FlatVector::ScatterWriter<data_ptr_t>(pointers);
-		idx_t match_count = 0;
-		for (idx_t i = 0; i < count; i++) {
-			const auto row = sel ? sel->get_index(i) : i;
-			auto entry = values[row];
-			uint64_t pointer = 0;
-			if (!entry.IsValid()) {
-				pointer = directory[domain_size];
-			} else if (InRange(entry.GetValue())) {
-				pointer = directory[GetIndex(entry.GetValue())];
+		const auto directory = GetEntries().data();
+		const auto result = FlatVector::GetDataMutable<data_ptr_t>(pointers);
+		count = irs::Resolve(sel && sel->IsSet(), [&]<bool HAS_SEL> {
+			idx_t match_count = 0;
+			for (idx_t i = 0; i < count; i++) {
+				const auto row = HAS_SEL ? sel->get_index_unsafe(i) : i;
+				const auto slot = slots[i];
+				const auto pointer = directory[slot & ~MISS_BIT] & -static_cast<uint64_t>(slot < MISS_BIT);
+				result[row] = cast_uint64_to_pointer(pointer);
+				matches.AppendIf(match_count, row, pointer != 0);
 			}
-			writer[row] = cast_uint64_to_pointer(pointer);
-			if (pointer) {
-				matches.set_index(match_count++, row);
-			}
-		}
-		count = match_count;
+			return match_count;
+		});
 	}
 
-	idx_t ProbeMembership(const Vector &keys, std::unique_ptr<bool[]> &found_match) const override {
+	idx_t ProbeMembership(const Vector &keys, std::unique_ptr<bool[]> &found_match) const final {
 		D_ASSERT(IsBitmap());
-		D_ASSERT(keys.size() <= STANDARD_VECTOR_SIZE);
-		auto values = keys.Values<T>();
-		if (track_matches) {
-			return ProbeMembershipLoop<true>(values, found_match);
-		}
-		if (ShouldPrefetchMembership(values)) {
-			return ProbeMembershipPrefetched(values, found_match);
-		}
-		return ProbeMembershipLoop<false>(values, found_match);
+		const auto count = keys.size();
+		Slots slots;
+		FindSlots(keys.Values<T>(), nullptr, count, slots);
+		const auto words = GetEntries().data();
+		const auto found_rows = found_match.get();
+		return irs::Resolve(track_matches, [&]<bool TRACK_MATCHES> {
+			const auto matches = TRACK_MATCHES ? GetMatchEntries().data() : nullptr;
+			idx_t match_count = 0;
+			VisitPrefetched(
+			    count, ShouldPrefetch(slots, count), [&](idx_t i) { return &words[SlotWord(slots[i])]; }, [&](idx_t i) {
+				    const auto slot = slots[i];
+				    const bool found = (words[SlotWord(slot)] >> (slot % 64)) & (slot < MISS_BIT);
+				    if (TRACK_MATCHES && found) {
+					    SetBitShared(matches[SlotWord(slot)], uint64_t {1} << (slot % 64));
+				    }
+				    found_rows[i] = found;
+				    match_count += found;
+			    });
+			return match_count;
+		});
 	}
 
 	idx_t SelectMatches(array_ptr<const data_ptr_t> rows, const TupleDataLayout &layout, idx_t &offset,
-	                    array_ptr<data_ptr_t> result, bool matched) const override {
-		auto matches = GetMatchEntries();
+	                    array_ptr<data_ptr_t> result, bool matched) const final {
+		const auto matches = GetMatchEntries().data();
 		const auto key_offset = layout.GetOffsets()[0];
+		const auto column_count = layout.ColumnCount();
 		idx_t count = 0;
 		while (offset < rows.size() && count < result.size()) {
 			const auto row = rows[offset++];
-			const auto valid = TemplatedValidityMask<uint8_t>(row, layout.ColumnCount()).RowIsValid(0);
+			const auto valid = TemplatedValidityMask<uint8_t>(row, column_count).RowIsValid(0);
 			const auto slot = valid ? GetIndex(Load<T>(row + key_offset)) : domain_size;
-			const auto mask = static_cast<uint64_t>(1) << (slot % 64);
-			const auto found = (matches[slot / 64].load(std::memory_order_relaxed) & mask) != 0;
+			const auto found = ((matches[slot / 64].load(std::memory_order_relaxed) >> (slot % 64)) & 1) != 0;
 			result[count] = row;
 			count += found == matched;
 		}
 		return count;
 	}
 
-	idx_t ProbeDictionary(const Vector &keys, SelectionVector &probe_sel, SelectionVector &build_sel) const override {
+	idx_t ProbeDictionary(const Vector &keys, SelectionVector &probe_sel, SelectionVector &build_sel) const final {
 		D_ASSERT(GetType() == Type::DICTIONARY);
-		D_ASSERT(keys.size() <= STANDARD_VECTOR_SIZE);
-		auto values = keys.Values<T>();
-		std::array<uint32_t, STANDARD_VECTOR_SIZE> positions;
-		if (values.CanHaveNull()) {
-			PrepareMembershipPositions<true>(values, positions);
-		} else {
-			PrepareMembershipPositions<false>(values, positions);
-		}
+		const auto key_count = keys.size();
+		Slots slots;
+		FindSlots(keys.Values<T>(), nullptr, key_count, slots);
 		const auto probe = probe_sel.data();
 		const auto build = build_sel.data();
 		idx_t count = 0;
-		if (dense_slots) {
-			for (idx_t i = 0; i < values.size(); i++) {
-				const auto position = positions[i];
+		if (const auto dense = dense_slots) {
+			for (idx_t i = 0; i < key_count; i++) {
+				const auto slot = slots[i];
 				probe[count] = UnsafeNumericCast<sel_t>(i);
-				build[count] = position;
-				count += position < dense_slots;
+				build[count] = slot;
+				count += slot < dense;
 			}
 			return count;
 		}
 		const auto words = GetEntries().data();
-		for (idx_t i = 0; i < values.size(); i++) {
-			const auto position = positions[i];
-			const auto word = 2 * MembershipWord(position);
-			const auto bit = position % 64;
+		for (idx_t i = 0; i < key_count; i++) {
+			const auto slot = slots[i];
+			const auto word = 2 * SlotWord(slot);
+			const auto bit = slot % 64;
 			const auto bits = words[word];
 			probe[count] = UnsafeNumericCast<sel_t>(i);
-			build[count] = UnsafeNumericCast<sel_t>(words[word + 1] +
-			                                        std::popcount(bits & ((static_cast<uint64_t>(1) << bit) - 1)));
-			count += (bits >> bit) & (position < MISS_BIT);
+			build[count] = UnsafeNumericCast<sel_t>(words[word + 1] + std::popcount(bits & ((uint64_t {1} << bit) - 1)));
+			count += (bits >> bit) & (slot < MISS_BIT);
 		}
 		return count;
 	}
 
 private:
-	template <bool TRACK_MATCHES>
-	idx_t ProbeMembershipLoop(const VectorIterator<T> &keys, std::unique_ptr<bool[]> &found_match) const {
-		const auto directory = GetEntries();
-		idx_t count = 0;
-		for (idx_t i = 0; i < keys.size(); i++) {
-			const auto entry = keys[i];
-			if (entry.IsValid() && !InRange(entry.GetValue())) {
-				found_match[i] = false;
+	using Slots = std::array<uint32_t, STANDARD_VECTOR_SIZE>;
+
+	template <bool BITMAP, bool PARALLEL>
+	bool InsertRows(const Vector &rows, const TupleDataLayout &layout, const idx_t pointer_offset) {
+		const auto key_offset = layout.GetOffsets()[0];
+		const auto column_count = layout.ColumnCount();
+		const auto directory = GetEntries().data();
+		const auto atomic_directory = GetAtomicEntries().data();
+		bool has_chains = false;
+		for (auto entry : rows.Values<data_ptr_t>()) {
+			const auto row = entry.GetValue();
+			const auto valid = TemplatedValidityMask<uint8_t>(row, column_count).RowIsValid(0);
+			if (!valid && !nulls_equal) {
 				continue;
 			}
-			const auto slot = entry.IsValid() ? GetIndex(entry.GetValue()) : domain_size;
-			const auto found = Contains(directory, slot);
-			if (TRACK_MATCHES && found) {
-				const auto mask = static_cast<uint64_t>(1) << (slot % 64);
-				auto &word = GetMatchEntries()[slot / 64];
-				if (!(word.load(std::memory_order_relaxed) & mask)) {
-					word.fetch_or(mask, std::memory_order_relaxed);
+			const auto slot = valid ? GetIndex(Load<T>(row + key_offset)) : domain_size;
+			D_ASSERT(slot <= domain_size);
+			if constexpr (BITMAP) {
+				const auto mask = uint64_t {1} << (slot % 64);
+				if constexpr (PARALLEL) {
+					SetBitShared(atomic_directory[slot / 64], mask);
+				} else {
+					directory[slot / 64] |= mask;
 				}
+			} else {
+				const auto pointer = cast_pointer_to_uint64(row);
+				const auto previous = PARALLEL ? atomic_directory[slot].exchange(pointer, std::memory_order_relaxed)
+				                               : std::exchange(directory[slot], pointer);
+				Store<uint64_t>(previous, row + pointer_offset);
+				has_chains |= previous != 0;
 			}
-			found_match[i] = found;
-			count += found;
 		}
-		return count;
+		return has_chains;
 	}
 
-	bool ShouldPrefetchMembership(const VectorIterator<T> &keys) const {
-#if defined(__GNUC__) || defined(__clang__)
-		if (keys.size() < PREFETCH_MIN_COUNT || EntryCount() * sizeof(uint64_t) <= PREFETCH_MIN_BYTES) {
+	//! The slot of every key: NULL has the one after the domain, a key outside the domain has only the high bit set, so
+	//! that its word is zero.
+	void FindSlots(const VectorIterator<T> &keys, optional_ptr<const SelectionVector> sel, const idx_t count,
+	               Slots &slots) const {
+		D_ASSERT(count <= STANDARD_VECTOR_SIZE);
+		const auto low = min;
+		const auto size = domain_size;
+		irs::Resolve(keys.CanHaveNull(), [&]<bool HAS_NULL> IRS_FORCE_INLINE {
+			irs::Resolve(sel && sel->IsSet(), [&]<bool HAS_SEL> {
+				for (idx_t i = 0; i < count; i++) {
+					const auto entry = keys[HAS_SEL ? sel->get_index_unsafe(i) : i];
+					if (HAS_NULL && !entry.IsValid()) {
+						slots[i] = UnsafeNumericCast<uint32_t>(size);
+						continue;
+					}
+					// Unsigned distance rejects keys outside the bounded domain.
+					const auto distance = KeyDistance(entry.GetValueUnsafe(), low);
+					const auto valid = (distance.upper == 0) & (distance.lower < size);
+					slots[i] = valid ? static_cast<uint32_t>(distance.lower) : MISS_BIT;
+				}
+			});
+		});
+	}
+
+	static idx_t SlotWord(uint32_t slot) {
+		return (slot & ~MISS_BIT) / 64;
+	}
+
+	bool ShouldPrefetch(const Slots &slots, const idx_t count) const {
+		if (count < PREFETCH_MIN_COUNT || EntryCount() * sizeof(uint64_t) <= PREFETCH_MIN_BYTES) {
 			return false;
 		}
 		constexpr idx_t SAMPLE_COUNT = 32;
 		std::array<idx_t, SAMPLE_COUNT> sampled_words;
 		idx_t sample_count = 0;
 		idx_t word_variation = 0;
-		const auto step = (keys.size() + SAMPLE_COUNT - 1) / SAMPLE_COUNT;
+		const auto step = (count + SAMPLE_COUNT - 1) / SAMPLE_COUNT;
 		idx_t min_word = EntryCount();
 		idx_t max_word = 0;
-		for (idx_t i = 0; i < keys.size(); i += step) {
-			const auto entry = keys[i];
-			if (!entry.IsValid() || !InRange(entry.GetValue())) {
+		for (idx_t i = 0; i < count; i += step) {
+			if (slots[i] >= domain_size) {
 				continue;
 			}
-			const auto word = GetIndex(entry.GetValue()) / 64;
+			const auto word = SlotWord(slots[i]);
 			// Reject repeated sampled words to avoid prefetching hot keys.
 			for (idx_t j = 0; j < sample_count; j++) {
 				if (sampled_words[j] == word) {
@@ -339,51 +349,6 @@ private:
 		D_ASSERT(word_variation != 0);
 		const auto word_stride = word_variation & (static_cast<idx_t>(0) - word_variation);
 		return (max_word - min_word) / word_stride >= PREFETCH_MIN_BYTES / sizeof(uint64_t);
-#else
-		return false;
-#endif
-	}
-
-	template <bool HAS_NULL>
-	void PrepareMembershipPositions(const VectorIterator<T> &keys,
-	                                std::array<uint32_t, STANDARD_VECTOR_SIZE> &positions) const {
-		for (idx_t i = 0; i < keys.size(); i++) {
-			const auto entry = keys[i];
-			if (HAS_NULL && !entry.IsValid()) {
-				positions[i] = UnsafeNumericCast<uint32_t>(domain_size);
-				continue;
-			}
-			// Unsigned distance rejects keys outside the bounded domain.
-			const auto distance = KeyDistance(entry.GetValueUnsafe(), min);
-			const uint8_t valid = distance.upper == 0 && distance.lower < domain_size;
-			// A miss carries the high bit and addresses word zero.
-			positions[i] = valid ? UnsafeNumericCast<uint32_t>(distance.lower) : MISS_BIT;
-		}
-	}
-
-	static idx_t MembershipWord(uint32_t position) {
-		return (position & ~MISS_BIT) / 64;
-	}
-
-	idx_t ProbeMembershipPrefetched(const VectorIterator<T> &keys, std::unique_ptr<bool[]> &found_match) const {
-		std::array<uint32_t, STANDARD_VECTOR_SIZE> positions;
-		if (keys.CanHaveNull()) {
-			PrepareMembershipPositions<true>(keys, positions);
-		} else {
-			PrepareMembershipPositions<false>(keys, positions);
-		}
-		auto directory = GetEntries();
-		idx_t match_count = 0;
-		for (idx_t i = 0; i < keys.size(); i++) {
-			const auto position = positions[i];
-			const auto bit = (directory[MembershipWord(position)] >> (position % 64)) & 1ULL;
-			const bool found = bit & (position < MISS_BIT);
-			found_match[i] = found;
-			match_count += found;
-			PrefetchHashTableEntry(i, keys.size(),
-			                       [&](idx_t next_idx) { return &directory[MembershipWord(positions[next_idx])]; });
-		}
-		return match_count;
 	}
 
 	void WidenBounds(T new_min, T new_max) {
@@ -395,32 +360,19 @@ private:
 	void CheckRange() {
 		const auto max_slots =
 		    IsBitmap() ? GetMaxBytes() * 8 / (track_matches ? 2 : 1) : GetMaxBytes() / sizeof(uint64_t);
-		if (has_bounds && KeyDistance(max, min) >= static_cast<uhugeint_t>(max_slots - 1)) {
-			range_too_large = true;
-		}
-	}
-
-	bool InRange(T value) const {
-		return has_bounds && value >= min && value <= max;
+		range_too_large = KeyDistance(max, min) >= static_cast<uhugeint_t>(max_slots - 1);
 	}
 
 	idx_t GetIndex(T value) const {
-		D_ASSERT(InRange(value));
+		D_ASSERT(has_bounds && value >= min && value <= max);
 		return KeyDistance(value, min).lower;
 	}
 
-	static bool Contains(const array_ptr<const uint64_t> &directory, idx_t slot) {
-		return (directory[slot / 64] & (static_cast<uint64_t>(1) << (slot % 64))) != 0;
-	}
-
-private:
 	idx_t GetMaxBytes() const {
 		return IsBitmap() ? MAX_BITMAP_BYTES : MAX_BYTES;
 	}
 
 	static constexpr idx_t MAX_BITMAP_BYTES = 64ULL * 1024ULL * 1024ULL;
-	static constexpr idx_t PREFETCH_MIN_BYTES = 1024ULL * 1024ULL;
-	static constexpr idx_t PREFETCH_MIN_COUNT = 128;
 	static constexpr uint32_t MISS_BIT = static_cast<uint32_t>(1) << 31;
 	static_assert(MAX_BITMAP_BYTES * 8 < MISS_BIT, "Bitmap slots must leave the high bit available");
 	static_assert(MAX_BYTES / sizeof(uint64_t) < MISS_BIT, "Directory slots must leave the high bit available");
@@ -432,32 +384,21 @@ private:
 	idx_t domain_size = 0;
 };
 
+using PerfectHashKeyAxis =
+    KeyTypeAxis<PhysicalType::INT8, PhysicalType::INT16, PhysicalType::INT32, PhysicalType::INT64, PhysicalType::INT128,
+                PhysicalType::UINT8, PhysicalType::UINT16, PhysicalType::UINT32, PhysicalType::UINT64,
+                PhysicalType::UINT128>;
+
+} // namespace
+
 std::unique_ptr<PerfectHashJoinTable> PerfectHashJoinTable::Create(PhysicalType key_type, Type type, bool nulls_equal,
                                                               bool track_matches) {
-	switch (key_type) {
-	case PhysicalType::INT8:
-		return std::make_unique<TypedPerfectHashJoinTable<int8_t>>(type, nulls_equal, track_matches);
-	case PhysicalType::INT16:
-		return std::make_unique<TypedPerfectHashJoinTable<int16_t>>(type, nulls_equal, track_matches);
-	case PhysicalType::INT32:
-		return std::make_unique<TypedPerfectHashJoinTable<int32_t>>(type, nulls_equal, track_matches);
-	case PhysicalType::INT64:
-		return std::make_unique<TypedPerfectHashJoinTable<int64_t>>(type, nulls_equal, track_matches);
-	case PhysicalType::INT128:
-		return std::make_unique<TypedPerfectHashJoinTable<hugeint_t>>(type, nulls_equal, track_matches);
-	case PhysicalType::UINT8:
-		return std::make_unique<TypedPerfectHashJoinTable<uint8_t>>(type, nulls_equal, track_matches);
-	case PhysicalType::UINT16:
-		return std::make_unique<TypedPerfectHashJoinTable<uint16_t>>(type, nulls_equal, track_matches);
-	case PhysicalType::UINT32:
-		return std::make_unique<TypedPerfectHashJoinTable<uint32_t>>(type, nulls_equal, track_matches);
-	case PhysicalType::UINT64:
-		return std::make_unique<TypedPerfectHashJoinTable<uint64_t>>(type, nulls_equal, track_matches);
-	case PhysicalType::UINT128:
-		return std::make_unique<TypedPerfectHashJoinTable<uhugeint_t>>(type, nulls_equal, track_matches);
-	default:
+	if (!PerfectHashKeyAxis::Contains(key_type)) {
 		return nullptr;
 	}
+	return irs::Resolve<PerfectHashKeyAxis>(key_type, [&]<typename T> -> std::unique_ptr<PerfectHashJoinTable> {
+		return std::make_unique<TypedPerfectHashJoinTable<T>>(type, nulls_equal, track_matches);
+	});
 }
 
 } // namespace duckdb

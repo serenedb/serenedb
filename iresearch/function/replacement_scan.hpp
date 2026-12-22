@@ -29,18 +29,12 @@ class TableRef;
 struct ReplacementScanInput {
 public:
 	ReplacementScanInput(QualifiedName name_p, CatalogEntryRetriever &retriever_p)
-	    : name(std::move(name_p)), catalog_name(name.Catalog().GetIdentifierName()),
-	      schema_name(name.Schema().GetIdentifierName()), table_name(name.Name().GetIdentifierName()),
-	      retriever(retriever_p) {
+	    : name(std::move(name_p)), retriever(retriever_p) {
 	}
 
 public:
 	//! The (optionally qualified) name being looked up
 	QualifiedName name;
-	//! Backwards-compatible accessors pointing into the QualifiedName above
-	const std::string &catalog_name;
-	const std::string &schema_name;
-	const std::string &table_name;
 	CatalogEntryRetriever &retriever;
 };
 

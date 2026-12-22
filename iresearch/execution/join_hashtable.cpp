@@ -20,44 +20,25 @@
 #include "iresearch/planner/joinside.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
+#include <magic_enum/magic_enum.hpp>
+
+#include "iresearch/utils/dispatch.hpp"
 
 namespace duckdb {
 
-struct JoinHashTable::BuildState {
-	explicit BuildState(JoinHashTable &ht) : selection(STANDARD_VECTOR_SIZE) {
-		auto &allocator = ht.buffer_manager.GetBufferAllocator();
-		auto &types = ht.layout_ptr->GetTypes();
-		source.Initialize(allocator, types, std::vector<bool>(types.size(), false));
-		std::vector<bool> initialize_indices(types.size(), false);
-		for (idx_t i = 0; i < ht.build_types.size(); i++) {
-			initialize_indices[ht.condition_types.size() + i] = ht.GetDictSurvivingColumn(i) != nullptr;
-		}
-		dictionary_indices.Initialize(allocator, types, initialize_indices);
-		hashes.Initialize(allocator, {LogicalType::HASH, LogicalType::HASH});
+JoinHashTable::BuildState::BuildState(JoinHashTable &ht) : selection(STANDARD_VECTOR_SIZE) {
+	auto &allocator = ht.buffer_manager.GetBufferAllocator();
+	auto &types = ht.layout_ptr->GetTypes();
+	source.Initialize(allocator, types, std::vector<bool>(types.size(), false));
+	std::vector<bool> initialize_indices(types.size(), false);
+	for (idx_t i = 0; i < ht.build_types.size(); i++) {
+		initialize_indices[ht.condition_types.size() + i] = bool(ht.GetDictSurvivingColumn(i));
 	}
-
-	DataChunk source;
-	DataChunk hashes;
-	DataChunk dictionary_indices;
-	SelectionVector selection;
-};
-
-//! Maps matched build rows to output positions; remaining output positions contain NULL.
-struct JoinBuildSelection {
-	JoinBuildSelection(const SelectionVector &rows, idx_t count)
-	    : JoinBuildSelection(rows, count, *FlatVector::IncrementalSelectionVector(), count) {
-	}
-	JoinBuildSelection(const SelectionVector &rows, idx_t match_count, const SelectionVector &output, idx_t count)
-	    : rows(rows), match_count(match_count), output(output), count(count) {
-		D_ASSERT(match_count <= count);
-	}
-
-	const SelectionVector &rows;
-	idx_t match_count;
-	const SelectionVector &output;
-	idx_t count;
-};
+	dictionary_indices.Initialize(allocator, types, initialize_indices);
+	hashes.Initialize(allocator, {LogicalType::HASH, LogicalType::HASH});
+}
 
 using ValidityBytes = JoinHashTable::ValidityBytes;
 using ScanStructure = JoinHashTable::ScanStructure;
@@ -80,8 +61,8 @@ const buffer_ptr<DictionaryEntry> &DictionaryOwnershipCache::GetEntry(idx_t colu
 	}
 	auto &local_entry = entries[column];
 	if (local_entry.get() != entry.get()) {
-		auto owner = std::make_shared<DictionaryOwner>(entry);
-		local_entry = buffer_ptr<DictionaryEntry>(owner, entry.get());
+		auto owner = std::make_shared<buffer_ptr<DictionaryEntry>>(entry);
+		local_entry = buffer_ptr<DictionaryEntry>(std::move(owner), entry.get());
 	}
 	return local_entry;
 }
@@ -103,7 +84,8 @@ JoinHashTable::ProbeState::ProbeState()
     : SharedState(), hashes(LogicalType::HASH), ht_offsets_and_salts_v(LogicalType::UBIGINT),
       hashes_dense_v(LogicalType::HASH), rows_to_probe_sel(STANDARD_VECTOR_SIZE), rows_found_sel(STANDARD_VECTOR_SIZE),
       dense_entries(std::make_unique_for_overwrite<ht_entry_t[]>(STANDARD_VECTOR_SIZE)),
-      is_match_v(LogicalType::BOOLEAN), needs_next_v(LogicalType::BOOLEAN) {
+      is_match(std::make_unique_for_overwrite<bool[]>(STANDARD_VECTOR_SIZE)),
+      needs_next(std::make_unique_for_overwrite<bool[]>(STANDARD_VECTOR_SIZE)) {
 }
 
 void JoinHashTable::ProbeState::Reset() {
@@ -139,8 +121,7 @@ JoinHashTable::JoinHashTable(ClientContext &context_p, const PhysicalOperator &o
 		D_ASSERT(condition.IsComparison());
 		D_ASSERT(condition.GetLHS().GetReturnType() == condition.GetRHS().GetReturnType());
 		auto type = condition.GetLHS().GetReturnType();
-		if (condition.GetComparisonType() == ExpressionType::COMPARE_EQUAL ||
-		    condition.GetComparisonType() == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+		if (condition.IsEquality()) {
 			// ensure that all equality conditions are at the front,
 			// and that all other conditions are at the back
 			D_ASSERT(equality_types.size() == condition_types.size());
@@ -228,7 +209,7 @@ void JoinHashTable::InitializeUncorrelatedMarkJoin() {
 }
 
 bool JoinHashTable::HasUncorrelatedMarkJoin() const {
-	return mark_join_info.uncorrelated_condition_rows != nullptr;
+	return bool(mark_join_info.uncorrelated_condition_rows);
 }
 
 void JoinHashTable::Merge(JoinHashTable &other) {
@@ -297,7 +278,8 @@ idx_t GetOptionalIndex(optional_ptr<const SelectionVector> sel, const idx_t idx)
 }
 
 template <bool USE_SALTS>
-static inline void CheckEntry(const ht_entry_t entry, const hash_t hash, bool &has_salt_match, bool &needs_next) {
+IRS_FORCE_INLINE static void CheckEntry(const ht_entry_t entry, const hash_t hash, bool &has_salt_match,
+                                        bool &needs_next) {
 	const bool occupied = entry.IsOccupied();
 	// an empty entry reads as salt 0, so a match also needs occupied; & instead of && keeps it branch-free
 	const bool salt_match = occupied & (!USE_SALTS || entry.GetSalt() == ht_entry_t::ExtractSalt(hash));
@@ -306,13 +288,13 @@ static inline void CheckEntry(const ht_entry_t entry, const hash_t hash, bool &h
 }
 
 //! The entry `steps` slots after the initial slot of a densified hash
-static inline const ht_entry_t &GetHTEntry(const ht_entry_t *entries, const hash_t hash_dense, const idx_t steps,
-                                           const idx_t bitmask) {
+IRS_FORCE_INLINE static const ht_entry_t &GetHTEntry(const ht_entry_t *entries, const hash_t hash_dense,
+                                                     const idx_t steps, const idx_t bitmask) {
 	return entries[(hash_dense + steps) & bitmask];
 }
 
 //! The ht offset of that entry, with the salt of the hash
-static inline idx_t GetHTOffsetAndSalt(const hash_t hash_dense, const idx_t steps, const idx_t bitmask) {
+IRS_FORCE_INLINE static idx_t GetHTOffsetAndSalt(const hash_t hash_dense, const idx_t steps, const idx_t bitmask) {
 	return ((hash_dense + steps) & bitmask) | (hash_dense & ht_entry_t::SALT_MASK);
 }
 
@@ -356,25 +338,20 @@ static idx_t ProbeForPointersBranchless(JoinHashTable::ProbeState &state, JoinHa
                                         optional_ptr<const SelectionVector> row_sel, const idx_t count) {
 	const auto hashes_dense = FlatVector::GetData<hash_t>(state.hashes_dense_v);
 	const auto bitmask = ht.bitmask;
+	const auto prefetch = ht.capacity > JoinHashTable::PREFETCH_MIN_CAPACITY;
 	const auto dense_entries = state.dense_entries.get();
 
 	// the initial entry of every row; a loop that only loads keeps many cache misses in flight
 	const auto get_initial_entry = [&](const idx_t dense_index) {
 		return &GetHTEntry(entries.get(), hashes_dense[dense_index], 0, bitmask);
 	};
-	const bool prefetch = ht.capacity > JoinHashTable::PREFETCH_MIN_CAPACITY;
-	for (idx_t i = 0; i < count; i++) {
-		if (prefetch) {
-			PrefetchHashTableEntry(i, count, get_initial_entry);
-		}
-		dense_entries[i] = *get_initial_entry(i);
-	}
+	VisitPrefetched(count, prefetch, get_initial_entry, [&](idx_t i) { dense_entries[i] = *get_initial_entry(i); });
 
 	// pointers and ht offsets go to their row index, so rows outside the selection keep theirs
 	const auto pointers_result = FlatVector::GetDataMutable<data_ptr_t>(pointers_result_v);
 	const auto ht_offsets_and_salts = FlatVector::GetDataMutable<idx_t>(state.ht_offsets_and_salts_v);
-	const auto is_match = FlatVector::GetDataMutable<bool>(state.is_match_v);
-	const auto needs_next = FlatVector::GetDataMutable<bool>(state.needs_next_v);
+	const auto is_match = state.is_match.get();
+	const auto needs_next = state.needs_next.get();
 	for (idx_t i = 0; i < count; i++) {
 		const auto row_index = GetOptionalIndex<HAS_SEL>(row_sel, i);
 		const auto entry = dense_entries[i];
@@ -394,18 +371,15 @@ static idx_t ProbeForPointersBranchless(JoinHashTable::ProbeState &state, JoinHa
 		};
 		idx_t found_count = 0;
 		idx_t next_probe_count = 0;
-		for (idx_t i = 0; i < need_additional_probe_n; i++) {
+		// the cache lines were loaded in the initial round, but are no longer close: prefetch ahead again
+		VisitPrefetched(need_additional_probe_n, prefetch, get_entry, [&](idx_t i) {
 			const auto dense_index = state.rows_to_probe_sel.get_index(i);
-			// the cache lines were loaded in the initial round, but are no longer close: prefetch ahead again
-			if (prefetch) {
-				PrefetchHashTableEntry(i, need_additional_probe_n, get_entry);
-			}
 			bool row_is_match;
 			bool row_needs_next;
 			CheckEntry<USE_SALTS>(*get_entry(i), hashes_dense[dense_index], row_is_match, row_needs_next);
 			state.rows_found_sel.AppendIf(found_count, dense_index, row_is_match);
 			state.rows_to_probe_sel.AppendIf(next_probe_count, dense_index, row_needs_next);
-		}
+		});
 		// only the rows that found their entry in this round need its pointer and ht offset
 		for (idx_t i = 0; i < found_count; i++) {
 			const auto dense_index = state.rows_found_sel.get_index(i);
@@ -431,45 +405,32 @@ static idx_t ProbeForPointersBranchless(JoinHashTable::ProbeState &state, JoinHa
 	return compare_count;
 }
 
-//! Finds the first entry of every row whose salt matches (USE_SALTS) or that is occupied, and returns the number of
-//! rows in keys_to_compare_sel, with their entry pointer in pointers_result_v. Short vectors and retries after a key
-//! mismatch probe with branches.
-template <bool USE_SALTS, bool HAS_SEL>
-static idx_t ProbeForPointersInternal(JoinHashTable::ProbeState &state, JoinHashTable &ht,
-                                      unsafe_optional_ptr<ht_entry_t> entries, Vector &pointers_result_v,
-                                      optional_ptr<const SelectionVector> row_sel, const idx_t count,
-                                      const bool is_retry) {
-	D_ASSERT(count <= STANDARD_VECTOR_SIZE);
-	if (is_retry || count <= JoinHashTable::BRANCHING_PROBE_MAX_COUNT) {
-		return ProbeForPointersBranching<USE_SALTS, HAS_SEL>(state, ht, entries, pointers_result_v, row_sel, count);
-	}
-	return ProbeForPointersBranchless<USE_SALTS, HAS_SEL>(state, ht, entries, pointers_result_v, row_sel, count);
-}
-
 /// for each entry, do linear probing until
 /// a) an empty entry is found
 ///	   -> no match
 /// b) an entry is found where (and the salt matches if USE_SALTS is true)
 ///	   -> match, add to compare sel and increase found count
+//! Returns the number of rows in keys_to_compare_sel, with their entry pointer in pointers_result_v. Short vectors and
+//! retries after a key mismatch probe with branches.
 template <bool USE_SALTS>
 static idx_t ProbeForPointers(JoinHashTable::ProbeState &state, JoinHashTable &ht,
                               unsafe_optional_ptr<ht_entry_t> entries, Vector &pointers_result_v,
                               optional_ptr<const SelectionVector> row_sel, idx_t count, const bool has_row_sel,
                               const bool is_retry) {
-	if (has_row_sel) {
-		return ProbeForPointersInternal<USE_SALTS, true>(state, ht, entries, pointers_result_v, row_sel, count,
-		                                                 is_retry);
-	} else {
-		return ProbeForPointersInternal<USE_SALTS, false>(state, ht, entries, pointers_result_v, row_sel, count,
-		                                                  is_retry);
-	}
+	D_ASSERT(count <= STANDARD_VECTOR_SIZE);
+	return irs::Resolve(has_row_sel, [&]<bool HAS_SEL> IRS_FORCE_INLINE {
+		if (is_retry || count <= JoinHashTable::BRANCHING_PROBE_MAX_COUNT) {
+			return ProbeForPointersBranching<USE_SALTS, HAS_SEL>(state, ht, entries, pointers_result_v, row_sel, count);
+		}
+		return ProbeForPointersBranchless<USE_SALTS, HAS_SEL>(state, ht, entries, pointers_result_v, row_sel, count);
+	});
 }
 
-template <bool HAS_SEL>
+template <bool HAS_SEL, bool HAS_SHIFT>
 static void DensifyHashes(Vector &hashes_v, Vector &hashes_dense_v, optional_ptr<const SelectionVector> row_sel,
                           const idx_t count, const idx_t bucket_shift, const idx_t bitmask) {
 	const auto to_dense = [&](const hash_t hash) {
-		return bucket_shift ? (hash & ht_entry_t::SALT_MASK) | ((hash >> bucket_shift) & bitmask) : hash;
+		return HAS_SHIFT ? (hash & ht_entry_t::SALT_MASK) | ((hash >> bucket_shift) & bitmask) : hash;
 	};
 	const auto hashes_dense = FlatVector::GetDataMutable<hash_t>(hashes_dense_v);
 	if (!HAS_SEL && hashes_v.GetVectorType() == VectorType::FLAT_VECTOR) {
@@ -498,11 +459,12 @@ static void GetRowPointersInternal(DataChunk &keys, TupleDataChunkState &key_sta
 	const auto input_count = count;
 	const auto bucket_shift = ht.GetBucketShift();
 	const auto bitmask = ht.bitmask;
-	if (has_row_sel) {
-		DensifyHashes<true>(hashes_v, state.hashes_dense_v, row_sel, input_count, bucket_shift, bitmask);
-	} else {
-		DensifyHashes<false>(hashes_v, state.hashes_dense_v, row_sel, input_count, bucket_shift, bitmask);
-	}
+	irs::Resolve(has_row_sel, [&]<bool HAS_SEL> IRS_FORCE_INLINE {
+		irs::Resolve(bucket_shift != 0, [&]<bool HAS_SHIFT> IRS_FORCE_INLINE {
+			DensifyHashes<HAS_SEL, HAS_SHIFT>(hashes_v, state.hashes_dense_v, row_sel, input_count, bucket_shift,
+			                                  bitmask);
+		});
+	});
 
 	// the number of keys that match for all iterations of the following loop
 	idx_t match_count = 0;
@@ -581,8 +543,9 @@ idx_t JoinHashTable::SelectProbeCandidates(ProbeState &state, Vector &first_key,
 	if (!state.probe_filter_stats) {
 		float threshold;
 		idx_t vectors_to_check;
-		GetThresholdAndVectorsToCheck(probe_filter_type == ProbeFilterType::PRF ? SelectivityOptionalFilterType::PRF
-		                                                                        : SelectivityOptionalFilterType::BF,
+		GetThresholdAndVectorsToCheck(probe_filter_type == ProbeFilterType::PREFIX_RANGE
+		                                  ? SelectivityOptionalFilterType::PRF
+		                                  : SelectivityOptionalFilterType::BF,
 		                              threshold, vectors_to_check);
 		state.probe_filter_stats =
 		    std::make_unique<SelectivityOptionalFilterState::SelectivityStats>(vectors_to_check, threshold);
@@ -599,15 +562,12 @@ idx_t JoinHashTable::SelectProbeCandidates(ProbeState &state, Vector &first_key,
 	auto &filter_sel = state.probe_filter_sel;
 	D_ASSERT(!sel || sel.get() != &filter_sel);
 	idx_t approved;
-	if (probe_filter_type == ProbeFilterType::PRF) {
-		auto &filter = *prefix_range_filters[0];
-		approved = sel ? filter.LookupKeys(first_key, *sel, filter_sel, count)
-		               : filter.LookupKeys(first_key, filter_sel, count);
+	if (probe_filter_type == ProbeFilterType::PREFIX_RANGE) {
+		approved = prefix_range_filters[0]->LookupKeys(first_key, sel, filter_sel, count);
 	} else if (hashes.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-		approved = probe_bloom_filter->LookupOne(*ConstantVector::GetData<hash_t>(hashes)) ? count : 0;
+		approved = probe_bloom_filter->GetReadView().LookupOne(*ConstantVector::GetData<hash_t>(hashes)) ? count : 0;
 	} else {
-		approved = sel ? probe_bloom_filter->LookupHashes(hashes, *sel, filter_sel, count)
-		               : probe_bloom_filter->LookupHashes(hashes, filter_sel, count);
+		approved = probe_bloom_filter->GetReadView().LookupHashes(hashes, sel, filter_sel, count);
 	}
 	stats.Update(approved, count);
 	if (approved < count && sel) {
@@ -631,7 +591,7 @@ void JoinHashTable::GetRowPointers(DataChunk &keys, TupleDataChunkState &key_sta
 		return;
 	}
 	auto &hashes = precomputed_hashes ? *precomputed_hashes : state.hashes;
-	const auto filter_before_hash = !precomputed_hashes && probe_filter_type == ProbeFilterType::PRF;
+	const auto filter_before_hash = !precomputed_hashes && probe_filter_type == ProbeFilterType::PREFIX_RANGE;
 	if (!precomputed_hashes && !filter_before_hash) {
 		Hash(keys, sel ? *sel : *FlatVector::IncrementalSelectionVector(), count, hashes);
 	}
@@ -657,29 +617,35 @@ void JoinHashTable::GetRowPointers(DataChunk &keys, TupleDataChunkState &key_sta
 		}
 	}
 	auto entries = GetEntries();
-	if (UseSalt()) {
-		GetRowPointersInternal<true>(keys, key_state, state, hashes, sel, count, *this, entries, pointers_result_v,
-		                             match_sel, has_sel);
+	irs::Resolve(UseSalt(), [&]<bool USE_SALTS> IRS_FORCE_INLINE {
+		GetRowPointersInternal<USE_SALTS>(keys, key_state, state, hashes, sel, count, *this, entries, pointers_result_v,
+		                                  match_sel, has_sel);
+	});
+}
+
+static void HashKey(Vector &key, const SelectionVector &sel, idx_t count, Vector &hashes) {
+	if (count == key.size()) {
+		// no null values are filtered: use regular hash functions
+		VectorOperations::Hash(key, hashes, count);
 	} else {
-		GetRowPointersInternal<false>(keys, key_state, state, hashes, sel, count, *this, entries, pointers_result_v,
-		                              match_sel, has_sel);
+		// null values were filtered: use selection vector
+		VectorOperations::Hash(key, hashes, sel, count);
 	}
 }
 
-void JoinHashTable::Hash(DataChunk &keys, const SelectionVector &sel, idx_t count, Vector &hashes) {
-	if (count == keys.size()) {
-		// no null values are filtered: use regular hash functions
-		VectorOperations::Hash(keys.data[0], hashes, count);
-		for (idx_t i = 1; i < equality_types.size(); i++) {
+void JoinHashTable::CombineKeyHashes(DataChunk &keys, const SelectionVector &sel, idx_t count, Vector &hashes) const {
+	for (idx_t i = 1; i < equality_types.size(); i++) {
+		if (count == keys.size()) {
 			VectorOperations::CombineHash(hashes, keys.data[i], count);
-		}
-	} else {
-		// null values were filtered: use selection vector
-		VectorOperations::Hash(keys.data[0], hashes, sel, count);
-		for (idx_t i = 1; i < equality_types.size(); i++) {
+		} else {
 			VectorOperations::CombineHash(hashes, keys.data[i], sel, count);
 		}
 	}
+}
+
+void JoinHashTable::Hash(DataChunk &keys, const SelectionVector &sel, idx_t count, Vector &hashes) const {
+	HashKey(keys.data[0], sel, count, hashes);
+	CombineKeyHashes(keys, sel, count, hashes);
 }
 
 static idx_t FilterNullValues(UnifiedVectorFormat &vdata, const SelectionVector &sel, idx_t count,
@@ -710,52 +676,35 @@ static uint8_t DictIndexWidth(idx_t dict_size) {
 	return sizeof(uint32_t);
 }
 
-template <class INDEX_T>
-static void ScatterDictIndices(const SelectionVector &dict_sel, idx_t count, Vector &result) {
-	auto idx_data = FlatVector::GetDataMutable<INDEX_T>(result);
-	for (idx_t r = 0; r < count; r++) {
-		idx_data[r] = UnsafeNumericCast<INDEX_T>(dict_sel.get_index(r));
+struct DictIndexAxis : irs::Axis<uint8_t {1}, uint8_t {2}, uint8_t {4}> {
+	static constexpr uint8_t Of(const uint8_t index_width) noexcept {
+		return index_width;
 	}
-}
+	template <uint8_t WIDTH, typename F>
+	IRS_FORCE_INLINE static decltype(auto) Call(F &&f) {
+		using Wide = std::conditional_t<WIDTH == 2, uint16_t, uint32_t>;
+		return std::forward<F>(f).template operator()<std::conditional_t<WIDTH == 1, uint8_t, Wide>>();
+	}
+};
 
 static void ScatterDictIndices(uint8_t index_width, const SelectionVector &dict_sel, idx_t count, Vector &result) {
-	switch (index_width) {
-	case sizeof(uint8_t):
-		ScatterDictIndices<uint8_t>(dict_sel, count, result);
-		break;
-	case sizeof(uint16_t):
-		ScatterDictIndices<uint16_t>(dict_sel, count, result);
-		break;
-	default:
-		ScatterDictIndices<uint32_t>(dict_sel, count, result);
-		break;
-	}
+	irs::Resolve<DictIndexAxis>(index_width, [&]<typename INDEX_T> {
+		auto idx_data = FlatVector::GetDataMutable<INDEX_T>(result);
+		for (idx_t r = 0; r < count; r++) {
+			idx_data[r] = UnsafeNumericCast<INDEX_T>(dict_sel.get_index(r));
+		}
+	});
 }
 
-//! Load the per-match dict index (width INDEX_T) from each matched row's slot at col_offset into build_sel_vec
-template <class INDEX_T>
-static void LoadDictIndices(const data_ptr_t *ptrs, const JoinBuildSelection &selection, idx_t col_offset,
-                            SelectionVector &build_sel_vec) {
-	for (idx_t i = 0; i < selection.match_count; i++) {
-		build_sel_vec.set_index(selection.output.get_index(i),
-		                        Load<INDEX_T>(ptrs[selection.rows.get_index(i)] + col_offset));
-	}
-}
-
-//! Dispatch on the chosen index width (1/2/4 B) to the matching templated LoadDictIndices
+//! Load the per-match dict index from each matched row's slot at col_offset into build_sel_vec
 static void LoadDictIndices(uint8_t index_width, const data_ptr_t *ptrs, const JoinBuildSelection &selection,
                             idx_t col_offset, SelectionVector &build_sel_vec) {
-	switch (index_width) {
-	case sizeof(uint8_t):
-		LoadDictIndices<uint8_t>(ptrs, selection, col_offset, build_sel_vec);
-		break;
-	case sizeof(uint16_t):
-		LoadDictIndices<uint16_t>(ptrs, selection, col_offset, build_sel_vec);
-		break;
-	default:
-		LoadDictIndices<uint32_t>(ptrs, selection, col_offset, build_sel_vec);
-		break;
-	}
+	irs::Resolve<DictIndexAxis>(index_width, [&]<typename INDEX_T> {
+		for (idx_t i = 0; i < selection.match_count; i++) {
+			build_sel_vec.set_index(selection.output.get_index(i),
+			                        Load<INDEX_T>(ptrs[selection.rows.get_index(i)] + col_offset));
+		}
+	});
 }
 
 bool JoinHashTable::ColumnReferencedByResidual(idx_t build_col_idx) const {
@@ -904,13 +853,6 @@ static bool MarkJoinKeysHaveNull(DataChunk &keys, optional_ptr<bool> rows_with_n
 	return has_null;
 }
 
-JoinHashTable::BuildState &JoinHashTable::GetBuildState() {
-	if (!build_state) {
-		build_state = std::make_unique<BuildState>(*this);
-	}
-	return *build_state;
-}
-
 void JoinHashTable::Build(PartitionedTupleDataAppendState &append_state, DataChunk &keys, DataChunk &payload) {
 	D_ASSERT(!finalized);
 	D_ASSERT(keys.size() == payload.size());
@@ -948,17 +890,14 @@ void JoinHashTable::Build(PartitionedTupleDataAppendState &append_state, DataChu
 	}
 
 	// build a chunk to append to the data collection [keys, payload, (optional "found" boolean), hash]
-	auto &state = GetBuildState();
-	state.source.Reset();
+	if (!build_state) {
+		build_state.emplace(*this);
+	}
+	auto &state = *build_state;
 	state.hashes.Reset();
 	state.dictionary_indices.Reset();
 	auto &source_chunk = state.source;
-	struct ReleaseSource {
-		DataChunk &source;
-		~ReleaseSource() {
-			source.Reset();
-		}
-	} release {source_chunk};
+	absl::Cleanup release = [&] { source_chunk.Reset(); };
 	for (idx_t i = 0; i < keys.ColumnCount(); i++) {
 		source_chunk.data[i].Reference(keys.data[i]);
 	}
@@ -1002,30 +941,20 @@ void JoinHashTable::Build(PartitionedTupleDataAppendState &append_state, DataChu
 
 	// hash the keys and obtain an entry in the list
 	// note that we only hash the keys used in the equality comparison
-	Hash(keys, *current_sel, added_count, hash_values);
-	if (!bloom_filters.empty() && HasSingleEqualityKey()) {
-		// The hash-table hashes already describe this one key.
-		auto &filter = bloom_filters[0];
-		if (filter) {
-			filter->InsertHashes(hash_values, *current_sel, added_count);
+	HashKey(keys.data[0], *current_sel, added_count, hash_values);
+	for (idx_t key_idx = 0; key_idx < bloom_filters.size(); key_idx++) {
+		auto &filter = bloom_filters[key_idx];
+		if (!filter) {
+			continue;
 		}
-	} else if (!bloom_filters.empty()) {
-		// the per-key-column filters of an external join with several equality keys
-		auto &key_hashes = state.hashes.data[1];
-		for (idx_t key_idx = 0; key_idx < bloom_filters.size(); key_idx++) {
-			auto &filter = bloom_filters[key_idx];
-			if (!filter) {
-				continue;
-			}
-			D_ASSERT(!filter->IsSealed());
-			if (added_count == keys.size()) {
-				VectorOperations::Hash(keys.data[key_idx], key_hashes, added_count);
-			} else {
-				VectorOperations::Hash(keys.data[key_idx], key_hashes, *current_sel, added_count);
-			}
-			filter->InsertHashes(key_hashes, *current_sel, added_count);
+		D_ASSERT(!filter->IsSealed());
+		auto &key_hashes = state.hashes.data[key_idx == 0 ? 0 : 1];
+		if (key_idx != 0) {
+			HashKey(keys.data[key_idx], *current_sel, added_count, key_hashes);
 		}
+		filter->InsertHashes(key_hashes, *current_sel, added_count);
 	}
+	CombineKeyHashes(keys, *current_sel, added_count, hash_values);
 
 	// Re-reference and ToUnifiedFormat the hash column after computing it
 	source_chunk.data[col_offset].Reference(hash_values);
@@ -1239,10 +1168,8 @@ static void InsertHashesLoop(unsafe_optional_ptr<std::atomic<ht_entry_t>> entrie
 		idx_t salt_match_count = 0;
 
 		// iterate over each entry to find out whether it belongs to an existing list or will start a new list
-		for (idx_t i = 0; i < remaining_count; i++) {
-			PrefetchHashTableEntry(i, remaining_count, [&](idx_t next_idx) {
-				return &entries.get()[ht_offsets[remaining_sel->get_index(next_idx)]];
-			});
+		const auto get_entry = [&](idx_t i) { return &entries.get()[ht_offsets[remaining_sel->get_index(i)]]; };
+		VisitPrefetched(remaining_count, true, get_entry, [&](idx_t i) {
 			const idx_t row_index = remaining_sel->get_index(i);
 			auto &ht_offset = ht_offsets[row_index];
 			auto &salt = hash_salts[row_index];
@@ -1289,7 +1216,7 @@ static void InsertHashesLoop(unsafe_optional_ptr<std::atomic<ht_entry_t>> entrie
 				rhs_row_locations[salt_match_count] = entry.GetPointer();
 				salt_match_count += 1;
 			}
-		}
+		});
 
 		// at this step, for all the rows to insert we stepped either until we found an empty entry or an entry with
 		// a matching salt, we now need to compare the keys for the ones that have a matching salt
@@ -1324,11 +1251,9 @@ void JoinHashTable::InsertHashes(Vector &hashes_v, TupleDataChunkState &chunk_st
 	}
 	auto atomic_entries = GetAtomicEntries();
 	auto &row_locations = chunk_state.row_locations;
-	if (parallel) {
-		InsertHashesLoop<true>(atomic_entries, row_locations, hashes_v, insert_state, *data_collection, *this);
-	} else {
-		InsertHashesLoop<false>(atomic_entries, row_locations, hashes_v, insert_state, *data_collection, *this);
-	}
+	irs::Resolve(parallel, [&]<bool PARALLEL> IRS_FORCE_INLINE {
+		InsertHashesLoop<PARALLEL>(atomic_entries, row_locations, hashes_v, insert_state, *data_collection, *this);
+	});
 }
 
 void JoinHashTable::TryInitializeExactProbeFilter(idx_t estimated_probe_count, const Value &min, const Value &max) {
@@ -1352,13 +1277,13 @@ void JoinHashTable::TryInitializeExactProbeFilter(idx_t estimated_probe_count, c
 		return;
 	}
 	InitializePrefixRangeFilter(0, min, max, span.lower + 1);
-	probe_filter_type = ProbeFilterType::PRF;
+	probe_filter_type = ProbeFilterType::PREFIX_RANGE;
 }
 
 void JoinHashTable::MarkPrefixRangeFilterPublished(idx_t key_idx) {
 	GetPrefixRangeFilter(key_idx)->MarkPublished();
 	// The scan now applies this optional filter. The join still verifies every row it receives.
-	if (key_idx == 0 && probe_filter_type == ProbeFilterType::PRF) {
+	if (key_idx == 0 && probe_filter_type == ProbeFilterType::PREFIX_RANGE) {
 		probe_filter_type = ProbeFilterType::NONE;
 	}
 }
@@ -1429,13 +1354,13 @@ void JoinHashTable::InitializeProbeFilter(idx_t estimated_probe_count, const Val
 		// A lossy bitmap that can be more than half full may pass most in-range probes, even for sparse keys.
 		if (values_per_bit == 1 || Count() <= bit_count / 2) {
 			InitializePrefixRangeFilter(0, min, max, MAX_PROBE_PRF_BITS);
-			probe_filter_type = ProbeFilterType::PRF;
+			probe_filter_type = ProbeFilterType::PREFIX_RANGE;
 			return;
 		}
 	}
 	probe_bloom_filter = std::make_unique<BloomFilter>();
 	probe_bloom_filter->Initialize(context, Count(), JoinFilterPushdownInfo::GetMemoryBudget(context));
-	probe_filter_type = ProbeFilterType::BF;
+	probe_filter_type = ProbeFilterType::BLOOM_FILTER;
 }
 
 void JoinHashTable::InitializeBloomFilters(const std::vector<idx_t> &key_idxs, idx_t build_estimate, idx_t memory_budget) {
@@ -1552,21 +1477,12 @@ bool JoinHashTable::TryInitializePerfectHashTable() {
 	if (candidate && candidate->Initialize(buffer_manager.GetBufferAllocator(), Count(), PointerTableSize(Count()))) {
 		perfect_hash_table = std::move(candidate);
 	}
-	std::string backend = "hash";
-	if (perfect_hash_table) {
-		switch (perfect_hash_table->GetType()) {
-		case PerfectHashJoinTable::Type::BITMAP:
-			backend = "bitmap";
-			break;
-		case PerfectHashJoinTable::Type::ROWS:
-			backend = "direct";
-			break;
-		case PerfectHashJoinTable::Type::DICTIONARY:
-			throw InternalException("Dictionary lookup must be initialized from row pointers");
-		}
-	}
-	DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalHashJoin", "Lookup", {{"backend", backend}});
-	return perfect_hash_table != nullptr;
+	D_ASSERT(!UsesDictionaryLookup());
+	DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalHashJoin", "Lookup",
+	           {{"backend", !perfect_hash_table             ? "hash"
+	                        : perfect_hash_table->IsBitmap() ? "bitmap"
+	                                                         : "direct"}});
+	return bool(perfect_hash_table);
 }
 
 void JoinHashTable::AllocatePointerTable(bool use_radix_layout) {
@@ -1579,11 +1495,9 @@ void JoinHashTable::AllocatePointerTable(bool use_radix_layout) {
 	}
 	const auto lookup_size = perfect_hash_table ? perfect_hash_table->SizeInBytes() : capacity * sizeof(uint64_t);
 	DUCKDB_LOG(context, PhysicalOperatorLogType, op, "JoinHashTable", "Build",
-	           {{"rows", std::to_string(data_collection->Count())},
-	            {"size", std::to_string(data_collection->SizeInBytes() + lookup_size)},
-	            {"probe_filter", probe_filter_type == ProbeFilterType::BF    ? "BLOOM_FILTER"
-	                             : probe_filter_type == ProbeFilterType::PRF ? "PREFIX_RANGE"
-	                                                                         : "NONE"}});
+	           {{"rows", absl::StrCat(data_collection->Count())},
+	            {"size", absl::StrCat(data_collection->SizeInBytes() + lookup_size)},
+	            {"probe_filter", std::string(magic_enum::enum_name(probe_filter_type))}});
 }
 
 void JoinHashTable::AllocateHashMap(bool use_radix_layout) {
@@ -1665,7 +1579,6 @@ void JoinHashTable::Finalize(idx_t chunk_idx_from, idx_t chunk_idx_to, bool para
 		bool has_chains = false;
 		do {
 			auto &chunk_state = iterator.GetChunkState();
-			InitializeMatchFlags(chunk_state.row_locations);
 			has_chains |= perfect_hash_table->Insert(chunk_state.row_locations, *layout_ptr, pointer_offset, parallel);
 			if (prefix_range_states) {
 				InsertPrefixRangeChunk(chunk_state, iterator.GetCurrentChunkCount(), *prefix_range_states,
@@ -1689,7 +1602,6 @@ void JoinHashTable::Finalize(idx_t chunk_idx_from, idx_t chunk_idx_to, bool para
 	do {
 		const auto count = iterator.GetCurrentChunkCount();
 		TupleDataChunkState &chunk_state = iterator.GetChunkState();
-		InitializeMatchFlags(chunk_state.row_locations);
 
 		{
 			auto hash_data = FlatVector::Writer<hash_t>(hashes, count_t(count));
@@ -1753,13 +1665,13 @@ bool JoinHashTable::TryProbePerfectHashTable(ScanStructure &scan_structure, Data
 	case PerfectHashJoinTable::Type::ROWS:
 		return false;
 	case PerfectHashJoinTable::Type::DICTIONARY:
-		if (!scan_structure.dictionary_selection) {
-			scan_structure.dictionary_selection = std::make_unique<SelectionVector>(STANDARD_VECTOR_SIZE);
+		if (!scan_structure.dictionary_selection.IsSet()) {
+			scan_structure.dictionary_selection.Initialize(STANDARD_VECTOR_SIZE);
 		}
 		scan_structure.is_null = false;
 		scan_structure.finished = false;
 		scan_structure.count = perfect_hash_table->ProbeDictionary(keys.data[0], scan_structure.sel_vector,
-		                                                           *scan_structure.dictionary_selection);
+		                                                           scan_structure.dictionary_selection);
 		scan_structure.local_probe_matches += scan_structure.count;
 		return true;
 	case PerfectHashJoinTable::Type::BITMAP:
@@ -1805,8 +1717,12 @@ void JoinHashTable::Probe(ScanStructure &scan_structure, DataChunk &keys, TupleD
 		scan_structure.is_null = false;
 		scan_structure.finished = false;
 		scan_structure.count =
-		    GetPrefixRangeFilter(0)->LookupKeys(keys.data[0], scan_structure.sel_vector, keys.size());
+		    GetPrefixRangeFilter(0)->LookupKeys(keys.data[0], nullptr, scan_structure.sel_vector, keys.size());
 		scan_structure.local_probe_matches += scan_structure.count;
+		return;
+	}
+	// Direct membership and dictionary loops already read constant keys cheaply and need no cached row resolution.
+	if (TryProbePerfectHashTable(scan_structure, keys)) {
 		return;
 	}
 	// Compressed probes resolve distinct keys instead of using hashes for the full chunk.
@@ -1818,9 +1734,6 @@ void JoinHashTable::Probe(ScanStructure &scan_structure, DataChunk &keys, TupleD
 		if (LHSChunkIsDictionaryEligible(lhs_key) && TryProbeDictionary(scan_structure, keys, key_state, probe_state)) {
 			return;
 		}
-	}
-	if (TryProbePerfectHashTable(scan_structure, keys)) {
-		return;
 	}
 
 	optional_ptr<const SelectionVector> current_sel;
@@ -1834,10 +1747,6 @@ void JoinHashTable::Probe(ScanStructure &scan_structure, DataChunk &keys, TupleD
 
 bool JoinHashTable::TryProbeDictionary(ScanStructure &scan_structure, DataChunk &keys, TupleDataChunkState &key_state,
                                        ProbeState &probe_state) {
-	// Direct membership and dictionary loops do not need cached row resolution.
-	if (GetProbeResultType() != PerfectHashJoinTable::Type::ROWS) {
-		return false;
-	}
 	static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 20000;
 	static constexpr idx_t DICTIONARY_THRESHOLD = 2;
 
@@ -1876,8 +1785,8 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure &scan_structure, DataChunk 
 	if (dict_state.dictionary_id.empty() || dict_state.dictionary_id != dictionary_id) {
 		// new dictionary - initialize the per-id cache
 		if (dict_size > dict_state.capacity) {
-			dict_state.dictionary_results = std::make_unique<uint64_t[]>(dict_size);
-			dict_state.found_entry = std::make_unique<bool[]>(dict_size);
+			dict_state.dictionary_results = std::make_unique_for_overwrite<uint64_t[]>(dict_size);
+			dict_state.found_entry = std::make_unique_for_overwrite<bool[]>(dict_size);
 			dict_state.capacity = dict_size;
 		}
 		memset(dict_state.found_entry.get(), 0, dict_size * sizeof(bool));
@@ -1947,10 +1856,6 @@ bool JoinHashTable::TryProbeConstant(ScanStructure &scan_structure, DataChunk &k
 	if (constant_col.GetVectorType() != VectorType::CONSTANT_VECTOR) {
 		return false;
 	}
-	// Direct membership and dictionary loops already read constant keys cheaply.
-	if (GetProbeResultType() != PerfectHashJoinTable::Type::ROWS) {
-		return false;
-	}
 #ifndef DEBUG
 	if (keys.size() <= 1) {
 		// resolving once only pays off when the result fans out to multiple probe rows
@@ -1976,78 +1881,22 @@ bool JoinHashTable::TryProbeConstant(ScanStructure &scan_structure, DataChunk &k
 	return true;
 }
 
-PerfectHashJoinTable::Type JoinHashTable::GetProbeResultType() const {
-	return perfect_hash_table ? perfect_hash_table->GetType() : PerfectHashJoinTable::Type::ROWS;
-}
-
 void JoinHashTable::ResolveProbeKeys(ScanStructure &scan, DataChunk &keys, ProbeState &state,
                                      array_ptr<uint64_t> results, const SelectionVector &result_sel) {
 	auto count = keys.size();
-	switch (GetProbeResultType()) {
-	case PerfectHashJoinTable::Type::ROWS: {
-		TupleDataCollection::ToUnifiedFormat(scan.key_state, keys);
-		GetRowPointers(keys, scan.key_state, state, nullptr, nullptr, count, scan.pointers, scan.sel_vector, false);
-		const auto pointers = FlatVector::GetData<data_ptr_t>(scan.pointers);
-		for (idx_t i = 0; i < count; i++) {
-			const auto row = scan.sel_vector.get_index(i);
-			results[result_sel.get_index(row)] = cast_pointer_to_uint64(pointers[row]);
-		}
-		break;
-	}
-	case PerfectHashJoinTable::Type::DICTIONARY:
-		if (!scan.dictionary_selection) {
-			scan.dictionary_selection = std::make_unique<SelectionVector>(STANDARD_VECTOR_SIZE);
-		}
-		count = perfect_hash_table->ProbeDictionary(keys.data[0], scan.sel_vector, *scan.dictionary_selection);
-		for (idx_t i = 0; i < count; i++) {
-			results[result_sel.get_index(scan.sel_vector.get_index(i))] = scan.dictionary_selection->get_index(i) + 1;
-		}
-		break;
-	case PerfectHashJoinTable::Type::BITMAP:
-		perfect_hash_table->ProbeMembership(keys.data[0], scan.found_match);
-		for (idx_t i = 0; i < count; i++) {
-			results[result_sel.get_index(i)] = scan.found_match[i];
-		}
-		break;
+	TupleDataCollection::ToUnifiedFormat(scan.key_state, keys);
+	GetRowPointers(keys, scan.key_state, state, nullptr, nullptr, count, scan.pointers, scan.sel_vector, false);
+	const auto pointers = FlatVector::GetData<data_ptr_t>(scan.pointers);
+	for (idx_t i = 0; i < count; i++) {
+		const auto row = scan.sel_vector.get_index(i);
+		results[result_sel.get_index(row)] = cast_pointer_to_uint64(pointers[row]);
 	}
 }
 
 template <bool CONSTANT>
 void JoinHashTable::ExpandProbeResults(ScanStructure &scan, DataChunk &keys, TupleDataChunkState &key_state,
                                        array_ptr<const uint64_t> results, const SelectionVector &result_sel) {
-	scan.is_null = false;
-	scan.finished = false;
 	const auto constant_result = CONSTANT ? results[0] : 0;
-	D_ASSERT(!CONSTANT || GetProbeResultType() == PerfectHashJoinTable::Type::ROWS);
-	switch (GetProbeResultType()) {
-	case PerfectHashJoinTable::Type::BITMAP: {
-		scan.count = 0;
-		idx_t matches = 0;
-		for (idx_t i = 0; i < keys.size(); i++) {
-			scan.found_match[i] = results[result_sel.get_index(i)] != 0;
-			matches += scan.found_match[i];
-		}
-		scan.local_probe_matches += matches;
-		return;
-	}
-	case PerfectHashJoinTable::Type::DICTIONARY:
-		if (!scan.dictionary_selection) {
-			scan.dictionary_selection = std::make_unique<SelectionVector>(STANDARD_VECTOR_SIZE);
-		}
-		scan.count = 0;
-		for (idx_t i = 0; i < keys.size(); i++) {
-			const auto position = results[result_sel.get_index(i)];
-			if (position) {
-				scan.sel_vector.set_index(scan.count, i);
-				scan.dictionary_selection->set_index(scan.count++, position - 1);
-			}
-		}
-		scan.local_probe_matches += scan.count;
-		return;
-	case PerfectHashJoinTable::Type::ROWS:
-		break;
-	}
-
 	optional_ptr<const SelectionVector> current_sel;
 	InitializeScanStructure(scan, keys, key_state, current_sel);
 	if (CONSTANT && !constant_result) {
@@ -2225,10 +2074,6 @@ void ScanStructure::FlushProbeMatches() {
 	local_probe_matches = 0;
 }
 
-idx_t JoinHashTable::GetTotalProbeMatches() const {
-	return probe_matches.GetTotal();
-}
-
 idx_t ScanStructure::ApplyResidualPredicate(DataChunk &probe_data, SelectionVector &match_sel, idx_t match_count,
                                             optional_ptr<SelectionVector> no_match_sel, idx_t no_match_offset) {
 	D_ASSERT(residual_state);
@@ -2300,31 +2145,11 @@ idx_t ScanStructure::ScanInnerJoin(DataChunk &keys, DataChunk &probe_data, Selec
 	}
 }
 
+//! The next row of an equality chain; once the dictionary is materialized, a row holds its position among the links
 template <bool DICTIONARY>
-data_ptr_t JoinHashTable::GetNextPointer(data_ptr_t row) const {
-	if (DICTIONARY) {
-		if (!materialized_dictionary->next_pointers.get()) {
-			return nullptr;
-		}
-		const auto links = reinterpret_cast<const data_ptr_t *>(materialized_dictionary->next_pointers.get());
-		return links[Load<uint32_t>(row + pointer_offset)];
-	}
-	return LoadPointer(row + pointer_offset);
-}
-
-template <bool DICTIONARY>
-idx_t JoinHashTable::AdvancePointers(Vector &pointers, SelectionVector &out_sel, const SelectionVector &sel,
-                                     idx_t count) const {
-	idx_t new_count = 0;
-	auto ptrs = FlatVector::GetDataMutable<data_ptr_t>(pointers);
-	for (idx_t i = 0; i < count; i++) {
-		const auto idx = sel.get_index(i);
-		ptrs[idx] = GetNextPointer<DICTIONARY>(ptrs[idx]);
-		if (ptrs[idx]) {
-			out_sel.set_index(new_count++, idx);
-		}
-	}
-	return new_count;
+IRS_FORCE_INLINE static data_ptr_t NextInChain(const data_ptr_t row, const idx_t pointer_offset,
+                                               const data_ptr_t *links) {
+	return DICTIONARY ? links[Load<uint32_t>(row + pointer_offset)] : LoadPointer(row + pointer_offset);
 }
 
 idx_t JoinHashTable::AdvancePointers(Vector &pointers, SelectionVector &out_sel, const SelectionVector &sel,
@@ -2332,8 +2157,21 @@ idx_t JoinHashTable::AdvancePointers(Vector &pointers, SelectionVector &out_sel,
 	if (!chains_longer_than_one.load(std::memory_order_relaxed)) {
 		return 0;
 	}
-	return materialized_dictionary ? AdvancePointers<true>(pointers, out_sel, sel, count)
-	                               : AdvancePointers<false>(pointers, out_sel, sel, count);
+	const auto offset = pointer_offset;
+	const auto links = materialized_dictionary ? materialized_dictionary->Links() : nullptr;
+	const auto ptrs = FlatVector::GetDataMutable<data_ptr_t>(pointers);
+	return irs::Resolve(links, [&]<bool DICTIONARY> {
+		idx_t new_count = 0;
+		for (idx_t i = 0; i < count; i++) {
+			const auto idx = sel.get_index(i);
+			const auto next = NextInChain<DICTIONARY>(ptrs[idx], offset, links);
+			ptrs[idx] = next;
+			if (next) {
+				out_sel.set_index(new_count++, idx);
+			}
+		}
+		return new_count;
+	});
 }
 
 void ScanStructure::AdvancePointers(const SelectionVector &sel, idx_t sel_count) {
@@ -2348,15 +2186,6 @@ void ScanStructure::GatherResult(Vector &result, const SelectionVector &sel_vect
                                  const idx_t col_idx) {
 	ht.data_collection->Gather(pointers, sel_vector, count, col_idx, result, *FlatVector::IncrementalSelectionVector(),
 	                           nullptr);
-}
-
-static bool HasNestedDictionary(const std::vector<buffer_ptr<DictionaryEntry>> &dictionaries) {
-	for (const auto &entry : dictionaries) {
-		if (entry->data.GetType().IsNested()) {
-			return true;
-		}
-	}
-	return false;
 }
 
 static bool SelectionCoversDictionary(const data_ptr_t *row_ptrs, const SelectionVector &ptr_sel, idx_t count,
@@ -2375,17 +2204,12 @@ static bool SelectionCoversDictionary(const data_ptr_t *row_ptrs, const Selectio
 	return selected.CheckAllValid(dictionary_size);
 }
 
-void JoinHashTable::GatherRHS(Vector &row_ptrs, const SelectionVector &ptr_sel, const idx_t count, DataChunk &result,
-                              idx_t rhs_col_offset, DictionaryOwnershipCache &dictionary_state) const {
-	GatherRHS(row_ptrs, JoinBuildSelection(ptr_sel, count), result, rhs_col_offset, dictionary_state);
-}
-
 void JoinHashTable::GatherRHS(Vector &row_ptrs, const JoinBuildSelection &selection, DataChunk &result,
                               idx_t rhs_col_offset, DictionaryOwnershipCache &dictionary_state) const {
 	const auto ptrs = FlatVector::GetData<data_ptr_t>(row_ptrs);
 	if (materialized_dictionary) {
 		// Nested consumers may process all backing children, including those absent from the selection.
-		if (!HasNestedDictionary(materialized_dictionary->columns) ||
+		if (!materialized_dictionary->has_nested ||
 		    (selection.match_count == selection.count &&
 		     SelectionCoversDictionary(ptrs, selection.rows, selection.match_count, pointer_offset, Count()))) {
 			EmitDictVectors(ptrs, selection, result, rhs_col_offset, dictionary_state);
@@ -2496,7 +2320,7 @@ void ScanStructure::NextDictionaryJoin(DataChunk &probe_data, DataChunk &result)
 	D_ASSERT(result.ColumnCount() == ht.lhs_output_in_probe.size() + ht.output_columns.size());
 	if (count > 0) {
 		ProjectProbeColumns(probe_data, sel_vector, count, result, count == probe_data.size());
-		ht.EmitDictVectors(*dictionary_selection, count, result, ht.lhs_output_in_probe.size(),
+		ht.EmitDictVectors(dictionary_selection, count, result, ht.lhs_output_in_probe.size(),
 		                   dictionary_gather_state);
 	}
 	count = 0;
@@ -2557,8 +2381,8 @@ void ScanStructure::NextInnerJoin(DataChunk &keys, DataChunk &probe_data, DataCh
 					    SelectionIsFullIdentity(chain_match_sel_vector, result_count, probe_data.size());
 					ProjectProbeColumns(probe_data, chain_match_sel_vector, result_count, result, full_identity);
 					// on the RHS, we need to fetch the data from the hash table
-					ht.GatherRHS(pointers, chain_match_sel_vector, result_count, result, ht.lhs_output_in_probe.size(),
-					             dictionary_gather_state);
+					ht.GatherRHS(pointers, {chain_match_sel_vector, result_count}, result,
+					             ht.lhs_output_in_probe.size(), dictionary_gather_state);
 
 					AdvancePointers();
 					return;
@@ -2577,7 +2401,7 @@ void ScanStructure::NextInnerJoin(DataChunk &keys, DataChunk &probe_data, DataCh
 		const auto full_identity = SelectionIsFullIdentity(lhs_sel_vector, base_count, probe_data.size());
 		ProjectProbeColumns(probe_data, lhs_sel_vector, base_count, result, full_identity);
 		// 2) gather RHS vectors
-		ht.GatherRHS(rhs_pointers, *FlatVector::IncrementalSelectionVector(), base_count, result,
+		ht.GatherRHS(rhs_pointers, {*FlatVector::IncrementalSelectionVector(), base_count}, result,
 		             ht.lhs_output_in_probe.size(), dictionary_gather_state);
 	}
 }
@@ -2650,15 +2474,6 @@ void ScanStructure::NextAntiJoin(DataChunk &keys, DataChunk &probe_data, DataChu
 	finished = true;
 }
 
-void JoinHashTable::InitializeMatchFlags(const Vector &rows) const {
-	if (!PropagatesBuildSide(join_type) || (perfect_hash_table && perfect_hash_table->TracksMatches())) {
-		return;
-	}
-	for (auto entry : rows.Values<data_ptr_t>()) {
-		Store<bool>(false, entry.GetValue() + tuple_size);
-	}
-}
-
 void JoinHashTable::MarkMatchedRows(Vector &pointers, const SelectionVector &sel, idx_t count) const {
 	const auto rows = FlatVector::GetData<data_ptr_t>(pointers);
 	for (idx_t i = 0; i < count; i++) {
@@ -2680,27 +2495,25 @@ idx_t JoinHashTable::SelectBuildMatches(array_ptr<const data_ptr_t> rows, idx_t 
 	return count;
 }
 
-template <bool DICTIONARY>
 void JoinHashTable::MarkMatchedChains(Vector &pointers, const SelectionVector &sel, idx_t count) const {
+	const auto found_offset = tuple_size;
+	const auto offset = pointer_offset;
+	const auto links = materialized_dictionary ? materialized_dictionary->Links() : nullptr;
 	const auto ptrs = FlatVector::GetData<data_ptr_t>(pointers);
-	for (idx_t i = 0; i < count; i++) {
-		auto row = ptrs[sel.get_index(i)];
-		if (IsFound(row + tuple_size)) {
-			continue;
-		}
-		do {
-			MarkFound(row + tuple_size);
-			row = GetNextPointer<DICTIONARY>(row);
-		} while (row);
-	}
-}
-
-void JoinHashTable::MarkMatchedChains(Vector &pointers, const SelectionVector &sel, idx_t count) const {
-	if (materialized_dictionary) {
-		MarkMatchedChains<true>(pointers, sel, count);
-	} else {
-		MarkMatchedChains<false>(pointers, sel, count);
-	}
+	irs::Resolve(chains_longer_than_one.load(std::memory_order_relaxed), [&]<bool CHAINS> IRS_FORCE_INLINE {
+		irs::Resolve(links, [&]<bool DICTIONARY> {
+			for (idx_t i = 0; i < count; i++) {
+				auto row = ptrs[sel.get_index(i)];
+				if (IsFound(row + found_offset)) {
+					continue;
+				}
+				do {
+					MarkFound(row + found_offset);
+					row = CHAINS ? NextInChain<DICTIONARY>(row, offset, links) : nullptr;
+				} while (row);
+			}
+		});
+	});
 }
 
 void ScanStructure::NextRightSemiOrAntiJoin(DataChunk &keys, DataChunk &probe_data) {
@@ -3068,7 +2881,6 @@ void JoinHashTable::ScanFullOuter(JoinHTScanState &state, Vector &addresses, Dat
 	if (join_type == JoinType::RIGHT_SEMI || join_type == JoinType::RIGHT_ANTI) {
 		left_column_count = 0;
 	}
-	const auto &sel_vector = *FlatVector::IncrementalSelectionVector();
 	// set the left side as a constant NULL
 	for (idx_t i = 0; i < left_column_count; i++) {
 		Vector &vec = result.data[i];
@@ -3076,7 +2888,8 @@ void JoinHashTable::ScanFullOuter(JoinHTScanState &state, Vector &addresses, Dat
 	}
 
 	// gather the values from the RHS
-	GatherRHS(addresses, sel_vector, found_entries, result, left_column_count, state.dictionary_gather_state);
+	GatherRHS(addresses, {*FlatVector::IncrementalSelectionVector(), found_entries}, result, left_column_count,
+	          state.dictionary_gather_state);
 	// the result may have no columns, so set the count explicitly
 	result.SetChildCardinality(found_entries);
 }
@@ -3152,17 +2965,11 @@ idx_t JoinHashTable::GetTotalSize(const std::vector<std::reference_wrapper<JoinH
 	}
 
 	auto total_size = GetTotalSize(partition_sizes, partition_counts, max_partition_size, max_partition_count);
-	idx_t logical_size = 0;
-	for (const auto partition_size : partition_sizes) {
-		logical_size += partition_size;
-	}
+	const auto logical_size = absl::c_accumulate(partition_sizes, idx_t {0});
 	// Pinning the whole build retains unused capacity in every producer's row and heap blocks.
 	total_size += allocated_size > logical_size ? allocated_size - logical_size : 0;
 	if (lookup_sizing == LookupSizing::SELECTED && perfect_hash_candidate) {
-		idx_t count = 0;
-		for (const auto partition_count : partition_counts) {
-			count += partition_count;
-		}
+		const auto count = absl::c_accumulate(partition_counts, idx_t {0});
 		const auto pointer_size = PointerTableSize(count);
 		const auto perfect_size = perfect_hash_candidate->EstimateSize(count, pointer_size);
 		if (perfect_size) {
@@ -3423,12 +3230,11 @@ void JoinHashTable::ProbeAndSpill(ScanStructure &scan_structure, DataChunk &prob
                                   ProbeState &probe_state, DataChunk &probe_chunk, ProbeSpill &probe_spill,
                                   ProbeSpillLocalAppendState &spill_state, DataChunk &spill_chunk) {
 	spill_chunk.Reset();
-	if (!probe_state.spill_hashes) {
-		probe_state.spill_hashes = std::make_unique<DataChunk>();
-		probe_state.spill_hashes->Initialize(buffer_manager.GetBufferAllocator(), {LogicalType::HASH});
+	if (probe_state.spill_hashes.ColumnCount() == 0) {
+		probe_state.spill_hashes.Initialize(buffer_manager.GetBufferAllocator(), {LogicalType::HASH});
 	}
-	probe_state.spill_hashes->Reset();
-	auto &hashes = probe_state.spill_hashes->data[0];
+	probe_state.spill_hashes.Reset();
+	auto &hashes = probe_state.spill_hashes.data[0];
 	Hash(probe_keys, *FlatVector::IncrementalSelectionVector(), probe_keys.size(), hashes);
 
 	// Probe keys and output can retain this selection until the next batch has already started.
@@ -3582,6 +3388,10 @@ bool JoinHashTable::UsesDictionaryLookup() const {
 	return perfect_hash_table && perfect_hash_table->GetType() == PerfectHashJoinTable::Type::DICTIONARY;
 }
 
+bool JoinHashTable::DictionaryNeedsNull(const LogicalType &type) const {
+	return (IsLeftOuterJoin(join_type) || join_type == JoinType::SINGLE) && !type.IsNested();
+}
+
 idx_t JoinHashTable::GetDictionaryReservationSize(const PhysicalHashJoin &op, bool external,
                                                   idx_t probe_cardinality) const {
 	if (membership_lookup == MembershipLookup::ENABLED) {
@@ -3612,8 +3422,7 @@ idx_t JoinHashTable::GetDictionaryReservationSize(const PhysicalHashJoin &op, bo
 			// STRUCT applies selections to its children; ARRAY dictionary hashing loses child batching.
 			return 0;
 		}
-		const auto needs_null = IsLeftOuterJoin(join_type) || join_type == JoinType::SINGLE;
-		const auto entries = Count() + (needs_null && !type.IsNested());
+		const auto entries = Count() + DictionaryNeedsNull(type);
 		const auto row_size = GetTypeIdSize(type.InternalType());
 		if (row_size > (limit - payload_bytes) / entries) {
 			return 0;
@@ -3661,13 +3470,12 @@ void JoinHashTable::EmitDictVectors(const data_ptr_t *row_ptrs, const JoinBuildS
 	D_ASSERT(output_columns.size() == materialized_dictionary->columns.size());
 	SelectionVector build_sel_vec(selection.count);
 	if (selection.match_count < selection.count) {
-		for (idx_t i = 0; i < selection.count; i++) {
-			build_sel_vec.set_index(i, Count());
-		}
+		std::fill_n(build_sel_vec.data(), selection.count, NumericCast<sel_t>(Count()));
 	}
+	const auto position_offset = pointer_offset;
 	for (idx_t i = 0; i < selection.match_count; i++) {
 		const auto idx = selection.rows.get_index(i);
-		build_sel_vec.set_index(selection.output.get_index(i), Load<uint32_t>(row_ptrs[idx] + pointer_offset));
+		build_sel_vec.set_index(selection.output.get_index(i), Load<uint32_t>(row_ptrs[idx] + position_offset));
 	}
 	EmitDictVectors(build_sel_vec, selection.count, result, rhs_col_offset, dictionary_state);
 }
@@ -3694,12 +3502,9 @@ void JoinHashTable::BuildDictionaryArrays(const PhysicalHashJoin &op, idx_t rese
 	// collect a row pointer per build row; the TDC holds its own BufferHandles for its lifetime,
 	// and FinishEvent has already verified everything is pinned before calling us
 	Vector row_pointer_vector(LogicalType::POINTER, build_count);
-	// Partial nested selections can produce chunks without these dictionaries.
-	bool dict_on_every_chunk = true;
-	for (const auto &type : op.rhs_output_columns.col_types) {
-		dict_on_every_chunk &= !type.IsNested();
-	}
-	if (dict_on_every_chunk && CanUsePerfectDictionaryLookup()) {
+	const auto has_nested =
+	    absl::c_any_of(op.rhs_output_columns.col_types, [](const LogicalType &type) { return type.IsNested(); });
+	if (!has_nested && CanUsePerfectDictionaryLookup()) {
 		[[maybe_unused]] const auto ordered = perfect_hash_table->GetRowsInKeyOrder(
 		    array_ptr<data_ptr_t>(FlatVector::GetDataMutable<data_ptr_t>(row_pointer_vector), build_count));
 		D_ASSERT(ordered == build_count);
@@ -3715,13 +3520,16 @@ void JoinHashTable::BuildDictionaryArrays(const PhysicalHashJoin &op, idx_t rese
 	// gather RHS output columns into columnar dictionary arrays
 	const auto &sel = *FlatVector::IncrementalSelectionVector();
 	idx_t dictionary_bytes = 0;
-	std::vector<buffer_ptr<DictionaryEntry>> dictionaries;
+	auto state = std::make_unique<MaterializedDictionary>();
+	state->has_nested = has_nested;
+	state->columns.reserve(op.rhs_output_columns.col_types.size());
 	for (idx_t col_idx = 0; col_idx < op.rhs_output_columns.col_types.size(); col_idx++) {
 		const auto &type = op.rhs_output_columns.col_types[col_idx];
-		const auto needs_null = IsLeftOuterJoin(join_type) || join_type == JoinType::SINGLE;
-		const auto entry_count = build_count + (needs_null && !type.IsNested());
-		auto dict_entry = dict_on_every_chunk ? DictionaryVector::CreateReusableGlobalDictionary(type, entry_count)
-		                                      : DictionaryVector::CreateReusableDictionary(type, entry_count);
+		const auto needs_null = DictionaryNeedsNull(type);
+		const auto entry_count = build_count + needs_null;
+		// Partial nested selections can produce chunks without these dictionaries.
+		auto dict_entry = has_nested ? DictionaryVector::CreateReusableDictionary(type, entry_count)
+		                             : DictionaryVector::CreateReusableGlobalDictionary(type, entry_count);
 		if (dict_entry->data.GetAllocationSize() >
 		    DictionaryEmissionActivation::MAX_BUILD_PAYLOAD_BYTES - dictionary_bytes) {
 			return;
@@ -3745,27 +3553,27 @@ void JoinHashTable::BuildDictionaryArrays(const PhysicalHashJoin &op, idx_t rese
 			return;
 		}
 		dictionary_bytes += allocation_size;
-		dictionaries.emplace_back(std::move(dict_entry));
+		state->columns.emplace_back(std::move(dict_entry));
 	}
-	auto state = std::make_unique<MaterializedDictionary>();
-	state->columns = std::move(dictionaries);
 	const auto has_chains = chains_longer_than_one.load(std::memory_order_relaxed);
 	if (has_chains) {
 		state->next_pointers = buffer_manager.GetBufferAllocator().Allocate(build_count * sizeof(data_ptr_t));
 	}
-	const auto links = reinterpret_cast<data_ptr_t *>(state->next_pointers.get());
-	for (idx_t i = 0; i < build_count; i++) {
-		const auto next_ptr_location = row_ptrs[i] + pointer_offset;
-		if (has_chains) {
-			links[i] = LoadPointer(next_ptr_location);
+	irs::Resolve(has_chains, [&, offset = pointer_offset]<bool CHAINS> {
+		const auto links = reinterpret_cast<data_ptr_t *>(state->next_pointers.get());
+		for (idx_t i = 0; i < build_count; i++) {
+			const auto next_ptr_location = row_ptrs[i] + offset;
+			if constexpr (CHAINS) {
+				links[i] = LoadPointer(next_ptr_location);
+			}
+			Store<uint32_t>(static_cast<uint32_t>(i), next_ptr_location);
 		}
-		Store<uint32_t>(static_cast<uint32_t>(i), next_ptr_location);
-	}
+	});
 	materialized_dictionary = std::move(state);
 	D_ASSERT(GetMaterializedDictionarySize() + row_pointer_vector.GetAllocationSize() <= reservation_size);
 
 	// Nested output can fall back to native gathering, which needs the original row pointers.
-	if (CanUsePerfectDictionaryLookup() && !HasNestedDictionary(materialized_dictionary->columns)) {
+	if (!has_nested && CanUsePerfectDictionaryLookup()) {
 		perfect_hash_table->ConvertToDictionary(buffer_manager.GetBufferAllocator(), pointer_offset);
 		DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalHashJoin", "DictionaryLookup", {});
 	}

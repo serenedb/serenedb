@@ -7,292 +7,104 @@
 #include "iresearch/spatial/util/function_builder.hpp"
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "iresearch/common/types/date.hpp"
+#include "iresearch/formats/shapefile.hpp"
 #include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
+#include <simdutf.h>
 
-#include "utf8proc_wrapper.hpp"
-
-#include "shapefil.h"
-
-void SASetupDefaultHooks(SAHooks *hooks) {
-	// Should never be called, use OpenLL and pass in the hooks
-	D_ASSERT(false);
-}
+#include <bit>
+#include <optional>
+#include <span>
+#include <utility>
 
 namespace duckdb {
 
 namespace {
 
+namespace shp = irs::shapefile;
+
 //######################################################################################################################
-// Shapefile Utilities and Wrappers
+// Shapefile Utilities
 //######################################################################################################################
 
-struct SHPHandleDeleter {
-	void operator()(SHPInfo *info) const {
-		if (info) {
-			SHPClose(info);
-		}
-	}
-};
-using SHPHandlePtr = std::unique_ptr<SHPInfo, SHPHandleDeleter>;
-
-struct DBFHandleDeleter {
-	void operator()(DBFInfo *info) const {
-		if (info) {
-			DBFClose(info);
-		}
-	}
-};
-using DBFHandlePtr = std::unique_ptr<DBFInfo, DBFHandleDeleter>;
-
-struct SHPObjectDeleter {
-	void operator()(SHPObject *obj) const {
-		if (obj) {
-			SHPDestroyObject(obj);
-		}
-	}
-};
-using SHPObjectPtr = std::unique_ptr<SHPObject, SHPObjectDeleter>;
-
-enum class AttributeEncoding {
+enum class AttributeEncoding : uint8_t {
 	UTF8,
 	LATIN1,
 	BLOB,
 };
 
-// TODO: DuckDB can do this natively now. We dont need this.
-struct EncodingUtil {
-	static inline uint8_t GetUTF8ByteLength(data_t first_char) {
-		if (first_char < 0x80)
-			return 1;
-		if (!(first_char & 0x20))
-			return 2;
-		if (!(first_char & 0x10))
-			return 3;
-		if (!(first_char & 0x08))
-			return 4;
-		if (!(first_char & 0x04))
-			return 5;
-		return 6;
+constexpr uint64_t kMaxShapeBytes = 64 << 20;
+constexpr fast_float::parse_options kIntegerSyntax {fast_float::chars_format::allow_leading_plus};
+constexpr fast_float::parse_options kDoubleSyntax {fast_float::chars_format::general |
+                                                   fast_float::chars_format::allow_leading_plus};
+
+std::optional<AttributeEncoding> ParseEncoding(std::string_view name) {
+	const auto lower = absl::AsciiStrToLower(name);
+	if (lower == "utf-8") {
+		return AttributeEncoding::UTF8;
 	}
-	static inline data_t UTF8ToLatin1Char(const_data_ptr_t ptr) {
-		auto len = GetUTF8ByteLength(*ptr);
-		if (len == 1) {
-			return *ptr;
+	if (lower == "iso-8859-1") {
+		return AttributeEncoding::LATIN1;
+	}
+	if (lower == "blob") {
+		return AttributeEncoding::BLOB;
+	}
+	return std::nullopt;
+}
+
+const void *Vertices(const shp::Shape &shape, uint32_t first, uint32_t count, ArenaAllocator &arena) {
+	if constexpr (std::endian::native == std::endian::little) {
+		return shape.points + first * 2 * sizeof(double);
+	} else {
+		auto vertices = reinterpret_cast<double *>(arena.AllocateAligned(count * 2 * sizeof(double)));
+		for (uint32_t i = 0; i < count; i++) {
+			vertices[i * 2] = shp::PointX(shape, first + i);
+			vertices[i * 2 + 1] = shp::PointY(shape, first + i);
 		}
-		uint32_t res = static_cast<data_t>(*ptr & (0xff >> (len + 1))) << ((len - 1) * 6);
-		while (--len) {
-			res |= (*(++ptr) - 0x80) << ((len - 1) * 6);
-		}
-		// TODO: Throw exception instead if character can't be encoded?
-		return res > 0xff ? '?' : static_cast<data_t>(res);
-	}
-
-	// Convert UTF-8 to ISO-8859-1
-	// out must be at least the size of in
-	static void UTF8ToLatin1Buffer(const_data_ptr_t in, data_ptr_t out) {
-		while (*in) {
-			*out++ = UTF8ToLatin1Char(in);
-		}
-		*out = 0;
-	}
-
-	// convert ISO-8859-1 to UTF-8
-	// mind = blown
-	// out must be at least 2x the size of in
-	static idx_t LatinToUTF8Buffer(const_data_ptr_t in, data_ptr_t out) {
-		idx_t len = 0;
-		while (*in) {
-			if (*in < 128) {
-				*out++ = *in++;
-				len += 1;
-			} else {
-				*out++ = 0xc2 + (*in > 0xbf);
-				*out++ = (*in++ & 0x3f) + 0x80;
-				len += 2;
-			}
-		}
-		return len;
-	}
-};
-
-//======================================================================================================================
-// File System Hooks
-//======================================================================================================================
-struct ShapefileIO {
-	explicit ShapefileIO(FileSystem &fs_p) : fs(fs_p) {
-	}
-
-	FileSystem &fs;
-	std::string error;
-	ErrorData open_error;
-};
-
-SAFile DuckDBShapefileOpen(void *userData, const char *filename, const char *access_mode) {
-	auto &io = *static_cast<ShapefileIO *>(userData);
-	try {
-		const auto flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS;
-		auto file_handle = io.fs.OpenFile(filename, flags);
-		if (!file_handle) {
-			return nullptr;
-		}
-		return reinterpret_cast<SAFile>(file_handle.release());
-	} catch (std::exception &ex) {
-		if (!io.open_error.HasError()) {
-			io.open_error = ErrorData(ex);
-		}
-		return nullptr;
+		return vertices;
 	}
 }
 
-SAOffset DuckDBShapefileRead(void *p, SAOffset size, SAOffset nmemb, SAFile file) {
-	const auto handle = reinterpret_cast<FileHandle *>(file);
-	const auto read_bytes = handle->Read(p, size * nmemb);
-	return read_bytes / size;
+sgl::geometry *NewPart(ArenaAllocator &arena, sgl::geometry_type type) {
+	return new (arena.AllocateAligned(sizeof(sgl::geometry))) sgl::geometry(type, false, false);
 }
 
-SAOffset DuckDBShapefileWrite(const void *p, SAOffset size, SAOffset nmemb, SAFile file) {
-	const auto handle = reinterpret_cast<FileHandle *>(file);
-	const auto written_bytes = handle->Write(const_cast<void *>(p), size * nmemb);
-	return written_bytes / size;
+uint32_t PartEnd(const shp::Shape &shape, uint32_t part) {
+	return part + 1 == shape.part_count ? shape.point_count : shp::PartStart(shape, part + 1);
 }
 
-SAOffset DuckDBShapefileSeek(SAFile file, SAOffset offset, int whence) {
-	const auto file_handle = reinterpret_cast<FileHandle *>(file);
-	switch (whence) {
-	case SEEK_SET:
-		file_handle->Seek(offset);
-		break;
-	case SEEK_CUR:
-		file_handle->Seek(file_handle->SeekPosition() + offset);
-		break;
-	case SEEK_END:
-		file_handle->Seek(file_handle->GetFileSize() + offset);
-		break;
-	default:
-		throw InternalException("Unknown seek type");
-	}
-	return 0;
+[[noreturn]] void ThrowInvalidEncoding(std::string_view encoding) {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("invalid encoding \"", encoding, "\""),
+	                ERR_HINT("Valid encodings are \"utf-8\", \"iso-8859-1\" and \"blob\"."));
 }
 
-SAOffset DuckDBShapefileTell(SAFile file) {
-	const auto handle = reinterpret_cast<FileHandle *>(file);
-	return handle->SeekPosition();
+[[noreturn]] IRS_NO_INLINE void ThrowInvalidUtf8(std::string_view field) {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+	                ERR_MSG("invalid byte sequence for encoding \"UTF8\" in field \"", field, "\""),
+	                ERR_HINT("Pass encoding => 'blob' to read the string attributes as bytes."));
 }
 
-int DuckDBShapefileFlush(SAFile file) {
-	try {
-		const auto handle = reinterpret_cast<FileHandle *>(file);
-		handle->Sync();
-		return 0;
-	} catch (...) {
-		return -1;
-	}
+[[noreturn]] IRS_NO_INLINE void ThrowInvalidDate(std::string_view field, std::string_view value, int code) {
+	THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG("invalid date \"", value, "\" in field \"", field, "\""));
 }
 
-int DuckDBShapefileClose(SAFile file) {
-	try {
-		const auto handle = reinterpret_cast<FileHandle *>(file);
-		handle->Close();
-		delete handle;
-		return 0;
-	} catch (...) {
-		return -1;
-	}
-}
-
-int DuckDBShapefileRemove(void *userData, const char *filename) {
-	try {
-		auto &fs = static_cast<ShapefileIO *>(userData)->fs;
-		const auto flags = FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS;
-		const auto file = fs.OpenFile(filename, flags);
-		if (!file) {
-			return -1;
-		}
-		const auto file_type = fs.GetFileType(*file);
-		if (file_type == FileType::FILE_TYPE_DIR) {
-			fs.RemoveDirectory(filename);
-		} else {
-			fs.RemoveFile(filename);
-		}
-		return 0;
-	} catch (...) {
-		return -1;
-	}
-}
-
-void DuckDBShapefileError(void *userData, const char *message) {
-	auto &io = *static_cast<ShapefileIO *>(userData);
-	if (io.error.empty()) {
-		io.error = message;
-	}
-}
-
-[[noreturn]] void ThrowShapefileError(const SAHooks &hooks, const std::string &fallback) {
-	const auto &io = *static_cast<const ShapefileIO *>(hooks.userData);
-	throw IOException(io.error.empty() ? fallback : io.error);
-}
-
-void CheckShapefileError(const SAHooks &hooks) {
-	if (!static_cast<const ShapefileIO *>(hooks.userData)->error.empty()) {
-		ThrowShapefileError(hooks, std::string());
-	}
-}
-
-SAHooks GetDuckDBHooks(ShapefileIO &io) {
-	SAHooks hooks;
-	hooks.FOpen = DuckDBShapefileOpen;
-	hooks.FRead = DuckDBShapefileRead;
-	hooks.FWrite = DuckDBShapefileWrite;
-	hooks.FSeek = DuckDBShapefileSeek;
-	hooks.FTell = DuckDBShapefileTell;
-	hooks.FFlush = DuckDBShapefileFlush;
-	hooks.FClose = DuckDBShapefileClose;
-	hooks.Remove = DuckDBShapefileRemove;
-
-	hooks.Error = DuckDBShapefileError;
-	hooks.Atof = std::atof;
-	hooks.userData = &io;
-	return hooks;
-}
-
-DBFHandlePtr OpenDBFFile(ShapefileIO &io, const std::string &filename) {
-	const auto hooks = GetDuckDBHooks(io);
-	const auto handle = DBFOpenLL(filename.c_str(), "rb", &hooks);
-
-	if (!handle) {
-		if (io.open_error.HasError()) {
-			io.open_error.Throw();
-		}
-		if (io.error.empty()) {
-			throw IOException("Failed to open DBF file %s", filename);
-		}
-		throw IOException("Failed to open DBF file %s: %s", filename, io.error);
-	}
-
-	return DBFHandlePtr(handle);
-}
-
-SHPHandlePtr OpenSHPFile(ShapefileIO &io, const std::string &filename) {
-	const auto hooks = GetDuckDBHooks(io);
-	const auto handle = SHPOpenLL(filename.c_str(), "rb", &hooks);
-	if (!handle) {
-		if (io.open_error.HasError()) {
-			io.open_error.Throw();
-		}
-		if (io.error.empty()) {
-			throw IOException("Failed to open SHP file %s", filename);
-		}
-		throw IOException("Failed to open SHP file %s: %s", filename, io.error);
-	}
-	return SHPHandlePtr(handle);
+[[noreturn]] IRS_NO_INLINE void ThrowOutOfRange(std::string_view field, std::string_view value) {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+	                ERR_MSG("value \"", value, "\" in field \"", field, "\" is out of range for type bigint"));
 }
 
 //######################################################################################################################
@@ -304,7 +116,6 @@ SHPHandlePtr OpenSHPFile(ShapefileIO &io, const std::string &filename) {
 //======================================================================================================================
 //
 // TODO: This does not handle Z and M values
-// TODO: also double check error reporting
 //
 struct ST_ReadSHP {
 
@@ -313,129 +124,66 @@ struct ST_ReadSHP {
 	//------------------------------------------------------------------------------------------------------------------
 	struct ShapefileBindData final : TableFunctionData {
 		std::string file_name;
-		int shape_count;
-		int shape_type;
-		double min_bound[4];
-		double max_bound[4];
-		AttributeEncoding attribute_encoding;
 		std::vector<LogicalType> attribute_types;
-
-		explicit ShapefileBindData(std::string_view file_name_p)
-		    : file_name(file_name_p), shape_count(0),
-		      shape_type(0), min_bound {0, 0, 0, 0}, max_bound {0, 0, 0, 0},
-		      attribute_encoding(AttributeEncoding::LATIN1) {
-		}
+		uint32_t shape_count = 0;
+		shp::ShapeType shape_type = shp::ShapeType::Null;
+		AttributeEncoding attribute_encoding = AttributeEncoding::LATIN1;
 	};
 
 	static std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
-	                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
-
-		const std::string_view file_name = StringValue::Get(input.inputs[0]);
-		auto result = std::make_unique<ShapefileBindData>(file_name);
+	                                          std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+		auto result = std::make_unique<ShapefileBindData>();
+		result->file_name = StringValue::Get(input.inputs[0]);
 
 		auto &fs = FileSystem::GetFileSystem(context);
-		ShapefileIO io(fs);
-		auto shp_handle = OpenSHPFile(io, result->file_name);
-
-		// Get info about the geometry
-		SHPGetInfo(shp_handle.get(), &result->shape_count, &result->shape_type, result->min_bound, result->max_bound);
-
-		// Ensure we have a supported shape type
-		auto valid_types = {SHPT_NULL, SHPT_POINT, SHPT_ARC, SHPT_POLYGON, SHPT_MULTIPOINT};
-		bool is_valid_type = false;
-		for (auto type : valid_types) {
-			if (result->shape_type == type) {
-				is_valid_type = true;
-				break;
-			}
+		const shp::ShpReader shapes(fs, result->file_name);
+		result->shape_count = shapes.Count();
+		result->shape_type = shapes.Type();
+		if (!shp::Readable(result->shape_type)) {
+			shp::ThrowUnreadable(result->file_name, result->shape_type);
 		}
-		if (!is_valid_type) {
-			throw InvalidInputException("Invalid shape type %d", result->shape_type);
-		}
-
-		const auto base_name = file_name.substr(0, file_name.find_last_of('.'));
 
 		// A standards compliant shapefile should use ISO-8859-1 encoding for attributes, but it can be overridden
 		// by a .cpg file. So check if there is a .cpg file, if so use that to determine the encoding
-		auto cpg_file = absl::StrCat(base_name, ".cpg");
+		const auto cpg_file = absl::StrCat(shp::BasePath(result->file_name), ".cpg");
 		if (fs.FileExists(cpg_file)) {
 			auto cpg_handle = fs.OpenFile(cpg_file, FileFlags::FILE_FLAGS_READ);
-			auto cpg_type = absl::AsciiStrToLower(cpg_handle->ReadLine());
-			if (cpg_type == "utf-8") {
-				result->attribute_encoding = AttributeEncoding::UTF8;
-			} else if (cpg_type == "iso-8859-1") {
-				result->attribute_encoding = AttributeEncoding::LATIN1;
-			} else {
-				// Otherwise, parse as blob
-				result->attribute_encoding = AttributeEncoding::BLOB;
-			}
+			result->attribute_encoding = ParseEncoding(cpg_handle->ReadLine()).value_or(AttributeEncoding::BLOB);
 		}
-
 		for (auto &kv : input.named_parameters) {
 			if (kv.first == "encoding") {
-				auto encoding = absl::AsciiStrToLower(StringValue::Get(kv.second));
-				if (encoding == "utf-8") {
-					result->attribute_encoding = AttributeEncoding::UTF8;
-				} else if (encoding == "iso-8859-1") {
-					result->attribute_encoding = AttributeEncoding::LATIN1;
-				} else if (encoding == "blob") {
-					// Otherwise, parse as blob
-					result->attribute_encoding = AttributeEncoding::BLOB;
-				} else {
-					std::vector<std::string> candidates = {"utf-8", "iso-8859-1", "blob"};
-					auto msg = StringUtil::CandidatesErrorMessage(candidates, encoding, "encoding");
-					throw InvalidInputException("Invalid encoding %s", encoding.c_str());
+				const auto &encoding = StringValue::Get(kv.second);
+				const auto parsed = ParseEncoding(encoding);
+				if (!parsed) {
+					ThrowInvalidEncoding(encoding);
 				}
-			}
-			if (kv.first == "spatial_filter_box") {
-				auto filter_box = StructValue::GetChildren(kv.second);
+				result->attribute_encoding = *parsed;
 			}
 		}
 
-		// Get info about the attributes
-		// Remove file extension and replace with .dbf
-		auto dbf_handle = OpenDBFFile(io, absl::StrCat(base_name, ".dbf"));
-
-		// TODO: Try to get the encoding from the dbf if there is no .cpg file
-		// auto code_page = DBFGetCodePage(dbf_handle.get());
-		// if(!has_cpg_file && code_page != 0) { }
-
-		// Then return the attributes
-		auto field_count = DBFGetFieldCount(dbf_handle.get());
-		char field_name[12]; // Max field name length is 11 + null terminator
-		int field_width = 0;
-		int field_precision = 0;
-		memset(field_name, 0, sizeof(field_name));
-
-		irs::containers::ReserveMore(names, static_cast<size_t>(field_count) + 1);
-		irs::containers::ReserveMore(return_types, static_cast<size_t>(field_count) + 1);
-		irs::containers::ReserveMore(result->attribute_types, static_cast<size_t>(field_count));
-		for (int i = 0; i < field_count; i++) {
-			auto field_type = DBFGetFieldInfo(dbf_handle.get(), i, field_name, &field_width, &field_precision);
-
+		const shp::DbfReader attributes(fs, result->file_name);
+		const auto fields = attributes.Fields();
+		irs::containers::ReserveMore(names, fields.size() + 1);
+		irs::containers::ReserveMore(return_types, fields.size() + 1);
+		irs::containers::ReserveMore(result->attribute_types, fields.size());
+		for (const auto &field : fields) {
 			const auto type = [&]() -> LogicalType {
-				switch (field_type) {
-				case FTString:
+				switch (field.kind) {
+				case shp::FieldKind::String:
 					return result->attribute_encoding == AttributeEncoding::BLOB ? LogicalType::BLOB
 					                                                              : LogicalType::VARCHAR;
-				case FTInteger:
+				case shp::FieldKind::Integer:
 					return LogicalType::INTEGER;
-				case FTDouble:
-					if (field_precision == 0 && field_width < 19) {
-						return LogicalType::BIGINT;
-					}
-					return LogicalType::DOUBLE;
-				case FTDate:
-					// Dates are stored as 8-char strings
-					// YYYYMMDD
+				case shp::FieldKind::Double:
+					return field.decimals == 0 && field.width < 19 ? LogicalType::BIGINT : LogicalType::DOUBLE;
+				case shp::FieldKind::Date:
 					return LogicalType::DATE;
-				case FTLogical:
+				case shp::FieldKind::Logical:
 					return LogicalType::BOOLEAN;
-				default:
-					throw InvalidInputException("DBF field type %d not supported", field_type);
 				}
+				std::unreachable();
 			}();
-			names.emplace_back(field_name);
+			names.emplace_back(field.name);
 			return_types.push_back(type);
 			result->attribute_types.push_back(type);
 		}
@@ -461,228 +209,129 @@ struct ST_ReadSHP {
 	// Init Global
 	//------------------------------------------------------------------------------------------------------------------
 	struct ShapefileGlobalState final : GlobalTableFunctionState {
-		int shape_idx;
-		ShapefileIO io;
-		SHPHandlePtr shp_handle;
-		DBFHandlePtr dbf_handle;
+		ShapefileGlobalState(ClientContext &context, const ShapefileBindData &bind_data,
+		                     std::vector<idx_t> column_ids_p)
+		    : shapes(FileSystem::GetFileSystem(context), bind_data.file_name),
+		      attributes(FileSystem::GetFileSystem(context), bind_data.file_name),
+		      arena(BufferAllocator::Get(context)), column_ids(std::move(column_ids_p)),
+		      geometry_column(bind_data.attribute_types.size()) {
+			for (const auto column_id : column_ids) {
+				(column_id == geometry_column ? reads_shapes : reads_attributes) = true;
+			}
+		}
+
+		shp::ShpReader shapes;
+		shp::DbfReader attributes;
 		ArenaAllocator arena;
 		std::vector<idx_t> column_ids;
-
-		explicit ShapefileGlobalState(ClientContext &context, const std::string &file_name, std::vector<idx_t> column_ids_p)
-		    : shape_idx(0), io(FileSystem::GetFileSystem(context)), arena(BufferAllocator::Get(context)),
-		      column_ids(std::move(column_ids_p)) {
-			shp_handle = OpenSHPFile(io, file_name);
-
-			// Remove file extension and replace with .dbf
-			auto dot_idx = file_name.find_last_of('.');
-			dbf_handle = OpenDBFFile(io, absl::StrCat(std::string_view(file_name).substr(0, dot_idx), ".dbf"));
-		}
+		idx_t geometry_column;
+		uint32_t shape_idx = 0;
+		bool reads_shapes = false;
+		bool reads_attributes = false;
 	};
 
 	static std::unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input) {
 		auto &bind_data = input.bind_data->Cast<ShapefileBindData>();
-		auto result = std::make_unique<ShapefileGlobalState>(context, bind_data.file_name, input.column_ids);
-		return std::move(result);
+		return std::make_unique<ShapefileGlobalState>(context, bind_data, input.column_ids);
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
 	// Geometry Conversion
 	//------------------------------------------------------------------------------------------------------------------
 	struct ConvertPoint {
-		static void Convert(sgl::geometry &point, const SHPObjectPtr &shape, ArenaAllocator &arena) {
-
-			// Create a point
+		static void Convert(sgl::geometry &point, const shp::Shape &shape, ArenaAllocator &arena) {
 			point.set_type(sgl::geometry_type::POINT);
-
-			// Allocate memory for the vertex
-			const auto vertex_mem = arena.AllocateAligned(sizeof(double) * 2);
-			const auto vertex_ptr = reinterpret_cast<double *>(vertex_mem);
-
-			// Set the vertex data
-			vertex_ptr[0] = shape->padfX[0];
-			vertex_ptr[1] = shape->padfY[0];
-
-			point.set_vertex_array(vertex_mem, 1);
+			point.set_vertex_array(Vertices(shape, 0, 1, arena), 1);
 		}
 	};
 
 	struct ConvertLineString {
-		static void Convert(sgl::geometry &line, const SHPObjectPtr &shape, ArenaAllocator &arena) {
-			if (shape->nParts == 1) {
-				// Create a line
+		static void Convert(sgl::geometry &line, const shp::Shape &shape, ArenaAllocator &arena) {
+			if (shape.part_count == 1) {
 				line.set_type(sgl::geometry_type::LINESTRING);
-
-				// Allocate memory for the vertices
-				const auto vertex_mem = arena.AllocateAligned(sizeof(double) * 2 * shape->nVertices);
-				const auto vertex_ptr = reinterpret_cast<double *>(vertex_mem);
-
-				// Set the vertex data
-				for (int i = 0; i < shape->nVertices; i++) {
-					vertex_ptr[i * 2] = shape->padfX[i];
-					vertex_ptr[i * 2 + 1] = shape->padfY[i];
-				}
-				line.set_vertex_array(vertex_mem, shape->nVertices);
-
-				// Return the line
+				line.set_vertex_array(Vertices(shape, 0, shape.point_count, arena), shape.point_count);
 				return;
 			}
-
-			// Else, create a multi-line
 			line.set_type(sgl::geometry_type::MULTI_LINESTRING);
-
-			auto start = shape->panPartStart[0];
-			for (int i = 0; i < shape->nParts; i++) {
-				const auto end = i == shape->nParts - 1 ? shape->nVertices : shape->panPartStart[i + 1];
-				const auto line_size = end - start;
-
-				// Allocate a new line
-				const auto line_mem = arena.AllocateAligned(sizeof(sgl::geometry));
-				const auto line_ptr = new (line_mem) sgl::geometry(sgl::geometry_type::LINESTRING, false, false);
-
-				// Allocate memory for the vertices
-				const auto vertex_mem = arena.AllocateAligned(sizeof(double) * 2 * line_size);
-				const auto vertex_ptr = reinterpret_cast<double *>(vertex_mem);
-
-				for (int j = 0; j < line_size; j++) {
-					const auto offset = start + j;
-
-					vertex_ptr[j * 2] = shape->padfX[offset];
-					vertex_ptr[j * 2 + 1] = shape->padfY[offset];
-				}
-
-				// Set the vertex data and append to the multi-line
-				line_ptr->set_vertex_array(vertex_mem, line_size);
-				line.append_part(line_ptr);
-
-				start = end;
+			for (uint32_t part = 0; part < shape.part_count; part++) {
+				const auto start = shp::PartStart(shape, part);
+				const auto size = PartEnd(shape, part) - start;
+				auto part_ptr = NewPart(arena, sgl::geometry_type::LINESTRING);
+				part_ptr->set_vertex_array(Vertices(shape, start, size, arena), size);
+				line.append_part(part_ptr);
 			}
 		}
 	};
 
 	struct ConvertPolygon {
-		static void Convert(sgl::geometry &poly, const SHPObjectPtr &shape, ArenaAllocator &arena) {
-			// First off, check if there are more than one polygon.
-			// Each polygon is identified by a part with clockwise winding order
-			// we calculate the winding order by checking the sign of the area
-			std::vector<int> polygon_part_starts;
-			for (int i = 0; i < shape->nParts; i++) {
-				const auto start = shape->panPartStart[i];
-				const auto end = i == shape->nParts - 1 ? shape->nVertices : shape->panPartStart[i + 1];
-				double area = 0;
-				for (int j = start; j < end - 1; j++) {
-					area += (shape->padfX[j] * shape->padfY[j + 1]) - (shape->padfX[j + 1] * shape->padfY[j]);
-				}
-				if (area < 0) {
-					polygon_part_starts.push_back(i);
+		static bool IsOuterRing(const shp::Shape &shape, uint32_t part) {
+			double area = 0;
+			const auto end = PartEnd(shape, part);
+			for (auto point = shp::PartStart(shape, part); point + 1 < end; point++) {
+				area += shp::PointX(shape, point) * shp::PointY(shape, point + 1) -
+				        shp::PointX(shape, point + 1) * shp::PointY(shape, point);
+			}
+			return area < 0;
+		}
+
+		static sgl::geometry *NewRing(const shp::Shape &shape, uint32_t part, ArenaAllocator &arena) {
+			const auto start = shp::PartStart(shape, part);
+			const auto size = PartEnd(shape, part) - start;
+			auto ring = NewPart(arena, sgl::geometry_type::LINESTRING);
+			ring->set_vertex_array(Vertices(shape, start, size, arena), size);
+			return ring;
+		}
+
+		static void Convert(sgl::geometry &poly, const shp::Shape &shape, ArenaAllocator &arena) {
+			auto outer = reinterpret_cast<bool *>(arena.Allocate(shape.part_count));
+			uint32_t first_outer = shape.part_count;
+			uint32_t outer_count = 0;
+			for (uint32_t part = 0; part < shape.part_count; part++) {
+				outer[part] = IsOuterRing(shape, part);
+				if (outer[part]) {
+					first_outer = MinValue(first_outer, part);
+					outer_count++;
 				}
 			}
-
-			if (polygon_part_starts.size() < 2) {
-				// Single polygon, every part is an interior ring
-				// Even if the polygon is counter-clockwise (which should not happen for shapefiles).
-				// we still fall back and convert it to a single polygon.
+			if (outer_count < 2) {
 				poly.set_type(sgl::geometry_type::POLYGON);
-
-				auto start = shape->panPartStart[0];
-				for (int i = 0; i < shape->nParts; i++) {
-					const auto end = i == shape->nParts - 1 ? shape->nVertices : shape->panPartStart[i + 1];
-
-					const auto ring_size = end - start;
-					const auto ring_mem = arena.AllocateAligned(sizeof(sgl::geometry));
-					const auto ring = new (ring_mem) sgl::geometry(sgl::geometry_type::LINESTRING, false, false);
-
-					const auto vertex_mem = arena.AllocateAligned(sizeof(double) * 2 * ring_size);
-					const auto vertex_ptr = reinterpret_cast<double *>(vertex_mem);
-
-					for (int j = 0; j < ring_size; j++) {
-						const auto offset = start + j;
-						vertex_ptr[j * 2] = shape->padfX[offset];
-						vertex_ptr[j * 2 + 1] = shape->padfY[offset];
-					}
-
-					ring->set_vertex_array(vertex_mem, ring_size);
-					poly.append_part(ring);
-
-					start = end;
+				for (uint32_t part = 0; part < shape.part_count; part++) {
+					poly.append_part(NewRing(shape, part, arena));
 				}
-
 				return;
 			}
-
-			// Else, MultiPolygon
 			poly.set_type(sgl::geometry_type::MULTI_POLYGON);
-
-			for (size_t polygon_idx = 0; polygon_idx < polygon_part_starts.size(); polygon_idx++) {
-				const auto part_start = polygon_part_starts[polygon_idx];
-				const auto part_end = polygon_idx == polygon_part_starts.size() - 1
-				                          ? shape->nParts
-				                          : polygon_part_starts[polygon_idx + 1];
-
-				const auto poly_mem = arena.AllocateAligned(sizeof(sgl::geometry));
-				const auto poly_ptr = new (poly_mem) sgl::geometry(sgl::geometry_type::POLYGON, false, false);
-
-				for (auto ring_idx = part_start; ring_idx < part_end; ring_idx++) {
-					const auto start = shape->panPartStart[ring_idx];
-					const auto end =
-					    ring_idx == shape->nParts - 1 ? shape->nVertices : shape->panPartStart[ring_idx + 1];
-					const auto ring_size = end - start;
-
-					const auto ring_mem = arena.AllocateAligned(sizeof(sgl::geometry));
-					const auto ring_ptr = new (ring_mem) sgl::geometry(sgl::geometry_type::LINESTRING, false, false);
-
-					const auto vertex_mem = arena.AllocateAligned(sizeof(double) * 2 * ring_size);
-					const auto vertex_ptr = reinterpret_cast<double *>(vertex_mem);
-
-					for (int j = 0; j < ring_size; j++) {
-						const auto offset = start + j;
-						vertex_ptr[j * 2] = shape->padfX[offset];
-						vertex_ptr[j * 2 + 1] = shape->padfY[offset];
-					}
-
-					ring_ptr->set_vertex_array(vertex_mem, ring_size);
-					poly_ptr->append_part(ring_ptr);
+			sgl::geometry *polygon = nullptr;
+			for (uint32_t part = first_outer; part < shape.part_count; part++) {
+				if (outer[part]) {
+					polygon = NewPart(arena, sgl::geometry_type::POLYGON);
+					poly.append_part(polygon);
 				}
-
-				poly.append_part(poly_ptr);
+				polygon->append_part(NewRing(shape, part, arena));
 			}
 		}
 	};
 
 	struct ConvertMultiPoint {
-		static void Convert(sgl::geometry &mpoint, const SHPObjectPtr &shape, ArenaAllocator &arena) {
+		static void Convert(sgl::geometry &mpoint, const shp::Shape &shape, ArenaAllocator &arena) {
 			mpoint.set_type(sgl::geometry_type::MULTI_POINT);
-
-			for (int i = 0; i < shape->nVertices; i++) {
-				const auto point_mem = arena.AllocateAligned(sizeof(sgl::geometry));
-				const auto point_ptr = new (point_mem) sgl::geometry(sgl::geometry_type::POINT, false, false);
-
-				const auto vertex_mem = arena.AllocateAligned(sizeof(double) * 2);
-				const auto vertex_ptr = reinterpret_cast<double *>(vertex_mem);
-
-				vertex_ptr[0] = shape->padfX[i];
-				vertex_ptr[1] = shape->padfY[i];
-
-				point_ptr->set_vertex_array(vertex_mem, 1);
+			for (uint32_t point = 0; point < shape.point_count; point++) {
+				auto point_ptr = NewPart(arena, sgl::geometry_type::POINT);
+				point_ptr->set_vertex_array(Vertices(shape, point, 1, arena), 1);
 				mpoint.append_part(point_ptr);
 			}
 		}
 	};
 
 	template <class OP>
-	static void ConvertGeomLoop(Vector &result, int record_start, idx_t count, SHPHandle &shp_handle,
-	                            ArenaAllocator &arena) {
-		for (idx_t result_idx = 0; result_idx < count; result_idx++) {
-			const auto shape_idx = record_start++;
-			auto shape = SHPObjectPtr(SHPReadObject(shp_handle, shape_idx));
-			if (!shape) {
-				ThrowShapefileError(shp_handle->sHooks, absl::StrCat("Failed to read shape ", shape_idx));
-			}
-			if (shape->nSHPType == SHPT_NULL) {
-				FlatVector::SetNull(result, result_idx, true);
+	static void ConvertGeomLoop(Vector &result, std::span<const shp::Shape> shapes, ArenaAllocator &arena) {
+		auto result_data = FlatVector::GetDataMutable<string_t>(result);
+		for (idx_t row = 0; row < shapes.size(); row++) {
+			const auto &shape = shapes[row];
+			if (shape.type == shp::ShapeType::Null) {
+				FlatVector::SetNull(result, row, true);
 				continue;
 			}
-
-			// TODO: Handle Z and M
 			sgl::geometry geom;
 			OP::Convert(geom, shape, arena);
 
@@ -691,32 +340,30 @@ struct ST_ReadSHP {
 			auto blob = StringVector::EmptyString(result, size);
 			Serde::Serialize(geom, blob.GetDataWriteable(), size);
 			blob.Finalize();
-
-			// Set the blob in the result vector
-			FlatVector::GetDataMutable<string_t>(result)[result_idx] = blob;
+			result_data[row] = blob;
 		}
 	}
 
-	static void ConvertGeometryVector(Vector &result, int record_start, idx_t count, SHPHandle shp_handle,
-	                                  ArenaAllocator &arena, int geom_type) {
+	static void ConvertGeometryVector(Vector &result, std::span<const shp::Shape> shapes, ArenaAllocator &arena,
+	                                  shp::ShapeType geom_type) {
 		switch (geom_type) {
-		case SHPT_NULL:
-			FlatVector::ValidityMutable(result).SetAllInvalid(count);
+		case shp::ShapeType::Null:
+			FlatVector::ValidityMutable(result).SetAllInvalid(shapes.size());
 			break;
-		case SHPT_POINT:
-			ConvertGeomLoop<ConvertPoint>(result, record_start, count, shp_handle, arena);
+		case shp::ShapeType::Point:
+			ConvertGeomLoop<ConvertPoint>(result, shapes, arena);
 			break;
-		case SHPT_ARC:
-			ConvertGeomLoop<ConvertLineString>(result, record_start, count, shp_handle, arena);
+		case shp::ShapeType::PolyLine:
+			ConvertGeomLoop<ConvertLineString>(result, shapes, arena);
 			break;
-		case SHPT_POLYGON:
-			ConvertGeomLoop<ConvertPolygon>(result, record_start, count, shp_handle, arena);
+		case shp::ShapeType::Polygon:
+			ConvertGeomLoop<ConvertPolygon>(result, shapes, arena);
 			break;
-		case SHPT_MULTIPOINT:
-			ConvertGeomLoop<ConvertMultiPoint>(result, record_start, count, shp_handle, arena);
+		case shp::ShapeType::MultiPoint:
+			ConvertGeomLoop<ConvertMultiPoint>(result, shapes, arena);
 			break;
 		default:
-			throw InvalidInputException("Shape type %d not supported", geom_type);
+			D_ASSERT(false);
 		}
 	}
 
@@ -724,138 +371,157 @@ struct ST_ReadSHP {
 	// Attribute Conversion
 	//------------------------------------------------------------------------------------------------------------------
 
-	struct ConvertBlobAttribute {
-		using TYPE = string_t;
-		static string_t Convert(Vector &result, DBFHandle dbf_handle, int record_idx, int field_idx) {
-			auto value = DBFReadStringAttribute(dbf_handle, record_idx, field_idx);
-			return StringVector::AddString(result, const_char_ptr_cast(value));
-		}
-	};
+	static bool IsNullNumber(std::string_view value) {
+		return value.empty() || value[0] == '*';
+	}
 
-	struct ConvertIntegerAttribute {
-		using TYPE = int32_t;
-		static int32_t Convert(Vector &, DBFHandle dbf_handle, int record_idx, int field_idx) {
-			return DBFReadIntegerAttribute(dbf_handle, record_idx, field_idx);
-		}
-	};
+	template <class T>
+	static T ParseNumber(std::string_view value, const fast_float::parse_options &syntax) {
+		T result {};
+		const auto parsed = fast_float::from_chars_advanced(value.data(), value.data() + value.size(), result, syntax);
+		return parsed.ec == std::errc {} ? result : T {};
+	}
 
-	struct ConvertBigIntAttribute {
-		using TYPE = int64_t;
-		static int64_t Convert(Vector &, DBFHandle dbf_handle, int record_idx, int field_idx) {
-			return static_cast<int64_t>(DBFReadDoubleAttribute(dbf_handle, record_idx, field_idx));
+	static int64_t ParseBigInt(const shp::Field &field, std::string_view value) {
+		int64_t result = 0;
+		const auto parsed =
+		    fast_float::from_chars_advanced(value.data(), value.data() + value.size(), result, kIntegerSyntax);
+		if (parsed.ptr == value.data() + value.size() ||
+		    (*parsed.ptr != '.' && *parsed.ptr != 'e' && *parsed.ptr != 'E')) {
+			return parsed.ec == std::errc {} ? result : 0;
 		}
-	};
-
-	struct ConvertDoubleAttribute {
-		using TYPE = double;
-		static double Convert(Vector &, DBFHandle dbf_handle, int record_idx, int field_idx) {
-			return DBFReadDoubleAttribute(dbf_handle, record_idx, field_idx);
+		const auto real = ParseNumber<double>(value, kDoubleSyntax);
+		if (!(real >= -0x1p63 && real < 0x1p63)) {
+			ThrowOutOfRange(field.name, value);
 		}
-	};
+		return static_cast<int64_t>(real);
+	}
 
-	struct ConvertDateAttribute {
-		using TYPE = date_t;
-		static date_t Convert(Vector &, DBFHandle dbf_handle, int record_idx, int field_idx) {
-			// XBase stores dates as 8-char strings (without separators)
-			// but DuckDB expects a date string with separators.
-			auto value = DBFReadStringAttribute(dbf_handle, record_idx, field_idx);
-			char date_with_separator[11];
-			memcpy(date_with_separator, value, 4);
-			date_with_separator[4] = '-';
-			memcpy(date_with_separator + 5, value + 4, 2);
-			date_with_separator[7] = '-';
-			memcpy(date_with_separator + 8, value + 6, 2);
-			date_with_separator[10] = '\0';
-			return Date::FromString(date_with_separator);
-		}
-	};
-
-	struct ConvertBooleanAttribute {
-		using TYPE = bool;
-		static bool Convert(Vector &result, DBFHandle dbf_handle, int record_idx, int field_idx) {
-			return *DBFReadLogicalAttribute(dbf_handle, record_idx, field_idx) == 'T';
-		}
-	};
-
-	template <class OP>
-	static void ConvertAttributeLoop(Vector &result, int record_start, idx_t count, DBFHandle dbf_handle,
-	                                 int field_idx) {
-		int record_idx = record_start;
-		for (idx_t row_idx = 0; row_idx < count; row_idx++) {
-			if (DBFIsAttributeNULL(dbf_handle, record_idx, field_idx)) {
-				CheckShapefileError(dbf_handle->sHooks);
-				FlatVector::SetNull(result, row_idx, true);
-			} else {
-				FlatVector::GetDataMutable<typename OP::TYPE>(result)[row_idx] =
-				    OP::Convert(result, dbf_handle, record_idx, field_idx);
+	template <class T, class CONVERT>
+	static void ConvertAttributeLoop(Vector &result, const shp::DbfReader &dbf, const shp::Field &field,
+	                                 uint32_t rows, uint32_t count, CONVERT &&convert) {
+		auto result_data = FlatVector::GetDataMutable<T>(result);
+		for (uint32_t row = 0; row < count; row++) {
+			if (row >= rows) {
+				FlatVector::SetNull(result, row, true);
+				continue;
 			}
-			record_idx++;
+			const auto value = dbf.Value(row, field);
+			if (!convert(value, result_data[row])) {
+				FlatVector::SetNull(result, row, true);
+			}
 		}
 	}
 
-	static void ConvertStringAttributeLoop(Vector &result, int record_start, idx_t count, DBFHandle dbf_handle,
-	                                       int field_idx, AttributeEncoding attribute_encoding) {
-		int record_idx = record_start;
-		std::vector<data_t> conversion_buffer;
-		for (idx_t row_idx = 0; row_idx < count; row_idx++) {
-			if (DBFIsAttributeNULL(dbf_handle, record_idx, field_idx)) {
-				CheckShapefileError(dbf_handle->sHooks);
-				FlatVector::SetNull(result, row_idx, true);
-			} else {
-				auto string_bytes = DBFReadStringAttribute(dbf_handle, record_idx, field_idx);
-				string_t result_str = {};
-				if (attribute_encoding == AttributeEncoding::LATIN1) {
-					conversion_buffer.resize(strlen(string_bytes) * 2 + 1); // worst case (all non-ascii chars)
-					auto out_len =
-					    EncodingUtil::LatinToUTF8Buffer(const_data_ptr_cast(string_bytes), conversion_buffer.data());
-					result_str =
-					    StringVector::AddString(result, const_char_ptr_cast(conversion_buffer.data()), out_len);
-				} else {
-					result_str = StringVector::AddString(result, const_char_ptr_cast(string_bytes));
-				}
-				if (!Utf8Proc::IsValid(result_str.GetDataUnsafe(), result_str.GetSize())) {
-					throw InvalidInputException("Could not decode VARCHAR field as valid UTF-8, try passing "
-					                            "encoding='blob' to skip decoding of string attributes");
-				}
-				FlatVector::GetDataMutable<string_t>(result)[row_idx] = result_str;
-			}
-			record_idx++;
-		}
-	}
-
-	static void ConvertAttributeVector(Vector &result, int record_start, idx_t count, DBFHandle dbf_handle,
-	                                   int field_idx, AttributeEncoding attribute_encoding) {
+	static void ConvertAttributeVector(Vector &result, const shp::DbfReader &dbf, const shp::Field &field,
+	                                   uint32_t rows, uint32_t count, AttributeEncoding attribute_encoding) {
 		switch (result.GetType().id()) {
 		case LogicalTypeId::BLOB:
-			ConvertAttributeLoop<ConvertBlobAttribute>(result, record_start, count, dbf_handle, field_idx);
+			ConvertAttributeLoop<string_t>(result, dbf, field, rows, count,
+			                               [&](std::string_view value, string_t &out) {
+				                               if (value.empty()) {
+					                               return false;
+				                               }
+				                               out = StringVector::AddStringOrBlob(result, value.data(), value.size());
+				                               return true;
+			                               });
 			break;
 		case LogicalTypeId::VARCHAR:
-			ConvertStringAttributeLoop(result, record_start, count, dbf_handle, field_idx, attribute_encoding);
+			if (attribute_encoding == AttributeEncoding::LATIN1) {
+				ConvertAttributeLoop<string_t>(
+				    result, dbf, field, rows, count, [&](std::string_view value, string_t &out) {
+					    if (value.empty()) {
+						    return false;
+					    }
+					    const auto size = simdutf::utf8_length_from_latin1(value.data(), value.size());
+					    out = StringVector::EmptyString(result, size);
+					    simdutf::convert_latin1_to_utf8(value.data(), value.size(), out.GetDataWriteable());
+					    out.Finalize();
+					    return true;
+				    });
+			} else {
+				ConvertAttributeLoop<string_t>(result, dbf, field, rows, count,
+				                               [&](std::string_view value, string_t &out) {
+					                               if (value.empty()) {
+						                               return false;
+					                               }
+					                               if (!irs::utf8_utils::IsValid(value.data(), value.size())) {
+						                               ThrowInvalidUtf8(field.name);
+					                               }
+					                               out = StringVector::AddString(result, value);
+					                               return true;
+				                               });
+			}
 			break;
 		case LogicalTypeId::INTEGER:
-			ConvertAttributeLoop<ConvertIntegerAttribute>(result, record_start, count, dbf_handle, field_idx);
+			ConvertAttributeLoop<int32_t>(result, dbf, field, rows, count, [](std::string_view value, int32_t &out) {
+				if (IsNullNumber(value)) {
+					return false;
+				}
+				out = ParseNumber<int32_t>(value, kIntegerSyntax);
+				return true;
+			});
 			break;
 		case LogicalTypeId::BIGINT:
-			ConvertAttributeLoop<ConvertBigIntAttribute>(result, record_start, count, dbf_handle, field_idx);
+			ConvertAttributeLoop<int64_t>(result, dbf, field, rows, count, [&](std::string_view value, int64_t &out) {
+				if (IsNullNumber(value)) {
+					return false;
+				}
+				out = ParseBigInt(field, value);
+				return true;
+			});
 			break;
 		case LogicalTypeId::DOUBLE:
-			ConvertAttributeLoop<ConvertDoubleAttribute>(result, record_start, count, dbf_handle, field_idx);
+			ConvertAttributeLoop<double>(result, dbf, field, rows, count, [](std::string_view value, double &out) {
+				if (IsNullNumber(value)) {
+					return false;
+				}
+				out = ParseNumber<double>(value, kDoubleSyntax);
+				return true;
+			});
 			break;
 		case LogicalTypeId::DATE:
-			ConvertAttributeLoop<ConvertDateAttribute>(result, record_start, count, dbf_handle, field_idx);
+			ConvertAttributeLoop<date_t>(result, dbf, field, rows, count, [&](std::string_view value, date_t &out) {
+				if (value.empty() || value == "00000000") {
+					return false;
+				}
+				if (value.size() != 8 || !absl::c_all_of(value, absl::ascii_isdigit)) {
+					ThrowInvalidDate(field.name, value, ERRCODE_INVALID_DATETIME_FORMAT);
+				}
+				const auto digits = [&](size_t from, size_t to) {
+					int32_t number = 0;
+					for (auto i = from; i < to; i++) {
+						number = number * 10 + (value[i] - '0');
+					}
+					return number;
+				};
+				const auto year = digits(0, 4);
+				const auto month = digits(4, 6);
+				const auto day = digits(6, 8);
+				if (!Date::IsValid(year, month, day)) {
+					ThrowInvalidDate(field.name, value, ERRCODE_DATETIME_FIELD_OVERFLOW);
+				}
+				out = Date::FromDate(year, month, day);
+				return true;
+			});
 			break;
 		case LogicalTypeId::BOOLEAN:
-			ConvertAttributeLoop<ConvertBooleanAttribute>(result, record_start, count, dbf_handle, field_idx);
+			ConvertAttributeLoop<bool>(result, dbf, field, rows, count, [](std::string_view value, bool &out) {
+				if (value.empty() || value[0] == '?') {
+					return false;
+				}
+				out = value[0] == 'T' || value[0] == 't' || value[0] == 'Y' || value[0] == 'y';
+				return true;
+			});
 			break;
 		default:
-			throw InvalidInputException("Attribute type %s not supported", result.GetType().ToString());
+			D_ASSERT(false);
 		}
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
 	// Execute
 	//------------------------------------------------------------------------------------------------------------------
-
 	static void Execute(ClientContext &context, TableFunctionInput &input, DataChunk &output) {
 		auto &bind_data = input.bind_data->Cast<ShapefileBindData>();
 		auto &gstate = input.global_state->Cast<ShapefileGlobalState>();
@@ -863,42 +529,37 @@ struct ST_ReadSHP {
 		// Reset the buffer allocator
 		gstate.arena.Reset();
 
-		// Calculate how many record we can fit in the output
-		const auto output_size = std::min<int>(STANDARD_VECTOR_SIZE, bind_data.shape_count - gstate.shape_idx);
-		const auto record_start = gstate.shape_idx;
+		const auto first = gstate.shape_idx;
+		auto count = MinValue<uint32_t>(STANDARD_VECTOR_SIZE, bind_data.shape_count - first);
+		std::span<const shp::Shape> shapes;
+		if (gstate.reads_shapes && count > 0) {
+			shapes = gstate.shapes.Read(first, count, kMaxShapeBytes);
+			count = static_cast<uint32_t>(shapes.size());
+		}
+		const auto rows = gstate.reads_attributes ? gstate.attributes.Read(first, count) : 0;
+
 		for (idx_t col_idx = 0; col_idx < output.ColumnCount(); col_idx++) {
-
-			// Projected column indices
-			const auto projected_col_idx = gstate.column_ids[col_idx];
-
 			auto &col_vec = output.data[col_idx];
-			if (col_vec.GetType() == LogicalType::GEOMETRY()) {
-				ConvertGeometryVector(col_vec, record_start, output_size, gstate.shp_handle.get(), gstate.arena,
-				                      bind_data.shape_type);
+			const auto column_id = gstate.column_ids[col_idx];
+			if (column_id == gstate.geometry_column) {
+				ConvertGeometryVector(col_vec, shapes, gstate.arena, bind_data.shape_type);
 			} else {
-				// The geometry is always last, so we can use the projected column index directly
-				const auto field_idx = static_cast<int>(projected_col_idx);
-				ConvertAttributeVector(col_vec, record_start, output_size, gstate.dbf_handle.get(), field_idx,
+				ConvertAttributeVector(col_vec, gstate.attributes, gstate.attributes.Fields()[column_id], rows, count,
 				                       bind_data.attribute_encoding);
 			}
 		}
-		// Update the shape index
-		gstate.shape_idx += output_size;
 
-		// Set the cardinality of the output
-		output.SetChildCardinality(output_size);
+		gstate.shape_idx += count;
+		output.SetChildCardinality(count);
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
 	// Progress, Cardinality and Replacement Scans
 	//------------------------------------------------------------------------------------------------------------------
-
 	static double GetProgress(ClientContext &context, const FunctionData *bind_data_p,
 	                          const GlobalTableFunctionState *global_state) {
-
 		auto &gstate = global_state->Cast<ShapefileGlobalState>();
 		auto &bind_data = bind_data_p->Cast<ShapefileBindData>();
-
 		return static_cast<double>(gstate.shape_idx) / static_cast<double>(bind_data.shape_count);
 	}
 
@@ -914,15 +575,14 @@ struct ST_ReadSHP {
 	}
 
 	static std::unique_ptr<TableRef> GetReplacementScan(ClientContext &context, ReplacementScanInput &input) {
-		auto &table_name = input.table_name;
-		// Check if the table name ends with .shp
-		if (!absl::EndsWith(absl::AsciiStrToLower(table_name), ".shp")) {
+		const auto &table_name = input.name.Name();
+		if (!table_name.EndsWith(".shp")) {
 			return nullptr;
 		}
 
 		auto table_function = std::make_unique<TableFunctionRef>();
 		std::vector<std::unique_ptr<ParsedExpression>> children;
-		children.push_back(ConstantExpression::FromValue(Value(table_name)));
+		children.push_back(ConstantExpression::FromValue(Value(table_name.GetIdentifierName())));
 		table_function->function = std::make_unique<FunctionExpression>("ST_ReadSHP", std::move(children));
 		return std::move(table_function);
 	}
@@ -935,8 +595,8 @@ struct ST_ReadSHP {
 		signature.AddParameter("file_name", LogicalType::VARCHAR).WithTypedKwargs("options", [&](TypedKwargs &options) {
 			options.Add("encoding", LogicalType::VARCHAR);
 		});
-
 		TableFunction read_func("ST_ReadSHP", std::move(signature), Execute, Bind, InitGlobal);
+
 		read_func.table_scan_progress = GetProgress;
 		read_func.cardinality = GetCardinality;
 		read_func.projection_pushdown = true;
@@ -952,30 +612,27 @@ struct ST_ReadSHP {
 //======================================================================================================================
 // shapefile_meta
 //======================================================================================================================
-//
-// TODO: This is a bit messy, rework
-//
 
 struct ShapeTypeEntry {
-	int shp_type;
+	shp::ShapeType shp_type;
 	const char *shp_name;
 };
 
 constexpr ShapeTypeEntry shape_type_map[] = {
-    {SHPT_NULL, "NULL"},
-    {SHPT_POINT, "POINT"},
-    {SHPT_ARC, "LINESTRING"},
-    {SHPT_POLYGON, "POLYGON"},
-    {SHPT_MULTIPOINT, "MULTIPOINT"},
-    {SHPT_POINTZ, "POINTZ"},
-    {SHPT_ARCZ, "LINESTRINGZ"},
-    {SHPT_POLYGONZ, "POLYGONZ"},
-    {SHPT_MULTIPOINTZ, "MULTIPOINTZ"},
-    {SHPT_POINTM, "POINTM"},
-    {SHPT_ARCM, "LINESTRINGM"},
-    {SHPT_POLYGONM, "POLYGONM"},
-    {SHPT_MULTIPOINTM, "MULTIPOINTM"},
-    {SHPT_MULTIPATCH, "MULTIPATCH"},
+    {shp::ShapeType::Null, "NULL"},
+    {shp::ShapeType::Point, "POINT"},
+    {shp::ShapeType::PolyLine, "LINESTRING"},
+    {shp::ShapeType::Polygon, "POLYGON"},
+    {shp::ShapeType::MultiPoint, "MULTIPOINT"},
+    {shp::ShapeType::PointZ, "POINTZ"},
+    {shp::ShapeType::PolyLineZ, "LINESTRINGZ"},
+    {shp::ShapeType::PolygonZ, "POLYGONZ"},
+    {shp::ShapeType::MultiPointZ, "MULTIPOINTZ"},
+    {shp::ShapeType::PointM, "POINTM"},
+    {shp::ShapeType::PolyLineM, "LINESTRINGM"},
+    {shp::ShapeType::PolygonM, "POLYGONM"},
+    {shp::ShapeType::MultiPointM, "MULTIPOINTM"},
+    {shp::ShapeType::MultiPatch, "MULTIPATCH"},
 };
 
 struct Shapefile_Meta {
@@ -985,7 +642,7 @@ struct Shapefile_Meta {
 	};
 
 	static std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
-	                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	                                          std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 
 		auto result = std::make_unique<ShapeFileMetaBindData>();
 
@@ -993,7 +650,7 @@ struct Shapefile_Meta {
 		auto file_list = multi_file_reader->CreateFileList(context, input.inputs[0], FileGlobOptions::ALLOW_EMPTY);
 
 		for (auto &file : file_list->Files()) {
-			if (absl::EndsWith(absl::AsciiStrToLower(file.path), ".shp")) {
+			if (absl::EndsWithIgnoreCase(file.path, ".shp")) {
 				result->files.push_back(file);
 			}
 		}
@@ -1005,8 +662,7 @@ struct Shapefile_Meta {
 			auto str = string_t(shape_type_map[i].shp_name);
 			varchar_data[i] = str.IsInlined() ? str : StringVector::AddString(varchar_vector, str);
 		}
-		auto shape_type_enum =
-		    LogicalType::ENUM(varchar_vector, shape_type_count).WithAlias("SHAPE_TYPE");
+		auto shape_type_enum = LogicalType::ENUM(varchar_vector, shape_type_count).WithAlias("SHAPE_TYPE");
 
 		return_types.push_back(LogicalType::VARCHAR);
 		return_types.push_back(shape_type_enum);
@@ -1020,20 +676,11 @@ struct Shapefile_Meta {
 	}
 
 	struct ShapeFileMetaGlobalState final : GlobalTableFunctionState {
-		ShapeFileMetaGlobalState() : current_file_idx(0) {
-		}
-		idx_t current_file_idx;
-		std::vector<OpenFileInfo> files;
+		idx_t current_file_idx = 0;
 	};
 
 	static std::unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input) {
-		auto &bind_data = input.bind_data->Cast<ShapeFileMetaBindData>();
-		auto result = std::make_unique<ShapeFileMetaGlobalState>();
-
-		result->files = bind_data.files;
-		result->current_file_idx = 0;
-
-		return std::move(result);
+		return std::make_unique<ShapeFileMetaGlobalState>();
 	}
 
 	static void Execute(ClientContext &context, TableFunctionInput &input, DataChunk &output) {
@@ -1058,30 +705,22 @@ struct Shapefile_Meta {
 
 		for (idx_t out_idx = 0; out_idx < output_count; out_idx++) {
 			auto &file = bind_data.files[state.current_file_idx + out_idx];
+			const shp::ShpReader shapes(fs, file.path);
 
-			auto file_handle = fs.OpenFile(file, FileFlags::FILE_FLAGS_READ);
-			ShapefileIO io(fs);
-			auto shp_handle = OpenSHPFile(io, file.path);
-
-			double min_bound[4];
-			double max_bound[4];
-			int shape_type;
-			int record_count;
-			SHPGetInfo(shp_handle.get(), &record_count, &shape_type, min_bound, max_bound);
 			file_name_data[out_idx] = StringVector::AddString(file_name_vector, file.path);
 			shape_type_data[out_idx] = 0;
 			for (size_t shape_type_idx = 0; shape_type_idx < sizeof(shape_type_map) / sizeof(ShapeTypeEntry);
 			     shape_type_idx++) {
-				if (shape_type_map[shape_type_idx].shp_type == shape_type) {
+				if (shape_type_map[shape_type_idx].shp_type == shapes.Type()) {
 					shape_type_data[out_idx] = shape_type_idx;
 					break;
 				}
 			}
-			minx_data[out_idx] = min_bound[0];
-			miny_data[out_idx] = min_bound[1];
-			maxx_data[out_idx] = max_bound[0];
-			maxy_data[out_idx] = max_bound[1];
-			record_count_data[out_idx] = record_count;
+			minx_data[out_idx] = shapes.Min()[0];
+			miny_data[out_idx] = shapes.Min()[1];
+			maxx_data[out_idx] = shapes.Max()[0];
+			maxy_data[out_idx] = shapes.Max()[1];
+			record_count_data[out_idx] = static_cast<int32_t>(shapes.Count());
 		}
 
 		state.current_file_idx += output_count;
@@ -1092,10 +731,11 @@ struct Shapefile_Meta {
 		output.SetChildCardinality(output_count);
 	}
 
-	static double GetProgress(ClientContext &context, const FunctionData *bind_data,
+	static double GetProgress(ClientContext &context, const FunctionData *bind_data_p,
 	                          const GlobalTableFunctionState *gstate) {
 		auto &state = gstate->Cast<ShapeFileMetaGlobalState>();
-		return static_cast<double>(state.current_file_idx) / static_cast<double>(state.files.size());
+		auto &bind_data = bind_data_p->Cast<ShapeFileMetaBindData>();
+		return static_cast<double>(state.current_file_idx) / static_cast<double>(bind_data.files.size());
 	}
 
 	static std::unique_ptr<NodeStatistics> GetCardinality(ClientContext &context, const FunctionData *bind_data_p) {

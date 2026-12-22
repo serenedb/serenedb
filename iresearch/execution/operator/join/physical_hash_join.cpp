@@ -4,15 +4,9 @@
 #include "iresearch/logging/log_manager.hpp"
 
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/once_flag.hpp"
 #include "iresearch/common/projection_index.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/types/uhugeint.hpp"
-#include "iresearch/common/vector/dictionary_vector.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/join_hashtable.hpp"
@@ -29,18 +23,19 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include <thread>
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/number_of_cores.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <mutex>
+#include <optional>
 
 namespace duckdb {
 
@@ -346,44 +341,82 @@ static bool BuildColumnIsComputed(const PhysicalOperator &op, idx_t column_idx) 
 //! shared by all per-thread JHTs, plus the per-column decision on whether to narrow the row-store slot.
 struct LayoutGate {
 	//! Recreated by Reset(): the flag must be re-armed for the next recursive CTE iteration
-	std::unique_ptr<OnceFlag> publish_once = std::make_unique<OnceFlag>();
+	std::optional<std::once_flag> publish_once {std::in_place};
 	std::shared_ptr<TupleDataLayout> layout_ptr;
 	//! Per narrowed build column: slot width, owned dictionary (+ NULL slot) and upstream dictionary id; shared by all
 	//! threads, nullptr when no column is narrowed
 	std::shared_ptr<const DictSurvivingInfo> dict_info;
 
 	void Reset() {
-		publish_once = std::make_unique<OnceFlag>();
+		publish_once.emplace();
 		layout_ptr.reset();
 		dict_info.reset();
 	}
 };
 
-static idx_t GetBuildSpaceRequirement(ClientContext &context, const JoinHashTable &ht, idx_t num_threads);
+//! Build the row layout [conditions, build payload, (found flag), hash], narrowing a payload column to its
+//! dict-index slot when dict_info narrows it. Shared by publisher and empty-input fallback to avoid drift.
+static std::shared_ptr<TupleDataLayout> BuildJoinLayout(const std::vector<LogicalType> &cond_types,
+                                                   const std::vector<LogicalType> &build_types, JoinType join_type,
+                                                   optional_ptr<const DictSurvivingInfo> dict_info) {
+	std::vector<LogicalType> layout_types(cond_types);
+	layout_types.reserve(cond_types.size() + build_types.size() + 2);
+	for (idx_t col = 0; col < build_types.size(); col++) {
+		auto dict_column = dict_info ? dict_info->Get(col) : nullptr;
+		if (dict_column) {
+			layout_types.emplace_back(DictSurvivingInfo::IndexType(dict_column->index_width));
+		} else {
+			layout_types.emplace_back(build_types[col]);
+		}
+	}
+	if (PropagatesBuildSide(join_type)) {
+		layout_types.emplace_back(LogicalType::BOOLEAN);
+	}
+	layout_types.emplace_back(LogicalType::HASH);
+
+	auto layout = std::make_shared<TupleDataLayout>();
+	layout->Initialize(layout_types, TupleDataValidityType::CAN_HAVE_NULL_VALUES);
+	return layout;
+}
+
+static idx_t GetPartitioningSpaceRequirement(ClientContext &context, const TupleDataLayout &layout,
+                                             const idx_t radix_bits, const idx_t num_threads) {
+	auto &buffer_manager = BufferManager::GetBufferManager(context);
+	D_ASSERT(layout.GetRowWidth() > 0);
+	const auto tuples_per_block = MaxValue<idx_t>(buffer_manager.GetBlockSize() / layout.GetRowWidth(), 1);
+	auto blocks_per_chunk = (STANDARD_VECTOR_SIZE + tuples_per_block) / tuples_per_block + 1;
+	if (!layout.AllConstant()) {
+		blocks_per_chunk += 2;
+	}
+	const auto size_per_partition = blocks_per_chunk * buffer_manager.GetBlockAllocSize();
+	return num_threads * RadixPartitioning::NumberOfPartitions(radix_bits) * size_per_partition;
+}
 
 class HashJoinGlobalSinkState : public GlobalSinkState {
 public:
+	static constexpr idx_t INITIAL_RADIX_BITS = 4;
+
 	HashJoinGlobalSinkState(const PhysicalHashJoin &op_p, ClientContext &context_p)
 	    : finalized(false), context(context_p), op(op_p), num_threads(TaskScheduler::QueryThreads(context)),
-	      temporary_memory_state(TemporaryMemoryManager::Get(context).Register(context)), initial_radix_bits(4),
-	      active_local_states(0), total_size(0), max_partition_size(0), max_partition_count(0),
-	      probe_side_requirement(0), scanned_data(false) {
-		hash_table = op.InitializeHashTable(context, initial_radix_bits);
+	      temporary_memory_state(TemporaryMemoryManager::Get(context).Register(context)), active_local_states(0),
+	      total_size(0), max_partition_size(0), max_partition_count(0), probe_side_requirement(0), scanned_data(false) {
+		hash_table = op.InitializeHashTable(context, INITIAL_RADIX_BITS);
 		// Reserve the initial partition buffers before upstream hash tables are finalized.
-		auto minimum_reservation = MinValue(temporary_memory_state->GetMinimumReservation(),
-		                                    GetBuildSpaceRequirement(context, *hash_table, num_threads));
+		const auto build_layout =
+		    BuildJoinLayout(hash_table->condition_types, hash_table->build_types, hash_table->join_type, nullptr);
+		auto minimum_reservation =
+		    MinValue(temporary_memory_state->GetMinimumReservation(),
+		             GetPartitioningSpaceRequirement(context, *build_layout, hash_table->GetRadixBits(), num_threads));
 		temporary_memory_state->SetMinimumReservation(minimum_reservation);
 		temporary_memory_state->SetRemainingSize(minimum_reservation);
 		temporary_memory_state->UpdateReservation(context);
 
 		// Multiple build producers can change dictionaries after the layout has been published.
 		build_side_multi_source = BuildSideHasMultipleSources(op.children[1].get());
-		for (auto &column_idx : op.payload_columns.col_idxs) {
-			computed_build_columns.push_back(BuildColumnIsComputed(op.children[1].get(), column_idx));
-		}
 		// Set probe types
 		probe_types = op.children[0].get().GetTypes();
 		probe_types.emplace_back(LogicalType::HASH);
+		probe_layout.Initialize(probe_types, TupleDataValidityType::CAN_HAVE_NULL_VALUES);
 
 		InitializePerExecutionState(context);
 	}
@@ -401,7 +434,7 @@ public:
 
 	~HashJoinGlobalSinkState() override {
 		DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalHashJoin", "GetData",
-		           {{"total_probe_matches", absl::StrCat(hash_table->GetTotalProbeMatches())}});
+		           {{"total_probe_matches", absl::StrCat(hash_table->probe_matches.GetTotal())}});
 	}
 
 	void ScheduleFinalize(Pipeline &pipeline, Event &event);
@@ -456,8 +489,6 @@ public:
 	//! Temporary memory state for managing this operator's memory usage
 	std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
 
-	//! Initial radix bits
-	const idx_t initial_radix_bits;
 	//! Global HT used by the join
 	std::unique_ptr<JoinHashTable> hash_table;
 	//! The number of active local states
@@ -497,6 +528,7 @@ public:
 
 	//! Excess probe data gathered during Sink
 	std::vector<LogicalType> probe_types;
+	TupleDataLayout probe_layout;
 	std::unique_ptr<JoinHashTable::ProbeSpill> probe_spill;
 
 	//! Whether or not we have started scanning data using GetData
@@ -508,8 +540,6 @@ public:
 
 	//! Coordinates first-chunk publication of the TupleDataLayout across parallel sinks.
 	LayoutGate layout_gate;
-	//! Per payload column: whether a projection on the build side computes it (see BuildColumnIsComputed)
-	std::vector<bool> computed_build_columns;
 };
 
 class HashJoinLocalSinkState : public LocalSinkState {
@@ -588,30 +618,6 @@ public:
 	}
 };
 
-//! Build the row layout [conditions, build payload, (found flag), hash], narrowing a payload column to its
-//! dict-index slot when dict_info narrows it. Shared by publisher and empty-input fallback to avoid drift.
-static std::shared_ptr<TupleDataLayout> BuildJoinLayout(const std::vector<LogicalType> &cond_types,
-                                                   const std::vector<LogicalType> &build_types, JoinType join_type,
-                                                   optional_ptr<const DictSurvivingInfo> dict_info) {
-	std::vector<LogicalType> layout_types(cond_types);
-	for (idx_t col = 0; col < build_types.size(); col++) {
-		auto dict_column = dict_info ? dict_info->Get(col) : nullptr;
-		if (dict_column) {
-			layout_types.emplace_back(DictSurvivingInfo::IndexType(dict_column->index_width));
-		} else {
-			layout_types.emplace_back(build_types[col]);
-		}
-	}
-	if (PropagatesBuildSide(join_type)) {
-		layout_types.emplace_back(LogicalType::BOOLEAN);
-	}
-	layout_types.emplace_back(LogicalType::HASH);
-
-	auto layout = std::make_shared<TupleDataLayout>();
-	layout->Initialize(layout_types, TupleDataValidityType::CAN_HAVE_NULL_VALUES);
-	return layout;
-}
-
 //! Join-level eligibility for preserving build-side dictionary slots.
 static bool CanUseDictSurvivingJoin(const PhysicalHashJoin &op, bool build_side_multi_source) {
 	// external is safe here: the dictionary is an in-memory self-owned copy and the index is a plain row-store
@@ -620,17 +626,11 @@ static bool CanUseDictSurvivingJoin(const PhysicalHashJoin &op, bool build_side_
 	// already-narrowed slot, so disqualify the whole join (see BuildSideHasMultipleSources). A FULL/RIGHT join in
 	// the build subtree is fine: its second phase only ever delivers NULL-only probe columns, which the reserved
 	// NULL index of the owned dictionary encodes.
-	if (build_side_multi_source) {
-		return false;
-	}
-	if (op.rhs_output_columns.col_types.empty()) {
-		return false;
-	}
-	return true;
+	return !build_side_multi_source && !op.rhs_output_columns.col_types.empty();
 }
 
 void HashJoinGlobalSinkState::PublishLayoutIfFirst(HashJoinLocalSinkState &lstate, DataChunk &payload_chunk) {
-	CallOnce(*layout_gate.publish_once, [&] {
+	std::call_once(*layout_gate.publish_once, [&] {
 		const auto &cond_types = lstate.hash_table->condition_types;
 		const auto &build_types = lstate.hash_table->build_types;
 
@@ -642,12 +642,10 @@ void HashJoinGlobalSinkState::PublishLayoutIfFirst(HashJoinLocalSinkState &lstat
 			DictSurvivingInfo info;
 			info.columns.resize(build_types.size());
 			for (idx_t col = 0; col < MinValue<idx_t>(build_types.size(), payload_chunk.ColumnCount()); col++) {
-				if (col < computed_build_columns.size() && computed_build_columns[col]) {
-					continue;
-				}
 				auto &incoming = payload_chunk.data[col];
 				const auto index_width = lstate.hash_table->GetDictSurvivingIndexWidth(col, incoming);
-				if (index_width != 0) {
+				if (index_width != 0 &&
+				    !BuildColumnIsComputed(op.children[1].get(), op.payload_columns.col_idxs[col])) {
 					info.columns[col] = JoinHashTable::CreateDictSurvivingColumn(incoming, index_width);
 				}
 			}
@@ -879,44 +877,11 @@ static bool FinalizeSingleThreaded(const HashJoinGlobalSinkState &sink) {
 	return KeysAreSkewed(sink, HashJoinBuildConfig::SMALL_BUILD_SKEW_THRESHOLD);
 }
 
-static idx_t GetTupleWidth(const std::vector<LogicalType> &types, bool &all_constant) {
-	TupleDataLayout layout;
-	layout.Initialize(types, TupleDataValidityType::CAN_HAVE_NULL_VALUES);
-	all_constant = layout.AllConstant();
-	return layout.GetRowWidth();
-}
-
-static idx_t GetPartitioningSpaceRequirement(ClientContext &context, const std::vector<LogicalType> &types,
-                                             const idx_t radix_bits, const idx_t num_threads) {
-	auto &buffer_manager = BufferManager::GetBufferManager(context);
-	bool all_constant;
-	idx_t tuple_width = GetTupleWidth(types, all_constant);
-
-	if (tuple_width == 0) {
-		throw InternalException("GetPartitioningSpaceRequirement: tuple width should not be 0");
-	}
-
-	auto tuples_per_block = MaxValue<idx_t>(buffer_manager.GetBlockSize() / tuple_width, 1);
-	auto blocks_per_chunk = (STANDARD_VECTOR_SIZE + tuples_per_block) / tuples_per_block + 1;
-	if (!all_constant) {
-		blocks_per_chunk += 2;
-	}
-	auto size_per_partition = blocks_per_chunk * buffer_manager.GetBlockAllocSize();
-	auto num_partitions = RadixPartitioning::NumberOfPartitions(radix_bits);
-
-	return num_threads * num_partitions * size_per_partition;
-}
-
-static idx_t GetBuildSpaceRequirement(ClientContext &context, const JoinHashTable &ht, idx_t num_threads) {
-	auto layout = BuildJoinLayout(ht.condition_types, ht.build_types, ht.join_type, {});
-	return GetPartitioningSpaceRequirement(context, layout->GetTypes(), ht.GetRadixBits(), num_threads);
-}
-
 void PhysicalHashJoin::PrepareFinalize(ClientContext &context, GlobalSinkState &global_state) const {
 	auto &gstate = global_state.Cast<HashJoinGlobalSinkState>();
 	// If no Sink chunk ever arrived, the layout was never published. Fall back to a default layout
 	// (all columns at their native width) so finalize-time scans can dereference data_collection.
-	CallOnce(*gstate.layout_gate.publish_once, [&] {
+	std::call_once(*gstate.layout_gate.publish_once, [&] {
 		const auto &cond_types = gstate.hash_table->condition_types;
 		const auto &build_types = gstate.hash_table->build_types;
 		// no dict_info => BuildJoinLayout keeps every build column at its native width
@@ -933,25 +898,20 @@ void PhysicalHashJoin::PrepareFinalize(ClientContext &context, GlobalSinkState &
 	gstate.total_size =
 	    ht.GetTotalSize(gstate.local_hash_tables, gstate.max_partition_size, gstate.max_partition_count);
 	gstate.probe_side_requirement =
-	    GetPartitioningSpaceRequirement(context, gstate.probe_types, ht.GetRadixBits(), gstate.num_threads);
+	    GetPartitioningSpaceRequirement(context, gstate.probe_layout, ht.GetRadixBits(), gstate.num_threads);
 	const auto max_partition_ht_size =
 	    gstate.max_partition_size + gstate.hash_table->PointerTableSize(gstate.max_partition_count);
 	gstate.temporary_memory_state->SetMinimumReservation(max_partition_ht_size + gstate.probe_side_requirement +
 	                                                     ht.GetRetainedDictionarySize());
 
-	bool all_constant;
-	gstate.temporary_memory_state->SetMaterializationPenalty(GetTupleWidth(gstate.probe_types, all_constant));
+	gstate.temporary_memory_state->SetMaterializationPenalty(gstate.probe_layout.GetRowWidth());
 	gstate.temporary_memory_state->SetRemainingSize(gstate.total_size);
-}
-
-static void ExecuteHashJoinTableInitTask(HashJoinGlobalSinkState &sink, idx_t entry_idx_from, idx_t entry_idx_to) {
-	sink.hash_table->InitializePointerTable(entry_idx_from, entry_idx_to);
 }
 
 struct PrefixRangeBuildLane {
 	JoinHashTable::PrefixRangeBuildStates &GetStates(JoinHashTable &ht) {
 		// Allow build workers to initialize different lanes concurrently.
-		CallOnce(initialize_once, [&] { states = ht.InitializePrefixRangeBuildState(); });
+		std::call_once(initialize_once, [&] { states = ht.InitializePrefixRangeBuildState(); });
 		return states;
 	}
 
@@ -959,7 +919,7 @@ struct PrefixRangeBuildLane {
 	idx_t task_count = 0;
 
 private:
-	OnceFlag initialize_once;
+	std::once_flag initialize_once;
 };
 
 struct JoinBuildRange {
@@ -981,16 +941,13 @@ static void ExecuteHashJoinFinalizeTask(HashJoinGlobalSinkState &sink, const Joi
 //! Event-owned ranges, consumed near their preferred CPU group before stealing.
 class JoinBuildQueue {
 public:
-	explicit JoinBuildQueue(idx_t partitions) : partitions(partitions), group_count(GetGroupCount()) {
-		const auto count = MinValue(partitions, group_count);
-		for (idx_t i = 0; i < count; i++) {
-			shards.push_back(std::make_unique<Shard>());
-		}
+	explicit JoinBuildQueue(idx_t partitions)
+	    : partitions(partitions), group_count(GetGroupCount()), shards(MinValue(partitions, group_count)) {
 	}
 
 	void Add(idx_t partition, idx_t begin, idx_t end) {
 		D_ASSERT(begin < end);
-		shards[partition * shards.size() / partitions]->ranges.push_back({begin, end});
+		shards[partition * shards.size() / partitions].ranges.emplace_back(begin, end);
 		range_count++;
 	}
 
@@ -998,42 +955,34 @@ public:
 		return range_count;
 	}
 
-	idx_t StartShard() const {
+	template <typename F>
+	void Drain(ClientContext &context, F &&consume) {
 		const auto group = (TaskScheduler::GetEstimatedCPUId() / CPUS_PER_GROUP) % group_count;
-		return group * shards.size() / group_count;
-	}
-
-	bool Next(idx_t start, idx_t &pass, JoinBuildRange &range) {
-		for (; pass < shards.size(); pass++) {
-			auto &shard = *shards[(start + pass) % shards.size()];
-			const auto next = shard.next.fetch_add(1, std::memory_order_relaxed);
-			if (next < shard.ranges.size()) {
-				range = shard.ranges[next];
-				return true;
+		const auto start = group * shards.size() / group_count;
+		for (idx_t pass = 0; pass < shards.size(); pass++) {
+			auto &shard = shards[(start + pass) % shards.size()];
+			for (idx_t next; (next = shard.next.fetch_add(1, std::memory_order_relaxed)) < shard.ranges.size();) {
+				context.InterruptCheck();
+				consume(shard.ranges[next]);
 			}
 		}
-		return false;
 	}
 
 private:
 	static constexpr idx_t CPUS_PER_GROUP = 8;
 
 	static idx_t GetGroupCount() {
-#ifndef DUCKDB_NO_THREADS
-		const idx_t cpus = std::thread::hardware_concurrency();
-		return MaxValue<idx_t>(1, (cpus + CPUS_PER_GROUP - 1) / CPUS_PER_GROUP);
-#else
-		return 1;
-#endif
+		static const auto groups = (NumericCast<idx_t>(irs::CountLogicalCores()) + CPUS_PER_GROUP - 1) / CPUS_PER_GROUP;
+		return groups;
 	}
 
 	struct alignas(64) Shard {
 		std::vector<JoinBuildRange> ranges;
 		std::atomic<idx_t> next {0};
 	};
-	std::vector<std::unique_ptr<Shard>> shards;
 	const idx_t partitions;
 	const idx_t group_count;
+	std::vector<Shard> shards;
 	idx_t range_count = 0;
 };
 
@@ -1045,13 +994,9 @@ public:
 	}
 
 	TaskExecutionResult ExecuteTask(TaskExecutionMode mode) override {
-		const auto start = queue.StartShard();
-		idx_t pass = 0;
-		JoinBuildRange range;
-		while (queue.Next(start, pass, range)) {
-			sink.context.InterruptCheck();
-			ExecuteHashJoinTableInitTask(sink, range.begin, range.end);
-		}
+		queue.Drain(sink.context, [&](const JoinBuildRange &range) {
+			sink.hash_table->InitializePointerTable(range.begin, range.end);
+		});
 		event->FinishTask();
 		return TaskExecutionResult::TASK_FINISHED;
 	}
@@ -1093,6 +1038,7 @@ public:
 			}
 		}
 		const auto tasks = MinValue<idx_t>(queue->Count(), sink.num_threads);
+		finalize_tasks.reserve(tasks);
 		for (idx_t i = 0; i < tasks; i++) {
 			finalize_tasks.push_back(
 			    std::make_unique<HashJoinTableInitTask>(shared_from_this(), context, sink, sink.op, *queue));
@@ -1101,7 +1047,7 @@ public:
 	}
 
 	void ExecuteDirectly() {
-		ExecuteHashJoinTableInitTask(sink, 0U, sink.hash_table->capacity);
+		sink.hash_table->InitializePointerTable(0, sink.hash_table->capacity);
 	}
 
 	void Schedule() override {
@@ -1122,13 +1068,9 @@ public:
 	}
 
 	TaskExecutionResult ExecuteTask(TaskExecutionMode mode) override {
-		const auto start = queue.StartShard();
-		idx_t pass = 0;
-		JoinBuildRange range;
-		while (queue.Next(start, pass, range)) {
-			sink.context.InterruptCheck();
+		queue.Drain(sink.context, [&](const JoinBuildRange &range) {
 			ExecuteHashJoinFinalizeTask(sink, range, parallel, prefix_range_lane);
-		}
+		});
 		event->FinishTask();
 		return TaskExecutionResult::TASK_FINISHED;
 	}
@@ -1310,10 +1252,9 @@ static void FinalizeExternalRuntimeFilters(ClientContext &context, const Physica
 	if (ht.GetSinkCollection().Count() == 0) {
 		return;
 	}
-	auto filter_min_max = op.filter_pushdown->FinalizeMinMax(*sink.global_filter_state);
+	const auto filter_min_max = op.filter_pushdown->FinalizeMinMax(*sink.global_filter_state);
 	// prefix-range filters are built from the materialized hash table, which only ever holds one round
-	op.filter_pushdown->FinalizeFilters(context, op, std::move(filter_min_max), &ht, true, false,
-	                                    sink.global_filter_state.get());
+	op.filter_pushdown->FinalizeFilters(context, op, *filter_min_max, ht, true, false, *sink.global_filter_state);
 }
 
 class HashJoinRepartitionTask : public ExecutorTask {
@@ -1351,7 +1292,7 @@ public:
 
 public:
 	void Schedule() override {
-		D_ASSERT(sink.hash_table->GetRadixBits() > sink.initial_radix_bits);
+		D_ASSERT(sink.hash_table->GetRadixBits() > HashJoinGlobalSinkState::INITIAL_RADIX_BITS);
 		auto block_size = sink.hash_table->buffer_manager.GetBlockSize();
 
 		idx_t total_size = 0;
@@ -1367,7 +1308,7 @@ public:
 
 		// Assume 8 blocks per partition per thread (4 input, 4 output)
 		auto partition_multiplier =
-		    RadixPartitioning::NumberOfPartitions(sink.hash_table->GetRadixBits() - sink.initial_radix_bits);
+		    RadixPartitioning::NumberOfPartitions(sink.hash_table->GetRadixBits() - HashJoinGlobalSinkState::INITIAL_RADIX_BITS);
 		auto thread_memory = 2 * blocks_per_vector * partition_multiplier * block_size;
 		auto repartition_threads = MaxValue<idx_t>(sink.temporary_memory_state->GetReservation() / thread_memory, 1);
 
@@ -1404,7 +1345,7 @@ public:
 		sink.total_size = sink.hash_table->GetTotalSize(partition_sizes, partition_counts, sink.max_partition_size,
 		                                                sink.max_partition_count);
 		sink.probe_side_requirement =
-		    GetPartitioningSpaceRequirement(sink.context, op.types, sink.hash_table->GetRadixBits(), sink.num_threads);
+		    GetPartitioningSpaceRequirement(sink.context, sink.probe_layout, sink.hash_table->GetRadixBits(), sink.num_threads);
 
 		sink.temporary_memory_state->SetMinimumReservation(
 		    sink.max_partition_size + sink.hash_table->PointerTableSize(sink.max_partition_count) +
@@ -1419,7 +1360,6 @@ public:
 	}
 };
 
-//! The IN filter threshold limits the number of distinct values of a key column, not the number of build rows.
 SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
                                             OperatorSinkFinalizeInput &input) const {
 	auto &sink = input.global_state.Cast<HashJoinGlobalSinkState>();
@@ -1516,14 +1456,14 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 	Value min;
 	Value max;
 	if (sink.global_filter_state && ht.Count() > 0) {
-		auto filter_min_max = filter_pushdown->FinalizeMinMax(*sink.global_filter_state);
+		const auto filter_min_max = filter_pushdown->FinalizeMinMax(*sink.global_filter_state);
 		min = filter_min_max->data[0].GetValue(0);
 		max = filter_min_max->data[1].GetValue(0);
 		if (!use_perfect_hash) {
 			ht.TryInitializeExactProbeFilter(children[0].get().estimated_cardinality, min, max);
 		}
-		filter_pushdown->FinalizeFilters(context, *this, std::move(filter_min_max), &ht, !use_perfect_hash, true,
-		                                 sink.global_filter_state.get());
+		filter_pushdown->FinalizeFilters(context, *this, *filter_min_max, ht, !use_perfect_hash, true,
+		                                 *sink.global_filter_state);
 	}
 	if (!use_perfect_hash && (!filter_pushdown || filter_pushdown->probe_info.empty())) {
 		ht.InitializeProbeFilter(children[0].get().estimated_cardinality, min, max);
@@ -1554,8 +1494,7 @@ static bool CanUseCompressedProbe(const HashJoinGlobalSinkState &sink, const std
 	if (conditions.size() != 1) {
 		return false;
 	}
-	const auto cmp = conditions[0].GetComparisonType();
-	if (cmp != ExpressionType::COMPARE_EQUAL && cmp != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+	if (!conditions[0].IsEquality()) {
 		return false;
 	}
 	if (conditions[0].GetLHS().GetExpressionClass() != ExpressionClass::BOUND_REF) {

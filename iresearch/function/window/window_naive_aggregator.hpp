@@ -21,16 +21,16 @@ public:
 	~WindowNaiveAggregator() override;
 
 	std::unique_ptr<GlobalSinkState> GetGlobalState(ClientContext &client, idx_t group_count,
-	                                                const ValidityMask &partition_mask) const override;
-	std::unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context, const GlobalSinkState &gstate) const override;
+	                                                const ValidityMask &partition_mask) const final;
+	std::unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context, const GlobalSinkState &gstate) const final;
 
 	void Sink(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk, idx_t input_idx,
-	          optional_ptr<SelectionVector> filter_sel, idx_t filtered, OperatorSinkInput &sink) override;
+	          optional_ptr<SelectionVector> filter_sel, idx_t filtered, OperatorSinkInput &sink) final;
 	void Finalize(ExecutionContext &context, CollectionPtr collection, const FrameStats &stats,
-	              OperatorSinkInput &sink) override;
+	              OperatorSinkInput &sink) final;
 
 	void Evaluate(ExecutionContext &context, const DataChunk &bounds, Vector &result, idx_t count, idx_t row_idx,
-	              OperatorSinkInput &sink) const override;
+	              OperatorSinkInput &sink) const final;
 
 	static bool CanAggregate(const BoundWindowExpression &wexpr);
 

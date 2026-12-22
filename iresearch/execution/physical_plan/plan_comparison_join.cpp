@@ -109,11 +109,7 @@ static bool TryGetRecursiveKeyProbe(ClientContext &context, LogicalComparisonJoi
 
 	std::vector<RecursiveKeyProbe> key_probes;
 	for (auto &condition : op.conditions) {
-		if (!condition.IsComparison()) {
-			return false;
-		}
-		const auto comparison = condition.GetComparisonType();
-		if (comparison != ExpressionType::COMPARE_EQUAL && comparison != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+		if (!condition.IsEquality()) {
 			return false;
 		}
 		auto &state_expr = state_on_left ? condition.GetLHS() : condition.GetRHS();
@@ -140,7 +136,7 @@ static bool TryGetRecursiveKeyProbe(ClientContext &context, LogicalComparisonJoi
 		if (key_type.IsNested()) {
 			return false;
 		}
-		key_probes.push_back({key_idx, probe_key_idx.GetIndex(), comparison});
+		key_probes.push_back({key_idx, probe_key_idx.GetIndex(), condition.GetComparisonType()});
 	}
 	absl::c_sort(key_probes, [](const RecursiveKeyProbe &left, const RecursiveKeyProbe &right) {
 		return left.state_key_idx < right.state_key_idx;

@@ -126,12 +126,24 @@ static std::string ExtractIcebergScanPath(const std::string &sql) {
 	return sql.substr(start, end - start);
 }
 
+static bool HasEmptyPart(const std::vector<Identifier> &name) {
+	return absl::c_any_of(name, [](const Identifier &part) { return part.empty(); });
+}
+
 static std::vector<Identifier> ParseEntryName(const std::string &input_string, const char *kind) {
 	auto qualified_name = QualifiedName::ParseComponents(input_string);
-	if (qualified_name.empty() || absl::c_any_of(qualified_name, [](const Identifier &part) { return part.empty(); })) {
+	if (qualified_name.empty() || HasEmptyPart(qualified_name)) {
 		throw InvalidInputException("Invalid %s name '%s': empty identifier", kind, input_string);
 	}
 	return qualified_name;
+}
+
+std::optional<QualifiedName> IcebergUtils::ParseFullName(const std::string &input) {
+	const auto parts = QualifiedName::ParseComponents(input);
+	if (parts.size() != 3 || HasEmptyPart(parts)) {
+		return std::nullopt;
+	}
+	return QualifiedName(parts[0], parts[1], parts[2]);
 }
 
 optional_ptr<CatalogEntry> IcebergUtils::GetTableEntry(CatalogEntryRetriever &retriever, std::string &input_string,
@@ -198,16 +210,15 @@ optional_ptr<SchemaCatalogEntry> IcebergUtils::GetSchemaEntry(CatalogEntryRetrie
 
 std::string IcebergUtils::GetStorageLocation(CatalogEntryRetriever &retriever, const std::string &input) {
 	auto &context = retriever.GetContext();
-	auto qualified_name = QualifiedName::ParseComponents(input);
+	const auto table_name = ParseFullName(input);
 	std::string storage_location = input;
 
 	do {
-		if (qualified_name.size() != 3) {
+		if (!table_name) {
 			break;
 		}
 		//! Fully qualified table reference, let's do a lookup
-		EntryLookupInfo table_info(CatalogType::TABLE_ENTRY,
-		                           QualifiedName(qualified_name[0], qualified_name[1], qualified_name[2]));
+		EntryLookupInfo table_info(CatalogType::TABLE_ENTRY, *table_name);
 		auto catalog_entry = retriever.GetEntry(AclMode::NoRights, table_info, OnEntryNotFound::RETURN_NULL);
 		if (!catalog_entry) {
 			break;
@@ -238,11 +249,8 @@ std::string IcebergUtils::GetStorageLocation(CatalogEntryRetriever &retriever, c
 IcebergResolvedMetadata IcebergUtils::ResolveTableMetadata(CatalogEntryRetriever &retriever, const std::string &input,
                                                            const IcebergOptions &options) {
 	auto &context = retriever.GetContext();
-	auto qualified_name = QualifiedName::ParseComponents(input);
-	if (qualified_name.size() == 3) {
-		auto table_name =
-		    QualifiedName(Identifier(qualified_name[0]), Identifier(qualified_name[1]), Identifier(qualified_name[2]));
-		EntryLookupInfo table_info(CatalogType::TABLE_ENTRY, std::move(table_name));
+	if (const auto table_name = ParseFullName(input)) {
+		EntryLookupInfo table_info(CatalogType::TABLE_ENTRY, *table_name);
 		auto catalog_entry = retriever.GetEntry(AclMode::NoRights, table_info, OnEntryNotFound::RETURN_NULL);
 		if (catalog_entry && catalog_entry->type == CatalogType::TABLE_ENTRY) {
 			auto &table = catalog_entry->Cast<TableCatalogEntry>();

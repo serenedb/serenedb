@@ -61,7 +61,7 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
     if (!this->OpenList(meta, doc_in, layout, bounds)) {
       this->SetInline(meta);
       _len = meta.docs_count;
-      _kind = ShapeOf(meta) == PostingShape::Range ? Kind::Run : Kind::DocsTail;
+      _kind = InlineKindOf(meta);
     }
   }
 

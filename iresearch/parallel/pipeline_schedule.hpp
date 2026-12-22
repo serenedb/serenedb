@@ -55,8 +55,6 @@ struct PipelineSchedule {
 
 	bool HasCycle() const;
 	std::vector<PipelineScheduleEdge> GetCycle() const;
-	bool DependsOn(idx_t dependent, idx_t dependency) const;
-	bool TryAddDependency(idx_t dependent, idx_t dependency);
 };
 
 std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines,

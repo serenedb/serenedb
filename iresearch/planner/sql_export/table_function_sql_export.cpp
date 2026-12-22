@@ -9,6 +9,7 @@
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
+#include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/subquery_expression.hpp"
@@ -326,7 +327,7 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 				return {nullptr, "to_sql_callback_declined_without_guard"};
 			}
 			select->where_clause =
-			    SQLExportHelpers::Conjoin(std::move(select->where_clause), std::move(exported.GetValue()));
+			    ConjunctionExpression::Conjoin(std::move(select->where_clause), std::move(exported.GetValue()));
 		}
 	}
 

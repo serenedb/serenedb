@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -41,12 +36,15 @@ connection writer
 query
 select n from my_datalake.view_txn_a_${__DATABASE__}.v;
 ----
+n
 11
 
+# Look up the exact test namespaces so empty results can distinguish hidden views from unrelated schemas.
 connection writer
 query
-select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name = 'view_txn_a' and view_name = 'v';
+select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name = 'view_txn_a_${__DATABASE__}' and view_name = 'v';
 ----
+count
 1
 
 connection reader
@@ -58,8 +56,9 @@ select * from my_datalake.view_txn_a_${__DATABASE__}.v;
 
 connection reader
 query
-select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name = 'view_txn_a' and view_name = 'v';
+select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name = 'view_txn_a_${__DATABASE__}' and view_name = 'v';
 ----
+count
 0
 
 connection writer
@@ -75,8 +74,9 @@ select * from my_datalake.view_txn_a_${__DATABASE__}.v;
 
 
 query
-select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name = 'view_txn_a' and view_name = 'v';
+select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name = 'view_txn_a_${__DATABASE__}' and view_name = 'v';
 ----
+count
 0
 
 statement ok
@@ -102,6 +102,7 @@ connection reader
 query
 select n from my_datalake.view_txn_a_${__DATABASE__}.v;
 ----
+n
 22
 
 connection writer
@@ -112,6 +113,7 @@ connection writer
 query
 select n from my_datalake.view_txn_a_${__DATABASE__}.v;
 ----
+n
 22
 
 # Explicit drop/create must resolve the new entry inside the same transaction.
@@ -131,12 +133,14 @@ connection writer
 query
 select n from my_datalake.view_txn_a_${__DATABASE__}.v;
 ----
+n
 33
 
 connection reader
 query
 select n from my_datalake.view_txn_a_${__DATABASE__}.v;
 ----
+n
 22
 
 # A replacement requires two REST requests: reject it before deleting the original.
@@ -148,6 +152,7 @@ connection reader
 query
 select n from my_datalake.view_txn_a_${__DATABASE__}.v;
 ----
+n
 22
 
 # Creating and dropping a new view in one transaction must leave no cached entry.
@@ -197,10 +202,12 @@ connection writer
 statement ok
 create view my_datalake.view_txn_b_${__DATABASE__}.v as select 66 as n;
 
+# Group by the full names before stripping the database suffix from the two result labels.
 connection writer
 query
-select schema_name, count(*) from sdb_views() where database_name = 'my_datalake' and schema_name in ('view_txn_a', 'view_txn_b') and view_name = 'v' group by schema_name order by schema_name;
+select left(schema_name, length('view_txn_a')) as schema_name, count(*) from sdb_views() where database_name = 'my_datalake' and schema_name in ('view_txn_a_${__DATABASE__}', 'view_txn_b_${__DATABASE__}') and view_name = 'v' group by schema_name order by schema_name;
 ----
+schema_name	count
 view_txn_a	1
 view_txn_b	1
 
@@ -208,6 +215,7 @@ connection writer
 query
 select n from my_datalake.view_txn_a_${__DATABASE__}.v union all select n from my_datalake.view_txn_b_${__DATABASE__}.v order by n;
 ----
+n
 55
 66
 
@@ -217,8 +225,9 @@ commit;
 
 connection reader
 query
-select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name in ('view_txn_a', 'view_txn_b') and view_name = 'v';
+select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name in ('view_txn_a_${__DATABASE__}', 'view_txn_b_${__DATABASE__}') and view_name = 'v';
 ----
+count
 0
 
 statement ok
@@ -251,12 +260,14 @@ connection reader
 query
 select count(*) from my_datalake.view_txn_a_${__DATABASE__}.t;
 ----
+count
 0
 
 connection reader
 query
 select n from my_datalake.view_txn_a_${__DATABASE__}.v;
 ----
+n
 55
 
 # The guard applies regardless of statement order, including staged table creates.
@@ -327,6 +338,7 @@ commit;
 
 connection reader
 query
-select count(*) from sdb_schemas() where database_name = 'my_datalake' and schema_name = 'view_txn_uncommitted';
+select count(*) from sdb_schemas() where database_name = 'my_datalake' and schema_name = 'view_txn_uncommitted_${__DATABASE__}';
 ----
+count
 0

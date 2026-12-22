@@ -12,7 +12,8 @@ in .pre-commit-config.yaml):
   2. Test -> Source: every fault NAME activated in a recovery .test must be
      defined in C++ source (SDB_IF_FAILURE / SDB_WAIT_ON_FAILURE /
      SDB_PARK_ONCE_ON_FAILURE / FaultPoints::WaitWhileArmed /
-     FaultPoints::ParkOnce string literal in server/ or iresearch/).
+     FaultPoints::ParkOnce string literal in server/, iresearch/ or the
+     directories of third_party/ kept as DuckDB keeps them).
      A park-once point NAME also defines NAME:parked and NAME:release, the
      names a test polls and arms to observe and release the parked thread.
 
@@ -27,7 +28,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 RECOVERY_DIR = "tests/sqllogic/recovery"
-SOURCE_DIRS = ("server", "iresearch")
+SOURCE_DIRS = ("server", "iresearch", "third_party/dbgen", "third_party/dsdgen", "third_party/linenoise")
 TEST_DIR = "tests"
 
 TEST_EXTS = (".test", ".test_slow")
@@ -206,7 +207,7 @@ def main():
             f"{loc}: fault '{name}' is activated by a test but is not defined in "
             "C++ source (no SDB_IF_FAILURE/SDB_WAIT_ON_FAILURE/"
             "SDB_PARK_ONCE_ON_FAILURE/FaultPoints::WaitWhileArmed/"
-            "FaultPoints::ParkOnce literal in server/ or iresearch/)"
+            "FaultPoints::ParkOnce literal in server/, iresearch/ or third_party/{dbgen,dsdgen,linenoise})"
         )
 
     # ----- check #3: source -> test -----

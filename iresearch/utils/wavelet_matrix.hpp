@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -27,11 +29,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <span>
-#include <utility>
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/dispatch.hpp"
 
 namespace irs {
 
@@ -46,11 +47,16 @@ class RankBitVector {
   explicit RankBitVector(size_t size)
     : _size{size}, _lines{std::make_unique<Line[]>(LineCount(size))} {}
 
-  size_t Size() const noexcept { return _size; }
-
-  size_t MemoryUsage() const noexcept {
-    return _lines ? LineCount(_size) * sizeof(Line) : 0;
+  static RankBitVector ForOverwrite(size_t size) {
+    const auto lines = LineCount(size);
+    RankBitVector bits;
+    bits._size = size;
+    bits._lines = std::make_unique_for_overwrite<Line[]>(lines);
+    bits._lines[lines - 1] = {};
+    return bits;
   }
+
+  size_t Size() const noexcept { return _size; }
 
   void Set(size_t i) noexcept {
     SDB_ASSERT(i < _size);
@@ -101,9 +107,9 @@ class RankBitVector {
   static constexpr uint64_t kPrefixMask = (uint64_t{1} << kPrefixBits) - 1;
 
   struct alignas(64) Line {
-    uint64_t ones = 0;
-    uint64_t prefix = 0;
-    uint64_t words[kLineWords] = {};
+    uint64_t ones;
+    uint64_t prefix;
+    uint64_t words[kLineWords];
   };
 
   static size_t LineCount(size_t size) noexcept { return size / kLineBits + 1; }
@@ -124,20 +130,7 @@ class WaveletMatrix {
   WaveletMatrix(size_t size, size_t levels)
     : _size{size}, _levels(levels), _zeros(levels) {
     for (auto& level : _levels) {
-      level = RankBitVector{size};
-    }
-  }
-
-  template<typename E>
-  WaveletMatrix(std::span<E> values, std::span<E> scratch, size_t levels)
-    : WaveletMatrix{values.size(), levels} {
-    SDB_ASSERT(scratch.size() >= values.size());
-    auto* current = values.data();
-    auto* next = scratch.data();
-    for (size_t level = 0; level != levels; ++level) {
-      SetZeros(level, CountZeros(level, current, 0, _size));
-      Partition(level, current, next, 0, _size, 0);
-      std::swap(current, next);
+      level = RankBitVector::ForOverwrite(size);
     }
   }
 
@@ -182,40 +175,30 @@ class WaveletMatrix {
     bits.FinishLines(begin, end == _size ? end + 1 : end, begin - zeros_before);
   }
 
-  size_t MemoryUsage() const noexcept {
-    size_t bytes = 0;
-    for (const auto& level : _levels) {
-      bytes += level.MemoryUsage();
-    }
-    return bytes;
-  }
-
   template<size_t N>
   uint64_t Select(const std::array<Range, N>& ranges, size_t count,
-                  size_t k) const noexcept {
+                  uint64_t k) const noexcept {
     return Select(ranges, count, std::array{k})[0];
   }
 
   template<size_t N, size_t M>
   std::array<uint64_t, M> Select(const std::array<Range, N>& ranges,
                                  size_t count,
-                                 std::array<size_t, M> ks) const noexcept {
+                                 std::array<uint64_t, M> ks) const noexcept {
     SDB_ASSERT(0 < count && count <= N);
-    return [&]<size_t... C>(std::index_sequence<C...>) {
-      std::array<uint64_t, M> values{};
-      (void)((count == C + 1 && (values = SelectIn<C + 1>(ranges, ks), true)) ||
-             ...);
-      return values;
-    }(std::make_index_sequence<N>{});
+    return Resolve<ByteAxis<N>>(static_cast<uint32_t>(count - 1),
+                                [&]<uint32_t Last>() IRS_FORCE_INLINE {
+                                  return SelectIn<Last + 1>(ranges, ks);
+                                });
   }
 
  private:
   template<size_t C, size_t N, size_t M>
   std::array<uint64_t, M> SelectIn(const std::array<Range, N>& ranges,
-                                   std::array<size_t, M> ks) const noexcept {
+                                   std::array<uint64_t, M> ks) const noexcept {
     std::array<std::array<Range, C>, M> paths;
     for (auto& path : paths) {
-      std::copy_n(ranges.begin(), C, path.begin());
+      absl::c_copy_n(ranges, C, path.begin());
     }
     std::array<uint64_t, M> values{};
     for (size_t level = 0; level != _levels.size(); ++level) {

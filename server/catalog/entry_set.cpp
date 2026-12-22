@@ -22,6 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
+#include <array>
 #include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/role_entry.hpp>
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
@@ -118,7 +120,7 @@ void CheckWritable(const duckdb::SnapshotView& view,
             head.name.GetIdentifierName(), "\""));
 }
 
-void ForEachSubject(
+void ForEachObjectSubject(
   const duckdb::CatalogEntry& version,
   absl::FunctionRef<void(duckdb::idx_t, const duckdb::LogicalDependency*)>
     visit) {
@@ -146,14 +148,43 @@ void ForEachSubject(
       }
     }
   }
-  ForEachRoleReference(version,
-                       [&](duckdb::idx_t role) { subject(role, nullptr); });
+}
+
+void ForEachRoleSubject(const duckdb::CatalogEntry& version,
+                        absl::FunctionRef<void(duckdb::idx_t)> visit) {
+  if (version.deleted || !version.oid) {
+    return;
+  }
+  const auto subject = [&](duckdb::idx_t role) {
+    if (role && role != version.oid) {
+      visit(role);
+    }
+  };
+  ForEachRoleReference(version, subject);
   if (version.type == duckdb::CatalogType::ROLE_ENTRY) {
     for (const auto& membership :
          version.Cast<duckdb::RoleEntry>().MemberOf()) {
-      subject(membership.role, nullptr);
+      subject(membership.role);
     }
   }
+}
+
+void ForEachSubject(
+  const duckdb::CatalogEntry& version,
+  absl::FunctionRef<void(duckdb::idx_t, const duckdb::LogicalDependency*)>
+    visit) {
+  ForEachObjectSubject(version, visit);
+  ForEachRoleSubject(version,
+                     [&](duckdb::idx_t role) { visit(role, nullptr); });
+}
+
+DependentIndex::Subject ObjectSubject(
+  const OidIndex& index, duckdb::idx_t oid,
+  const duckdb::LogicalDependency* dependency) {
+  if (dependency && !dependency->catalog.empty()) {
+    return {.oid = oid, .catalog = dependency->catalog.GetIdentifierName()};
+  }
+  return {.oid = oid, .home = &index};
 }
 
 bool DependsOn(const duckdb::CatalogEntry& member, duckdb::idx_t subject,
@@ -247,37 +278,91 @@ void ForEachRoleReference(const duckdb::CatalogEntry& entry,
   });
 }
 
-void DependentIndex::Add(duckdb::idx_t subject, duckdb::idx_t dependent,
+DependentIndex::Dependents* DependentIndex::Find(const Subject& subject) {
+  if (subject.catalog.empty()) {
+    const auto it = _dependents.find(std::pair{subject.oid, subject.home});
+    return it == _dependents.end() ? nullptr : &it->second;
+  }
+  const auto catalog = _named.find(subject.catalog);
+  if (catalog == _named.end()) {
+    return nullptr;
+  }
+  const auto it = catalog->second.find(subject.oid);
+  return it == catalog->second.end() ? nullptr : &it->second;
+}
+
+void DependentIndex::Add(const Subject& subject, duckdb::idx_t dependent,
                          OidIndex& index) {
   auto database = index.Database();
   absl::MutexLock lock{&_mutex};
-  auto& versions = _dependents[subject][{dependent, &index}];
+  auto& dependents = subject.catalog.empty()
+                       ? _dependents[std::pair{subject.oid, subject.home}]
+                       : _named[subject.catalog][subject.oid];
+  auto& versions = dependents[{dependent, &index}];
   if (versions.count++ == 0) {
     versions.database = std::move(database);
   }
 }
 
-void DependentIndex::Remove(duckdb::idx_t subject, duckdb::idx_t dependent,
+void DependentIndex::Remove(const Subject& subject, duckdb::idx_t dependent,
                             OidIndex& index) {
   absl::MutexLock lock{&_mutex};
-  const auto it = _dependents.find(subject);
-  SDB_ASSERT(it != _dependents.end());
-  const auto versions = it->second.find(std::pair{dependent, &index});
-  SDB_ASSERT(versions != it->second.end());
-  if (--versions->second.count == 0) {
-    it->second.erase(versions);
-    if (it->second.empty()) {
-      _dependents.erase(it);
-    }
+  auto* dependents = Find(subject);
+  SDB_ASSERT(dependents);
+  const auto versions = dependents->find(std::pair{dependent, &index});
+  SDB_ASSERT(versions != dependents->end());
+  if (--versions->second.count != 0) {
+    return;
+  }
+  dependents->erase(versions);
+  if (!dependents->empty()) {
+    return;
+  }
+  if (subject.catalog.empty()) {
+    _dependents.erase(std::pair{subject.oid, subject.home});
+    return;
+  }
+  const auto catalog = _named.find(subject.catalog);
+  catalog->second.erase(subject.oid);
+  if (catalog->second.empty()) {
+    _named.erase(catalog);
   }
 }
 
-absl::InlinedVector<Dependent, 8> DependentIndex::Of(duckdb::idx_t subject) {
+absl::InlinedVector<Dependent, 8> DependentIndex::Of(duckdb::idx_t subject,
+                                                     const OidIndex& home,
+                                                     std::string_view catalog) {
   absl::InlinedVector<Dependent, 8> dependents;
   absl::ReaderMutexLock lock{&_mutex};
-  if (const auto it = _dependents.find(subject); it != _dependents.end()) {
-    dependents.reserve(it->second.size());
-    for (const auto& [key, versions] : it->second) {
+  const std::array<const Dependents*, 3> found{
+    Find({.oid = subject, .home = &home}), Find({.oid = subject}),
+    Find({.oid = subject, .catalog = catalog})};
+  for (size_t i = 0; i < found.size(); ++i) {
+    if (!found[i]) {
+      continue;
+    }
+    for (const auto& [key, versions] : *found[i]) {
+      if (std::any_of(found.begin(), found.begin() + i,
+                      [&](const Dependents* earlier) {
+                        return earlier && earlier->contains(key);
+                      })) {
+        continue;
+      }
+      dependents.push_back(
+        {.oid = key.first, .index = key.second, .database = versions.database});
+    }
+  }
+  return dependents;
+}
+
+absl::InlinedVector<Dependent, 8> DependentIndex::NamedOf(
+  std::string_view catalog, duckdb::idx_t subject) {
+  SDB_ASSERT(!catalog.empty());
+  absl::InlinedVector<Dependent, 8> dependents;
+  absl::ReaderMutexLock lock{&_mutex};
+  if (const auto* found = Find({.oid = subject, .catalog = catalog})) {
+    dependents.reserve(found->size());
+    for (const auto& [key, versions] : *found) {
       dependents.push_back(
         {.oid = key.first, .index = key.second, .database = versions.database});
     }
@@ -287,11 +372,19 @@ absl::InlinedVector<Dependent, 8> DependentIndex::Of(duckdb::idx_t subject) {
 
 void DependentIndex::Forget(const OidIndex& index) {
   absl::MutexLock lock{&_mutex};
-  absl::erase_if(_dependents, [&](auto& subject) {
-    absl::erase_if(subject.second, [&](const auto& dependent) {
+  const auto forget = [&](Dependents& dependents) {
+    absl::erase_if(dependents, [&](const auto& dependent) {
       return dependent.first.second == &index;
     });
-    return subject.second.empty();
+    return dependents.empty();
+  };
+  absl::erase_if(_dependents, [&](auto& subject) {
+    return subject.first.second == &index || forget(subject.second);
+  });
+  absl::erase_if(_named, [&](auto& catalog) {
+    absl::erase_if(catalog.second,
+                   [&](auto& subject) { return forget(subject.second); });
+    return catalog.second.empty();
   });
 }
 
@@ -396,22 +489,35 @@ duckdb::idx_t OidIndex::SetOwner(duckdb::idx_t oid) {
 
 void OidIndex::AddDependents(const duckdb::CatalogEntry& version,
                              duckdb::idx_t dependent) {
-  ForEachSubject(version, [&](duckdb::idx_t subject) {
-    _dependents->Add(subject, dependent, *this);
+  ForEachObjectSubject(
+    version,
+    [&](duckdb::idx_t subject, const duckdb::LogicalDependency* dependency) {
+      _dependents->Add(ObjectSubject(*this, subject, dependency), dependent,
+                       *this);
+    });
+  ForEachRoleSubject(version, [&](duckdb::idx_t role) {
+    _dependents->Add({.oid = role}, dependent, *this);
   });
 }
 
 void OidIndex::RemoveDependents(const duckdb::CatalogEntry& version,
                                 duckdb::idx_t dependent) {
-  ForEachSubject(version, [&](duckdb::idx_t subject) {
-    _dependents->Remove(subject, dependent, *this);
+  ForEachObjectSubject(
+    version,
+    [&](duckdb::idx_t subject, const duckdb::LogicalDependency* dependency) {
+      _dependents->Remove(ObjectSubject(*this, subject, dependency), dependent,
+                          *this);
+    });
+  ForEachRoleSubject(version, [&](duckdb::idx_t role) {
+    _dependents->Remove({.oid = role}, dependent, *this);
   });
 }
 
 void OidIndex::ForEachDependent(
   duckdb::CatalogTransaction transaction, duckdb::idx_t subject,
   absl::FunctionRef<void(duckdb::CatalogEntry&)> callback) {
-  for (const auto& dependent : _dependents->Of(subject)) {
+  for (const auto& dependent : _dependents->Of(
+         subject, *this, _database.GetName().GetIdentifierName())) {
     duckdb::DatabasePin pinned;
     if (dependent.index != this) {
       pinned = duckdb::AttachedDatabase::TryPin(dependent.database);
@@ -438,8 +544,9 @@ void OidIndex::ForEachForeignDependent(
       oids.push_back(oid);
     }
   }
+  const auto& catalog = _database.GetName().GetIdentifierName();
   for (const auto oid : oids) {
-    for (const auto& dependent : _dependents->Of(oid)) {
+    for (const auto& dependent : _dependents->NamedOf(catalog, oid)) {
       if (dependent.index == this) {
         continue;
       }
@@ -588,7 +695,8 @@ void OidIndex::CheckChangedParts(const duckdb::SnapshotView& view,
 
 void OidIndex::CheckDropped(const duckdb::SnapshotView& view,
                             const DroppedSubject& dropped) {
-  for (const auto& dependent : _dependents->Of(dropped.oid)) {
+  for (const auto& dependent : _dependents->Of(
+         dropped.oid, *this, _database.GetName().GetIdentifierName())) {
     duckdb::DatabasePin pinned;
     if (dependent.index != this) {
       pinned = duckdb::AttachedDatabase::TryPin(dependent.database);

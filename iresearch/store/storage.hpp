@@ -30,7 +30,6 @@
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/numeric_utils.hpp>
 #include <iresearch/common/query_context.hpp>
-#include <iresearch/main/database.hpp>
 #include <memory>
 #include <span>
 #include <string>

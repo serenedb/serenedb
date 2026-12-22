@@ -45,7 +45,7 @@ bool Allocator::SupportsFlush() {
 #endif
 }
 
-void Allocator::ThreadFlush(bool allocator_background_threads, idx_t threshold, idx_t thread_count) {
+void Allocator::ThreadFlush(idx_t threshold, idx_t thread_count) {
 	MallocTrim(thread_count * threshold);
 }
 

@@ -1,10 +1,10 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/helper.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_format.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/uhugeint.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/common/types/string.hpp"
 #include "iresearch/common/identifier.hpp"
 

@@ -31,7 +31,6 @@ struct ColumnarResult;
 struct RowResult;
 class ShellRenderer;
 using duckdb::ErrorData;
-using duckdb::KeywordHelper;
 using duckdb::optional_idx;
 using duckdb::optional_ptr;
 using duckdb::SQLIdentifier;

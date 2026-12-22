@@ -85,7 +85,7 @@ struct WriteCSVData final : public CopyRowsBindData {
 class CSVCopyEncoder final : public CopyRowsEncoder {
 public:
 	CSVCopyEncoder(ClientContext &context, const WriteCSVData &bind)
-	    : zone(TimestampTzZone::ForContext(context)), encoding(bind.Csv()), executor(context, bind.cast_expressions) {
+	    : zone(TimestampTzZone::for_context(context)), encoding(bind.Csv()), executor(context, bind.cast_expressions) {
 		encoding.zone = zone.get();
 		std::vector<LogicalType> types;
 		for (auto &expression : bind.cast_expressions) {

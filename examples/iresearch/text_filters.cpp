@@ -26,8 +26,6 @@
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/levenshtein_filter.hpp>
 #include <iresearch/search/filters/ngram_similarity_filter.hpp>
@@ -40,6 +38,7 @@
 
 #include "examples.h"
 #include "segments.h"
+#include "storage.h"
 
 // This example shows direct construction of the advanced text filters:
 //   - ByPhrase            (positional, "quick brown fox")
@@ -55,23 +54,21 @@
 
 namespace {
 
-// Per-segment .col writer needs a duckdb::DatabaseInstance for codec lookup
-// and the buffer manager. main() holds the process-wide
-// irs::Runtime; this helper just hands out a reference.
-duckdb::DatabaseInstance& Db() { return irs::Runtime::Get().Db(); }
-
 // Stored-value field id for the body column.
 inline constexpr irs::field_id kBodyFieldId = 1;
 
 // Tokenizes a text value into the inverted index. Lowercase whitespace
 // tokenizer; same shape as basic.cpp's TextField.
 struct TextField {
+  explicit TextField(examples::Storage& storage)
+    : tokenizer{irs::analysis::TextTokenizer::Make(
+        irs::analysis::TextTokenizer::Options{},
+        {.input = duckdb::LogicalTypeId::VARCHAR,
+         .cache = storage.shared_objects})} {}
+
   irs::field_id id{kBodyFieldId};
   std::string_view text;
-  irs::analysis::Tokenizer::ptr tokenizer{
-    irs::analysis::TextTokenizer::Make(irs::analysis::TextTokenizer::Options{},
-                                       {.input = duckdb::LogicalTypeId::VARCHAR,
-                                        .cache = Db().GetSharedObjectCache()})};
+  irs::analysis::Tokenizer::ptr tokenizer;
 
   irs::field_id Id() const noexcept { return id; }
 
@@ -111,11 +108,11 @@ constexpr std::pair<std::string_view, std::string_view> kCorpus[] = {
 
 // Build the index from kCorpus, return the snapshot. Doc ids are assigned
 // in order, so doc_id N corresponds to kCorpus[N-min_doc_id].
-examples::Segments BuildIndex(std::string_view root,
+examples::Segments BuildIndex(examples::Storage& storage, std::string_view root,
                               std::vector<std::string>& names_out) {
-  examples::Segments segments{Db(), root};
+  examples::Segments segments{storage, root};
 
-  TextField body;
+  TextField body{storage};
 
   {
     auto trx = segments.Session();
@@ -196,93 +193,84 @@ irs::bytes_view Bytes(std::string_view s) noexcept {
 }  // namespace
 
 int TextFiltersMain() {
-  // Bracket the process-wide duckdb::DuckDB lifetime; Db() reads it back.
-  irs::Runtime runtime;
+  examples::Storage storage;
+  std::vector<std::string> names;
+  auto reader = BuildIndex(storage, "memory://text_filters", names);
+  std::cout << "Indexed " << reader.Docs() << " docs across " << reader.size()
+            << " segment(s).\n\n";
 
-  // Nested scope so the reader destructs before the runtime tears
-  // down the duckdb::DuckDB it was dispatching through.
+  // 1) Phrase: "quick brown fox" -- positional, requires the three terms
+  //    to appear in order with no gap.
   {
-    std::vector<std::string> names;
-    auto reader = BuildIndex("memory://text_filters", names);
-    std::cout << "Indexed " << reader.Docs() << " docs across " << reader.size()
-              << " segment(s).\n\n";
+    std::cout << "=== ByPhrase \"quick brown fox\" ===\n";
+    auto q = std::make_unique<irs::ByPhrase>();
+    *q->mutable_field_id() = kBodyFieldId;
+    q->mutable_options()->push_back<irs::ByTermOptions>().term = Bytes("quick");
+    q->mutable_options()->push_back<irs::ByTermOptions>().term = Bytes("brown");
+    q->mutable_options()->push_back<irs::ByTermOptions>().term = Bytes("fox");
+    PrintHits("expect d0 only", RunFilter(reader, std::move(q), names));
+  }
 
-    // 1) Phrase: "quick brown fox" -- positional, requires the three terms
-    //    to appear in order with no gap.
-    {
-      std::cout << "=== ByPhrase \"quick brown fox\" ===\n";
-      auto q = std::make_unique<irs::ByPhrase>();
-      *q->mutable_field_id() = kBodyFieldId;
-      q->mutable_options()->push_back<irs::ByTermOptions>().term =
-        Bytes("quick");
-      q->mutable_options()->push_back<irs::ByTermOptions>().term =
-        Bytes("brown");
-      q->mutable_options()->push_back<irs::ByTermOptions>().term = Bytes("fox");
-      PrintHits("expect d0 only", RunFilter(reader, std::move(q), names));
-    }
+  // 2) NGramSimilarity: any doc that contains >= threshold * |ngrams| of
+  //    the supplied tokens. With threshold=0.5 and two ngrams, a doc with
+  //    just one of them still matches; with 1.0 both must appear. (Using
+  //    word-level ngrams here for clarity; the same filter works against
+  //    char-ngram-tokenized fields for fuzzy substring matching.)
+  {
+    std::cout << "\n=== ByNGramSimilarity {brown, fox} threshold=1.0 ===\n";
+    auto q = std::make_unique<irs::ByNGramSimilarity>();
+    *q->mutable_field_id() = kBodyFieldId;
+    q->mutable_options()->ngrams.emplace_back(Bytes("brown"));
+    q->mutable_options()->ngrams.emplace_back(Bytes("fox"));
+    q->mutable_options()->threshold = 1.0F;
+    PrintHits("expect d0, d2", RunFilter(reader, std::move(q), names));
+  }
+  {
+    std::cout << "\n=== ByNGramSimilarity {brown, fox} threshold=0.5 ===\n";
+    auto q = std::make_unique<irs::ByNGramSimilarity>();
+    *q->mutable_field_id() = kBodyFieldId;
+    q->mutable_options()->ngrams.emplace_back(Bytes("brown"));
+    q->mutable_options()->ngrams.emplace_back(Bytes("fox"));
+    q->mutable_options()->threshold = 0.5F;
+    PrintHits("expect d0, d1, d2 (>= 1 of 2)",
+              RunFilter(reader, std::move(q), names));
+  }
 
-    // 2) NGramSimilarity: any doc that contains >= threshold * |ngrams| of
-    //    the supplied tokens. With threshold=0.5 and two ngrams, a doc with
-    //    just one of them still matches; with 1.0 both must appear. (Using
-    //    word-level ngrams here for clarity; the same filter works against
-    //    char-ngram-tokenized fields for fuzzy substring matching.)
-    {
-      std::cout << "\n=== ByNGramSimilarity {brown, fox} threshold=1.0 ===\n";
-      auto q = std::make_unique<irs::ByNGramSimilarity>();
-      *q->mutable_field_id() = kBodyFieldId;
-      q->mutable_options()->ngrams.emplace_back(Bytes("brown"));
-      q->mutable_options()->ngrams.emplace_back(Bytes("fox"));
-      q->mutable_options()->threshold = 1.0F;
-      PrintHits("expect d0, d2", RunFilter(reader, std::move(q), names));
-    }
-    {
-      std::cout << "\n=== ByNGramSimilarity {brown, fox} threshold=0.5 ===\n";
-      auto q = std::make_unique<irs::ByNGramSimilarity>();
-      *q->mutable_field_id() = kBodyFieldId;
-      q->mutable_options()->ngrams.emplace_back(Bytes("brown"));
-      q->mutable_options()->ngrams.emplace_back(Bytes("fox"));
-      q->mutable_options()->threshold = 0.5F;
-      PrintHits("expect d0, d1, d2 (>= 1 of 2)",
-                RunFilter(reader, std::move(q), names));
-    }
+  // 3) Regex: `f[ao]x` matches token "fox" and "fax" (no "fix"). Pattern
+  //    syntax is Perl/RE2 by default; switch via options().syntax.
+  {
+    std::cout << "\n=== ByRegexp /f[ao]x/ ===\n";
+    auto q = std::make_unique<irs::ByRegexp>();
+    *q->mutable_field_id() = kBodyFieldId;
+    *q->mutable_options() = irs::ByRegexpOptions{Bytes("f[ao]x")};
+    PrintHits("expect d0, d2 (matches 'fox')",
+              RunFilter(reader, std::move(q), names));
+  }
 
-    // 3) Regex: `f[ao]x` matches token "fox" and "fax" (no "fix"). Pattern
-    //    syntax is Perl/RE2 by default; switch via options().syntax.
-    {
-      std::cout << "\n=== ByRegexp /f[ao]x/ ===\n";
-      auto q = std::make_unique<irs::ByRegexp>();
-      *q->mutable_field_id() = kBodyFieldId;
-      *q->mutable_options() = irs::ByRegexpOptions{Bytes("f[ao]x")};
-      PrintHits("expect d0, d2 (matches 'fox')",
-                RunFilter(reader, std::move(q), names));
-    }
+  // 4) Wildcard / LIKE: '_' = exactly one char, '%' = any sequence. So
+  //    'f_x' matches three-letter tokens like "fox" and "fix" but not
+  //    longer tokens like "foxy".
+  {
+    std::cout << "\n=== ByWildcard \"f_x\" ===\n";
+    auto q = std::make_unique<irs::ByWildcard>();
+    *q->mutable_field_id() = kBodyFieldId;
+    *q->mutable_options() = irs::ByWildcardOptions{irs::bstring{Bytes("f_x")}};
+    PrintHits("expect d0, d2, d5 (fox, fox, fix)",
+              RunFilter(reader, std::move(q), names));
+  }
 
-    // 4) Wildcard / LIKE: '_' = exactly one char, '%' = any sequence. So
-    //    'f_x' matches three-letter tokens like "fox" and "fix" but not
-    //    longer tokens like "foxy".
-    {
-      std::cout << "\n=== ByWildcard \"f_x\" ===\n";
-      auto q = std::make_unique<irs::ByWildcard>();
-      *q->mutable_field_id() = kBodyFieldId;
-      *q->mutable_options() =
-        irs::ByWildcardOptions{irs::bstring{Bytes("f_x")}};
-      PrintHits("expect d0, d2, d5 (fox, fox, fix)",
-                RunFilter(reader, std::move(q), names));
-    }
-
-    // 5) Levenshtein (fuzzy term): edits up to max_distance. "fox" with
-    //    max_distance=1 matches "fox" exactly and any token within one
-    //    edit: "foxy" (one insertion), "fix" (one substitution).
-    {
-      std::cout << "\n=== ByEditDistance \"fox\" max_distance=1 ===\n";
-      auto q = std::make_unique<irs::ByEditDistance>();
-      *q->mutable_field_id() = kBodyFieldId;
-      q->mutable_options()->term = irs::bstring{Bytes("fox")};
-      q->mutable_options()->max_distance = 1;
-      q->mutable_options()->with_transpositions = true;
-      PrintHits("expect d0, d2, d4, d5 (fox, fox, foxy, fix)",
-                RunFilter(reader, std::move(q), names));
-    }
+  // 5) Levenshtein (fuzzy term): edits up to max_distance. "fox" with
+  //    max_distance=1 matches "fox" exactly and any token within one
+  //    edit: "foxy" (one insertion), "fix" (one substitution).
+  {
+    std::cout << "\n=== ByEditDistance \"fox\" max_distance=1 ===\n";
+    auto q = std::make_unique<irs::ByEditDistance>();
+    *q->mutable_field_id() = kBodyFieldId;
+    q->mutable_options()->term = irs::bstring{Bytes("fox")};
+    q->mutable_options()->max_distance = 1;
+    q->mutable_options()->with_transpositions = true;
+    PrintHits("expect d0, d2, d4, d5 (fox, fox, foxy, fix)",
+              RunFilter(reader, std::move(q), names));
   }
 
   return 0;

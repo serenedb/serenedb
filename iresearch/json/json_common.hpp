@@ -15,7 +15,6 @@
 #include <optional>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>

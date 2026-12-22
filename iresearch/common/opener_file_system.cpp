@@ -1,5 +1,4 @@
 #include "iresearch/common/opener_file_system.hpp"
-#include "iresearch/common/compressed_file_system.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/memory_mapped_file.hpp"
@@ -9,10 +8,6 @@
 #include "iresearch/main/settings.hpp"
 
 namespace duckdb {
-
-void OpenerFileSystem::RegisterCompressionFilesystem(std::unique_ptr<CompressedFileSystem> fs) {
-	GetFileSystem().RegisterCompressionFilesystem(std::move(fs));
-}
 
 std::unique_ptr<MemoryMappedFile> OpenerFileSystem::MemoryMapFile(const OpenFileInfo &path, FileOpenFlags flags,
                                                              const MMapOptions &options,
@@ -42,11 +37,10 @@ void OpenerFileSystem::Compact(const std::vector<std::string> &paths) {
 	GetFileSystem().Compact(paths);
 }
 
-std::unique_ptr<MultiFileList> OpenerFileSystem::GlobFilesExtended(const std::string &path, const FileGlobInput &input,
-                                                              optional_ptr<FileOpener> opener) {
+std::unique_ptr<MultiFileList> OpenerFileSystem::Glob(const std::string &path, optional_ptr<FileOpener> opener) {
 	VerifyNoOpener(opener);
 	VerifyCanAccessFile(path, RoleCapability::ReadServerFiles);
-	return GetFileSystem().Glob(path, input, GetOpener());
+	return GetFileSystem().Glob(path, GetOpener());
 }
 
 void OpenerFileSystem::VerifyNoOpener(optional_ptr<FileOpener> opener) {

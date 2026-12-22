@@ -12,6 +12,7 @@
 #include <string>
 #include "iresearch/common/table_index.hpp"
 #include "iresearch/common/projection_index.hpp"
+#include "iresearch/common/tree_delete.hpp"
 
 #include <functional>
 

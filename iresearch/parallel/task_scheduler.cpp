@@ -1,12 +1,10 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 
+#include "iresearch/common/allocator.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/time_point.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler_pool.hpp"
 #include "iresearch/parallel/task_scheduler_queue.hpp"
 #include "iresearch/storage/block_allocator.hpp"
@@ -14,7 +12,6 @@
 #include <absl/algorithm/container.h>
 
 #include "lightweightsemaphore.h"
-#include "iresearch/common/thread.hpp"
 
 #include <thread>
 
@@ -139,8 +136,9 @@ TaskScheduler::DriverSlice::~DriverSlice() {
 	driver_slice_start = previous;
 }
 
-TaskScheduler::TaskScheduler(DatabaseInstance &db)
-    : db(db), pool(std::make_unique<TaskSchedulerPool>(db)), background_account(CreateAccount(SchedulerClass::BACKGROUND)) {
+TaskScheduler::TaskScheduler(const BlockAllocator &block_allocator)
+    : block_allocator(block_allocator), pool(std::make_unique<TaskSchedulerPool>()),
+      background_account(CreateAccount(SchedulerClass::BACKGROUND)) {
 }
 
 void TaskScheduler::Join() {
@@ -150,18 +148,10 @@ void TaskScheduler::Join() {
 TaskScheduler::~TaskScheduler() {
 	try {
 		Join();
-		BlockAllocator::Get(db).FlushAll();
+		block_allocator.FlushAll();
 	} catch (...) {
 		// nothing we can do in the destructor if this fails
 	}
-}
-
-TaskScheduler &TaskScheduler::GetScheduler(ClientContext &context) {
-	return GetScheduler(DatabaseInstance::GetDatabase(context));
-}
-
-TaskScheduler &TaskScheduler::GetScheduler(DatabaseInstance &db) {
-	return db.GetScheduler();
 }
 
 std::shared_ptr<SchedulerAccount> TaskScheduler::CreateAccount(SchedulerClass scheduler_class) {
@@ -779,15 +769,12 @@ int64_t TaskScheduler::IdleWaitMicros(SchedulerWorker &worker) {
 }
 
 void TaskScheduler::IdleTimeout(SchedulerWorker &worker) {
-	const auto &block_allocator = BlockAllocator::Get(db);
 	if (!block_allocator.SupportsFlush() || worker.idle_phase >= 2) {
 		worker.idle_phase = 2;
 		return;
 	}
 	if (worker.idle_phase == 0) {
-		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(db),
-		                            StringUtil::ParseFormattedBytes(Settings::Get<AllocatorFlushThresholdSetting>(db)),
-		                            pool->NumberOfThreads());
+		block_allocator.ThreadFlush(flush_threshold.load(std::memory_order_relaxed), pool->NumberOfThreads());
 		worker.idle_phase = Allocator::DecayDelay().IsValid() ? 1 : 2;
 		return;
 	}
@@ -874,9 +861,8 @@ void TaskScheduler::WorkerLoop(std::atomic<bool> *marker, bool spare) {
 }
 
 void TaskScheduler::FlushThread() {
-	const auto &block_allocator = BlockAllocator::Get(db);
 	if (block_allocator.SupportsFlush()) {
-		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(db), 0, pool->NumberOfThreads());
+		block_allocator.ThreadFlush(0, pool->NumberOfThreads());
 		Allocator::ThreadIdle();
 	}
 }
@@ -897,23 +883,8 @@ bool TaskScheduler::HasWorkers() const {
 	return target.load(std::memory_order_relaxed) != 0;
 }
 
-idx_t TaskScheduler::QueryThreads(ClientContext &context) {
-	const auto pool = GetScheduler(context).NumberOfThreads();
-	const auto &cap = ClientConfig::GetConfig(context).threads;
-	return cap.IsValid() ? MinValue<idx_t>(pool, cap.GetIndex()) : pool;
-}
-
 idx_t TaskScheduler::NumberOfAsyncThreads() {
 	return async_threads.load(std::memory_order_relaxed);
-}
-
-idx_t TaskScheduler::QueryAsyncThreads(ClientContext &context) {
-	const auto async_threads = Settings::Get<AsyncThreadsSetting>(context);
-	return async_threads < 0 ? GetScheduler(context).NumberOfAsyncThreads() : NumericCast<idx_t>(async_threads);
-}
-
-TaskSchedulerType TaskScheduler::QueryAsyncPool(ClientContext &context) {
-	return QueryAsyncThreads(context) == 0 ? TaskSchedulerType::REGULAR : TaskSchedulerType::ASYNC;
 }
 
 idx_t TaskScheduler::GetTaskCountForProducer(ProducerToken &token) const {
@@ -930,11 +901,19 @@ void TaskScheduler::SetThreads(idx_t total_threads, idx_t external_threads) {
 	if (total_threads > MAX_WORKERS) {
 		throw InvalidInputException("Number of threads can't be larger than %d!", MAX_WORKERS);
 	}
-	pool->SetThreads(total_threads - external_threads);
+	pool->SetThreads(total_threads - external_threads, external_threads);
 }
 
 void TaskScheduler::SetAsyncThreads(idx_t n) {
 	async_threads.store(n, std::memory_order_relaxed);
+}
+
+void TaskScheduler::SetPinThreads(ThreadPinMode mode) {
+	pool->SetPinThreads(mode);
+}
+
+void TaskScheduler::SetFlushThreshold(idx_t bytes) {
+	flush_threshold.store(bytes, std::memory_order_relaxed);
 }
 
 void TaskScheduler::YieldThread() {

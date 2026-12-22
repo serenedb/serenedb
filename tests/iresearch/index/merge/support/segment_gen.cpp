@@ -29,10 +29,9 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge/doc_map.hpp>
-#include <iresearch/index/merge/merge_executor.hpp>
+#include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
 
@@ -85,6 +84,29 @@ std::vector<duckdb::LogicalType> ColumnTypes() {
           duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER),
           duckdb::LogicalType::STRUCT({{"a", duckdb::LogicalType::INTEGER},
                                        {"b", duckdb::LogicalType::VARCHAR}})};
+}
+
+std::vector<std::unique_ptr<duckdb::DataChunk>> MakeChunks(
+  int64_t rows,
+  absl::FunctionRef<std::vector<duckdb::Value>(int64_t row)> row) {
+  std::vector<duckdb::LogicalType> types;
+  for (const auto& value : row(0)) {
+    types.push_back(value.type());
+  }
+  std::vector<std::unique_ptr<duckdb::DataChunk>> chunks;
+  for (int64_t first = 0; first < rows; first += STANDARD_VECTOR_SIZE) {
+    const auto count = std::min<int64_t>(rows - first, STANDARD_VECTOR_SIZE);
+    auto& chunk = *chunks.emplace_back(std::make_unique<duckdb::DataChunk>());
+    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+    for (int64_t i = 0; i != count; ++i) {
+      const auto values = row(first + i);
+      for (size_t c = 0; c != values.size(); ++c) {
+        chunk.data[c].SetValue(i, values[c]);
+      }
+    }
+    chunk.SetChildCardinality(count);
+  }
+  return chunks;
 }
 
 size_t Generator::Uniform(size_t lo, size_t hi) {
@@ -357,9 +379,7 @@ std::vector<const irs::SegmentView*> Segments(const tests::Reader& reader) {
   return out;
 }
 
-tests::IndexDir MemoryDir() {
-  return {irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
-}
+tests::IndexDir MemoryDir() { return tests::IndexDir{TestEnv::MemoryRoot()}; }
 
 SegmentPtr MergeInto(const tests::IndexDir& out,
                      std::span<const irs::SegmentView* const> inputs,
@@ -367,20 +387,12 @@ SegmentPtr MergeInto(const tests::IndexDir& out,
                      const irs::MergeProgress& progress,
                      irs::MergeProfile* profile, bool presorted) {
   auto doc_map = irs::MakeMergeDocMap(inputs);
-  const MergeSession session{threads};
-  return Own(irs::MergeSegments(session.Context(), out.Directory(),
+  const auto workers = MergeWorkers(threads);
+  auto parallel = options;
+  parallel.workers = &workers;
+  return Own(irs::MergeSegments(out.Directory(),
                                 irs::NextSegmentId(out.SegmentIds()), doc_map,
-                                options, progress, profile, presorted));
-}
-
-SegmentPtr MergeInto(duckdb::ClientContext& context, const tests::IndexDir& out,
-                     std::span<const irs::SegmentView* const> inputs,
-                     const irs::SegmentWriterOptions& options,
-                     const irs::MergeProgress& progress) {
-  auto doc_map = irs::MakeMergeDocMap(inputs);
-  return Own(irs::MergeSegments(context, out.Directory(),
-                                irs::NextSegmentId(out.SegmentIds()), doc_map,
-                                options, progress));
+                                parallel, progress, profile, presorted));
 }
 
 std::shared_ptr<const irs::SegmentView> AllDeleted(
@@ -425,8 +437,7 @@ WithoutColumnStore::WithoutColumnStore(const irs::SegmentView& source)
       const auto& base = source.Base();
       const auto& directory = base.Directory();
       auto files = base.Files();
-      auto meta = irs::ReadSegment(directory.Db(), directory.Fs(),
-                                   directory.Root(), files);
+      auto meta = irs::ReadSegment(directory.Fs(), directory.Root(), files);
       meta.columns.clear();
       meta.row_group_starts.clear();
       files.kinds &= ~irs::kColFile;
@@ -434,7 +445,7 @@ WithoutColumnStore::WithoutColumnStore(const irs::SegmentView& source)
       return std::make_shared<const irs::Segment>(
         base.Id(), base.Docs(), base.Bytes(),
         std::make_shared<const irs::SegmentReader>(
-          directory.Db(), directory.Fs(), directory.Root(), files,
+          directory.Buffers(), directory.Fs(), directory.Root(), files,
           std::move(meta), directory.Hnsw()));
     }()},
     irs::SegmentView{*segment, source.Deleted(), nullptr, 0} {}

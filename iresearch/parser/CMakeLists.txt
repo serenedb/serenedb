@@ -22,11 +22,11 @@ add_library_unity(
   parsed_expression_iterator.cpp
   parser.cpp
   qualified_name.cpp
-  query_error_context.cpp
   query_node.cpp
   result_modifier.cpp
   token_iterator.cpp
-  tableref.cpp)
+  tableref.cpp
+  unbound_type.cpp)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_parser>
     PARENT_SCOPE)

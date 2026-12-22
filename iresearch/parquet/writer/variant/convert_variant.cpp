@@ -12,6 +12,7 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/common/types/type_manager.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
@@ -158,7 +159,7 @@ static std::unique_ptr<FunctionData> BindTransform(BindScalarFunctionInput &inpu
 			                      expr_return_type);
 		}
 		auto type_str = input.GetNonNullConstant(1);
-		auto shredded_type = TransformStringToLogicalType(StringValue::Get(type_str), context);
+		auto shredded_type = TypeManager::ParseLogicalType(StringValue::Get(type_str), context);
 		bound_function.SetReturnType(GetParquetVariantType(shredded_type));
 	} else {
 		bound_function.SetReturnType(GetParquetVariantType());

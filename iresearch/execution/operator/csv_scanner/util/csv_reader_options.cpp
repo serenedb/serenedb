@@ -4,6 +4,7 @@
 #include "iresearch/common/string_util.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/operator/multiply.hpp"
+#include "iresearch/common/types/type_manager.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include <set>
 #include "iresearch/formats/copy_options.hpp"
@@ -453,7 +454,7 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 			if (child.type().id() != LogicalTypeId::VARCHAR) {
 				throw BinderException("auto_type_candidates requires a type specification as string");
 			}
-			auto candidate_type = TransformStringToLogicalType(StringValue::Get(child), context);
+			auto candidate_type = TypeManager::ParseLogicalType(StringValue::Get(child), context);
 			candidate_types[GetCandidateSpecificity(candidate_type)] = candidate_type;
 		}
 		for (auto &candidate_type : candidate_types) {
@@ -527,7 +528,7 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 		std::vector<LogicalType> parsed_types;
 		parsed_types.reserve(sql_type_names.size());
 		for (auto &sql_type : sql_type_names) {
-			auto def_type = TransformStringToLogicalType(sql_type, context);
+			auto def_type = TypeManager::ParseLogicalType(sql_type, context);
 			if (def_type.id() == LogicalTypeId::UNBOUND) {
 				throw BinderException("Unrecognized type \"%s\" for read_csv %s definition", sql_type, key);
 			}

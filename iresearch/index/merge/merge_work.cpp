@@ -21,14 +21,26 @@
 #include "iresearch/index/merge/merge_work.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/hash/hash.h>
 #include <absl/random/random.h>
+#include <absl/synchronization/mutex.h>
 
 #include <algorithm>
+#include <iresearch/common/fault_points.hpp>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
+namespace {
+
+bool Shuffled() {
+  SDB_IF_FAILURE("irs::ExecuteMerge::Shuffle") { return true; }
+  return false;
+}
+
+}  // namespace
 
 MergeWork::MergeWork(std::span<const MergeUnit> units, bool ivf, size_t threads,
                      bool shuffled)
@@ -373,17 +385,33 @@ void PrepWork::Finish(size_t unit) {
   Advance(group);
 }
 
+std::unique_ptr<MergeUnitItem> StartStageUnit(MergePlan& plan, StageUnit unit,
+                                              size_t threads) {
+  switch (unit.stage) {
+    case MergeStage::Setup:
+      return plan.StartSetupUnit(threads);
+    case MergeStage::Prep:
+      return plan.StartPrepUnit(unit.unit);
+    case MergeStage::Work:
+      return plan.StartUnit(unit.unit);
+  }
+  SDB_UNREACHABLE();
+}
+
 MergeStages::MergeStages(const MergePlan& plan, size_t threads, bool shuffled)
-  : _plan{plan}, _threads{threads}, _shuffled{shuffled} {
+  : _plan{plan}, _threads{threads}, _shuffled{shuffled || Shuffled()} {
+  SDB_IF_FAILURE("irs::ExecuteMerge") {
+    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+  }
   switch (plan.Stage()) {
     case MergeStage::Setup:
       _setup = true;
       return;
     case MergeStage::Prep:
-      _prep.emplace(plan.PrepUnits(), shuffled);
+      _prep.emplace(plan.PrepUnits(), _shuffled);
       return;
     case MergeStage::Work:
-      _work.emplace(plan.Units(), plan.Ivf(), threads, shuffled);
+      _work.emplace(plan.Units(), plan.Ivf(), threads, _shuffled);
       return;
   }
 }
@@ -455,6 +483,47 @@ uint64_t MergeStages::Memory(StageUnit unit) const noexcept {
       return _plan.UnitMemory(unit.unit);
   }
   SDB_UNREACHABLE();
+}
+
+bool RunStages(MergePlan& plan, const Workers& workers) {
+  MergeStages stages{plan, workers.width};
+  absl::Mutex mutex;
+  bool failed = false;
+  const auto ready = [&] {
+    return failed || stages.Done() || stages.Pick() || !stages.Running();
+  };
+  ParallelFor(workers, workers.width, [&](size_t) {
+    for (;;) {
+      std::optional<StageUnit> unit;
+      {
+        absl::MutexLock lock{&mutex};
+        if (!ready()) {
+          duckdb::TaskScheduler::BlockingScope blocking;
+          mutex.Await(absl::Condition(&ready));
+        }
+        if (failed || stages.Done()) {
+          return;
+        }
+        unit = stages.Pick();
+        SDB_ENSURE(unit, "a merge has units left but can start none");
+        stages.Start(*unit);
+      }
+      bool ok = false;
+      const absl::Cleanup finish = [&]() noexcept {
+        absl::MutexLock lock{&mutex};
+        stages.Finish(*unit);
+        if (!ok) {
+          failed = true;
+          plan.Abort();
+        }
+      };
+      const auto item = StartStageUnit(plan, *unit, workers.width);
+      while (item->Step()) {
+      }
+      ok = !item->Failed();
+    }
+  });
+  return !failed;
 }
 
 }  // namespace irs

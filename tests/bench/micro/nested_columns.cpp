@@ -140,6 +140,7 @@ std::string EmptySql(Shape shape) {
 
 struct Data {
   duckdb::LogicalType type;
+  irs::CodecPolicy codecs;
   std::vector<std::unique_ptr<duckdb::DataChunk>> chunks;
 };
 
@@ -152,7 +153,7 @@ const Data& GetData(Shape shape) {
   slot = std::make_unique<Data>();
   duckdb::Connection con{CsDb()};
   if (shape == Shape::VariantShredded) {
-    con.Query("SET variant_minimum_shredding_size = 0");
+    slot->codecs.shredded_rows_min = 0;
   }
   auto result =
     con.Query("SELECT CASE WHEN i % 20 = 0 THEN NULL WHEN i % 13 = 0 THEN " +
@@ -174,7 +175,8 @@ const Data& GetData(Shape shape) {
 
 void Write(irs::FileTracker& tracker, const Data& data, uint64_t gap = 0,
            irs::SegmentMeta* meta = nullptr) {
-  irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
+  irs::ColWriter w{CsDb().GetBufferManager(), tracker, irs::WriteTier::Merge,
+                   data.codecs};
   auto& cw = w.OpenColumn(kField, data.type);
   uint64_t row = 0;
   for (size_t i = 0; i < data.chunks.size(); ++i) {
@@ -193,7 +195,7 @@ void Write(irs::FileTracker& tracker, const Data& data, uint64_t gap = 0,
   if (meta) {
     const auto reader = w.TakeReader();
     *meta =
-      irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+      irs::ParseSegmentBody(tracker.Written(0),
                             irs::format_utils::View(irs::WriteSegment(
                               tracker, [&](duckdb::BinarySerializer& out) {
                                 irs::WriteSegmentColumns(out, *reader);
@@ -301,7 +303,7 @@ const Seg& GetSeg(Shape shape) {
   irs::SegmentMeta meta;
   Write(tracker, GetData(shape), 0, &meta);
   slot->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(),
+    CsDb().GetBufferManager(),
     irs::format_utils::OpenInput(fs, slot->root,
                                  irs::FileName(kSeg, irs::kColFile),
                                  tracker.Written(0).Size(irs::kColFile), {},
@@ -388,7 +390,8 @@ void Rewrite(benchmark::State& state, Shape shape) {
   for (auto _ : state) {
     duckdb::MemoryFileSystem fs;
     irs::FileTracker tracker{fs, kRoot, kSeg};
-    irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
+    irs::ColWriter w{CsDb().GetBufferManager(), tracker, irs::WriteTier::Merge,
+                     GetData(shape).codecs};
     auto& cw = w.OpenColumn(kField, seg.col->Type());
     auto st = seg.col->InitScan(ctx);
     uint64_t pos = 0;

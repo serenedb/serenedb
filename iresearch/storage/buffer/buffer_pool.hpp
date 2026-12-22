@@ -69,6 +69,14 @@ public:
 		object_cache = object_cache_p;
 	}
 
+	ObjectCache &GetObjectCache() {
+		return *object_cache;
+	}
+
+	BlockAllocator &GetBlockAllocator() {
+		return block_allocator;
+	}
+
 protected:
 	//! Evict blocks until the currently used memory + extra_memory fit, returns false if this was not possible
 	//! (i.e. not enough blocks could be evicted)

@@ -22,6 +22,7 @@
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
+#include "iresearch/parser/unbound_type.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {

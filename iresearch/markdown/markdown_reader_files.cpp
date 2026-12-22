@@ -7,7 +7,6 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/formats/row_input.hpp"
 #include "iresearch/function/replacement_scan.hpp"
-#include "iresearch/main/error_manager.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
@@ -208,7 +207,7 @@ std::vector<OpenFileInfo> MarkdownReader::GetGlobFiles(ClientContext &context, c
 	// Given a glob path, add any file results (ignoring directories)
 	bool supports_directory_exists = true;
 	try {
-		for (auto &file : fs.Glob(pattern)) {
+		for (auto &file : fs.Glob(pattern, nullptr)->GetAllFiles()) {
 			auto directory = ListedDirectory(file);
 			if (!directory && supports_directory_exists) {
 				try {
@@ -246,7 +245,7 @@ MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(ClientContext &con
 	auto memory = source->Memory();
 	const std::string_view content(memory.data, size);
 	if (!Value::StringIsValid(content.data(), content.size())) {
-		throw ErrorManager::InvalidUnicodeError(content, "markdown file");
+		throw InvalidInputException::InvalidUnicode(content, "markdown file");
 	}
 
 	// Normalize content if requested

@@ -9,12 +9,12 @@
 #pragma once
 
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/tree_delete.hpp"
 #include <vector>
 #include "iresearch/common/enums/cte_materialize.hpp"
 
 namespace duckdb {
 
-class QueryNode;
 class SelectStatement;
 class Serializer;
 class Deserializer;

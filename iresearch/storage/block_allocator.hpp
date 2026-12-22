@@ -42,7 +42,7 @@ public:
 
 	//! Flush outstanding allocations
 	bool SupportsFlush() const;
-	void ThreadFlush(bool allocator_background_threads, idx_t threshold, idx_t thread_count) const;
+	void ThreadFlush(idx_t threshold, idx_t thread_count) const;
 	void FlushAll(optional_idx extra_memory = optional_idx()) const;
 	//! Memory freed since the last flush, which the allocator may still hold
 	idx_t GetDeallocatedSinceFlush() const;

@@ -6,9 +6,6 @@
 #include <string>
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/stacktrace.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/query_error_context.hpp"
-#include "iresearch/parser/tableref.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
@@ -165,7 +162,7 @@ void ErrorData::AddErrorLocation(std::string_view query) {
 			}
 			idx_t position = 0;
 			if (ParseLocationNumber(entry->second, position)) {
-				raw_message = QueryErrorContext::Format(query, raw_message, position, error_length);
+				raw_message = QueryLocation(position, error_length).Format(query, raw_message);
 			}
 			extra_info.erase(entry);
 		}
@@ -182,18 +179,6 @@ void ErrorData::AddErrorLocation(std::string_view query) {
 
 void ErrorData::AddQueryLocation(QueryLocation query_location) {
 	Exception::SetQueryLocation(query_location, extra_info);
-}
-
-void ErrorData::AddQueryLocation(QueryErrorContext error_context) {
-	AddQueryLocation(error_context.query_location);
-}
-
-void ErrorData::AddQueryLocation(const ParsedExpression &ref) {
-	AddQueryLocation(ref.GetQueryLocation());
-}
-
-void ErrorData::AddQueryLocation(const TableRef &ref) {
-	AddQueryLocation(ref.query_location);
 }
 
 } // namespace duckdb

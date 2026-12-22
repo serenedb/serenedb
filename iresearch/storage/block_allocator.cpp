@@ -2,8 +2,8 @@
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/types/uuid.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/vector_size.hpp"
 #include "iresearch/parallel/concurrentqueue.hpp"
 #include "iresearch/common/bit_utils.hpp"
 
@@ -243,10 +243,6 @@ BlockAllocator::~BlockAllocator() {
 	}
 }
 
-BlockAllocator &BlockAllocator::Get(DatabaseInstance &db) {
-	return *db.config.block_allocator;
-}
-
 void BlockAllocator::Resize(const idx_t new_physical_memory_size) {
 	absl::MutexLock guard(physical_memory_lock);
 
@@ -359,12 +355,12 @@ bool BlockAllocator::SupportsFlush() const {
 	return (IsActive() && IsEnabled()) || Allocator::SupportsFlush();
 }
 
-void BlockAllocator::ThreadFlush(bool allocator_background_threads, idx_t threshold, idx_t thread_count) const {
+void BlockAllocator::ThreadFlush(idx_t threshold, idx_t thread_count) const {
 	if (IsActive() && IsEnabled()) {
 		GetBlockAllocatorThreadLocalState(*this).Clear();
 	}
 	if (Allocator::SupportsFlush()) {
-		Allocator::ThreadFlush(allocator_background_threads, threshold, thread_count);
+		Allocator::ThreadFlush(threshold, thread_count);
 	}
 }
 

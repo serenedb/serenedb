@@ -34,6 +34,7 @@ set(ICU_EXTENSION_FILES
     icu-datepart.cpp
     icu-datesub.cpp
     icu-datetrunc.cpp
+    icu-helpers.cpp
     icu-makedate.cpp
     icu-list-range.cpp
     icu-table-range.cpp

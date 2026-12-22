@@ -29,6 +29,7 @@
 #include <charconv>
 #include <cmath>
 #include <exception>
+#include <iresearch/catalog/default/default_types.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/logical_type_info.hpp>
 #include <iresearch/common/number_text.hpp>
@@ -128,7 +129,8 @@ bool IsNumericTypeId(duckdb::LogicalTypeId id) {
 
 bool IsWhitelistedTypeName(std::string_view name) {
   return IsTSQueryFamilyTypeName(name) ||
-         IsNumericTypeId(duckdb::TransformStringToLogicalTypeId(name));
+         IsNumericTypeId(duckdb::DefaultTypeGenerator::GetDefaultTypeId(
+           duckdb::Identifier{name}));
 }
 
 bool IsWhitelistedCastType(const duckdb::TypeExpression& type_expr) {

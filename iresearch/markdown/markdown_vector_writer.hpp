@@ -3,7 +3,6 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/main/error_manager.hpp"
 #include "iresearch/markdown/markdown_utils.hpp"
 #include "iresearch/markdown/md_block_vocabulary.hpp"
 
@@ -26,7 +25,7 @@ inline void WriteString(Vector &vector, idx_t row, std::string_view value) {
 
 inline void WriteCheckedString(Vector &vector, idx_t row, std::string_view value) {
 	if (!Value::StringIsValid(value.data(), value.size())) {
-		throw ErrorManager::InvalidUnicodeError(value, "value construction");
+		throw InvalidInputException::InvalidUnicode(value, "value construction");
 	}
 	WriteString(vector, row, value);
 }

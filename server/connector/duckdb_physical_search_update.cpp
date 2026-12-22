@@ -46,6 +46,7 @@
 #include "connector/primary_key.h"
 #include "connector/row_position_deduplicator.h"
 #include "connector/search_sink_rows.h"
+#include "search/engine.h"
 #include "search/search_table_changes.h"
 #include "search/store.h"
 
@@ -362,7 +363,7 @@ duckdb::SinkFinalizeType SereneDBSearchUpdate::Finalize(
   auto positions =
     !_patch && gstate.updated_rows
       ? std::move(*gstate.updated_rows).Positions()
-      : irs::DocRemovalBuilder::Union(gstate.positions, irs::On(context));
+      : irs::DocRemovalBuilder::Union(gstate.positions, search::On(context));
   if (!positions.Empty()) {
     search_txn.AddRemoval(context, gstate.table.store, std::move(positions));
   }

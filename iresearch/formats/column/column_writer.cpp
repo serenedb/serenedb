@@ -33,9 +33,6 @@
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/function/variant/variant_shredding.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/main/settings.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <limits>
 #include <memory>
@@ -93,12 +90,6 @@ void ZeroNullArrays(duckdb::Vector& arrays, duckdb::idx_t from,
       std::memset(data + row * bytes, 0, bytes);
     }
   }
-}
-
-duckdb::CompressionType ForcedBySetting(const duckdb::DBConfig& config) {
-  const auto type =
-    duckdb::Settings::Get<duckdb::ForceCompressionSetting>(config);
-  return codecs::IsCodec(type) ? type : COMPRESSION_AUTO;
 }
 
 struct SharedBlock {
@@ -287,7 +278,7 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
     .flush = flush,
     .params = _options.codec_params,
     .tuning = tuning,
-    .disabled = _disabled,
+    .disabled = _owner->Policy().disabled,
     .rows = rows,
   };
   codecs::Compress(Enabled(method, type) ? method : COMPRESSION_AUTO, data);
@@ -296,7 +287,7 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
 
 bool ColumnWriter::Enabled(duckdb::CompressionType method,
                            const duckdb::LogicalType& type) const noexcept {
-  return !_disabled.test(std::to_underlying(method)) &&
+  return !_owner->Policy().disabled.test(std::to_underlying(method)) &&
          codecs::Writes(method, type.InternalType());
 }
 
@@ -308,7 +299,7 @@ void ColumnWriter::SealValidity(const WriteRows& rows,
   }
   codecs::ColumnTuning tuning;
   Compress(duckdb::LogicalType{duckdb::LogicalTypeId::VALIDITY}, rows,
-           _global_method, tuning, sink);
+           _owner->Policy().forced, tuning, sink);
 }
 
 void ColumnWriter::Claim(ColumnMeta& meta,
@@ -413,8 +404,8 @@ void ColumnWriter::CompressPlain(const duckdb::LogicalType& type,
                                  const WriteRows& rows,
                                  std::vector<ColumnBlockMeta>& sink) {
   codecs::ColumnTuning tuning;
-  Compress(type, rows, Enabled(_global_method, type) ? _global_method : codec,
-           tuning, sink);
+  const auto forced = _owner->Policy().forced;
+  Compress(type, rows, Enabled(forced, type) ? forced : codec, tuning, sink);
 }
 
 void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
@@ -423,11 +414,12 @@ void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
   if (!skip_validity) {
     SealValidity(rows, meta.validity);
   }
+  const auto& policy = _owner->Policy();
   duckdb::LogicalType shredded_type;
-  if (_variant_min_shred_size != -1 &&
-      rows.count >= static_cast<uint64_t>(_variant_min_shred_size)) {
-    if (_force_variant_shredding.id() != duckdb::LogicalTypeId::INVALID) {
-      shredded_type = _force_variant_shredding;
+  if (policy.shredded_rows_min != -1 &&
+      rows.count >= static_cast<uint64_t>(policy.shredded_rows_min)) {
+    if (policy.shredded_type.id() != duckdb::LogicalTypeId::INVALID) {
+      shredded_type = policy.shredded_type;
     } else {
       duckdb::VariantShreddingStats stats;
       for (auto& c : rows.chunks) {
@@ -571,14 +563,10 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     _id{id},
     _type{std::move(type)},
     _options{options},
+    _method{options.compression == COMPRESSION_AUTO ? owner.Policy().forced
+                                                    : options.compression},
     _row_start{first_row},
     _deferred{deferred} {
-  if (_type.id() == duckdb::LogicalTypeId::VARIANT) {
-    const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
-    _variant_min_shred_size =
-      duckdb::Settings::Get<duckdb::VariantMinimumShreddingSizeSetting>(config);
-    _force_variant_shredding = config.options.force_variant_shredding;
-  }
   _meta.id = _id;
   _meta.type = _type;
   _meta.compression_level = _options.codec_params.compression_level;
@@ -658,9 +646,9 @@ WriteChunk& ColumnWriter::OpenChunk() {
   }
   SDB_ASSERT(!_deferred || _staged_chunks == _staged.size());
   if (_staged_chunks == _staged.size()) {
-    auto& alloc = duckdb::Allocator::Get(_owner->Database());
     auto& cache = _staged_caches.emplace_back(
-      alloc, IngestsList() ? duckdb::LogicalType::BOOLEAN : _type,
+      duckdb::Allocator::DefaultAllocator(),
+      IngestsList() ? duckdb::LogicalType::BOOLEAN : _type,
       STANDARD_VECTOR_SIZE);
     _staged.push_back(WriteChunk{duckdb::Vector{cache}, 0});
   }
@@ -828,22 +816,18 @@ bool ColumnWriter::CopiesBlocks(const ColumnReader& column,
 }
 
 duckdb::CompressionType ColumnWriter::ForcedCodec() const {
-  auto forced = _options.compression;
-  if (forced == COMPRESSION_AUTO) {
-    forced = ForcedBySetting(duckdb::DBConfig::GetConfig(_owner->Database()));
-  }
-  if (forced == COMPRESSION_AUTO) {
-    return forced;
+  if (_method == COMPRESSION_AUTO) {
+    return _method;
   }
   const auto physical =
     _type.id() == duckdb::LogicalTypeId::ARRAY
       ? duckdb::ArrayType::GetChildType(_type).InternalType()
       : _type.InternalType();
   if (physical == duckdb::PhysicalType::VARCHAR &&
-      forced != COMPRESSION_UNCOMPRESSED) {
-    return codecs::IsText(forced) ? forced : COMPRESSION_AUTO;
+      _method != COMPRESSION_UNCOMPRESSED) {
+    return codecs::IsText(_method) ? _method : COMPRESSION_AUTO;
   }
-  return codecs::GetCodec(forced, physical) ? forced : COMPRESSION_AUTO;
+  return codecs::GetCodec(_method, physical) ? _method : COMPRESSION_AUTO;
 }
 
 ColumnReader::ScanState& ColumnSource::ScanAt(uint64_t row) {
@@ -1116,16 +1100,6 @@ void ColumnWriter::SealRowGroup() {
     for (auto& chunk : chunks) {
       UpdateDistinct(*_meta.distinct, _options.distinct, chunk.data,
                      chunk.count, _distinct_hashes);
-    }
-  }
-  const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
-  _global_method = ForcedBySetting(config);
-  _method = _options.compression == COMPRESSION_AUTO ? _global_method
-                                                     : _options.compression;
-  _disabled.reset();
-  for (const auto disabled : config.GetDisabledCompressionMethods()) {
-    if (codecs::IsCodec(disabled)) {
-      _disabled.set(std::to_underlying(disabled));
     }
   }
   if (!_deferred) {

@@ -1,4 +1,3 @@
-#include "iresearch/logging/log_type.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/logging/log_storage.hpp"
 #include "iresearch/logging/file_system_logger.hpp"
@@ -58,6 +57,10 @@ std::shared_ptr<Logger> LogManager::GlobalLoggerReference() {
 	return global_logger;
 }
 
+std::shared_ptr<Logger> LogManager::GlobalLoggerFor(std::string_view log_type, LogLevel level) {
+	return global_logger->ShouldLog(log_type, level) ? global_logger : nullptr;
+}
+
 void LogManager::Flush() {
 	// Hot path: ClientContext::Begin/EndQueryInternal flush per query. When nothing has
 	// been logged since the last flush, skip the lock + storage flush entirely.
@@ -80,7 +83,7 @@ bool LogManager::CanScan(LoggingTargetTable table) {
 }
 
 LogManager::LogManager(DatabaseInstance &db, LogConfig config_p)
-    : config(std::move(config_p)), nop_logger(*this), db_instance(db) {
+    : config(std::move(config_p)), db_instance(db) {
 	PublishConfigInternal();
 	any_logging_enabled.store(config.enabled, std::memory_order_relaxed);
 	log_storage = std::make_unique<InMemoryLogStorage>(db);

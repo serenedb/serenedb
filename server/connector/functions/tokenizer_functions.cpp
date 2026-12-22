@@ -78,6 +78,7 @@
 #include "catalog/persistence/blob.h"
 #include "connector/common.h"
 #include "connector/functions/list_token_sink.hpp"
+#include "connector/functions/sql_expression.h"
 #include "connector/geo_validate.h"
 #include "connector/index_expression.hpp"
 #include "connector/term_dict.h"
@@ -722,14 +723,13 @@ bool IsColumn(const duckdb::ParsedExpression& expr, std::string_view name) {
 
 bool RenameParameter(std::unique_ptr<duckdb::ParsedExpression>& expr,
                      std::string_view param) {
-  const bool input = IsColumn(*expr, irs::analysis::kInputColumn);
+  const bool input = IsColumn(*expr, kInputColumn);
   if (expr->GetExpressionClass() == duckdb::ExpressionClass::PARAMETER ||
-      (input && !absl::EqualsIgnoreCase(param, irs::analysis::kInputColumn))) {
+      (input && !absl::EqualsIgnoreCase(param, kInputColumn))) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG(input
-                ? absl::StrCat("column \"", irs::analysis::kInputColumn, "\"")
-                : absl::StrCat("\"", expr->ToString(), "\""),
+      ERR_MSG(input ? absl::StrCat("column \"", kInputColumn, "\"")
+                    : absl::StrCat("\"", expr->ToString(), "\""),
               " is not available in an SQL stage"),
       ERR_HINT("the value is passed as the first argument, so "
                "write lower(); name it with a lambda when it is "
@@ -738,7 +738,7 @@ bool RenameParameter(std::unique_ptr<duckdb::ParsedExpression>& expr,
   }
   if (IsColumn(*expr, param)) {
     expr = std::make_unique<duckdb::ColumnRefExpression>(
-      duckdb::Identifier{irs::analysis::kInputColumn});
+      duckdb::Identifier{kInputColumn});
     return true;
   }
   bool used = false;
@@ -842,7 +842,7 @@ TokenizerValue LambdaStage(duckdb::ClientContext& context,
     lambda, kSubject,
     "the parameter is the value being analyzed, as in ... | (lambda x: "
     "upper(x))");
-  const bool identity = IsColumn(*body, irs::analysis::kInputColumn);
+  const bool identity = IsColumn(*body, kInputColumn);
   pg::Options options;
   if (!identity) {
     Put(options, pg::tokenizer_options::kSqlExpression.name,
@@ -1429,16 +1429,15 @@ TokenizerValue SqlCallStage(duckdb::ClientContext& context,
     ThrowUnknownStage(context, fn);
   }
   auto& args = call->Cast<duckdb::FunctionExpression>().GetArgumentsMutable();
-  args.insert(
-    args.begin(),
-    duckdb::FunctionArgument{std::make_unique<duckdb::ColumnRefExpression>(
-      duckdb::Identifier{irs::analysis::kInputColumn})});
+  args.insert(args.begin(), duckdb::FunctionArgument{
+                              std::make_unique<duckdb::ColumnRefExpression>(
+                                duckdb::Identifier{kInputColumn})});
   const auto expression = call->ToString();
   pg::Options options;
   Put(options, pg::tokenizer_options::kSqlExpression.name,
       duckdb::Value{expression});
-  auto definition = absl::StrCat("(lambda ", irs::analysis::kInputColumn, ": ",
-                                 expression, ")");
+  auto definition =
+    absl::StrCat("(lambda ", kInputColumn, ": ", expression, ")");
   return {.definition = definition,
           .full_definition = std::move(definition),
           .options = pg::BuildStage(pg::tokenizer_options::kSqlGroup.name,
@@ -1711,11 +1710,11 @@ irs::analysis::BoundTokenizerOptions BindOptions(
   duckdb::ClientContext& context, irs::analysis::TokenizerOptions options,
   const duckdb::LogicalType& input,
   duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema) {
-  irs::analysis::BindContext bind_ctx{
-    .client = context,
-    .row_alone = ComputedFromRowAlone,
-    .schema = schema,
+  const auto bind_sql = [&](std::string_view owner, std::string_view text,
+                            const duckdb::LogicalType& type, auto result_type) {
+    return BindSqlExpression(context, schema, owner, text, type, result_type);
   };
+  irs::analysis::BindContext bind_ctx{.bind_sql = bind_sql};
   return irs::analysis::BindConfig(std::move(options), input, bind_ctx);
 }
 

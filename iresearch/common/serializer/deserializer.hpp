@@ -9,23 +9,20 @@
 #pragma once
 
 #include "iresearch/common/enum_util.hpp"
-#include "iresearch/common/serializer/serialization_data.hpp"
 #include "iresearch/common/serializer/serialization_traits.hpp"
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/role_spec.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/type_id.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
 
 namespace duckdb {
 
 class Deserializer {
 protected:
 	bool deserialize_enum_from_string = false;
-	SerializationData data;
 
 public:
 	virtual ~Deserializer() {
@@ -148,18 +145,6 @@ public:
 		self.OnOptionalPropertyEnd(true);
 	}
 
-	template <typename T>
-	inline void ReadPropertyWithExplicitDefault(this auto &self, const field_id_t field_id, const char *tag,
-	                                            CSVOption<T> &ret, T default_value) {
-		if (!self.OnOptionalPropertyBegin(field_id, tag)) {
-			ret = std::forward<T>(default_value);
-			self.OnOptionalPropertyEnd(false);
-			return;
-		}
-		ret = self.template Read<T>();
-		self.OnOptionalPropertyEnd(true);
-	}
-
 	// Special case:
 	// Read into an existing data_ptr_t
 	inline void ReadProperty(this auto &self, const field_id_t field_id, const char *tag, data_ptr_t ret, idx_t count) {
@@ -195,32 +180,29 @@ public:
 	//! Set a serialization property
 	template <class T>
 	void Set(T entry) {
-		return data.Set<T>(entry);
+		if constexpr (std::is_reference_v<T>) {
+			PropertyValues<T>().push_back(reinterpret_cast<uintptr_t>(std::addressof(entry)));
+		} else {
+			static_assert(std::is_enum_v<T>);
+			PropertyValues<T>().push_back(static_cast<uintptr_t>(entry));
+		}
 	}
 
 	//! Retrieve the last set serialization property of this type
 	template <class T>
 	T Get() {
-		return data.Get<T>();
-	}
-
-	template <class T>
-	optional_ptr<T> TryGet() {
-		return data.TryGet<T>();
+		const auto value = CurrentPropertyValues<T>().back();
+		if constexpr (std::is_reference_v<T>) {
+			return *reinterpret_cast<std::remove_reference_t<T> *>(value);
+		} else {
+			return static_cast<T>(value);
+		}
 	}
 
 	//! Unset a serialization property
 	template <class T>
 	void Unset() {
-		return data.Unset<T>();
-	}
-
-	SerializationData &GetSerializationData() {
-		return data;
-	}
-
-	void SetSerializationData(const SerializationData &other) {
-		data = other;
+		CurrentPropertyValues<T>().pop_back();
 	}
 
 	template <class SELF, class FUNC>
@@ -274,6 +256,35 @@ public:
 	}
 
 private:
+	struct Property {
+		irs::TypeInfo::type_id type;
+		std::vector<uintptr_t> values;
+	};
+
+	std::vector<Property> properties;
+
+	template <class T>
+	std::vector<uintptr_t> &PropertyValues() {
+		const auto type = irs::Type<std::remove_cvref_t<T>>::id();
+		for (auto &property : properties) {
+			if (property.type == type) {
+				return property.values;
+			}
+		}
+		return properties.emplace_back(type).values;
+	}
+
+	template <class T>
+	std::vector<uintptr_t> &CurrentPropertyValues() {
+		auto &values = PropertyValues<T>();
+		if (values.empty()) {
+			ThrowPropertyNotSet(irs::Type<std::remove_cvref_t<T>>::name());
+		}
+		return values;
+	}
+
+	[[noreturn]] static void ThrowPropertyNotSet(std::string_view type);
+
 	// Deserialize anything implementing a Deserialize method
 	template <typename T = void>
 	inline typename std::enable_if<has_deserialize<T>::value, T>::type Read(this auto &self) {
@@ -550,9 +561,9 @@ private:
 		return Identifier(self.ReadString());
 	}
 
-	template <typename T = void>
-	inline typename std::enable_if<std::is_same<T, RoleSpec>::value, T>::type Read(this auto &self) {
-		return RoleSpec(Identifier(self.ReadString()));
+	template <has_serialized_value T>
+	inline T Read(this auto &self) {
+		return T(self.template Read<serialized_value_t<T>>());
 	}
 
 	// Deserialize a Enum
@@ -587,18 +598,6 @@ private:
 	template <typename T = void>
 	inline typename std::enable_if<std::is_same<T, PhysicalIndex>::value, T>::type Read(this auto &self) {
 		return PhysicalIndex(self.ReadUnsignedInt64());
-	}
-
-	// Deserialize a TableIndex
-	template <typename T = void>
-	inline typename std::enable_if<std::is_same<T, TableIndex>::value, T>::type Read(this auto &self) {
-		return TableIndex(self.ReadUnsignedInt64());
-	}
-
-	// Deserialize a ProjectionIndex
-	template <typename T = void>
-	inline typename std::enable_if<std::is_same<T, ProjectionIndex>::value, T>::type Read(this auto &self) {
-		return ProjectionIndex(self.ReadUnsignedInt64());
 	}
 
 	// Deserialize an optional_idx

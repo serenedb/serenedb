@@ -1,6 +1,7 @@
 #pragma once
 
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/tree_delete.hpp"
 #include <memory>
 #include <vector>
 
@@ -16,9 +17,6 @@ class ErrorData;
 class IndexType;
 class StorageExtension;
 class TreeRenderer;
-class LogicalOperator;
-class ParsedExpression;
-class TableRef;
 struct BoundStatement;
 struct ConfigurationOption;
 struct LogicalType;

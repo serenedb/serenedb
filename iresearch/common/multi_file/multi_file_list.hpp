@@ -9,10 +9,12 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/file_system.hpp"
 #include "iresearch/common/multi_file/multi_file_options.hpp"
 #include "iresearch/common/extra_operator_info.hpp"
 #include "iresearch/common/open_file_info.hpp"
 #include "iresearch/common/column_index.hpp"
+#include "iresearch/common/table_index.hpp"
 #include "iresearch/common/enums/file_glob_options.hpp"
 
 namespace duckdb {
@@ -189,6 +191,8 @@ protected:
 	mutable bool all_files_expanded = false;
 	optional_ptr<ClientContext> context;
 };
+
+std::unique_ptr<MultiFileList> GlobFiles(FileSystem &fs, const std::string &pattern, const FileGlobInput &input);
 
 //! MultiFileList that takes a list of globs and resolves all of the globs lazily into files
 class GlobMultiFileList : public LazyMultiFileList {

@@ -24,7 +24,6 @@
 #include <iresearch/common/memory_mapped_file.hpp>
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/common/types/vector.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <memory>
@@ -43,9 +42,9 @@ bool StreamsFrames(const duckdb::LogicalType& type);
 
 class ReadContext final : public BlockManager {
  public:
-  explicit ReadContext(duckdb::DatabaseInstance& db);
+  explicit ReadContext(duckdb::BufferManager& buffers);
   explicit ReadContext(const SegmentReader& reader, bool random_access = false);
-  ReadContext(duckdb::DatabaseInstance& db, const duckdb::InputFile* file);
+  ReadContext(duckdb::BufferManager& buffers, const duckdb::InputFile* file);
   ~ReadContext() final;
 
   ReadContext(const ReadContext&) = delete;
@@ -89,9 +88,6 @@ class ReadContext final : public BlockManager {
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) final;
 
   void Read(duckdb::QueryContext context, duckdb::Block& block) final;
-  void ReadBlocks(duckdb::QueryContext context, duckdb::FileBuffer& buffer,
-                  duckdb::block_id_t start_block,
-                  duckdb::idx_t block_count) final;
 
  private:
   void ResetFile(const duckdb::InputFile* file);

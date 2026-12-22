@@ -23,15 +23,15 @@
 
 #pragma once
 
-#include <functional>
-#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <optional>
 #include <span>
 #include <vector>
 
 #include "iresearch/index/merge/doc_map.hpp"
-#include "iresearch/index/merge/merge_executor.hpp"
+#include "iresearch/index/merge/merge_plan.hpp"
+#include "iresearch/index/merge/merge_profile.hpp"
+#include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/index/segment.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/index/segment_writer.hpp"
@@ -39,10 +39,18 @@
 
 namespace irs {
 
+WrittenSegment OpenMerged(
+  const std::shared_ptr<const SegmentDirectory>& directory,
+  FileTracker& tracker, uint64_t id, MergePlan& plan);
+
+[[nodiscard]] std::optional<WrittenSegment> MergeSegments(
+  const std::shared_ptr<const SegmentDirectory>& directory, uint64_t id,
+  MergeDocMap& doc_map, const SegmentWriterOptions& options,
+  const MergeProgress& progress = {}, MergeProfile* profile = nullptr,
+  bool presorted = true);
+
 class MergeWriter : public util::Noncopyable {
  public:
-  using FlushProgress = std::function<bool()>;
-
   using ReaderCtx = MergeInput;
 
   MergeWriter(std::shared_ptr<const SegmentDirectory> directory,
@@ -50,18 +58,20 @@ class MergeWriter : public util::Noncopyable {
 
   void Reset(std::span<const SegmentView> sources);
 
-  [[nodiscard]] std::unique_ptr<RunningMerge> Start(
-    duckdb::ClientContext& context, uint64_t id,
-    const FlushProgress& progress = {}, const Workers* workers = nullptr,
-    bool presorted = true);
-
-  std::optional<WrittenSegment> Flush(duckdb::ClientContext& context,
-                                      uint64_t id,
-                                      const FlushProgress& progress = {},
-                                      const Workers* workers = nullptr,
-                                      bool presorted = true);
+  std::optional<WrittenSegment> Flush(uint64_t id,
+                                      const MergeProgress& progress = {},
+                                      bool presorted = true) {
+    return MergeSegments(_directory, id, _readers, _options, progress, nullptr,
+                         presorted);
+  }
 
   WrittenSegment FlushPiece(uint64_t id);
+
+  const std::shared_ptr<const SegmentDirectory>& Directory() const noexcept {
+    return _directory;
+  }
+  const SegmentWriterOptions& Options() const noexcept { return _options; }
+  MergeDocMap& Readers() noexcept { return _readers; }
 
   uint32_t Base(size_t i) const noexcept {
     SDB_ASSERT(i < _readers.size());

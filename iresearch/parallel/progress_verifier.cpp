@@ -7,6 +7,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
+#include "iresearch/logging/log_type.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/pipeline.hpp"

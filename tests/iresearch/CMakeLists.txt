@@ -1,21 +1,25 @@
 set(IRS_TEST_RESOURCE_DIR ${CMAKE_SOURCE_DIR}/resources/tests/iresearch)
 configure_file(tests_config.hpp.in tests_config.hpp)
 
-add_library(iresearch-test-object-store STATIC store/simulated_object_store.cpp)
-target_include_directories(
-    iresearch-test-object-store
-    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
-)
-target_link_libraries(iresearch-test-object-store PUBLIC iresearch)
-
 add_library(
     iresearch-test-support
     OBJECT
+    analysis/tokenizer_fuzz_cases.cpp
+    analysis/tokenizer_fuzz_checks.cpp
+    analysis/tokenizer_fuzz_corpus.cpp
+    analysis/tokenizer_fuzz_mutator.cpp
+    analysis/tokenizer_fuzz_oracles.cpp
+    analysis/tokenizer_fuzz_specs.cpp
     formats/column/test_cs_helpers.cpp
+    index/assert_format.cpp
+    index/doc_generator.cpp
+    index/merge/support/segment_dump.cpp
+    index/merge/support/segment_gen.cpp
     scripted_file_system.cpp
     search/filter_test_case_base.cpp
-    tests_main.cpp
     tests_param.cpp
+    tests_shared.cpp
+    utils/write_helpers.cpp
 )
 target_include_directories(
     iresearch-test-support
@@ -24,10 +28,8 @@ target_include_directories(
 target_link_libraries(
     iresearch-test-support
     PUBLIC
-        sereneserver
         iresearch
-        iresearch-test-object-store
-        iresearch-test-engine
+        iresearch-test-index
         serenedb-gtest-command
         gtest
         simdjson
@@ -52,16 +54,14 @@ add_library(
     analysis/path_hierarchy_tokenizer_test.cpp
     analysis/pattern_tokenizer_tests.cpp
     analysis/pipeline_tokenizer_tests.cpp
-    analysis/resources_tests.cpp
     analysis/scan_sink_tests.cpp
     analysis/shared_object_cache_tests.cpp
     analysis/shingle_tokenizer_tests.cpp
     analysis/solr_synonyms_tokenizer_tests.cpp
     analysis/sparse_ngram_tokenizer_test.cpp
     analysis/split_by_non_alpha_tokenizer_tests.cpp
-    analysis/sql_tokenizer_fuzz_tests.cpp
-    analysis/sql_tokenizer_tests.cpp
     analysis/stemming_tokenizer_tests.cpp
+    analysis/stopword_set_tests.cpp
     analysis/stopwords_tokenizer_tests.cpp
     analysis/text/case_tests.cpp
     analysis/text/normalize_tests.cpp
@@ -76,38 +76,18 @@ add_library(
     analysis/token_attributes_test.cpp
     analysis/tokenizer_chain_fuzz_tests.cpp
     analysis/tokenizer_config_tests.cpp
-    analysis/tokenizer_fuzz_checks.cpp
-    analysis/tokenizer_fuzz_corpus.cpp
-    analysis/tokenizer_fuzz_mutator.cpp
-    analysis/tokenizer_fuzz_oracles.cpp
-    analysis/tokenizer_fuzz_specs.cpp
     analysis/tokenizer_fuzz_tests.cpp
     analysis/tokenizer_inversion_tests.cpp
-    analysis/tokenizer_lifecycle_tests.cpp
     analysis/tokenizer_store_tests.cpp
     analysis/tokenizer_tests.cpp
     analysis/union_tokenizer_tests.cpp
     analysis/wildcard_tokenizer_tests.cpp
-    cloud/aws_credentials_test.cpp
-    cloud/azure_test.cpp
-    cloud/gcp_credentials_test.cpp
-    cloud/httpfs_test.cpp
-    cloud/sigv4_test.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
-    duckdb/adaptive_filter_tests.cpp
     duckdb/bitpacking_tests.cpp
-    duckdb/catalog_less_instance_tests.cpp
     duckdb/checked_arithmetic_tests.cpp
     duckdb/immutable_strings_tests.cpp
-    duckdb/parquet_decoder_tests.cpp
-    duckdb/row_lexer_tests.cpp
     duckdb/string_type_tests.cpp
-    duckdb/table_function_tests.cpp
-    duckdb/tuple_data_collection_tests.cpp
     duckdb/validity_mask_tests.cpp
-    duckdb/wire_format_tests.cpp
-    formats/column/col_codec_corruption_test.cpp
-    formats/column/col_codec_paths_test.cpp
     formats/column/col_byte_codecs_test.cpp
     formats/column/col_codecs_test.cpp
     formats/column/col_compression_function_test.cpp
@@ -133,12 +113,9 @@ add_library(
     formats/ivf/scalar_codec_test.cpp
     formats/posting/block_codec_test.cpp
     formats/posting_alloc_test.cpp
-    formats/shapefile_test.cpp
     formats/sparse_bitmap_test.cpp
     formats/term_dict_test.cpp
-    index/assert_format.cpp
     index/compaction_policy_tests.cpp
-    index/doc_generator.cpp
     index/doc_removal_tests.cpp
     index/field_meta_test.cpp
     index/index_acceptor_walk_tests.cpp
@@ -150,7 +127,6 @@ add_library(
     index/inverter_tests.cpp
     index/merge/merge_ann_tests.cpp
     index/merge/merge_characterization_tests.cpp
-    index/merge/merge_executor_tests.cpp
     index/merge/merge_oracle_tests.cpp
     index/merge/merge_plan_tests.cpp
     index/merge/merge_work_tests.cpp
@@ -158,8 +134,6 @@ add_library(
     index/merge/merged_terms_tests.cpp
     index/merge/norms_unit_tests.cpp
     index/merge/sorted_merge_tests.cpp
-    index/merge/support/segment_dump.cpp
-    index/merge/support/segment_gen.cpp
     index/merge/term_split_tests.cpp
     index/merge_writer_tests.cpp
     index/norm_column_test.cpp
@@ -169,9 +143,8 @@ add_library(
     index/segment_writer_tests.cpp
     index/sorted_index_tests.cpp
     index/vector_kernels_test.cpp
-    parser/literal_tests.cpp
+    parallel/shared_steps_test.cpp
     parser/lucene_parser_test.cpp
-    parser/query_completeness_tests.cpp
     search/all_filter_tests.cpp
     search/bitset_docs_test.cpp
     search/block_scoring_test.cpp
@@ -180,7 +153,6 @@ add_library(
     search/boolean_window_test.cpp
     search/boost_attribute_test.cpp
     search/boost_query_test.cpp
-    search/col_filter_leaf_test.cpp
     search/conjunction_leaves_test.cpp
     search/count_single_valued_test.cpp
     search/count_subtract_test.cpp
@@ -209,8 +181,8 @@ add_library(
     search/pattern_cache_test.cpp
     search/per_node_scorer_test.cpp
     search/phrase_filter_tests.cpp
-    search/phrase_open_gap_matcher_test.cpp
     search/phrase_open_gap_index_test.cpp
+    search/phrase_open_gap_matcher_test.cpp
     search/phrase_positions_test.cpp
     search/phrase_slop_matcher_fuzz.cpp
     search/phrase_slop_matcher_tests.cpp
@@ -246,7 +218,6 @@ add_library(
     utils/bitpack_test.cpp
     utils/bitset_tests.cpp
     utils/blocking_once_test.cpp
-    utils/lazy_test.cpp
     utils/compression_test.cpp
     utils/crypto_hash_test.cpp
     utils/fsst_test.cpp
@@ -254,11 +225,12 @@ add_library(
     utils/huge_page_allocator_test.cpp
     utils/jaro_winkler_test.cpp
     utils/json_leaf_test.cpp
+    utils/lazy_test.cpp
     utils/levenshtein_utils_test.cpp
     utils/lower_bound_test.cpp
     utils/math_utils_test.cpp
-    utils/minhash_utils_test.cpp
     utils/ngram_match_utils_tests.cpp
+    utils/number_of_cores_test.cpp
     utils/numeric_utils_test.cpp
     utils/object_pool_tests.cpp
     utils/pg_errcodes_test.cpp
@@ -269,18 +241,6 @@ add_library(
     utils/re2_segment_plan_test.cpp
     utils/regexp_ngram_test.cpp
     utils/regexp_utils_test.cpp
-    network/http_client_test.cpp
-    network/io_thread_pool_test.cpp
-    network/stream_test.cpp
-    network/stream_tls_test.cpp
-    parallel/shared_steps_test.cpp
-    pg/client_test.cpp
-    pg/conninfo_test.cpp
-    pg/frame_reader_test.cpp
-    pg/handshake_test.cpp
-    pg/scram_test.cpp
-    pg/wire_test.cpp
-    utils/number_of_cores_test.cpp
     utils/registry_test.cpp
     utils/remap_executable_test.cpp
     utils/serializer_tests.cpp
@@ -292,23 +252,11 @@ add_library(
     utils/wavelet_matrix_test.cpp
     utils/wildcard_utils_test.cpp
     utils/wkb_parser_test.cpp
-    utils/write_helpers.cpp
 )
-target_link_libraries(
-    iresearch-tests
-    PUBLIC
-        iresearch-test-support
-        iresearch-merge-support
-        iresearch-test-writer
-        search-benchmark-common
-)
+target_link_libraries(iresearch-tests PUBLIC iresearch-test-support)
 
 add_library(iresearch-load-tests OBJECT search/load_test.cpp)
 target_link_libraries(
     iresearch-load-tests
-    PUBLIC
-        iresearch-test-support
-        iresearch-test-writer
-        search-benchmark-common
-        serene
+    PUBLIC iresearch-test-support search-benchmark-common serene
 )

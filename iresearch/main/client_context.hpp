@@ -25,6 +25,7 @@
 #include "iresearch/main/external_dependencies.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/main/table_description.hpp"
+#include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
 #include "iresearch/transaction/transaction_context.hpp"
 #include "iresearch/common/query_context.hpp"
@@ -81,9 +82,6 @@ struct StatementSignature {
 	std::vector<StatementParameter> parameters;
 	StatementProperties properties;
 };
-
-//! Interrupt state for the client context
-enum class ClientInterruptState : uint8_t { NOT_INTERRUPTED, INTERRUPTED, INTERRUPTS_SUPPRESSED };
 
 //! The ClientContext holds information relevant to the current client session
 //! during execution

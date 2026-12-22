@@ -9,10 +9,10 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/tree_delete.hpp"
 
 namespace duckdb {
 
-class LogicalOperator;
 class Optimizer;
 
 class FilterStatisticsOptimizer {

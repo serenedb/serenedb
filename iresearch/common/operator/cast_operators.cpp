@@ -27,7 +27,6 @@
 #include "fast_float/fast_float.h"
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/text_parse.hpp"
-#include "iresearch/planner/expression.hpp"
 #include "iresearch/common/serializer/binary_deserializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 
@@ -45,11 +44,9 @@ ConversionException TryCast::UnimplementedErrorMessage(PhysicalType source, Phys
 	QueryLocation query_location;
 	if (parameters) {
 		query_location = parameters->query_location;
-		if (parameters->cast_source && parameters->cast_target) {
-			auto &source_expr = *parameters->cast_source;
-			auto &target_expr = *parameters->cast_target;
-			return ConversionException(
-			    query_location, UnimplementedCastMessage(source_expr.GetReturnType(), target_expr.GetReturnType()));
+		if (parameters->source_type && parameters->target_type) {
+			return ConversionException(query_location,
+			                           UnimplementedCastMessage(*parameters->source_type, *parameters->target_type));
 		}
 	}
 	return ConversionException(query_location, "Unimplemented type for cast (%s -> %s)", source, target);
@@ -1840,9 +1837,7 @@ bool TryCastToGeometry::Operation(string_t input, string_t &result, Vector &resu
 	auto &heap = StringVector::GetStringHeap(result_vector);
 	if (!parameters.error_message) {
 		// Pass the query location of the cast source if available.
-		return Geometry::FromString(input, result, heap, parameters.strict,
-		                            parameters.cast_source ? parameters.cast_source->GetQueryLocation()
-		                                                   : QueryLocation());
+		return Geometry::FromString(input, result, heap, parameters.strict, parameters.source_location);
 	}
 	// the caller collects errors (e.g. TRY_CAST) - report malformed WKT as a cast error
 	std::string error_message;

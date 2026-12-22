@@ -22,8 +22,8 @@
 
 #include <bitset>
 #include <cstdint>
+#include <functional>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -39,7 +39,12 @@ enum class Model : uint8_t {
   RunsOfSet,
   NGramBytes,
   Chain,
-  Sql,
+  Given,
+};
+
+struct ModelToken {
+  std::string term;
+  uint32_t pos = 0;
 };
 
 struct ModelParams {
@@ -50,47 +55,13 @@ struct ModelParams {
   bool unicode_case = false;
   size_t min_gram = 0;
   size_t max_gram = 0;
-  std::string expression;
-};
-
-struct SqlVerdict {
-  enum class Kind : uint8_t {
-    Rejected,
-    Tokens,
-    Error,
-  };
-
-  Kind kind = Kind::Error;
-  std::vector<std::string> terms;
-  std::string error;
-};
-
-std::string_view SqlVerdictName(SqlVerdict::Kind kind) noexcept;
-
-class SqlOracle {
- public:
-  static SqlOracle& Shared();
-
-  SqlOracle();
-  ~SqlOracle();
-
-  std::optional<std::string> Prepare(const std::string& expression);
-
-  SqlVerdict Evaluate(const std::string& expression, std::string_view value);
-
- private:
-  struct Impl;
-  std::unique_ptr<Impl> _impl;
+  std::function<std::optional<std::vector<ModelToken>>(std::string_view value)>
+    given;
 };
 
 std::bitset<256> ByteSet(std::string_view members, bool negate = false);
 
 std::bitset<256> AlnumBytes();
-
-struct ModelToken {
-  std::string term;
-  uint32_t pos = 0;
-};
 
 struct Spec;
 

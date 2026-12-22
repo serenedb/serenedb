@@ -3,9 +3,7 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/common/string_map_set.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -123,6 +121,10 @@ std::unique_ptr<LogicalTypeInfo> LogicalTypeInfo::Copy() const {
 	return std::unique_ptr<LogicalTypeInfo>(new LogicalTypeInfo(*this));
 }
 
+std::string LogicalTypeInfo::ToString() const {
+	return std::string();
+}
+
 void LogicalTypeInfo::CopyBaseInfo(LogicalTypeInfo &target) const {
 	target.alias = alias;
 	if (extension_info) {
@@ -232,21 +234,6 @@ bool StructTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
 
 std::unique_ptr<LogicalTypeInfo> StructTypeInfo::Copy() const {
 	return std::make_unique<StructTypeInfo>(*this);
-}
-
-//===--------------------------------------------------------------------===//
-// User Type Info
-//===--------------------------------------------------------------------===//
-void UnboundTypeInfo::Serialize(Serializer &serializer) const {
-	LogicalTypeInfo::Serialize(serializer);
-	serializer.WritePropertyWithDefault<std::unique_ptr<ParsedExpression>>(204, "expr", expr);
-}
-
-std::unique_ptr<LogicalTypeInfo> UnboundTypeInfo::Deserialize(Deserializer &deserializer) {
-	auto result = std::unique_ptr<UnboundTypeInfo>(new UnboundTypeInfo());
-
-	deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(204, "expr", result->expr);
-	return std::move(result);
 }
 
 //===--------------------------------------------------------------------===//
@@ -478,30 +465,6 @@ bool GeoTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
 
 std::unique_ptr<LogicalTypeInfo> GeoTypeInfo::Copy() const {
 	return std::make_unique<GeoTypeInfo>(*this);
-}
-
-//===--------------------------------------------------------------------===//
-// Unbound Type Info
-//===--------------------------------------------------------------------===//
-UnboundTypeInfo::UnboundTypeInfo() : LogicalTypeInfo(LogicalTypeInfoType::UNBOUND_TYPE_INFO) {
-}
-
-UnboundTypeInfo::UnboundTypeInfo(std::unique_ptr<ParsedExpression> expr_p)
-    : LogicalTypeInfo(LogicalTypeInfoType::UNBOUND_TYPE_INFO), expr(std::move(expr_p)) {
-}
-
-bool UnboundTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
-	auto &other = other_p->Cast<UnboundTypeInfo>();
-	if (!expr->Equals(*other.expr)) {
-		return false;
-	}
-	return true;
-}
-
-std::unique_ptr<LogicalTypeInfo> UnboundTypeInfo::Copy() const {
-	auto result = std::make_unique<UnboundTypeInfo>(expr->Copy());
-	CopyBaseInfo(*result);
-	return std::move(result);
 }
 
 } // namespace duckdb

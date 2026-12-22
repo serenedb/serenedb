@@ -1,6 +1,7 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/builtins.hpp"
 
+#include "iresearch/catalog/default/default_types.hpp"
 #include "iresearch/common/cgroups.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
@@ -13,7 +14,7 @@
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/path.hpp"
 
-#include "iresearch/common/thread.hpp"
+#include <thread>
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -28,7 +29,6 @@ namespace duckdb {
 #ifdef DEBUG
 bool DBConfigOptions::debug_print_bindings = false;
 #endif
-DebugVerificationMode DBConfigOptions::global_verification_mode = DebugVerificationMode::NONE;
 
 #define DUCKDB_SETTING(_PARAM)                                                                                         \
 	{                                                                                                                  \
@@ -340,7 +340,8 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 	}
 
 	const auto type_id =
-	    absl::EqualsIgnoreCase(type, "ANY") ? LogicalTypeId::ANY : TransformStringToLogicalTypeId(type);
+	    absl::EqualsIgnoreCase(type, "ANY") ? LogicalTypeId::ANY
+	                                        : DefaultTypeGenerator::GetDefaultTypeId(Identifier(type));
 	if (type_id == LogicalTypeId::UNBOUND) {
 		throw InternalException("Error while generating extension function overloads - unrecognized logical type %s",
 		                        type);

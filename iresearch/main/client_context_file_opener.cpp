@@ -12,8 +12,9 @@ SettingLookupResult ClientContextFileOpener::TryGetCurrentSetting(const Identifi
 	return context.TryGetFileSetting(key, result);
 }
 
-Logger &ClientContextFileOpener::GetLogger() const {
-	return Logger::Get(context);
+std::shared_ptr<Logger> ClientContextFileOpener::GetLogger(std::string_view log_type, LogLevel level) const {
+	return context.logger->ShouldLog(log_type, level) ? context.logger
+	                                                  : LogManager::Get(context).GlobalLoggerFor(log_type, level);
 }
 
 // LCOV_EXCL_START

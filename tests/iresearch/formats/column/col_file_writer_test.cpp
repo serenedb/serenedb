@@ -32,10 +32,8 @@
 #include <functional>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
-#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/col_file_writer.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iterator>
 #include <latch>
@@ -46,7 +44,7 @@
 #include <utility>
 #include <vector>
 
-#include "test_resources.hpp"
+#include "host.hpp"
 #include "tests_param.hpp"
 #include "tests_shared.hpp"
 
@@ -324,7 +322,7 @@ TEST(ColFileWriterWriteErrorTest, AFailedWriteReachesItsWriter) {
   if (!std::filesystem::exists("/dev/full")) {
     GTEST_SKIP() << "no /dev/full";
   }
-  tests::IndexDir dev{irs::Runtime::Get().Db(), "/dev"};
+  tests::IndexDir dev{"/dev"};
   irs::ColFileWriter file{[&dev] { return dev.Create("full"); }};
   const auto chunk = Content(0, 0, irs::ColFileWriter::kChunkSize);
   const auto append = [&] {
@@ -358,7 +356,7 @@ TEST(ColFileWriterWriterTest,
   };
   constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
   constexpr auto kChunks = irs::ColFileWriter::kMaxQueued / kChunk + 1;
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::ColFileWriter file{Creates(dir)};
   const auto first = Content(0, 0, kChunk);
   std::thread writer{[&] { file.Append(first); }};
@@ -398,7 +396,7 @@ TEST(ColFileWriterWriterTest, AnIdleAppendWritesTheBytesQueuedBeforeItsOwn) {
     duckdb::FaultPoints::Disarm(parked);
   };
   constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::ColFileWriter file{Creates(dir)};
   const auto first = Content(0, 0, kChunk + 3);
   std::thread writer{[&] { file.Append(first); }};
@@ -513,7 +511,7 @@ TEST(ColFileWriterWriteErrorTest,
   constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
   constexpr std::string_view kError = "first commit fails";
   std::string committed;
-  auto& fs = duckdb::FileSystem::GetFileSystem(irs::Runtime::Get().Db());
+  auto& fs = tests::Host::Get().LocalFiles();
   irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
     fs, "failing", std::make_unique<FirstCommitFails>(committed)))};
   std::string failed;
@@ -552,7 +550,7 @@ TEST(ColFileWriterWriteErrorTest,
 TEST(ColFileWriterWriteErrorTest, AFailedAllocationFailsEveryLaterOne) {
   constexpr std::string_view kPoint = "irs::ColFileWriter::Allocate";
   constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::ColFileWriter file{Creates(dir)};
   EXPECT_EQ(0U, file.Append("abc"));
   if (!duckdb::FaultPoints::Arm(kPoint)) {
@@ -579,7 +577,7 @@ TEST(ColFileWriterWriteErrorTest, AppendsRacingAFailedAllocationFailToo) {
   const absl::Cleanup disarm = [&] { duckdb::FaultPoints::Disarm(kPoint); };
   const auto large = Content(0, 0, kChunk + 10);
   for (size_t round = 0; round != kRounds; ++round) {
-    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     irs::ColFileWriter file{Creates(dir)};
     duckdb::FaultPoints::Disarm(kPoint);
     EXPECT_EQ(0U, file.Append("abc"));
@@ -617,7 +615,7 @@ TEST(ColFileWriterWriteErrorTest,
   }
   const auto parked = absl::StrCat(kWrite, ":parked");
   constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::ColFileWriter file{Creates(dir)};
   std::thread writer{
     [&] { EXPECT_EQ(0U, file.Append(Content(0, 0, kChunk))); }};
@@ -651,7 +649,7 @@ TEST(ColFileWriterWriteErrorTest,
   constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
   std::string recorded;
   std::vector<std::string> calls;
-  auto& fs = duckdb::FileSystem::GetFileSystem(irs::Runtime::Get().Db());
+  auto& fs = tests::Host::Get().LocalFiles();
   irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
     fs, "recorded", std::make_unique<RecordingWriter>(recorded, calls)))};
   const auto first = Content(0, 0, kChunk);
@@ -685,7 +683,7 @@ TEST(ColFileWriterWriteErrorTest,
   const auto parked = absl::StrCat(kWrite, ":parked");
   constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
   std::string committed;
-  auto& fs = duckdb::FileSystem::GetFileSystem(irs::Runtime::Get().Db());
+  auto& fs = tests::Host::Get().LocalFiles();
   irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
     fs, "failing", std::make_unique<FirstCommitFails>(committed)))};
   std::string failed;
@@ -718,7 +716,7 @@ TEST(ColFileWriterWriterTest, AppendsInsideTheOpenChunkDoNotWrite) {
   }
   const auto parked = absl::StrCat(kPoint, ":parked");
   const auto release = absl::StrCat(kPoint, ":release");
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::ColFileWriter file{Creates(dir)};
   std::atomic_bool appended = false;
   std::thread appender{[&] {
@@ -751,7 +749,7 @@ TEST(ColFileWriterWriterTest, LargeAppendsReachTheFileInWholeChunks) {
   constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
   std::string written;
   std::vector<std::string> calls;
-  auto& fs = duckdb::FileSystem::GetFileSystem(irs::Runtime::Get().Db());
+  auto& fs = tests::Host::Get().LocalFiles();
   irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
     fs, "recorded", std::make_unique<RecordingWriter>(written, calls)))};
   const auto head = Content(0, 0, 10);
@@ -783,7 +781,7 @@ TEST(ColFileWriterWriterTest, LargeAppendsOfSeveralPartsReachTheFileAsTheyAre) {
   constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
   std::string written;
   std::vector<std::string> calls;
-  auto& fs = duckdb::FileSystem::GetFileSystem(irs::Runtime::Get().Db());
+  auto& fs = tests::Host::Get().LocalFiles();
   irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
     fs, "recorded", std::make_unique<RecordingWriter>(written, calls)))};
   const auto head = Content(0, 0, kChunk);
@@ -813,7 +811,7 @@ TEST(ColFileWriterWriterTest, PartsOffTheChunkGridReachTheFileAsTheyAre) {
   constexpr auto kBlock = 2 * kChunk;
   std::string written;
   std::vector<std::string> calls;
-  auto& fs = duckdb::FileSystem::GetFileSystem(irs::Runtime::Get().Db());
+  auto& fs = tests::Host::Get().LocalFiles();
   irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
     fs, "recorded", std::make_unique<RecordingWriter>(written, calls)))};
   const auto head = Content(0, 0, 10);
@@ -844,12 +842,9 @@ TEST(ColFileWriterWriterTest,
   const auto parked = absl::StrCat(kPoint, ":parked");
   constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
   constexpr auto kChunks = irs::ColFileWriter::kMaxQueued / kChunk + 1;
-  duckdb::DBConfig config;
-  config.SetOptionByName("threads", duckdb::Value::UBIGINT(1));
-  config.SetOptionByName("external_threads", duckdb::Value::UBIGINT(0));
-  duckdb::DuckDB db = tests::NewInstance(config);
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db.instance);
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::Host host{{.threads = 1}};
+  auto& scheduler = host.Scheduler();
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::ColFileWriter file{Creates(dir)};
   const auto first = Content(0, 0, kChunk);
   std::thread writer{[&] { file.Append(first); }};

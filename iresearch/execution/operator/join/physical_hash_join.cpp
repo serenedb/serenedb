@@ -409,7 +409,7 @@ public:
 		             GetPartitioningSpaceRequirement(context, *build_layout, hash_table->GetRadixBits(), num_threads));
 		temporary_memory_state->SetMinimumReservation(minimum_reservation);
 		temporary_memory_state->SetRemainingSize(minimum_reservation);
-		temporary_memory_state->UpdateReservation(context);
+		temporary_memory_state->UpdateReservation();
 
 		// Multiple build producers can change dictionaries after the layout has been published.
 		build_side_multi_source = BuildSideHasMultipleSources(op.children[1].get());
@@ -497,7 +497,7 @@ public:
 	void UpdateInMemoryBuildSize(idx_t size) {
 		total_size = size;
 		temporary_memory_state->SetMinimumReservation(size);
-		temporary_memory_state->SetRemainingSizeAndUpdateReservation(context, size);
+		temporary_memory_state->SetRemainingSizeAndUpdateReservation(size);
 		DUCKDB_LOG(
 		    context, PhysicalOperatorLogType, op, "PhysicalHashJoin", "BuildReservation",
 		    {{"build_size", absl::StrCat(size)}, {"reservation", absl::StrCat(temporary_memory_state->GetReservation())}});
@@ -1175,13 +1175,13 @@ private:
 		if (dictionary_size > 0) {
 			auto &memory = *sink.temporary_memory_state;
 			const auto requested_size = sink.total_size + dictionary_size;
-			memory.SetRemainingSizeAndUpdateReservation(sink.context, requested_size);
+			memory.SetRemainingSizeAndUpdateReservation(requested_size);
 			if (sink.GetMaxInMemoryHTSize() >= requested_size) {
 				sink.hash_table->BuildDictionaryArrays(sink.op, dictionary_size);
 			}
 			const auto retained_size = sink.total_size + sink.hash_table->GetMaterializedDictionarySize();
 			memory.SetMinimumReservation(retained_size);
-			memory.SetRemainingSizeAndUpdateReservation(sink.context, retained_size);
+			memory.SetRemainingSizeAndUpdateReservation(retained_size);
 		}
 
 		JoinFilterPushdownInfo::FinalizeRuntimeFilters(sink.context, *sink.hash_table, sink.global_filter_state);
@@ -1351,7 +1351,7 @@ public:
 		    sink.max_partition_size + sink.hash_table->PointerTableSize(sink.max_partition_count) +
 		    sink.probe_side_requirement + sink.hash_table->GetRetainedDictionarySize());
 		sink.temporary_memory_state->SetRemainingSize(sink.total_size);
-		sink.temporary_memory_state->UpdateReservation(executor.context);
+		sink.temporary_memory_state->UpdateReservation();
 
 		FinalizeExternalRuntimeFilters(sink.context, op, sink);
 
@@ -1368,7 +1368,7 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 	// the filter covers the whole build side once Sink is done
 	ht.SealBloomFilters();
 
-	sink.temporary_memory_state->UpdateReservation(context);
+	sink.temporary_memory_state->UpdateReservation();
 	sink.external = sink.GetMaxInMemoryHTSize() < sink.total_size;
 	if (sink.external) {
 		// For external join we reduce the load factor, this may even prevent the external join altogether
@@ -1382,7 +1382,7 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 		if (temp_total_size <= sink.GetMaxInMemoryHTSize()) {
 			// We prevented the external join by reducing the load factor. Update the state accordingly
 			sink.temporary_memory_state->SetMinimumReservation(temp_total_size);
-			sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(context, temp_total_size);
+			sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(temp_total_size);
 
 			sink.total_size = temp_total_size;
 			sink.max_partition_size = temp_max_partition_size;
@@ -1403,7 +1403,7 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 		sink.preserve_build_for_reuse = false;
 		sink.total_size = ht.GetTotalSize(sink.local_hash_tables, sink.max_partition_size, sink.max_partition_count,
 		                                  JoinHashTable::LookupSizing::HASH_ONLY);
-		sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(context, sink.total_size);
+		sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(sink.total_size);
 
 		const auto max_partition_ht_size = sink.max_partition_size + ht.PointerTableSize(sink.max_partition_count);
 		const auto very_very_skewed = // No point in repartitioning if it's this skewed
@@ -1905,8 +1905,8 @@ void HashJoinGlobalSourceState::PrepareBuild(HashJoinGlobalSinkState &sink) {
 	auto &ht = *sink.hash_table;
 
 	// Update remaining size
-	sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(sink.context, ht.GetRemainingSize() +
-	                                                                                    sink.probe_side_requirement);
+	sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(ht.GetRemainingSize() +
+	                                                                  sink.probe_side_requirement);
 
 	// Try to put the next partitions in the block collection of the HT
 	if (!sink.external || !ht.PrepareExternalFinalize(sink.GetMaxExternalHTSize())) {

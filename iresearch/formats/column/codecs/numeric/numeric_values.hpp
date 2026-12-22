@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/storage/statistics/stats_writer.hpp>
 #include <limits>

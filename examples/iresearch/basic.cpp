@@ -33,9 +33,7 @@
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/parser/query_parser.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
@@ -47,16 +45,12 @@
 
 #include "examples.h"
 #include "segments.h"
+#include "storage.h"
 
 // This example demonstrates the core iresearch workflow:
 //   1. Create a segment session over a memory:// root
 //   2. Define fields and index documents (inverted index + cs stored values)
 //   3. Parse Lucene-syntax queries and execute them (count + top-K with BM25)
-
-// Per-segment .col writer needs a duckdb::DatabaseInstance for codec lookup
-// and the buffer manager. main() holds the process-wide
-// irs::Runtime; this helper just hands out a reference.
-duckdb::DatabaseInstance& Db() { return irs::Runtime::Get().Db(); }
 
 // Stored-value column ids. Field-name -> field_id mapping is the caller's
 // responsibility in the new cs (column lookups are id-based, not by name).
@@ -69,11 +63,8 @@ inline constexpr irs::field_id kBodyColumnId = 2;
 // AppendStoredText below) -- the legacy `Write()` STORE callback is gone.
 struct TextField {
   irs::field_id id;
+  irs::analysis::Tokenizer::ptr tokenizer;
   std::string_view text;
-  irs::analysis::Tokenizer::ptr tokenizer{
-    irs::analysis::TextTokenizer::Make(irs::analysis::TextTokenizer::Options{},
-                                       {.input = duckdb::LogicalTypeId::VARCHAR,
-                                        .cache = Db().GetSharedObjectCache()})};
 
   irs::field_id Id() const noexcept { return id; }
 
@@ -86,6 +77,12 @@ struct TextField {
 
   std::string_view Value() const noexcept { return text; }
 };
+
+irs::analysis::Tokenizer::ptr MakeTokenizer(examples::Storage& storage) {
+  return irs::analysis::TextTokenizer::Make(
+    irs::analysis::TextTokenizer::Options{},
+    {.input = duckdb::LogicalTypeId::VARCHAR, .cache = storage.shared_objects});
+}
 
 bool InsertTokens(const irs::SegmentWriter::Batch& doc, const auto& field) {
   const duckdb::string_t value{field.Value().data(),
@@ -208,9 +205,11 @@ std::shared_ptr<const irs::DocRemoval> MatchingDocs(
 }
 
 // Index five sample documents about information retrieval topics.
-void BuildIndex(examples::Segments& segments) {
-  TextField title_field{.id = kTitleColumnId};
-  TextField body_field{.id = kBodyColumnId};
+void BuildIndex(examples::Storage& storage, examples::Segments& segments) {
+  TextField title_field{.id = kTitleColumnId,
+                        .tokenizer = MakeTokenizer(storage)};
+  TextField body_field{.id = kBodyColumnId,
+                       .tokenizer = MakeTokenizer(storage)};
 
   {
     auto ctx = segments.Session();
@@ -411,32 +410,25 @@ void CompactIndex(examples::Segments& segments) {
 }
 
 int BasicMain() {
-  // Bracket the process-wide duckdb::DuckDB lifetime; Db() reads it back.
-  irs::Runtime runtime;
+  examples::Storage storage;
+  auto scorer = irs::BM25::Make(irs::BM25::Options{});
+  auto tokenizer = MakeTokenizer(storage);
 
-  {
-    auto scorer = irs::BM25::Make(irs::BM25::Options{});
-    auto tokenizer = irs::analysis::TextTokenizer::Make(
-      irs::analysis::TextTokenizer::Options{},
-      {.input = duckdb::LogicalTypeId::VARCHAR,
-       .cache = Db().GetSharedObjectCache()});
+  examples::Segments segments{storage, "memory://basic"};
 
-    examples::Segments segments{Db(), "memory://basic"};
+  BuildIndex(storage, segments);
 
-    BuildIndex(segments);
-
-    PrintIndexStats(segments);
-    QuerySingleTerm(segments, *tokenizer);
-    QueryTopK(segments, *scorer, *tokenizer);
-    QueryBooleanAnd(segments, *tokenizer);
-    QueryBooleanOr(segments, *tokenizer);
-    QueryPhrase(segments, *tokenizer);
-    QueryPrefix(segments, *tokenizer);
-    QueryExclusion(segments, *tokenizer);
-    ReadStoredFields(segments);
-    RemoveDocuments(segments, *tokenizer);
-    CompactIndex(segments);
-  }
+  PrintIndexStats(segments);
+  QuerySingleTerm(segments, *tokenizer);
+  QueryTopK(segments, *scorer, *tokenizer);
+  QueryBooleanAnd(segments, *tokenizer);
+  QueryBooleanOr(segments, *tokenizer);
+  QueryPhrase(segments, *tokenizer);
+  QueryPrefix(segments, *tokenizer);
+  QueryExclusion(segments, *tokenizer);
+  ReadStoredFields(segments);
+  RemoveDocuments(segments, *tokenizer);
+  CompactIndex(segments);
 
   return 0;
 }

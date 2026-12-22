@@ -24,7 +24,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/main/client_context.hpp>
 #include <iresearch/storage/temporary_memory_manager.hpp>
 #include <limits>
 
@@ -47,21 +46,14 @@ class MergeMemory {
     _reservation.store(bytes, std::memory_order_relaxed);
   }
 
-  void Attach(duckdb::ClientContext& context,
-              duckdb::TemporaryMemoryState& state) noexcept {
-    _context = &context;
-    _state = &state;
-  }
+  void Attach(duckdb::TemporaryMemoryState& state) noexcept { _state = &state; }
 
-  void Detach() noexcept {
-    _context = nullptr;
-    _state = nullptr;
-  }
+  void Detach() noexcept { _state = nullptr; }
 
   void Request(uint64_t demand) {
-    SDB_ASSERT(_context && _state);
+    SDB_ASSERT(_state);
     if (demand != 0) {
-      _state->SetRemainingSizeAndUpdateReservation(*_context, demand);
+      _state->SetRemainingSizeAndUpdateReservation(demand);
     } else {
       _state->SetZero();
     }
@@ -152,7 +144,6 @@ class MergeMemory {
   std::atomic_uint64_t _peak{0};
   std::atomic_uint64_t _reservation{std::numeric_limits<uint64_t>::max()};
   std::atomic_bool _released{false};
-  duckdb::ClientContext* _context = nullptr;
   duckdb::TemporaryMemoryState* _state = nullptr;
   size_t _units = 0;
 };

@@ -11,7 +11,6 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/bswap.hpp"
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/tree_delete.hpp"
 
 #include <functional>
 #include <memory>

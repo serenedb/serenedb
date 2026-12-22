@@ -25,12 +25,10 @@
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/duckdb.hpp>
 #include <string>
 #include <vector>
 
 #include "bound_config.hpp"
-#include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
 #include "tokenizer_fuzz_checks.hpp"
@@ -245,24 +243,12 @@ TEST(TokenizerOptions, RefusalLeavesTheCacheUsable) {
   }
   for (const auto* spec : tests::fuzz::SelectedSpecs()) {
     SCOPED_TRACE(spec->name);
-    auto tokenizer = tests::fuzz::Make(*spec, tests::EngineContext());
+    auto tokenizer = tests::fuzz::Make(*spec);
     ASSERT_NE(nullptr, tokenizer)
       << "a refused config poisoned the shared resource cache";
     const auto res = tests::fuzz::AnalyzeValue(
       *tokenizer, "the quick brown fox", irs::TokenLayout::TermsPos);
     EXPECT_TRUE(res.ok || !res.ok);
-  }
-}
-
-TEST(TokenizerOptions, InvalidSqlExpressionsAreRefused) {
-  for (const auto* expression :
-       {"", "not_a_function(input)", "upper(", "input +", "1 +",
-        "unknown_column", "upper(missing_arg_name)"}) {
-    SCOPED_TRACE(expression);
-    EXPECT_THROW(
-      tests::Bound(Cfg{SqlTokenizer::Options{.expression = expression}}),
-      irs::SqlException)
-      << "expression was accepted: " << expression;
   }
 }
 
@@ -511,19 +497,6 @@ TEST(TokenizerOptions, AUnionTakesTheTypeItsMembersShare) {
             tests::Bound(members(Cfg{irs::KeywordTokenizer::Options{}},
                                  Cfg{CollationTokenizer::Options{}}))
               .term_type);
-}
-
-TEST(TokenizerOptions, AnSqlStageBindsItsExpressionToItsInput) {
-  const Cfg identity{SqlTokenizer::Options{.expression = "input"}};
-  EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, tests::Bound(identity).term_type);
-  EXPECT_EQ(duckdb::LogicalTypeId::BLOB,
-            tests::Bound(identity, duckdb::LogicalType::BLOB).term_type);
-  const Cfg hex{SqlTokenizer::Options{.expression = "hex(input)"}};
-  EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR,
-            tests::Bound(hex, duckdb::LogicalType::BLOB).term_type);
-  const Cfg upper{SqlTokenizer::Options{.expression = "upper(input)"}};
-  EXPECT_THROW(tests::Bound(upper, duckdb::LogicalType::BLOB),
-               irs::SqlException);
 }
 
 TEST(TokenizerOptions, GeoTakesJsonTextOrGeometry) {

@@ -15,6 +15,7 @@
 #include <vector>
 #include "iresearch/parallel/task.hpp"
 #include "iresearch/common/enums/task_scheduler_type.hpp"
+#include "iresearch/common/enums/thread_pin_mode.hpp"
 #include "iresearch/parallel/task_scheduler_queue.hpp"
 #include "iresearch/parallel/task_scheduler_token.hpp"
 
@@ -23,8 +24,8 @@
 
 namespace duckdb {
 
+class BlockAllocator;
 class ClientContext;
-struct DBConfig;
 class DatabaseInstance;
 class TaskScheduler;
 class TaskSchedulerPool;
@@ -35,7 +36,7 @@ class TaskScheduler {
 public:
 	static constexpr idx_t MAX_WORKERS = 1024;
 
-	explicit TaskScheduler(DatabaseInstance &db);
+	explicit TaskScheduler(const BlockAllocator &block_allocator);
 	~TaskScheduler();
 
 	//! Marks code that waits instead of computing: while it is open, the worker hands its CPU slot to a spare thread.
@@ -136,6 +137,8 @@ public:
 	//! Launches `total_threads - external_threads` background worker threads.
 	void SetThreads(idx_t total_threads, idx_t external_threads);
 	void SetAsyncThreads(idx_t n);
+	void SetPinThreads(ThreadPinMode mode);
+	void SetFlushThreshold(idx_t bytes);
 	void RelaunchThreads();
 	//! Stop and join every worker thread in every pool without destroying the scheduler. Unlike SetThreads, this
 	//! reaches zero regular workers (RelaunchThreads with destroy=true bypasses the clamp-to-one), so after it returns
@@ -190,7 +193,7 @@ private:
 	void IdleTimeout(SchedulerWorker &worker);
 
 private:
-	DatabaseInstance &db;
+	const BlockAllocator &block_allocator;
 	//! Lock for modifying the thread count
 	absl::Mutex thread_lock;
 	std::unique_ptr<TaskSchedulerPool> pool;
@@ -208,6 +211,7 @@ private:
 	std::atomic<idx_t> running {0};
 	std::atomic<idx_t> target {0};
 	std::atomic<idx_t> async_threads {0};
+	std::atomic<idx_t> flush_threshold {idx_t(128) << 20};
 	absl::Mutex started_lock;
 	std::vector<std::shared_ptr<Task>> started_tasks ABSL_GUARDED_BY(started_lock);
 	std::atomic<idx_t> started_count {0};

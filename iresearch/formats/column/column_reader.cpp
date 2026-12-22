@@ -959,21 +959,23 @@ bool ColumnReader::SelectNative(ScanState& s,
   return true;
 }
 
-duckdb::idx_t ColumnReader::GatherFilter(
-  ScanState& s, uint64_t anchor, duckdb::idx_t span,
-  duckdb::SelectionVector& sel, duckdb::idx_t sel_count,
-  const duckdb::TableFilter& filter, duckdb::TableFilterState& filter_state,
-  NullCheckKind null_check, duckdb::Vector& result) const {
+duckdb::idx_t ColumnReader::GatherFilter(ScanState& s, uint64_t anchor,
+                                         duckdb::idx_t span,
+                                         duckdb::SelectionVector& sel,
+                                         duckdb::idx_t sel_count,
+                                         duckdb::TableFilterState& filter_state,
+                                         NullCheckKind null_check,
+                                         duckdb::Vector& result) const {
   NewOutputVector(s);
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
   SkipTo(s, anchor);
   BeginScanVector(s);
   if (FiltersByBlock(s, anchor, span, null_check)) {
-    return FilterBlocks(s, anchor, span, sel, sel_count, filter, filter_state,
+    return FilterBlocks(s, anchor, span, sel, sel_count, filter_state,
                         null_check, result);
   }
-  return FilterBlock(s, anchor, span, sel, sel_count, filter, filter_state,
-                     null_check, result);
+  return FilterBlock(s, anchor, span, sel, sel_count, filter_state, null_check,
+                     result);
 }
 
 bool ColumnReader::FiltersByBlock(const ScanState& s, uint64_t anchor,
@@ -997,8 +999,8 @@ bool ColumnReader::FiltersByBlock(const ScanState& s, uint64_t anchor,
 IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
   ScanState& s, uint64_t anchor, duckdb::idx_t span,
   duckdb::SelectionVector& sel, duckdb::idx_t sel_count,
-  const duckdb::TableFilter& filter, duckdb::TableFilterState& filter_state,
-  NullCheckKind null_check, duckdb::Vector& result) const {
+  duckdb::TableFilterState& filter_state, NullCheckKind null_check,
+  duckdb::Vector& result) const {
   auto& piece = column_internal::Allocated(s.piece);
   auto& rows = column_internal::Allocated(s.window_sel);
   const duckdb::SelectionVector every_row;
@@ -1024,9 +1026,8 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
     BeginScanVector(s);
     auto& part = Scratch(s, result.GetType());
     duckdb::SelectionVector part_rows{piece};
-    const auto approved =
-      FilterBlock(s, anchor + base, count, part_rows, offered, filter,
-                  filter_state, null_check, part);
+    const auto approved = FilterBlock(s, anchor + base, count, part_rows,
+                                      offered, filter_state, null_check, part);
     for (duckdb::idx_t i = 0; i < approved;) {
       const auto first = part_rows.get_index(i);
       auto run = i + 1;
@@ -1048,11 +1049,13 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
   return kept;
 }
 
-duckdb::idx_t ColumnReader::FilterBlock(
-  ScanState& s, uint64_t anchor, duckdb::idx_t span,
-  duckdb::SelectionVector& sel, duckdb::idx_t sel_count,
-  const duckdb::TableFilter& filter, duckdb::TableFilterState& filter_state,
-  NullCheckKind null_check, duckdb::Vector& result) const {
+duckdb::idx_t ColumnReader::FilterBlock(ScanState& s, uint64_t anchor,
+                                        duckdb::idx_t span,
+                                        duckdb::SelectionVector& sel,
+                                        duckdb::idx_t sel_count,
+                                        duckdb::TableFilterState& filter_state,
+                                        NullCheckKind null_check,
+                                        duckdb::Vector& result) const {
   const auto& seg = *s.segments.back();
   const auto& function = seg.function;
   duckdb::idx_t approved = sel_count;
@@ -1067,8 +1070,7 @@ duckdb::idx_t ColumnReader::FilterBlock(
     if (!self_valid) {
       ResetAllValid(result, span);
     }
-    function.filter(seg, s.st, span, result, sel, approved, filter,
-                    filter_state);
+    function.filter(seg, s.st, span, result, sel, approved, filter_state);
     Advance(s, span);
     SkipValidity(s, span);
   } else if (within_segment && null_check != NullCheckKind::None &&

@@ -13,7 +13,6 @@
 #include "iresearch/common/atomic.hpp"
 #include <absl/synchronization/mutex.h>
 #include <utility>
-#include "iresearch/common/thread.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/formats/pushed_filters.hpp"

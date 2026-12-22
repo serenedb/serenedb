@@ -27,9 +27,7 @@
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <memory>
 #include <random>
@@ -57,17 +55,6 @@ struct MergeResult {
   SegmentPtr reader;
 };
 
-SegmentPtr MergeWith(const tests::IndexDir& out,
-                     std::span<const irs::SegmentView* const> inputs,
-                     const irs::SegmentWriterOptions& options,
-                     const irs::MergeProgress& progress, size_t threads) {
-  auto doc_map = irs::MakeMergeDocMap(inputs);
-  const MergeSession session{threads};
-  return Own(irs::MergeSegments(session.Context(), out.Directory(),
-                                irs::NextSegmentId(out.SegmentIds()), doc_map,
-                                options, progress));
-}
-
 MergeResult RunMerge(const tests::IndexDir& out,
                      std::span<const irs::SegmentView* const> inputs,
                      const irs::IndexFieldOptions* field_options,
@@ -78,7 +65,7 @@ MergeResult RunMerge(const tests::IndexDir& out,
     .scorer = scorer,
     .field_options = field_options,
   };
-  result.reader = MergeWith(out, inputs, options, progress, threads);
+  result.reader = MergeInto(out, inputs, options, threads, progress);
   result.flushed = result.reader != nullptr;
   return result;
 }
@@ -128,7 +115,7 @@ class MergeCharacterizationTest : public ::testing::Test {
       .field_options =
         field_options != nullptr ? field_options : _field_options.get(),
     };
-    return MergeWith(_out, _inputs, options, progress, 1);
+    return MergeInto(_out, _inputs, options, 1, progress);
   }
 
   tests::IndexDir _dir = MemoryDir();

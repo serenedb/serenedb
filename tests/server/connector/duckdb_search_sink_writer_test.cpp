@@ -40,12 +40,12 @@
 #include <iresearch/utils/bytes_utils.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 
+#include "../database_dir.h"
 #include "../engine_context.h"
 #include "connector/column_id.h"
 #include "connector/common.h"
 #include "connector/search_sink_writer.hpp"
 #include "gtest/gtest.h"
-#include "index_dir.hpp"
 
 namespace {
 
@@ -197,7 +197,8 @@ class DuckDBSearchSinkWriterTest : public ::testing::Test {
   }
 
  protected:
-  ::tests::IndexDir _dir{TestDb(), "memory://sink_writer"};
+  ::tests::IndexDir _dir =
+    sdb::test::DatabaseDir(TestDb(), "memory://sink_writer");
 };
 
 TEST(TokenizerPoolTest, AGeoLeaseKeepsTheInputItWasBoundFor) {

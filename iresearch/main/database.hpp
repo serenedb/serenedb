@@ -26,6 +26,7 @@ class Catalog;
 class TransactionManager;
 class ConnectionManager;
 class FileSystem;
+class LocalFileSystem;
 class TaskScheduler;
 class ObjectCache;
 class SharedObjectCache;
@@ -58,6 +59,8 @@ public:
 	//! The filesystem of the files the database keeps itself, which enable_external_access does not restrict
 	DUCKDB_API FileSystem &GetInternalFileSystem();
 	DUCKDB_API FileSystem &GetLocalFileSystem();
+	LocalFileSystem &GetLocalFiles();
+	MemoryFileSystem &GetMemoryFiles();
 	DUCKDB_API ExternalFileCache &GetExternalFileCache();
 	DUCKDB_API ResultSetManager &GetResultSetManager();
 	DUCKDB_API TaskScheduler &GetScheduler();

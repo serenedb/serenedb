@@ -31,7 +31,7 @@
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/function/scalar/struct_utils.hpp"
-#include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/function/scalar/variant_path_function.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/optimizer.hpp"

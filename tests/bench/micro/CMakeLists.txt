@@ -6,14 +6,13 @@ target_link_libraries(
         serene_listeners
         benchmark
         search-benchmark-common
-        iresearch-test-writer
-        iresearch-test-engine
+        iresearch-test-index
         simdutf
         simdjson
 )
 target_include_directories(
     serenedb-bench-micro
-    PRIVATE ${CMAKE_SOURCE_DIR}/tests/iresearch
+    PRIVATE ${CMAKE_SOURCE_DIR}/tests/iresearch ${CMAKE_SOURCE_DIR}/tests/server
 )
 
 function(add_bench name)

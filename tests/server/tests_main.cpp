@@ -18,15 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <gtest/gtest.h>
-
-#include <cstdlib>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/command.hpp>
+#include <string_view>
 
 #include "app/embedded.h"
 #include "engine_context.h"
-#include "gtest_command.h"
+#include "host.hpp"
+#include "tests_shared.hpp"
 
 namespace sdb::test {
 namespace {
@@ -34,20 +33,15 @@ namespace {
 constinit duckdb::Connection* gEngineConnection = nullptr;
 
 int RunTests(int argc, char** argv) {
-  auto args = CommandArgv(argc, argv, "test");
-  int count = static_cast<int>(args.size()) - 1;
-  ::testing::InitGoogleTest(&count, args.data());
-  if (!SelectTests([](std::string_view file) {
-        return file.find("tests/server/") != std::string_view::npos;
-      })) {
-    return EXIT_FAILURE;
-  }
   app::StartEmbedded(true);
   auto connection = irs::Runtime::Get().CreateConnection();
   gEngineConnection = connection.get();
-  const int rc = RUN_ALL_TESTS();
+  const int rc = TestEnv::Run(argc, argv, "test", [](std::string_view file) {
+    return file.contains("tests/server/");
+  });
   gEngineConnection = nullptr;
   connection.reset();
+  ::tests::Host::Stop();
   app::StopEmbedded();
   return rc;
 }

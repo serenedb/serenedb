@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/common/tree_delete.hpp"
 namespace duckdb {
 
 struct OnConflictExpressionTarget {

@@ -23,7 +23,6 @@
 #include <cstdint>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <string_view>
 #include <vector>
@@ -58,16 +57,14 @@ struct IndexInputs {
 
 void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta);
 
-SegmentMeta ParseSegmentBody(duckdb::DatabaseInstance& db,
-                             const SegmentFiles& files, std::string_view body);
+SegmentMeta ParseSegmentBody(const SegmentFiles& files, std::string_view body);
 
-SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db,
-                             const SegmentFiles& files, std::string_view bytes);
+SegmentMeta ParseSegmentMeta(const SegmentFiles& files, std::string_view bytes);
 
 duckdb::MemoryStream WriteSegment(FileTracker& tracker,
                                   format_utils::MetaWriter parts);
 
-SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                        std::string_view root, const SegmentFiles& files);
+SegmentMeta ReadSegment(duckdb::FileSystem& fs, std::string_view root,
+                        const SegmentFiles& files);
 
 }  // namespace irs

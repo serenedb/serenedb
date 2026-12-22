@@ -10,6 +10,7 @@
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/parsed_data/alter_domain_info.hpp"
+#include "iresearch/parser/unbound_type.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/main/database.hpp"
 
@@ -279,7 +280,7 @@ std::unique_ptr<CreateInfo> TypeCatalogEntry::GetInfo(CatalogTransaction transac
 	if (const auto collation = StringType::GetCollation(user_type); collation != base_collation) {
 		info.collation = std::string(collation);
 	}
-	info.type = base ? LogicalType::UNBOUND(std::make_unique<TypeExpression>(QualifiedName(base->ParentSchemaPath(), base->name),
+	info.type = base ? UnboundType::Create(std::make_unique<TypeExpression>(QualifiedName(base->ParentSchemaPath(), base->name),
 	                                                                  std::vector<std::unique_ptr<ParsedExpression>>()))
 	                 : WithoutDomain(user_type);
 	return result;

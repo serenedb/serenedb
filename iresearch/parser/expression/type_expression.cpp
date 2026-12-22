@@ -1,6 +1,7 @@
 #include "iresearch/parser/expression/type_expression.hpp"
 
 #include <absl/strings/str_cat.h>
+#include "iresearch/catalog/default/default_types.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/exception.hpp"
@@ -8,6 +9,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/unbound_type.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
@@ -125,7 +127,7 @@ std::string TypeExpression::ToString() const {
 				stack.push_back(StackItem {nullptr, "INTERVAL"});
 			} else {
 				auto result = std::move(qual);
-				auto type_id = TransformStringToLogicalTypeId(type_name.GetIdentifierName());
+				auto type_id = DefaultTypeGenerator::GetDefaultTypeId(type_name);
 				if (type_id != LogicalTypeId::UNBOUND && type_id != LogicalTypeId::SQLNULL) {
 					// Built-in type name
 					result += type_name.GetIdentifierName();

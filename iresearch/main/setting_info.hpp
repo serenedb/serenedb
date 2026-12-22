@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/enums/set_scope.hpp"
 
@@ -16,17 +17,6 @@ namespace duckdb {
 class ClientContext;
 class DatabaseInstance;
 struct DBConfig;
-
-enum class SettingScope : uint8_t {
-	//! Setting is from the global Setting scope
-	GLOBAL,
-	//! Setting is from the local Setting scope
-	LOCAL,
-	//! Setting was not fetched from settings, but it was fetched from a secret instead
-	SECRET,
-	//! The setting was not found or invalid in some other way
-	INVALID
-};
 
 enum class SettingScopeTarget {
 	INVALID,
@@ -38,29 +28,6 @@ enum class SettingScopeTarget {
 	GLOBAL_DEFAULT,
 	//! Setting can be set in both scopes - but defaults to local
 	LOCAL_DEFAULT
-};
-
-struct SettingLookupResult {
-public:
-	SettingLookupResult() : scope(SettingScope::INVALID) {
-	}
-	explicit SettingLookupResult(SettingScope scope) : scope(scope) {
-		D_ASSERT(scope != SettingScope::INVALID);
-	}
-
-public:
-	operator bool() { // NOLINT: allow implicit conversion to bool
-		return scope != SettingScope::INVALID;
-	}
-
-public:
-	SettingScope GetScope() {
-		D_ASSERT(scope != SettingScope::INVALID);
-		return scope;
-	}
-
-private:
-	SettingScope scope = SettingScope::INVALID;
 };
 
 struct SettingCallbackInfo {

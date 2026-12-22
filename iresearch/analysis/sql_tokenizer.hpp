@@ -20,44 +20,46 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/planner/expression.hpp>
+#include <array>
+#include <cstdint>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
+#include <iresearch/common/vector_size.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
+#include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "tokenizer.hpp"
 
+namespace duckdb {
+
+class Expression;
+
+}
+
 namespace irs::analysis {
 
-struct SqlCall;
 struct TokenizerOptions;
 
-inline constexpr std::string_view kInputColumn = "input";
-
-class BoundSqlExpression final : private util::Noncopyable {
- public:
+struct BoundSqlExpression {
   explicit BoundSqlExpression(
-    std::string bytes, std::unique_ptr<duckdb::Expression> expr = nullptr);
-  ~BoundSqlExpression();
+    std::string bytes,
+    std::shared_ptr<const duckdb::Expression> expression = nullptr)
+    : bytes{std::move(bytes)}, expression{std::move(expression)} {}
 
-  std::string_view Bytes() const noexcept { return _bytes; }
-
-  const duckdb::Expression& Get(duckdb::ClientContext& ctx,
-                                std::string_view owner);
-
- private:
-  std::string _bytes;
-  absl::Mutex _mutex;
-  std::unique_ptr<duckdb::Expression> _expr ABSL_GUARDED_BY(_mutex);
+  std::string bytes;
+  std::shared_ptr<const duckdb::Expression> expression ABSL_GUARDED_BY(mutex);
+  absl::Mutex mutex;
 };
 
 template<typename Context>
 void SerdeWrite(Context ctx, const std::shared_ptr<BoundSqlExpression>& bound) {
-  utils::detail::WriteString(ctx.io(), bound->Bytes());
+  utils::detail::WriteString(ctx.io(), bound->bytes);
 }
 
 template<typename Context>
@@ -70,11 +72,28 @@ struct BoundSql {
   duckdb::LogicalType type;
 };
 
-BoundSql BindSql(BindContext& ctx, std::string_view owner,
-                 std::string_view text, const duckdb::LogicalType& input,
-                 absl::FunctionRef<std::unique_ptr<duckdb::Expression>(
-                   std::unique_ptr<duckdb::Expression>)>
-                   shape);
+struct SqlCall {
+  static constexpr uint32_t kBatch = STANDARD_VECTOR_SIZE;
+
+  static inline constinit std::unique_ptr<SqlCall> (*bind)(
+    duckdb::ClientContext& ctx, BoundSqlExpression& expression,
+    std::string_view owner, const duckdb::LogicalType& input) = nullptr;
+
+  SqlCall(duckdb::Allocator& allocator, const duckdb::LogicalType& type)
+    : result_cache{allocator, type}, result{result_cache} {}
+  virtual ~SqlCall() = default;
+
+  virtual void Run(uint32_t count) = 0;
+
+  size_t MemoryUsage() const noexcept {
+    return sizeof(SqlCall) + result.GetAllocationSize();
+  }
+
+  std::array<duckdb::string_t, kBatch> values;
+  std::array<uint32_t, kBatch> rows;
+  duckdb::VectorCache result_cache;
+  duckdb::Vector result;
+};
 
 class SqlTokenizer final : public Tokenizer, private util::Noncopyable {
  public:
@@ -95,16 +114,17 @@ class SqlTokenizer final : public Tokenizer, private util::Noncopyable {
   static ptr Make(const Options& options, const MakeContext& ctx);
 
   SqlTokenizer(const Options& options, const MakeContext& ctx);
-  ~SqlTokenizer() override;
 
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<SqlTokenizer>::id();
   }
 
   void Bind(duckdb::ClientContext& ctx) final;
-  void Unbind() noexcept final;
+  void Unbind() noexcept final { _call.reset(); }
 
-  size_t MemoryUsage() const noexcept final;
+  size_t MemoryUsage() const noexcept final {
+    return _call ? _call->MemoryUsage() : 0;
+  }
 
   using Tokenizer::Fill;
 
@@ -124,15 +144,16 @@ class SqlPredicate final : private util::Noncopyable {
   SqlPredicate(std::string_view owner,
                std::shared_ptr<BoundSqlExpression> expression,
                duckdb::LogicalTypeId input);
-  ~SqlPredicate();
 
   void Bind(duckdb::ClientContext& ctx);
-  void Unbind() noexcept;
+  void Unbind() noexcept { _call.reset(); }
 
   bool Test(const duckdb::string_t& value);
   bool Apply(const duckdb::string_t* terms, uint32_t count, uint64_t* valid);
 
-  size_t MemoryUsage() const noexcept;
+  size_t MemoryUsage() const noexcept {
+    return _call ? _call->MemoryUsage() : 0;
+  }
 
  private:
   std::string_view _owner;

@@ -10,6 +10,7 @@
 
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/exception_format_value.hpp"
+#include "iresearch/common/query_location.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/common/typedefs.hpp"
 
@@ -23,13 +24,7 @@
 namespace duckdb {
 enum class PhysicalType : uint8_t;
 struct LogicalType;
-class Expression;
-class ParsedExpression;
-class QueryErrorContext;
-class TableRef;
 struct hugeint_t;
-class optional_idx; // NOLINT: matching std style
-struct QueryLocation;
 
 inline void AssertRestrictFunction(const void *left_start, const void *left_end, const void *right_start,
                                    const void *right_end, const char *fname, int linenr) {
@@ -117,10 +112,6 @@ public:
 		return ConstructMessageRecursive(msg, values, params...);
 	}
 
-	DUCKDB_API static irs::containers::NodeHashMap<std::string, std::string> InitializeExtraInfo(const Expression &expr);
-	DUCKDB_API static irs::containers::NodeHashMap<std::string, std::string> InitializeExtraInfo(const ParsedExpression &expr);
-	DUCKDB_API static irs::containers::NodeHashMap<std::string, std::string> InitializeExtraInfo(const QueryErrorContext &error_context);
-	DUCKDB_API static irs::containers::NodeHashMap<std::string, std::string> InitializeExtraInfo(const TableRef &ref);
 	DUCKDB_API static irs::containers::NodeHashMap<std::string, std::string> InitializeExtraInfo(QueryLocation error_location);
 	DUCKDB_API static irs::containers::NodeHashMap<std::string, std::string> InitializeExtraInfo(std::string_view subtype,
 	                                                                    QueryLocation error_location);
@@ -372,10 +363,12 @@ public:
 	}
 
 	template <typename... ARGS>
-	explicit InvalidInputException(const Expression &expr, std::string_view msg, ARGS &&...params)
-	    : InvalidInputException(Exception::InitializeExtraInfo(expr),
+	explicit InvalidInputException(QueryLocation error_location, std::string_view msg, ARGS &&...params)
+	    : InvalidInputException(Exception::InitializeExtraInfo(error_location),
 	                            ConstructMessage(msg, std::forward<ARGS>(params)...)) {
 	}
+
+	static InvalidInputException InvalidUnicode(std::string_view input, std::string_view context);
 };
 
 class InvalidConfigurationException : public Exception {
@@ -388,11 +381,6 @@ public:
 	template <typename... ARGS>
 	explicit InvalidConfigurationException(std::string_view msg, ARGS &&...params)
 	    : InvalidConfigurationException(ConstructMessage(msg, std::forward<ARGS>(params)...)) {
-	}
-	template <typename... ARGS>
-	explicit InvalidConfigurationException(const Expression &expr, std::string_view msg, ARGS &&...params)
-	    : InvalidConfigurationException(ConstructMessage(msg, std::forward<ARGS>(params)...),
-	                                    Exception::InitializeExtraInfo(expr)) {
 	}
 };
 

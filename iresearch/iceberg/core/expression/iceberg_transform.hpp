@@ -4,6 +4,7 @@
 #include "iresearch/iceberg/core/expression/iceberg_predicate_stats.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/interval.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
 
 namespace duckdb {
 

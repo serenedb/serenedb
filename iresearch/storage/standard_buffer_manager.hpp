@@ -11,7 +11,6 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/checked_integer.hpp"
-#include <map>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/storage/buffer/block_handle.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
@@ -25,7 +24,7 @@ class BlockCopyStore;
 class BlockManager;
 class BufferPool;
 class TemporaryMemoryManager;
-class DatabaseInstance;
+class FileSystem;
 class TemporaryDirectoryHandle;
 struct EvictionQueue;
 
@@ -39,12 +38,10 @@ class StandardBufferManager : public BufferManager {
 	friend class BlockManager;
 
 public:
-	StandardBufferManager(DatabaseInstance &db, std::string temp_directory);
+	StandardBufferManager(BufferPool &buffer_pool, FileSystem &fs, std::string temp_directory);
 	~StandardBufferManager() override;
 
 public:
-	static std::unique_ptr<StandardBufferManager> CreateBufferManager(DatabaseInstance &db, std::string temp_directory);
-
 	//! Registers a transient memory buffer.
 	std::shared_ptr<BlockHandle> RegisterTransientMemory(const idx_t size, BlockManager &block_manager) final;
 	//! Registers an in-memory buffer that cannot be unloaded until it is destroyed.
@@ -78,9 +75,6 @@ public:
 	BufferHandle Pin(std::shared_ptr<BlockHandle> &handle) final;
 	BufferHandle Pin(const QueryContext &context, std::shared_ptr<BlockHandle> &handle) final;
 
-	void Prefetch(QueryContext context, std::vector<std::shared_ptr<BlockHandle>> &handles) final;
-	std::vector<std::unique_ptr<AsyncTask>> CreatePrefetchTasks(QueryContext context,
-	                                                  std::vector<std::shared_ptr<BlockHandle>> &handles) final;
 	void Unpin(BlockMemory &memory) final;
 	std::shared_ptr<BlockHandle> RegisterUnloadedMemory(idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
 	                                               const BlockCopyName &copy_name = BlockCopyName()) final;
@@ -93,6 +87,8 @@ public:
 	//! blocks can be evicted
 	void SetMemoryLimit(idx_t limit = (idx_t)-1) final;
 	void SetSwapLimit(optional_idx limit = optional_idx()) final;
+	void SetKeepsCopies(bool keeps) final;
+	void SetCopyLimit(idx_t limit) final;
 
 	//! Returns information about memory usage
 	std::vector<MemoryInformation> GetMemoryUsageInfo() const override;
@@ -109,13 +105,6 @@ public:
 	void SetTemporaryDirectory(const std::string &new_dir) final;
 
 	DUCKDB_API Allocator &GetBufferAllocator() final;
-
-	const DatabaseInstance &GetDatabase() const override {
-		return db;
-	}
-	DatabaseInstance &GetDatabase() override {
-		return db;
-	}
 
 	//! Construct a managed buffer.
 	std::unique_ptr<FileBuffer> ConstructManagedBuffer(idx_t size, idx_t block_header_size, std::unique_ptr<FileBuffer> &&source,
@@ -158,8 +147,8 @@ protected:
 	idx_t CopyLimit();
 	//! Whether the temporary directory is set and the configuration does not disable its file system
 	bool TemporaryDirectoryReachable();
-	//! Whether blocks may keep copies in the temporary directory: it is reachable, which a copy is never worth failing
-	//! a read or an eviction over, and external_file_cache_spill is on
+	//! Whether blocks may keep copies in the temporary directory, which has to be reachable: a copy is never worth
+	//! failing a read or an eviction over
 	bool CopiesAllowed();
 	//! The copies that have a name, when the temporary directory has any: it is prepared for them on first use
 	optional_ptr<BlockCopyStore> FindCopies();
@@ -183,17 +172,6 @@ protected:
 	//! overwrites the data within with garbage. Any readers that do not hold the pin will notice
 	void VerifyZeroReaders(BlockLock &l, BlockMemory &memory);
 
-	//! A run of handles with adjacent block ids starting at first_block
-	struct PrefetchRun {
-		block_id_t first_block;
-		std::vector<std::shared_ptr<BlockHandle>> handles;
-	};
-	//! Computes the contiguous runs of blocks that still need to be loaded, without performing any I/O
-	static std::vector<PrefetchRun> RegisterPrefetch(std::vector<std::shared_ptr<BlockHandle>> &handles);
-	//! Synchronously executes every run in the plan through BatchRead
-	void ExecutePrefetch(QueryContext context, std::vector<PrefetchRun> &plan);
-	void BatchRead(QueryContext context, PrefetchRun &run);
-
 protected:
 	// These are stored here because temp_directory creation is lazy
 	// so we need to store information related to the temporary directory before it's created
@@ -211,10 +189,9 @@ protected:
 	};
 
 protected:
-	//! The database instance
-	DatabaseInstance &db;
 	//! The buffer pool
 	BufferPool &buffer_pool;
+	FileSystem &fs;
 	//! The variables related to temporary file management
 	TemporaryFileData temporary_directory;
 	//! The temporary id used for managed buffers
@@ -230,6 +207,8 @@ protected:
 	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> temporary_reads_per_tag {};
 	//! The bytes of the copies without a name that blocks keep in temporary files
 	std::atomic<idx_t> copy_bytes {0};
+	std::atomic<idx_t> configured_copy_limit {DConstants::INVALID_INDEX};
+	std::atomic<bool> keeps_copies {true};
 	const uint64_t run_copy_names;
 	//! Set once the temporary directory was found without copies that have a name, before it was used
 	std::atomic<bool> no_copies {false};

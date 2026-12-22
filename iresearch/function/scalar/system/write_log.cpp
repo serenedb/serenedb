@@ -137,8 +137,9 @@ void WriteLogFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 			WriteLogValues<const DatabaseInstance>(*info.context->db, info.level, input_data, idata.sel, args.size(),
 			                                       info.type);
 		} else if (info.scope == "file_opener") {
-			WriteLogValues<const FileOpener>(*info.context->client_data->file_opener, info.level, input_data, idata.sel,
-			                                 args.size(), info.type);
+			if (const auto logger = info.context->client_data->file_opener->GetLogger(info.type, info.level)) {
+				WriteLogValues(logger, info.level, input_data, idata.sel, args.size(), info.type);
+			}
 		} else {
 			throw InvalidInputException(
 			    "write_log: 'scope' argument unknown: '%s'. Valid values are [connection, database, file_opener]",

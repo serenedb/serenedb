@@ -113,12 +113,10 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 				                      "DISTINCT is not yet supported for aggregates in USING KEY");
 			}
 
-			QueryErrorContext error_context(expr->GetQueryLocation());
-
 			auto function_name = func_expr.GetQualifiedName();
 			BindSchemaOrCatalog(function_name);
 			EntryLookupInfo function_lookup(CatalogType::AGGREGATE_FUNCTION_ENTRY, BindTableName(function_name),
-			                                error_context);
+			                                func_expr);
 			auto entry = GetCatalogEntry(AclMode::NoRights, function_lookup, OnEntryNotFound::RETURN_NULL);
 
 			if (!entry || entry->type != CatalogType::AGGREGATE_FUNCTION_ENTRY) {

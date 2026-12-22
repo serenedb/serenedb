@@ -20,10 +20,8 @@
 
 #include "iresearch/index/segment_view.hpp"
 
-#include <iresearch/runtime/runtime.hpp>
 #include <utility>
 
-#include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/search/detail/with_mask.hpp"
 #include "iresearch/search/lead/impl.hpp"
@@ -57,10 +55,8 @@ class SegmentAllDocs : public lead::Node {
 }  // namespace
 
 const SegmentView& SegmentView::Empty() {
-  static const Segment kSegment{
-    0, 0, 0,
-    std::make_shared<const SegmentReader>(
-      irs::Runtime::Get().Db(), std::vector<std::unique_ptr<ColumnReader>>{})};
+  static const Segment kSegment{0, 0, 0,
+                                std::make_shared<const SegmentReader>()};
   static const SegmentView kView{kSegment, nullptr, nullptr, 0};
   return kView;
 }

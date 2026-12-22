@@ -1,13 +1,10 @@
 #include "iresearch/common/types.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/catalog/default/default_types.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/types/hash.hpp"
@@ -17,13 +14,6 @@
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/function/cast_rules.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/common/types/type_manager.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 
@@ -585,9 +575,7 @@ std::string LogicalType::ToString() const {
 				result += "UNBOUND";
 				break;
 			}
-			auto &expr = UnboundType::GetTypeExpression(type);
-			const bool parenthesize = expr->GetExpressionType() != ExpressionType::TYPE;
-			absl::StrAppend(&result, parenthesize ? "(" : "", expr->ToString(), parenthesize ? ")" : "");
+			result += type.GetTypeInfo().ToString();
 			break;
 		}
 		case LogicalTypeId::SQLNULL: {
@@ -617,25 +605,6 @@ std::string LogicalType::ToString() const {
 		}
 	}
 	return result;
-}
-
-LogicalTypeId TransformStringToLogicalTypeId(std::string_view str) {
-	auto type = DefaultTypeGenerator::GetDefaultType(Identifier(str));
-	if (type.id() == LogicalTypeId::INVALID) {
-		// This is a User Type, at this point we don't know if its one of the User Defined Types or an error
-		// It is checked in the binder
-		return LogicalTypeId::UNBOUND;
-	}
-	// Aliased types (e.g. regclass) must stay UNBOUND so the binder resolves
-	// them via TypeCatalogEntry, preserving the alias for cast dispatch.
-	if (type.HasAlias()) {
-		return LogicalTypeId::UNBOUND;
-	}
-	return type.id();
-}
-
-LogicalType TransformStringToLogicalType(std::string_view str, ClientContext &context) {
-	return TypeManager::Get(context).ParseLogicalType(str, context);
 }
 
 bool LogicalType::IsIntegral() const {
@@ -980,8 +949,8 @@ public:
 	using LogicalTypeResolver::LogicalTypeResolver;
 
 	bool Operation(const LogicalType &left, const LogicalType &right, LogicalType &result) override {
-		result = context ? LogicalType::ForceMaxLogicalType(*context, left, right)
-		                 : LogicalType::DefaultForceMaxLogicalType(left, right);
+		result = casts ? LogicalType::ForceMaxLogicalType(*casts, left, right)
+		               : LogicalType::DefaultForceMaxLogicalType(left, right);
 		return true;
 	}
 };
@@ -995,17 +964,16 @@ public:
 	}
 };
 
-// Generic combine engine: try the implicit cast rules in both directions and keep the cheaper one. With a
-// context we go through CastFunctionSet so that any registered casts are honored; without a context we
-// consult the built-in CastRules table directly. Returns false when neither direction can be cast.
+// Generic combine engine: try the implicit cast rules in both directions and keep the cheaper one. With a set of
+// cast functions any registered casts are honored; without one we consult the built-in CastRules table directly.
+// Returns false when neither direction can be cast.
 static bool TryCombineViaImplicitCast(LogicalTypeResolver &logical_type_resolver, const LogicalType &left,
                                       const LogicalType &right, LogicalType &result) {
-	auto left_to_right_cost = logical_type_resolver.context
-	                              ? CastFunctionSet::ImplicitCastCost(*logical_type_resolver.context, left, right)
-	                              : CastRules::ImplicitCast(left, right);
-	auto right_to_left_cost = logical_type_resolver.context
-	                              ? CastFunctionSet::ImplicitCastCost(*logical_type_resolver.context, right, left)
-	                              : CastRules::ImplicitCast(right, left);
+	auto &casts = logical_type_resolver.casts;
+	auto left_to_right_cost =
+	    casts ? casts->ImplicitCastCost(left, right) : CastRules::ImplicitCast(left, right);
+	auto right_to_left_cost =
+	    casts ? casts->ImplicitCastCost(right, left) : CastRules::ImplicitCast(right, left);
 	if (left_to_right_cost >= 0 && (left_to_right_cost < right_to_left_cost || right_to_left_cost < 0)) {
 		// we can implicitly cast left to right, return right
 		//! Depending on the type, we might need to grow the `width` of the DECIMAL type
@@ -1041,15 +1009,13 @@ static bool TryCombineViaImplicitCast(LogicalTypeResolver &logical_type_resolver
 
 static bool TryGetMaxLogicalTypeInternal(LogicalTypeResolver &logical_type_resolver, const LogicalType &left,
                                          const LogicalType &right, LogicalType &result) {
-	auto &optional_context = logical_type_resolver.context;
-	// with a context, check all combine rules, including ones registered by extensions
+	auto &casts = logical_type_resolver.casts;
+	// with a set of cast functions, check all combine rules, including ones registered by extensions
 	// without one, check only the built-in rules
 	bool success;
-	bool matched = optional_context
-	                   ? CastFunctionSet::Get(*optional_context)
-	                         .TryCombineTypes(logical_type_resolver, left, right, result, success)
-	                   : CastFunctionSet::TryCombineTypes(DefaultCombineTypesRules(), logical_type_resolver, left,
-	                                                      right, result, success);
+	bool matched = casts ? casts->TryCombineTypes(logical_type_resolver, left, right, result, success)
+	                     : CastFunctionSet::TryCombineTypes(DefaultCombineTypesRules(), logical_type_resolver, left,
+	                                                        right, result, success);
 	if (matched) {
 		return success;
 	}
@@ -1086,9 +1052,9 @@ static bool TryGetMaxLogicalTypeInternal(LogicalTypeResolver &logical_type_resol
 	return true;
 }
 
-bool LogicalType::TryGetMaxLogicalType(ClientContext &context, const LogicalType &left, const LogicalType &right,
+bool LogicalType::TryGetMaxLogicalType(CastFunctionSet &casts, const LogicalType &left, const LogicalType &right,
                                        LogicalType &result) {
-	TryGetLogicalTypeResolver logical_type_resolver(&context);
+	TryGetLogicalTypeResolver logical_type_resolver(&casts);
 	return TryGetMaxLogicalTypeInternal(logical_type_resolver, left, right, result);
 }
 
@@ -1199,10 +1165,10 @@ static idx_t GetLogicalTypeScore(const LogicalType &type) {
 	return 1000;
 }
 
-static LogicalType ForceMaxLogicalTypeInternal(optional_ptr<ClientContext> context, const LogicalType &left,
+static LogicalType ForceMaxLogicalTypeInternal(optional_ptr<CastFunctionSet> casts, const LogicalType &left,
                                                const LogicalType &right) {
 	LogicalType result;
-	ForceLogicalTypeResolver logical_type_resolver(context);
+	ForceLogicalTypeResolver logical_type_resolver(casts);
 	if (TryGetMaxLogicalTypeInternal(logical_type_resolver, left, right, result)) {
 		return result;
 	}
@@ -1216,22 +1182,13 @@ static LogicalType ForceMaxLogicalTypeInternal(optional_ptr<ClientContext> conte
 	}
 }
 
-LogicalType LogicalType::ForceMaxLogicalType(ClientContext &context, const LogicalType &left,
+LogicalType LogicalType::ForceMaxLogicalType(CastFunctionSet &casts, const LogicalType &left,
                                              const LogicalType &right) {
-	return ForceMaxLogicalTypeInternal(&context, left, right);
+	return ForceMaxLogicalTypeInternal(&casts, left, right);
 }
 
 LogicalType LogicalType::DefaultForceMaxLogicalType(const LogicalType &left, const LogicalType &right) {
 	return ForceMaxLogicalTypeInternal(nullptr, left, right);
-}
-
-LogicalType LogicalType::MaxLogicalType(ClientContext &context, const LogicalType &left, const LogicalType &right) {
-	LogicalType result;
-	if (!TryGetMaxLogicalType(context, left, right, result)) {
-		throw NotImplementedException("Cannot combine types %s and %s - an explicit cast is required", left.ToString(),
-		                              right.ToString());
-	}
-	return result;
 }
 
 void LogicalType::Verify() const {
@@ -1669,14 +1626,6 @@ const child_list_t<LogicalType> UnionType::CopyMemberTypes(const LogicalType &ty
 }
 
 //===--------------------------------------------------------------------===//
-// Unbound Type
-//===--------------------------------------------------------------------===//
-LogicalType LogicalType::UNBOUND(std::unique_ptr<ParsedExpression> expr) {
-	auto info = std::make_unique<UnboundTypeInfo>(std::move(expr));
-	return LogicalType(LogicalTypeId::UNBOUND, std::move(info));
-}
-
-//===--------------------------------------------------------------------===//
 // Type Type
 //===--------------------------------------------------------------------===//
 LogicalType LogicalType::TYPE() {
@@ -1920,81 +1869,6 @@ const CoordinateReferenceSystem &GeoType::GetCRS(const LogicalType &type) {
 	auto &geo_info = info.Cast<GeoTypeInfo>();
 
 	return geo_info.crs;
-}
-
-//===--------------------------------------------------------------------===//
-// Unbound Types
-//===--------------------------------------------------------------------===//
-
-const std::unique_ptr<ParsedExpression> &UnboundType::GetTypeExpression(const LogicalType &type) {
-	D_ASSERT(type.id() == LogicalTypeId::UNBOUND);
-	auto &info = type.GetTypeInfo();
-	D_ASSERT(info.type == LogicalTypeInfoType::UNBOUND_TYPE_INFO);
-	return info.Cast<UnboundTypeInfo>().expr;
-}
-
-LogicalType UnboundType::TryParseAndDefaultBind(const std::string &type_str) {
-	if (type_str.empty()) {
-		return LogicalType::INVALID;
-	}
-	try {
-		ColumnList list = Parser::GetBuiltinParser().ParseColumnList(absl::StrCat("dummy ", type_str));
-		auto unbound = list.GetColumn(LogicalIndex(0)).Type();
-		return TryDefaultBind(unbound);
-	} catch (const std::runtime_error &e) {
-		throw InvalidInputException("Could not parse type string '%s'", type_str);
-	}
-}
-
-static LogicalType TryDefaultBindTypeExpression(const ParsedExpression &expr) {
-	if (expr.GetExpressionType() != ExpressionType::TYPE) {
-		throw InvalidInputException("Cannot default bind unbound type with non-type expression");
-	}
-	const auto &type_expr = expr.Cast<TypeExpression>();
-
-	// Now we try to bind the unbound type to a default type
-	auto &name = type_expr.GetTypeName();
-	auto &args = type_expr.GetChildren();
-
-	std::vector<std::pair<std::string, Value>> bound_args;
-	for (auto &arg : args) {
-		switch (arg->GetExpressionType()) {
-		case ExpressionType::TYPE: {
-			auto type = TryDefaultBindTypeExpression(*arg);
-			bound_args.emplace_back(arg->GetAlias().GetIdentifierName(), Value::TYPE(type));
-		} break;
-		case ExpressionType::VALUE_CONSTANT: {
-			auto &const_expr = arg->Cast<ConstantExpression>();
-			bound_args.emplace_back(arg->GetAlias().GetIdentifierName(), const_expr.GetLiteral().ToValue());
-		} break;
-		default:
-			throw InvalidInputException("Cannot default bind unbound type with non-type, non-expression parameter");
-			break;
-		}
-	}
-
-	// Try to bind as far as we can
-	auto result = DefaultTypeGenerator::TryDefaultBind(name.GetIdentifierName(), bound_args);
-	if (result.id() != LogicalTypeId::INVALID) {
-		return result;
-	}
-
-	// Otherwise, wrap this as an unbound type
-	auto copy = expr.Copy();
-	return LogicalType::UNBOUND(std::move(copy));
-	// return LogicalType::INVALID;
-}
-
-LogicalType UnboundType::TryDefaultBind(const LogicalType &unbound_type) {
-	if (!unbound_type.IsUnbound()) {
-		return unbound_type;
-	}
-	auto &expr = UnboundType::GetTypeExpression(unbound_type);
-	return TryDefaultBindTypeExpression(*expr);
-}
-
-LogicalType UnboundType::TryDefaultBind(const ParsedExpression &type_expr) {
-	return TryDefaultBindTypeExpression(type_expr);
 }
 
 //===--------------------------------------------------------------------===//

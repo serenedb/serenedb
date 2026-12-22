@@ -23,9 +23,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
-#include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <random>
 #include <span>

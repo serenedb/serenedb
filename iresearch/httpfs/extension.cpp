@@ -24,7 +24,6 @@
 #include <iresearch/httpfs/settings.hpp>
 #include <iresearch/main/builtins.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
 
 namespace duckdb {
 
@@ -36,8 +35,8 @@ void RegisterHttpfs(BuiltinFunctions& loader) {
   auto& fs = instance.GetFileSystem();
   fs.RegisterSubSystem(std::make_unique<irs::httpfs::HttpFileSystem>());
   fs.RegisterSubSystem(std::make_unique<irs::httpfs::HfFileSystem>());
-  fs.RegisterSubSystem(std::make_unique<irs::httpfs::s3::S3FileSystem>(
-    BufferManager::GetBufferManager(instance)));
+  fs.RegisterSubSystem(
+    std::make_unique<irs::httpfs::s3::S3FileSystem>(instance));
 }
 
 }  // namespace duckdb

@@ -1,7 +1,6 @@
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/main/client_context.hpp"
 
 #include <tuple>
 
@@ -114,13 +113,6 @@ TaskExecutor::TaskExecutor(TaskScheduler &scheduler, TaskSchedulerType type_p)
 
 TaskExecutor::TaskExecutor(TaskScheduler &scheduler, std::shared_ptr<SchedulerAccount> account, TaskSchedulerType type_p)
     : scheduler(scheduler), type(type_p), token(scheduler.CreateProducer(std::move(account))) {
-}
-
-TaskExecutor::TaskExecutor(ClientContext &context_p, TaskSchedulerType type_p)
-    : scheduler(TaskScheduler::GetScheduler(context_p)),
-      type(type_p == TaskSchedulerType::ASYNC ? TaskScheduler::QueryAsyncPool(context_p) : type_p),
-      token(scheduler.CreateProducer(context_p.GetSchedulerAccount())) {
-	context = context_p;
 }
 
 TaskExecutor::~TaskExecutor() {

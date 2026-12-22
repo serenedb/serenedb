@@ -42,6 +42,10 @@ public:
 	std::vector<Identifier> column_name_alias;
 
 public:
+	QueryLocation GetQueryLocation() const {
+		return query_location;
+	}
+
 	//! Convert the object to a string
 	virtual std::string ToString() const = 0;
 

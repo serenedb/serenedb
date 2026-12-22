@@ -27,7 +27,6 @@
 
 #include <atomic>
 #include <filesystem>
-#include <iresearch/runtime/runtime.hpp>
 
 #include "scripted_file_system.hpp"
 
@@ -39,8 +38,7 @@ constinit std::atomic<uint64_t> gLocalDirectories{0};
 }  // namespace
 
 std::shared_ptr<IndexDir> MemoryDirectory(const TestBase*) {
-  return std::make_shared<IndexDir>(irs::Runtime::Get().Db(),
-                                    TestEnv::MemoryRoot());
+  return std::make_shared<IndexDir>(TestEnv::MemoryRoot());
 }
 
 std::shared_ptr<IndexDir> LocalDirectory(const TestBase* test) {
@@ -48,7 +46,7 @@ std::shared_ptr<IndexDir> LocalDirectory(const TestBase* test) {
     test->test_dir() / absl::StrCat("index_", gLocalDirectories.fetch_add(
                                                 1, std::memory_order_relaxed));
   std::filesystem::create_directories(path);
-  auto* files = new IndexDir{irs::Runtime::Get().Db(), path.string()};
+  auto* files = new IndexDir{path.string()};
   return {files, [path = std::move(path)](IndexDir* p) {
             delete p;
             std::filesystem::remove_all(path);
@@ -60,10 +58,8 @@ std::shared_ptr<IndexDir> ScriptedDirectory(const TestBase* test) {
               absl::StrCat("scripted_", gLocalDirectories.fetch_add(
                                           1, std::memory_order_relaxed));
   std::filesystem::create_directories(path);
-  auto& db = irs::Runtime::Get().Db();
-  auto fs =
-    std::make_shared<ScriptedFileSystem>(duckdb::FileSystem::GetFileSystem(db));
-  auto* files = new IndexDir{db, *fs, path.string()};
+  auto fs = std::make_shared<ScriptedFileSystem>(Host::Get().LocalFiles());
+  auto* files = new IndexDir{*fs, path.string()};
   return {files, [path = std::move(path), fs = std::move(fs)](IndexDir* p) {
             delete p;
             std::filesystem::remove_all(path);
@@ -71,21 +67,14 @@ std::shared_ptr<IndexDir> ScriptedDirectory(const TestBase* test) {
 }
 
 std::shared_ptr<IndexDir> ObjectStoreDirectory(const TestBase*) {
-  ObjectStore();
   auto root =
     absl::StrCat(irs::SimulatedObjectStore::kPrefix, "tests/",
                  gLocalDirectories.fetch_add(1, std::memory_order_relaxed));
-  auto* files = new IndexDir{irs::Runtime::Get().Db(), root};
+  auto* files = new IndexDir{root};
   return {files, [root = std::move(root)](IndexDir* p) {
             delete p;
-            ObjectStore().RemoveDirectory(root);
+            Host::Get().Store().RemoveDirectory(root);
           }};
-}
-
-irs::SimulatedObjectStore& ObjectStore() {
-  static auto& store =
-    irs::SimulatedObjectStore::Register(irs::Runtime::Get().Db());
-  return store;
 }
 
 }  // namespace tests

@@ -8,12 +8,12 @@
 
 #pragma once
 
+#include "iresearch/common/tree_delete.hpp"
 #include "iresearch/common/types.hpp"
 
 namespace duckdb {
 
 class ClientContext;
-class Expression;
 struct JoinFilterPushdownColumn;
 
 //! Utilities for expressions recorded on pushed runtime filter columns.

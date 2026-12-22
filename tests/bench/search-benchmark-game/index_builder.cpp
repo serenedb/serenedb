@@ -30,8 +30,6 @@
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/index_utils.hpp>
@@ -40,11 +38,13 @@
 #include <thread>
 #include <vector>
 
+#include "host.hpp"
+
 namespace bench {
 
-static std::string MakeDirectory(duckdb::FileSystem& fs,
-                                 std::string_view path) {
+static std::string MakeDirectory(std::string_view path) {
   std::string root{path};
+  auto& fs = tests::Host::Get().Files(root);
   if (!fs.DirectoryExists(root)) {
     fs.CreateDirectory(root);
   }
@@ -56,10 +56,7 @@ IndexBuilder::IndexBuilder(std::string_view path,
                            const BenchConfig& config)
   : _opts{opts},
     _scorer{irs::BM25::Make(irs::BM25::Options{})},
-    _dir{
-      ::irs::Runtime::Get().Db(),
-      MakeDirectory(
-        duckdb::FileSystem::GetFileSystem(::irs::Runtime::Get().Db()), path)},
+    _dir{MakeDirectory(path)},
     _options{
       .scorer = _scorer.get(),
       .fields = tests::FieldOptions({}, opts.row_group_size),

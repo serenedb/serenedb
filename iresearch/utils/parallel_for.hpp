@@ -31,23 +31,20 @@
 #include <string>
 #include <type_traits>
 
-namespace duckdb {
+#include "iresearch/utils/assert.hpp"
 
-class ClientContext;
-class DatabaseInstance;
-
-}  // namespace duckdb
 namespace irs {
 
 struct Workers {
-  duckdb::TaskScheduler& scheduler;
+  duckdb::TaskScheduler* scheduler = nullptr;
   std::shared_ptr<duckdb::SchedulerAccount> account;
   duckdb::TaskSchedulerType queue = duckdb::TaskSchedulerType::REGULAR;
   size_t width = 1;
 };
 
-Workers QueryWorkers(duckdb::ClientContext& context);
-Workers IoWorkers(duckdb::DatabaseInstance& db);
+inline constinit const Workers kSerialWorkers;
+
+Workers IoWorkers(duckdb::TaskScheduler& scheduler);
 
 template<typename Body>
 class ParallelForTask final : public duckdb::BaseExecutorTask {
@@ -85,7 +82,8 @@ void ParallelFor(const Workers& workers, size_t count, Body&& body) {
   }
   using Task = ParallelForTask<std::remove_reference_t<Body>>;
   std::atomic<size_t> next = 0;
-  duckdb::TaskExecutor executor{workers.scheduler, workers.account,
+  SDB_ASSERT(workers.scheduler);
+  duckdb::TaskExecutor executor{*workers.scheduler, workers.account,
                                 workers.queue};
   for (size_t task = 0; task != tasks; ++task) {
     executor.ScheduleTask(std::make_unique<Task>(executor, next, count, body));
@@ -100,12 +98,6 @@ inline void Serial(size_t count, absl::FunctionRef<void(size_t)> body) {
   for (size_t i = 0; i != count; ++i) {
     body(i);
   }
-}
-
-inline auto On(duckdb::ClientContext& context) {
-  return [&context](size_t count, absl::FunctionRef<void(size_t)> body) {
-    ParallelFor(QueryWorkers(context), count, body);
-  };
 }
 
 inline auto On(const Workers& workers) {

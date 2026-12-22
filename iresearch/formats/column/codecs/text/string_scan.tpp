@@ -30,8 +30,6 @@
 #include <iresearch/common/vector/immutable_strings.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/planner/table_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
 #include <memory>
 #include <optional>
@@ -407,10 +405,9 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
 template<typename Scan>
 void Filter(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             duckdb::Vector& result, duckdb::SelectionVector& sel,
-            idx_t& sel_count, const duckdb::TableFilter& filter,
-            duckdb::TableFilterState& filter_state) {
+            idx_t& sel_count, duckdb::TableFilterState& filter_state) {
   state.scan_state->Cast<Scan>().Filter(result, state.GetPositionInSegment(),
-                                        vector_count, sel, sel_count, filter,
+                                        vector_count, sel, sel_count,
                                         filter_state);
 }
 

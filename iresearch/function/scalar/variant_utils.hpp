@@ -8,43 +8,14 @@
 
 #pragma once
 
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/common/types/selection_vector.hpp"
+#include "iresearch/common/types/validity_mask.hpp"
+#include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/common/owning_string_map.hpp"
 
 namespace duckdb {
 class VariantIterator;
-
-struct VariantPathBindData : public FunctionData {
-public:
-	explicit VariantPathBindData();
-	explicit VariantPathBindData(const std::string &input_path);
-	explicit VariantPathBindData(const std::vector<std::string> &input_paths);
-	VariantPathBindData(const VariantPathBindData &other) = default;
-
-public:
-	std::unique_ptr<FunctionData> Copy() const override;
-	bool Equals(const FunctionData &other) const override;
-
-public:
-	std::vector<std::vector<VariantPathComponent>> paths;
-};
-
-struct VariantExtractBindData : public FunctionData {
-public:
-	explicit VariantExtractBindData(const std::string &str);
-	explicit VariantExtractBindData(uint32_t index);
-	VariantExtractBindData(const VariantExtractBindData &other) = default;
-
-public:
-	std::unique_ptr<FunctionData> Copy() const override;
-	bool Equals(const FunctionData &other) const override;
-
-public:
-	VariantPathComponent component;
-};
 
 struct VariantNestedDataCollectionResult {
 public:
@@ -148,10 +119,6 @@ struct VariantUtils {
 	//! Build a canonical (unshredded) VARIANT vector by traversing a variant directly through a
 	//! VariantIterator - avoids materializing the intermediate vector<VariantValue> tree
 	DUCKDB_API static void ToVariant(const VariantIterator &state, idx_t count, Vector &result);
-};
-
-struct VariantBindUtils {
-	DUCKDB_API static std::unique_ptr<FunctionData> VariantPathBind(BindScalarFunctionInput &input);
 };
 
 } // namespace duckdb

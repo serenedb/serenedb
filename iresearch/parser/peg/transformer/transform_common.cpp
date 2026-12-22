@@ -6,6 +6,7 @@
 #include "iresearch/common/limits.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/expression_depth_check.hpp"
+#include "iresearch/parser/unbound_type.hpp"
 
 namespace duckdb {
 
@@ -73,7 +74,7 @@ LogicalType PEGTransformerFactory::TransformType(PEGTransformer &transformer,
 		ExpressionDepthCheck check;
 		check.Verify(*type);
 	}
-	return LogicalType::UNBOUND(std::move(type));
+	return UnboundType::Create(std::move(type));
 }
 
 int64_t PEGTransformerFactory::TransformArrayKeyword(PEGTransformer &transformer) {

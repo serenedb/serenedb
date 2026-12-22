@@ -4,6 +4,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <atomic>
 #include <thread>
 #include <cstdint>
 
@@ -19,6 +20,8 @@
 extern "C" {}
 
 namespace duckdb {
+
+static constinit std::atomic<bool> background_threads {false};
 
 static std::string PurgeArenaString(idx_t arena_idx) {
 	return absl::StrCat("arena.", arena_idx, ".purge");
@@ -70,13 +73,13 @@ bool Allocator::SupportsFlush() {
 	return true;
 }
 
-void Allocator::ThreadFlush(bool allocator_background_threads, idx_t threshold, idx_t thread_count) {
+void Allocator::ThreadFlush(idx_t threshold, idx_t thread_count) {
 	// jemalloc only manages allocation done through the Allocator interface.
 	// Any allocations done directly through "malloc" or "operator new" still
 	// go to the system allocator. So we also trim the system heap here.
 	MallocTrim(thread_count * threshold);
 
-	if (!allocator_background_threads) {
+	if (!background_threads.load(std::memory_order_relaxed)) {
 		// We flush after exceeding the threshold
 		if (GetJemallocCTL<uint64_t>("thread.peak.read") <= threshold) {
 			return;
@@ -137,6 +140,7 @@ optional_idx Allocator::UnpurgedBytes() {
 }
 
 void Allocator::SetBackgroundThreads(bool enable) {
+	background_threads.store(enable, std::memory_order_relaxed);
 #ifndef __APPLE__
 	SetJemallocCTL("background_thread", enable);
 #endif

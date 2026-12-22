@@ -155,15 +155,17 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   const auto rows = std::min<uint64_t>(
     64 * kWindow, std::max<uint64_t>(8 * kWindow, kTargetBytes / avg));
   c->windows = rows / kWindow;
-  duckdb::Connection con{CsDb()};
-  con.Query(std::string{"SET force_compression = '"} + shape.codec + "'");
   Words words;
   std::mt19937_64 rng{11};
   irs::SegmentMeta meta;
   uint64_t col_size = 0;
   {
     irs::FileTracker tracker{c->fs, kRoot, kSegName};
-    irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
+    irs::ColWriter writer{
+      CsDb().GetBufferManager(),
+      tracker,
+      irs::WriteTier::Merge,
+      {.forced = duckdb::EnumFromString<duckdb::CompressionType>(shape.codec)}};
     irs::ColumnWriterOptions options;
     options.codec_params.segment_target = SegmentTarget();
     auto& cw = writer.OpenColumn(kField, duckdb::LogicalType::VARCHAR, options);
@@ -181,16 +183,15 @@ std::unique_ptr<Column> Build(const Shape& shape) {
     }
     writer.Commit(c->windows * kWindow);
     const auto reader = writer.TakeReader();
-    meta = irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+    meta = irs::ParseSegmentBody(tracker.Written(0),
                                  irs::format_utils::View(irs::WriteSegment(
                                    tracker, [&](duckdb::BinarySerializer& out) {
                                      irs::WriteSegmentColumns(out, *reader);
                                    })));
     col_size = tracker.Written(0).Size(irs::kColFile);
   }
-  con.Query("SET force_compression = 'auto'");
   c->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(),
+    CsDb().GetBufferManager(),
     irs::format_utils::OpenInput(
       c->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size, {},
       duckdb::MappedFileAccess::SEQUENTIAL),

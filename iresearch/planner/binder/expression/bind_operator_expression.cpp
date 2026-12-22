@@ -110,8 +110,7 @@ BindResult ExpressionBinder::BindOperatorAsFunction(OperatorExpression &op, cons
 		return BindResult(std::make_unique<BoundConstantExpression>(Value(LogicalType::SQLNULL)));
 	}
 	auto &func = *GetCatalogEntry(AclMode::NoRights,
-	                              EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, QualifiedName(function_name),
-	                                              QueryErrorContext(op.GetQueryLocation())),
+	                              EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, QualifiedName(function_name), op),
 	                              OnEntryNotFound::THROW_EXCEPTION);
 	if (func.type != CatalogType::SCALAR_FUNCTION_ENTRY) {
 		throw BinderException(op, "%s is not a scalar function", function_name.GetIdentifierName());

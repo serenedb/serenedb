@@ -22,12 +22,13 @@
 
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "iresearch/parallel/interrupt_listeners.hpp"
 #include "ska_sort.hpp"
 #include "vergesort.h"
 
 #include <absl/algorithm/container.h>
 
+#include <atomic>
 #include <span>
 
 namespace duckdb {

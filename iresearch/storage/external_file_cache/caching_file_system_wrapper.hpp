@@ -114,10 +114,9 @@ public:
 	DUCKDB_API std::string ExpandPath(const std::string &path) override;
 	DUCKDB_API std::string PathSeparator(const std::string &path) override;
 
-	DUCKDB_API std::vector<OpenFileInfo> Glob(const std::string &path, FileOpener *opener = nullptr) override;
+	std::unique_ptr<MultiFileList> Glob(const std::string &path, optional_ptr<FileOpener> opener) override;
 
 	DUCKDB_API void RegisterSubSystem(std::unique_ptr<FileSystem> sub_fs) override;
-	DUCKDB_API void RegisterCompressionFilesystem(std::unique_ptr<CompressedFileSystem> fs) override;
 	DUCKDB_API void UnregisterSubSystem(const std::string &name) override;
 	DUCKDB_API std::unique_ptr<FileSystem> ExtractSubSystem(const std::string &name) override;
 	DUCKDB_API std::vector<std::string> ListSubSystems() override;
@@ -131,8 +130,6 @@ public:
 	DUCKDB_API bool CanSeek() override;
 	DUCKDB_API bool OnDiskFile(FileHandle &handle) override;
 
-	DUCKDB_API std::unique_ptr<FileHandle> OpenCompressedFile(QueryContext context, std::unique_ptr<FileHandle> handle,
-	                                                     bool write) override;
 	DUCKDB_API optional_ptr<CompressedFileSystem> GetCompressedFileSystem(const FileCompressionType &compression,
 	                                                                      const std::string &path) override;
 

@@ -24,7 +24,6 @@
 #include <cstdint>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <memory>
 #include <span>
@@ -142,8 +141,7 @@ struct FieldPatch {
 
 class NullColumnReader final : public ColumnReader {
  public:
-  NullColumnReader(duckdb::DatabaseInstance& db, field_id id,
-                   const duckdb::LogicalType& type, uint64_t rows);
+  NullColumnReader(field_id id, const duckdb::LogicalType& type, uint64_t rows);
 
   uint64_t RowGroupEnd(uint64_t) const noexcept final { return _row_count; }
   uint64_t GatherCursor(const ScanState& s) const noexcept final {
@@ -161,7 +159,6 @@ class NullColumnReader final : public ColumnReader {
   duckdb::idx_t GatherFilter(ScanState& s, uint64_t anchor, duckdb::idx_t span,
                              duckdb::SelectionVector& sel,
                              duckdb::idx_t sel_count,
-                             const duckdb::TableFilter& filter,
                              duckdb::TableFilterState& filter_state,
                              NullCheckKind null_check,
                              duckdb::Vector& scratch) const final;
@@ -219,7 +216,6 @@ class PatchedColumnReader final : public ColumnReader {
   duckdb::idx_t GatherFilter(ScanState& s, uint64_t anchor, duckdb::idx_t span,
                              duckdb::SelectionVector& sel,
                              duckdb::idx_t sel_count,
-                             const duckdb::TableFilter& filter,
                              duckdb::TableFilterState& filter_state,
                              NullCheckKind null_check,
                              duckdb::Vector& scratch) const final;

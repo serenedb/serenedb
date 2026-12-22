@@ -37,8 +37,8 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/index_features.hpp"
-#include "iresearch/index/merge/merge_executor.hpp"
 #include "iresearch/index/merge/merge_plan.hpp"
+#include "iresearch/index/merge/merge_work.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/index/merge/merged_terms.tpp"
 #include "iresearch/index/merge/norms_unit.hpp"
@@ -51,7 +51,7 @@
 namespace irs {
 namespace {
 
-const MergeWriter::FlushProgress kProgressNoop = [] { return true; };
+const MergeProgress kProgressNoop = [] { return true; };
 
 uint32_t PrepareInputs(MergeDocMap& inputs, MergedFieldMap& fields,
                        IndexFeatures& index_features,
@@ -124,6 +124,35 @@ void WriteFields(FieldSink& field_writer, const FlushState& flush_state,
 
 }  // namespace
 
+WrittenSegment OpenMerged(
+  const std::shared_ptr<const SegmentDirectory>& directory,
+  FileTracker& tracker, uint64_t id, MergePlan& plan) {
+  if (plan.Docs() == 0) {
+    return {};
+  }
+  return {.segment = OpenWritten(directory, tracker, id, plan.Docs(),
+                                 plan.TakeColumns(), plan.TakeInputs(), {})};
+}
+
+std::optional<WrittenSegment> MergeSegments(
+  const std::shared_ptr<const SegmentDirectory>& directory, uint64_t id,
+  MergeDocMap& doc_map, const SegmentWriterOptions& options,
+  const MergeProgress& progress, MergeProfile* profile, bool presorted) {
+  FileTracker tracker{directory->Fs(), directory->Root(), FileName(id), 0,
+                      directory->Released()};
+  const absl::Cleanup remove = [&] { tracker.Remove(); };
+  MergePlan plan{directory, tracker, doc_map, options, progress, presorted};
+  const absl::Cleanup report = [&]() noexcept {
+    if (profile) {
+      *profile = plan.Profile();
+    }
+  };
+  if (!RunStages(plan, options.workers ? *options.workers : kSerialWorkers)) {
+    return std::nullopt;
+  }
+  return OpenMerged(directory, tracker, id, plan);
+}
+
 MergeWriter::MergeWriter(std::shared_ptr<const SegmentDirectory> directory,
                          const SegmentWriterOptions& options)
   : _directory{std::move(directory)}, _options{options} {}
@@ -133,27 +162,6 @@ void MergeWriter::Reset(std::span<const SegmentView> sources) {
   for (const auto& source : sources) {
     _readers.emplace_back(source);
   }
-}
-
-std::unique_ptr<RunningMerge> MergeWriter::Start(duckdb::ClientContext& context,
-                                                 uint64_t id,
-                                                 const FlushProgress& progress,
-                                                 const Workers* workers,
-                                                 bool presorted) {
-  auto options = _options;
-  if (workers) {
-    options.workers = workers;
-  }
-  return std::make_unique<RunningMerge>(context, _directory, id, _readers,
-                                        options, progress, presorted);
-}
-
-std::optional<WrittenSegment> MergeWriter::Flush(duckdb::ClientContext& context,
-                                                 uint64_t id,
-                                                 const FlushProgress& progress,
-                                                 const Workers* workers,
-                                                 bool presorted) {
-  return Start(context, id, progress, workers, presorted)->Finish();
 }
 
 WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
@@ -173,8 +181,9 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   const auto merged_norm_ids =
     MergeNorms(norms_writer, sources, fields, field_options);
   auto norms = norms_writer.Commit(docs);
+  auto& buffers = _directory->Buffers();
   auto reader = std::make_shared<SegmentReader>(
-    _directory->Db(), ConcatInMemory(_directory->Db(), sources, field_options));
+    buffers, ConcatInMemory(buffers, sources, field_options));
   PieceFieldWriter field_writer{*reader, /*compaction=*/true};
   const FlushState state{
     .tracker = tracker,

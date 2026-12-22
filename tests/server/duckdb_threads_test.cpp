@@ -51,6 +51,7 @@
 #include <vector>
 
 #include "app/embedded.h"
+#include "search/engine.h"
 
 namespace {
 
@@ -173,7 +174,7 @@ TEST(DuckDBThreads, SearchParallelForKeepsToTheSessionValue) {
   const auto peak = [&con] {
     std::atomic<size_t> running{0};
     std::atomic<size_t> peak{0};
-    irs::ParallelFor(irs::QueryWorkers(*con.context), 64, [&](size_t) {
+    irs::ParallelFor(sdb::search::QueryWorkers(*con.context), 64, [&](size_t) {
       const auto now = ++running;
       for (auto seen = peak.load();
            now > seen && !peak.compare_exchange_weak(seen, now);) {

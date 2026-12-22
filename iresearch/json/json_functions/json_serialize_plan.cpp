@@ -4,6 +4,7 @@
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/parser/parsed_data/create_pragma_function_info.hpp"
 #include "iresearch/parser/parser.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/logical_plan_verifier.hpp"
 #include "iresearch/planner/planner.hpp"
 #include "iresearch/json/json_common.hpp"

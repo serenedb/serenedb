@@ -20,7 +20,6 @@ CatalogException::CatalogException(const irs::containers::NodeHashMap<std::strin
 
 CatalogException CatalogException::MissingEntry(const EntryLookupInfo &lookup_info, std::string_view suggestion) {
 	auto type = lookup_info.GetCatalogType();
-	auto context = lookup_info.GetErrorContext();
 	auto &name = lookup_info.GetEntryName();
 	auto at_clause = lookup_info.GetAtClause();
 
@@ -30,7 +29,7 @@ CatalogException CatalogException::MissingEntry(const EntryLookupInfo &lookup_in
 		                            at_clause->GetValue().ToString());
 	}
 
-	auto extra_info = Exception::InitializeExtraInfo("MISSING_ENTRY", context.query_location);
+	auto extra_info = Exception::InitializeExtraInfo("MISSING_ENTRY", lookup_info.GetQueryLocation());
 
 	extra_info["name"] = name;
 	extra_info["type"] = CatalogTypeToString(type);
@@ -43,16 +42,13 @@ CatalogException CatalogException::MissingEntry(const EntryLookupInfo &lookup_in
 	                                                 suggestion, has_suggestion ? "\"?" : ""));
 }
 
-CatalogException CatalogException::MissingEntry(CatalogType type, const Identifier &name, std::string_view suggestion,
-                                                QueryErrorContext context) {
-	EntryLookupInfo lookup_info(type, QualifiedName(name), context);
-	return MissingEntry(lookup_info, suggestion);
+CatalogException CatalogException::MissingEntry(CatalogType type, const Identifier &name, std::string_view suggestion) {
+	return MissingEntry(EntryLookupInfo(type, QualifiedName(name)), suggestion);
 }
 
 CatalogException CatalogException::MissingEntry(std::string_view type, const Identifier &name,
-                                                const std::vector<Identifier> &suggestions, QueryErrorContext context) {
-	auto extra_info = Exception::InitializeExtraInfo("MISSING_ENTRY", context.query_location);
-	extra_info["error_subtype"] = "MISSING_ENTRY";
+                                                const std::vector<Identifier> &suggestions) {
+	auto extra_info = Exception::InitializeExtraInfo("MISSING_ENTRY", QueryLocation());
 	extra_info["name"] = name.GetIdentifierName();
 	extra_info["type"] = type;
 	const bool has_suggestions = !suggestions.empty();
@@ -67,8 +63,7 @@ CatalogException CatalogException::MissingEntry(std::string_view type, const Ide
 	                                 : std::string()));
 }
 
-CatalogException CatalogException::EntryAlreadyExists(CatalogType type, const Identifier &name,
-                                                      QueryErrorContext context) {
+CatalogException CatalogException::EntryAlreadyExists(CatalogType type, const Identifier &name) {
 	auto extra_info = Exception::InitializeExtraInfo("ENTRY_ALREADY_EXISTS", QueryLocation());
 	extra_info["name"] = name.GetIdentifierName();
 	extra_info["type"] = CatalogTypeToString(type);

@@ -8,9 +8,9 @@
 
 #pragma once
 
-namespace duckdb {
+#include "iresearch/common/tree_delete.hpp"
 
-class LogicalOperator;
+namespace duckdb {
 
 class LogicalAggregate;
 class LogicalAnyJoin;

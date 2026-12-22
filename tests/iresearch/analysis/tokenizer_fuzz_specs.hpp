@@ -23,8 +23,6 @@
 #include <functional>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
 #include <string>
 #include <vector>
 
@@ -44,14 +42,18 @@ struct Spec {
   bool utf8_only = false;
   uint32_t cost = 1;
   uint32_t load_parts = 1;
+  std::function<irs::analysis::BoundTokenizerOptions(
+    const irs::analysis::TokenizerOptions& options,
+    const duckdb::LogicalType& input)>
+    bind;
+  std::function<void(irs::analysis::Tokenizer& tokenizer)> attach;
 };
 
 const std::vector<Spec>& AllSpecs();
 
-duckdb::Connection Connect();
+irs::analysis::BoundTokenizerOptions BindSpec(const Spec& spec);
 
-irs::analysis::Tokenizer::ptr Make(const Spec& spec,
-                                   duckdb::ClientContext& ctx);
+irs::analysis::Tokenizer::ptr Make(const Spec& spec);
 
 bool ModelsAvailable();
 

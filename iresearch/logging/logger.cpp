@@ -4,15 +4,9 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/common/file_opener.hpp"
-#include "iresearch/common/file_system.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 
 namespace duckdb {
-
-void Logger::WriteLog(std::string_view log_type, LogLevel log_level, std::string_view message) {
-	WriteLogInternal(log_type, log_level, message);
-}
 
 Logger &Logger::Get(const DatabaseInstance &db) {
 	return db.GetLogManager().GlobalLogger();
@@ -22,21 +16,13 @@ Logger &Logger::Get(const ClientContext &client_context) {
 	return client_context.GetLogger();
 }
 
-Logger &Logger::Get(const FileOpener &opener) {
-	return opener.GetLogger();
-}
-
-Logger &Logger::Get(const std::shared_ptr<Logger> &logger) {
-	return *logger;
-}
-
 ThreadSafeLogger::ThreadSafeLogger(std::shared_ptr<const LogConfig> config_p, LoggingContext &context_p, LogManager &manager)
     : ThreadSafeLogger(std::move(config_p), RegisteredLoggingContext {DConstants::INVALID_INDEX, context_p}, manager) {
 }
 
 ThreadSafeLogger::ThreadSafeLogger(std::shared_ptr<const LogConfig> config_p, RegisteredLoggingContext context_p,
                                    LogManager &manager)
-    : Logger(manager), config(std::move(config_p)), context(context_p.context), context_id(context_p.context_id) {
+    : manager(manager), config(std::move(config_p)), context(context_p.context), context_id(context_p.context_id) {
 	// NopLogger should be used instead
 	D_ASSERT(config->enabled);
 	log_enabled = true;
@@ -75,7 +61,7 @@ void ThreadSafeLogger::Flush() {
 }
 
 MutableLogger::MutableLogger(LogConfig &config_p, RegisteredLoggingContext context_p, LogManager &manager)
-    : Logger(manager), config(config_p), context(context_p) {
+    : manager(manager), config(config_p), context(context_p) {
 	log_enabled = config.enabled;
 	level = config.level;
 	mode = config.mode;

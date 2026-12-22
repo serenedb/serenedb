@@ -13,13 +13,14 @@
 #include "iresearch/main/profiler/gathered_metrics.hpp"
 #include "iresearch/main/profiler/profiling_node.hpp"
 #include "iresearch/common/profiler.hpp"
+#include "iresearch/common/query_context.hpp"
 
 namespace duckdb {
 
 struct MetricsTimer;
 
-// Top level query metrics
-struct QueryMetrics {
+// Top level query metrics. The I/O counters are tracked even when profiling is disabled, for the progress bar.
+struct QueryMetrics : QueryIO {
 public:
 	QueryMetrics();
 	~QueryMetrics();
@@ -31,37 +32,12 @@ public:
 
 	std::string query_sql;
 
-	// Always-tracked byte counters (used by progress bar even when profiling is disabled)
-	std::atomic<idx_t> bytes_read;
-	std::atomic<idx_t> read_operations;
-	std::atomic<idx_t> read_time_us;
-	std::atomic<idx_t> bytes_written;
-	std::atomic<idx_t> write_operations;
-	std::atomic<idx_t> write_time_us;
-	// Cumulative bytes written to the temporary (spill) directory
-	std::atomic<idx_t> bytes_spilled;
 	// Thread-safe memory allocation counter (updated from allocator callbacks on any thread)
 	std::atomic<idx_t> total_memory_allocated;
 
 public:
 	void UpdateMetric(std::string_view key, idx_t addition) {
 		string_timings[key] += addition;
-	}
-
-	void UpdateBytesRead(idx_t n, idx_t elapsed_us) {
-		bytes_read += n;
-		read_operations++;
-		read_time_us += elapsed_us;
-	}
-
-	void UpdateBytesWritten(idx_t n, idx_t elapsed_us) {
-		bytes_written += n;
-		write_operations++;
-		write_time_us += elapsed_us;
-	}
-
-	void UpdateBytesSpilled(idx_t n) {
-		bytes_spilled += n;
 	}
 
 	void UpdateTotalMemoryAllocated(idx_t n) {

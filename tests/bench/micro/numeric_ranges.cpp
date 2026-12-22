@@ -528,13 +528,14 @@ void Prepare(Data& data, const Shape& shape,
   auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   auto meta = irs::ParseSegmentBody(
-    db, written.files,
+    written.files,
     irs::format_utils::View(
       irs::format_utils::Serialized([&](duckdb::BinarySerializer& out) {
         irs::WriteSegmentIndex(out, written.index);
       })));
   data.fields = std::make_unique<irs::SegmentReader>(
-    db, fs, data.root, written.files, std::move(meta), data.hnsw);
+    db.GetBufferManager(), fs, data.root, written.files, std::move(meta),
+    data.hnsw);
   data.field = data.fields->Fields(1).front();
   data.error = Validate(data);
 }

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#include <string>
+#include <string_view>
+
 #include "iresearch/common/optional_idx.hpp"
 
 namespace duckdb {
@@ -38,6 +41,11 @@ struct QueryLocation {
 		if (idx.IsValid() && idx.GetIndex() < INVALID_OFFSET) {
 			offset = static_cast<uint32_t>(idx.GetIndex());
 		}
+	}
+	template <typename T>
+	    requires requires(const T &source) { source.GetQueryLocation(); }
+	QueryLocation(const T &source) // NOLINT: allow implicit conversion from what has a location
+	    : QueryLocation(source.GetQueryLocation()) {
 	}
 
 	static QueryLocation Invalid() {
@@ -84,6 +92,8 @@ struct QueryLocation {
 		auto new_end = this_end > other_end ? this_end : other_end;
 		return QueryLocation(new_start, new_end - new_start);
 	}
+
+	std::string Format(std::string_view query, std::string_view message, bool add_line_indicator = true) const;
 
 	bool operator==(const QueryLocation &rhs) const {
 		return offset == rhs.offset && length == rhs.length;

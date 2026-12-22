@@ -7,7 +7,6 @@
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/icu/icu-bucket.hpp"
 #include "iresearch/icu/icu-casts.hpp"
 #include "iresearch/icu/icu-datefunc.hpp"
 #include "iresearch/icu/icu-datetrunc.hpp"
@@ -90,9 +89,7 @@ static std::unique_ptr<ICUDateFunc::CastData> BindCastToDateData(BindCastInput &
 }
 
 BoundCastInfo ICUMakeDate::BindCastToDate(BindCastInput &input, const LogicalType &source, const LogicalType &target) {
-	BoundCastInfo result(CastToDate, BindCastToDateData(input));
-	result.bucket_rewrite = ICUDateCastBucketRewrite;
-	return result;
+	return BoundCastInfo(CastToDate, BindCastToDateData(input));
 }
 
 BoundCastInfo ICUMakeDate::BindCastNsToDate(BindCastInput &input, const LogicalType &source,

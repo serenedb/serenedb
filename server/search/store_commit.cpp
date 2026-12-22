@@ -47,6 +47,7 @@
 #include <utility>
 
 #include "catalog/transaction.h"
+#include "search/engine.h"
 #include "search/store.h"
 #include "search/version_chain.tpp"
 
@@ -190,7 +191,7 @@ std::shared_ptr<const irs::DocumentMask> Masked(
 }
 
 std::shared_ptr<const irs::Segment> OwnRowsSegment(
-  duckdb::DatabaseInstance& db, uint64_t id,
+  duckdb::BufferManager& buffers, uint64_t id,
   const duckdb::ColumnDataCollection& rows,
   std::span<const irs::field_id> columns) {
   const auto& types = rows.Types();
@@ -211,12 +212,11 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
   std::vector<std::unique_ptr<irs::ColumnReader>> readers;
   readers.reserve(staged.size());
   for (auto& column : staged) {
-    readers.push_back(
-      irs::HotColumnReader::Make(db, std::move(column), nullptr));
+    readers.push_back(irs::HotColumnReader::Make(std::move(column), nullptr));
   }
   return std::make_shared<const irs::Segment>(
     id, static_cast<uint32_t>(rows.Count()), 0,
-    std::make_shared<const irs::SegmentReader>(db, std::move(readers)));
+    std::make_shared<const irs::SegmentReader>(buffers, std::move(readers)));
 }
 
 using Mapped = irs::containers::FlatHashMap<uint64_t, irs::DocumentMaskBuilder>;
@@ -841,8 +841,8 @@ std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
     add_own(segment.segment, segment.deleted);
   }
   if (own.rows && own.rows->Count() != 0) {
-    add_own(OwnRowsSegment(irs::Runtime::Get().Db(), own.rows_id, *own.rows,
-                           own.row_columns),
+    add_own(OwnRowsSegment(irs::Runtime::Get().Db().GetBufferManager(),
+                           own.rows_id, *own.rows, own.row_columns),
             nullptr);
   }
   if (scope == Scope::Cold) {
@@ -1198,7 +1198,7 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
     }
   }
   const auto oldest = catalog::Transactions::Get().Oldest();
-  const auto parallel = irs::On(context);
+  const auto parallel = On(context);
   parallel(changes.size(), [&](size_t c) {
     auto& change = changes[c];
     auto entry = std::make_shared<StoreEntry>(*entries[change.index]);

@@ -118,4 +118,6 @@ protected:
 	}
 };
 
+using const_expression_list_t = std::vector<std::reference_wrapper<const Expression>>;
+
 } // namespace duckdb

@@ -23,7 +23,7 @@
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/httpfs/azure/store.hpp>
 #include <iresearch/httpfs/file_system.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/main/database.hpp>
 
 namespace irs::httpfs::azure {
 
@@ -32,8 +32,8 @@ inline constexpr uint64_t kMaxBlockSize = uint64_t{4000} << 20;
 
 class AzureFileSystem final : public RemoteFileSystem {
  public:
-  AzureFileSystem(duckdb::BufferManager& buffers, Service service) noexcept
-    : _buffers{buffers}, _service{service} {}
+  AzureFileSystem(duckdb::DatabaseInstance& db, Service service) noexcept
+    : _db{db}, _service{service} {}
 
   std::string GetName() const final;
   bool CanHandleFile(const std::string& path) final;
@@ -55,6 +55,9 @@ class AzureFileSystem final : public RemoteFileSystem {
     const std::string& directory,
     duckdb::optional_ptr<duckdb::FileOpener> opener,
     duckdb::optional_ptr<duckdb::ErrorData> error) final;
+  std::unique_ptr<duckdb::MultiFileList> Glob(
+    const std::string& path,
+    duckdb::optional_ptr<duckdb::FileOpener> opener) final;
 
  protected:
   std::unique_ptr<RemoteHandle> CreateHandle(
@@ -67,10 +70,6 @@ class AzureFileSystem final : public RemoteFileSystem {
     duckdb::optional_ptr<duckdb::FileOpener> opener,
     const duckdb::ListFilesOptions& options) final;
   bool SupportsListFilesExtended() const final { return true; }
-  std::unique_ptr<duckdb::MultiFileList> GlobFilesExtended(
-    const std::string& path, const duckdb::FileGlobInput& input,
-    duckdb::optional_ptr<duckdb::FileOpener> opener) final;
-  bool SupportsGlobExtended() const final { return true; }
   http::Stats* StatsOf(QueryState& query,
                        duckdb::optional_ptr<duckdb::FileOpener> opener) final;
 
@@ -78,7 +77,7 @@ class AzureFileSystem final : public RemoteFileSystem {
   std::shared_ptr<AzureStore> Open(
     const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener);
 
-  duckdb::BufferManager& _buffers;
+  duckdb::DatabaseInstance& _db;
   const Service _service;
 };
 

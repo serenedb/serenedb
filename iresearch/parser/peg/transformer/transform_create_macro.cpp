@@ -10,6 +10,7 @@
 #include "iresearch/function/scalar_macro_function.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/parser.hpp"
+#include "iresearch/parser/unbound_type.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/statement/insert_statement.hpp"
 #include "iresearch/parser/statement/update_statement.hpp"
@@ -374,7 +375,7 @@ std::unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(P
 					auto pos_name = parameter.mode == 'o'
 					                    ? Identifier(absl::StrCat("column", output_names.size() + 1))
 					                    : Identifier(absl::StrCat("$", macro_function->parameters.size() + 1));
-					parameter.type = LogicalType::UNBOUND(
+					parameter.type = UnboundType::Create(
 					    std::make_unique<TypeExpression>(parameter.name, std::vector<std::unique_ptr<ParsedExpression>>()));
 					parameter.name = pos_name;
 					parameter.expression = std::make_unique<ColumnRefExpression>(pos_name);

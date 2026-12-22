@@ -20,7 +20,7 @@ public:
 	const CastFunctionSet &GetCastFunctions() const;
 
 	//! Try to parse and bind a logical type from a string. Throws an exception if the type could not be parsed.
-	LogicalType ParseLogicalType(std::string_view type_str, ClientContext &context) const;
+	static LogicalType ParseLogicalType(std::string_view type_str, ClientContext &context);
 
 	static TypeManager &Get(ClientContext &context);
 

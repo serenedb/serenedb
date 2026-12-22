@@ -119,7 +119,8 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
   uint64_t col_size = 0;
   {
     irs::FileTracker tracker{blk->fs, kRoot, kSegName};
-    irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
+    irs::ColWriter writer{CsDb().GetBufferManager(), tracker,
+                          irs::WriteTier::Merge};
     auto& cw = writer.OpenColumn(kField, col_type);
     uint64_t pos = 0;
     while (auto chunk = qr->Fetch()) {
@@ -133,7 +134,7 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
     }
     writer.Commit(w);
     const auto reader = writer.TakeReader();
-    meta = irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+    meta = irs::ParseSegmentBody(tracker.Written(0),
                                  irs::format_utils::View(irs::WriteSegment(
                                    tracker, [&](duckdb::BinarySerializer& out) {
                                      irs::WriteSegmentColumns(out, *reader);
@@ -141,7 +142,7 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
     col_size = tracker.Written(0).Size(irs::kColFile);
   }
   blk->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(),
+    CsDb().GetBufferManager(),
     irs::format_utils::OpenInput(
       blk->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size, {},
       duckdb::MappedFileAccess::SEQUENTIAL),

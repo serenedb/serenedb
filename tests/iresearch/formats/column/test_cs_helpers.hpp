@@ -34,7 +34,6 @@
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
@@ -52,8 +51,7 @@ inline NormColumnIdProvider MakeNormColumnIdProvider() {
   };
 }
 
-// Convenience: construct a new-cs Writer over `dir`/`segment_name`, wired
-// to the process-wide irs::Runtime.
+// Convenience: construct a new-cs Writer over `dir`/`segment_name`.
 std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
                                         std::string_view segment_name);
 

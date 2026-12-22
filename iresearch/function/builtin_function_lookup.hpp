@@ -10,6 +10,7 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/common/tree_delete.hpp"
 #include "iresearch/common/types.hpp"
 #include <vector>
 
@@ -17,7 +18,6 @@ namespace duckdb {
 class AggregateFunction;
 class BoundFunctionExpression;
 class ClientContext;
-class Expression;
 class ScalarFunction;
 class WindowFunction;
 

@@ -13,6 +13,7 @@
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/decimal.hpp"
+#include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/types/interval.hpp"
@@ -25,7 +26,6 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/main/error_manager.hpp"
 #include "iresearch/common/types/bignum.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
@@ -174,14 +174,14 @@ Value::Value(string_t val) : Value(val.AsView()) {
 
 Value::Value(std::string val) : type_(LogicalType::VARCHAR), is_null(false) {
 	if (!Value::StringIsValid(val.c_str(), val.size())) {
-		throw ErrorManager::InvalidUnicodeError(val, "value construction");
+		throw InvalidInputException::InvalidUnicode(val, "value construction");
 	}
 	value_info_ = std::make_shared<StringValueInfo>(std::move(val));
 }
 
 Value::Value(std::string_view val) : type_(LogicalType::VARCHAR), is_null(false) {
 	if (!Value::StringIsValid(val.data(), val.size())) {
-		throw ErrorManager::InvalidUnicodeError(val, "value construction");
+		throw InvalidInputException::InvalidUnicode(val, "value construction");
 	}
 	value_info_ = std::make_shared<StringValueInfo>(std::string(val));
 }
@@ -2063,12 +2063,6 @@ std::optional<Value> Value::TryCastAs(CastFunctionSet &set, GetCastFunctionInput
 	return result.GetValue(0);
 }
 
-std::optional<Value> Value::TryCastAs(ClientContext &context, const LogicalType &target_type, std::string *error_message,
-                                 bool strict) const {
-	GetCastFunctionInput get_input(context);
-	return TryCastAs(CastFunctionSet::Get(context), get_input, target_type, error_message, strict);
-}
-
 std::optional<Value> Value::DefaultTryCastAs(const LogicalType &target_type, std::string *error_message, bool strict) const {
 	CastFunctionSet set;
 	GetCastFunctionInput get_input;
@@ -2086,11 +2080,6 @@ Value Value::CastAs(CastFunctionSet &set, GetCastFunctionInput &get_input, const
 		throw InvalidInputException("Failed to cast value: %s", error_message);
 	}
 	return std::move(*new_value);
-}
-
-Value Value::CastAs(ClientContext &context, const LogicalType &target_type, bool strict) const {
-	GetCastFunctionInput get_input(context);
-	return CastAs(CastFunctionSet::Get(context), get_input, target_type, strict);
 }
 
 Value Value::DefaultCastAs(const LogicalType &target_type, bool strict) const {

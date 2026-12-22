@@ -3,6 +3,7 @@
 #include "iresearch/common/compressed_file_system.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/formats/row_remote.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -353,7 +354,8 @@ std::string CachingFileSystemWrapper::PathSeparator(const std::string &path) {
 	return underlying_file_system.PathSeparator(path);
 }
 
-std::vector<OpenFileInfo> CachingFileSystemWrapper::Glob(const std::string &path, FileOpener *opener) {
+std::unique_ptr<MultiFileList> CachingFileSystemWrapper::Glob(const std::string &path,
+                                                              optional_ptr<FileOpener> opener) {
 	return underlying_file_system.Glob(path, opener);
 }
 
@@ -362,10 +364,6 @@ std::vector<OpenFileInfo> CachingFileSystemWrapper::Glob(const std::string &path
 //===----------------------------------------------------------------------===//
 void CachingFileSystemWrapper::RegisterSubSystem(std::unique_ptr<FileSystem> sub_fs) {
 	underlying_file_system.RegisterSubSystem(std::move(sub_fs));
-}
-
-void CachingFileSystemWrapper::RegisterCompressionFilesystem(std::unique_ptr<CompressedFileSystem> fs) {
-	underlying_file_system.RegisterCompressionFilesystem(std::move(fs));
 }
 
 void CachingFileSystemWrapper::UnregisterSubSystem(const std::string &name) {
@@ -429,11 +427,6 @@ bool CachingFileSystemWrapper::OnDiskFile(FileHandle &handle) {
 //===----------------------------------------------------------------------===//
 // Other Operations
 //===----------------------------------------------------------------------===//
-std::unique_ptr<FileHandle> CachingFileSystemWrapper::OpenCompressedFile(QueryContext context, std::unique_ptr<FileHandle> handle,
-                                                                    bool write) {
-	return underlying_file_system.OpenCompressedFile(context, std::move(handle), write);
-}
-
 optional_ptr<CompressedFileSystem>
 CachingFileSystemWrapper::GetCompressedFileSystem(const FileCompressionType &compression, const std::string &path) {
 	return underlying_file_system.GetCompressedFileSystem(compression, path);

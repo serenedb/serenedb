@@ -64,16 +64,24 @@ size_t FlushBuildWorkers() noexcept {
 
 const irs::Workers& BuildWorkers() { return GetSearchEngine().BuildWorkers(); }
 
+irs::Workers QueryWorkers(duckdb::ClientContext& context) {
+  return {
+    .scheduler = &duckdb::TaskScheduler::GetScheduler(context),
+    .account = context.GetSchedulerAccount(),
+    .width = static_cast<size_t>(duckdb::TaskScheduler::QueryThreads(context)),
+  };
+}
+
 SearchEngine::SearchEngine(irs::Runtime& runtime)
   : _runtime{runtime},
     _build_workers{
       .scheduler =
-        duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()),
+        &duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()),
       .account = runtime.Background().Account(),
       .queue = duckdb::TaskSchedulerType::ASYNC,
       .width = FlushBuildWorkers(),
     },
-    _merge_account{_build_workers.scheduler.CreateAccount(
+    _merge_account{_build_workers.scheduler->CreateAccount(
       duckdb::SchedulerClass::FOREGROUND)} {
   if (gInstance == nullptr) {
     gInstance = this;
@@ -90,7 +98,7 @@ MergeWorkers SearchEngine::BackgroundMerges() const {
     .threads =
       threads != 0
         ? threads
-        : std::max<size_t>(1, _build_workers.scheduler.NumberOfThreads() / 2),
+        : std::max<size_t>(1, _build_workers.scheduler->NumberOfThreads() / 2),
   };
 }
 

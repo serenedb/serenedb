@@ -71,6 +71,7 @@
 #include <utility>
 #include <vector>
 
+#include "database_dir.h"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
@@ -388,10 +389,8 @@ Corpus BuildIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = tmp_root.string();
-  tests::IndexDir dir{*db, fs, root};
+  const auto dir =
+    ::sdb::test::DatabaseDir(::irs::Runtime::Get().Db(), tmp_root.string());
 
   tests::IndexOptions writer_opts;
 
@@ -435,10 +434,8 @@ Corpus BuildSyntheticIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = tmp_root.string();
-  tests::IndexDir dir{*db, fs, root};
+  const auto dir =
+    ::sdb::test::DatabaseDir(::irs::Runtime::Get().Db(), tmp_root.string());
 
   tests::IndexOptions writer_opts;
 
@@ -486,10 +483,8 @@ Corpus BuildDense3Index() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = tmp_root.string();
-  tests::IndexDir dir{*db, fs, root};
+  const auto dir =
+    ::sdb::test::DatabaseDir(::irs::Runtime::Get().Db(), tmp_root.string());
 
   tests::IndexOptions writer_opts;
 
@@ -530,10 +525,8 @@ Corpus BuildAllSameIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = tmp_root.string();
-  tests::IndexDir dir{*db, fs, root};
+  const auto dir =
+    ::sdb::test::DatabaseDir(::irs::Runtime::Get().Db(), tmp_root.string());
 
   tests::IndexOptions writer_opts;
 
@@ -578,10 +571,8 @@ Corpus BuildFarApartIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = tmp_root.string();
-  tests::IndexDir dir{*db, fs, root};
+  const auto dir =
+    ::sdb::test::DatabaseDir(::irs::Runtime::Get().Db(), tmp_root.string());
 
   tests::IndexOptions writer_opts;
 

@@ -10,8 +10,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/block_copy_store.hpp"
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/settings.hpp"
 #include "zstd.h"
 
 namespace duckdb {
@@ -184,7 +182,7 @@ void BlockIndexManager::SetMaxIndex(const idx_t new_index, const TemporaryBuffer
 //===--------------------------------------------------------------------===//
 TemporaryFileHandle::TemporaryFileHandle(TemporaryFileManager &manager, TemporaryFileIdentifier identifier_p,
                                          idx_t temp_file_count)
-    : db(manager.db), identifier(identifier_p), max_allowed_index((1 << temp_file_count) * MAX_ALLOWED_INDEX_BASE),
+    : fs(manager.fs), identifier(identifier_p), max_allowed_index((1 << temp_file_count) * MAX_ALLOWED_INDEX_BASE),
       path(manager.CreateTemporaryFileName(identifier)), index_manager(manager) {
 }
 
@@ -225,7 +223,7 @@ std::unique_ptr<FileBuffer> TemporaryFileHandle::ReadTemporaryBuffer(QueryContex
 		read_buffer = buffer->InternalBuffer();
 	} else {
 		// compressed - read into separate compression buffer first
-		compressed_buffer = Allocator::Get(db).Allocate(written_size);
+		compressed_buffer = Allocator::DefaultAllocator().Allocate(written_size);
 		read_buffer = compressed_buffer.get();
 	}
 
@@ -280,7 +278,6 @@ bool TemporaryFileHandle::DeleteIfEmpty() {
 	}
 	// the file is empty: delete it
 	handle.reset();
-	auto &fs = FileSystem::GetFileSystem(db);
 	fs.RemoveFile(path);
 	return true;
 }
@@ -297,7 +294,6 @@ void TemporaryFileHandle::CreateFileIfNotExists(TemporaryFileLock &) {
 	if (handle) {
 		return;
 	}
-	auto &fs = FileSystem::GetFileSystem(db);
 	auto open_flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE;
 	handle = fs.OpenFile(path, open_flags);
 }
@@ -309,7 +305,6 @@ void TemporaryFileHandle::RemoveTempBlockIndex(TemporaryFileLock &, idx_t index)
 		// as a result we can truncate the file
 #ifndef WIN32 // this ended up causing issues when sorting
 		auto max_index = index_manager.GetMaxIndex();
-		auto &fs = FileSystem::GetFileSystem(db);
 		fs.Truncate(*handle, NumericCast<int64_t>(GetPositionInFile(max_index)));
 #endif
 	}
@@ -442,10 +437,11 @@ void TemporaryFileCompressionAdaptivity::Update(const TemporaryCompressionLevel 
 //===--------------------------------------------------------------------===//
 // TemporaryFileManager
 //===--------------------------------------------------------------------===//
-TemporaryFileManager::TemporaryFileManager(DatabaseInstance &db, const std::string &temp_directory_p,
-                                           std::atomic<idx_t> &size_on_disk_p, std::string file_prefix_p)
-    : file_prefix(std::move(file_prefix_p)), db(db), temp_directory(temp_directory_p), files(*this),
-      size_on_disk(size_on_disk_p), max_swap_space(0) {
+TemporaryFileManager::TemporaryFileManager(BufferManager &buffer_manager, FileSystem &fs,
+                                           const std::string &temp_directory_p, std::atomic<idx_t> &size_on_disk_p,
+                                           std::string file_prefix_p)
+    : file_prefix(std::move(file_prefix_p)), buffer_manager(buffer_manager), fs(fs), temp_directory(temp_directory_p),
+      files(*this), size_on_disk(size_on_disk_p), max_swap_space(0) {
 }
 
 TemporaryFileManager::~TemporaryFileManager() {
@@ -542,7 +538,7 @@ TemporaryFileManager::CompressBuffer(TemporaryFileCompressionAdaptivity &compres
 	const auto compression_level = static_cast<int>(level);
 	D_ASSERT(compression_level >= duckdb_zstd::ZSTD_minCLevel() && compression_level <= duckdb_zstd::ZSTD_maxCLevel());
 	const auto zstd_bound = duckdb_zstd::ZSTD_compressBound(size);
-	compressed_buffer = Allocator::Get(db).Allocate(sizeof(idx_t) + zstd_bound);
+	compressed_buffer = Allocator::DefaultAllocator().Allocate(sizeof(idx_t) + zstd_bound);
 	const auto zstd_size = duckdb_zstd::ZSTD_compress(compressed_buffer.get() + sizeof(idx_t), zstd_bound,
 	                                                  buffer.InternalBuffer(), size, compression_level);
 	D_ASSERT(!duckdb_zstd::ZSTD_isError(zstd_size));
@@ -651,7 +647,6 @@ std::unique_ptr<FileBuffer> TemporaryFileManager::ReadTemporaryBuffer(QueryConte
 		*eviction_size = PhysicalBlockSize(index.identifier.size);
 	}
 
-	auto &buffer_manager = BufferManager::GetBufferManager(db);
 	auto block_header_size = index.block_header_size.GetIndex();
 	auto buffer = buffer_manager.ConstructManagedBuffer(index.alloc_size - block_header_size, block_header_size,
 	                                                    std::move(reusable_buffer), index.buffer_type);
@@ -767,9 +762,9 @@ static bool ClaimDirectorySweep(const std::string &temp_directory) {
 }
 
 std::string TemporaryFileManager::CreateTemporaryFileName(const TemporaryFileIdentifier &identifier) const {
-	return FileSystem::GetFileSystem(db).JoinPath(
-	    temp_directory, absl::StrCat(file_prefix, "storage_", TemporaryBufferSizeToSize(identifier.size), "-",
-	                                 identifier.file_index.GetIndex(), ".tmp"));
+	return fs.JoinPath(temp_directory,
+	                   absl::StrCat(file_prefix, "storage_", TemporaryBufferSizeToSize(identifier.size), "-",
+	                                identifier.file_index.GetIndex(), ".tmp"));
 }
 
 optional_ptr<TemporaryFileHandle> TemporaryFileManager::GetFileHandle(TemporaryFileManagerLock &,
@@ -792,10 +787,9 @@ void TemporaryFileManager::EraseFileHandle(TemporaryFileManagerLock &, const Tem
 //===--------------------------------------------------------------------===//
 // TemporaryDirectoryHandle
 //===--------------------------------------------------------------------===//
-TemporaryDirectoryHandle::TemporaryDirectoryHandle(DatabaseInstance &db, std::string path_p, std::atomic<idx_t> &size_on_disk,
-                                                   optional_idx max_swap_space)
-    : db(db), temp_directory(std::move(path_p)) {
-	auto &fs = FileSystem::GetFileSystem(db);
+TemporaryDirectoryHandle::TemporaryDirectoryHandle(BufferManager &buffer_manager, FileSystem &fs, std::string path_p,
+                                                   std::atomic<idx_t> &size_on_disk, optional_idx max_swap_space)
+    : fs(fs), temp_directory(std::move(path_p)) {
 	D_ASSERT(!temp_directory.empty());
 	if (!fs.DirectoryExists(temp_directory)) {
 		fs.CreateDirectory(temp_directory);
@@ -807,14 +801,13 @@ TemporaryDirectoryHandle::TemporaryDirectoryHandle(DatabaseInstance &db, std::st
 	if (ClaimDirectorySweep(temp_directory)) {
 		SweepAbandonedInstances();
 	}
-	temp_file = std::make_unique<TemporaryFileManager>(db, temp_directory, size_on_disk, file_prefix);
+	temp_file = std::make_unique<TemporaryFileManager>(buffer_manager, fs, temp_directory, size_on_disk, file_prefix);
 	temp_file->SetMaxSwapSpace(max_swap_space);
-	copies = std::make_unique<BlockCopyStore>(db, temp_directory, *temp_file, file_prefix);
+	copies = std::make_unique<BlockCopyStore>(buffer_manager, fs, temp_directory, *temp_file, file_prefix);
 	temp_file->SetCopies(copies.get());
 }
 
 void TemporaryDirectoryHandle::ClaimOwner() {
-	auto &fs = FileSystem::GetFileSystem(db);
 	auto name_prefix = TemporaryFileNamePrefix();
 	owner.pid = ProcessUtil::CurrentProcessId();
 	// Creating the marker is what claims the id, because it is the only step that is atomic against
@@ -838,7 +831,6 @@ void TemporaryDirectoryHandle::ClaimOwner() {
 }
 
 std::vector<std::string> TemporaryDirectoryHandle::ListOwnFiles() {
-	auto &fs = FileSystem::GetFileSystem(db);
 	auto name_prefix = TemporaryFileNamePrefix();
 	auto marker_name = TemporaryOwnerMarkerName(name_prefix, owner);
 	std::vector<std::string> result;
@@ -857,7 +849,6 @@ std::vector<std::string> TemporaryDirectoryHandle::ListOwnFiles() {
 }
 
 void TemporaryDirectoryHandle::SweepAbandonedInstances() {
-	auto &fs = FileSystem::GetFileSystem(db);
 	try {
 		auto name_prefix = TemporaryFileNamePrefix();
 		// the instance an id belongs to never affects the verdict, only the process it ran in does
@@ -901,7 +892,6 @@ void TemporaryDirectoryHandle::CleanupTemporaryDirectory() {
 	if (temp_directory.empty()) {
 		return;
 	}
-	auto &fs = FileSystem::GetFileSystem(db);
 	// only our own: we are their owner, so no process has to be judged to know they are free. What
 	// others left behind is the first-spill sweep's business
 	fs.RemoveFiles(ListOwnFiles());
@@ -923,8 +913,7 @@ BlockCopyStore &TemporaryDirectoryHandle::GetCopies() const {
 	return *copies;
 }
 
-void TemporaryDirectoryHandle::RemoveLeftovers(DatabaseInstance &db, const std::string &directory, bool keep_copies) {
-	auto &fs = FileSystem::GetFileSystem(db);
+void TemporaryDirectoryHandle::RemoveLeftovers(FileSystem &fs, const std::string &directory, bool keep_copies) {
 	if (!fs.DirectoryExists(directory)) {
 		return;
 	}

@@ -15,7 +15,6 @@
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/filter/zonemap_checker.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/formats/column/filter_selection.hpp"
 
 #include <absl/algorithm/container.h>
 #include <bit>
@@ -82,13 +81,7 @@ static std::unique_ptr<TableFilterCache> CreateBooleanCache(ExpressionFilterExec
 	return std::make_unique<BooleanFilterCache>(selected, selected_count, count);
 }
 
-TableFilterState::~TableFilterState() {
-	if (cache_identity) {
-		cache_identity->valid = false;
-	}
-}
-
-bool TableFilterCache::IsValidFor(const TableFilterState &state) const {
+bool TableFilterCache::IsValidFor(const ExpressionFilterState &state) const {
 	return identity && identity->valid && identity == state.cache_identity;
 }
 
@@ -96,17 +89,16 @@ std::unique_ptr<TableFilterCache> ExpressionFilterExecutor::CreateCache(Vector &
 	throw InternalException("Filter executor does not support cached evaluation");
 }
 
-std::unique_ptr<TableFilterCache> TableFilterState::CreateCache(Vector &values, idx_t count) {
+std::unique_ptr<TableFilterCache> ExpressionFilterState::CreateCache(Vector &values, idx_t count) {
 	D_ASSERT(can_cache);
-	auto &state = Cast<ExpressionFilterState>();
 	std::unique_ptr<TableFilterCache> result;
-	if (state.can_cache_result) {
+	if (can_cache_result) {
 		SelectionVector selected;
 		auto selected_count = count;
-		irs::FilterSelection(selected, values, *this, count, selected_count);
+		FilterSelection(selected, values, count, selected_count);
 		result = std::make_unique<BooleanFilterCache>(selected, selected_count, count);
 	} else {
-		result = state.fast_executor->CreateCache(values, count);
+		result = fast_executor->CreateCache(values, count);
 	}
 	if (!cache_identity) {
 		cache_identity = std::make_shared<TableFilterCacheIdentity>();
@@ -169,11 +161,28 @@ static void InitializeExecutor(ClientContext &context, const Expression &express
 	state.executor->AddExpression(expression);
 }
 
-ExpressionFilterState::ExpressionFilterState(ClientContext &context, const Expression &expression) {
+static void CollectDynamicFilters(const Expression &expression,
+                                  std::vector<std::shared_ptr<DynamicFilterData>> &filters) {
+	if (expression.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
+		for (const auto &child : expression.Cast<BoundConjunctionExpression>().GetChildren()) {
+			CollectDynamicFilters(*child, filters);
+		}
+		return;
+	}
+	if (auto filter = ExpressionFilter::GetOptionalDynamicFilterData(expression)) {
+		filters.push_back(std::move(filter));
+	} else if (const auto child = ExpressionFilter::GetOptionalFilterChild(expression)) {
+		CollectDynamicFilters(*child, filters);
+	}
+}
+
+ExpressionFilterState::ExpressionFilterState(ClientContext &context, const Expression &expression)
+    : expression(expression) {
 	can_throw = expression.CanThrow();
 	fast_executor = ExpressionFilterExecutor::TryCreate(
 	    expression, can_throw ? FilterReorder::NEVER : Settings::Get<FilterReorderSetting>(context));
 	zonemap_checker = ZonemapChecker::Compile(expression);
+	CollectDynamicFilters(expression, dynamic_filters);
 	InitializeExecutor(context, expression, *this);
 	if (can_throw || expression.IsVolatile()) {
 		return;
@@ -184,6 +193,76 @@ ExpressionFilterState::ExpressionFilterState(ClientContext &context, const Expre
 }
 
 ExpressionFilterState::~ExpressionFilterState() {
+	if (cache_identity) {
+		cache_identity->valid = false;
+	}
+}
+
+uint64_t ExpressionFilterState::Version() const {
+	uint64_t version = 0;
+	for (const auto &filter : dynamic_filters) {
+		version += filter->version.load(std::memory_order_acquire);
+	}
+	return version;
+}
+
+static buffer_ptr<SelectionData> Scratch(buffer_ptr<SelectionData> &scratch, idx_t count) {
+	if (!scratch || scratch->owned_data.GetSize() < count * sizeof(sel_t)) {
+		scratch = make_buffer<SelectionData>(MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+	}
+	return scratch;
+}
+
+idx_t ExpressionFilterState::FilterSelection(SelectionVector &sel, Vector &vector, idx_t scan_count,
+                                             idx_t &approved_tuple_count) {
+	if (fast_executor) {
+		return fast_executor->FilterSelection(sel, vector, scan_count, approved_tuple_count);
+	}
+	if (approved_tuple_count == 0) {
+		return 0;
+	}
+	SelectionVector result_sel(Scratch(result_scratch, approved_tuple_count));
+	if (scan_count <= STANDARD_VECTOR_SIZE) {
+		DataChunk chunk;
+		chunk.data.emplace_back(Vector::Ref(vector));
+		chunk.SetChildCardinality(scan_count);
+		optional_ptr<SelectionVector> current_sel = sel.IsSet() ? &sel : nullptr;
+		approved_tuple_count = executor->SelectExpression(chunk, result_sel, current_sel, approved_tuple_count);
+		sel.Initialize(result_sel);
+		return approved_tuple_count;
+	}
+	idx_t result_offset = 0;
+	idx_t current_sel_offset = 0;
+	SelectionVector current_sel(Scratch(chunk_scratch, approved_tuple_count));
+	for (idx_t offset = 0; offset < scan_count; offset += STANDARD_VECTOR_SIZE) {
+		const auto chunk_end = MinValue<idx_t>(offset + STANDARD_VECTOR_SIZE, scan_count);
+		idx_t current_count = 0;
+		for (; current_sel_offset < approved_tuple_count; current_sel_offset++) {
+			const auto sel_index = sel.get_index(current_sel_offset);
+			if (sel_index >= chunk_end) {
+				break;
+			}
+			if (sel_index < offset) [[unlikely]] {
+				throw InternalException("sel_index < offset in expression filter");
+			}
+			current_sel.set_index(current_count++, sel_index - offset);
+		}
+		if (current_count == 0) {
+			continue;
+		}
+		DataChunk chunk;
+		chunk.data.emplace_back(vector, offset, chunk_end);
+		auto *current_result = result_sel.data() + result_offset;
+		SelectionVector current_result_sel(current_result, result_sel.Capacity() - result_offset);
+		const auto new_matches = executor->SelectExpression(chunk, current_result_sel, current_sel, current_count);
+		for (idx_t i = 0; i < new_matches; i++) {
+			current_result[i] += offset;
+		}
+		result_offset += new_matches;
+	}
+	approved_tuple_count = result_offset;
+	sel.Initialize(result_sel);
+	return approved_tuple_count;
 }
 
 bool ExpressionFilterExecutor::FilterValue(const_data_ptr_t value, bool valid) {

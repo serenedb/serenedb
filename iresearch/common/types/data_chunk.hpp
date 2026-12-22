@@ -10,18 +10,17 @@
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/storage_compatibility.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/winapi.hpp"
 
 namespace duckdb {
-struct DBConfig;
 class Allocator;
 class ClientContext;
 class ExecutionContext;
 class VectorCache;
 class Serializer;
 class Deserializer;
-enum class DebugVerificationMode : uint8_t;
 
 //!  A Data Chunk represents a set of vectors.
 /*!
@@ -170,6 +169,7 @@ public:
 	DUCKDB_API void Verify(std::shared_ptr<DatabaseInstance> &db);
 	DUCKDB_API void Verify(ClientContext &context);
 	DUCKDB_API void Verify(optional_ptr<ClientContext> context);
+	void Verify(const StorageCompatibility &compatibility);
 	DUCKDB_API void Verify();
 
 private:
@@ -180,7 +180,6 @@ private:
 	std::vector<VectorCache> vector_caches;
 
 private:
-	void VerifyInternal(DebugVerificationMode mode, optional_ptr<DatabaseInstance> db);
 	//! Derives the cardinality from the child vectors when no explicit count is set.
 	//! Kept out-of-line so that ::size() inlines down to a load and a branch.
 	DUCKDB_API idx_t DeriveSize() const;

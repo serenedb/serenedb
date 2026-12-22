@@ -20,30 +20,31 @@
 
 #pragma once
 
+#include <iresearch/analysis/sql_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 #include "test_resources.hpp"
 
 namespace tests {
 
-inline bool AnyExpression(const duckdb::Expression& /*expr*/) { return true; }
-
 inline irs::analysis::BoundTokenizerOptions Bound(
   const irs::analysis::TokenizerOptions& cfg,
-  const duckdb::LogicalType& input = duckdb::LogicalType::VARCHAR,
-  duckdb::ClientContext& client = EngineContext()) {
-  irs::analysis::BindContext ctx{
-    .client = client,
-    .row_alone = AnyExpression,
+  const duckdb::LogicalType& input = duckdb::LogicalType::VARCHAR) {
+  const auto refuse = [](std::string_view owner, std::string_view text,
+                         const duckdb::LogicalType&,
+                         auto) -> irs::analysis::BoundSql {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG(owner, " has nothing to bind \"", text, "\" with"));
   };
+  irs::analysis::BindContext ctx{.bind_sql = refuse};
   return irs::analysis::BindConfig(irs::analysis::Clone(cfg), input, ctx);
 }
 
 inline irs::analysis::Tokenizer::ptr MakeBound(
   const irs::analysis::TokenizerOptions& cfg,
-  const duckdb::LogicalType& input = duckdb::LogicalType::VARCHAR,
-  duckdb::ClientContext& client = EngineContext()) {
-  return irs::analysis::CreateTokenizer(Bound(cfg, input, client), Cache());
+  const duckdb::LogicalType& input = duckdb::LogicalType::VARCHAR) {
+  return irs::analysis::CreateTokenizer(Bound(cfg, input), Cache());
 }
 
 }  // namespace tests

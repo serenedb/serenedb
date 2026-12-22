@@ -234,16 +234,13 @@ void ColumnQualifier::QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr
 CatalogEntryLookup ColumnQualifier::QualifyFunction(FunctionExpression &function) {
 	D_ASSERT(!ExpressionBinder::IsUnnestFunction(function.FunctionName()));
 	// lookup the function in the catalog
-	QueryErrorContext error_context(function.GetQueryLocation());
+	EntryLookupInfo function_lookup(CatalogType::SCALAR_FUNCTION_ENTRY, QualifiedName(function.FunctionName()),
+	                                function);
 	CatalogEntryLookup found;
 	if (function.IsBuiltin()) {
-		found.entry = binder.GetBuiltinEntry(
-		    EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, QualifiedName(function.FunctionName()), error_context),
-		    OnEntryNotFound::RETURN_NULL);
+		found.entry = binder.GetBuiltinEntry(function_lookup, OnEntryNotFound::RETURN_NULL);
 		return found;
 	}
-	EntryLookupInfo function_lookup(CatalogType::SCALAR_FUNCTION_ENTRY, QualifiedName(function.FunctionName()),
-	                                error_context);
 	auto bound_name = binder.BindTableName(function.GetQualifiedName());
 	if (function.GetQualifiedName().Path().size() == 2 && !bound_name.Catalog().empty()) {
 		function.SetQualifiedName(bound_name);

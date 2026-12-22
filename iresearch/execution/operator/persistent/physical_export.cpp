@@ -19,6 +19,7 @@
 #include "iresearch/parser/parsed_data/create_sequence_info.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
+#include "iresearch/parser/unbound_type.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/transaction/transaction.hpp"
 
@@ -91,7 +92,7 @@ bool PhysicalExport::QualifyUserTypes(LogicalType &type, const irs::containers::
 		if (oid != properties.end()) {
 			auto user_type = user_types.find(oid->second.GetValue<idx_t>());
 			if (user_type != user_types.end()) {
-				type = LogicalType::UNBOUND(
+				type = UnboundType::Create(
 				    std::make_unique<TypeExpression>(user_type->second, std::vector<std::unique_ptr<ParsedExpression>>()));
 				return true;
 			}

@@ -66,9 +66,10 @@
 #include <thread>
 #include <vector>
 
-#include "index/merge/support/parallel_merge.hpp"
+#include "database_dir.h"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "search/compaction/merge_session.h"
 
 extern "C" int JemallocControl(const char* name, void* old_value,
                                size_t* old_size, void* new_value,
@@ -140,9 +141,10 @@ std::vector<int64_t> KeysOf(Layout layout, size_t segment) {
 
 tests::IndexDir MemoryDir() {
   static constinit std::atomic<uint64_t> gDirs{0};
-  return {irs::Runtime::Get().Db(),
-          absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "sorted_merge/",
-                       gDirs.fetch_add(1, std::memory_order_relaxed))};
+  return sdb::test::DatabaseDir(
+    irs::Runtime::Get().Db(),
+    absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "sorted_merge/",
+                 gDirs.fetch_add(1, std::memory_order_relaxed)));
 }
 
 struct Inputs {
@@ -228,7 +230,7 @@ void BM_Merge(benchmark::State& state) {
     DEFAULT_ROW_GROUP_SIZE,
     {}};
   const std::vector<irs::SortKey> spec{{{.column = kKey}}};
-  const tests::merge::MergeSession session{threads};
+  const sdb::test::MergeSession session{threads};
   for (auto _ : state) {
     state.PauseTiming();
     const auto base_kb = ResetPeakKb();
@@ -239,10 +241,11 @@ void BM_Merge(benchmark::State& state) {
       .sort = sorted ? &spec : nullptr,
     };
     auto doc_map = irs::MakeMergeDocMap(inputs.reader.Segments());
-    irs::MergeProfile profile;
-    const auto merged = irs::MergeSegments(session.Context(), out.Directory(),
-                                           irs::NextSegmentId(out.SegmentIds()),
-                                           doc_map, options, {}, &profile);
+    irs::RunningMerge merge{session.Context(), out.Directory(),
+                            irs::NextSegmentId(out.SegmentIds()), doc_map,
+                            options};
+    const auto merged = merge.Finish();
+    const auto& profile = merge.Profile();
     if (!merged || !merged->segment) {
       state.SkipWithError("merge failed");
       return;

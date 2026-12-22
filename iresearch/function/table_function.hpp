@@ -193,6 +193,19 @@ struct TableFunctionInitInput {
 	optional_ptr<const OperatorPartitionInfo> partition_info;
 	optional_idx bound_role;
 	optional_idx row_limit;
+	std::vector<column_t> lookup_key;
+
+	std::vector<ColumnIndex> OutputColumns() const {
+		if (projection_ids.empty()) {
+			return column_indexes;
+		}
+		std::vector<ColumnIndex> result;
+		result.reserve(projection_ids.size());
+		for (const auto id : projection_ids) {
+			result.push_back(column_indexes[id]);
+		}
+		return result;
+	}
 
 	bool CanRemoveFilterColumns() const {
 		if (projection_ids.empty()) {

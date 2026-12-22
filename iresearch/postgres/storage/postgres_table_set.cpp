@@ -103,7 +103,8 @@ void PostgresTableSet::AddColumn(optional_ptr<PostgresTransaction> transaction,
 	PostgresTypeData type_info;
 	idx_t column_index = 3;
 	auto column_name = result.GetString(row, column_index);
-	type_info.type_name = PostgresUtils::DataTypeToTypeName(result.GetString(row, column_index + 1));
+	const auto declared_type = result.GetString(row, column_index + 1);
+	type_info.type_name = PostgresUtils::DataTypeToTypeName(declared_type);
 	type_info.type_modifier = result.GetInt64(row, column_index + 2);
 	type_info.array_dimensions = result.GetInt64(row, column_index + 3);
 	bool is_not_null = result.GetBool(row, column_index + 5);
@@ -124,6 +125,12 @@ void PostgresTableSet::AddColumn(optional_ptr<PostgresTransaction> transaction,
 
 	PostgresType postgres_type;
 	auto column_type = PostgresUtils::TypeToLogicalType(transaction, schema, type_info, postgres_type);
+	if (!type_info.type_schema.empty()) {
+		postgres_type.sql_name = absl::StrCat(PostgresUtils::WriteIdentifier(type_info.type_schema), ".",
+		                                      PostgresUtils::WriteIdentifier(declared_type));
+	} else if (postgres_type.oid != 0) {
+		postgres_type.sql_name = PostgresUtils::WriteIdentifier(type_info.type_name);
+	}
 	table_info.postgres_types.push_back(std::move(postgres_type));
 	table_info.postgres_names.push_back(column_name);
 	ColumnDefinition column(Identifier(std::move(column_name)), std::move(column_type));

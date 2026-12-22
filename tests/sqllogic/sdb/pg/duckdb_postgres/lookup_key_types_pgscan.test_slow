@@ -19,6 +19,14 @@ CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TYPE s${__DATABASE__}_kty
 
 
 statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TYPE s${__DATABASE__}_kty.spot AS (host inet, port int)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE DOMAIN s${__DATABASE__}_kty.port AS int CHECK (VALUE > 0)');
+
+
+statement ok
 CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.inet (k inet PRIMARY KEY, body text)');
 
 
@@ -112,6 +120,30 @@ CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kt
 
 statement ok
 CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.pair VALUES (''10.0.0.1'', 80, ''doc 1''), (''10.0.0.1'', 443, ''doc 2''), (''10.0.0.2'', 80, ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.arr (k int[] PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.arr VALUES (''{}'', ''doc 1''), (''{1,2}'', ''doc 2''), (''{1,NULL,3}'', ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.row (k s${__DATABASE__}_kty.spot PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.row VALUES (''(10.0.0.1,80)'', ''doc 1''), (''(10.0.0.1,443)'', ''doc 2''), (''(::1,80)'', ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.dom (k s${__DATABASE__}_kty.port PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.dom VALUES (''80'', ''doc 1''), (''443'', ''doc 2''), (''8080'', ''doc 3'')');
 
 
 statement ok
@@ -264,7 +296,7 @@ SELECT k, body FROM pgkty_txt_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
 k	body
 (empty)	doc 1
 a, b	doc 2
-q"\x	doc 3
+q"\\x	doc 3
 
 
 statement ok
@@ -319,6 +351,57 @@ host	port	body
 
 
 statement ok
+CREATE VIEW pgkty_arr AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.arr;
+
+
+statement ok
+CREATE INDEX pgkty_arr_idx ON pgkty_arr USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_arr_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+{}	doc 1
+{1,2}	doc 2
+{1,NULL,3}	doc 3
+
+
+statement ok
+CREATE VIEW pgkty_row AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.row;
+
+
+statement ok
+CREATE INDEX pgkty_row_idx ON pgkty_row USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_row_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+(10.0.0.1,80)	doc 1
+(10.0.0.1,443)	doc 2
+(::1,80)	doc 3
+
+
+statement ok
+CREATE VIEW pgkty_dom AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.dom;
+
+
+statement ok
+CREATE INDEX pgkty_dom_idx ON pgkty_dom USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_dom_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+80	doc 1
+443	doc 2
+8080	doc 3
+
+
+statement ok
 DROP VIEW pgkty_inet CASCADE;
 
 statement ok
@@ -353,6 +436,15 @@ DROP VIEW pgkty_enm CASCADE;
 
 statement ok
 DROP VIEW pgkty_pair CASCADE;
+
+statement ok
+DROP VIEW pgkty_arr CASCADE;
+
+statement ok
+DROP VIEW pgkty_row CASCADE;
+
+statement ok
+DROP VIEW pgkty_dom CASCADE;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY pgkty_en_${__DATABASE__};

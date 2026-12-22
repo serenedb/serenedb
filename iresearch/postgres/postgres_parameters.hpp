@@ -54,6 +54,10 @@ class PostgresKeyArrays {
 public:
 	PostgresKeyArrays(ClientContext &context, const std::vector<LogicalType> &types, const std::vector<Oid> &elements);
 
+	Oid Element(idx_t column) const {
+		return columns[column].element;
+	}
+
 	PostgresParameters Encode(const DataChunk &keys);
 
 private:

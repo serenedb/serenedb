@@ -53,6 +53,7 @@ struct PostgresType {
 	idx_t oid = 0;
 	PostgresTypeAnnotation info = PostgresTypeAnnotation::STANDARD;
 	std::vector<PostgresType> children;
+	std::string sql_name;
 };
 
 enum class PostgresCopyFormat { AUTO = 0, BINARY = 1, TEXT = 2 };

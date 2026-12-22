@@ -150,16 +150,10 @@ std::unique_ptr<duckdb::LocalTableFunctionState> SourceLookupInitLocal(
   auto state = std::make_unique<SourceLookupLocalState>();
   std::vector<duckdb::idx_t> columns;
   std::vector<duckdb::LogicalType> types;
-  const auto output_count = input.projection_ids.empty()
-                              ? input.column_indexes.size()
-                              : input.projection_ids.size();
-  columns.reserve(output_count);
-  types.reserve(output_count);
-  for (duckdb::idx_t c = 0; c < output_count; ++c) {
-    const auto& column_index =
-      input
-        .column_indexes[input.projection_ids.empty() ? c
-                                                     : input.projection_ids[c]];
+  const auto output_columns = input.OutputColumns();
+  columns.reserve(output_columns.size());
+  types.reserve(output_columns.size());
+  for (const auto& column_index : output_columns) {
     const auto bind_col = column_index.GetPrimaryIndex();
     columns.push_back(bind_col);
     types.push_back(column_index.HasType() ? column_index.GetScanType()

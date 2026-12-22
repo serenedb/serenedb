@@ -217,6 +217,18 @@ static std::unique_ptr<FunctionData> PostgresBind(ClientContext &context, TableF
 	return std::move(bind_data);
 }
 
+static std::string TableName(const PostgresBindData &bind_data) {
+	return absl::StrCat(PostgresUtils::WriteIdentifier(bind_data.schema_name), ".",
+	                    PostgresUtils::WriteIdentifier(bind_data.table_name));
+}
+
+static std::string ColumnToSQL(const PostgresBindData &bind_data, column_t column_id) {
+	auto &name = bind_data.names[column_id];
+	return absl::StrCat(PostgresUtils::WriteIdentifier(name),
+	                    PostgresUtils::VarcharCast(bind_data.types[column_id], bind_data.postgres_types[column_id],
+	                                               bind_data.table_name, name));
+}
+
 static void PostgresInitInternal(ClientContext &context, const PostgresBindData *bind_data_p,
                                  PostgresLocalState &lstate, idx_t task_min, idx_t task_max) {
 	D_ASSERT(bind_data_p);
@@ -237,9 +249,7 @@ static void PostgresInitInternal(ClientContext &context, const PostgresBindData 
 				out->append("ctid");
 			}
 		} else {
-			absl::StrAppend(out, PostgresUtils::WriteIdentifier(bind_data->names[column_id]),
-			                PostgresUtils::VarcharCast(bind_data->types[column_id], bind_data->postgres_types[column_id],
-			                                           bind_data->table_name, bind_data->names[column_id]));
+			out->append(ColumnToSQL(*bind_data, column_id));
 		}
 	});
 
@@ -263,9 +273,7 @@ static void PostgresInitInternal(ClientContext &context, const PostgresBindData 
 		                     ") AS __unnamed_subquery ", filter);
 
 	} else {
-		query = absl::StrCat(binary ? "COPY (" : "", "SELECT ", col_names, " FROM ",
-		                     PostgresUtils::WriteIdentifier(bind_data->schema_name), ".",
-		                     PostgresUtils::WriteIdentifier(bind_data->table_name), " ", filter);
+		query = absl::StrCat(binary ? "COPY (" : "", "SELECT ", col_names, " FROM ", TableName(*bind_data), " ", filter);
 	}
 	const auto &order_by = bind_data->order_by_and_limit_bind_data.order_by_clause;
 	absl::StrAppend(&query, order_by, order_by.empty() ? "" : " NULLS LAST",
@@ -629,14 +637,15 @@ OperatorResultType PostgresLookupScan(ExecutionContext &context, TableFunctionIn
 }
 
 struct PostgresTableLookupGlobalState : public GlobalTableFunctionState {
-	explicit PostgresTableLookupGlobalState(ClientContext &context) : lookup_bind(context) {
-	}
-
 	idx_t MaxThreads() const override {
 		return max_threads;
 	}
 
-	PostgresBindData lookup_bind;
+	std::string columns;
+	std::vector<LogicalType> types;
+	std::vector<const PostgresType *> postgres_types;
+	std::vector<column_t> key;
+	bool shares_snapshot = false;
 	idx_t max_threads = 1;
 	absl::Mutex lock;
 	bool used_main_connection = false;
@@ -645,55 +654,51 @@ struct PostgresTableLookupGlobalState : public GlobalTableFunctionState {
 struct PostgresTableLookupLocalState : public LocalTableFunctionState {
 	PostgresPoolConnection pool_connection;
 	PostgresConnection connection;
-	PostgresLookupState lookup;
+	std::unique_ptr<PostgresKeyArrays> keys;
+	std::string sql;
+	std::unique_ptr<PostgresRowDecoder> decoder;
+	std::unique_ptr<PostgresPadding> padding;
+	std::vector<idx_t> rows;
+	std::vector<bool> seen;
 };
 
 static std::unique_ptr<GlobalTableFunctionState> PostgresTableLookupInitGlobal(ClientContext &context,
                                                                           TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<PostgresBindData>();
-	auto result = std::make_unique<PostgresTableLookupGlobalState>(context);
-	auto &lookup = result->lookup_bind;
-	lookup.catalog_name = bind_data.catalog_name;
-	lookup.type_config = bind_data.type_config;
-	lookup.lookup = true;
-	lookup.lookup_param_types.push_back(irs::pg::kTidArray);
-	lookup.types.push_back(LogicalType::BIGINT);
-	lookup.postgres_types.emplace_back();
-	lookup.names.emplace_back("ord");
-	std::string columns;
-	const auto output_count = input.projection_ids.empty() ? input.column_ids.size() : input.projection_ids.size();
-	irs::containers::ReserveMore(lookup.names, output_count);
-	irs::containers::ReserveMore(lookup.postgres_types, output_count);
-	irs::containers::ReserveMore(lookup.types, output_count);
-	for (idx_t c = 0; c < output_count; c++) {
-		const auto column_id = input.column_ids[input.projection_ids.empty() ? c : input.projection_ids[c]];
-		auto &name = bind_data.names[column_id];
-		lookup.types.push_back(bind_data.types[column_id]);
-		lookup.postgres_types.push_back(bind_data.postgres_types[column_id]);
-		lookup.names.push_back(name);
-		absl::StrAppend(&columns, ", t.", PostgresUtils::WriteIdentifier(name),
-		                PostgresUtils::VarcharCast(bind_data.types[column_id], bind_data.postgres_types[column_id],
-		                                           bind_data.table_name, name));
+	auto result = std::make_unique<PostgresTableLookupGlobalState>();
+	const auto columns = input.OutputColumns();
+	result->types.reserve(columns.size());
+	result->postgres_types.reserve(columns.size());
+	for (auto &column : columns) {
+		const auto column_id = column.GetPrimaryIndex();
+		result->types.push_back(bind_data.types[column_id]);
+		result->postgres_types.push_back(&bind_data.postgres_types[column_id]);
+		absl::StrAppend(&result->columns, ", t.", ColumnToSQL(bind_data, column_id));
 	}
-	lookup.sql = absl::StrCat("SELECT u.ord", columns, " FROM unnest($1::tid[]) WITH ORDINALITY u(id, ord) JOIN ",
-	                          PostgresUtils::WriteIdentifier(bind_data.schema_name), ".",
-	                          PostgresUtils::WriteIdentifier(bind_data.table_name), " AS t ON t.ctid = u.id");
+	result->shares_snapshot = input.lookup_key.empty();
+	result->key = result->shares_snapshot ? std::vector<column_t> {COLUMN_IDENTIFIER_ROW_ID} : input.lookup_key;
 	result->max_threads = TaskScheduler::GetScheduler(context).NumberOfThreads();
 	return std::move(result);
 }
 
 static std::unique_ptr<LocalTableFunctionState>
-PostgresTableLookupInitLocal(ExecutionContext &context, TableFunctionInitInput &, GlobalTableFunctionState *gstate_p) {
+PostgresTableLookupInitLocal(ExecutionContext &context, TableFunctionInitInput &input,
+                             GlobalTableFunctionState *gstate_p) {
+	auto &bind_data = input.bind_data->Cast<PostgresBindData>();
 	auto &gstate = gstate_p->Cast<PostgresTableLookupGlobalState>();
-	auto attached_catalog = PostgresCatalog::Lookup(context.client, gstate.lookup_bind.catalog_name);
+	auto attached_catalog = PostgresCatalog::Lookup(context.client, bind_data.catalog_name);
 	auto &pg_catalog = attached_catalog.Get<PostgresCatalog>();
-	auto &transaction = Transaction::Get(context.client, pg_catalog).Cast<PostgresTransaction>();
 	auto result = std::make_unique<PostgresTableLookupLocalState>();
-	{
+	result->decoder = std::make_unique<PostgresRowDecoder>(context.client, gstate.types, irs::pg::VarFormat::Binary,
+	                                                  bind_data.type_config);
+	result->padding = std::make_unique<PostgresPadding>(gstate.postgres_types);
+	optional_ptr<PostgresTransaction> transaction;
+	if (gstate.shares_snapshot) {
+		transaction = Transaction::Get(context.client, pg_catalog).Cast<PostgresTransaction>();
 		absl::MutexLock guard(gstate.lock);
 		if (!gstate.used_main_connection) {
 			gstate.used_main_connection = true;
-			result->connection = PostgresConnection(transaction.GetConnection().GetConnection());
+			result->connection = PostgresConnection(transaction->GetConnection().GetConnection());
 			return std::move(result);
 		}
 	}
@@ -702,19 +707,81 @@ PostgresTableLookupInitLocal(ExecutionContext &context, TableFunctionInitInput &
 		result->pool_connection = pg_catalog.GetConnectionPool().ForceAcquire();
 	}
 	result->connection = PostgresConnection(result->pool_connection.GetConnection().GetConnection());
-	PostgresScanConnect(context.client, result->connection, transaction.GetExportedSnapshot(), AccessMode::READ_ONLY,
-	                    transaction.GetIsolationLevel());
+	if (transaction) {
+		PostgresScanConnect(context.client, result->connection, transaction->GetExportedSnapshot(),
+		                    AccessMode::READ_ONLY, transaction->GetIsolationLevel());
+	}
 	return std::move(result);
+}
+
+static void PrepareTableLookup(ClientContext &context, const PostgresBindData &bind_data,
+                               const PostgresTableLookupGlobalState &gstate, PostgresTableLookupLocalState &lstate,
+                               const DataChunk &keys) {
+	const auto count = gstate.key.size();
+	std::vector<Oid> types;
+	types.reserve(count);
+	for (const auto column : gstate.key) {
+		types.push_back(column == COLUMN_IDENTIFIER_ROW_ID
+		                    ? static_cast<Oid>(irs::pg::kTid)
+		                    : static_cast<Oid>(bind_data.postgres_types[column].oid));
+	}
+	lstate.keys = std::make_unique<PostgresKeyArrays>(context, keys.GetTypes(), types);
+	std::string arrays;
+	std::string names;
+	std::string condition;
+	for (idx_t k = 0; k < count; k++) {
+		const auto column = gstate.key[k];
+		const bool row_id = column == COLUMN_IDENTIFIER_ROW_ID;
+		absl::StrAppend(&arrays, k == 0 ? "$" : ", $", k + 1);
+		absl::StrAppend(&names, "k", k, ", ");
+		absl::StrAppend(&condition, k == 0 ? "t." : " AND t.",
+		                row_id ? "ctid" : PostgresUtils::WriteIdentifier(bind_data.names[column]));
+		if (lstate.keys->Element(k) == types[k]) {
+			absl::StrAppend(&condition, " = u.k", k);
+		} else if (const auto &type = bind_data.postgres_types[column].sql_name; !type.empty()) {
+			absl::StrAppend(&condition, " = u.k", k, "::", type);
+		} else {
+			absl::StrAppend(&condition, "::text = u.k", k);
+		}
+	}
+	lstate.sql = absl::StrCat("SELECT u.ord", gstate.columns, " FROM unnest(", arrays, ") WITH ORDINALITY u(", names,
+	                          "ord) JOIN ", TableName(bind_data), " AS t ON ", condition);
+}
+
+[[noreturn]] static void ThrowUnknownKey() {
+	throw IOException("Failed to look up rows in Postgres: a row belongs to none of the keys");
 }
 
 static OperatorResultType PostgresTableLookup(ExecutionContext &context, TableFunctionInput &data, DataChunk &input,
                                               DataChunk &output) {
 	auto &gstate = data.global_state->Cast<PostgresTableLookupGlobalState>();
 	auto &lstate = data.local_state->Cast<PostgresTableLookupLocalState>();
-	absl::MutexLock guard(lstate.connection.GetConnection()->connection_lock);
-	while (PostgresLookupRows(context.client, gstate.lookup_bind, lstate.connection.GetConn(), lstate.lookup, input,
-	                          data.pk_survivors, output) == OperatorResultType::HAVE_MORE_OUTPUT) {
+	if (!lstate.keys) {
+		PrepareTableLookup(context.client, data.bind_data->Cast<PostgresBindData>(), gstate, lstate, input);
 	}
+	const auto response = lstate.connection.Query(context.client, lstate.sql, lstate.keys->Encode(input), 1);
+	const auto &result = response->result;
+	const auto count = input.size();
+	lstate.rows.clear();
+	lstate.seen.assign(count, false);
+	for (idx_t row = 0; row < result.Rows(); row++) {
+		const auto ordinal = result.Value(row, 0);
+		const auto key = ordinal.size() == sizeof(uint64_t) ? absl::big_endian::Load64(ordinal.data()) - 1 : count;
+		if (key >= count) [[unlikely]] {
+			ThrowUnknownKey();
+		}
+		if (lstate.seen[key]) {
+			continue;
+		}
+		lstate.seen[key] = true;
+		data.pk_survivors[lstate.rows.size()] = key;
+		lstate.rows.push_back(row);
+	}
+	const auto found = lstate.rows.size();
+	lstate.decoder->Decode(
+	    result, 1, found, [&](idx_t i) { return lstate.rows[i]; }, output, 0);
+	lstate.padding->Trim(output, 0, found);
+	output.SetCardinalityUnsafe(found);
 	return OperatorResultType::NEED_MORE_INPUT;
 }
 
@@ -743,9 +810,7 @@ static bool PostgresScanSupportsLookup(ClientContext &context, const LogicalGet 
 	}
 	auto relation = transaction.Query(
 	    absl::StrCat("SELECT relkind IN ('r', 'm') AND NOT relhassubclass FROM pg_class WHERE oid = ",
-	                 PostgresUtils::WriteLiteral(absl::StrCat(PostgresUtils::WriteIdentifier(bind_data.schema_name), ".",
-	                                                          PostgresUtils::WriteIdentifier(bind_data.table_name))),
-	                 "::regclass"));
+	                 PostgresUtils::WriteLiteral(TableName(bind_data)), "::regclass"));
 	if (!relation->GetBool(0, 0)) {
 		return false;
 	}

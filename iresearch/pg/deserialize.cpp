@@ -1917,8 +1917,10 @@ bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,
   for (duckdb::idx_t i = 0; i < count; ++i) {
     const auto index = cur + i;
     if (nested) {
-      if (!DecodeChild(ctx, child_type, VarFormat::Text, elements[i], child,
-                       index)) {
+      if (absl::EqualsIgnoreCase(elements[i], "NULL")) {
+        duckdb::FlatVector::SetNull(child, index, true);
+      } else if (!DecodeChild(ctx, child_type, VarFormat::Text, elements[i],
+                              child, index)) {
         return false;
       }
       continue;

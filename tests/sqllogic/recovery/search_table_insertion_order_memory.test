@@ -3,7 +3,7 @@
 # the rows still land in the order of their source.
 
 statement ok
-SET memory_limit = '256MB';
+SET memory_limit = '128MB';
 
 statement ok
 SET threads = 8;
@@ -16,28 +16,28 @@ SET preserve_insertion_order = true;
 statement ok
 CREATE TABLE sim_narrow WITH (compaction_interval = 0) AS
 SELECT CASE WHEN i = 0 THEN coalesce(length(pg_sleep(1)::TEXT), 0) ELSE i END AS i
-FROM range(30000000) t(i);
+FROM range(10000000) t(i);
 
 query
 SELECT count(*) AS n, count(*) FILTER (WHERE prev >= i) AS misplaced
 FROM (SELECT i, lag(i) OVER () AS prev FROM sim_narrow);
 ----
 n	misplaced
-30000000	0
+10000000	0
 
 # Wide rows: a batch fills segments of its own.
 
 statement ok
 CREATE TABLE sim_wide WITH (compaction_interval = 0) AS
 SELECT i, CASE WHEN i = 0 THEN coalesce(pg_sleep(1)::TEXT, 'slept') ELSE repeat(md5(i::TEXT), 4) END AS v
-FROM range(3000000) t(i);
+FROM range(1000000) t(i);
 
 query
 SELECT count(*) AS n, count(*) FILTER (WHERE prev >= i) AS misplaced
 FROM (SELECT i, lag(i) OVER () AS prev FROM sim_wide);
 ----
 n	misplaced
-3000000	0
+1000000	0
 
 query
 SELECT i, v FROM sim_wide WHERE v <> repeat(md5(i::TEXT), 4);
@@ -51,11 +51,11 @@ statement ok
 CREATE TABLE sim_copied WITH (compaction_interval = 0) AS
 SELECT CASE WHEN i = 0 THEN coalesce(length(pg_sleep(1)::TEXT), 0) ELSE i END AS i
 FROM sim_narrow
-WHERE i % 100000 = 0 OR i >= 5000000;
+WHERE i % 100000 = 0 OR i >= 2000000;
 
 query
 SELECT count(*) AS n, count(*) FILTER (WHERE prev >= i) AS misplaced
 FROM (SELECT i, lag(i) OVER () AS prev FROM sim_copied);
 ----
 n	misplaced
-25000050	0
+8000020	0

@@ -1,0 +1,120 @@
+statement ok
+CREATE TABLE key_list (id VARCHAR PRIMARY KEY, n INTEGER UNIQUE);
+
+statement ok
+INSERT INTO key_list VALUES ('a', 1), ('b', 2), ('c', 3), ('d', NULL);
+
+statement ok
+PREPARE list_keys(VARCHAR[]) AS
+SELECT id FROM key_list WHERE list_contains($1, id) ORDER BY id;
+
+statement ok
+INSERT INTO key_list VALUES ('e', 5);
+
+query
+EXECUTE list_keys(['e', 'b']);
+----
+id
+b
+e
+
+statement ok
+DELETE FROM key_list WHERE id = 'e';
+
+query
+EXECUTE list_keys(['c', NULL, 'e', 'a', 'c']);
+----
+id
+a
+c
+
+query
+SELECT generic_plans, custom_plans FROM pg_prepared_statements
+WHERE name = 'list_keys';
+----
+generic_plans	custom_plans
+2	0
+
+query
+EXECUTE list_keys(['d']);
+----
+id
+d
+
+query
+EXECUTE list_keys([]);
+----
+id
+
+query
+EXECUTE list_keys([NULL]);
+----
+id
+
+query
+EXECUTE list_keys(NULL);
+----
+id
+
+query
+EXECUTE list_keys(['b', 'c']);
+----
+id
+b
+c
+
+statement ok
+PREPARE list_unique(INTEGER[]) AS
+SELECT id FROM key_list WHERE list_contains($1, n) ORDER BY id;
+
+query
+EXECUTE list_unique([2, NULL, 3, 5]);
+----
+id
+b
+c
+
+statement ok
+BEGIN;
+
+statement ok
+UPDATE key_list SET n = 5 WHERE id = 'a';
+
+query
+EXECUTE list_unique([5, 2]);
+----
+id
+a
+b
+
+statement ok
+ROLLBACK;
+
+query
+EXECUTE list_unique([5, 2]);
+----
+id
+b
+
+statement ok
+PREPARE list_negated(INTEGER[]) AS
+SELECT id FROM key_list WHERE NOT list_contains($1, n) ORDER BY id;
+
+query
+EXECUTE list_negated([2, NULL]);
+----
+id
+a
+c
+
+statement ok
+DEALLOCATE list_keys;
+
+statement ok
+DEALLOCATE list_unique;
+
+statement ok
+DEALLOCATE list_negated;
+
+statement ok
+DROP TABLE key_list;

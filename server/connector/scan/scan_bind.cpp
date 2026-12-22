@@ -196,19 +196,20 @@ bool PinsKey(const ScanBindData& bind, const DeferredClaim& claim,
   return absl::c_any_of(
     claim.conjuncts,
     [&](const std::shared_ptr<const duckdb::Expression>& conjunct) {
-      if (conjunct->GetExpressionType() !=
-            duckdb::ExpressionType::COMPARE_EQUAL ||
-          !duckdb::BoundComparisonExpression::IsComparison(*conjunct)) {
+      const bool equality =
+        conjunct->GetExpressionType() ==
+          duckdb::ExpressionType::COMPARE_EQUAL &&
+        duckdb::BoundComparisonExpression::IsComparison(*conjunct);
+      if (!equality && (kinds != KeyKinds::All || !IsListContains(*conjunct))) {
         return false;
       }
-      const auto& comparison =
-        conjunct->Cast<duckdb::BoundFunctionExpression>();
-      const auto& left = duckdb::BoundComparisonExpression::Left(comparison);
-      const auto& right = duckdb::BoundComparisonExpression::Right(comparison);
+      const auto& args =
+        conjunct->Cast<duckdb::BoundFunctionExpression>().GetChildren();
       const bool column_left =
-        left.GetExpressionClass() == duckdb::ExpressionClass::BOUND_COLUMN_REF;
-      const auto& column = column_left ? left : right;
-      const auto& value = column_left ? right : left;
+        equality && args[0]->GetExpressionClass() ==
+                      duckdb::ExpressionClass::BOUND_COLUMN_REF;
+      const auto& column = *args[column_left ? 0 : 1];
+      const auto& value = *args[column_left ? 1 : 0];
       if (column.GetExpressionClass() !=
             duckdb::ExpressionClass::BOUND_COLUMN_REF ||
           !value.IsScalar() || value.IsVolatile()) {

@@ -563,6 +563,19 @@ bool ContainsIndexOnlyPredicate(const duckdb::Expression& expr) {
 
 // Term-surface comparison shapes: comparisons plus the scalar pattern
 // functions, excluding the index-only match sugar.
+bool IsListContains(const duckdb::Expression& expr) {
+  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
+    return false;
+  }
+  const auto& func = expr.Cast<duckdb::BoundFunctionExpression>();
+  const auto& args = func.GetChildren();
+  return func.Function().GetName().GetIdentifierName() == "list_contains" &&
+         args.size() == 2 &&
+         args[0]->GetReturnType().id() == duckdb::LogicalTypeId::LIST &&
+         duckdb::ListType::GetChildType(args[0]->GetReturnType()) ==
+           args[1]->GetReturnType();
+}
+
 bool IsStrictComparisonShape(const duckdb::Expression& expr) {
   switch (expr.GetExpressionType()) {
     case duckdb::ExpressionType::COMPARE_EQUAL:
@@ -1266,18 +1279,13 @@ absl::Status FromBetween(BoolTarget filter, const FilterContext& ctx,
   return absl::OkStatus();
 }
 
-template<bool GenericVersion>
-absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
-                    const duckdb::BoundOperatorExpression& op_expr) {
-  SDB_ASSERT(op_expr.GetChildren().size() >= 2);
-  if (const auto* column = FindInetColumn(ctx, *op_expr.GetChildren()[0])) {
-    return FromInetIn(filter, ctx, *column, op_expr);
-  }
-
-  const auto* column_info =
-    FindColumnInfoForExpr(ctx, *op_expr.GetChildren()[0]);
+template<typename ValueAt>
+absl::Status FromInValues(BoolTarget filter, const FilterContext& ctx,
+                          const duckdb::Expression& probe, size_t count,
+                          ValueAt value_at) {
+  const auto* column_info = FindColumnInfoForExpr(ctx, probe);
   if (!column_info) {
-    column_info = FindKeyColumnInfo(ctx, *op_expr.GetChildren()[0]);
+    column_info = FindKeyColumnInfo(ctx, probe);
   }
   if (!column_info) {
     return absl::InvalidArgumentError(
@@ -1287,27 +1295,21 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
     return s;
   }
 
-  if constexpr (GenericVersion) {
-    if (auto s = LooksUpKey(*column_info)
-                   ? absl::OkStatus()
-                   : RequireKeywordAnalyzed(
-                       *column_info,
-                       "Use `col @@ ts_any('a', 'b', ...)` (tokenised) or `col "
-                       "@@ ts_any('a'::tokenize('keyword'), ...)` (raw).");
-        !s.ok()) {
-      return s;
-    }
+  if (auto s = LooksUpKey(*column_info)
+                 ? absl::OkStatus()
+                 : RequireKeywordAnalyzed(
+                     *column_info,
+                     "Use `col @@ ts_any('a', 'b', ...)` (tokenised) or `col "
+                     "@@ ts_any('a'::tokenize('keyword'), ...)` (raw).");
+      !s.ok()) {
+    return s;
   }
 
-  // Collect constant values from children[1..]. NULL elements never
-  // satisfy the IN, but they keep NOT IN from ever being TRUE (the
-  // conjunct `x != NULL` is UNKNOWN), so under negation they force the
-  // empty result.
   std::vector<const duckdb::Value*> values;
-  values.reserve(op_expr.GetChildren().size() - 1);
+  values.reserve(count);
   bool has_null = false;
-  for (size_t i = 1; i < op_expr.GetChildren().size(); ++i) {
-    const auto* val = TryGetConstant(*op_expr.GetChildren()[i]);
+  for (size_t i = 0; i < count; ++i) {
+    const auto* val = value_at(i);
     if (!val) {
       return absl::InvalidArgumentError(
         "Failed to evaluate IN value as constant");
@@ -1381,6 +1383,18 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
   node.SetBoost(ctx.boost);
   node.SetScorer(LeafScorer(*column_info));
   return absl::OkStatus();
+}
+
+absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
+                    const duckdb::BoundOperatorExpression& op_expr) {
+  const auto& children = op_expr.GetChildren();
+  SDB_ASSERT(children.size() >= 2);
+  if (const auto* column = FindInetColumn(ctx, *children[0])) {
+    return FromInetIn(filter, ctx, *column, op_expr);
+  }
+  return FromInValues(
+    filter, ctx, *children[0], children.size() - 1,
+    [&](size_t i) { return TryGetConstant(*children[i + 1]); });
 }
 
 std::unique_ptr<duckdb::BoundFunctionExpression> MakeTSQueryCall(
@@ -1647,6 +1661,15 @@ absl::Status FromFunctionExpression(
   const duckdb::BoundFunctionExpression& func) {
   std::string_view name = func.Function().GetName().GetIdentifierName();
   std::span args = func.GetChildren();
+
+  if (!ctx.negated && IsListContains(func)) {
+    const auto* list = TryGetConstant(*args[0]);
+    if (list && !list->IsNull() && !FindInetColumn(ctx, *args[1])) {
+      const auto& elements = duckdb::ListValue::GetChildren(*list);
+      return FromInValues(filter, ctx, *args[1], elements.size(),
+                          [&](size_t i) { return &elements[i]; });
+    }
+  }
 
   if (name == kTSQueryMatch) {
     // Anything that fails inside `@@` would otherwise fall through to
@@ -2512,11 +2535,11 @@ absl::Status FromOperatorExpression(
       return FromIsNull(filter, sub_ctx, op_expr);
     }
     case duckdb::ExpressionType::COMPARE_IN:
-      return FromIn<true>(filter, ctx, op_expr);
+      return FromIn(filter, ctx, op_expr);
     case duckdb::ExpressionType::COMPARE_NOT_IN: {
       FilterContext sub_ctx = ctx;
       sub_ctx.negated = !ctx.negated;
-      return FromIn<true>(filter, sub_ctx, op_expr);
+      return FromIn(filter, sub_ctx, op_expr);
     }
     default:
       return absl::UnimplementedError(

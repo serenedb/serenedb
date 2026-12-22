@@ -22,6 +22,7 @@
 
 #include <absl/strings/match.h>
 #include <magic_enum/magic_enum.hpp>
+#include <magic_enum/magic_enum_flags.hpp>
 #include <array>
 #include <span>
 #include <string_view>
@@ -53,7 +54,27 @@ inline constexpr auto kEnumAliasNames = [] {
                                              std::span<const std::string_view> aliases);
 
 template <typename E>
+inline constexpr bool kIsFlags = requires { requires magic_enum::customize::enum_range<E>::is_flags; };
+
+template <typename E>
+constexpr auto EnumToString(E value) {
+	if constexpr (kIsFlags<E>) {
+		return value == E {} ? std::string(magic_enum::enum_name<E {}>()) : magic_enum::enum_flags_name(value);
+	} else {
+		return magic_enum::enum_name(value);
+	}
+}
+
+template <typename E>
 constexpr E EnumFromString(std::string_view value) {
+	if constexpr (kIsFlags<E>) {
+		if (absl::EqualsIgnoreCase(value, magic_enum::enum_name<E {}>())) {
+			return E {};
+		}
+		if (const auto result = magic_enum::enum_flags_cast<E>(value, magic_enum::case_insensitive)) {
+			return *result;
+		}
+	}
 	if (const auto result = magic_enum::enum_cast<E>(value, magic_enum::case_insensitive)) {
 		return *result;
 	}

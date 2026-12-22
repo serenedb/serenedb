@@ -17,10 +17,30 @@ privileges
 Create
 
 query
-SELECT json_serialize_plan('GRANT USAGE, CREATE ON SCHEMA gpj_s TO gpj_r')::JSON->>'error_message' AS error_message;
+SELECT json_serialize_plan('GRANT USAGE, CREATE ON SCHEMA gpj_s TO gpj_r')::JSON->'plans'->0->'info'->>'privileges' AS privileges;
 ----
-error_message
-Enum value: unrecognized enum value "768" for enum "AclMode"
+privileges
+Usage|Create
+
+query
+SELECT p->>'error_message' AS error_message, p->'plans'->0->'info'->>'privileges' AS privileges
+FROM (SELECT json_serialize_plan('ALTER SCHEMA gpj_s OWNER TO gpj_r')::JSON AS p) t;
+----
+error_message	privileges
+NULL	NoRights
+
+statement ok
+CREATE TABLE gpj_t (a INT, b INT);
+
+query
+SELECT p->>'error_message' AS error_message, p->'plans'->0->'info'->>'privileges' AS privileges
+FROM (SELECT json_serialize_plan('REVOKE SELECT (a), UPDATE (b) ON gpj_t FROM gpj_r')::JSON AS p) t;
+----
+error_message	privileges
+NULL	NoRights
+
+statement ok
+DROP TABLE gpj_t;
 
 statement ok
 DROP ROLE gpj_r;

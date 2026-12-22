@@ -9,6 +9,7 @@
 #pragma once
 
 #include <magic_enum/magic_enum.hpp>
+#include "iresearch/common/enum_util.hpp"
 #include "iresearch/catalog/catalog_entry/table_column_type.hpp"
 #include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
@@ -259,7 +260,7 @@ protected:
 	template <typename T>
 	typename std::enable_if<std::is_enum<T>::value, void>::type WriteValue(this auto &self, const T value) {
 		if (self.options.serialize_enum_as_string) {
-			const auto name = magic_enum::enum_name(value);
+			const auto name = EnumToString(value);
 			if (name.empty()) {
 				throw NotImplementedException("Enum value: unrecognized enum value \"%d\" for enum \"%s\"",
 				                              static_cast<int64_t>(value), magic_enum::enum_type_name<T>());

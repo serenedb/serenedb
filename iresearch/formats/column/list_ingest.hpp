@@ -112,7 +112,9 @@ class ListKeys {
         format.data)[Index(e)];
     }
 
-    inline uint64_t ElementHash(uint64_t e) const;
+    const duckdb::string_t& Text(uint64_t e) const {
+      return reinterpret_cast<const duckdb::string_t*>(format.data)[Index(e)];
+    }
 
     template<typename H>
     inline H Hash(H h, uint64_t e) const;

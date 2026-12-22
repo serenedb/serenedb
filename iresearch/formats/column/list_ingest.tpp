@@ -26,6 +26,7 @@
 #include <cstring>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/string_type.hpp>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -47,15 +48,6 @@ bool ListKeys::Node::RangeValid(uint64_t e, uint64_t length) const {
   return true;
 }
 
-uint64_t ListKeys::Node::ElementHash(uint64_t e) const {
-  if (kind == Kind::String) {
-    return containers::TableHash(
-      *reinterpret_cast<const duckdb::string_t*>(At(e)));
-  }
-  return containers::TableHash(
-    std::string_view{reinterpret_cast<const char*>(At(e)), width});
-}
-
 template<typename H>
 H ListKeys::Node::Hash(H h, uint64_t e) const {
   if (!Valid(e)) {
@@ -63,8 +55,11 @@ H ListKeys::Node::Hash(H h, uint64_t e) const {
   }
   switch (kind) {
     case Kind::Fixed:
+      return H::combine(std::move(h),
+                        containers::TableHash(std::string_view{
+                          reinterpret_cast<const char*>(At(e)), width}));
     case Kind::String:
-      return H::combine(std::move(h), ElementHash(e));
+      return H::combine(std::move(h), containers::TableHash(Text(e)));
     case Kind::Struct:
       for (const auto& child : children) {
         h = child.Hash(std::move(h), e);
@@ -114,8 +109,10 @@ H ListKeys::Node::HashRange(H h, uint64_t e, uint64_t length) const {
     return HashFixedRange(std::move(h), e, length);
   }
   if (all_valid && flat && kind == Kind::String) {
-    for (uint64_t k = e; k < e + length; ++k) {
-      h = H::combine(std::move(h), ElementHash(k));
+    const std::span texts{
+      reinterpret_cast<const duckdb::string_t*>(format.data) + e, length};
+    for (const auto& text : texts) {
+      h = H::combine(std::move(h), containers::TableHash(text));
     }
     return h;
   }
@@ -137,8 +134,7 @@ bool ListKeys::Node::Equal(uint64_t e, const Node& other, uint64_t f) const {
     case Kind::Fixed:
       return std::memcmp(At(e), other.At(f), width) == 0;
     case Kind::String:
-      return *reinterpret_cast<const duckdb::string_t*>(At(e)) ==
-             *reinterpret_cast<const duckdb::string_t*>(other.At(f));
+      return Text(e) == other.Text(f);
     case Kind::Struct:
       for (size_t c = 0; c < children.size(); ++c) {
         if (!children[c].Equal(e, other.children[c], f)) {

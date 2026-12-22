@@ -915,7 +915,6 @@ iresearch/utils/log_flags                 iresearch/utils/log/flags
 iresearch/logging/logging                 iresearch/utils/log/logging
 iresearch/logging/logger.hpp              iresearch/utils/log/logger
 
-iresearch/common/checked_integer          iresearch/utils/math/checked_integer
 iresearch/common/numeric_utils            iresearch/utils/math/numeric_cast
 iresearch/common/random_engine            iresearch/utils/math/random_engine
 iresearch/utils/{blas,lower_bound,shuffle}  iresearch/utils/math/*

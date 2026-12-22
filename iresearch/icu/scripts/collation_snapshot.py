@@ -6,56 +6,56 @@ keys of the collations that the release touched. Recording a snapshot before the
 comparing it afterwards shows which collations changed and where, so that the changes can be
 checked against the release notes instead of being taken on trust.
 
-    python3 extension/icu/scripts/collation_snapshot.py record before.tsv
+    python3 iresearch/icu/scripts/collation_snapshot.py record before.tsv
     # regenerate the tables and rebuild
-    python3 extension/icu/scripts/collation_snapshot.py record after.tsv
-    python3 extension/icu/scripts/collation_snapshot.py compare before.tsv after.tsv
+    python3 iresearch/icu/scripts/collation_snapshot.py record after.tsv
+    python3 iresearch/icu/scripts/collation_snapshot.py compare before.tsv after.tsv
 
 A snapshot holds one hash per collation per block of code points, which keeps it small while
-still pointing at the characters that changed. Use --duckdb to pick the binary to record with,
-it defaults to build/release/duckdb.
+still pointing at the characters that changed. Use --serenedb to pick the binary to record with,
+it defaults to build/bin/serenedb.
 """
 
 import os
 import subprocess
 import sys
 
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-# scripts -> icu -> extension -> the root of the repository
-ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(SCRIPT_DIR)))
-DEFAULT_DUCKDB = os.path.join(ROOT_DIR, "build", "release", "duckdb")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from generator import from_root  # noqa: E402
+
+DEFAULT_SERENEDB = from_root("build", "bin", "serenedb")
 
 #! the code points of a snapshot row, small enough to point at a script or a block of one
 BLOCK_SIZE = 4096
 MAX_CODEPOINT = 0x110000
 
 
-def query(duckdb, sql):
-    out = subprocess.run([duckdb, "-noheader", "-list", "-c", sql], capture_output=True, text=True)
+def query(serenedb, sql):
+    out = subprocess.run([serenedb, "shell", "-noheader", "-list", "-c", sql], capture_output=True, text=True)
     if out.returncode != 0:
         raise SystemExit(out.stderr.strip())
     return [line.split("|") for line in out.stdout.strip().split("\n") if line]
 
 
-def collations(duckdb):
-    rows = query(duckdb, "select collname from pragma_collations() order by 1")
+def collations(serenedb):
+    rows = query(serenedb, "select collname from pg_collation order by 1")
     # only the collations of the ICU extension have a collate_<name> function
     functions = {
         row[0][len("collate_") :]
         for row in query(
-            duckdb, "select function_name from duckdb_functions() " "where function_name like 'collate\\_%' escape '\\'"
+            serenedb, "select function_name from sdb_functions() where function_name like 'collate\\_%' escape '\\'"
         )
     }
     return [row[0] for row in rows if row[0] in functions]
 
 
-def record(duckdb, path):
-    names = collations(duckdb)
-    sys.stderr.write("recording %d collations with %s\n" % (len(names), duckdb))
+def record(serenedb, path):
+    names = collations(serenedb)
+    sys.stderr.write("recording %d collations with %s\n" % (len(names), serenedb))
     with open(path, "w") as f:
         for name in names:
             rows = query(
-                duckdb,
+                serenedb,
                 """
                 select (i // {block})::int, md5(string_agg(icu_sort_key(chr(i::int), '{name}'), '' order by i))
                 from range(1, {limit}) t(i) where i not between 55296 and 57343 group by 1 order by 1
@@ -116,12 +116,12 @@ def compare(before_path, after_path):
 
 def main():
     args = [arg for arg in sys.argv[1:] if not arg.startswith("--")]
-    duckdb = DEFAULT_DUCKDB
+    serenedb = DEFAULT_SERENEDB
     for arg in sys.argv[1:]:
-        if arg.startswith("--duckdb="):
-            duckdb = arg[len("--duckdb=") :]
+        if arg.startswith("--serenedb="):
+            serenedb = arg[len("--serenedb=") :]
     if len(args) == 2 and args[0] == "record":
-        record(duckdb, args[1])
+        record(serenedb, args[1])
         return 0
     if len(args) == 3 and args[0] == "compare":
         return compare(args[1], args[2])

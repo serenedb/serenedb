@@ -2,7 +2,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "re2/re2.h"
 #include "re2/stringpiece.h"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -125,7 +125,7 @@ idx_t AdvanceOneUTF8Basic(const duckdb_re2::StringPiece &input, idx_t base) {
 	if (base >= input.length()) {
 		return 1; // Out of bounds, just advance one byte
 	}
-	const idx_t char_len = Utf8Proc::ClassifyLead(static_cast<uint8_t>(input[base])).claimed;
+	const idx_t char_len = irs::utf8_utils::ClassifyLead(static_cast<uint8_t>(input[base])).claimed;
 	if (base + char_len > input.length()) {
 		return 1;
 	}
@@ -133,7 +133,7 @@ idx_t AdvanceOneUTF8Basic(const duckdb_re2::StringPiece &input, idx_t base) {
 }
 
 void VerifyUTF8Result(const char *data, idx_t size) {
-	if (!Utf8Proc::IsValid(data, size)) {
+	if (!irs::utf8_utils::IsValid(data, size)) {
 		throw InvalidInputException("Regular expression result is not valid UTF-8 - \\C matched part of a character");
 	}
 }

@@ -29,6 +29,7 @@
 #include <utility>
 #include <vector>
 
+#include "static_init_features.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -273,6 +274,15 @@ TEST(simd_test, baseline_level_turns_off_every_runtime_extension) {
   EXPECT_FALSE(features.sve);
   EXPECT_FALSE(features.sve2);
   EXPECT_EQ(features.sve_bytes, 0);
+}
+
+TEST(simd_test, static_initializers_see_the_detected_features) {
+  const auto features = irs::DetectCpuFeatures();
+  EXPECT_EQ(
+    tests::FeaturesAtStaticInit(),
+    (std::array{features.avx512, features.avx512_vbmi2,
+                features.avx512_vpopcntdq, features.avx512_vnni,
+                features.dotprod, features.i8mm, features.sve, features.sve2}));
 }
 
 TEST(simd_test, mul_add_pairs_sums_adjacent_products) {

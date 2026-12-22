@@ -20,7 +20,7 @@
 #include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_grapheme.hpp"
 
 #include "iresearch/common/case_insensitive_map.hpp"
 
@@ -800,7 +800,7 @@ std::string SQLFormatter::InlineStructLiterals(const std::string &formatted) con
 				}
 				// Merge: line with '{' + space + flat content + space + '}'
 				auto merged = absl::StrCat(line, " ", flat, " }");
-				if (Utf8Proc::RenderWidth(merged) <= config.inline_threshold) {
+				if (irs::utf8_utils::RenderWidth(merged) <= config.inline_threshold) {
 					out.push_back(std::move(merged));
 					i = close_line + 1;
 					continue;
@@ -888,7 +888,7 @@ std::string SQLFormatter::MergeShortClauses(const std::string &formatted) const 
 					// Always merge when there's only one content line — splitting
 					// doesn't save space, it just adds indentation overhead.
 					bool single_content = (content_end == i + 2);
-					if (single_content || Utf8Proc::RenderWidth(merged) <= config.inline_threshold) {
+					if (single_content || irs::utf8_utils::RenderWidth(merged) <= config.inline_threshold) {
 						out.push_back(std::move(merged));
 						i = content_end;
 						continue;
@@ -987,7 +987,7 @@ std::string SQLFormatter::CollapseFirstCondition(const std::string &formatted) c
 		}
 
 		auto merged_first = absl::StrCat(std::string(clause_ind, ' '), trimmed, " ", TrimLeft(lines[i + 1]));
-		if (Utf8Proc::RenderWidth(merged_first) > config.inline_threshold) {
+		if (irs::utf8_utils::RenderWidth(merged_first) > config.inline_threshold) {
 			out.push_back(std::move(lines[i]));
 			i++;
 			continue;
@@ -1399,7 +1399,7 @@ std::string SQLFormatter::ExpandCaseExpressions(const std::string &formatted) co
 		for (idx_t i = 0; i < lines.size(); i++) {
 			const std::string &line = lines[i];
 
-			if (Utf8Proc::RenderWidth(line) <= config.inline_threshold) {
+			if (irs::utf8_utils::RenderWidth(line) <= config.inline_threshold) {
 				out.push_back(std::move(lines[i]));
 				continue;
 			}
@@ -1538,7 +1538,7 @@ std::string SQLFormatter::ExpandLongParenLists(const std::string &formatted) con
 		out.reserve(lines.size());
 
 		for (auto &line : lines) {
-			if (Utf8Proc::RenderWidth(line) <= config.inline_threshold) {
+			if (irs::utf8_utils::RenderWidth(line) <= config.inline_threshold) {
 				out.push_back(std::move(line));
 				continue;
 			}

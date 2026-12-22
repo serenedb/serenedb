@@ -6,13 +6,15 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from icu_data import BreakRules, Dictionary, Normalization, ResourceBundle  # noqa: E402
-from unicode_inputs import (
+from generator import Stamp, from_root  # noqa: E402
+from unicode_inputs import (  # noqa: E402
     CODE_POINT_LIMIT,
+    HELPERS,
     ICU_VERSION,
     UNICODE_VERSION,
     UCD,
     TwoStageTable,
-    Unit,  # noqa: E402
+    Unit,
     format_array,
     format_ranges,
     format_units,
@@ -21,7 +23,15 @@ from unicode_inputs import (
     ranges_of,
 )
 
-OUTPUT = os.path.join("extension", "icu", "text", "generated", "text_data.cpp")
+OUTPUT = from_root("iresearch", "icu", "text", "generated", "text_data.cpp")
+TABLES = from_root("iresearch", "icu", "text", "generated", "text_tables.hpp")
+COLLATION_DATA = from_root("iresearch", "icu", "collation", "generated", "collation_data.cpp")
+STAMP = Stamp(
+    __file__,
+    [*HELPERS, COLLATION_DATA],
+    [OUTPUT, TABLES],
+    [("ICU_VERSION", ICU_VERSION), ("UNICODE_VERSION", UNICODE_VERSION)],
+)
 
 RULE_SETS = [
     ("word", "brkitr/word.brk"),
@@ -351,6 +361,52 @@ def generate_break_locales(package):
 
 HANGUL_S_BASE = 0xAC00
 HANGUL_S_COUNT = 11172
+HANGUL_V_BASE = 0x1161
+HANGUL_V_COUNT = 21
+HANGUL_T_BASE = 0x11A7
+HANGUL_T_COUNT = 28
+
+NORMALIZATION_MODES = 6
+MODE_NFC, MODE_NFD, MODE_NFKC, MODE_NFKD, MODE_NFKC_CF, MODE_STRIP = range(NORMALIZATION_MODES)
+PASSES_SHIFT = 16
+BMP_LIMIT = 0x10000
+
+
+def utf8(c):
+    return chr(c).encode("utf-8", "surrogatepass")
+
+
+def bitmap(code_points, limit):
+    words = [0] * (limit // 64)
+    for c in code_points:
+        words[c // 64] |= 1 << (c % 64)
+    return words
+
+
+def format_table(ctype, name, values, fmt=lambda v: "0x%016X" % v, per_line=8):
+    dims = []
+    probe = values
+    while isinstance(probe, list):
+        dims.append(len(probe))
+        probe = probe[0]
+    out = ["inline constexpr %s %s%s = {" % (ctype, name, "".join("[%d]" % d for d in dims))]
+
+    def emit(rows, indent):
+        for i in range(0, len(rows), per_line):
+            out.append(indent + ", ".join(fmt(v) for v in rows[i : i + per_line]) + ",")
+
+    if isinstance(values[0], list):
+        for row in values:
+            if len(row) <= per_line:
+                out.append("    {" + ", ".join(fmt(v) for v in row) + "},")
+            else:
+                out.append("    {")
+                emit(row, "        ")
+                out.append("    },")
+    else:
+        emit(values, "    ")
+    out.append("};")
+    return out
 
 
 def full_decomposition(c, mappings, compatibility):
@@ -385,10 +441,11 @@ def canonical_order(chars, ccc):
     return chars
 
 
-def generate_normalization(ucd, units):
+def generate_normalization(ucd, units, tables):
     data = ucd.unicode_data()
     ccc = {}
     mappings = {}
+    category = {c: fields[2] for c, fields in data.items()}
     for c, fields in data.items():
         if fields[3] != "0":
             ccc[c] = int(fields[3])
@@ -435,39 +492,58 @@ def generate_normalization(ucd, units):
             raise ValueError("mapping does not fit an entry")
         return offset | (len(chars) << 24)
 
-    entries = [(0, 0, 0, 0)]
+    all_pass = (1 << NORMALIZATION_MODES) - 1
+    entries = [(0, 0, 0, all_pass << PASSES_SHIFT)]
     entry_index = {entries[0]: 0}
     values = [0] * CODE_POINT_LIMIT
+    passes = [all_pass] * CODE_POINT_LIMIT
     for c in range(CODE_POINT_LIMIT):
         if HANGUL_S_BASE <= c < HANGUL_S_BASE + HANGUL_S_COUNT:
-            continue
-        canonical = full_decomposition(c, mappings, False)
-        compat = full_decomposition(c, mappings, True)
-        has_canonical = canonical != [c]
-        has_compat = compat != [c]
-        flags = 0
-        canonical_value = 0
-        compat_value = 0
-        casefold_value = 0
-        if has_canonical:
-            canonical_value = intern(canonical_order(canonical, ccc))
-            flags |= 1
-        if has_compat:
-            compat_value = intern(canonical_order(compat, ccc))
-            flags |= 2
-        if c in casefold:
-            mapped = []
-            for d in casefold[c]:
-                mapped.extend(full_decomposition(d, mappings, False))
-            casefold_value = intern(canonical_order(mapped, ccc))
-            flags |= 4
-        if c in exclusions:
-            flags |= 8
-        if c in nfc_not_yes:
-            flags |= 16
-        if c in nfkc_not_yes:
-            flags |= 32
-        entry = (canonical_value, compat_value, casefold_value, ccc.get(c, 0) | (flags << 8))
+            mask = (1 << MODE_NFC) | (1 << MODE_NFKC) | (1 << MODE_NFKC_CF)
+            entry = (0, 0, 0, mask << PASSES_SHIFT)
+        else:
+            canonical = full_decomposition(c, mappings, False)
+            compat = full_decomposition(c, mappings, True)
+            has_canonical = canonical != [c]
+            has_compat = compat != [c]
+            flags = 0
+            canonical_value = 0
+            compat_value = 0
+            casefold_value = 0
+            if has_canonical:
+                canonical_value = intern(canonical_order(canonical, ccc))
+                flags |= 1
+            if has_compat:
+                compat_value = intern(canonical_order(compat, ccc))
+                flags |= 2
+            if c in casefold:
+                mapped = []
+                for d in casefold[c]:
+                    mapped.extend(full_decomposition(d, mappings, False))
+                casefold_value = intern(canonical_order(mapped, ccc))
+                flags |= 4
+            if c in exclusions:
+                flags |= 8
+            combining = ccc.get(c, 0)
+            mask = 0
+            if c < 0x80:
+                mask = all_pass
+            elif combining == 0:
+                if c not in nfc_not_yes:
+                    mask |= 1 << MODE_NFC
+                if not has_canonical:
+                    mask |= 1 << MODE_NFD
+                if c not in nfkc_not_yes:
+                    mask |= 1 << MODE_NFKC
+                if not has_compat:
+                    mask |= 1 << MODE_NFKD
+                if c not in nfkc_not_yes and c not in casefold:
+                    mask |= 1 << MODE_NFKC_CF
+                composed = (1 << MODE_NFC) | (1 << MODE_NFD)
+                if mask & composed == composed and not category.get(c, "Cn").startswith("M"):
+                    mask |= 1 << MODE_STRIP
+            entry = (canonical_value, compat_value, casefold_value, combining | (flags << 8) | (mask << PASSES_SHIFT))
+        passes[c] = mask
         index = entry_index.get(entry)
         if index is None:
             index = len(entries)
@@ -476,6 +552,37 @@ def generate_normalization(ucd, units):
         values[c] = index
     if len(entries) > 0xFFFF:
         raise ValueError("too many normalization entries")
+    failing = [c for c in range(0x80, CODE_POINT_LIMIT) if passes[c] != all_pass]
+    unsafe_leads = []
+    four_byte_unsafe = []
+    for mode in range(NORMALIZATION_MODES):
+        leads = set()
+        blocks = [0] * 8
+        for c in failing:
+            if passes[c] >> mode & 1:
+                continue
+            encoded = utf8(c)
+            leads.add(encoded[0])
+            if c >= BMP_LIMIT:
+                blocks[encoded[0] & 0x07] |= 1 << (encoded[1] & 0x3F)
+        unsafe_leads.append(bitmap(leads, 256))
+        four_byte_unsafe.append(blocks)
+    bmp_passes = [
+        bitmap((c for c in range(BMP_LIMIT) if passes[c] >> mode & 1), BMP_LIMIT) for mode in range(NORMALIZATION_MODES)
+    ]
+    seconds = [second for _, second, _ in compositions]
+    seconds += range(HANGUL_V_BASE, HANGUL_V_BASE + HANGUL_V_COUNT)
+    seconds += range(HANGUL_T_BASE + 1, HANGUL_T_BASE + HANGUL_T_COUNT)
+    tables += format_table("uint64_t", "normalization_unsafe_leads", unsafe_leads)
+    tables += format_table("uint64_t", "normalization_bmp_passes", bmp_passes)
+    tables += format_table("uint64_t", "normalization_four_byte_unsafe", four_byte_unsafe)
+    tables += format_table(
+        "uint64_t", "normalization_composition_seconds", bitmap((c for c in seconds if c < BMP_LIMIT), BMP_LIMIT)
+    )
+    tables.append("inline constexpr uint32_t normalization_composition_min_second = 0x%X;" % min(seconds))
+    tables += format_table(
+        "uint64_t", "nonspacing_marks_bmp", bitmap((c for c in range(BMP_LIMIT) if category.get(c) == "Mn"), BMP_LIMIT)
+    )
     table = TwoStageTable(values)
     unit = Unit()
     unit.add("I", [v for entry in entries for v in entry])
@@ -501,15 +608,8 @@ CASE_ABOVE = 2
 CASE_OTHER_ACCENT = 3
 
 
-def generate_case(ucd, units):
+def generate_case(ucd, units, tables):
     data = ucd.unicode_data()
-    simple_upper = {}
-    simple_lower = {}
-    for c, fields in data.items():
-        if fields[12]:
-            simple_upper[c] = int(fields[12], 16)
-        if fields[13]:
-            simple_lower[c] = int(fields[13], 16)
     full_lower = {}
     full_upper = {}
     for fields in ucd.lines("SpecialCasing.txt"):
@@ -545,7 +645,7 @@ def generate_case(ucd, units):
             return intern(full[c])
         return 0
 
-    entries = [(0,) * 6]
+    entries = [(0,) * 4]
     entry_index = {entries[0]: 0}
     values = [0] * CODE_POINT_LIMIT
     for c in range(CODE_POINT_LIMIT):
@@ -564,8 +664,6 @@ def generate_case(ucd, units):
         elif combining != 0:
             flags |= CASE_OTHER_ACCENT << CASE_DOT_SHIFT
         entry = (
-            (simple_lower.get(c, c) - c) & 0xFFFFFFFF,
-            (simple_upper.get(c, c) - c) & 0xFFFFFFFF,
             full_value(c, full_lower),
             full_value(c, full_upper),
             full_value(c, full_fold),
@@ -579,6 +677,28 @@ def generate_case(ucd, units):
         values[c] = index
     if len(entries) > 0xFFFF:
         raise ValueError("too many case entries")
+    two_byte = [[0] * 8 for _ in range(0x80)]
+    for c in range(0x80, 0x800):
+        folded = full_fold.get(c, [c])
+        encoded = b"".join(utf8(d) for d in folded)
+        expands = 0x80 if len(folded) > 1 else 0
+        two_byte.append([len(encoded) | expands] + list(encoded) + [0] * (7 - len(encoded)))
+    leads = set()
+    three_byte = [0] * 16
+    four_byte = [0] * 8
+    for c in full_fold:
+        if c < 0x80:
+            continue
+        encoded = utf8(c)
+        leads.add(encoded[0])
+        if c >= BMP_LIMIT:
+            four_byte[encoded[0] & 0x07] |= 1 << (encoded[1] & 0x3F)
+        elif c >= 0x800:
+            three_byte[encoded[0] & 0x0F] |= 1 << (encoded[1] & 0x3F)
+    tables += format_table("uint64_t", "fold_unsafe_leads", bitmap(leads, 256))
+    tables += format_table("uint64_t", "fold_three_byte_unsafe", three_byte)
+    tables += format_table("uint64_t", "fold_four_byte_unsafe", four_byte)
+    tables += format_table("uint8_t", "fold_two_byte", two_byte, fmt=lambda v: "0x%02X" % v)
     table = TwoStageTable(values)
     unit = Unit()
     unit.add("I", [v for entry in entries for v in entry])
@@ -689,11 +809,6 @@ def generate_locales():
     return out
 
 
-COLLATION_DATA = os.environ.get(
-    "TEXT_COLLATION_DATA", os.path.join("extension", "icu", "collation", "generated", "collation_data.cpp")
-)
-
-
 def read_collation_names():
     source = open(COLLATION_DATA, encoding="utf-8").read()
     start = source.index("const CollationInfo collation_infos[] = {")
@@ -782,12 +897,42 @@ HEADER = """//===---------------------------------------------------------------
 //
 // text_data.cpp
 //
-// This file is generated by extension/icu/scripts/generate_text_data.py
+// This file is generated by iresearch/icu/scripts/generate_text_data.py
 // from the ICU %s data package and sources and UCD %s. Do not edit.
 //
 //===----------------------------------------------------------------------===//
 
-#include "text_data.hpp"
+#include "iresearch/icu/text/text_data.hpp"
+
+namespace duckdb {
+namespace text {
+"""
+
+TABLES_HEADER = """////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+// Generated by iresearch/icu/scripts/generate_text_data.py from UCD %s. Do not edit.
+
+#pragma once
+
+#include <cstdint>
 
 namespace duckdb {
 namespace text {
@@ -795,6 +940,8 @@ namespace text {
 
 
 def main():
+    if sys.argv[1:] == ["--check"]:
+        return STAMP.check()
     package = load_icu_package()
     ucd = UCD()
     units = []
@@ -811,8 +958,9 @@ def main():
     out.append("")
     out += generate_dictionaries(package, units)
     out.append("")
-    normalization_unit = generate_normalization(ucd, units)
-    case_unit = generate_case(ucd, units)
+    tables = [TABLES_HEADER % UNICODE_VERSION]
+    normalization_unit = generate_normalization(ucd, units, tables)
+    case_unit = generate_case(ucd, units, tables)
     out += generate_greek_upper()
     out.append("")
     out += generate_locales()
@@ -827,11 +975,16 @@ def main():
     out.append("")
     out.append("} // namespace text")
     out.append("} // namespace duckdb")
-    os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
-    with open(OUTPUT, "w", encoding="utf-8") as handle:
-        handle.write("\n".join(out) + "\n")
-    print("wrote %s" % OUTPUT)
+    tables.append("")
+    tables.append("} // namespace text")
+    tables.append("} // namespace duckdb")
+    for path, lines in ((OUTPUT, out), (TABLES, tables)):
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+        print("wrote %s" % path)
+    STAMP.write()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

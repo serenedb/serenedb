@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: strip_accents() and nfc_normalize() of values that they change and that they keep, below and above the 12-byte inline size of a string
+
+query
+SELECT strip_accents('мир'), strip_accents('привет, мир'), strip_accents('é'), strip_accents('Crème brûlée, naïve'), strip_accents('ascii only, long enough')
+----
+мир	привет, мир	e	Creme brulee, naive	ascii only, long enough
+
+query
+SELECT nfc_normalize('e' || chr(769)) = chr(233), nfc_normalize(repeat('e' || chr(769), 5)) = repeat(chr(233), 5), nfc_normalize('привет, мир'), nfc_normalize('мир')
+----
+t	t	привет, мир	мир
+
+query
+SELECT count(*) FILTER (WHERE strip_accents(s) <> replace(s, chr(769), '')), count(*) FILTER (WHERE nfc_normalize(s) <> replace(s, 'e' || chr(769), chr(233))) FROM (SELECT repeat('Ж', i % 9) || repeat('e' || chr(769), i % 4) AS s FROM range(100) t(i))
+----
+0	0

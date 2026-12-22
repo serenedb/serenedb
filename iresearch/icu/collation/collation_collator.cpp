@@ -3,7 +3,7 @@
 #include "iresearch/icu/collation/collation_data.hpp"
 #include "iresearch/icu/collation/collation_normalizer.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/strings/ascii.h>
 
@@ -1005,7 +1005,7 @@ bool Collator::GetFastElements(const char *data, idx_t size, CollationBuffer &bu
 			position++;
 		} else if (byte >= 0xC2 && byte < 0xE0 && position + 1 < size) {
 			auto trail = static_cast<uint8_t>(data[position + 1]);
-			if (!Utf8Proc::IsContinuation(trail)) {
+			if (!irs::utf8_utils::IsContinuation(trail)) {
 				return false;
 			}
 			codepoint = ((byte & 0x1FU) << 6) | (trail & 0x3FU);
@@ -1054,7 +1054,7 @@ bool Collator::GetFastSortKey(const char *data, idx_t size, CollationBuffer &buf
 				position++;
 			} else if (byte >= 0xC2 && byte < 0xE0 && position + 1 < size) {
 				auto trail = static_cast<uint8_t>(data[position + 1]);
-				if (!Utf8Proc::IsContinuation(trail)) {
+				if (!irs::utf8_utils::IsContinuation(trail)) {
 					return false;
 				}
 				codepoint = ((byte & 0x1FU) << 6) | (trail & 0x3FU);

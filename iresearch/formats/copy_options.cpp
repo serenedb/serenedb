@@ -8,7 +8,7 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 #include "fast_float/fast_float.h"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -845,7 +845,7 @@ std::vector<std::pair<std::string, std::string>> CopyOptionKeyValues(const Value
 			throw BinderException("Metadata value for key \"%s\" must not be NULL", key);
 		}
 		auto bytes = value.type().id() == LogicalTypeId::BLOB ? StringValue::Get(value) : value.ToString();
-		if (text && !Utf8Proc::IsValid(bytes.data(), bytes.size())) {
+		if (text && !irs::utf8_utils::IsValid(bytes.data(), bytes.size())) {
 			throw BinderException("Metadata value for key \"%s\" is not valid UTF-8", key);
 		}
 		if (text && bytes.find('\0') != std::string::npos) {

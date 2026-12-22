@@ -1,7 +1,7 @@
 # PostgreSQL regression tests
 
 PostgreSQL's own regression suite (`src/test/regress` of the release in the
-`third_party/postgres` fork) run against serened the way `pg_regress` runs it
+`third_party/postgres` submodule) run against serened the way `pg_regress` runs it
 against PostgreSQL: each file through `psql` 18, compared statement by statement
 with PostgreSQL's expected output. It measures how much of PostgreSQL's behaviour
 SereneDB shares and keeps that from slipping back.
@@ -40,8 +40,8 @@ keeps it.
 ## Running
 
 The suite is opt-in: `test.py` runs it only when asked. It needs `psql` 18
-(`postgresql-client-18`, the version of the expected outputs) on the `PATH` and the
-fork checked out (`git submodule update --init third_party/postgres`).
+(`postgresql-client-18`, the version of the expected outputs) on the `PATH`; `test.py`
+checks out the `third_party/postgres` submodule, which a plain checkout leaves out.
 
 ```bash
 scripts/ci/test.py --build-dir build_clangd --suite pg-regress                         # every file

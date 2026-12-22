@@ -83,7 +83,7 @@ raycast_result raycast_fast(const vertex_xy &prev, const vertex_xy &next, const 
 
 // TODO: Make robust
 point_in_polygon_result vertex_in_ring(const vertex_xy &vert, const geometry &ring) {
-	SGL_ASSERT(ring.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(ring.get_type() == geometry_type::LINESTRING);
 
 	if (ring.get_vertex_count() < 3) {
 		// Degenerate case, should not happen
@@ -210,7 +210,7 @@ namespace sgl {
 namespace {
 
 double vertex_array_length(const geometry &geom) {
-	SGL_ASSERT(geom.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(geom.get_type() == geometry_type::LINESTRING);
 
 	const auto v_count = geom.get_vertex_count();
 	const auto v_array = geom.get_vertex_array();
@@ -239,7 +239,7 @@ double vertex_array_length(const geometry &geom) {
 }
 
 double vertex_array_signed_area(const geometry &geom) {
-	SGL_ASSERT(geom.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(geom.get_type() == geometry_type::LINESTRING);
 
 	const auto v_count = geom.get_vertex_count();
 	const auto v_array = geom.get_vertex_array();
@@ -729,7 +729,7 @@ int32_t ops::get_max_surface_dimension(const geometry &geom, const bool ignore_e
 void ops::visit_point_geometries(const geometry &geom, void *state,
                                  void (*callback)(void *state, const geometry &part)) {
 	visit_points(geom, [state, callback](const geometry &part) {
-		SGL_ASSERT(part.get_type() == geometry_type::POINT);
+		D_ASSERT(part.get_type() == geometry_type::POINT);
 		callback(state, part);
 	});
 }
@@ -737,7 +737,7 @@ void ops::visit_point_geometries(const geometry &geom, void *state,
 void ops::visit_linestring_geometries(const geometry &geom, void *state,
                                       void (*callback)(void *state, const geometry &part)) {
 	visit_lines(geom, [state, callback](const geometry &part) {
-		SGL_ASSERT(part.get_type() == geometry_type::LINESTRING);
+		D_ASSERT(part.get_type() == geometry_type::LINESTRING);
 		callback(state, part);
 	});
 }
@@ -745,7 +745,7 @@ void ops::visit_linestring_geometries(const geometry &geom, void *state,
 void ops::visit_polygon_geometries(const geometry &geom, void *state,
                                    void (*callback)(void *state, const geometry &part)) {
 	visit_polygons(geom, [state, callback](const geometry &part) {
-		SGL_ASSERT(part.get_type() == geometry_type::POLYGON);
+		D_ASSERT(part.get_type() == geometry_type::POLYGON);
 		callback(state, part);
 	});
 }
@@ -759,7 +759,7 @@ void ops::visit_polygon_geometries(const geometry &geom, void *state,
 namespace sgl {
 
 bool linestring::is_closed(const geometry &geom) {
-	SGL_ASSERT(geom.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(geom.get_type() == geometry_type::LINESTRING);
 
 	if (geom.get_vertex_count() < 2) {
 		return false;
@@ -773,7 +773,7 @@ bool linestring::is_closed(const geometry &geom) {
 }
 
 bool multi_linestring::is_closed(const geometry &geom) {
-	SGL_ASSERT(geom.get_type() == geometry_type::MULTI_LINESTRING);
+	D_ASSERT(geom.get_type() == geometry_type::MULTI_LINESTRING);
 
 	const auto tail = geom.get_last_part();
 	if (!tail) {
@@ -1211,8 +1211,8 @@ public:
 	}
 
 	void assign_and_give_ownership(geometry &geom) {
-		SGL_ASSERT(geom.get_type() == geometry_type::LINESTRING || geom.get_type() == geometry_type::POINT);
-		SGL_ASSERT(geom.get_vertex_width() == vertex_width);
+		D_ASSERT(geom.get_type() == geometry_type::LINESTRING || geom.get_type() == geometry_type::POINT);
+		D_ASSERT(geom.get_vertex_width() == vertex_width);
 
 		geom.set_vertex_array(vertex_array, vertex_count);
 		vertex_array = nullptr; // Transfer ownership to the geometry
@@ -1394,9 +1394,9 @@ void linestring::locate_between(allocator &alloc, const geometry &linear_geom, d
 
 // TODO: Make use of prepared geometry to accelerate this operation
 double linestring::line_locate_point(const geometry &line_geom, const geometry &point_geom) {
-	SGL_ASSERT(line_geom.get_type() == geometry_type::LINESTRING);
-	SGL_ASSERT(point_geom.get_type() == geometry_type::POINT);
-	SGL_ASSERT(!line_geom.is_empty() && !point_geom.is_empty());
+	D_ASSERT(line_geom.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(point_geom.get_type() == geometry_type::POINT);
+	D_ASSERT(!line_geom.is_empty() && !point_geom.is_empty());
 
 	const auto point = point_geom.get_vertex_xy(0);
 
@@ -1703,7 +1703,7 @@ void ops::locate_along(allocator &alloc, const geometry &geom, double measure, d
 		} break;
 		default:
 			// Unsupported geometry type
-			SGL_ASSERT(false);
+			D_ASSERT(false);
 			return;
 		}
 	});
@@ -1748,7 +1748,7 @@ void ops::locate_between(allocator &alloc, const geometry &geom, double measure_
 		} break;
 		default:
 			// Unsupported geometry type
-			SGL_ASSERT(false);
+			D_ASSERT(false);
 			return;
 		}
 	});
@@ -1995,7 +1995,7 @@ static void handle_points(void *state, geometry *geom) {
 		geom->filter_parts(state, select_points, handle_points);
 		break;
 	default:
-		SGL_ASSERT(false);
+		D_ASSERT(false);
 		break;
 	}
 }
@@ -2023,7 +2023,7 @@ static void handle_lines(void *state, geometry *geom) {
 		geom->filter_parts(state, select_lines, handle_lines);
 		break;
 	default:
-		SGL_ASSERT(false);
+		D_ASSERT(false);
 		break;
 	}
 }
@@ -2051,7 +2051,7 @@ static void handle_polygons(void *state, geometry *geom) {
 		geom->filter_parts(state, select_polygons, handle_polygons);
 		break;
 	default:
-		SGL_ASSERT(false);
+		D_ASSERT(false);
 		break;
 	}
 }
@@ -2106,8 +2106,8 @@ struct distance_result {
 };
 
 bool distance_point_point(const geometry &lhs, const geometry &rhs, distance_result &result) {
-	SGL_ASSERT(lhs.get_type() == geometry_type::POINT);
-	SGL_ASSERT(rhs.get_type() == geometry_type::POINT);
+	D_ASSERT(lhs.get_type() == geometry_type::POINT);
+	D_ASSERT(rhs.get_type() == geometry_type::POINT);
 
 	if (lhs.is_empty() || rhs.is_empty()) {
 		// If either point is empty, return false;
@@ -2129,8 +2129,8 @@ bool distance_point_point(const geometry &lhs, const geometry &rhs, distance_res
 }
 
 bool distance_point_lines(const geometry &lhs, const geometry &rhs, distance_result &result) {
-	SGL_ASSERT(lhs.get_type() == geometry_type::POINT);
-	SGL_ASSERT(rhs.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(lhs.get_type() == geometry_type::POINT);
+	D_ASSERT(rhs.get_type() == geometry_type::LINESTRING);
 
 	if (lhs.is_empty() || rhs.is_empty()) {
 		return false;
@@ -2164,7 +2164,7 @@ bool distance_point_lines(const geometry &lhs, const geometry &rhs, distance_res
 
 	const auto rhs_vertex_width = rhs.get_vertex_width();
 
-	SGL_ASSERT(rhs_vertex_count >= 2);
+	D_ASSERT(rhs_vertex_count >= 2);
 
 	for (size_t v_idx = 1; v_idx < rhs_vertex_count; v_idx++) {
 		vertex_xy rhs_vertex_next;
@@ -2179,8 +2179,8 @@ bool distance_point_lines(const geometry &lhs, const geometry &rhs, distance_res
 }
 
 bool distance_point_polyg(const geometry &lhs, const geometry &rhs, distance_result &result) {
-	SGL_ASSERT(lhs.get_type() == geometry_type::POINT);
-	SGL_ASSERT(rhs.get_type() == geometry_type::POLYGON);
+	D_ASSERT(lhs.get_type() == geometry_type::POINT);
+	D_ASSERT(rhs.get_type() == geometry_type::POLYGON);
 
 	if (lhs.is_empty() || rhs.is_empty()) {
 		// If either point or polygon is empty, return false;
@@ -2214,8 +2214,8 @@ bool distance_point_polyg(const geometry &lhs, const geometry &rhs, distance_res
 }
 
 bool distance_lines_lines(const geometry &lhs, const geometry &rhs, distance_result &result) {
-	SGL_ASSERT(lhs.get_type() == geometry_type::LINESTRING);
-	SGL_ASSERT(rhs.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(lhs.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(rhs.get_type() == geometry_type::LINESTRING);
 
 	if (lhs.is_empty() || rhs.is_empty()) {
 		// If either linestring is empty, return false;
@@ -2280,7 +2280,7 @@ bool distance_lines_lines(const geometry &lhs, const geometry &rhs, distance_res
 		return true;
 	}
 
-	SGL_ASSERT(lhs_vertex_count >= 2 && rhs_vertex_count >= 2);
+	D_ASSERT(lhs_vertex_count >= 2 && rhs_vertex_count >= 2);
 
 	// Otherwise, we have two linestrings with at least 2 vertices each
 	memcpy(&lhs_prev, lhs_vertex_array, sizeof(vertex_xy));
@@ -2304,8 +2304,8 @@ bool distance_lines_lines(const geometry &lhs, const geometry &rhs, distance_res
 }
 
 bool distance_lines_polyg(const geometry &lhs, const geometry &rhs, distance_result &result) {
-	SGL_ASSERT(lhs.get_type() == geometry_type::LINESTRING);
-	SGL_ASSERT(rhs.get_type() == geometry_type::POLYGON);
+	D_ASSERT(lhs.get_type() == geometry_type::LINESTRING);
+	D_ASSERT(rhs.get_type() == geometry_type::POLYGON);
 
 	if (lhs.is_empty() || rhs.is_empty()) {
 		// If either linestring or polygon is empty, return false;
@@ -2344,8 +2344,8 @@ bool distance_lines_polyg(const geometry &lhs, const geometry &rhs, distance_res
 }
 
 bool distance_polyg_polyg(const geometry &lhs, const geometry &rhs, distance_result &result) {
-	SGL_ASSERT(lhs.get_type() == geometry_type::POLYGON);
-	SGL_ASSERT(rhs.get_type() == geometry_type::POLYGON);
+	D_ASSERT(lhs.get_type() == geometry_type::POLYGON);
+	D_ASSERT(rhs.get_type() == geometry_type::POLYGON);
 
 	if (lhs.is_empty() || rhs.is_empty()) {
 		// If either polygon is empty, return false;
@@ -2392,8 +2392,8 @@ bool distance_polyg_polyg(const geometry &lhs, const geometry &rhs, distance_res
 }
 
 bool distance_dispatch(const geometry &lhs, const geometry &rhs, distance_result &result) {
-	SGL_ASSERT(!lhs.is_multi_geom());
-	SGL_ASSERT(!rhs.is_multi_geom());
+	D_ASSERT(!lhs.is_multi_geom());
+	D_ASSERT(!rhs.is_multi_geom());
 
 	switch (lhs.get_type()) {
 	case geometry_type::POINT:
@@ -2770,7 +2770,7 @@ static char *resize_vertices(allocator &alloc, geometry &geom, bool set_z, bool 
 			return target_data;
 		}
 		default:
-			SGL_ASSERT(false);
+			D_ASSERT(false);
 			return nullptr;
 		}
 	}
@@ -2820,7 +2820,7 @@ static char *resize_vertices(allocator &alloc, geometry &geom, bool set_z, bool 
 			return target_data;
 		}
 		default:
-			SGL_ASSERT(false);
+			D_ASSERT(false);
 			return nullptr;
 		}
 	}
@@ -2872,7 +2872,7 @@ static char *resize_vertices(allocator &alloc, geometry &geom, bool set_z, bool 
 			return target_data;
 		}
 		default:
-			SGL_ASSERT(false);
+			D_ASSERT(false);
 			return nullptr;
 		}
 	}
@@ -2922,12 +2922,12 @@ static char *resize_vertices(allocator &alloc, geometry &geom, bool set_z, bool 
 			return source_data;
 		}
 		default:
-			SGL_ASSERT(false);
+			D_ASSERT(false);
 			return nullptr;
 		}
 	}
 	default:
-		SGL_ASSERT(false);
+		D_ASSERT(false);
 		return nullptr;
 	}
 }
@@ -2938,7 +2938,7 @@ void force_zm(allocator &alloc, geometry &geom, const bool set_z, const bool set
 	    geom,
 	    [&](geometry &part) {
 		    if (!part.is_multi_part() && !part.is_empty()) {
-			    SGL_ASSERT(part.get_type() == geometry_type::LINESTRING || part.get_type() == geometry_type::POINT);
+			    D_ASSERT(part.get_type() == geometry_type::LINESTRING || part.get_type() == geometry_type::POINT);
 
 			    // Single part geometry, resize vertices
 			    const auto target_data = resize_vertices(alloc, part, set_z, set_m, default_z, default_m);
@@ -3106,7 +3106,7 @@ point_in_polygon_result prepared_geometry::contains(const vertex_xy &vert) const
 		const auto &box = level.entry_array[entry];
 
 		// Check if the vertex is in the box y-slice
-		SGL_ASSERT(box.min.y <= box.max.y);
+		D_ASSERT(box.min.y <= box.max.y);
 		if (box.min.y <= vert.y && box.max.y >= vert.y) {
 			if (depth != index.level_count - 1) {
 				// We are not at a leaf, so go downwards
@@ -3377,7 +3377,7 @@ static double segment_segment_dist_sq(const vertex_xy &a1, const vertex_xy &a2, 
 static bool try_get_prepared_distance_lines(const prepared_geometry &lhs, const prepared_geometry &rhs,
                                             double &distance) {
 
-	SGL_ASSERT(lhs.is_prepared() && rhs.is_prepared());
+	D_ASSERT(lhs.is_prepared() && rhs.is_prepared());
 
 	if (lhs.is_empty() || rhs.is_empty()) {
 		return false; // No distance to compute
@@ -3539,7 +3539,7 @@ static bool try_get_prepared_distance_lines(const prepared_geometry &lhs, const 
 				}
 			}
 		} else {
-			SGL_ASSERT(!lhs_is_leaf && !rhs_is_leaf);
+			D_ASSERT(!lhs_is_leaf && !rhs_is_leaf);
 
 			const auto lhs_box = lhs.index.level_array[pair.lhs_level].entry_array[pair.lhs_entry];
 			const auto rhs_box = rhs.index.level_array[pair.rhs_level].entry_array[pair.rhs_entry];
@@ -3701,8 +3701,8 @@ bool wkt_reader::try_parse(geometry &out, const char *buf_arg, const char *end_a
 	error = nullptr;
 
 	// These need to be set by the caller
-	SGL_ASSERT(buf != nullptr);
-	SGL_ASSERT(end != nullptr);
+	D_ASSERT(buf);
+	D_ASSERT(end);
 
 	geometry *root = &out;
 	geometry *geom = root;
@@ -3936,7 +3936,7 @@ bool wkt_reader::try_parse(geometry &out, const char *buf_arg, const char *end_a
 				return true;
 			}
 
-			SGL_ASSERT(parent->get_type() == geometry_type::GEOMETRY_COLLECTION);
+			D_ASSERT(parent->get_type() == geometry_type::GEOMETRY_COLLECTION);
 
 			if (match_char(',')) {
 				// The geometry collection is not done yet, add another sibling
@@ -4272,7 +4272,7 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 			const auto parent = geom->get_parent();
 
 			if (stack_depth == 0) {
-				SGL_ASSERT(parent == nullptr);
+				D_ASSERT(!parent);
 				if (pos == end) {
 					return true;
 				}
@@ -4280,7 +4280,7 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 				return false;
 			}
 
-			SGL_ASSERT(parent != nullptr);
+			D_ASSERT(parent);
 
 			// Check that we are of the right type
 			const auto ptype = parent->get_type();

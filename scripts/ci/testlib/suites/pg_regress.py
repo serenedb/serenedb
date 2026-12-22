@@ -19,9 +19,14 @@ def results_dir(ctx, target):
     return ctx.out_dir / "pg-regress" / target
 
 
+def schedule(ctx):
+    services.check_out(ctx.root, "third_party/postgres")
+    return regress.schedule(regress.REGRESS)
+
+
 def pg_regress_units(ctx, args, skips):
     units = []
-    for test in regress.schedule(regress.REGRESS):
+    for test in schedule(ctx):
         uid = f"pg-regress:{test}"
         skip = skipped(skips, uid)
         if skip:
@@ -35,7 +40,7 @@ def pg_regress_units(ctx, args, skips):
 
 def postgres_units(ctx, args, skips):
     units = []
-    for i, test in enumerate(regress.schedule(regress.REGRESS)):
+    for i, test in enumerate(schedule(ctx)):
         uid = f"{POSTGRES_UNITS}{test}"
         skip = skipped(skips, uid)
         if skip:

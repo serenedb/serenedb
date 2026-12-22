@@ -167,8 +167,7 @@ int strtodt(date_t *dest, char *s) {
 	}
 
 	if (sscanf(s, "%4d-%d-%d", &dest->year, &dest->month, &dest->day) != 3) {
-		fprintf(stderr, "ERROR: Invalid string to date conversion in strtodt\n");
-		nRetCode = -1;
+		INTERNAL("Invalid string to date conversion in strtodt");
 	}
 
 	dest->julian = dttoj(dest);
@@ -189,21 +188,6 @@ int strtodt(date_t *dest, char *s) {
  * Assumptions:
  * Side Effects:
  * TODO: 20000110 Need to handle more than Y4MD-
- */
-
-/*
- * Routine: date_init
- * Purpose: set the date handling parameters
- * Algorithm:
- * Data Structures:
- *
- * Params: None
- * Returns: int; 0 on success
- * Called By:
- * Calls:
- * Assumptions:
- * Side Effects:
- * TODO: None
  */
 
 /*

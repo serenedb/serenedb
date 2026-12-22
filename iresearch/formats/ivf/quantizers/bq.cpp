@@ -20,10 +20,10 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/random/distributions.h>
+#include <absl/random/internal/pcg_engine.h>
 
 #include <cmath>
 #include <limits>
-#include <pcg_random.hpp>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 
@@ -523,7 +523,7 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
   uint64_t _count = 0;
   std::vector<float> _sample;
   uint64_t _seen = 0;
-  pcg32 _rng{kBqSampleSeed};
+  absl::random_internal::pcg32_oneseq_engine _rng{kBqSampleSeed};
   bool _ready = false;
   bool _normalized = true;
   std::vector<double> _cell_count;

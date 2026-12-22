@@ -12,7 +12,7 @@
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -530,7 +530,7 @@ string_t ParquetVariantNode::GetString() const {
 			//! Keep the raw bytes - the value is emitted as a BLOB (base64 conversion happens at JSON time)
 			return str;
 		}
-		if (!Utf8Proc::IsValid(str.GetData(), str.GetSize())) {
+		if (!irs::utf8_utils::IsValid(str.GetData(), str.GetSize())) {
 			throw IOException("Can't decode Variant string, it isn't valid UTF8");
 		}
 		return str;
@@ -541,7 +541,7 @@ string_t ParquetVariantNode::GetString() const {
 	if (value_metadata.basic_type == VariantBasicType::SHORT_STRING) {
 		auto string_data = const_char_ptr_cast(payload);
 		CheckBinaryRead(payload, value_metadata.string_size, binary_end);
-		if (!Utf8Proc::IsValid(string_data, value_metadata.string_size)) {
+		if (!irs::utf8_utils::IsValid(string_data, value_metadata.string_size)) {
 			throw IOException("Can't decode Variant short-string, string isn't valid UTF8");
 		}
 		return string_t(string_data, value_metadata.string_size);
@@ -553,7 +553,7 @@ string_t ParquetVariantNode::GetString() const {
 		//! Keep the raw bytes - the value is emitted as a BLOB (base64 conversion happens at JSON time)
 		return string_t(string_data, size);
 	}
-	if (!Utf8Proc::IsValid(string_data, size)) {
+	if (!irs::utf8_utils::IsValid(string_data, size)) {
 		throw IOException("Can't decode Variant string, it isn't valid UTF8");
 	}
 	return string_t(string_data, size);

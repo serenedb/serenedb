@@ -57,9 +57,9 @@
 #include <iresearch/utils/utf8_utils.hpp>
 #include <limits>
 #include <optional>
-#include <utf8proc_wrapper.hpp>
 
 #include "connector/common.h"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "pg/catalog/oids.h"
 #include "pg/sql_utils.h"
 
@@ -347,7 +347,7 @@ void ConvertToFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
               ERR_MSG(
                 "character with byte sequence ",
                 ByteSequence(text.substr(converted.count),
-                             duckdb::Utf8Proc::ClassifyLead(
+                             irs::utf8_utils::ClassifyLead(
                                static_cast<uint8_t>(text[converted.count]))
                                .claimed),
                 " in encoding \"UTF8\" has no equivalent in encoding "
@@ -668,7 +668,7 @@ std::vector<FormatPiece> ParseFormat(std::string_view fmt,
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("unrecognized format() type specifier \"",
-                  fmt.substr(i - 1, duckdb::Utf8Proc::ClassifyLead(
+                  fmt.substr(i - 1, irs::utf8_utils::ClassifyLead(
                                       static_cast<uint8_t>(piece.type))
                                       .claimed),
                   "\""),
@@ -1162,7 +1162,7 @@ void RegexpInstrFunction(duckdb::DataChunk& args,
 }
 
 bool IsCharBoundary(const char* it, const char* end) {
-  return it == end || !duckdb::Utf8Proc::IsContinuation(*it);
+  return it == end || !irs::utf8_utils::IsContinuation(*it);
 }
 
 void VerifyWholeCharacters(re2::StringPiece part, re2::StringPiece input) {

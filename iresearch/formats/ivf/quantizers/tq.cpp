@@ -19,17 +19,16 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <faiss/impl/ScalarQuantizer.h>
-#include <faiss/utils/random.h>
+#include <absl/random/internal/pcg_engine.h>
 
 #include <cmath>
 #include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <numbers>
 #include <optional>
-#include <pcg_random.hpp>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
+#include "iresearch/formats/ivf/random.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/utils/shuffle.hpp"
 
@@ -39,7 +38,6 @@ namespace {
 constexpr uint32_t kByteLutSize = 256;
 constexpr size_t kPairLutSize = size_t{kByteLutSize} * kByteLutSize;
 
-constexpr uint8_t kTurboQuantQjlFwht = 0;
 constexpr uint8_t kTurboQuantLayout = 3;
 constexpr uint32_t kTurboQuantDimStep = 16;
 constexpr size_t kTurboQuantMixRounds = 2;
@@ -86,44 +84,58 @@ std::optional<TurboQuantBits> MakeTurboQuantBits(uint32_t nb_bits,
   }
 }
 
-std::optional<faiss::ScalarQuantizer::QuantizerType> FaissTurboQuantType(
-  uint32_t bits, bool full) noexcept {
-  using QT = faiss::ScalarQuantizer::QuantizerType;
-  if (full) {
-    return bits == 4 ? std::optional{QT::QT_5bit_tq} : std::nullopt;
-  }
-  switch (bits) {
-    case 1:
-      return QT::QT_1bit_tqmse;
-    case 2:
-      return QT::QT_2bit_tqmse;
-    case 4:
-      return QT::QT_4bit_tqmse;
-    default:
-      return std::nullopt;
-  }
+constexpr float kLloydMax1[] = {
+  -0.797884560802865f,
+  0.797884560802865f,
+  0.000000000000000f,
+};
+
+constexpr float kLloydMax2[] = {
+  -1.510417608499078f, -0.452780034636484f, 0.452780034636483f,
+  1.510417608499078f,  -0.981598821567781f, 0.000000000000000f,
+  0.981598821567781f,
+};
+
+constexpr float kLloydMax4[] = {
+  -2.732589570994957f, -2.069017226531159f, -1.618046386021649f,
+  -1.256231197346957f, -0.942340456486774f, -0.656759118532318f,
+  -0.388048299490198f, -0.128395029851116f, 0.128395029851116f,
+  0.388048299490198f,  0.656759118532318f,  0.942340456486773f,
+  1.256231197346959f,  1.618046386021649f,  2.069017226531160f,
+  2.732589570994943f,  -2.400803398763058f, -1.843531806276404f,
+  -1.437138791684303f, -1.099285826916865f, -0.799549787509546f,
+  -0.522403709011258f, -0.258221664670657f, 0.000000000000000f,
+  0.258221664670657f,  0.522403709011258f,  0.799549787509546f,
+  1.099285826916866f,  1.437138791684304f,  1.843531806276404f,
+  2.400803398763051f,
+};
+
+bool TurboQuantTableBits(uint32_t bits, bool full) noexcept {
+  return full ? bits == 4 : bits == 1 || bits == 2 || bits == 4;
 }
 
-void TrainTurboQuant(faiss::ScalarQuantizer& sq, uint64_t seed) {
-  using QT = faiss::ScalarQuantizer::QuantizerType;
-  sq.turboq_refine.seed = seed;
-  sq.turboq_refine.qjl_type = kTurboQuantQjlFwht;
-  sq.train(0, nullptr);
-  switch (sq.qtype) {
-    case QT::QT_1bit_tqmse:
-    case QT::QT_2bit_tqmse:
-    case QT::QT_3bit_tqmse:
-    case QT::QT_4bit_tqmse:
-    case QT::QT_8bit_tqmse: {
-      const float unit = std::sqrt(static_cast<float>(sq.d));
-      for (auto& v : sq.trained) {
-        v *= unit;
-      }
-      break;
+std::vector<float> TurboQuantTable(uint32_t rd, uint32_t bits, bool full) {
+  const std::span<const float> table = [&] -> std::span<const float> {
+    switch (bits) {
+      case 1:
+        return kLloydMax1;
+      case 2:
+        return kLloydMax2;
+      default:
+        return kLloydMax4;
     }
-    default:
-      break;
+  }();
+  if (full) {
+    return {table.begin(), table.end()};
   }
+  const float scale = 1.0f / std::sqrt(static_cast<float>(rd));
+  const float unit = std::sqrt(static_cast<float>(rd));
+  std::vector<float> out(table.size());
+  for (size_t i = 0; i < table.size(); ++i) {
+    const float scaled = table[i] * scale;
+    out[i] = scaled * unit;
+  }
+  return out;
 }
 
 float TurboQuantNorm(const float* v, uint32_t d) {
@@ -140,11 +152,11 @@ uint32_t TurboQuantDim(uint32_t d) noexcept {
 class TurboQuantRotation {
  public:
   TurboQuantRotation(uint32_t rd, int64_t seed) : _rd{rd}, _signs(rd) {
-    faiss::rand_signs(_signs.data(), rd, seed);
+    RandomSigns(_signs, seed);
     if (std::has_single_bit(rd)) {
       return;
     }
-    pcg32 rng{static_cast<uint64_t>(seed)};
+    absl::random_internal::pcg32_oneseq_engine rng{static_cast<uint64_t>(seed)};
     for (auto& round : _rounds) {
       round.perm.resize(rd);
       absl::c_iota(round.perm, uint32_t{0});
@@ -311,17 +323,15 @@ struct TurboQuantCentroids {
 
 class TurboQuantTables {
  public:
-  TurboQuantTables(uint32_t rd, TurboQuantBits bits, uint64_t seed)
-    : _hi{rd, *FaissTurboQuantType(bits.hi, bits.full)} {
-    TrainTurboQuant(_hi, seed);
+  TurboQuantTables(uint32_t rd, TurboQuantBits bits)
+    : _hi{TurboQuantTable(rd, bits.hi, bits.full)} {
     if (bits.lo != bits.hi) {
-      _lo.emplace(rd, *FaissTurboQuantType(bits.lo, false));
-      TrainTurboQuant(*_lo, seed);
+      _lo = TurboQuantTable(rd, bits.lo, false);
     }
-    const auto& lo = _lo ? *_lo : _hi;
-    _tc.cent = {_hi.trained.data(), lo.trained.data()};
-    _tc.bound = {_hi.trained.data() + (size_t{1} << bits.hi),
-                 lo.trained.data() + (size_t{1} << bits.lo)};
+    const auto& lo = _lo.empty() ? _hi : _lo;
+    _tc.cent = {_hi.data(), lo.data()};
+    _tc.bound = {_hi.data() + (size_t{1} << bits.hi),
+                 lo.data() + (size_t{1} << bits.lo)};
   }
 
   TurboQuantTables(const TurboQuantTables&) = delete;
@@ -330,8 +340,8 @@ class TurboQuantTables {
   const TurboQuantCentroids& Centroids() const noexcept { return _tc; }
 
  private:
-  faiss::ScalarQuantizer _hi;
-  std::optional<faiss::ScalarQuantizer> _lo;
+  std::vector<float> _hi;
+  std::vector<float> _lo;
   TurboQuantCentroids _tc;
 };
 
@@ -615,7 +625,7 @@ class TurboQuantizerWriter final : public QuantizerWriter {
   TurboQuantizerWriter(uint32_t d, TurboQuantBits bits, bool row_major)
     : _lay{MakeTurboQuantLayout(d, bits, M == VectorMetric::L2Sqr, row_major)},
       _bits{bits},
-      _tables{_lay.rd, bits, kIvfRotationSeed},
+      _tables{_lay.rd, bits},
       _sqrt_rd{std::sqrt(static_cast<float>(_lay.rd))},
       _rotation{_lay.rd, ~kIvfRotationSeed} {
     static_assert(M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct);
@@ -829,14 +839,16 @@ class TurboQuantizerWriter final : public QuantizerWriter {
   }
 
   void WriteGroup(duckdb::WriteStream& out, size_t count) {
-    faiss::pq4_pack_codes(_code1.data(), count, _lay.m1, kFastScanBbs,
-                          kFastScanBbs, _lay.nsq1, _packed1.data(),
-                          _lay.code1_bytes);
+    const auto pack = [count](const std::vector<uint8_t>& codes, size_t stride,
+                              size_t nsq, std::vector<uint8_t>& packed) {
+      const uint8_t* base = codes.data();
+      PackFastScanRows([base, stride](size_t k) { return base + k * stride; },
+                       count, 0, nsq, packed.data());
+    };
+    pack(_code1, _lay.code1_bytes, _lay.nsq1, _packed1);
     out.WriteData(_packed1.data(), _packed1.size());
     if (_lay.full) {
-      faiss::pq4_pack_codes(_code2.data(), count, _lay.m2, kFastScanBbs,
-                            kFastScanBbs, _lay.nsq2, _packed2.data(),
-                            _lay.code2_bytes);
+      pack(_code2, _lay.code2_bytes, _lay.nsq2, _packed2);
       out.WriteData(_packed2.data(), _packed2.size());
     }
     WriteFloats(out, _norms, count);
@@ -883,13 +895,13 @@ class TurboQuantizerStats final : public QuantizerStats {
       .hi = hdr.bits_hi, .lo = hdr.bits_lo, .full = hdr.full != 0};
     if (stats.size() < sizeof(TurboQuantStatsHeader) || hdr.d != d ||
         hdr.layout != kTurboQuantLayout ||
-        !FaissTurboQuantType(bits.hi, bits.full) ||
-        !FaissTurboQuantType(bits.lo, bits.full) ||
+        !TurboQuantTableBits(bits.hi, bits.full) ||
+        !TurboQuantTableBits(bits.lo, bits.full) ||
         (bits.full && bits.hi != bits.lo)) {
       return;
     }
     _lay = MakeTurboQuantLayout(d, bits, M == VectorMetric::L2Sqr, row_major);
-    _tables = std::make_unique<TurboQuantTables>(_lay.rd, bits, hdr.seed);
+    _tables = std::make_unique<TurboQuantTables>(_lay.rd, bits);
     _error_scale = TurboQuantErrorScale(_tables->Centroids(), _lay);
     const auto seed = static_cast<int64_t>(hdr.seed);
     _rotation.emplace(_lay.rd, ~seed);
@@ -1449,9 +1461,8 @@ class TurboQuantizerReader final : public QuantizerReader {
     _sum.fill(0.f);
     for (size_t k = 0; k < chunks.size(); ++k) {
       const FastScanChunk& c = chunks[k];
-      faiss::accumulate_to_mem(1, kFastScanBbs, static_cast<int>(c.nsq),
-                               codes + c.code_off, lut.Packed() + c.lut_off,
-                               _accu.data());
+      AccumulateFastScan(codes + c.code_off, lut.Packed() + c.lut_off, c.nsq,
+                         _accu.data());
       for (size_t i = 0; i < kFastScanBbs; ++i) {
         _sum[i] += lut.Decode(k, _accu[i]);
       }

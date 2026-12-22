@@ -19,8 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 // Microbench: UTF-8 validation (bool). Decision 3 from the SIMD string-encoding
-// task -- simdutf::validate_utf8 vs simdjson::validate_utf8, with DuckDB's
-// current utf8proc Utf8Proc::Analyze as the baseline being replaced.
+// task -- simdutf::validate_utf8 vs simdjson::validate_utf8.
 
 #include <benchmark/benchmark.h>
 #include <simdjson.h>
@@ -29,7 +28,7 @@
 #include <string>
 #include <vector>
 
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace {
 
@@ -58,8 +57,9 @@ std::string MakeMixedUtf8(size_t n) {
   return s;
 }
 
-bool Utf8ProcValid(const char* p, size_t n) {
-  return duckdb::Utf8Proc::Analyze(p, n) != duckdb::UnicodeType::INVALID;
+bool AnalyzeValid(const char* p, size_t n) {
+  return irs::utf8_utils::Analyze(p, n) !=
+         irs::utf8_utils::UnicodeType::Invalid;
 }
 
 struct Input {
@@ -97,7 +97,7 @@ void Register() {
                                  Run<simdutf::validate_utf8>, d);
     benchmark::RegisterBenchmark("simdjson/" + in.name,
                                  Run<simdjson::validate_utf8>, d);
-    benchmark::RegisterBenchmark("utf8proc/" + in.name, Run<Utf8ProcValid>, d);
+    benchmark::RegisterBenchmark("analyze/" + in.name, Run<AnalyzeValid>, d);
   }
 }
 

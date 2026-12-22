@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <fsst.h>
-
 #include <array>
 #include <cstdint>
 #include <iresearch/common/serializer/write_stream.hpp>
@@ -33,15 +31,12 @@
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/index/term_dict_block_format.hpp"
 #include "iresearch/formats/index/term_dict_records.hpp"
+#include "iresearch/utils/fsst.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs::term_dict {
 
-struct FsstEncoderDelete {
-  void operator()(duckdb_fsst_encoder_t* encoder) const noexcept;
-};
-
-using FsstEncoder = std::unique_ptr<duckdb_fsst_encoder_t, FsstEncoderDelete>;
+using FsstEncoder = std::shared_ptr<const fsst::Encoder>;
 
 struct DictFsst {
   FsstEncoder encoder;
@@ -129,12 +124,12 @@ class BlockEncoder {
     VarColumns encoded;
     std::vector<VarEntry> entries;
     std::vector<size_t> lengths;
-    std::vector<unsigned char*> starts;
+    std::vector<const byte_type*> starts;
     std::vector<size_t> coded_lengths;
     std::vector<unsigned char*> coded_starts;
   };
 
-  duckdb_fsst_encoder_t* Encoder();
+  const fsst::Encoder* Encoder();
   bytes_view EncodeSuffix(bytes_view suffix);
   void EncodeEntries(VarColumns& columns, uint32_t from, uint32_t to,
                      const VarEntry* last);

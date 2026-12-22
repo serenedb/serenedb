@@ -1,12 +1,11 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "utf8proc.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
 struct ChrOperator {
 	static void GetCodepoint(int32_t input, char c[], int &utf8_bytes) {
-		if (input < 0 || !Utf8Proc::CodepointToUtf8(input, utf8_bytes, &c[0])) {
+		if (input < 0 || !irs::utf8_utils::CodepointToUtf8(input, utf8_bytes, &c[0])) {
 			throw InvalidInputException("Invalid UTF8 Codepoint %d", input);
 		}
 	}

@@ -1,0 +1,123 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Where dbgen creates its tables, the order it loads them in, and the steps it generates
+
+
+# a step past the last child generates nothing
+statement ok
+CALL dbgen(sf=0.001, children=1, step=1, suffix='_past_step')
+
+query
+SELECT count(*) FROM orders_past_step
+----
+0
+
+statement ok
+CALL dbgen(sf=0.001, children=2, step=2, suffix='_past_step2')
+
+query
+SELECT count(*) FROM orders_past_step2
+----
+0
+
+# existing tables with foreign keys load referenced tables first
+statement ok
+SET threads=4
+
+statement ok
+CALL dbgen(sf=0, suffix='_fk')
+
+statement ok
+ALTER TABLE customer_fk ADD PRIMARY KEY (c_custkey)
+
+statement ok
+DROP TABLE orders_fk
+
+statement ok
+CREATE TABLE orders_fk (
+	o_orderkey BIGINT NOT NULL,
+	o_custkey BIGINT NOT NULL REFERENCES customer_fk(c_custkey),
+	o_orderstatus VARCHAR NOT NULL,
+	o_totalprice DECIMAL(15,2) NOT NULL,
+	o_orderdate DATE NOT NULL,
+	o_orderpriority VARCHAR NOT NULL,
+	o_clerk VARCHAR NOT NULL,
+	o_shippriority INTEGER NOT NULL,
+	o_comment VARCHAR NOT NULL
+)
+
+statement ok
+CALL dbgen(sf=0.001, suffix='_fk')
+
+query
+SELECT (SELECT count(*) FROM orders_fk), (SELECT count(*) FROM customer_fk)
+----
+1500	150
+
+# a key in the other direction loads the referenced table first too
+statement ok
+CREATE TABLE nation_rev (n_nationkey INTEGER PRIMARY KEY, n_name VARCHAR, n_regionkey INTEGER, n_comment VARCHAR)
+
+statement ok
+CREATE TABLE region_rev (r_regionkey INTEGER REFERENCES nation_rev(n_nationkey), r_name VARCHAR, r_comment VARCHAR)
+
+statement ok
+CALL dbgen(sf=0.001, suffix='_rev')
+
+query
+SELECT (SELECT count(*) FROM region_rev), (SELECT count(*) FROM nation_rev)
+----
+5	25
+
+# generated rows that break a key of an existing table fail the call
+statement ok
+CREATE TABLE dbgen_fk_parent (k INTEGER PRIMARY KEY)
+
+statement ok
+CREATE TABLE region_bad (r_regionkey INTEGER REFERENCES dbgen_fk_parent(k), r_name VARCHAR, r_comment VARCHAR)
+
+statement error
+CALL dbgen(sf=0.001, suffix='_bad')
+----
+db error: ERROR: insert or update on table "region_bad" violates foreign key constraint "region_bad_r_regionkey_fkey"
+DETAIL: Key (r_regionkey)=(0) is not present in table "dbgen_fk_parent".
+
+
+query
+SELECT count(*) FROM region_bad
+----
+0
+
+statement ok
+RESET threads
+
+statement ok
+CREATE SCHEMA dbgen_tt_a
+
+statement ok
+CREATE SCHEMA dbgen_tt_a.b
+
+statement ok
+CREATE SCHEMA "dbgen_tt_a.b"
+
+statement ok
+SET search_path TO "dbgen_tt_a.b"
+
+statement ok
+CALL dbgen(sf=0.001)
+
+query
+SELECT count(*) FROM "dbgen_tt_a.b".region
+----
+5
+
+statement error
+SELECT count(*) FROM dbgen_tt_a.b.region
+----
+db error: ERROR: Table with name region does not exist!
+Did you mean "dbgen_tt_a.b.region"?
+
+
+statement ok
+RESET search_path

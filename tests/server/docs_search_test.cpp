@@ -34,13 +34,13 @@
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <utf8proc_wrapper.hpp>
 #include <vector>
 
 #include "connector/functions/markdown_render.h"
 #include "docs/builder/docs_data.h"
 #include "docs/docs_index_data.h"
 #include "docs/docs_search.h"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace sdb::docs {
 namespace {
@@ -704,7 +704,7 @@ TEST(DocsRender, GluedPunctuationWrapsWithItsWord) {
 
 size_t InvalidUtf8At(std::string_view text) {
   const auto valid =
-    duckdb::Utf8Proc::ValidPrefixLength(text.data(), text.size());
+    irs::utf8_utils::ValidPrefixLength(text.data(), text.size());
   return valid == text.size() ? std::string_view::npos : valid;
 }
 

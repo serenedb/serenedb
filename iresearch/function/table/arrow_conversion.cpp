@@ -19,7 +19,7 @@
 #include "iresearch/function/table/arrow.hpp"
 
 #include "simdutf.h"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
@@ -427,7 +427,7 @@ static bool IsUtf8Run(const char *cdata, const T *offsets, idx_t size) {
 	if (end < begin) {
 		return false;
 	}
-	const auto ascii = Utf8Proc::AsciiPrefix(cdata + begin, end - begin);
+	const auto ascii = irs::utf8_utils::AsciiPrefix(cdata + begin, end - begin);
 	if (ascii == static_cast<idx_t>(end - begin)) {
 		return true;
 	}
@@ -436,7 +436,7 @@ static bool IsUtf8Run(const char *cdata, const T *offsets, idx_t size) {
 		return false;
 	}
 	for (auto offset = std::upper_bound(offsets + 1, offsets + size, first); offset < offsets + size; offset++) {
-		if (*offset < end && Utf8Proc::IsContinuation(static_cast<uint8_t>(cdata[*offset]))) {
+		if (*offset < end && irs::utf8_utils::IsContinuation(static_cast<uint8_t>(cdata[*offset]))) {
 			return false;
 		}
 	}

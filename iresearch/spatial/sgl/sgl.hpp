@@ -10,13 +10,7 @@
 #include <cstring>
 #include <limits>
 
-#ifdef DUCKDB_SPATIAL_EXTENSION
 #include "iresearch/common/assert.hpp"
-#define SGL_ASSERT(x) D_ASSERT(x)
-#else
-#include <cassert>
-#define SGL_ASSERT(x) assert(x)
-#endif
 
 //======================================================================================================================
 // Allocator
@@ -134,7 +128,7 @@ struct vertex_xyzm {
 		case 3:
 			return m;
 		default:
-			SGL_ASSERT(false && "Index out of bounds");
+			D_ASSERT(false && "Index out of bounds");
 			static double dummy = 0; // To avoid returning a reference to an invalid location
 			return dummy;
 		}
@@ -478,15 +472,15 @@ public:
 	}
 
 	void append_part(geometry *part) {
-		SGL_ASSERT(is_multi_part() || type == geometry_type::INVALID);
-		SGL_ASSERT(part != nullptr);
+		D_ASSERT(is_multi_part() || type == geometry_type::INVALID);
+		D_ASSERT(part);
 
 		const auto tail = get_last_part();
 		if (tail == nullptr) {
-			SGL_ASSERT(size == 0);
+			D_ASSERT(size == 0);
 			part->next = part;
 		} else {
-			SGL_ASSERT(size != 0);
+			D_ASSERT(size != 0);
 			const auto head = tail->next;
 			tail->next = part;
 			part->next = head;
@@ -513,28 +507,28 @@ public:
 	}
 
 	uint32_t get_vertex_count() const {
-		SGL_ASSERT(!is_multi_part() || type == geometry_type::INVALID);
+		D_ASSERT(!is_multi_part() || type == geometry_type::INVALID);
 		return size;
 	}
 
 	char *get_vertex_array() {
-		SGL_ASSERT(!is_multi_part() || type == geometry_type::INVALID);
+		D_ASSERT(!is_multi_part() || type == geometry_type::INVALID);
 		return static_cast<char *>(data);
 	}
 
 	void set_vertex_array(const void *data, uint32_t size) {
-		SGL_ASSERT(!is_multi_part() || type == geometry_type::INVALID);
+		D_ASSERT(!is_multi_part() || type == geometry_type::INVALID);
 		this->data = const_cast<void *>(data);
 		this->size = size;
 	}
 
 	const char *get_vertex_array() const {
-		SGL_ASSERT(!is_multi_part() || type == geometry_type::INVALID);
+		D_ASSERT(!is_multi_part() || type == geometry_type::INVALID);
 		return static_cast<char *>(data);
 	}
 
 	vertex_xy get_vertex_xy(const uint32_t index) const {
-		SGL_ASSERT(index < size);
+		D_ASSERT(index < size);
 		const auto vertex_array = get_vertex_array();
 		const auto vertex_width = get_vertex_width();
 		vertex_xy result;
@@ -543,7 +537,7 @@ public:
 	}
 
 	vertex_xyzm get_vertex_xyzm(const uint32_t index) const {
-		SGL_ASSERT(index < size);
+		D_ASSERT(index < size);
 		const auto vertex_array = get_vertex_array();
 		const auto vertex_width = get_vertex_width();
 		vertex_xyzm result = {0, 0, 0, 0};

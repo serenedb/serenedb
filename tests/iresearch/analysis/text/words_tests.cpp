@@ -22,7 +22,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <gtest/gtest.h>
-#include <stringzilla/utf8_wordbreaks/serial.h>
 #include <util/utf.h>
 
 #include <algorithm>
@@ -430,29 +429,115 @@ TEST(words_unicode_test, sz_dense_runs) {
   }
 }
 
-std::vector<Span> SzSegments(std::string_view text) {
+std::vector<Span> ReferenceSegments(std::string_view text) {
+  namespace words = irs::analysis::words;
+  using enum words::WbProp;
+  struct Char {
+    uint32_t begin;
+    uint8_t prop;
+    bool pictographic;
+  };
+  std::vector<Char> chars;
+  const auto* begin = reinterpret_cast<const irs::byte_type*>(text.data());
+  const auto* end = begin + text.size();
+  for (const auto* it = begin; it != end;) {
+    const auto offset = static_cast<uint32_t>(it - begin);
+    const uint8_t props = words::WbLookup(irs::utf8_utils::ToChar32(it, end));
+    chars.emplace_back(offset, static_cast<uint8_t>(props & words::kWbPropMask),
+                       (props & words::kWbExtPictFlag) != 0);
+  }
+  const auto n = static_cast<int64_t>(chars.size());
+  const auto prop = [&](int64_t i) -> int32_t {
+    return i < 0 || i >= n ? -1 : chars[i].prop;
+  };
+  const auto ignored = [&](int64_t i) {
+    const int32_t p = prop(i);
+    return p == kExtend || p == kFormat || p == kZWJ;
+  };
+  const auto back = [&](int64_t i) {
+    while (i >= 0 && ignored(i)) {
+      --i;
+    }
+    return i;
+  };
+  const auto forward = [&](int64_t i) {
+    while (i < n && ignored(i)) {
+      ++i;
+    }
+    return i;
+  };
+  const auto ah = [](int32_t p) { return p == kALetter || p == kHebrew; };
+  const auto mid_letter = [](int32_t p) {
+    return p == kMidLetter || p == kMidNumLet || p == kSingleQuote;
+  };
+  const auto mid_num = [](int32_t p) {
+    return p == kMidNum || p == kMidNumLet || p == kSingleQuote;
+  };
+  const auto newline = [](int32_t p) {
+    return p == kCR || p == kLF || p == kNewline;
+  };
+  const auto breaks = [&](int64_t i) {
+    const int32_t before = prop(i - 1);
+    const int32_t after = prop(i);
+    if (before == kCR && after == kLF) {
+      return false;
+    }
+    if (newline(before) || newline(after)) {
+      return true;
+    }
+    if (before == kZWJ && chars[i].pictographic) {
+      return false;
+    }
+    if (before == kWSegSpace && after == kWSegSpace) {
+      return false;
+    }
+    if (ignored(i)) {
+      return false;
+    }
+    const int64_t a = back(i - 1);
+    const int32_t pa = prop(a);
+    const int32_t pa2 = prop(back(a - 1));
+    const int32_t pc = prop(forward(i + 1));
+    if ((ah(pa) && ah(after)) || (ah(pa) && mid_letter(after) && ah(pc)) ||
+        (ah(pa2) && mid_letter(pa) && ah(after)) ||
+        (pa == kHebrew && after == kSingleQuote) ||
+        (pa == kHebrew && after == kDoubleQuote && pc == kHebrew) ||
+        (pa2 == kHebrew && pa == kDoubleQuote && after == kHebrew) ||
+        (pa == kNumeric && after == kNumeric) ||
+        (ah(pa) && after == kNumeric) || (pa == kNumeric && ah(after)) ||
+        (pa2 == kNumeric && mid_num(pa) && after == kNumeric) ||
+        (pa == kNumeric && mid_num(after) && pc == kNumeric) ||
+        (pa == kKatakana && after == kKatakana) ||
+        ((ah(pa) || pa == kNumeric || pa == kKatakana || pa == kExtendNumLet) &&
+         after == kExtendNumLet) ||
+        (pa == kExtendNumLet &&
+         (ah(after) || after == kNumeric || after == kKatakana))) {
+      return false;
+    }
+    if (pa == kRI && after == kRI) {
+      size_t run = 0;
+      for (int64_t k = a; k >= 0 && prop(k) == kRI; k = back(k - 1)) {
+        ++run;
+      }
+      return run % 2 == 0;
+    }
+    return true;
+  };
   std::vector<Span> out;
-  sz_size_t starts[64];
-  sz_size_t lengths[64];
-  size_t offset = 0;
-  while (offset < text.size()) {
-    sz_size_t consumed = 0;
-    const size_t count =
-      sz_utf8_wordbreaks_serial(text.data() + offset, text.size() - offset,
-                                starts, lengths, 64, &consumed);
-    for (size_t k = 0; k < count; ++k) {
-      const auto begin = static_cast<uint32_t>(offset + starts[k]);
-      out.emplace_back(begin, begin + static_cast<uint32_t>(lengths[k]));
+  uint32_t start = 0;
+  for (int64_t i = 1; i < n; ++i) {
+    if (breaks(i)) {
+      out.emplace_back(start, chars[i].begin);
+      start = chars[i].begin;
     }
-    if (consumed == 0) {
-      break;
-    }
-    offset += consumed;
+  }
+  if (!text.empty()) {
+    out.emplace_back(start, static_cast<uint32_t>(text.size()));
   }
   return out;
 }
 
-TEST(words_unicode_test, mixed_scripts_match_stringzilla) {
+TEST(words_unicode_test, mixed_scripts_match_reference) {
   std::vector<std::string> pool = {
     "a", "Z", "q", "0", "7", "_", " ",  " ",  "  ",   ",",
     ".", ":", ";", "'", "-", "!", "\n", "\t", "\r\n", "\"",
@@ -475,7 +560,7 @@ TEST(words_unicode_test, mixed_scripts_match_stringzilla) {
     for (size_t k = 0; k < pieces; ++k) {
       text += pool[rng() % pool.size()];
     }
-    const auto expected = SzSegments(text);
+    const auto expected = ReferenceSegments(text);
     const auto actual = Segments(text);
     if (actual != expected) {
       ++failures;

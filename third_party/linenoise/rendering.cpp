@@ -5,7 +5,7 @@
 
 #include "highlighting.hpp"
 #include "history.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_grapheme.hpp"
 #include "iresearch/shell/shell_highlight.hpp"
 #include "iresearch/shell/shell_state.hpp"
 #if defined(_WIN32) || defined(WIN32)
@@ -77,7 +77,7 @@ void Linenoise::SetPrompt(const char *continuation, const char *continuationSele
 
 static void renderText(size_t &render_pos, char *&buf, size_t &len, size_t pos, size_t cols, size_t plen,
                        std::string &highlight_buffer, bool highlight) {
-	if (duckdb::Utf8Proc::IsValid(buf, len)) {
+	if (irs::utf8_utils::IsValid(buf, len)) {
 		// utf8 in prompt, handle rendering
 		size_t remaining_render_width = cols - plen - 1;
 		size_t start_pos = 0;
@@ -85,9 +85,9 @@ static void renderText(size_t &render_pos, char *&buf, size_t &len, size_t pos, 
 		size_t prev_pos = 0;
 		size_t total_render_width = 0;
 		while (cpos < len) {
-			size_t char_render_width = duckdb::Utf8Proc::RenderWidth(buf, len, cpos);
+			size_t char_render_width = irs::utf8_utils::CharRenderWidth(buf, len, cpos);
 			prev_pos = cpos;
-			cpos = duckdb::Utf8Proc::NextGraphemeCluster(buf, len, cpos);
+			cpos = irs::utf8_utils::NextGraphemeBoundary(buf, len, cpos);
 			total_render_width += cpos - prev_pos;
 			if (total_render_width >= remaining_render_width) {
 				// character does not fit anymore! we need to figure something out
@@ -98,8 +98,8 @@ static void renderText(size_t &render_pos, char *&buf, size_t &len, size_t pos, 
 				} else {
 					// we did not pass the cursor yet! remove characters from the start until it fits again
 					while (total_render_width >= remaining_render_width) {
-						size_t start_char_width = duckdb::Utf8Proc::RenderWidth(buf, len, start_pos);
-						size_t new_start = duckdb::Utf8Proc::NextGraphemeCluster(buf, len, start_pos);
+						size_t start_char_width = irs::utf8_utils::CharRenderWidth(buf, len, start_pos);
+						size_t new_start = irs::utf8_utils::NextGraphemeBoundary(buf, len, start_pos);
 						total_render_width -= new_start - start_pos;
 						start_pos = new_start;
 						render_pos -= start_char_width;
@@ -889,7 +889,7 @@ void Linenoise::RefreshMultiLine() {
 		render_buf = (char *)highlight_buffer.c_str();
 		render_len = highlight_buffer.size();
 	}
-	if (duckdb::Utf8Proc::IsValid(render_buf, render_len)) {
+	if (irs::utf8_utils::IsValid(render_buf, render_len)) {
 		if (Highlighting::IsEnabled()) {
 			highlight_buffer = Highlighting::HighlightText(render_buf, render_len, 0, render_len, tokens);
 			render_buf = (char *)highlight_buffer.c_str();

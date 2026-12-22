@@ -1355,7 +1355,7 @@ bool JsonDirectDecoder::FinishGeometry(idx_t id, idx_t count) {
 				state.validity->SetValid(i);
 				continue;
 			}
-		} catch (std::exception &ex) {
+		} catch (const InvalidInputException &ex) {
 			ErrorData error_data(ex);
 			error = error_data.RawMessage();
 		}

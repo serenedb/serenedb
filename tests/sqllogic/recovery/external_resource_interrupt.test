@@ -1,0 +1,315 @@
+control substitution on
+
+statement ok
+CREATE SEQUENCE eri_created;
+
+
+statement ok
+CREATE SEQUENCE eri_destroyed;
+
+
+statement ok
+CREATE MACRO eri_create(p) AS TABLE SELECT MAP {'id': nextval('${__DATABASE__}.public.eri_created')::TEXT} AS handle;
+
+
+statement ok
+CREATE MACRO eri_status(h) AS TABLE SELECT 'ready' AS state, MAP {'uri': 'u', 'attached_db_type': 'quack'} AS result;
+
+
+statement ok
+CREATE MACRO eri_slow_status(h) AS TABLE
+SELECT 'ready' AS state, MAP {'uri': 'u', 'attached_db_type': 'quack'} AS result FROM (SELECT pg_sleep(60 * ${SDB_SLOWDOWN}));
+
+
+statement ok
+CREATE MACRO eri_destroy(h) AS TABLE SELECT nextval('${__DATABASE__}.public.eri_destroyed') AS destroyed;
+
+
+statement ok
+CREATE MACRO eri_slow_destroy(h) AS TABLE SELECT 1 AS destroyed FROM (SELECT pg_sleep(60 * ${SDB_SLOWDOWN}));
+
+
+statement ok
+CREATE MACRO eri_slow_list(p) AS TABLE SELECT MAP {'id': '0'} AS handle FROM (SELECT pg_sleep(60 * ${SDB_SLOWDOWN}));
+
+
+statement ok
+CALL register_external_resource_type('eri_slow@local', kind := 'catalog', create_function := '${__DATABASE__}.public.eri_create',
+    status_function := '${__DATABASE__}.public.eri_slow_status', destroy_function := '${__DATABASE__}.public.eri_destroy');
+
+
+statement ok
+CALL register_external_resource_type('eri_quick@local', kind := 'catalog', create_function := '${__DATABASE__}.public.eri_create',
+    status_function := '${__DATABASE__}.public.eri_status', destroy_function := '${__DATABASE__}.public.eri_slow_destroy',
+    list_function := '${__DATABASE__}.public.eri_slow_list');
+
+
+connection caller
+statement async error
+CREATE EXTERNAL RESOURCE 'eri_slow@local' AS eri_canceled;
+----
+db error: ERROR: canceling statement due to user request
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT pg_sequence_last_value('public.eri_created'::regclass) AS created;
+----
+created
+1
+
+
+sleep 200ms
+
+
+connection default
+query
+SELECT pg_cancel_backend(pid) AS canceled FROM pg_stat_activity WHERE query LIKE 'CREATE EXTERNAL RESOURCE%' AND state = 'active';
+----
+canceled
+t
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT count(*) AS running FROM pg_stat_activity WHERE query LIKE 'CREATE EXTERNAL RESOURCE%' AND state = 'active';
+----
+running
+0
+
+
+connection caller
+wait
+
+
+connection default
+query
+SELECT pg_sequence_last_value('public.eri_destroyed'::regclass) AS destroyed;
+----
+destroyed
+1
+
+
+connection caller
+statement ok
+SET statement_timeout = 1000 * ${SDB_SLOWDOWN};
+
+
+connection caller
+statement async error
+CREATE EXTERNAL RESOURCE 'eri_slow@local' AS eri_limited;
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT pg_sequence_last_value('public.eri_destroyed'::regclass) AS destroyed;
+----
+destroyed
+2
+
+
+connection caller
+wait
+
+
+connection caller
+statement ok
+RESET statement_timeout;
+
+
+connection default
+query
+SELECT count(*) AS registered FROM sdb_external_resources();
+----
+registered
+0
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_external_resource_created';
+
+
+connection caller
+statement async error
+CREATE EXTERNAL RESOURCE 'eri_quick@local' AS eri_kept;
+----
+db error: ERROR: canceling statement due to user request
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_external_resource_created:parked';
+
+
+connection default
+query
+SELECT pg_cancel_backend(pid) AS canceled FROM pg_stat_activity WHERE query LIKE 'CREATE EXTERNAL RESOURCE%' AND state = 'active';
+----
+canceled
+t
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_external_resource_created:release';
+
+
+connection caller
+wait
+
+
+connection default
+query
+SELECT name FROM sdb_external_resources();
+----
+name
+eri_kept
+
+
+connection caller
+statement async error
+DESTROY EXTERNAL RESOURCE eri_kept;
+----
+db error: ERROR: canceling statement due to user request
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT pg_cancel_backend(pid) AS canceled FROM pg_stat_activity WHERE query LIKE 'DESTROY EXTERNAL RESOURCE%' AND state = 'active';
+----
+canceled
+t
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT count(*) AS running FROM pg_stat_activity WHERE query LIKE 'DESTROY EXTERNAL RESOURCE%' AND state = 'active';
+----
+running
+0
+
+
+connection caller
+wait
+
+
+connection default
+query
+SELECT name FROM sdb_external_resources();
+----
+name
+eri_kept
+
+
+connection caller
+statement async error
+SELECT * FROM destroy_external_resource('${__DATABASE__}.public.eri_slow_destroy', MAP {'id': '1'});
+----
+db error: ERROR: canceling statement due to user request
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT pg_cancel_backend(pid) AS canceled FROM pg_stat_activity WHERE query LIKE 'SELECT * FROM destroy_external_resource%' AND state = 'active';
+----
+canceled
+t
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT count(*) AS running FROM pg_stat_activity WHERE query LIKE 'SELECT * FROM destroy_external_resource%' AND state = 'active';
+----
+running
+0
+
+
+connection caller
+wait
+
+
+connection caller
+statement async error
+SHOW ALL EXTERNAL RESOURCES;
+----
+db error: ERROR: canceling statement due to user request
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT pg_cancel_backend(pid) AS canceled FROM pg_stat_activity WHERE query LIKE 'SHOW ALL EXTERNAL RESOURCES%' AND state = 'active';
+----
+canceled
+t
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT count(*) AS running FROM pg_stat_activity WHERE query LIKE 'SHOW ALL EXTERNAL RESOURCES%' AND state = 'active';
+----
+running
+0
+
+
+connection caller
+wait
+
+
+connection default
+statement ok
+CREATE TABLE eri_docs(id BIGINT PRIMARY KEY);
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_commit_before_irs';
+
+
+connection writer
+statement async ok
+INSERT INTO eri_docs VALUES (1);
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_commit_before_irs:parked';
+
+
+connection caller
+statement ok
+SET statement_timeout = 2000 * ${SDB_SLOWDOWN};
+
+
+connection caller
+statement async ok
+SELECT pg_backup_start('eri_backup') FROM create_external_resource('eri_quick@local');
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT phase FROM pg_stat_progress_basebackup;
+----
+phase
+waiting for in-flight commits
+
+
+connection default
+statement ok
+SELECT pg_sleep(2.5 * ${SDB_SLOWDOWN});
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_commit_before_irs:release';
+
+
+connection caller
+wait
+
+
+connection caller
+statement ok
+SELECT * FROM pg_backup_stop();

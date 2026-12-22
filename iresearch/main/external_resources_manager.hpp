@@ -9,6 +9,7 @@
 #pragma once
 
 #include <absl/synchronization/mutex.h>
+#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types/value.hpp"
 #include <vector>
 
@@ -55,7 +56,7 @@ public:
 	//! safely quoted. Empty if there is no deleter. The single source of the teardown SQL.
 	std::string DeleteSQL() const;
 	//! Run the teardown on a private internal connection; throws on failure, with a retry hint.
-	void Delete();
+	void Delete(optional_ptr<const ClientContext> caller = nullptr);
 	//! Best-effort teardown: logs a warning on failure instead of throwing.
 	void TryDelete();
 

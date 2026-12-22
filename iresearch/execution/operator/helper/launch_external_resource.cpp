@@ -3,6 +3,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/main/caller_scope.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/main/database.hpp"
@@ -33,6 +34,7 @@ LaunchedResource ProvisionExternalResource(ClientContext &client, const std::str
 
 	// Provision on a separate internal connection (the current connection's context lock is held).
 	Connection con(DatabaseInstance::GetDatabase(client));
+	const CallerScope caller_scope(*con.context, client);
 	// resource_name is forwarded only for observability (it labels the recipe-call log entries).
 	const auto name_sql = resource_name.empty() ? std::string() : Value(resource_name).ToSQLString();
 	// A handle skips create and resolves the given one instead (REGISTER).
@@ -44,6 +46,7 @@ LaunchedResource ProvisionExternalResource(ClientContext &client, const std::str
 	                        adopt_handle.IsNull() ? "" : ", handle := ", handle_sql, ")");
 	auto res = con.Query(sql);
 	if (res->HasError()) {
+		client.InterruptCheck();
 		throw IOException("EXTERNAL RESOURCE: provisioning '%s' failed: %s", provider, res->GetError());
 	}
 	if (res->RowCount() == 0) {

@@ -8,12 +8,15 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/logging/logger.hpp"
+#include "iresearch/main/caller_scope.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/main/database.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <optional>
 
 namespace duckdb {
 
@@ -33,18 +36,26 @@ std::string ResourceDeleter::DeleteSQL() const {
 	                    deleter_payload.ToSQLString(), ")");
 }
 
-void ResourceDeleter::Delete() {
+void ResourceDeleter::Delete(optional_ptr<const ClientContext> caller) {
 	auto sql = DeleteSQL();
 	if (sql.empty()) {
 		return;
 	}
 	// On a separate internal connection, since the current connection's context lock is held.
 	Connection con(db);
+	std::optional<CallerScope> caller_scope;
+	if (caller) {
+		caller_scope.emplace(*con.context, *caller);
+	}
+	TaskScheduler::InterruptScope interrupts(caller ? caller->GetSchedulerAccount() : nullptr);
 	auto result = con.Query(sql);
 	DUCKDB_LOG(db, ExternalResourceLogType, resource_type, resource_name, "destroy",
 	           result->HasError() ? result->GetError() : std::string_view {},
 	           Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, std::vector<Value>(), std::vector<Value>()));
 	if (result->HasError()) {
+		if (caller) {
+			caller->InterruptCheck();
+		}
 		// A failed teardown is a leak, so fail loudly and say how to retry it manually.
 		throw IOException("external resource teardown failed: %s. The resource was NOT torn down; run `%s;` "
 		                  "to retry the teardown",

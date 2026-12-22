@@ -337,6 +337,88 @@ def test_a_stop_ends_the_stalled_read_of_a_job(own_server, tmp_path, schedule: s
                 executor.join(30)
 
 
+def _register_resource(conn, fake: FakeS3, created: str, status: str) -> None:
+    fake.replace("bucket", "destroyed.csv", b"a\n1\n")
+    conn.execute("SET GLOBAL enable_external_file_cache = false")
+    conn.execute("CREATE SEQUENCE teardowns")
+    conn.execute(f"CREATE MACRO created(p) AS TABLE SELECT {created}")
+    conn.execute(f"CREATE MACRO status(h) AS TABLE SELECT 'ready' AS state, {status}")
+    conn.execute(
+        "CREATE MACRO destroyed(h) AS TABLE "
+        "SELECT nextval('postgres.public.teardowns') AS teardown "
+        f"FROM read_csv('http://{fake.endpoint}/bucket/destroyed.csv')")
+    conn.execute(
+        "CALL register_external_resource_type('held@local', kind := 'catalog', "
+        "create_function := 'postgres.public.created', "
+        "status_function := 'postgres.public.status', "
+        "destroy_function := 'postgres.public.destroyed')")
+
+
+def _teardowns(conn) -> int | None:
+    return conn.execute("SELECT pg_sequence_last_value('teardowns')").fetchone()[0]
+
+
+@pytest.mark.parametrize("held", ["created", "status"])
+def test_a_canceled_create_finishes_the_request_that_destroys_its_resource(
+        own_server, held: str) -> None:
+    with FakeS3() as fake, \
+            psycopg.connect(own_server.dsn(), autocommit=True) as conn, \
+            psycopg.connect(own_server.dsn(), autocommit=True) as caller:
+        for name in ("created", "status"):
+            fake.replace("bucket", f"{name}.csv", b"a\n" + b"1\n" * 2_000_000)
+        base = f"http://{fake.endpoint}/bucket"
+        _register_resource(
+            conn, fake,
+            created=f"MAP {{'id': max(a)::TEXT}} AS handle FROM read_csv('{base}/created.csv')",
+            status="MAP {'uri': max(a)::TEXT, 'attached_db_type': 'quack'} AS result "
+                   f"FROM read_csv('{base}/status.csv')")
+
+        def cancel() -> None:
+            if fake.read_held.wait(30):
+                conn.execute("SELECT pg_cancel_backend(%s)", (caller.info.backend_pid,))
+                if held == "created":
+                    fake.read_resumed.set()
+
+        fake.hold_read(held, 64 * 1024, every=True)
+        canceller = threading.Thread(target=cancel)
+        canceller.start()
+        try:
+            with pytest.raises(psycopg.errors.QueryCanceled):
+                caller.execute("SELECT * FROM create_external_resource('held@local')")
+            canceller.join()
+            assert fake.read_held.is_set()
+        finally:
+            fake.read_resumed.set()
+        assert _teardowns(conn) == 1
+
+
+def test_a_canceled_attach_finishes_the_request_that_destroys_its_resource(own_server) -> None:
+    with FakeS3() as fake, \
+            psycopg.connect(own_server.dsn(), autocommit=True) as conn, \
+            psycopg.connect(own_server.dsn(), autocommit=True) as caller:
+        _register_resource(
+            conn, fake,
+            created="MAP {'id': '1'} AS handle",
+            status="MAP {'uri': 'warehouse', 'attached_db_type': 'iceberg'} AS result")
+        fake.requests.clear()
+        fake.latency = 20
+
+        def cancel() -> None:
+            deadline = time.monotonic() + 30
+            while not fake.requests["GET"] and time.monotonic() < deadline:
+                time.sleep(0.05)
+            fake.latency = 0
+            conn.execute("SELECT pg_cancel_backend(%s)", (caller.info.backend_pid,))
+
+        canceller = threading.Thread(target=cancel)
+        canceller.start()
+        with pytest.raises(psycopg.errors.QueryCanceled):
+            caller.execute("ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'held@local' AS held "
+                           f"(URI 'http://{fake.endpoint}/catalog', AUTHORIZATION_TYPE 'none')")
+        canceller.join()
+        assert _teardowns(conn) == 1
+
+
 def test_ctrl_c_in_the_shell_stops_a_stalled_read() -> None:
     with FakeS3() as fake:
         fake.replace("bucket", "data.csv", b"a\n" + b"1\n" * 2_000_000)

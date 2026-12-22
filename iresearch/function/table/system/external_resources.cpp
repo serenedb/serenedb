@@ -6,6 +6,8 @@
 #include <map>
 #include <set>
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/main/caller_scope.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/external_resource_type_registry.hpp"
@@ -80,6 +82,7 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 	// con.Query reports query errors in-band, but with statement verification active (a global debug setting
 	// the internal connection inherits) a bind-time failure of the callback is thrown instead. Handle both so
 	// the wrapped message is identical in every mode.
+	const CallerScope caller_scope(*con.context, context);
 	std::unique_ptr<QueryResult> res;
 	try {
 		res = con.Query(sql);
@@ -88,6 +91,7 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 		                            type.name, type.list_function, ErrorData(ex).RawMessage());
 	}
 	if (res->HasError()) {
+		context.InterruptCheck();
 		throw InvalidInputException("external resource discovery for type \"%s\": the list callback \"%s\" failed: %s",
 		                            type.name, type.list_function, res->GetError());
 	}

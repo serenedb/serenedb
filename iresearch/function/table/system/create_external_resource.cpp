@@ -3,8 +3,10 @@
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/main/caller_scope.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/main/database.hpp"
@@ -12,6 +14,7 @@
 #include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/logging/logger.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
 #include <absl/strings/ascii.h>
@@ -205,6 +208,7 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 		// Log the operation's real outcome: the callback query returning without error is not yet success, the
 		// result still has to satisfy the contract below. Logging from the catch also covers throws added later.
 		try {
+			TaskScheduler::InterruptScope held;
 			auto result = con.Query(sql);
 			if (result->HasError()) {
 				throw IOException("create_external_resource: create function \"%s\" failed: %s", type->create_function,
@@ -245,6 +249,7 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 				return;
 			}
 			try {
+				TaskScheduler::InterruptScope held;
 				auto sql = absl::StrCat("SELECT * FROM ", QualifiedName::Parse(destroy_function).ToString(), "(",
 				                        handle.ToSQLString(), ")");
 				auto res = con.Query(sql);
@@ -286,8 +291,10 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 		// only to fail validation a few lines later. The catch also covers the 'failed' and timeout throws.
 		bool ready = false;
 		try {
+			const CallerScope caller_scope(*con.context, context);
 			auto sres = con.Query(status_sql);
 			if (sres->HasError()) {
+				context.InterruptCheck();
 				throw IOException("create_external_resource: status function \"%s\" failed: %s", type->status_function,
 				                  sres->GetError());
 			}
@@ -368,6 +375,8 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 	output.data[5].Append(handle);
 	// The deleter binding is now handed to the caller: ownership transfers, so the guard must not tear down.
 	deleter_returned = true;
+	context.SuppressInterrupts();
+	SDB_PARK_ONCE_ON_FAILURE("pause_external_resource_created");
 	state.done = true;
 }
 
@@ -431,12 +440,14 @@ static void DestroyExternalResourceFunction(ClientContext &context, TableFunctio
 
 	// CALL <deleter_function>(<deleter_payload>) on a separate internal connection.
 	Connection con(DatabaseInstance::GetDatabase(context));
+	const CallerScope caller_scope(*con.context, context);
 	auto sql = absl::StrCat("SELECT * FROM ", QualifiedName::Parse(bind_data.deleter_function).ToString(), "(",
 	                        bind_data.deleter_payload.ToSQLString(), ")");
 	// resource_type/name are unknown at this callsite (the deleter binding does not carry them).
 	try {
 		auto result = con.Query(sql);
 		if (result->HasError()) {
+			context.InterruptCheck();
 			throw IOException("destroy_external_resource: deleter function \"%s\" failed: %s",
 			                  bind_data.deleter_function, result->GetError());
 		}

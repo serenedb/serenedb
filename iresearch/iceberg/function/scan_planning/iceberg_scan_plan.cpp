@@ -204,7 +204,8 @@ static void IcebergScanPlanFunction(ClientContext &context, TableFunctionInput &
 			output.data[IcebergScanTaskCodec::ORIGINAL_FILE_PATH].SetValue(count, Value(task->original_file_path));
 			auto& fs = FileSystem::GetFileSystem(context);
 			for (auto& file : task->delete_files) {
-				file.file_path = IcebergUtils::GetFullPath(state.planner->GetPath(), file.file_path, fs);
+				file.file_path = IcebergUtils::GetFullPath(state.planner->GetPath(), state.planner->GetMetadata().location,
+				                                           file.file_path, fs);
 			}
 		}
 		IcebergScanTaskCodec::WriteTask(*task, output, count);

@@ -20,45 +20,45 @@
 
 #pragma once
 
-#include <faiss/Clustering.h>
-#include <faiss/gpu/GpuIndexFlat.h>
-
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <vector>
 
 #include "iresearch/formats/ivf/cuda/runtime.hpp"
+#include "iresearch/formats/ivf/kmeans.hpp"
 
 namespace irs::cuda {
 
-class FlatSearch final : public faiss::gpu::GpuIndexFlatIP {
+class FlatSearch final : public KMeansAssigner {
  public:
   explicit FlatSearch(uint32_t d);
 
-  void Train(faiss::Clustering& clustering, size_t n, const float* rows);
+  void Load(const float* x, size_t n) final;
 
-  void Assign(size_t k, const float* centroids, size_t n, const float* rows,
-              std::vector<uint32_t>& out);
+  void Unload() noexcept;
 
-  void search(faiss::idx_t n, const float* x, faiss::idx_t k, float* distances,
-              faiss::idx_t* labels,
-              const faiss::SearchParameters* params) const final;
+  void Assign(const float* centroids, size_t k, float* dis, int64_t* ids) final;
+
+  void AssignRows(size_t k, const float* centroids, size_t n, const float* rows,
+                  std::vector<uint32_t>& out);
 
  private:
-  FlatSearch(uint32_t d, std::shared_ptr<faiss::gpu::GpuResources> resources);
+  void UploadCentroids(const float* centroids, size_t k);
 
-  const float* Vectors(faiss::idx_t n, const float* x) const;
+  void Search(const float* host_rows, const float* device_rows, size_t n,
+              size_t k);
 
-  std::shared_ptr<faiss::gpu::GpuResources> _resources;
-  std::vector<faiss::idx_t> _labels;
-  std::vector<float> _distances;
-  const float* _training = nullptr;
-  faiss::idx_t _training_rows = 0;
-  mutable float* _sample = nullptr;
-  mutable bool _paged = false;
-  mutable faiss::gpu::GpuMemoryReservation _small_sample;
-  mutable DeviceRows _large_sample;
+  uint32_t _d;
+  Context _context;
+  const float* _rows = nullptr;
+  size_t _n = 0;
+  DeviceBuffer<float> _sample;
+  GrowingBuffer<float> _centroids;
+  GrowingBuffer<float> _scores;
+  GrowingBuffer<float> _staging;
+  GrowingBuffer<float> _best;
+  GrowingBuffer<uint32_t> _best_id;
+  std::vector<uint32_t> _ids;
 };
 
 }  // namespace irs::cuda

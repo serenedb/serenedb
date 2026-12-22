@@ -1389,19 +1389,18 @@ idx_t ManagedAsyncWriteStreamQueue::LatchError(std::shared_ptr<const ErrorData> 
 
 void ManagedAsyncWriteStreamQueue::FailLocalScheduling(ErrorData error, idx_t unaccepted_size) {
 	auto new_error = std::make_shared<ErrorData>(std::move(error));
-	idx_t discarded_bytes = 0;
+	auto discarded_bytes = unaccepted_size;
 	{
 		absl::MutexLock guard(lock);
-		if (local_error) {
-			return;
-		}
 		if (unaccepted_size > 0) {
 			D_ASSERT(submitted_requests > 0);
 			submitted_requests--;
 			D_ASSERT(submitted_bytes >= unaccepted_size);
 			submitted_bytes -= unaccepted_size;
 		}
-		discarded_bytes = LatchError(std::move(new_error)) + unaccepted_size;
+		if (!local_error) {
+			discarded_bytes += LatchError(std::move(new_error));
+		}
 	}
 	write_queue->DiscardExternalPendingBytes(discarded_bytes);
 }

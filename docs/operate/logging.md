@@ -89,7 +89,7 @@ This is a (non-exhaustive) list of the available log types in SereneDB.
 | Log Type     | Description                                              | Structured |
 |--------------|----------------------------------------------------------|------------|
 | `QueryLog`   | Logs which queries are executed in SereneDB              | No         |
-| `FileSystem` | Logs file operations. For remote files, `CLOSE` marks the end of access to the file, even when the HTTP connection stays open for reuse. | Yes        |
+| `FileSystem` | Logs file operations. Every `OPEN` is followed by one `CLOSE`, also when an upload fails. For remote files, `CLOSE` marks the end of access to the file, even when the HTTP connection stays open for reuse. | Yes        |
 | `HTTP`       | Logs all HTTP traffic from SereneDB's internal HTTP client | Yes        |
 | `PostgresQueryLog` | Logs every query sent to a PostgreSQL server, with `query` and `duration_ms` | Yes |
 | `ClickHouseQueryLog` | Logs every query sent to a ClickHouse server, with `query` and `duration_ms`; a failed query is logged too | Yes |
@@ -132,6 +132,8 @@ Note that the `sdb_logs` table function is automatically updated to target the c
 or using the equivalent shorthand:
 
 <SqlLogicTest id="operate/logging/example_011" />
+
+Log files must be on a local disk: a path in S3, Azure or another remote store is refused.
 
 ## Advanced Usage
 

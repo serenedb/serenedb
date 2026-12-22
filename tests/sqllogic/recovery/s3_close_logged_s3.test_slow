@@ -1,0 +1,50 @@
+control substitution on
+
+statement ok
+CREATE SECRET minio (
+  TYPE s3,
+  KEY_ID '${MINIO_ACCESS_KEY}',
+  SECRET '${MINIO_SECRET_KEY}',
+  ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+  URL_STYLE 'path',
+  USE_SSL false
+);
+
+statement ok
+SET GLOBAL http_retries = 0;
+
+statement ok
+CALL enable_logging('FileSystem', storage = 'memory', level = 'trace');
+
+statement error boom
+COPY (SELECT CASE WHEN i = 30000 THEN error('boom') ELSE repeat('x', 1000) END AS v FROM range(40000) t(i))
+TO 's3://${MINIO_BUCKET}/${__DATABASE__}_close/interrupted.csv' (FORMAT csv);
+
+statement error boom
+COPY (SELECT CASE WHEN i = 10 THEN error('boom') ELSE 'x' END AS v FROM range(20) t(i))
+TO 's3://${MINIO_BUCKET}/${__DATABASE__}_close/interrupted_small.csv' (FORMAT csv);
+
+statement error HTTP 404
+COPY (SELECT 1 AS i) TO 's3://no-such-bucket/${__DATABASE__}_close/refused.csv' (FORMAT csv);
+
+statement error HTTP 404
+COPY (SELECT repeat('x', 1000) AS v FROM range(40000)) TO 's3://no-such-bucket/${__DATABASE__}_close/refused_parts.csv' (FORMAT csv);
+
+statement error HTTP 404
+SELECT * FROM read_csv('s3://${MINIO_BUCKET}/${__DATABASE__}_close/missing.csv');
+
+statement ok
+COPY (SELECT 1 AS i) TO 's3://${MINIO_BUCKET}/${__DATABASE__}_close/written.csv' (FORMAT csv);
+
+query
+SELECT parse_filename(path) AS file, count(*) FILTER (WHERE op = 'OPEN') AS opened, count(*) FILTER (WHERE op = 'CLOSE') AS closed
+FROM sdb_logs_parsed('FileSystem')
+WHERE path LIKE '%/${__DATABASE__}_close/%'
+GROUP BY file ORDER BY file;
+----
+file	opened	closed
+interrupted.csv	1	1
+interrupted_small.csv	1	1
+refused.csv	1	1
+refused_parts.csv	1	1
+written.csv	1	1

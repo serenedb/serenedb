@@ -353,19 +353,20 @@ RemoteHandle::RemoteHandle(RemoteFileSystem& fs,
 }
 
 RemoteHandle::~RemoteHandle() {
-  if (!upload) {
-    Close();
-    return;
-  }
-  if (std::uncaught_exceptions() == 0) {
+  if (upload) {
+    if (std::uncaught_exceptions() == 0) {
+      try {
+        upload->Finalize();
+      } catch (...) {
+      }
+    }
     try {
-      Close();
-      return;
+      upload->Abort();
     } catch (...) {
     }
   }
   try {
-    upload->Abort();
+    LogClose();
   } catch (...) {
   }
 }
@@ -377,6 +378,10 @@ void RemoteHandle::Close() {
       meta.etag = std::move(etag);
     }
   }
+  LogClose();
+}
+
+void RemoteHandle::LogClose() {
   DUCKDB_LOG_FILE_SYSTEM_CLOSE((*this));
   logger.reset();
 }
@@ -1259,6 +1264,7 @@ void RemoteFileSystem::AbortFileWrite(duckdb::FileHandle& handle) {
   if (remote.upload) {
     remote.upload->Abort();
   }
+  remote.LogClose();
 }
 
 duckdb::FileWriteMode RemoteFileSystem::GetWriteMode(

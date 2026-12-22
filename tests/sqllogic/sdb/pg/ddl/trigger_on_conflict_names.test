@@ -1,0 +1,26 @@
+statement ok
+CREATE TABLE tocn ("order" INT, "Val" INT, plain INT, PRIMARY KEY ("order", plain));
+
+
+statement ok
+CREATE TABLE tocn_src (x INT);
+
+
+statement ok
+CREATE TRIGGER tocn_trg AFTER INSERT ON tocn_src FOR EACH STATEMENT
+INSERT INTO tocn VALUES (1, 1, 1) ON CONFLICT ("order", plain) DO UPDATE SET "Val" = 2, plain = 1;
+
+
+query
+SELECT split_part(sql, 'ON CONFLICT ', 2) AS body FROM sdb_triggers() WHERE trigger_name = 'tocn_trg';
+----
+body
+("order", plain) DO UPDATE SET "Val" = 2, plain = 1;
+
+
+query
+SELECT position('ON CONFLICT ("order", plain) DO UPDATE SET "Val" = 2' IN pg_get_triggerdef(oid)) > 0 AS quoted
+FROM pg_trigger WHERE tgname = 'tocn_trg';
+----
+quoted
+t

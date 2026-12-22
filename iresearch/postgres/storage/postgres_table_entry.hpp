@@ -42,6 +42,7 @@ struct PostgresTableInfo {
 	std::vector<PostgresType> postgres_types;
 	std::vector<std::string> postgres_names;
 	int64_t approx_num_pages = 0;
+	bool unique_ctid = false;
 	irs::containers::NodeHashMap<int64_t, idx_t> attnum_to_logical;
 };
 
@@ -80,6 +81,7 @@ public:
 	std::vector<std::string> postgres_names;
 	//! The approximate number of pages a table consumes in Postgres
 	std::atomic<int64_t> approx_num_pages;
+	bool unique_ctid = true;
 };
 
 } // namespace duckdb

@@ -4,15 +4,13 @@ control substitution on
 #
 # The lookup appends surviving rows densely into vectors that alias the
 # operator's output chunk, so NULL cells travel as validity bits through a
-# reference chain, and duplicate keys resolve first-wins through the per-row
-# lookup gate. Both need MULTI-BATCH coverage (>2048 matching docs): a
+# reference chain. They need MULTI-BATCH coverage (>2048 matching docs): a
 # single-batch test cannot catch stale validity bits or cross-call drain
 # bugs in reused chunks.
 #
 # The docs table deliberately has NO PRIMARY KEY, so the index without
-# key_columns takes the ctid path (STRUCT{page,tuple} pk, alias "ctid") and
-# the key_columns index takes the explicit-key path -- the same data checks
-# both transports.
+# key_columns is keyed by the ctid and the key_columns index by the named
+# column -- the same data checks both.
 #
 # Unique attach alias (pgn_*) and remote schema (s*_nul) for parallel safety --
 # both carry ${__DATABASE__} because the remote postgres is shared and the runner
@@ -116,10 +114,8 @@ id	val
 
 
 # =====================================================================
-# Duplicate keys: two remote rows per key with identical projected values.
-# The remote join returns each key's rows against each of its ordinals; the
-# lookup keeps the first arrival per slot, so every index doc gets exactly
-# one output row and the values stay deterministic.
+# Duplicate keys: two remote rows per key. Nothing tells which of them a
+# document of the index came from, so reading them is an error.
 # =====================================================================
 
 statement ok
@@ -147,12 +143,18 @@ CREATE INDEX pgnul_dup_idx ON pgnul_dup_v
 
 
 query
-SELECT count(*) AS total, count(DISTINCT val) AS distinct_vals,
-       sum(CASE WHEN val <> 'w' || id THEN 1 ELSE 0 END) AS wrong
-FROM pgnul_dup_idx WHERE body @@ ts_phrase('nulzu');
+SELECT count(*) FROM pgnul_dup_idx WHERE body @@ ts_phrase('nulzu');
 ----
-total	distinct_vals	wrong
-30	15	0
+count
+30
+
+
+statement error
+SELECT val FROM pgnul_dup_idx WHERE body @@ ts_phrase('nulzu');
+----
+db error: ERROR: several rows of "dups" have the same key (id)
+HINT: Name columns that identify a single row in CREATE INDEX ... WITH (key_columns = '...').
+
 
 statement ok
 DROP INDEX pgnul_dup_idx;

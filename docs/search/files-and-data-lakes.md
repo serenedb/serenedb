@@ -43,7 +43,7 @@ The same applies to data that lives in another **database** rather than in files
 | Arrow IPC | `read_arrow` | File or stream format; single file or glob; `file_row_number` PK |
 | Avro | `read_avro` | Single file or glob; `file_row_number` PK |
 | Iceberg | Catalog table via [`CREATE SERVER`](../reference/sql/statements/create-server.md) (recommended) / `iceberg_scan(...)` | Snapshot at build time; name catalog tables in full — see [Referencing the source](./views.md#referencing-the-source) |
-| Attached PostgreSQL | `ATTACH` / [`CREATE SERVER`](../reference/sql/statements/create-server.md) | Keyed on the remote `ctid`; see [External databases](#external-databases) |
+| Attached PostgreSQL | `ATTACH` / [`CREATE SERVER`](../reference/sql/statements/create-server.md) | Keyed on the primary key, or on the `ctid` of a table without one; see [External databases](#external-databases) |
 | Attached ClickHouse | `ATTACH` / [`CREATE SERVER`](../reference/sql/statements/create-server.md) | Keyed on the engine's primary key; see [External databases](#external-databases) |
 | Text / blobs | `read_text` / `read_blob` | One document per file (or per glob entry) |
 | Markdown | `read_markdown` / `read_markdown_sections` / `read_markdown_blocks` | A document, section or block per row; `file_row_number` PK |
@@ -106,14 +106,16 @@ CREATE VIEW pageviews_v AS
 CREATE INDEX pageviews_idx ON pageviews_v USING inverted(body en);
 ```
 
-Matched rows are re-read from the remote **by value**: the index yields the key of each match, and SereneDB issues one lookup query per batch which the connector pushes down as a remote `WHERE`. That is the only way a remote row can be re-found, so what the key *is* matters.
+The index holds the key of every row, and a search reads the rows it returns from the remote table **by that key**. A row that is no longer in the remote table is left out, and so is a row with a `NULL` in its key. What the key *is* matters.
 
 ### The default key
 
-| Source | Key used | Why |
+| Source | Key used | Notes |
 |---|---|---|
-| Attached PostgreSQL table | The row's `ctid` | Universal — no `PRIMARY KEY` required — and unique within the index snapshot. The lookup is pushed down as `ctid IN (…)`, a TID scan. |
-| Attached ClickHouse table | The table's primary-key columns, in order | Part-and-offset row ids do not survive merges. The whole `ORDER BY` / `PRIMARY KEY` tuple is used, at whatever arity and column types it has — composite keys are the norm in ClickHouse. |
+| Attached PostgreSQL table with a primary key | The primary-key columns | Updates of other columns and `VACUUM` don't change it. |
+| Attached PostgreSQL table without a primary key | The row's `ctid` | An `UPDATE` moves the row to another `ctid` and `VACUUM` frees the old one for other rows, so after them a search can miss the row or return another one until [`REINDEX INDEX`](./views.md#refreshing-the-index). |
+| Attached PostgreSQL view, foreign table, partitioned table or table with child tables, without a primary key | None | A `ctid` doesn't identify a row there: `CREATE INDEX` fails and asks for [`key_columns`](#overriding-the-key-with-key_columns). |
+| Attached ClickHouse table | The table's primary-key columns, in order | The whole `ORDER BY` / `PRIMARY KEY` tuple is used, at whatever arity and column types it has — composite keys are the norm in ClickHouse. |
 
 <DocCallout type="attention">
 
@@ -135,13 +137,14 @@ CREATE INDEX shards_idx ON shards_v
 
 - The value is a **comma-separated list of column names** of the source table (surrounding whitespace is ignored).
 - Any arity and any column types work. The key columns are stored together as a single struct column of their own types, so nothing has to be a 64-bit integer — a `(VARCHAR, BIGINT)` key is as valid as a single `UInt8`.
-- A single key column re-fetches with `WHERE key IN (…)`; several with `(a = … AND b = …) OR …`.
+- The columns have to identify a single row. When two rows of the remote table have the same key, a search that reads one of them fails and names the key columns.
+- A PostgreSQL `numeric` column without a declared precision is compared to ten decimal places: a value with more of them finds no row.
 
-Reach for it when the ClickHouse table has no primary-key metadata to fall back on, or when the engine key is not the key you want to re-fetch by.
+Reach for it when the remote table has no primary key to fall back on, or when the engine key is not the key you want to re-fetch by.
 
 <DocCallout type="attention">
 
-A ClickHouse primary key is a **sorting prefix, not a uniqueness constraint**. Rows sharing a key each index their own document, and materializing a match returns *every* row that shares that key. If you need one row per match, give `key_columns` a genuinely unique key.
+A ClickHouse primary key is a **sorting prefix, not a uniqueness constraint**. If rows of the table can share it, give `key_columns` a genuinely unique key, or [`INCLUDE`](./views.md#include-columns) the columns you return, which reads nothing from the remote table.
 
 Naming a column that does not exist on the source table does not fail the `CREATE INDEX` — it leaves the index with no usable key, so materialization then raises the not-supported error. Check the column names.
 

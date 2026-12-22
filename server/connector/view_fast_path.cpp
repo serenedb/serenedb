@@ -59,6 +59,7 @@
 #include <iterator>
 
 #include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
+#include "iresearch/postgres/storage/postgres_table_entry.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -252,6 +253,17 @@ std::optional<ViewFastPath> ExternalColumnKeyFastPath(
   return out;
 }
 
+[[noreturn]] void ThrowNoKey(const duckdb::TableCatalogEntry& table) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+    ERR_MSG("\"", table.name.GetIdentifierName(),
+            "\" has no known primary key to find its rows by"),
+    ERR_DETAIL("The ctid identifies a row only in a table without partitions "
+               "and child tables."),
+    ERR_HINT("Name the columns of a unique key in CREATE INDEX ... WITH "
+             "(key_columns = '...')."));
+}
+
 std::optional<ViewFastPath> ExternalFastPath(
   duckdb::TableCatalogEntry& table, ViewFastPath out,
   std::span<const std::string> key_columns) {
@@ -261,26 +273,20 @@ std::optional<ViewFastPath> ExternalFastPath(
     return ExternalColumnKeyFastPath(std::move(out),
                                      FindKeyColumns(table, key_columns));
   }
-  if (table.ParentCatalog().GetCatalogType() == "postgres") {
-    // Postgres: key on ctid (the duckdb rowid) -- universal, no PRIMARY KEY
-    // needed, unique within the index snapshot. The lookup's `rowid IN (...)`
-    // is pushed down as a `ctid IN (...)` TID scan.
-    out.pk_spec = PkSpec::ExternalPostgresCtid;
-    return out;
+  if (const auto pk = table.GetPrimaryKey()) {
+    return ExternalColumnKeyFastPath(
+      std::move(out),
+      FindKeyColumns(table,
+                     pk->Cast<duckdb::UniqueConstraint>().GetColumnNames()));
   }
-  // ClickHouse: part+offset ids die on merges, so key on the engine's PK
-  // metadata -- the whole MergeTree key in order, whatever its arity and
-  // types, since composite keys are the norm there. That key is a sorting
-  // prefix and not a uniqueness constraint, so duplicate keys each index
-  // their own document and a re-fetch returns every row sharing a key.
-  const auto pk = table.GetPrimaryKey();
-  if (!pk) {
+  if (table.ParentCatalog().GetCatalogType() != "postgres") {
     return std::nullopt;
   }
-  return ExternalColumnKeyFastPath(
-    std::move(out),
-    FindKeyColumns(table,
-                   pk->Cast<duckdb::UniqueConstraint>().GetColumnNames()));
+  if (!table.Cast<duckdb::PostgresTableEntry>().unique_ctid) {
+    ThrowNoKey(table);
+  }
+  out.pk_spec = PkSpec::ExternalPostgresCtid;
+  return out;
 }
 
 std::optional<ViewFastPath> ResolveTableSource(

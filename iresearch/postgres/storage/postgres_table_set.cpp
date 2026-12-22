@@ -44,7 +44,8 @@ SELECT pg_namespace.oid AS namespace_id, relname, relpages, attname,
     NULL constraint_type, NULL constraint_key, type_ns.nspname AS type_schema,
     col_desc.description AS column_comment,
     tbl_desc.description AS table_comment, pg_type.typtype AS type_kind,
-    elem_type.typtype AS element_kind
+    elem_type.typtype AS element_kind,
+    relkind IN ('r', 'm') AND NOT relhassubclass AS unique_ctid
 FROM pg_class
 JOIN pg_namespace ON relnamespace = pg_namespace.oid
 JOIN pg_attribute ON pg_class.oid=pg_attribute.attrelid
@@ -59,7 +60,8 @@ SELECT pg_namespace.oid AS namespace_id, relname, NULL relpages, NULL attname, N
     NULL type_modifier, NULL ndim, NULL attnum, NULL AS notnull,
     pg_constraint.oid AS constraint_id, contype AS constraint_type,
     conkey AS constraint_key, NULL AS type_schema,
-    NULL AS column_comment, NULL AS table_comment, NULL AS type_kind, NULL AS element_kind
+    NULL AS column_comment, NULL AS table_comment, NULL AS type_kind, NULL AS element_kind,
+    NULL AS unique_ctid
 FROM pg_class
 JOIN pg_namespace ON relnamespace = pg_namespace.oid
 JOIN pg_constraint ON (pg_class.oid=pg_constraint.conrelid)
@@ -84,7 +86,8 @@ SELECT table_schema AS namespace_id, table_name AS relname, 0 AS relpages, colum
     data_type AS type_name, -1 AS type_modifier, 0 AS ndim, ordinal_position AS attnum,
     CASE WHEN is_nullable = 'NO' THEN 't' ELSE 'f' END AS notnull,
     NULL AS constraint_id, NULL AS constraint_type, NULL AS constraint_key,
-    NULL AS type_schema, NULL AS column_comment, NULL AS table_comment, NULL AS type_kind, NULL AS element_kind
+    NULL AS type_schema, NULL AS column_comment, NULL AS table_comment, NULL AS type_kind, NULL AS element_kind,
+    NULL AS unique_ctid
 FROM information_schema.columns
 WHERE table_schema NOT IN ('information_schema', 'pg_catalog', 'pg_toast') ${CONDITION}
 ORDER BY table_schema, table_name, ordinal_position;
@@ -199,6 +202,14 @@ void PostgresTableSet::AddColumnOrConstraint(optional_ptr<PostgresTransaction> t
 	}
 }
 
+static void SetTableProperties(PostgresResult &result, idx_t row, PostgresTableInfo &table_info) {
+	table_info.approx_num_pages = result.IsNull(row, 2) ? 0 : result.GetInt64(row, 2);
+	if (!result.IsNull(row, 14)) {
+		table_info.create_info->comment = Value(result.GetString(row, 14));
+	}
+	table_info.unique_ctid = !result.IsNull(row, 17) && result.GetBool(row, 17);
+}
+
 void PostgresTableSet::CreateEntries(PostgresTransaction &transaction, PostgresResult &result, idx_t start, idx_t end) {
 	std::vector<std::unique_ptr<PostgresTableInfo>> tables;
 	std::unique_ptr<PostgresTableInfo> info;
@@ -210,11 +221,7 @@ void PostgresTableSet::CreateEntries(PostgresTransaction &transaction, PostgresR
 				tables.push_back(std::move(info));
 			}
 			info = std::make_unique<PostgresTableInfo>(schema, table_name);
-			info->approx_num_pages = result.IsNull(row, 2) ? 0 : result.GetInt64(row, 2);
-			// Read table-level comment from column 14
-			if (!result.IsNull(row, 14)) {
-				info->create_info->comment = Value(result.GetString(row, 14));
-			}
+			SetTableProperties(result, row, *info);
 		}
 		AddColumnOrConstraint(&transaction, &schema, result, row, *info);
 	}
@@ -277,11 +284,7 @@ std::unique_ptr<PostgresTableInfo> PostgresTableSet::GetTableInfo(PostgresTransa
 	for (idx_t row = 0; row < rows; row++) {
 		AddColumnOrConstraint(&transaction, &schema, *result, row, *table_info);
 	}
-	table_info->approx_num_pages = result->IsNull(0, 2) ? 0 : result->GetInt64(0, 2);
-	// Read table-level comment from 14
-	if (!result->IsNull(0, 14)) {
-		table_info->create_info->comment = Value(result->GetString(0, 14));
-	}
+	SetTableProperties(*result, 0, *table_info);
 	return table_info;
 }
 
@@ -299,11 +302,7 @@ std::unique_ptr<PostgresTableInfo> PostgresTableSet::GetTableInfo(ClientContext 
 	for (idx_t row = 0; row < rows; row++) {
 		AddColumnOrConstraint(nullptr, nullptr, *result, row, *table_info);
 	}
-	table_info->approx_num_pages = result->IsNull(0, 2) ? 0 : result->GetInt64(0, 2);
-	// Read table-level comment
-	if (!result->IsNull(0, 14)) {
-		table_info->create_info->comment = Value(result->GetString(0, 14));
-	}
+	SetTableProperties(*result, 0, *table_info);
 	return table_info;
 }
 

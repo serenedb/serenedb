@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/strip.h>
 
 #include <atomic>
@@ -38,6 +39,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -64,6 +66,7 @@ struct ClickHouseLocalState final : LocalTableFunctionState {
 
 struct ClickHouseLookupState final : GlobalTableFunctionState {
   std::string sql;
+  std::vector<column_t> key;
   std::vector<LogicalType> types{LogicalType::BIGINT};
   std::vector<const ClickHouseType*> sources{nullptr};
 };
@@ -358,6 +361,7 @@ std::unique_ptr<GlobalTableFunctionState> InitLookup(
   auto state = std::make_unique<ClickHouseLookupState>();
   const auto columns = input.OutputColumns();
   state->sql = LookupSql(bind, columns, input.lookup_key);
+  state->key = input.lookup_key;
   irs::containers::ReserveMore(state->types, columns.size());
   irs::containers::ReserveMore(state->sources, columns.size());
   for (const auto& column : columns) {
@@ -380,6 +384,19 @@ std::string Multipart(std::string_view boundary, bool head) {
                              "name=\"lookup\"; filename=\"lookup\"\r\n"
                              "Content-Type: application/octet-stream\r\n\r\n")
               : absl::StrCat("\r\n--", boundary, "--\r\n");
+}
+
+[[noreturn]] void ThrowRepeatedKey(const ClickHouseBindData& bind,
+                                   std::span<const column_t> key) {
+  const auto columns =
+    absl::StrJoin(key, ", ", [&](std::string* out, column_t column) {
+      absl::StrAppend(out, bind.columns.names[column]);
+    });
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
+                  ERR_MSG("several rows of \"", bind.table,
+                          "\" have the same key (", columns, ")"),
+                  ERR_HINT("Name columns that identify a single row in CREATE "
+                           "INDEX ... WITH (key_columns = '...')."));
 }
 
 OperatorResultType Lookup(ExecutionContext& context, TableFunctionInput& data,
@@ -453,9 +470,11 @@ OperatorResultType Lookup(ExecutionContext& context, TableFunctionInput& data,
         continue;
       }
       const auto ordinal = ordinals[index];
-      if (ordinal < 1 || static_cast<idx_t>(ordinal) > count ||
-          state.seen[ordinal - 1]) {
+      if (ordinal < 1 || static_cast<idx_t>(ordinal) > count) {
         continue;
+      }
+      if (state.seen[ordinal - 1]) [[unlikely]] {
+        ThrowRepeatedKey(bind, lookup.key);
       }
       state.seen[ordinal - 1] = true;
       data.pk_survivors[total + kept] = static_cast<idx_t>(ordinal - 1);

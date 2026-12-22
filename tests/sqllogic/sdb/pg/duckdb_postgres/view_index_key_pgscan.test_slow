@@ -1,0 +1,273 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgvk_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pgvk_${__DATABASE__}.s${__DATABASE__}_vk;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY pgvk_en_${__DATABASE__} AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_vk.docs (id int PRIMARY KEY, body text, v int)');
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_vk.docs VALUES (1, ''red fox'', 10), (2, ''blue dog'', 20), (3, ''red cat'', 30)');
+
+
+statement ok
+CREATE VIEW pgvk_docs AS SELECT body AS text, v FROM pgvk_${__DATABASE__}.s${__DATABASE__}_vk.docs;
+
+
+statement ok
+CREATE INDEX pgvk_docs_idx ON pgvk_docs USING inverted(text pgvk_en_${__DATABASE__});
+
+
+query
+SELECT text, v FROM pgvk_docs_idx WHERE text @@ ts_phrase('red') ORDER BY v;
+----
+text	v
+red fox	10
+red cat	30
+
+
+query
+SELECT text, v FROM pgvk_docs_idx WHERE text @@ ts_phrase('red') ORDER BY v DESC LIMIT 1;
+----
+text	v
+red cat	30
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'UPDATE s${__DATABASE__}_vk.docs SET v = 11 WHERE id = 1');
+
+
+query
+SELECT text, v FROM pgvk_docs_idx WHERE text @@ ts_phrase('red') ORDER BY v;
+----
+text	v
+red fox	11
+red cat	30
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'DELETE FROM s${__DATABASE__}_vk.docs');
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'VACUUM s${__DATABASE__}_vk.docs', use_transaction := false);
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_vk.docs SELECT g, ''yellow bird'', g FROM generate_series(4, 9) g');
+
+
+query
+SELECT text, v FROM pgvk_docs_idx WHERE text @@ ts_phrase('red');
+----
+text	v
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_vk.pairs (a int, b text, body text, PRIMARY KEY (b, a))');
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_vk.pairs VALUES (1, ''x'', ''red fox''), (1, ''y'', ''blue dog''), (2, ''x'', ''red cat'')');
+
+
+statement ok
+CREATE VIEW pgvk_pairs AS SELECT * FROM pgvk_${__DATABASE__}.s${__DATABASE__}_vk.pairs;
+
+
+statement ok
+CREATE INDEX pgvk_pairs_idx ON pgvk_pairs USING inverted(body pgvk_en_${__DATABASE__});
+
+
+query
+SELECT a, b, body FROM pgvk_pairs_idx WHERE body @@ ts_phrase('red') ORDER BY a;
+----
+a	b	body
+1	x	red fox
+2	x	red cat
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_vk.parts (id int, body text) PARTITION BY RANGE (id)');
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_vk.parts_1 PARTITION OF s${__DATABASE__}_vk.parts FOR VALUES FROM (0) TO (100)');
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_vk.parts_2 PARTITION OF s${__DATABASE__}_vk.parts FOR VALUES FROM (100) TO (200)');
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_vk.parts VALUES (1, ''red fox''), (2, ''blue dog''), (101, ''green owl''), (102, ''red cat'')');
+
+
+statement ok
+CREATE VIEW pgvk_parts AS SELECT * FROM pgvk_${__DATABASE__}.s${__DATABASE__}_vk.parts;
+
+
+statement error
+CREATE INDEX pgvk_parts_idx ON pgvk_parts USING inverted(body pgvk_en_${__DATABASE__});
+----
+db error: ERROR: "parts" has no known primary key to find its rows by
+DETAIL: The ctid identifies a row only in a table without partitions and child tables.
+HINT: Name the columns of a unique key in CREATE INDEX ... WITH (key_columns = '...').
+
+
+statement ok
+CREATE INDEX pgvk_parts_idx ON pgvk_parts USING inverted(body pgvk_en_${__DATABASE__}) WITH (key_columns = 'id');
+
+
+query
+SELECT id, body FROM pgvk_parts_idx WHERE body @@ ts_phrase('red') ORDER BY id;
+----
+id	body
+1	red fox
+102	red cat
+
+
+statement ok
+DROP INDEX pgvk_parts_idx;
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_vk.parts ADD PRIMARY KEY (id)');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+statement ok
+CREATE INDEX pgvk_parts_idx ON pgvk_parts USING inverted(body pgvk_en_${__DATABASE__});
+
+
+query
+SELECT id, body FROM pgvk_parts_idx WHERE body @@ ts_phrase('red') ORDER BY id;
+----
+id	body
+1	red fox
+102	red cat
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_vk.parent (id int, body text)');
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_vk.child () INHERITS (s${__DATABASE__}_vk.parent)');
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_vk.parent VALUES (1, ''red fox'')');
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_vk.child VALUES (2, ''blue dog'')');
+
+
+statement ok
+CREATE VIEW pgvk_parent AS SELECT * FROM pgvk_${__DATABASE__}.s${__DATABASE__}_vk.parent;
+
+
+statement error
+CREATE INDEX pgvk_parent_idx ON pgvk_parent USING inverted(body pgvk_en_${__DATABASE__});
+----
+db error: ERROR: "parent" has no known primary key to find its rows by
+DETAIL: The ctid identifies a row only in a table without partitions and child tables.
+HINT: Name the columns of a unique key in CREATE INDEX ... WITH (key_columns = '...').
+
+
+statement ok
+CREATE INDEX pgvk_parent_idx ON pgvk_parent USING inverted(body pgvk_en_${__DATABASE__}) WITH (key_columns = 'id');
+
+
+query
+SELECT id, body FROM pgvk_parent_idx WHERE body @@ ts_phrase('red');
+----
+id	body
+1	red fox
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_vk.child VALUES (1, ''yellow bird'')');
+
+
+statement error
+SELECT id, body FROM pgvk_parent_idx WHERE body @@ ts_phrase('red');
+----
+db error: ERROR: several rows of "parent" have the same key (id)
+HINT: Name columns that identify a single row in CREATE INDEX ... WITH (key_columns = '...').
+
+
+statement ok
+CALL postgres_execute('pgvk_${__DATABASE__}', 'CREATE VIEW s${__DATABASE__}_vk.remote_view AS SELECT a, b, body FROM s${__DATABASE__}_vk.pairs');
+
+
+statement ok
+CREATE VIEW pgvk_remote_view AS SELECT * FROM pgvk_${__DATABASE__}.s${__DATABASE__}_vk.remote_view;
+
+
+statement error
+CREATE INDEX pgvk_remote_view_idx ON pgvk_remote_view USING inverted(body pgvk_en_${__DATABASE__});
+----
+db error: ERROR: "remote_view" has no known primary key to find its rows by
+DETAIL: The ctid identifies a row only in a table without partitions and child tables.
+HINT: Name the columns of a unique key in CREATE INDEX ... WITH (key_columns = '...').
+
+
+statement ok
+CREATE INDEX pgvk_remote_view_idx ON pgvk_remote_view USING inverted(body pgvk_en_${__DATABASE__}) WITH (key_columns = 'a, b');
+
+
+query
+SELECT a, b, body FROM pgvk_remote_view_idx WHERE body @@ ts_phrase('red') ORDER BY a;
+----
+a	b	body
+1	x	red fox
+2	x	red cat
+
+
+statement ok
+DROP VIEW pgvk_docs CASCADE;
+
+
+statement ok
+DROP VIEW pgvk_pairs CASCADE;
+
+
+statement ok
+DROP VIEW pgvk_parts CASCADE;
+
+
+statement ok
+DROP VIEW pgvk_parent CASCADE;
+
+
+statement ok
+DROP VIEW pgvk_remote_view CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY pgvk_en_${__DATABASE__};
+
+
+statement ok
+DROP SCHEMA pgvk_${__DATABASE__}.s${__DATABASE__}_vk CASCADE;
+
+
+statement ok
+DETACH pgvk_${__DATABASE__};

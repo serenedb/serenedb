@@ -98,9 +98,8 @@ id	val
 4	v4
 
 
-# Duplicate keys: two remote rows per key with identical projected values;
-# the lookup keeps the first arrival per slot, so every index doc gets
-# exactly one output row and the values stay deterministic.
+# Duplicate keys: two remote rows per key. Nothing tells which of them a
+# document of the index came from, so reading them is an error.
 statement ok
 CREATE VIEW chnul_dups_v AS SELECT id, body, val FROM chnul.default.nul_dups;
 
@@ -112,12 +111,18 @@ CREATE INDEX chnul_dups_idx ON chnul_dups_v
 
 
 query
-SELECT count(*) AS total, count(DISTINCT val) AS distinct_vals,
-       sum(CASE WHEN val <> 'w' || id THEN 1 ELSE 0 END) AS wrong
-FROM chnul_dups_idx WHERE body @@ ts_phrase('nulch');
+SELECT count(*) FROM chnul_dups_idx WHERE body @@ ts_phrase('nulch');
 ----
-total	distinct_vals	wrong
-30	15	0
+count
+30
+
+
+statement error
+SELECT val FROM chnul_dups_idx WHERE body @@ ts_phrase('nulch');
+----
+db error: ERROR: several rows of "nul_dups" have the same key (id)
+HINT: Name columns that identify a single row in CREATE INDEX ... WITH (key_columns = '...').
+
 
 statement ok
 DROP INDEX chnul_dups_idx;

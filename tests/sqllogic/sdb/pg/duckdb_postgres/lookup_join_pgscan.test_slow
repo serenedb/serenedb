@@ -47,7 +47,7 @@ query
 EXPLAIN (FORMAT compact) SELECT title, n FROM ljpg_keyed_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(ljpg_keyed_idx.tableoid) ASC LIMIT 5;
 ----
 QUERY PLAN
-LOOKUP_JOIN (est=5) Key: ctid
+LOOKUP_JOIN (est=5) Key: id
   LOOKUP_JOIN (est=5) Key: iresearch_pk
     TOP_N (est=5) Top: 5; Order By: #0 ASC
       IRESEARCH_SCAN (est=600) Index: ljpg_keyed_idx; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, iresearch_pk

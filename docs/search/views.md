@@ -86,7 +86,7 @@ How the index derives a stable per-row identity depends on the view body:
 | `read_binary` single file | The reader's `file_row_number`, the byte offset where the row starts | — |
 | Reader over a **glob** (`'…/*.parquet'`) | `(file_index, position)` pair | — |
 | Iceberg table | `(file_index, row)` pair | — |
-| Attached **PostgreSQL** table | The remote `ctid` | `WITH (key_columns = '…')` |
+| Attached **PostgreSQL** table | The primary-key columns, or the remote `ctid` of a table without a primary key | `WITH (key_columns = '…')` |
 | Attached **ClickHouse** table | The engine's primary-key columns | `WITH (key_columns = '…')` |
 | Generic body (a SereneDB table, inline `VALUES`, `UNION ALL`, joins) | None; see [Generic views](#generic-views) | — |
 

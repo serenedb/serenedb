@@ -23,6 +23,7 @@
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
 #include "iresearch/postgres/storage/postgres_table_set.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -625,6 +626,15 @@ static void PrepareTableLookup(ClientContext &context, const PostgresBindData &b
 	                          "ord) JOIN ", TableName(bind_data), " AS t ON ", condition);
 }
 
+[[noreturn]] static void ThrowRepeatedKey(const PostgresBindData &bind_data, const std::vector<column_t> &key) {
+	const auto columns = absl::StrJoin(key, ", ", [&](std::string *out, column_t column) {
+		absl::StrAppend(out, column == COLUMN_IDENTIFIER_ROW_ID ? "ctid" : bind_data.names[column]);
+	});
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
+	                ERR_MSG("several rows of \"", bind_data.table_name, "\" have the same key (", columns, ")"),
+	                ERR_HINT("Name columns that identify a single row in CREATE INDEX ... WITH (key_columns = '...')."));
+}
+
 [[noreturn]] static void ThrowUnexpectedRow(const std::string &sql) {
 	throw IOException("Failed to look up rows in Postgres: the rows do not match the query \"%s\"", sql);
 }
@@ -651,8 +661,8 @@ static OperatorResultType PostgresTableLookup(ExecutionContext &context, TableFu
 		if (key >= count) [[unlikely]] {
 			ThrowUnexpectedRow(lstate.sql);
 		}
-		if (lstate.seen[key]) {
-			continue;
+		if (lstate.seen[key]) [[unlikely]] {
+			ThrowRepeatedKey(data.bind_data->Cast<PostgresBindData>(), gstate.key);
 		}
 		lstate.seen[key] = true;
 		data.pk_survivors[lstate.rows.size()] = key;

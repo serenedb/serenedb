@@ -6,14 +6,13 @@ hash-threshold 100
 #
 # The postgres table is a recognised fast-path source: serenedb reads its PK
 # from pg_constraint metadata (surfaced as a standard PRIMARY KEY constraint on
-# the attached table entry) and keys the index on it (PkSpec::ExternalDBKey).
+# the attached table entry) and keys the index on it.
 #   - CREATE INDEX succeeds (iresearch ingests rows at create time).
 #   - count(*) / BM25 are served from iresearch alone.
 #   - INCLUDE'd columns come from the iresearch columnstore.
 #   - Real (non-INCLUDE'd) source columns are MATERIALISED by re-fetching the
-#     matched rows from postgres via `WHERE pk IN (...)` through the connector.
-# No WITH (pk = ...) anywhere -- the key comes purely from metadata. v1 supports
-# a single BIGINT primary key.
+#     matched rows from postgres by the key through the connector.
+# No WITH (pk = ...) anywhere -- the key comes purely from metadata.
 
 
 statement ok
@@ -107,12 +106,8 @@ sum
 2082
 
 
-# Selecting real (non-indexed, non-INCLUDE'd) source columns: the postgres table
-# is a fast-path source (PkSpec::ExternalDBKey), keyed by ctid -- the row's
-# physical locator, surfaced as the duckdb rowid. Matched rows are re-fetched
-# via `WHERE rowid IN (...)`, which the connector pushes down as a `ctid IN (...)`
-# TID scan, and mapped back to output slots by key. (The BIGINT PK on this table
-# is irrelevant to the lookup -- ctid is used regardless; see the no-PK case.)
+# Selecting real (non-indexed, non-INCLUDE'd) source columns: matched rows are
+# re-fetched by the primary key of the table.
 query
 SELECT id, body FROM pg_articles_v_idx_${__DATABASE__} WHERE body @@ ts_phrase('pudge') ORDER BY id;
 ----
@@ -122,9 +117,7 @@ id	body
 5	mom reviews pudge highlight reel
 
 
-# ===== ctid needs NO primary key: the same lookup works on a keyless table =====
-# This is the universal-lookup win over a PK column: ctid is every row's physical
-# locator, so materialisation works even when the source table has no PK at all.
+# ===== a table without a primary key: the ctid finds the rows =====
 statement ok
 CREATE TABLE pg_${__DATABASE__}.iipgscan_docs.nopk (
   body TEXT,
@@ -170,8 +163,7 @@ DROP TABLE pg_${__DATABASE__}.iipgscan_docs.nopk;
 
 
 # ===== user-specified lookup key: WITH (key_columns = 'id') =====
-# The user names the key column (their PK, or any BIGINT column), overriding the
-# default ctid: matched rows re-fetch via `WHERE id IN (...)` instead of by ctid.
+# The user names the key column, overriding the default key.
 statement ok
 CREATE VIEW pg_artk_v_${__DATABASE__} AS
   SELECT id, body, tag, views FROM pg_${__DATABASE__}.iipgscan_docs.articles;
@@ -200,11 +192,9 @@ DROP VIEW pg_artk_v_${__DATABASE__};
 
 # ===== composite (multi-column) user key: WITH (key_columns = 'shard, id') =====
 # Two columns form the lookup key. They are stored together as ONE struct column
-# of their own types and matched rows re-fetch via
-# `WHERE (shard = .. AND id = ..) OR ...` -- generic over any multi-column key,
-# pushed down through the connector's AND/OR filter pushdown. The real columns
-# (body -- indexed, not stored -- and views) are materialised by the composite
-# lookup; neither is served from the columnstore.
+# of their own types. The real columns (body -- indexed, not stored -- and views)
+# are materialised by the composite lookup; neither is served from the
+# columnstore.
 statement ok
 CREATE TABLE pg_${__DATABASE__}.iipgscan_docs.shards (
   shard BIGINT,
@@ -256,8 +246,7 @@ DROP TABLE pg_${__DATABASE__}.iipgscan_docs.shards;
 
 # ===== arbitrary-type user keys: VARCHAR single, and a mixed 3-column key =====
 # The key columns can be ANY types (not just BIGINT): they are stored as one
-# struct column of their own types and re-fetched with literals rendered per
-# type. Here: a single VARCHAR key, and a 3-column (VARCHAR, DATE, BIGINT) key.
+# struct column of their own types. Here: a single VARCHAR key, and a 3-column (VARCHAR, DATE, BIGINT) key.
 statement ok
 CREATE TABLE pg_${__DATABASE__}.iipgscan_docs.typed (
   code   TEXT,
@@ -277,7 +266,7 @@ INSERT INTO pg_${__DATABASE__}.iipgscan_docs.typed VALUES
   ('a5', 'as', DATE '2020-02-01', 9, 'mom reviews pudge highlight reel');
 
 
-# --- single VARCHAR key: `WHERE code IN ('a1','a3','a5')` ---
+# --- single VARCHAR key ---
 statement ok
 CREATE VIEW pg_typedc_v_${__DATABASE__} AS
   SELECT code, region, day, seq, body FROM pg_${__DATABASE__}.iipgscan_docs.typed;
@@ -304,8 +293,7 @@ statement ok
 DROP VIEW pg_typedc_v_${__DATABASE__};
 
 
-# --- mixed 3-column key (VARCHAR, DATE, BIGINT):
-#     `WHERE (region=.. AND day=.. AND seq=..) OR ...` ---
+# --- mixed 3-column key (VARCHAR, DATE, BIGINT) ---
 statement ok
 CREATE VIEW pg_typedk_v_${__DATABASE__} AS
   SELECT region, day, seq, body FROM pg_${__DATABASE__}.iipgscan_docs.typed;

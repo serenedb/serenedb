@@ -36,7 +36,7 @@ namespace {
 
 using irs::analysis::TokenizerPool;
 
-struct TokenizerPoolTest : ::testing::Test {
+struct SharedTokenizerPoolTest : ::testing::Test {
   duckdb::DuckDB db = app::NewInstance();
   duckdb::SharedObjectCache& cache{db.instance->GetSharedObjectCache()};
   duckdb::ObjectCache& object_cache{db.instance->GetObjectCache()};
@@ -61,7 +61,7 @@ void Recycle(const std::shared_ptr<TokenizerPool>& pool) {
   TokenizerPool::Acquire(pool, nullptr).reset();
 }
 
-TEST_F(TokenizerPoolTest, one_pool_per_key) {
+TEST_F(SharedTokenizerPoolTest, one_pool_per_key) {
   auto a = GetPool(*db.instance, "42");
   auto b = GetPool(*db.instance, "42");
   auto c = GetPool(*db.instance, "43");
@@ -69,7 +69,7 @@ TEST_F(TokenizerPoolTest, one_pool_per_key) {
   EXPECT_NE(a.get(), c.get());
 }
 
-TEST_F(TokenizerPoolTest, pool_binds_once_per_key) {
+TEST_F(SharedTokenizerPoolTest, pool_binds_once_per_key) {
   size_t binds = 0;
   const auto bind = [&] {
     ++binds;
@@ -81,7 +81,7 @@ TEST_F(TokenizerPoolTest, pool_binds_once_per_key) {
   EXPECT_EQ(&a->Config(), &b->Config());
 }
 
-TEST_F(TokenizerPoolTest, pool_recycles_released_instances) {
+TEST_F(SharedTokenizerPoolTest, pool_recycles_released_instances) {
   auto pool_a = GetPool(*db.instance, "42");
   EXPECT_EQ(0u, pool_a->IdleCount());
   auto first = TokenizerPool::Acquire(pool_a, nullptr);
@@ -98,7 +98,7 @@ TEST_F(TokenizerPoolTest, pool_recycles_released_instances) {
   EXPECT_EQ(0u, pool_a->IdleCount());
 }
 
-TEST_F(TokenizerPoolTest, pool_caps_idle_instances) {
+TEST_F(SharedTokenizerPoolTest, pool_caps_idle_instances) {
   const auto small =
     std::make_shared<TokenizerPool>(*db.instance, KeywordConfig(), 2);
   std::vector<TokenizerPool::Lease> leases;
@@ -109,7 +109,7 @@ TEST_F(TokenizerPoolTest, pool_caps_idle_instances) {
   EXPECT_EQ(2u, small->IdleCount());
 }
 
-TEST_F(TokenizerPoolTest, idle_instances_yield_to_memory_pressure) {
+TEST_F(SharedTokenizerPoolTest, idle_instances_yield_to_memory_pressure) {
   auto pool_a = GetPool(*db.instance, "42");
   Recycle(pool_a);
   EXPECT_EQ(1u, pool_a->IdleCount());
@@ -122,7 +122,7 @@ TEST_F(TokenizerPoolTest, idle_instances_yield_to_memory_pressure) {
   EXPECT_EQ(1u, object_cache.GetEntryCount());
 }
 
-TEST_F(TokenizerPoolTest, idle_pool_outlives_holders_until_evicted) {
+TEST_F(SharedTokenizerPoolTest, idle_pool_outlives_holders_until_evicted) {
   const auto before = pool.GetUsedMemory();
   Recycle(GetPool(*db.instance, "42"));
   auto again = GetPool(*db.instance, "42");
@@ -135,7 +135,8 @@ TEST_F(TokenizerPoolTest, idle_pool_outlives_holders_until_evicted) {
   EXPECT_EQ(before, pool.GetUsedMemory());
 }
 
-TEST_F(TokenizerPoolTest, pool_without_idle_instances_dies_with_last_holder) {
+TEST_F(SharedTokenizerPoolTest,
+       pool_without_idle_instances_dies_with_last_holder) {
   const auto before = pool.GetUsedMemory();
   auto pool_a = GetPool(*db.instance, "42");
   auto pool_b = pool_a;

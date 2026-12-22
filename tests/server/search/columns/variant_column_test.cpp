@@ -713,7 +713,8 @@ TEST_F(VariantColumnTest,
   irs::ReadContext ctx{r};
   const std::string_view path[] = {"a"};
   irs::ExtractBinding binding;
-  binding.Bind(*col, ctx, path, duckdb::LogicalType::BIGINT, con.context.get());
+  binding.Bind(*col, ctx, path, duckdb::LogicalType::BIGINT,
+               duckdb::CastFunctionSet::Get(*con.context), con.context.get());
   const uint64_t rows[] = {10, 200, 255, 256, 300, 511, 512, 700};
   std::vector<irs::doc_id_t> docs;
   for (const auto row : rows) {

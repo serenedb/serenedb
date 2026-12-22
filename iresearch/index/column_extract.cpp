@@ -92,12 +92,20 @@ void ExtractBinding::Bind(const irs::ColumnReader& column,
                           irs::ReadContext& ctx,
                           std::span<const std::string_view> path,
                           const duckdb::LogicalType& scan_type,
+                          duckdb::CastFunctionSet& casts,
                           duckdb::ClientContext* context) {
   _reader = &column;
-  _state = std::make_unique<irs::ColumnReader::ScanState>(column.InitScan(ctx));
   _extract_path = path;
   _extract_scan_type = scan_type;
+  _casts = &casts;
   _context = context;
+  Rewind(ctx);
+}
+
+void ExtractBinding::Rewind(irs::ReadContext& ctx) {
+  _state =
+    std::make_unique<irs::ColumnReader::ScanState>(_reader->InitScan(ctx));
+  _allocator = &ctx.GetBufferManager().GetBufferAllocator();
   Resolve();
 }
 
@@ -168,7 +176,7 @@ ExtractBinding::ComponentsSuffix(size_t skip) const {
 
 void ExtractBinding::MaterializeRows(DocRows rows, duckdb::Vector& out_vec,
                                      duckdb::idx_t at, bool entire) const {
-  SDB_ASSERT(_context);
+  SDB_ASSERT(_casts);
   ExtractPath(rows, out_vec, at, /*contiguous=*/false,
               /*entire=*/entire && at == 0);
 }
@@ -176,7 +184,7 @@ void ExtractBinding::MaterializeRows(DocRows rows, duckdb::Vector& out_vec,
 void ExtractBinding::MaterializeContiguous(uint64_t start_row,
                                            duckdb::idx_t count,
                                            duckdb::Vector& out_vec) const {
-  SDB_ASSERT(_context);
+  SDB_ASSERT(_casts);
   ExtractPath(irs::IotaRange{start_row, count}, out_vec, 0,
               /*contiguous=*/true, /*entire=*/true);
 }
@@ -361,12 +369,13 @@ void ExtractBinding::PlaceCast(
   duckdb::Vector& src, const duckdb::LogicalType& scan_type,
   duckdb::Vector& out_vec, duckdb::idx_t at, duckdb::idx_t n,
   std::unique_ptr<irs::ColumnReader::VectorScratch>& slot, bool entire) const {
+  duckdb::GetCastFunctionInput input{_context, *_allocator};
   if (entire && at == 0) {
-    duckdb::VectorOperations::Cast(*_context, src, out_vec, n);
+    duckdb::VectorOperations::TryCast(*_casts, input, src, out_vec, n, nullptr);
     return;
   }
   auto& casted = ResetScratch(slot, scan_type);
-  duckdb::VectorOperations::Cast(*_context, src, casted, n);
+  duckdb::VectorOperations::TryCast(*_casts, input, src, casted, n, nullptr);
   duckdb::VectorOperations::Copy(casted, out_vec, n, 0, at);
 }
 
@@ -374,7 +383,7 @@ void ExtractBinding::MaterializeSelected(uint64_t start_row,
                                          const duckdb::SelectionVector& sel,
                                          duckdb::idx_t survivors,
                                          duckdb::Vector& out_vec) const {
-  SDB_ASSERT(_context);
+  SDB_ASSERT(_casts);
   ExtractPath(SelRows{start_row, &sel, 0, survivors}, out_vec, 0,
               /*contiguous=*/false, /*entire=*/true);
 }

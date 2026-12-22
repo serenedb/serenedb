@@ -112,6 +112,7 @@ void ClassifySegmentColFilters(
   if (filters.empty()) {
     return;
   }
+  auto& casts = duckdb::CastFunctionSet::Get(*g.client_context);
   for (const auto& cf : filters) {
     irs::ColFilterSpec spec{
       .field = cf.field,
@@ -124,6 +125,7 @@ void ClassifySegmentColFilters(
       .not_null = cf.not_null.get(),
       .extract_path = cf.extract_path,
       .extract_type = &cf.type,
+      .extract_casts = &casts,
       .row_fields = cf.row_fields,
       .row_types = cf.row_types,
       .row_leaves = cf.row_leaves,

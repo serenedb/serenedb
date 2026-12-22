@@ -43,7 +43,7 @@ void WindowTreeStates::Initialize(SharedSteps &steps, const idx_t step) {
 	steps.Run(step, (Count() + UNIT_STATES - 1) / UNIT_STATES, [&](const idx_t unit) {
 		const auto begin = unit * UNIT_STATES;
 		AggregateStateInput state_input(aggr.function, aggr.GetFunctionData());
-		VisitBatches(begin, MinValue<idx_t>(begin + UNIT_STATES, Count()), [&](Vector &batch, const idx_t count) {
+		VisitBatches(begin, std::min<idx_t>(begin + UNIT_STATES, Count()), [&](Vector &batch, const idx_t count) {
 			aggr.function.GetStateInitCallback()(state_input, FlatVector::GetDataMutable<data_ptr_t>(batch), count);
 		});
 	});
@@ -55,7 +55,7 @@ void WindowTreeStates::VisitBatches(const idx_t begin, const idx_t end, OP &&op)
 	Vector batch(LogicalType::POINTER);
 	const auto pointers = FlatVector::GetDataMutable<data_ptr_t>(batch);
 	for (auto first = begin; first < end; first += STANDARD_VECTOR_SIZE) {
-		const auto count = MinValue<idx_t>(end - first, STANDARD_VECTOR_SIZE);
+		const auto count = std::min<idx_t>(end - first, STANDARD_VECTOR_SIZE);
 		for (idx_t i = 0; i < count; ++i) {
 			pointers[i] = GetStatePtr(first + i);
 		}

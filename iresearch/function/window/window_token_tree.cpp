@@ -23,7 +23,7 @@ void WindowTokenTree::BuildBlocks(const Blocks &blocks) {
 	                   [&](const idx_t row_idx, DataChunk &prev, DataChunk &curr, const idx_t ndistinct,
 	                       SelectionVector &distinct, const SelectionVector &matching) {
 		                   //	Same as previous - token delta is 0
-		                   const auto count = MinValue<idx_t>(prev.size(), curr.size());
+		                   const auto count = std::min<idx_t>(prev.size(), curr.size());
 		                   const auto nmatch = count - ndistinct;
 		                   for (idx_t j = 0; j < nmatch; ++j) {
 			                   auto scan_idx = matching.get_index(j);

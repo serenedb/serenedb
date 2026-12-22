@@ -90,7 +90,7 @@ GroupTopNRun::GroupTopNRun(ClientContext &context_p, const GroupTopNTable &top_n
 
 std::unique_ptr<GroupedAggregateHashTable> GroupTopNRun::CreateTable() const {
 	static constexpr idx_t DEAD_GROUP_FACTOR = 2;
-	const auto groups = DEAD_GROUP_FACTOR * (MinValue<idx_t>(bound.limit, STANDARD_VECTOR_SIZE) + STANDARD_VECTOR_SIZE);
+	const auto groups = DEAD_GROUP_FACTOR * (std::min<idx_t>(bound.limit, STANDARD_VECTOR_SIZE) + STANDARD_VECTOR_SIZE);
 	return top_n.CreateHT(context, GroupedAggregateHashTable::GetCapacityForCount(groups), 0);
 }
 
@@ -188,7 +188,7 @@ private:
 };
 
 void GroupMerger::Merge(const TupleDataCollection &groups, std::vector<data_ptr_t> &rows, const idx_t most_groups) {
-	const auto capacity = GroupedAggregateHashTable::GetCapacityForCount(MinValue<idx_t>(rows.size(), most_groups));
+	const auto capacity = GroupedAggregateHashTable::GetCapacityForCount(std::min<idx_t>(rows.size(), most_groups));
 	if (table) {
 		table->Abandon(capacity);
 	} else {
@@ -216,7 +216,7 @@ void GroupTopNGlobalSinkState::Clear(const idx_t threads) {
 void GroupTopNGlobalSinkState::Collect(ClientContext &context, const GroupTopNTable &top_n,
                                        std::unique_ptr<KeptGroups> run) {
 	static constexpr idx_t LIMITS_PER_MERGE = 4;
-	const auto enough = LIMITS_PER_MERGE * MaxValue<idx_t>(bound.limit, STANDARD_VECTOR_SIZE / 2);
+	const auto enough = LIMITS_PER_MERGE * std::max<idx_t>(bound.limit, STANDARD_VECTOR_SIZE / 2);
 	auto rows = std::move(run->rows);
 	const auto &groups = run->Groups();
 	{
@@ -255,7 +255,7 @@ void GroupTopNGlobalSinkState::Sort(ClientContext &context, const GroupTopNTable
 		merger.Merge(groups, rows, 2 * bound.limit);
 	}
 	rows = irs::FirstRows(BufferAllocator::Get(context), bound, groups, rows);
-	rows.erase(rows.begin(), rows.begin() + MinValue<idx_t>(top_n.Offset(), rows.size()));
+	rows.erase(rows.begin(), rows.begin() + std::min<idx_t>(top_n.Offset(), rows.size()));
 	row_count = rows.size();
 	parts.push_back({std::move(rows), true});
 }
@@ -468,7 +468,7 @@ SourceResultType GroupTopNTable::GetData(ExecutionContext &context, DataChunk &c
 		}
 		lstate.rows = sink.parts[part].rows;
 	}
-	const auto count = MinValue<idx_t>(lstate.rows.size(), STANDARD_VECTOR_SIZE);
+	const auto count = std::min<idx_t>(lstate.rows.size(), STANDARD_VECTOR_SIZE);
 	Vector locations(LogicalType::POINTER, data_ptr_cast(lstate.rows.data()), count);
 	lstate.rows = lstate.rows.subspan(count);
 	gstate.done_rows.fetch_add(done_rows + count, std::memory_order_relaxed);
@@ -486,7 +486,7 @@ SourceResultType GroupTopNTable::GetData(ExecutionContext &context, DataChunk &c
 ProgressData GroupTopNTable::GetProgress(ClientContext &, GlobalSinkState &sink, GlobalSourceState &gstate) const {
 	const auto rows = sink.Cast<GroupTopNGlobalSinkState>().row_count;
 	const auto done = gstate.Cast<GroupTopNGlobalSourceState>().done_rows.load(std::memory_order_relaxed);
-	return ProgressData {double(done), double(MaxValue<idx_t>(rows, 1)), false};
+	return ProgressData {double(done), double(std::max<idx_t>(rows, 1)), false};
 }
 
 idx_t GroupTopNTable::MaxThreads(GlobalSinkState &sink) const {

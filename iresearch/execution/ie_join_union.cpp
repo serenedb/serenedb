@@ -20,7 +20,7 @@ idx_t IEJoinUnion::AppendKey(ExecutionContext &context, InterruptState &interrup
 	// NULLs are at the end, so stop when we reach them
 	const idx_t valid = table.count - table.has_null;
 	auto row = table.BlockStart(chunk_begin);
-	const auto row_end = MinValue(table.BlockStart(chunk_end), valid);
+	const auto row_end = std::min(table.BlockStart(chunk_end), valid);
 	if (row >= row_end) {
 		return 0;
 	}
@@ -46,7 +46,7 @@ idx_t IEJoinUnion::AppendKey(ExecutionContext &context, InterruptState &interrup
 	OperatorSinkInput sink {*marked.global_sink, *local_sort_state, interrupt};
 	const auto inserted = row_end - row;
 	while (row < row_end) {
-		const auto scan_count = MinValue<idx_t>(row_end - row, STANDARD_VECTOR_SIZE);
+		const auto scan_count = std::min<idx_t>(row_end - row, STANDARD_VECTOR_SIZE);
 		reader.rows.Forget();
 		reader.Scan(row, scan_count, scanned);
 		row += scan_count;
@@ -84,7 +84,7 @@ std::unique_ptr<ColumnDataCollection> IEJoinUnion::ExtractColumn(SortedTable &ta
 	for (idx_t row = 0; row < table.Count(); row += payload.size()) {
 		rows.Forget();
 		payload.Reset();
-		const auto count = MinValue<idx_t>(table.Count() - row, STANDARD_VECTOR_SIZE);
+		const auto count = std::min<idx_t>(table.Count() - row, STANDARD_VECTOR_SIZE);
 		rows.Locate(row, count, gatherer.Rows());
 		gatherer.Gather(count, payload);
 		result->Append(append_state, payload);
@@ -231,9 +231,9 @@ idx_t IEJoinUnion::JoinBlocks(std::vector<idx_t> &lsel, std::vector<idx_t> &rsel
 			//	Use the Bloom filter to find candidate blocks
 			while (j < n_j) {
 				auto bloom_begin = NextValid(bloom_filter, j / BLOOM_CHUNK_BITS, bloom_count) * BLOOM_CHUNK_BITS;
-				auto bloom_end = MinValue<idx_t>(n_j, bloom_begin + BLOOM_CHUNK_BITS);
+				auto bloom_end = std::min<idx_t>(n_j, bloom_begin + BLOOM_CHUNK_BITS);
 
-				j = MaxValue<idx_t>(j, bloom_begin);
+				j = std::max<idx_t>(j, bloom_begin);
 				j = NextValid(bit_mask, j, bloom_end);
 				if (j < bloom_end) {
 					break;

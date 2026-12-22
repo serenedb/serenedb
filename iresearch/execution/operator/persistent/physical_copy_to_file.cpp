@@ -78,7 +78,7 @@ struct VectorOfValuesEquality {
 
 struct VectorOfValuesLess {
 	bool operator()(const std::vector<Value> &a, const std::vector<Value> &b) const {
-		const auto count = MinValue(a.size(), b.size());
+		const auto count = std::min(a.size(), b.size());
 		for (idx_t i = 0; i < count; i++) {
 			if (ValueOperations::DistinctLessThan(a[i], b[i])) {
 				return true;
@@ -325,7 +325,7 @@ public:
 	    : context(context_p), executor(context_p, TaskSchedulerType::ASYNC) {
 		async_threads = TaskScheduler::QueryAsyncThreads(context);
 		auto regular_threads = TaskScheduler::QueryThreads(context);
-		max_pending_tasks = MaxValue<idx_t>(MIN_PENDING_TASKS, (async_threads + regular_threads) * 4);
+		max_pending_tasks = std::max<idx_t>(MIN_PENDING_TASKS, (async_threads + regular_threads) * 4);
 	}
 
 	~CopyFileLifecycleExecutor() {
@@ -2084,7 +2084,7 @@ std::optional<PartitionedCopyTask> PartitionedCopyHashGroup::TryNextTask() {
 	task.thread_idx = next_task % group_threads;
 	task.group_idx = group_idx;
 	task.begin_idx = task.thread_idx * per_thread;
-	task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, blocks);
+	task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, blocks);
 	++next_task;
 	return task;
 }
@@ -2127,8 +2127,8 @@ std::optional<PartitionedCopyTask> PartitionedCopyHashGroup::TryNextBatchTask() 
 					continue; // no partition boundaries in this 64-row block
 				}
 				const idx_t entry_start = entry_idx * ValidityMask::BITS_PER_VALUE;
-				const idx_t row_start = MaxValue(search_start, entry_start);
-				const idx_t row_end = MinValue(chunk_end, entry_start + ValidityMask::BITS_PER_VALUE);
+				const idx_t row_start = std::max(search_start, entry_start);
+				const idx_t row_end = std::min(chunk_end, entry_start + ValidityMask::BITS_PER_VALUE);
 				for (idx_t row = row_start; row < row_end; row++) {
 					if (ValidityMask::RowIsValid(validity_entry, row - entry_start)) {
 						batch_row_idx = row;
@@ -2351,8 +2351,8 @@ void PartitionedCopyHashGroup::Batch(const PartitionedCopyTask &task) {
 	std::vector<Value> values;
 	while (scan_state.current_row_index < task.end_idx) {
 		// Slice the chunk accordingly
-		const auto begin = MaxValue(task.begin_idx, scan_state.current_row_index);
-		const auto end = MinValue(scan_state.current_row_index + scan_chunk.size(), task.end_idx);
+		const auto begin = std::max(task.begin_idx, scan_state.current_row_index);
+		const auto end = std::min(scan_state.current_row_index + scan_chunk.size(), task.end_idx);
 		scan_chunk.Slice(begin - scan_state.current_row_index, end - begin);
 
 		if (values.empty()) {
@@ -2535,7 +2535,7 @@ bool PartitionedCopyState::ShouldInitiateFlush(const idx_t &local_append_count) 
 	// Get counts from the HLL states
 	const auto merged_state = hll.GetMergedState();
 	auto [unique_count, total_count] = merged_state->GetCounts();
-	unique_count = MaxValue<idx_t>(unique_count, 1);
+	unique_count = std::max<idx_t>(unique_count, 1);
 
 	// If we have enough rows per partition on average, we can start flushing
 	return total_count / unique_count >= 2 * flush_threshold;
@@ -2579,8 +2579,8 @@ void PartitionedCopyState::CreateTaskList() {
 
 	const auto &max_block = partition_blocks.front();
 
-	const auto threads = MinValue<idx_t>(locals, TaskScheduler::QueryThreads(partitioned_copy.context));
-	const auto aligned_scale = MaxValue<idx_t>(ValidityMask::BITS_PER_VALUE / STANDARD_VECTOR_SIZE, 1);
+	const auto threads = std::min<idx_t>(locals, TaskScheduler::QueryThreads(partitioned_copy.context));
+	const auto aligned_scale = std::max<idx_t>(ValidityMask::BITS_PER_VALUE / STANDARD_VECTOR_SIZE, 1);
 	const auto aligned_count = PartitionedCopyHashGroup::BinValue(max_block.first, aligned_scale);
 	const auto per_thread = aligned_scale * PartitionedCopyHashGroup::BinValue(aligned_count, threads);
 	if (!per_thread) {
@@ -2957,7 +2957,7 @@ public:
 			D_ASSERT(flushing_state.combined == flushing_state.locals);
 			task_count = flushing_state.locals;
 		} else {
-			task_count = MaxValue<idx_t>(partitioned_copy.locals.load(std::memory_order_relaxed), 1);
+			task_count = std::max<idx_t>(partitioned_copy.locals.load(std::memory_order_relaxed), 1);
 		}
 
 		std::vector<std::shared_ptr<Task>> tasks;
@@ -4361,7 +4361,7 @@ SourceResultType PhysicalCopyToFile::GetDataInternal(ExecutionContext &context, 
 	if (return_type == CopyFunctionReturnType::WRITTEN_FILE_STATISTICS) {
 		auto &source_state = input.global_state.Cast<CopyToFileGlobalSourceState>();
 		idx_t next_end =
-		    MinValue<idx_t>(source_state.offset + STANDARD_VECTOR_SIZE, gstate.output_files.WrittenFileCount());
+		    std::min<idx_t>(source_state.offset + STANDARD_VECTOR_SIZE, gstate.output_files.WrittenFileCount());
 		idx_t count = next_end - source_state.offset;
 		for (idx_t i = 0; i < count; i++) {
 			auto &file_entry = gstate.output_files.GetWrittenFile(source_state.offset + i);

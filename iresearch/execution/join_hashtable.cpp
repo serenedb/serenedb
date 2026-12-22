@@ -1270,7 +1270,7 @@ void JoinHashTable::TryInitializeExactProbeFilter(idx_t estimated_probe_count, c
 		return;
 	}
 	const auto bytes = PrefixRangeFilter::ExactBitmapSize(span);
-	const auto max_bytes = MinValue(JoinFilterPushdownInfo::GetMemoryBudget(context), MAX_EXACT_BITMAP_BYTES);
+	const auto max_bytes = std::min(JoinFilterPushdownInfo::GetMemoryBudget(context), MAX_EXACT_BITMAP_BYTES);
 	if (bytes == 0 || bytes > max_bytes ||
 	    (bytes + MAX_BYTES_PER_BUILD_ROW - 1) / MAX_BYTES_PER_BUILD_ROW > build_count) {
 		return;
@@ -1348,7 +1348,7 @@ void JoinHashTable::InitializeProbeFilter(idx_t estimated_probe_count, const Val
 	    PrefixRangeFilter::SupportedType(condition.GetRHS().GetReturnType()) &&
 	    PrefixRangeFilter::TryComputeSpan(min, max, span) && span < MAX_PROBE_PRF_SPAN) {
 		const auto domain = span.lower + 1;
-		const auto values_per_bit = MaxValue<idx_t>(1, NextPowerOfTwo(domain) / MAX_PROBE_PRF_BITS);
+		const auto values_per_bit = std::max<idx_t>(1, NextPowerOfTwo(domain) / MAX_PROBE_PRF_BITS);
 		const auto bit_count = span.lower / values_per_bit + 1;
 		// A lossy bitmap that can be more than half full may pass most in-range probes, even for sparse keys.
 		if (values_per_bit == 1 || Count() <= bit_count / 2) {
@@ -1519,7 +1519,7 @@ void JoinHashTable::AllocateHashMap(bool use_radix_layout) {
 			filter = HasSingleEqualityKey() && recycled_bloom_filter ? std::move(recycled_bloom_filter)
 			                                                         : std::make_shared<BloomFilter>();
 			// Pointer-table initialization clears these buffers before any finalize task inserts keys.
-			filter->Initialize(context, MaxValue<idx_t>(Count(), 1), max_bitmap_bytes,
+			filter->Initialize(context, std::max<idx_t>(Count(), 1), max_bitmap_bytes,
 			                   BloomFilter::Initialization::DEFERRED);
 		}
 	}
@@ -1930,10 +1930,10 @@ ScanStructure::ScanStructure(JoinHashTable &ht_p, TupleDataChunkState &key_state
 		// determine column types needed
 		idx_t total_columns = 0;
 		for (const auto &entry : ht.residual_info->probe_input_to_probe_map) {
-			total_columns = MaxValue(total_columns, entry.first + 1);
+			total_columns = std::max(total_columns, entry.first + 1);
 		}
 		for (const auto &entry : ht.residual_info->build_input_to_layout_map) {
-			total_columns = MaxValue(total_columns, entry.first + 1);
+			total_columns = std::max(total_columns, entry.first + 1);
 		}
 
 		std::vector<LogicalType> eval_types(total_columns, LogicalType::INVALID);
@@ -3189,7 +3189,7 @@ bool JoinHashTable::PrepareExternalFinalize(const idx_t max_ht_size) {
 		// Keep track of min partition size
 		const auto size =
 		    partitions[partition_idx]->SizeInBytes() + PointerTableSize(partitions[partition_idx]->Count());
-		min_partition_size = MinValue(min_partition_size, size);
+		min_partition_size = std::min(min_partition_size, size);
 	}
 
 	// Sort partitions by size, from small to large
@@ -3349,7 +3349,7 @@ struct DictionaryEmissionActivation {
 //! Include default child capacities before allocating a nested dictionary.
 static idx_t EstimateNestedDictionaryBuffers(const LogicalType &type, idx_t count) {
 	const auto limit = DictionaryEmissionActivation::MAX_BUILD_PAYLOAD_BYTES;
-	count = MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE);
+	count = std::max<idx_t>(count, STANDARD_VECTOR_SIZE);
 	if (count > limit) {
 		return limit + 1;
 	}
@@ -3439,7 +3439,7 @@ idx_t JoinHashTable::GetDictionaryReservationSize(const PhysicalHashJoin &op, bo
 			has_nested = true;
 			size += DictionaryEmissionActivation::NESTED_ALLOCATION_FACTOR * buffers;
 		} else {
-			const auto validity_capacity = MaxValue<idx_t>(entries, STANDARD_VECTOR_SIZE);
+			const auto validity_capacity = std::max<idx_t>(entries, STANDARD_VECTOR_SIZE);
 			size += entries * row_size + ValidityMask::EntryCount(validity_capacity) * sizeof(validity_t);
 		}
 	}

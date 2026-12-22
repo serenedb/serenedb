@@ -33,7 +33,7 @@ public:
 			idx_t nframes = 0;
 			if (exclude_mode == WindowExcludeMode::NO_OTHER) {
 				auto begin = begins[i];
-				auto end = MaxValue(ends[i], begin);
+				auto end = std::max(ends[i], begin);
 				frames[nframes++] = FrameBounds(begin, end);
 			} else {
 				//	The frame_exclusion option allows rows around the current row to be excluded from the frame,
@@ -57,26 +57,26 @@ public:
 
 				//	WindowExcludePart::LEFT
 				const auto frame_begin = begins[i];
-				const auto frame_end = MaxValue(ends[i], frame_begin);
+				const auto frame_end = std::max(ends[i], frame_begin);
 				auto begin = frame_begin;
 				auto end = (exclude_mode == WindowExcludeMode::CURRENT_ROW) ? cur_row : peer_begin[i];
-				end = MinValue(end, frame_end);
-				end = MaxValue(end, frame_begin);
+				end = std::min(end, frame_end);
+				end = std::max(end, frame_begin);
 				frames[nframes++] = FrameBounds(begin, end);
 
 				// with EXCLUDE TIES, in addition to the frame part right of the peer group's end,
 				// we also need to consider the current row
 				if (exclude_mode == WindowExcludeMode::TIES) {
-					begin = MinValue(MaxValue(cur_row, frame_begin), frame_end);
-					end = MaxValue(MinValue(cur_row + 1, frame_end), frame_begin);
+					begin = std::min(std::max(cur_row, frame_begin), frame_end);
+					end = std::max(std::min(cur_row + 1, frame_end), frame_begin);
 					frames[nframes++] = FrameBounds(begin, end);
 				}
 
 				//	WindowExcludePart::RIGHT
 				end = frame_end;
 				begin = (exclude_mode == WindowExcludeMode::CURRENT_ROW) ? (cur_row + 1) : peer_end[i];
-				begin = MaxValue(begin, frame_begin);
-				begin = MinValue(begin, frame_end);
+				begin = std::max(begin, frame_begin);
+				begin = std::min(begin, frame_end);
 				frames[nframes++] = FrameBounds(begin, end);
 			}
 

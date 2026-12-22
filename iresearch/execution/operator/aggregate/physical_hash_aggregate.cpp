@@ -732,7 +732,7 @@ private:
 
 void HashAggregateDistinctFinalizeEvent::Schedule() {
 	auto n_tasks = CreateGlobalSources();
-	n_tasks = MinValue<idx_t>(n_tasks, TaskScheduler::QueryThreads(context));
+	n_tasks = std::min<idx_t>(n_tasks, TaskScheduler::QueryThreads(context));
 	std::vector<std::shared_ptr<Task>> tasks;
 	for (idx_t i = 0; i < n_tasks; i++) {
 		tasks.push_back(std::make_unique<HashAggregateDistinctFinalizeTask>(*pipeline, shared_from_this(), op, gstate));
@@ -787,7 +787,7 @@ idx_t HashAggregateDistinctFinalizeEvent::CreateGlobalSources() {
 		table_payload_indexes.push_back(std::move(payload_indexes));
 	}
 
-	return MaxValue<idx_t>(n_tasks, 1);
+	return std::max<idx_t>(n_tasks, 1);
 }
 
 void HashAggregateDistinctFinalizeEvent::FinishEvent() {
@@ -1014,7 +1014,7 @@ public:
 			threads +=
 			    grouping.Visit([&](const auto &table) { return table.MaxThreads(*grouping_gstate.table_state); });
 		}
-		return MaxValue<idx_t>(1, threads);
+		return std::max<idx_t>(1, threads);
 	}
 
 	bool SupportsReuse() const override {

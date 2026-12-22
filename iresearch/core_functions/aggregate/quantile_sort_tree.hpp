@@ -184,7 +184,7 @@ struct QuantileInterpolator<true> {
 			}
 		}();
 
-		return MaxValue<idx_t>(1, n - floored) - 1;
+		return std::max<idx_t>(1, n - floored) - 1;
 	}
 
 	QuantileInterpolator(const QuantileValue &q, const idx_t n) : FRN(Index(q, n)), CRN(FRN) {
@@ -244,8 +244,8 @@ public:
 	    : WindowIndexSort(partition.context.client, Orders(aggr_input_data, partition), {0}, partition.count),
 	      inputs(*partition.inputs), input_ids {partition.column_ids[0]}, filter_mask(partition.filter_mask),
 	      filtered(partition.filter_mask.CanHaveNull() || !partition.all_valid[0]),
-	      sink_tasks(MinValue(MaxValue<idx_t>(TaskScheduler::QueryThreads(partition.context.client), 1),
-	                          MaxValue<idx_t>(inputs.ChunkCount() / kSinkChunks, 1))),
+	      sink_tasks(std::min(std::max<idx_t>(TaskScheduler::QueryThreads(partition.context.client), 1),
+	                          std::max<idx_t>(inputs.ChunkCount() / kSinkChunks, 1))),
 	      build_steps(LevelStep(std::bit_width(partition.count)) + 1) {
 		if (filtered) {
 			included = irs::RankBitVector(partition.count);
@@ -391,7 +391,7 @@ private:
 		wavelet = irs::WaveletMatrix(count, levels);
 		for (idx_t level = 0; level < levels; ++level) {
 			const auto half = idx_t(1) << (levels - 1 - level);
-			wavelet.SetZeros(level, count / (2 * half) * half + MinValue(count % (2 * half), half));
+			wavelet.SetZeros(level, count / (2 * half) * half + std::min(count % (2 * half), half));
 		}
 		chunk_zeros.resize((count + kBuildChunk - 1) / kBuildChunk);
 		ResolveIndex([&]<typename E> {
@@ -422,7 +422,7 @@ private:
 			build_steps.Run(step, chunk_zeros.size(), [&](const idx_t chunk) {
 				client.InterruptCheck();
 				const auto begin = chunk * kBuildChunk;
-				build(chunk, begin, MinValue<idx_t>(begin + kBuildChunk, wavelet.Size()));
+				build(chunk, begin, std::min<idx_t>(begin + kBuildChunk, wavelet.Size()));
 			});
 		};
 		run(SCATTER, [&](idx_t, const idx_t begin, const idx_t end) {

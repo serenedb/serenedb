@@ -58,7 +58,7 @@ MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
 MapInvalidReason MapVector::CheckMapValidity(const Vector &map, idx_t count, const SelectionVector &sel) {
 	D_ASSERT(map.GetType().id() == LogicalTypeId::MAP);
 	if (map.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-		count = MinValue<idx_t>(count, 1);
+		count = std::min<idx_t>(count, 1);
 	}
 	MapValidityChecker checker(map, MapVector::GetKeys(map));
 	for (idx_t row_idx = 0; row_idx < count; row_idx++) {

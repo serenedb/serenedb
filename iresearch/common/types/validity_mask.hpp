@@ -286,7 +286,7 @@ public:
 			return;
 		}
 		const auto last_entry_index = ValidityBuffer::EntryCount(count) - 1;
-		for (idx_t i = begin_entry; i < MinValue(last_entry_index, end_entry); i++) {
+		for (idx_t i = begin_entry; i < std::min(last_entry_index, end_entry); i++) {
 			validity_mask[i] = 0;
 		}
 		if (end_entry <= last_entry_index) {

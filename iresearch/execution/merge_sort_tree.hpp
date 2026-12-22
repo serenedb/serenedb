@@ -194,9 +194,9 @@ protected:
 		const auto levels = tree.size();
 		steps->Run(0, (count + SUBTREE_ROWS - 1) / SUBTREE_ROWS, [&](const idx_t subtree) {
 			const auto begin = subtree * SUBTREE_ROWS;
-			const auto end = MinValue<idx_t>(begin + SUBTREE_ROWS, count);
+			const auto end = std::min<idx_t>(begin + SUBTREE_ROWS, count);
 			idx_t run_length = first_level ? FANOUT : 1;
-			for (auto level = first_level; level < MinValue<idx_t>(levels, SUBTREE_LEVELS + 1); ++level) {
+			for (auto level = first_level; level < std::min<idx_t>(levels, SUBTREE_LEVELS + 1); ++level) {
 				visit(level, begin, end, run_length);
 				run_length *= FANOUT;
 			}
@@ -204,17 +204,17 @@ protected:
 		auto run_length = SUBTREE_ROWS;
 		for (idx_t level = SUBTREE_LEVELS + 1; level < levels; ++level) {
 			run_length *= FANOUT;
-			const auto rows = MinValue(run_length, most_rows);
+			const auto rows = std::min(run_length, most_rows);
 			steps->Run(level - SUBTREE_LEVELS, (count + rows - 1) / rows, [&](const idx_t part) {
 				const auto begin = part * rows;
-				visit(level, begin, MinValue<idx_t>(begin + rows, count), run_length);
+				visit(level, begin, std::min<idx_t>(begin + rows, count), run_length);
 			});
 		}
 	}
 
 	void BuildRuns(const idx_t level_idx, const idx_t begin, const idx_t end, const idx_t run_length) {
 		for (auto part_begin = begin; part_begin < end; part_begin += run_length) {
-			BuildPart(level_idx, part_begin, MinValue<idx_t>(part_begin + run_length, end), run_length);
+			BuildPart(level_idx, part_begin, std::min<idx_t>(part_begin + run_length, end), run_length);
 		}
 	}
 	void BuildPart(idx_t level_idx, idx_t begin, idx_t end, idx_t run_length);
@@ -390,8 +390,8 @@ void MergeSortTree<E, O, CMP, F, C>::BuildPart(const idx_t level_idx, const idx_
 	};
 	for (idx_t child_run = 0; child_run < fanout; ++child_run) {
 		const auto child_idx = child_base + child_run * child_run_length;
-		bounds[child_run] = {OffsetType(MinValue<idx_t>(child_idx, count)),
-		                     OffsetType(MinValue<idx_t>(child_idx + child_run_length, count))};
+		bounds[child_run] = {OffsetType(std::min<idx_t>(child_idx, count)),
+		                     OffsetType(std::min<idx_t>(child_idx + child_run_length, count))};
 	}
 	if (begin != child_base) {
 		SkipFirst(child_level.first, bounds, begin - child_base);
@@ -420,7 +420,7 @@ void MergeSortTree<E, O, CMP, F, C>::BuildPart(const idx_t level_idx, const idx_
 	}
 
 	// Add terminal cascade pointers to the end
-	if (!cascades.empty() && end == MinValue<idx_t>(child_base + run_length, count)) {
+	if (!cascades.empty() && end == std::min<idx_t>(child_base + run_length, count)) {
 		for (idx_t j = 0; j < 2; ++j) {
 			for (idx_t i = 0; i < fanout; ++i) {
 				cascades[cascade_idx++] = bounds[i].first;
@@ -564,7 +564,7 @@ std::pair<idx_t, idx_t> MergeSortTree<E, O, CMP, F, C>::SelectNth(const SubFrame
 	const auto *level_data = tree[level_no].first.data();
 	++n;
 
-	for (const auto limit = MinValue<idx_t>(result + FANOUT, count); result < limit; ++result) {
+	for (const auto limit = std::min<idx_t>(result + FANOUT, count); result < limit; ++result) {
 		const auto v = level_data[result];
 		for (const auto &frame : frames) {
 			n -= (v >= frame.start) && (v < frame.end);

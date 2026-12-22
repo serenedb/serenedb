@@ -147,14 +147,14 @@ SinkFinalizeType Sort::Finalize(ClientContext &context, OperatorSinkFinalizeInpu
 class SortGlobalSourceState : public GlobalSourceState {
 public:
 	SortGlobalSourceState(irs::RowSorter &sorter, idx_t batch_rows, irs::RowRange range)
-	    : merging(range.begin >= MinValue<idx_t>(range.end, sorter.SortedRows())
+	    : merging(range.begin >= std::min<idx_t>(range.end, sorter.SortedRows())
 	                  ? irs::RowSorter::Merging {}
 	                  : sorter.StartMerge(batch_rows, range)),
 	      parts(merging.merge ? merging.merge->Parts() : 0), unfinished_parts(parts) {
 	}
 
 	idx_t MaxThreads() override {
-		return MaxValue<idx_t>(MinValue<idx_t>(parts, merging.threads), 1);
+		return std::max<idx_t>(std::min<idx_t>(parts, merging.threads), 1);
 	}
 
 	void FinishPart() {
@@ -207,7 +207,7 @@ std::unique_ptr<LocalSourceState> Sort::GetLocalSourceState(ExecutionContext &, 
 void Sort::ReadAhead(ClientContext &context, GlobalSourceState &gstate_p, LocalSourceState &lstate) const {
 	auto &gstate = gstate_p.Cast<SortGlobalSourceState>();
 	const auto &merging = gstate.merging;
-	const auto wanted = MinValue(merging.threads, gstate.parts);
+	const auto wanted = std::min(merging.threads, gstate.parts);
 	if (wanted < 2) {
 		return;
 	}

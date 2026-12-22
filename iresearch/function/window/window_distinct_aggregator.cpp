@@ -465,7 +465,7 @@ void WindowDistinctSort::LinkRows(const idx_t block_begin, const idx_t block_end
 	WindowDeltaScanner(*sorted, block_begin, block_end, columns, order_idx.size(),
 	                   [&](const idx_t row_idx, DataChunk &prev, DataChunk &curr, const idx_t ndistinct,
 	                       SelectionVector &distinct, const SelectionVector &matching) {
-		                   const auto count = MinValue<idx_t>(prev.size(), curr.size());
+		                   const auto count = std::min<idx_t>(prev.size(), curr.size());
 
 		                   // The input index has probably been sliced.
 		                   auto input_idx = curr.data.back().Values<Index>();
@@ -572,7 +572,7 @@ void WindowDistinctSortTree::BuildRuns(const idx_t level_nr, const idx_t begin, 
 	idx_t levels_flat_offset = level_nr * zipped_level.size() + begin;
 	for (auto i = begin; i < end; i += run_length) {
 		data_ptr_t prev_state = nullptr;
-		const auto next_limit = MinValue(end, i + run_length);
+		const auto next_limit = std::min(end, i + run_length);
 		for (auto j = i; j < next_limit; ++j) {
 			//	Initialise the next aggregate
 			auto curr_state = levels_flat_native.GetStatePtr(levels_flat_offset++);
@@ -604,7 +604,7 @@ void WindowDistinctSortTree::BuildRuns(const idx_t level_nr, const idx_t begin, 
 			prev_state = curr_state;
 
 			//	Flush the states if one is maxed out.
-			if (MaxValue<idx_t>(ncombine, nupdate) >= STANDARD_VECTOR_SIZE) {
+			if (std::max<idx_t>(ncombine, nupdate) >= STANDARD_VECTOR_SIZE) {
 				flush();
 			}
 		}
@@ -635,7 +635,7 @@ void WindowDistinctAggregatorLocalState::CountLinks(const DataChunk &bounds, Vec
 	auto results = FlatVector::GetDataMutable<int64_t>(result);
 	for (idx_t i = 0; i < count; ++i) {
 		const auto begin = begins[i];
-		const auto end = MaxValue(ends[i], begin);
+		const auto end = std::max(ends[i], begin);
 		if (begin < frame.start || begin >= frame.end || end < frame.end) {
 			frame = FrameBounds(begin, begin);
 			distinct_count = 0;

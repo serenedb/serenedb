@@ -438,7 +438,7 @@ void FullSortRunCollector::AddToPartition(FullSortGlobalSinkState &gstate, OpenP
 		buffer.Initialize(client, full_sort.payload_types);
 	}
 	while (!added.empty()) {
-		const auto count = MinValue<idx_t>(added.size(), STANDARD_VECTOR_SIZE - buffer.size());
+		const auto count = std::min<idx_t>(added.size(), STANDARD_VECTOR_SIZE - buffer.size());
 		buffer.Append(rows, SelectionVector(added.data(), count), count);
 		added = added.subspan(count);
 		if (buffer.size() == STANDARD_VECTOR_SIZE) {

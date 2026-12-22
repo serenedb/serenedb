@@ -48,7 +48,7 @@ void ScanPlaces::Fill(idx_t row, const idx_t count, int64_t *places) const {
 	auto range = NumericCast<idx_t>(after - ranges.begin()) - 1;
 	const auto end = row + count;
 	while (row < end) {
-		const auto range_end = range + 1 == ranges.size() ? end : MinValue(end, ranges[range + 1].begin);
+		const auto range_end = range + 1 == ranges.size() ? end : std::min(end, ranges[range + 1].begin);
 		for (; row < range_end; ++row) {
 			*places++ = NumericCast<int64_t>(ranges[range].place + (row - ranges[range].begin));
 		}
@@ -292,9 +292,9 @@ void HashedSortGlobalSinkState::Rehash(const idx_t cardinality) {
 	const auto rows_to_split = [](const idx_t bits) {
 		return (DEFAULT_ROW_GROUP_SIZE + 1) * RadixPartitioning::NumberOfPartitions(bits);
 	};
-	auto bits = MaxValue<idx_t>(radix_bits, 4);
+	auto bits = std::max<idx_t>(radix_bits, 4);
 	while (bits < max_bits && cardinality >= rows_to_split(bits)) {
-		bits = MinValue(bits + 2, max_bits);
+		bits = std::min(bits + 2, max_bits);
 	}
 	SetBits(bits);
 	rehash_count = bits < max_bits ? rows_to_split(bits) : NEVER;
@@ -447,7 +447,7 @@ SinkFinalizeType HashedSort::Finalize(ClientContext &client, OperatorSinkFinaliz
 	const auto group_in_memory = group_partitions && !Settings::Get<DebugForceExternalSetting>(client);
 	const auto max_group_size = PhysicalOperator::GetMaxThreadMemory(client);
 	const auto max_sort_rows =
-	    MaxValue<idx_t>(DEFAULT_ROW_GROUP_SIZE, gsink.count / TaskScheduler::QueryThreads(client));
+	    std::max<idx_t>(DEFAULT_ROW_GROUP_SIZE, gsink.count / TaskScheduler::QueryThreads(client));
 
 	// OVER(PARTITION BY...)
 	auto &partitions = gsink.grouping_data->GetPartitions();
@@ -719,7 +719,7 @@ void HashedSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Oper
 		}
 		OperatorSinkInput sink {sort_global, *sort_local, finalize.interrupt_state};
 		auto row = partition.Seek(scan, begin);
-		for (idx_t i = begin; i < MinValue(begin + SCAN_CHUNKS, chunks); ++i) {
+		for (idx_t i = begin; i < std::min(begin + SCAN_CHUNKS, chunks); ++i) {
 			partition.Scan(scan, chunk);
 			if (in_scan_order) {
 				placed.Reset();

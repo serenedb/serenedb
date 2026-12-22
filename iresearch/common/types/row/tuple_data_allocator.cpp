@@ -205,11 +205,11 @@ void TupleDataAllocator::AdvanceCursor(TupleDataSegment &segment, TupleDataPinSt
 		    STANDARD_VECTOR_SIZE - (chunks.empty() ? 0 : chunks.back()->count % STANDARD_VECTOR_SIZE);
 		const auto block = PinRowBlock(pin_state, NumericCast<uint32_t>(row_blocks.size() - 1)).GetDataMutable();
 		cursor.rows.Assign(block + row_block.size,
-		                   MinValue(row_block.RemainingCapacity(row_width), chunk_rows) * row_width);
+		                   std::min(row_block.RemainingCapacity(row_width), chunk_rows) * row_width);
 	}
 	if (heap_size > cursor.heap.Free()) {
 		if (heap_blocks.empty() || heap_blocks.back().RemainingCapacity() < heap_size) {
-			CreateHeapBlock(segment, pin_state, MaxValue(buffer_manager.GetBlockSize(), heap_size));
+			CreateHeapBlock(segment, pin_state, std::max(buffer_manager.GetBlockSize(), heap_size));
 		}
 		const auto &heap_block = heap_blocks.back();
 		const auto block = PinHeapBlock(pin_state, NumericCast<uint32_t>(heap_blocks.size() - 1)).GetDataMutable();

@@ -107,7 +107,7 @@ private:
 			falls += curr < prev;
 		}
 		bool IsUnordered() const {
-			return MinValue(rises, falls) * 8 > pairs;
+			return std::min(rises, falls) * 8 > pairs;
 		}
 	};
 

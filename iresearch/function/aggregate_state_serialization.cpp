@@ -263,7 +263,7 @@ static void DeserializeField(const LogicalType &type, const AggregateStateField 
 			const auto child_count = ListVector::GetListSize(input_vec);
 			const OrderModifiers modifiers(element.sort_key_order, OrderByNullType::NULLS_LAST);
 			// the result must be sized for the full (possibly larger than standard) child up front
-			encoded_child = std::make_unique<Vector>(LogicalType::BLOB, MaxValue<idx_t>(child_count, 1));
+			encoded_child = std::make_unique<Vector>(LogicalType::BLOB, std::max<idx_t>(child_count, 1));
 			CreateSortKeyHelpers::CreateExactSortKey(logical_child, child_count, modifiers, *encoded_child);
 			physical_child = *encoded_child;
 		}

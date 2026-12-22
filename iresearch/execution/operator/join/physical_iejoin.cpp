@@ -686,7 +686,7 @@ void IEJoinLocalSourceState::ExecuteSinkL1Task(ExecutionContext &context, Interr
 	//	Process the LHS sub-range
 	if (task->range.first < gsource.left_blocks) {
 		auto range = task->range;
-		range.second = MinValue(gsource.left_blocks, range.second);
+		range.second = std::min(gsource.left_blocks, range.second);
 
 		// LHS has positive rids
 		ExpressionExecutor l_executor(context.client);
@@ -702,7 +702,7 @@ void IEJoinLocalSourceState::ExecuteSinkL1Task(ExecutionContext &context, Interr
 	//	Process the RHS sub-range
 	if (task->range.second > gsource.left_blocks) {
 		auto range = task->range;
-		range.first = MaxValue(gsource.left_blocks, range.first) - gsource.left_blocks;
+		range.first = std::max(gsource.left_blocks, range.first) - gsource.left_blocks;
 		range.second -= gsource.left_blocks;
 
 		// RHS has negative rids
@@ -1041,7 +1041,7 @@ idx_t IEJoinLocalSourceState::FindSimpleMatches(ExecutionContext &context, bool 
 
 	//	Scan through Li, merging anything in lsel.
 	//	They are both ordered in the same way, so we can ratchet
-	const auto i = MinValue(joiner->i, joiner->n);
+	const auto i = std::min(joiner->i, joiner->n);
 	auto &anti_i = joiner->anti_i;
 	auto &p = joiner->p;
 	auto &li = joiner->li;
@@ -1227,7 +1227,7 @@ void IEJoinGlobalSourceState::Initialize() {
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::FINALIZE_L1)] = 1;
 
 	//	MATERIALIZE_L1
-	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MATERIALIZE_L1)] = MaxValue<idx_t>(l1_tasks, 1);
+	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MATERIALIZE_L1)] = std::max<idx_t>(l1_tasks, 1);
 
 	//	EXTRACT_LI
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::EXTRACT_LI)] = 1;
@@ -1243,7 +1243,7 @@ void IEJoinGlobalSourceState::Initialize() {
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::FINALIZE_L2)] = 1;
 
 	//	MATERIALIZE_L2
-	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MATERIALIZE_L2)] = MaxValue<idx_t>(l2_tasks, 1);
+	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MATERIALIZE_L2)] = std::max<idx_t>(l2_tasks, 1);
 
 	//	EXTRACT_P
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::EXTRACT_P)] = 1;
@@ -1362,16 +1362,16 @@ bool IEJoinGlobalSourceState::TryNextTask(Task &task) {
 
 	switch (stage.load()) {
 	case IEJoinSourceStage::SINK_L1:
-		task.range.first = MinValue(task.thread_idx * per_thread, left_blocks + right_blocks);
-		task.range.second = MinValue(task.range.first + per_thread, left_blocks + right_blocks);
+		task.range.first = std::min(task.thread_idx * per_thread, left_blocks + right_blocks);
+		task.range.second = std::min(task.range.first + per_thread, left_blocks + right_blocks);
 		break;
 	case IEJoinSourceStage::FINALIZE_L1:
 	case IEJoinSourceStage::MATERIALIZE_L1:
 	case IEJoinSourceStage::EXTRACT_LI:
 		break;
 	case IEJoinSourceStage::SINK_L2:
-		task.range.first = MinValue(task.thread_idx * per_thread, l1->BlockCount());
-		task.range.second = MinValue(task.range.first + per_thread, l1->BlockCount());
+		task.range.first = std::min(task.thread_idx * per_thread, l1->BlockCount());
+		task.range.second = std::min(task.range.first + per_thread, l1->BlockCount());
 		break;
 	case IEJoinSourceStage::FINALIZE_L2:
 	case IEJoinSourceStage::MATERIALIZE_L2:
@@ -1379,7 +1379,7 @@ bool IEJoinGlobalSourceState::TryNextTask(Task &task) {
 		break;
 	case IEJoinSourceStage::INNER: {
 		task.range.first = task.thread_idx * per_thread;
-		task.range.second = MinValue(task.range.first + per_thread, l2_blocks);
+		task.range.second = std::min(task.range.first + per_thread, l2_blocks);
 		break;
 	}
 	case IEJoinSourceStage::OUTER:

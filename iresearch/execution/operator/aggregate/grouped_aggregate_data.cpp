@@ -45,7 +45,7 @@ bool GroupedAggregateData::LimitCutsGroups(ClientContext &context, const idx_t l
 	static constexpr idx_t MEMORY_PER_GROUP = 512;
 	const auto memory = BufferManager::GetBufferManager(context).GetOperatorMemoryLimit();
 	return limit <= MAXIMUM_UNPARTITIONED_GROUPS ||
-	       limit <= MinValue(group_count / LeastGroupsPerLimit(context, stops_without_bound),
+	       limit <= std::min(group_count / LeastGroupsPerLimit(context, stops_without_bound),
 	                         memory / MEMORY_PER_GROUP);
 }
 

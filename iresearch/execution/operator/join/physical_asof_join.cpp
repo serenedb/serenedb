@@ -48,7 +48,7 @@ PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan &physical_plan, LogicalCompariso
 			break;
 		case ExpressionType::COMPARE_EQUAL:
 			null_sensitive.emplace_back(join_key_idx);
-			DUCKDB_EXPLICIT_FALLTHROUGH;
+			[[fallthrough]];
 		case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 			lhs_partitions.emplace_back(std::move(left_cond));
 			rhs_partitions.emplace_back(std::move(right_cond));
@@ -378,7 +378,7 @@ public:
 
 	//! The maximum number of chunks that we will scan for each state
 	idx_t MaximumChunks() const {
-		return MaxValue(LeftChunks(), RightChunks());
+		return std::max(LeftChunks(), RightChunks());
 	}
 
 	//! Try to move to the next stage
@@ -545,20 +545,20 @@ bool AsOfHashGroup::TryNextTask(AsOfSourceTask &task) {
 	case AsOfJoinSourceStage::MATERIALIZE:
 		task.begin_idx = task.thread_idx * per_thread;
 		task.max_idx = LeftChunks() + RightChunks();
-		task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, task.max_idx);
+		task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
 		break;
 	case AsOfJoinSourceStage::LEFT:
 		if (left_group) {
 			task.begin_idx = task.thread_idx * per_thread;
 			task.max_idx = LeftChunks();
-			task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, task.max_idx);
+			task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
 		}
 		break;
 	case AsOfJoinSourceStage::RIGHT:
 		if (right_group) {
 			task.begin_idx = task.thread_idx * per_thread;
 			task.max_idx = RightChunks();
-			task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, task.max_idx);
+			task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
 		}
 		break;
 	case AsOfJoinSourceStage::INIT:
@@ -681,7 +681,7 @@ AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext &client, const Physic
 	//	Pivot into AsOfHashGroups using the unified partition key set.
 	auto &lhs_groups = child_groups[0];
 	auto &rhs_groups = child_groups[1];
-	const auto group_count = MaxValue<idx_t>(lhs_groups.size(), rhs_groups.size());
+	const auto group_count = std::max<idx_t>(lhs_groups.size(), rhs_groups.size());
 	for (idx_t bin_idx = 0; bin_idx < group_count; ++bin_idx) {
 		ChunkRow lhs_stats;
 		if (bin_idx < lhs_groups.size()) {
@@ -855,7 +855,7 @@ void AsOfProbeBuffer::BeginLeftScan(TaskPtr task_p) {
 	D_ASSERT(asof_hash_group->left_group);
 	left.emplace(*asof_hash_group->left_group);
 	left_base = task->begin_idx * STANDARD_VECTOR_SIZE;
-	left_end = MinValue<idx_t>(task->end_idx * STANDARD_VECTOR_SIZE, left->Count());
+	left_end = std::min<idx_t>(task->end_idx * STANDARD_VECTOR_SIZE, left->Count());
 
 	// We are only probing the corresponding right side bin, which may be empty
 	right_pos = 0;
@@ -926,7 +926,7 @@ bool AsOfProbeBuffer::InSamePartition(const irs::ordering::WordRow &left_row,
 
 void AsOfProbeBuffer::ResolveJoin(idx_t *matches) {
 	left->rows.Forget();
-	left_count = MinValue<idx_t>(left_end - left_base, STANDARD_VECTOR_SIZE);
+	left_count = std::min<idx_t>(left_end - left_base, STANDARD_VECTOR_SIZE);
 
 	// If there was no right partition, there are no matches
 	lhs_match_count = 0;
@@ -1392,7 +1392,7 @@ void AsOfLocalSourceState::ExecuteRightTask(ExecutionContext &context, DataChunk
 	const auto &op = gsource.op;
 	while (task->begin_idx < task->end_idx) {
 		const auto begin = task->begin_idx++ * STANDARD_VECTOR_SIZE;
-		const auto end = MinValue<idx_t>(begin + STANDARD_VECTOR_SIZE, reader->Count());
+		const auto end = std::min<idx_t>(begin + STANDARD_VECTOR_SIZE, reader->Count());
 		reader->rows.Forget();
 
 		// figure out which tuples didn't find a match in the RHS

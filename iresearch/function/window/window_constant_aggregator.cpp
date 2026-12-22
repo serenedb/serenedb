@@ -126,7 +126,7 @@ idx_t WindowConstantAggregatorGlobalState::CountStarts(const idx_t begin, const 
 void WindowConstantAggregatorGlobalState::Prepare() {
 	steps.Run(COUNT, starts_before.size(), [&](const idx_t unit) {
 		const auto begin = unit * UNIT_ROWS;
-		starts_before[unit] = CountStarts(begin, MinValue(begin + UNIT_ROWS, row_count));
+		starts_before[unit] = CountStarts(begin, std::min(begin + UNIT_ROWS, row_count));
 	});
 	steps.Run(ALLOCATE, 1, [&](idx_t) {
 		for (auto &starts : starts_before) {
@@ -157,14 +157,14 @@ void WindowConstantAggregatorGlobalState::CombineHeads() {
 		}
 	}
 
-	const auto units = MinValue<idx_t>(4 * TaskScheduler::QueryThreads(client), row_count / MIN_FINISHED_ROWS + 1);
-	results_shift = MinValue(std::bit_width(partition_count / units), std::countr_zero(idx_t(STANDARD_VECTOR_SIZE)));
+	const auto units = std::min<idx_t>(4 * TaskScheduler::QueryThreads(client), row_count / MIN_FINISHED_ROWS + 1);
+	results_shift = std::min(std::bit_width(partition_count / units), std::countr_zero(idx_t(STANDARD_VECTOR_SIZE)));
 	results.resize(((partition_count - 1) >> results_shift) + 1);
 }
 
 void WindowConstantAggregatorGlobalState::FinishResults(const idx_t unit) {
 	const auto begin = unit << results_shift;
-	const auto count = MinValue(partition_count - begin, idx_t(1) << results_shift);
+	const auto count = std::min(partition_count - begin, idx_t(1) << results_shift);
 	Vector pointers(LogicalType::POINTER, count);
 	const auto state_pointers = FlatVector::GetDataMutable<data_ptr_t>(pointers);
 	for (idx_t i = 0; i < count; ++i) {

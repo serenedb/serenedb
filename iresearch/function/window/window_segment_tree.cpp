@@ -228,7 +228,7 @@ void WindowSegmentTreePart::ExtractFrame(idx_t begin, idx_t end, data_ptr_t stat
 	if (filter_mask.CannotHaveNull()) {
 		auto offset = cursor->RowOffset(begin);
 		for (idx_t remaining = count; remaining;) {
-			const auto batch = MinValue<idx_t>(remaining, STANDARD_VECTOR_SIZE - flush_count);
+			const auto batch = std::min<idx_t>(remaining, STANDARD_VECTOR_SIZE - flush_count);
 			for (idx_t i = 0; i < batch; ++i) {
 				states[flush_count + i] = state_ptr;
 				filter_sel.set_index(flush_count + i, offset + i);
@@ -269,7 +269,7 @@ void WindowSegmentTreePart::WindowSegmentValue(const WindowSegmentTreeGlobalStat
 				FlushStates(false);
 				cursor->Seek(begin);
 			}
-			auto next = MinValue(end, cursor->state.next_row_index);
+			auto next = std::min(end, cursor->state.next_row_index);
 			ExtractFrame(begin, next, state_ptr);
 			begin = next;
 		}
@@ -371,13 +371,13 @@ void WindowSegmentTreeLocalState::Finalize(ExecutionContext &context, WindowAggr
 
 		gstate.build_levels->Run(level_current, build_units, [&](const idx_t unit) {
 			const idx_t build_begin = unit * gstate.BUILD_BATCH;
-			const idx_t build_end = MinValue(build_begin + gstate.BUILD_BATCH, build_count);
+			const idx_t build_end = std::min(build_begin + gstate.BUILD_BATCH, build_count);
 			for (idx_t build_idx = build_begin; build_idx < build_end; ++build_idx) {
 				//	Check for crossing a partition boundary
 				//	Note that it is OK for a state to _start_ on a partition boundary
 				//	- it just shouldn't _contain_ one.
 				const idx_t combine_left = build_idx * combine_width;
-				const idx_t combine_right = MinValue(combine_left + combine_width, leaf_count);
+				const idx_t combine_right = std::min(combine_left + combine_width, leaf_count);
 				idx_t missing = 1;
 				WindowBoundariesState::FindNextStart(gstate.partition_mask, combine_left + 1, combine_right, missing);
 
@@ -387,7 +387,7 @@ void WindowSegmentTreeLocalState::Finalize(ExecutionContext &context, WindowAggr
 					const idx_t levels_flat_offset = levels_flat_start[level_current] + build_idx;
 					auto state_ptr = levels_flat_native.GetStatePtr(levels_flat_offset);
 					gtstate.WindowSegmentValue(gstate, level_current, pos,
-					                           MinValue(level_size, pos + gstate.TREE_FANOUT), state_ptr);
+					                           std::min(level_size, pos + gstate.TREE_FANOUT), state_ptr);
 				}
 			}
 			gtstate.FlushStates(level_current > 0);
@@ -493,8 +493,8 @@ void WindowSegmentTreePart::EvaluateUpperLevels(const WindowSegmentTreeGlobalSta
 	for (idx_t rid = 0, cur_row = row_idx; rid < count; ++rid, ++cur_row) {
 		auto state_ptr = fdata[rid];
 
-		auto begin = MaxValue(begin_on_curr_row ? cur_row + 1 : begins[rid], frame_begins[rid]);
-		auto end = MinValue(end_on_curr_row ? cur_row : ends[rid], frame_ends[rid]);
+		auto begin = std::max(begin_on_curr_row ? cur_row + 1 : begins[rid], frame_begins[rid]);
+		auto end = std::min(end_on_curr_row ? cur_row : ends[rid], frame_ends[rid]);
 		if (begin >= end) {
 			continue;
 		}
@@ -589,10 +589,10 @@ void WindowSegmentTreePart::EvaluateLeaves(const WindowSegmentTreeGlobalState &t
 		auto state_ptr = fdata[rid];
 
 		const auto frame_begin = frame_begins[rid];
-		auto begin = MaxValue(begin_on_curr_row ? cur_row + 1 : begins[rid], frame_begin);
+		auto begin = std::max(begin_on_curr_row ? cur_row + 1 : begins[rid], frame_begin);
 
 		const auto frame_end = frame_ends[rid];
-		auto end = MinValue(end_on_curr_row ? cur_row : ends[rid], frame_end);
+		auto end = std::min(end_on_curr_row ? cur_row : ends[rid], frame_end);
 		if (add_curr_row && frame_begin <= cur_row && cur_row < frame_end) {
 			WindowSegmentValue(tree, 0, cur_row, cur_row + 1, state_ptr);
 		}

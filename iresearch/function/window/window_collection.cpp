@@ -104,7 +104,7 @@ void WindowCollection::CopyValidity(const idx_t task, const idx_t tasks) {
 	const auto end = begin_of(task + 1);
 	for (auto row = begin_of(task); row < end;) {
 		const auto offset = cursor.Seek(row);
-		const auto rows = MinValue<idx_t>(end - row, cursor.chunk.size() - offset);
+		const auto rows = std::min<idx_t>(end - row, cursor.chunk.size() - offset);
 		for (idx_t i = 0; i < nullable_ids.size(); ++i) {
 			validities[nullable_ids[i]].SliceInPlace(FlatVector::Validity(cursor.chunk.data[i]), row, offset, rows);
 		}

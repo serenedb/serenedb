@@ -208,7 +208,7 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
 		if (rows.ColumnCount() != 0 && row_count <= capacity) {
 			rows.Reset();
 		} else {
-			capacity = MaxValue<idx_t>(NextPowerOfTwo(row_count), STANDARD_VECTOR_SIZE);
+			capacity = std::max<idx_t>(NextPowerOfTwo(row_count), STANDARD_VECTOR_SIZE);
 			rows.Destroy();
 			rows.Initialize(allocator, {order_bind.buffered_struct_type}, capacity);
 		}
@@ -228,7 +228,7 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
 	                   const idx_t row_count) {
 		keys.Clear();
 		for (idx_t begin = 0; begin < row_count; begin += STANDARD_VECTOR_SIZE) {
-			const auto end = MinValue<idx_t>(begin + STANDARD_VECTOR_SIZE, row_count);
+			const auto end = std::min<idx_t>(begin + STANDARD_VECTOR_SIZE, row_count);
 			for (idx_t key = 0; key < order_bind.orders.size(); ++key) {
 				key_chunk.data[key].Slice(columns[order_bind.orders[key].column], begin, end);
 			}
@@ -335,13 +335,13 @@ struct SortedAggregateFunction {
 		idx_t group = 0;
 		idx_t group_end = groups[0]->total_capacity;
 		for (idx_t begin = 0; begin < row_count; begin += STANDARD_VECTOR_SIZE) {
-			const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, row_count - begin);
+			const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, row_count - begin);
 			const SelectionVector rows(const_cast<sel_t *>(order) + begin, count);
 			for (idx_t column = 0; column < arguments.ColumnCount(); ++column) {
 				arguments.data[column].Slice(columns[column], rows, count);
 			}
 			arguments.SetChildCardinality(count);
-			for (idx_t row = 0; row < count; row = MinValue(group_end - begin, count)) {
+			for (idx_t row = 0; row < count; row = std::min(group_end - begin, count)) {
 				while (begin + row == group_end) {
 					group_end += groups[++group]->total_capacity;
 				}
@@ -364,7 +364,7 @@ struct SortedAggregateFunction {
 			for (idx_t left = segment->count; left != 0; left -= columns.size()) {
 				rows.Reset();
 				const auto count =
-				    functions.scan_data(functions, scan, MinValue<idx_t>(left, STANDARD_VECTOR_SIZE), rows.data[0], 0);
+				    functions.scan_data(functions, scan, std::min<idx_t>(left, STANDARD_VECTOR_SIZE), rows.data[0], 0);
 				auto &entries = StructVector::GetEntries(rows.data[0]);
 				for (idx_t column = 0; column < entries.size(); ++column) {
 					FlatVector::SetSize(entries[column], count_t(count));
@@ -395,7 +395,7 @@ struct SortedAggregateFunction {
 			segments.push_back(segment);
 		}
 		const auto tasks =
-		    MinValue<idx_t>(group.total_capacity / SortedAggregateFinalizeState::ROWS_AT_ONCE, segments.size());
+		    std::min<idx_t>(group.total_capacity / SortedAggregateFinalizeState::ROWS_AT_ONCE, segments.size());
 		sort.Append(tasks, [&](const idx_t task, const auto &append) {
 			const auto begin = task * segments.size() / tasks;
 			const auto end = (task + 1) * segments.size() / tasks;
@@ -452,8 +452,8 @@ struct SortedAggregateFunction {
 
 		const auto state_size = finalize_state.state_size;
 		auto &inner_states = finalize_state.inner_states;
-		inner_states.resize(MaxValue<idx_t>(inner_states.size(), count * state_size));
-		Vector inner_pointers(LogicalType::POINTER, MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+		inner_states.resize(std::max<idx_t>(inner_states.size(), count * state_size));
+		Vector inner_pointers(LogicalType::POINTER, std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
 		auto *const pointers = FlatVector::GetDataMutable<data_ptr_t>(inner_pointers);
 		for (idx_t i = 0; i < count; ++i) {
 			pointers[i] = inner_states.data() + i * state_size;
@@ -474,7 +474,7 @@ struct SortedAggregateFunction {
 		for (idx_t i = 0; i < count; ++i) {
 			groups.push_back(&state_values[i].GetValueUnsafe()->linked_list);
 		}
-		const auto most = MinValue(order_bind.threshold, SortedAggregateFinalizeState::ROWS_AT_ONCE);
+		const auto most = std::min(order_bind.threshold, SortedAggregateFinalizeState::ROWS_AT_ONCE);
 		for (idx_t begin = 0; begin < count;) {
 			if (callbacks.HasStateCombineCallback() &&
 			    groups[begin]->total_capacity >= SortedAggregateFinalizeState::ROWS_IN_PARTS) {

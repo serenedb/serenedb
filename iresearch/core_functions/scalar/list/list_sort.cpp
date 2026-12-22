@@ -222,7 +222,7 @@ void SortShortLists(ListSortLocalState &lstate, const Vector &child, sel_t *orde
 	lstate.keys.Clear();
 	lstate.key_vectors.clear();
 	for (idx_t begin = 0; begin < rows; begin += STANDARD_VECTOR_SIZE) {
-		const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, rows - begin);
+		const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, rows - begin);
 		const SelectionVector sel(lstate.positions.data() + begin, count);
 		auto &key_chunk = lstate.key_chunk;
 		key_chunk.Reset();
@@ -251,9 +251,9 @@ void SortLongList(const ListSortBindData &info, const Vector &child, const ListT
 		ListSortKeys element_keys(info);
 		DataChunk rows;
 		rows.Initialize(info.context, types, {false, true});
-		const auto end = MinValue((task + 1) * ELEMENTS_PER_TASK, list.length);
+		const auto end = std::min((task + 1) * ELEMENTS_PER_TASK, list.length);
 		for (auto begin = task * ELEMENTS_PER_TASK; begin < end; begin += rows.size()) {
-			const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, end - begin);
+			const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, end - begin);
 			rows.Reset();
 			rows.data[0].Reference(element_keys.Of(child, SelectionVector(list.offset + begin, count), count));
 			auto *const places = FlatVector::GetDataMutable<uint32_t>(rows.data[1]);
@@ -305,7 +305,7 @@ void AppendElements(ClientContext &context, Vector &result, const Vector &child,
 			return;
 		}
 		irs::ParallelFor(irs::QueryWorkers(context), TasksFor(last), [&](const idx_t task) {
-			copy(MaxValue(task * ELEMENTS_PER_TASK, first), MinValue((task + 1) * ELEMENTS_PER_TASK, last));
+			copy(std::max(task * ELEMENTS_PER_TASK, first), std::min((task + 1) * ELEMENTS_PER_TASK, last));
 		});
 	});
 	ListVector::SetListSize(result, last);

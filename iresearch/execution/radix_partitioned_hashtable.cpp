@@ -85,7 +85,7 @@ struct AggregatePartition : StateWithBlockableTasks {
 		if (chunk_count == 0) {
 			return 0;
 		}
-		auto combined = MinValue<idx_t>(combined_chunks.load(std::memory_order_relaxed), chunk_count);
+		auto combined = std::min<idx_t>(combined_chunks.load(std::memory_order_relaxed), chunk_count);
 		return static_cast<double>(combined) / static_cast<double>(chunk_count);
 	}
 };
@@ -477,12 +477,12 @@ void RadixHTConfig::Reset() {
 }
 
 void RadixHTConfig::SetRadixBits(const idx_t &radix_bits_p) {
-	const auto max_bits = MinValue(maximum_sink_radix_bits, ExternalRadixBits(true));
-	SetRadixBitsInternal(MinValue(radix_bits_p, max_bits), false);
+	const auto max_bits = std::min(maximum_sink_radix_bits, ExternalRadixBits(true));
+	SetRadixBitsInternal(std::min(radix_bits_p, max_bits), false);
 }
 
 void RadixHTConfig::SetPrunedRadixBits(const idx_t width, const bool skewed) {
-	SetRadixBitsInternal(MaximumSinkRadixBits(skewed ? MaxValue(width, ROW_WIDTH_THRESHOLD_TWO) : width), false);
+	SetRadixBitsInternal(MaximumSinkRadixBits(skewed ? std::max(width, ROW_WIDTH_THRESHOLD_TWO) : width), false);
 }
 
 bool RadixHTConfig::SetRadixBitsToExternal() {
@@ -519,7 +519,7 @@ void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p, bool external
 }
 
 idx_t RadixHTConfig::InitialSinkRadixBits() const {
-	return MinValue(RadixPartitioning::RadixBitsOfPowerOfTwo(NextPowerOfTwo(sink.number_of_threads)),
+	return std::min(RadixPartitioning::RadixBitsOfPowerOfTwo(NextPowerOfTwo(sink.number_of_threads)),
 	                MAXIMUM_INITIAL_SINK_RADIX_BITS);
 }
 
@@ -533,7 +533,7 @@ idx_t RadixHTConfig::ExternalRadixBits(const bool dynamic) const {
 	const auto max_partitions = memory_limit / sink.number_of_threads / sink.block_alloc_size / 4;
 
 	// Compute number of bits, rounded down, at least as much as initial bits
-	const auto bits = MaxValue(RadixPartitioning::RadixBits(max_partitions) - 1, InitialSinkRadixBits());
+	const auto bits = std::max(RadixPartitioning::RadixBits(max_partitions) - 1, InitialSinkRadixBits());
 
 	// Avoid returning 0 or underflowed bits
 	if (max_partitions == 0 || bits == 0) {
@@ -541,7 +541,7 @@ idx_t RadixHTConfig::ExternalRadixBits(const bool dynamic) const {
 	}
 
 	// Capped by global maximum
-	return MinValue(bits, MAXIMUM_FINAL_SINK_RADIX_BITS);
+	return std::min(bits, MAXIMUM_FINAL_SINK_RADIX_BITS);
 }
 
 idx_t RadixHTConfig::MaximumSinkRadixBits(idx_t width) const {
@@ -558,14 +558,14 @@ idx_t RadixHTConfig::MaximumSinkRadixBits(idx_t width) const {
 		bits = MAXIMUM_FINAL_SINK_RADIX_BITS;
 	}
 	// Capped by external radix bits
-	return MinValue(bits, ExternalRadixBits(false));
+	return std::min(bits, ExternalRadixBits(false));
 }
 
 idx_t RadixHTConfig::SinkRadixBitsTarget(const idx_t width) const {
 	if (GetRadixBits() == InitialSinkRadixBits()) {
 		return MaximumSinkRadixBits(width);
 	}
-	return MaximumSinkRadixBits(MaxValue(width, ROW_WIDTH_THRESHOLD_TWO));
+	return MaximumSinkRadixBits(std::max(width, ROW_WIDTH_THRESHOLD_TWO));
 }
 
 idx_t RadixHTConfig::SinkCapacity() const {
@@ -662,7 +662,7 @@ void RadixHTLocalSinkState::ResetForReuse(const RadixPartitionedHashTable &radix
 		return;
 	}
 
-	local_sink_capacity = MaxValue(gstate.config.sink_capacity, ht->Capacity());
+	local_sink_capacity = std::max(gstate.config.sink_capacity, ht->Capacity());
 	ht->ResetForNewIteration(gstate.config.GetRadixBits());
 	if (gstate.number_of_threads > RadixHTConfig::GROW_STRATEGY_THREAD_THRESHOLD) {
 		ht->EnableHLL(true);
@@ -732,7 +732,7 @@ void RadixPartitionedHashTable::ResetLocalSinkState(ExecutionContext &context, G
 }
 
 static idx_t UniqueCountBound(const GroupedAggregateHashTable &ht) {
-	return MinValue(ht.GetHLLUpperBound(), ht.GetMaterializedCount());
+	return std::min(ht.GetHLLUpperBound(), ht.GetMaterializedCount());
 }
 
 static bool MostlyUnique(const RadixHTGlobalSinkState &gstate, const GroupedAggregateHashTable &ht,
@@ -775,9 +775,9 @@ void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lst
 	if (potential_increase_rate > CAPACITY_INCREASE_DEDUPLICATION_RATE_THRESHOLD) {
 		// We could be deduplicating a lot better, increase HT capacity
 		D_ASSERT(IsPowerOfTwo(RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD));
-		const auto new_capacity = MinValue(GroupedAggregateHashTable::GetCapacityForCount(hll_count),
+		const auto new_capacity = std::min(GroupedAggregateHashTable::GetCapacityForCount(hll_count),
 		                                   RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD);
-		lstate.local_sink_capacity = MaxValue(gstate.config.sink_capacity, new_capacity);
+		lstate.local_sink_capacity = std::max(gstate.config.sink_capacity, new_capacity);
 		lstate.AbandonTable();
 		ht.Resize(lstate.local_sink_capacity);
 	}
@@ -950,7 +950,7 @@ void GrowReservation(ClientContext &context, RadixHTGlobalSinkState &gstate, con
 	temporary_memory_state.SetMinimumReservation(aggregate_allocator_size * gstate.number_of_threads +
 	                                             gstate.minimum_reservation);
 	auto remaining_size =
-	    MaxValue<idx_t>(gstate.number_of_threads * thread_size, temporary_memory_state.GetRemainingSize());
+	    std::max<idx_t>(gstate.number_of_threads * thread_size, temporary_memory_state.GetRemainingSize());
 	temporary_memory_state.SetRemainingSizeAndUpdateReservation(context, 2 * remaining_size);
 }
 
@@ -1302,7 +1302,7 @@ void RadixPartitionedHashTable::Finalize(ClientContext &context, GlobalSinkState
 			if (partition.exported_data) {
 				gstate.count_before_combining += partition.exported_data->Count();
 				gstate.max_partition_size =
-				    MaxValue(gstate.max_partition_size,
+				    std::max(gstate.max_partition_size,
 				             RadixHTConfig::EXPORTED_STATE_MEMORY_MULTIPLIER * partition.exported_data->SizeInBytes());
 			}
 		}
@@ -1330,7 +1330,7 @@ void RadixPartitionedHashTable::Finalize(ClientContext &context, GlobalSinkState
 					                  gstate.partitions.back()->exported_data->SizeInBytes();
 				}
 			}
-			gstate.max_partition_size = MaxValue(gstate.max_partition_size, partition_size);
+			gstate.max_partition_size = std::max(gstate.max_partition_size, partition_size);
 			auto &filled = *gstate.partitions.back();
 			if (table_counts[i] <= 1 && !filled.exported_data) {
 				gstate.finalize_done++;
@@ -1367,7 +1367,7 @@ idx_t RadixPartitionedHashTable::MaxThreads(GlobalSinkState &sink_p) const {
 		}
 	}
 	const auto max_threads =
-	    MinValue<idx_t>(TaskScheduler::QueryThreads(sink.context), MaxValue<idx_t>(filled, 1));
+	    std::min<idx_t>(TaskScheduler::QueryThreads(sink.context), std::max<idx_t>(filled, 1));
 	sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(
 	    sink.context, sink.stored_allocators_size + max_threads * sink.max_partition_size);
 
@@ -1376,10 +1376,10 @@ idx_t RadixPartitionedHashTable::MaxThreads(GlobalSinkState &sink_p) const {
 	                               ? sink.temporary_memory_state->GetReservation() - sink.stored_allocators_size
 	                               : 0;
 	// This many partitions will fit given our reservation (at least 1))
-	const auto partitions_fit = MaxValue<idx_t>(usable_memory / sink.max_partition_size, 1);
+	const auto partitions_fit = std::max<idx_t>(usable_memory / sink.max_partition_size, 1);
 
 	// Minimum of the two
-	return MinValue<idx_t>(partitions_fit, max_threads);
+	return std::min<idx_t>(partitions_fit, max_threads);
 }
 
 void RadixPartitionedHashTable::SetMultiScan(GlobalSinkState &sink_p) {
@@ -1606,9 +1606,9 @@ static idx_t FinalizeCapacityLimit(ClientContext &context, const TupleDataCollec
 	const auto n_threads = TaskScheduler::QueryThreads(context);
 	const auto memory_limit = BufferManager::GetBufferManager(context).GetMaxMemory();
 	const idx_t thread_limit = LossyNumericCast<idx_t>(0.6 * double(memory_limit) / double(n_threads));
-	const idx_t size_per_entry = data.SizeInBytes() / MaxValue<idx_t>(data.Count(), 1) +
+	const idx_t size_per_entry = data.SizeInBytes() / std::max<idx_t>(data.Count(), 1) +
 	                             idx_t(GroupedAggregateHashTable::LOAD_FACTOR * sizeof(ht_entry_t));
-	return MaxValue(NextPowerOfTwo(thread_limit / size_per_entry), GroupedAggregateHashTable::InitialCapacity());
+	return std::max(NextPowerOfTwo(thread_limit / size_per_entry), GroupedAggregateHashTable::InitialCapacity());
 }
 
 static idx_t FinalizeSliceBits(const TupleDataLayout &layout, const idx_t rows, const idx_t table_groups,
@@ -1663,7 +1663,7 @@ void RadixHTLocalSourceState::CombinePruned(RadixHTGlobalSinkState &sink, RadixH
 
 	const auto capacity_limit = FinalizeCapacityLimit(gstate.context, *partition.data);
 	const auto capacity_for = [&](const idx_t groups) {
-		return MinValue<idx_t>(GroupedAggregateHashTable::GetCapacityForCount(groups), capacity_limit);
+		return std::min<idx_t>(GroupedAggregateHashTable::GetCapacityForCount(groups), capacity_limit);
 	};
 	const auto capacity = capacity_for(decides_later ? table_groups : merged_rows >> slice_bits);
 	if (!ht) {
@@ -1832,8 +1832,8 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlob
 	const auto imports_states = partition.exported_data != nullptr;
 	const auto radix_bits = RadixPartitioning::RadixBitsOfPowerOfTwo(sink.partitions.size());
 	const auto max_slice_bits =
-	    MinValue(RadixHTConfig::MAXIMUM_FINALIZE_SLICE_BITS,
-	             RadixPartitioning::MAX_RADIX_BITS - MinValue(radix_bits, RadixPartitioning::MAX_RADIX_BITS));
+	    std::min(RadixHTConfig::MAXIMUM_FINALIZE_SLICE_BITS,
+	             RadixPartitioning::MAX_RADIX_BITS - std::min(radix_bits, RadixPartitioning::MAX_RADIX_BITS));
 	const auto in_place =
 	    !imports_states &&
 	    absl::c_none_of(sink.radix_ht.GetLayout().GetTypes(),
@@ -1852,7 +1852,7 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlob
 			    GroupedAggregateHashTable::GetCapacityForCount((partition.data->Count() >> slice_bits) + exported_count);
 			// However, we will limit the initial capacity so we don't do a huge over-allocation
 			ht = sink.radix_ht.CreateHT(
-			    gstate.context, MinValue(capacity, FinalizeCapacityLimit(gstate.context, *partition.data)), 0);
+			    gstate.context, std::min(capacity, FinalizeCapacityLimit(gstate.context, *partition.data)), 0);
 		} else {
 			ht->Abandon();
 		}
@@ -2092,7 +2092,7 @@ void RadixHTLocalSourceState::SelectRanked(RadixHTGlobalSinkState &sink, RadixHT
 	if (offered) {
 		const auto candidate_rows = candidates->Rows();
 		for (idx_t offset = 0; offset < candidate_count; offset += STANDARD_VECTOR_SIZE) {
-			const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, candidate_count - offset);
+			const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, candidate_count - offset);
 			Vector candidate_vector(LogicalType::POINTER, data_ptr_cast(candidate_rows + offset), count);
 			RankRows(rank, data_collection, candidate_vector, count);
 		}
@@ -2128,7 +2128,7 @@ void RadixHTLocalSourceState::ScanRanked(RadixHTGlobalSinkState &sink, RadixHTGl
                                          AggregatePartition &partition, DataChunk &chunk) {
 	auto &source = *rank_source;
 	auto &data_collection = *partition.data;
-	const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, source.rows.size() - source.emitted);
+	const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, source.rows.size() - source.emitted);
 	if (count == 0) {
 		D_ASSERT(sink.scan_pin_properties == TupleDataPinProperties::DESTROY_AFTER_DONE);
 		scan_state.Reset();
@@ -2250,10 +2250,10 @@ ProgressData RadixPartitionedHashTable::GetProgress(ClientContext &, GlobalSinkS
 	double scanned_partitions = started_partitions;
 	if (started_rows > 0) {
 		scanned_partitions *=
-		    static_cast<double>(MinValue(scanned_rows, started_rows)) / static_cast<double>(started_rows);
+		    static_cast<double>(std::min(scanned_rows, started_rows)) / static_cast<double>(started_rows);
 	}
 	auto scan_progress =
-	    gstate.scan_progress.Update(ProgressData {scanned_partitions, MaxValue(partition_count, 1.0), false});
+	    gstate.scan_progress.Update(ProgressData {scanned_partitions, std::max(partition_count, 1.0), false});
 	progress.done += 1.0 * scan_progress.done;
 
 	// Divide by 3x for the weights, and the number of partitions to get a value between 0 and 1 again

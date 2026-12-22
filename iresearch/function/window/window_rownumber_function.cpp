@@ -190,7 +190,7 @@ void WindowRowNumberExecutor::GetData(ExecutionContext &context, DataChunk &eval
 			}
 		} else {
 			for (idx_t i = 0; i < count; ++i, ++row_idx) {
-				const auto frame_idx = MaxValue(frame_begin[i], MinValue(row_idx, frame_end[i]));
+				const auto frame_idx = std::max(frame_begin[i], std::min(row_idx, frame_end[i]));
 				rdata.WriteValue(UnsafeNumericCast<int64_t>(frame_idx - frame_begin[i] + 1));
 			}
 		}
@@ -271,7 +271,7 @@ void WindowNtileExecutor::GetData(ExecutionContext &context, DataChunk &eval_chu
 				throw InvalidInputException("Argument for ntile must be greater than zero");
 			}
 			const auto begin = partition_begin[i];
-			const auto end = MaxValue(partition_end[i], begin);
+			const auto end = std::max(partition_end[i], begin);
 			// With thanks from SQLite's ntileValueFunc()
 			auto n_total = NumericCast<int64_t>(end - begin);
 			if (n_total == 0) {
@@ -287,9 +287,9 @@ void WindowNtileExecutor::GetData(ExecutionContext &context, DataChunk &eval_chu
 			// find the row idx within the group
 			idx_t partition_idx = 0;
 			if (grstate.token_tree) {
-				partition_idx = MinValue(grstate.token_tree->Rank(begin, end, row_idx) - 1, idx_t(n_total - 1));
+				partition_idx = std::min(grstate.token_tree->Rank(begin, end, row_idx) - 1, idx_t(n_total - 1));
 			} else {
-				const auto frame_row_idx = MinValue(MaxValue(begin, row_idx), idx_t(end - 1));
+				const auto frame_row_idx = std::min(std::max(begin, row_idx), idx_t(end - 1));
 				partition_idx = frame_row_idx - begin;
 			}
 			auto adjusted_row_idx = NumericCast<int64_t>(partition_idx);

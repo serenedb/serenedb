@@ -410,7 +410,7 @@ public:
 					++left_matches;
 				}
 			}
-			const auto added = MinValue<idx_t>(left_matches - left_position, STANDARD_VECTOR_SIZE - count);
+			const auto added = std::min<idx_t>(left_matches - left_position, STANDARD_VECTOR_SIZE - count);
 			for (idx_t i = 0; i < added; ++i) {
 				left_sel.set_index(count + i, left_position + i);
 				right_sel.set_index(count + i, right_rows.size());

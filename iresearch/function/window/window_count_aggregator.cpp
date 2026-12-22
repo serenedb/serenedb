@@ -119,7 +119,7 @@ void WindowCountAggregator::Evaluate(ExecutionContext &context, const DataChunk 
 		auto rows = gstate.Count(begins[i], ends[i]);
 		if (exclude_mode != WindowExcludeMode::NO_OTHER) {
 			const auto count_within = [&](const idx_t begin, const idx_t end) {
-				return gstate.Count(MaxValue(begins[i], begin), MinValue(ends[i], end));
+				return gstate.Count(std::max(begins[i], begin), std::min(ends[i], end));
 			};
 			const auto row = row_idx + i;
 			const auto current = count_within(row, row + 1);

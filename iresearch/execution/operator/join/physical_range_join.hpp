@@ -73,7 +73,7 @@ public:
 		}
 
 		inline idx_t BlockStart(idx_t i) const {
-			return MinValue<idx_t>(i * STANDARD_VECTOR_SIZE, count);
+			return std::min<idx_t>(i * STANDARD_VECTOR_SIZE, count);
 		}
 
 		inline idx_t BlockEnd(idx_t i) const {
@@ -81,7 +81,7 @@ public:
 		}
 
 		inline idx_t BlockSize(idx_t i) const {
-			return i < BlockCount() ? MinValue<idx_t>(STANDARD_VECTOR_SIZE, count - BlockStart(i)) : 0;
+			return i < BlockCount() ? std::min<idx_t>(STANDARD_VECTOR_SIZE, count - BlockStart(i)) : 0;
 		}
 
 		void InitializeMatches();

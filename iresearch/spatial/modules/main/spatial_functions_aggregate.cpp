@@ -4,8 +4,6 @@
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/util/function_builder.hpp"
 
-#include <array>
-
 namespace duckdb {
 
 namespace {
@@ -41,18 +39,8 @@ struct ExtentAggFunction {
 			return;
 		}
 
-		const std::array<sgl::vertex_xy, 5> vertices {{{state.x_min, state.y_min},
-		                                               {state.x_min, state.y_max},
-		                                               {state.x_max, state.y_max},
-		                                               {state.x_max, state.y_min},
-		                                               {state.x_min, state.y_min}}};
-		sgl::geometry ring(sgl::geometry_type::LINESTRING, false, false);
-		ring.set_vertex_array(vertices.data(), vertices.size());
-
-		sgl::geometry polygon(sgl::geometry_type::POLYGON, false, false);
-		polygon.append_part(&ring);
-
-		target = GeometryLocalState::Serialize(finalize_data.result, polygon);
+		target = GeometryLocalState::Serialize(finalize_data.result,
+		                                       sgl::box_polygon(state.x_min, state.y_min, state.x_max, state.y_max));
 	}
 
 	static bool IgnoreNull() {

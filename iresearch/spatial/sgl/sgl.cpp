@@ -528,37 +528,6 @@ void linestring::substring(allocator &alloc, const geometry &geom, double beg_fr
 	result.set_vertex_array(rows, inner_count + 2);
 }
 
-void polygon::init_from_bbox(allocator &alloc, double min_x, double min_y, double max_x, double max_y,
-                             geometry &result) {
-	result.set_type(geometry_type::POLYGON);
-	result.set_z(false);
-	result.set_m(false);
-
-	const auto ring_mem = alloc.alloc(sizeof(geometry));
-	const auto ring_ptr = new (ring_mem) geometry(geometry_type::LINESTRING, false, false);
-
-	const auto data_mem = alloc.alloc(2 * sizeof(double) * 5);
-	const auto data_ptr = static_cast<double *>(data_mem);
-
-	data_ptr[0] = min_x;
-	data_ptr[1] = min_y;
-
-	data_ptr[2] = min_x;
-	data_ptr[3] = max_y;
-
-	data_ptr[4] = max_x;
-	data_ptr[5] = max_y;
-
-	data_ptr[6] = max_x;
-	data_ptr[7] = min_y;
-
-	data_ptr[8] = min_x;
-	data_ptr[9] = min_y;
-
-	ring_ptr->set_vertex_array(data_mem, 5);
-	result.append_part(ring_ptr);
-}
-
 } // namespace sgl
 //======================================================================================================================
 // Linear Referencing

@@ -5,6 +5,7 @@
 //======================================================================================================================
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstddef>
 #include <cmath>
@@ -687,9 +688,23 @@ namespace multi_linestring {
 bool is_closed(const geometry &geom);
 }
 
-namespace polygon {
-void init_from_bbox(allocator &alloc, double min_x, double min_y, double max_x, double max_y, geometry &result);
-}
+class box_polygon : public geometry {
+public:
+	box_polygon(double min_x, double min_y, double max_x, double max_y)
+	    : geometry(geometry_type::POLYGON, false, false),
+	      vertices {{{min_x, min_y}, {min_x, max_y}, {max_x, max_y}, {max_x, min_y}, {min_x, min_y}}},
+	      ring(geometry_type::LINESTRING, false, false) {
+		ring.set_vertex_array(vertices.data(), vertices.size());
+		append_part(&ring);
+	}
+
+	box_polygon(const box_polygon &other) = delete;
+	box_polygon &operator=(const box_polygon &other) = delete;
+
+private:
+	std::array<vertex_xy, 5> vertices;
+	geometry ring;
+};
 
 } // namespace sgl
 

@@ -160,25 +160,19 @@ struct BoxCasts {
 	}
 
 	template <typename T>
-	static bool ToGeometryCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
+	static bool ToGeometryCast(Vector &source, Vector &result, idx_t count, CastParameters &) {
 		using BOX_TYPE = StructTypeQuaternary<T, T, T, T>;
-		auto &lstate = LocalState::ResetAndGet(parameters);
 		GenericExecutor::ExecuteUnary<BOX_TYPE, PrimitiveType<string_t>>(
 		    source, result, count, [&](const BOX_TYPE &box) {
-			    sgl::geometry polygon;
-			    sgl::polygon::init_from_bbox(lstate.GetAllocator(), box.a_val, box.b_val, box.c_val, box.d_val,
-			                                 polygon);
-			    return LocalState::Serialize(result, polygon);
+			    return LocalState::Serialize(result, sgl::box_polygon(box.a_val, box.b_val, box.c_val, box.d_val));
 		    });
 		return true;
 	}
 
 	static void Register(BuiltinFunctions &loader) {
 		loader.AddCastFunction(GeoTypes::BOX_2D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast), 1);
-		loader.AddCastFunction(GeoTypes::BOX_2D(), LogicalType::GEOMETRY(),
-		                       BoundCastInfo(ToGeometryCast<double>, nullptr, LocalState::InitCast), 1);
-		loader.AddCastFunction(GeoTypes::BOX_2DF(), LogicalType::GEOMETRY(),
-		                       BoundCastInfo(ToGeometryCast<float>, nullptr, LocalState::InitCast), 1);
+		loader.AddCastFunction(GeoTypes::BOX_2D(), LogicalType::GEOMETRY(), BoundCastInfo(ToGeometryCast<double>), 1);
+		loader.AddCastFunction(GeoTypes::BOX_2DF(), LogicalType::GEOMETRY(), BoundCastInfo(ToGeometryCast<float>), 1);
 	}
 };
 

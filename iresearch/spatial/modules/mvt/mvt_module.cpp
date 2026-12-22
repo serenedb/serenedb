@@ -27,17 +27,13 @@ struct ST_TileEnvelope {
 	static constexpr double PI = 3.141592653589793;
 	static constexpr double CIRCUMFERENCE = 2 * PI * RADIUS;
 
-	static void ExecuteWebMercator(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &lstate = GeometryLocalState::ResetAndGet(state);
-
+	static void ExecuteWebMercator(DataChunk &args, ExpressionState &, Vector &result) {
 		TernaryExecutor::Execute<int32_t, int32_t, int32_t, string_t>(
 		    args.data[0], args.data[1], args.data[2], result, [&](int32_t tile_zoom, int32_t tile_x, int32_t tile_y) {
 			    validate_tile_zoom_argument(tile_zoom);
 			    uint32_t zoom_extent = 1u << tile_zoom;
 			    validate_tile_index_arguments(zoom_extent, tile_x, tile_y);
-			    sgl::geometry bbox;
-			    get_tile_bbox(lstate.GetAllocator(), zoom_extent, tile_x, tile_y, bbox);
-			    return lstate.Serialize(result, bbox);
+			    return GeometryLocalState::Serialize(result, get_tile_bbox(zoom_extent, tile_x, tile_y));
 		    });
 	}
 
@@ -56,8 +52,7 @@ struct ST_TileEnvelope {
 		}
 	}
 
-	static void get_tile_bbox(GeometryAllocator &allocator, uint32_t zoom_extent, int32_t tile_x, int32_t tile_y,
-	                          sgl::geometry &bbox) {
+	static sgl::box_polygon get_tile_bbox(uint32_t zoom_extent, int32_t tile_x, int32_t tile_y) {
 		double single_tile_width = CIRCUMFERENCE / zoom_extent;
 		double single_tile_height = CIRCUMFERENCE / zoom_extent;
 		double tile_left = get_tile_left(tile_x, single_tile_width);
@@ -65,7 +60,7 @@ struct ST_TileEnvelope {
 		double tile_top = get_tile_top(tile_y, single_tile_height);
 		double tile_bottom = tile_top - single_tile_height;
 
-		sgl::polygon::init_from_bbox(allocator, tile_left, tile_bottom, tile_right, tile_top, bbox);
+		return {tile_left, tile_bottom, tile_right, tile_top};
 	}
 
 	static double get_tile_left(uint32_t tile_x, double single_tile_width) {
@@ -113,7 +108,6 @@ struct ST_TileEnvelope {
 				variant.AddParameter("tile_x", LogicalType::INTEGER);
 				variant.AddParameter("tile_y", LogicalType::INTEGER);
 				variant.SetReturnType(LogicalType::GEOMETRY());
-				variant.SetInit(GeometryLocalState::Init);
 				variant.SetFunction(ExecuteWebMercator);
 				variant.CanThrowErrors();
 			});

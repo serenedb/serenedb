@@ -22,6 +22,7 @@
 
 #include <absl/base/optimization.h>
 #include <absl/base/thread_annotations.h>
+#include <absl/container/btree_map.h>
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
@@ -119,6 +120,17 @@ class GroupCounter {
   std::vector<size_t> _refused;
 };
 
+class KnownRanges {
+ public:
+  bool Take(const std::string& first, const std::string& end);
+  void Reset();
+
+ private:
+  absl::Mutex _mutex;
+  absl::btree_map<std::string, std::string> _first_by_end
+    ABSL_GUARDED_BY(_mutex);
+};
+
 using GroupStatistics =
   std::span<const std::unique_ptr<duckdb::BaseStatistics>>;
 
@@ -140,8 +152,10 @@ class GroupBound {
   const size_t limit;
   const KeyedRows keys;
   duckdb::SortKeyBoundary boundary;
+  KnownRanges ranges;
+  KnownRows rows_in_ranges;
   KnownGroups known_groups;
-  KnownRows known_rows;
+  KnownRows rows_by_hash;
 
  private:
   ABSL_CACHELINE_ALIGNED std::atomic<size_t> _groups{0};
@@ -207,17 +221,27 @@ class BoundedGroups {
   GroupBoundFilter& Filter() { return _filter; }
 
  private:
+  enum class Counting : uint8_t {
+    Alone,
+    InRanges,
+    ByHash,
+  };
+
   void AddSample(duckdb::GroupedAggregateHashTable& table,
                  const duckdb::DataChunk& groups, size_t count);
   void AddToBatch(duckdb::GroupedAggregateHashTable& table, size_t created);
-  void CountBatch(bool publishes = false);
-  void CountShared(const SortedBatch& batch, bool publishes);
-  void NoteFirstKey(const SortedBatch& batch);
+  bool CanCount(size_t own_groups) const;
+  void CountBatch();
+  void CountInRange(const SortedBatch& batch);
+  void CountByHash(const SortedBatch& batch);
+  void NoteKeys(const SortedBatch& batch);
 
   GroupBound& _bound;
+  Counting _counting;
   KnownRows _own_rows;
+  size_t _groups_in_ranges = 0;
+  size_t _groups_outside = 0;
   GroupCounter _counter;
-  bool _can_repeat;
   GroupBoundFilter _filter;
   duckdb::SelectionVector _sel{STANDARD_VECTOR_SIZE};
   SelectedGroups _selected;
@@ -239,6 +263,7 @@ class BoundedGroups {
   BatchSorter _sorter;
   std::vector<KnownRows::Point> _points;
   std::string _first_key;
+  std::string _last_key;
 };
 
 class FirstGroups {

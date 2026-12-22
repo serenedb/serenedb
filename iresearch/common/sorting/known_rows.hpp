@@ -52,8 +52,7 @@ class KnownRows {
   size_t Limit() const { return _limit; }
   duckdb::SortKeyBoundary& Boundary() { return _boundary; }
 
-  void Add(std::vector<Point>& points,
-           bool publishes = false) ABSL_NO_THREAD_SAFETY_ANALYSIS;
+  void Add(std::vector<Point>& points) ABSL_NO_THREAD_SAFETY_ANALYSIS;
   void Reset();
 
  private:
@@ -73,26 +72,18 @@ struct SortedBatch {
     size_t row;
   };
 
-  template<typename Count>
-  void AddPoints(std::vector<KnownRows::Point>& points, Count count) const {
+  void AddPoints(std::vector<KnownRows::Point>& points) const {
     size_t begin = 0;
     for (const auto& [key, row] : quantiles) {
-      const size_t end = row + 1;
-      if (const size_t known = count(begin, end)) {
-        points.push_back({key, known});
-      }
-      begin = end;
+      points.push_back({key, row + 1 - begin});
+      begin = row + 1;
     }
-  }
-
-  void AddPoints(std::vector<KnownRows::Point>& points) const {
-    AddPoints(points, [](size_t begin, size_t end) { return end - begin; });
   }
 
   std::vector<duckdb::sel_t> rows;
   std::vector<Quantile> quantiles;
+  size_t rows_before_last_key = 0;
   std::string bound;
-  bool in_order = false;
 };
 
 class BatchSorter {
@@ -102,7 +93,8 @@ class BatchSorter {
       _limit{limit},
       _keys{columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()} {}
 
-  SortedBatch Sort(const duckdb::DataChunk& rows, size_t begin);
+  SortedBatch Sort(const duckdb::DataChunk& rows, size_t begin,
+                   size_t parts = 16);
 
  private:
   const KeyedRows& _columns;

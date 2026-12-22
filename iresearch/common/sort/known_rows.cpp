@@ -27,11 +27,12 @@
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/ordering/select.hpp"
 
 namespace irs {
 
-void KnownRows::Add(std::vector<Point>& points, bool publishes) {
+void KnownRows::Add(std::vector<Point>& points) {
   constexpr size_t kBoundsPerLimit = 8;
   if (points.empty()) {
     return;
@@ -44,8 +45,7 @@ void KnownRows::Add(std::vector<Point>& points, bool publishes) {
     Take(point);
   }
   points.clear();
-  if (_rows >= _limit &&
-      (publishes || _unpublished > _limit / kBoundsPerLimit)) {
+  if (_rows >= _limit && _unpublished > _limit / kBoundsPerLimit) {
     _unpublished = 0;
     _boundary.Update(duckdb::string_t{_points.front().key});
   }
@@ -73,8 +73,8 @@ void KnownRows::Reset() {
   _unpublished = 0;
 }
 
-SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin) {
-  constexpr size_t kQuantiles = 16;
+SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin,
+                              size_t parts) {
   SDB_ASSERT(begin < rows.size());
   const auto columns = _columns.Keys();
   for (size_t i = 0; i < columns.size(); ++i) {
@@ -89,25 +89,38 @@ SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin) {
   keys.Load(items, count, 0);
 
   SortedBatch batch;
-  batch.in_order =
+  const bool is_in_order =
     std::ranges::adjacent_find(items, items + count, std::greater_equal{},
                                &ordering::WordRow::word) == items + count;
   if (count >= _limit) {
-    if (!batch.in_order) {
+    if (!is_in_order) {
       ordering::SelectRows(items, count, _limit - 1, keys);
     }
     batch.bound = _columns.SortKeyOf(rows, items[_limit - 1].row);
     count = _limit;
   }
+  const auto sorted =
+    is_in_order ? std::span{items, count} : _items.Sort(count, keys);
   batch.rows.reserve(count);
-  for (const ordering::WordRow& item :
-       batch.in_order ? std::span{items, count} : _items.Sort(count, keys)) {
+  for (const ordering::WordRow& item : sorted) {
     batch.rows.push_back(static_cast<duckdb::sel_t>(item.row));
   }
+  const auto item_of = [&](size_t row) {
+    ordering::WordRow item{0, batch.rows[row]};
+    keys.Load(&item, 1, 0);
+    return item;
+  };
+  batch.rows_before_last_key =
+    is_in_order ? count - 1
+                : PartitionIndex(0, count - 1,
+                                 [&, last = item_of(count - 1),
+                                  is_less = keys.LessFrom(0)](size_t row) {
+                                   return is_less(item_of(row), last);
+                                 });
   const auto add_quantile = [&](size_t row) {
     batch.quantiles.push_back({_columns.SortKeyOf(rows, batch.rows[row]), row});
   };
-  const size_t step = (count + kQuantiles - 1) / kQuantiles;
+  const size_t step = (count + parts - 1) / parts;
   for (size_t row = 0; row < count - 1; row += step) {
     add_quantile(row);
   }

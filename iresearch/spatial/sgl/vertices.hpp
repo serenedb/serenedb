@@ -52,6 +52,16 @@ struct vertex_columns {
 		}
 		return count;
 	}
+
+	void to_rows(allocator &alloc, geometry &target) const {
+		auto *rows = static_cast<double *>(alloc.alloc(sizeof(double) * AXES * count));
+		for (size_t i = 0; i < count; i++) {
+			for (size_t axis = 0; axis < AXES; axis++) {
+				rows[i * AXES + axis] = axes[axis][i];
+			}
+		}
+		target.set_vertex_array(rows, count);
+	}
 };
 
 template <typename VERTEX>
@@ -59,7 +69,7 @@ class vertex_rows {
 public:
 	explicit vertex_rows(const geometry &geom)
 	    : data(geom.get_vertex_array()), width(geom.get_vertex_width()), count(geom.get_vertex_count()),
-	      has_z(geom.has_z()) {
+	      has_z(geom.has_z()), has_m(geom.has_m()) {
 	}
 
 	size_t size() const {
@@ -83,27 +93,35 @@ public:
 
 	template <size_t AXES>
 	size_t copy_to(const std::array<double *, AXES> &target) const {
-		static_assert(AXES == 2 || AXES == 3);
 		for (size_t i = 0; i < count; i++) {
 			memcpy(target[0] + i, data + i * width, sizeof(double));
 			memcpy(target[1] + i, data + i * width + sizeof(double), sizeof(double));
 		}
-		if constexpr (AXES == 3) {
-			for (size_t i = 0; has_z && i < count; i++) {
-				memcpy(target[2] + i, data + i * width + sizeof(vertex_xy), sizeof(double));
-			}
-			if (!has_z) {
-				std::fill_n(target[2], count, 0.0);
-			}
+		if constexpr (AXES > 2) {
+			copy_axis(target[2], has_z, 2);
+		}
+		if constexpr (AXES > 3) {
+			copy_axis(target[3], has_m, 2 + has_z);
 		}
 		return count;
 	}
 
 private:
+	void copy_axis(double *target, const bool exists, const size_t axis) const {
+		if (!exists) {
+			std::fill_n(target, count, 0.0);
+			return;
+		}
+		for (size_t i = 0; i < count; i++) {
+			memcpy(target + i, data + i * width + axis * sizeof(double), sizeof(double));
+		}
+	}
+
 	const char *data;
 	size_t width;
 	size_t count;
 	bool has_z;
+	bool has_m;
 };
 
 template <typename VERTEX>

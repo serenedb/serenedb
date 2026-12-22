@@ -2,17 +2,12 @@
 
 #include <limits>
 #include <cmath>
-#include <string>
 #include <vector>
 
 namespace duckdb {
 
 struct MathUtil {
 
-	static std::string format_coord(double d);
-	static std::string format_coord(double x, double y);
-	static std::string format_coord(double x, double y, double z);
-	static std::string format_coord(double x, double y, double z, double m);
 	static void format_coord(double d, std::vector<char> &buffer, int32_t precision = 15);
 	static void format_coord(double x, double y, std::vector<char> &buffer, int32_t precision = 15);
 

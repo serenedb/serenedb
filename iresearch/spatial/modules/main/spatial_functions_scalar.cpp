@@ -491,45 +491,18 @@ struct ST_Area {
 struct ST_AsText {
 
 	//------------------------------------------------------------------------------------------------------------------
-	// POINT_2D
+	// POINT_2D / LINESTRING_2D / POLYGON_2D
 	//------------------------------------------------------------------------------------------------------------------
-	static void ExecutePoint(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 1);
-		auto &input = args.data[0];
-		auto count = args.size();
-		CoreVectorOperations::Point2DToVarchar(input, result, count);
-	}
-
-	//------------------------------------------------------------------------------------------------------------------
-	// LINESTRING_2D
-	//------------------------------------------------------------------------------------------------------------------
-	// TODO: We want to format these to trim trailing zeros
-	static void ExecuteLineString(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 1);
-		auto &input = args.data[0];
-		auto count = args.size();
-		CoreVectorOperations::LineString2DToVarchar(input, result, count);
-	}
-
-	//------------------------------------------------------------------------------------------------------------------
-	// POLYGON_2D
-	//------------------------------------------------------------------------------------------------------------------
-	// TODO: We want to format these to trim trailing zeros
-	static void ExecutePolygon(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 1);
-		auto count = args.size();
-		auto &input = args.data[0];
-		CoreVectorOperations::Polygon2DToVarchar(input, result, count);
+	template <typename COLUMNS>
+	static void Execute2D(DataChunk &args, ExpressionState &state, Vector &result) {
+		ColumnsToText<COLUMNS>(args.data[0], result, args.size(), LocalState::ResetAndGet(state));
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
 	// BOX_2D
 	//------------------------------------------------------------------------------------------------------------------
 	static void ExecuteBox(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 1);
-		auto count = args.size();
-		auto &input = args.data[0];
-		CoreVectorOperations::Box2DToVarchar(input, result, count);
+		BoxToText(args.data[0], result, args.size());
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -554,21 +527,24 @@ struct ST_AsText {
 				variant.AddParameter("point", GeoTypes::POINT_2D());
 				variant.SetReturnType(LogicalType::VARCHAR);
 
-				variant.SetFunction(ExecutePoint);
+				variant.SetInit(LocalState::Init);
+				variant.SetFunction(Execute2D<PointColumnsType<2>>);
 			});
 
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("linestring", GeoTypes::LINESTRING_2D());
 				variant.SetReturnType(LogicalType::VARCHAR);
 
-				variant.SetFunction(ExecuteLineString);
+				variant.SetInit(LocalState::Init);
+				variant.SetFunction(Execute2D<LineStringType<2>>);
 			});
 
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("polygon", GeoTypes::POLYGON_2D());
 				variant.SetReturnType(LogicalType::VARCHAR);
 
-				variant.SetFunction(ExecutePolygon);
+				variant.SetInit(LocalState::Init);
+				variant.SetFunction(Execute2D<PolygonType<2>>);
 			});
 
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {

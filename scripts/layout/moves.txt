@@ -1,0 +1,1191 @@
+# The last rule that matches a file decides, so the general ones come first.
+
+iresearch/{LICENSE,README.md}             iresearch/*
+iresearch/{analysis,index,search}/**      iresearch/*/**
+iresearch/{common,utils}/*                iresearch/utils/@2
+iresearch/common/serializer/*             iresearch/utils/serializer/*
+iresearch/function/**                     server/function/**
+iresearch/httpfs/**                       server/remote/files/**
+iresearch/pg/types/*                      server/function/types/*
+server/replication/*                      server/replication/*
+server/search/*                           server/storage/*
+
+# server/app: the process
+
+server/app/*                              server/app/*
+server/app/docs_builder                   server/app/docs/builder/command
+server/utils/{build_info,init,lifecycle,lockfile,metrics,run_history,signals}  server/app/*
+server/utils/build.h.in                   server/app/build.hpp.in
+server/utils/build_options.h.in           server/app/build_options.hpp.in
+server/pg/version                         server/app/version
+server/utils/stack_trace                  server/app/thread_stacks
+server/jobs/scheduler                     server/app/job_scheduler
+iresearch/utils/command                   server/app/command_registry
+server/docs/docs_*                        server/app/docs/*
+server/docs/builder/docs_*                server/app/docs/builder/*
+server/docs/builder/docs_bootstrap        server/app/docs/bootstrap
+
+# server/catalog
+
+iresearch/catalog/*                       server/catalog/*
+iresearch/catalog/catalog_*               server/catalog/*
+iresearch/catalog/similar_catalog_entry   server/catalog/similar_entry
+iresearch/common/table_column             server/catalog/table_column
+iresearch/common/enums/catalog_*          server/catalog/*
+iresearch/common/enums/{job_schedule_kind,on_create_conflict,on_entry_not_found,trigger_type,view_security_type}  server/catalog/*
+iresearch/common/enums/column_segment_info_scan_type  server/catalog/column_segment_info_scan_type
+iresearch/storage/{database_size,storage_extension,table_storage_info}  server/catalog/*
+server/connector/column_id                server/catalog/column_id
+iresearch/utils/static_strings            server/catalog/static_strings
+
+iresearch/catalog/catalog_entry/*         server/catalog/entry/*
+iresearch/catalog/catalog_entry/*_entry   server/catalog/entry/*
+iresearch/catalog/catalog_entry/*_catalog_entry  server/catalog/entry/*
+server/catalog/entry/*                    server/catalog/entry/*
+server/catalog/entry/role                 server/catalog/entry/role_helpers
+
+server/catalog/*                          server/catalog/store/*
+server/catalog/catalog_*                  server/catalog/store/*
+server/catalog/persistence/blob           server/catalog/store/blob
+server/catalog/persistence/{inverted_index,search_table}  server/catalog/store/*_record
+server/connector/duckdb_storage_extension  server/catalog/store/inverted_storages
+
+iresearch/main/secret/*                   server/catalog/secret/*
+iresearch/main/secret/secret_*            server/catalog/secret/*
+server/catalog/secret_store               server/catalog/secret/store
+
+server/pg/{option_help,options_parser,tsdictionary}  server/catalog/tokenizer/*
+server/pg/tokenizer_options               server/catalog/tokenizer/options
+server/pg/geo_tokenizer_options           server/catalog/tokenizer/geo_options
+server/search/search_analyzer_impl        server/catalog/tokenizer/features
+
+iresearch/catalog/default/*               server/catalog/system/*
+server/pg/catalog/oids                    server/catalog/system/oids
+server/pg/catalog/{builtin,engine,utils}/*  server/catalog/system/@2
+server/pg/catalog/engine/system_*         server/catalog/system/*
+server/pg/catalog/functions/functions     server/catalog/system/function_registry
+server/pg/catalog/tables/tables           server/catalog/system/array_table
+server/pg/catalog/views/system_views      server/catalog/system/views
+
+server/pg/catalog/{functions,tables,views}/{information_schema,pg_catalog,sdb}/*  server/catalog/@2/@1/@3
+server/pg/catalog/tables/sdb/sdb_*        server/catalog/sdb/tables/*
+server/pg/catalog/table_functions/pg_catalog/*  server/catalog/pg_catalog/functions/*
+server/connector/functions/backup         server/catalog/pg_catalog/functions/backup
+server/replication/functions              server/catalog/pg_catalog/functions/replication
+
+iresearch/function/table/system/*         server/catalog/sdb/functions/*
+iresearch/function/table/system/duckdb_*  server/catalog/sdb/functions/*
+iresearch/function/table/system_functions  server/catalog/sdb/functions/system_functions
+iresearch/function/table/version/pragma_version  server/catalog/sdb/functions/pragma_version
+server/connector/functions/{catalog_introspect,jobs,stack_trace}  server/catalog/sdb/functions/*
+server/docs/docs_functions                server/catalog/sdb/functions/docs
+server/utils/credits                      server/catalog/sdb/tables/credits
+
+iresearch/pg/catalog/*                    server/catalog/types/*
+iresearch/pg/catalog/builtin_types        server/catalog/types/builtin
+iresearch/pg/types/{logical,mapping,typmod}  server/catalog/types/*
+iresearch/pg/hooks                        server/catalog/types/hooks
+
+# server/database: the instance and its databases
+
+iresearch/main/{attached_database,builtins,config,connection_manager,database,error_manager,valid_checker}  server/database/*
+iresearch/main/{external_resource_type_registry,external_resources_manager}  server/database/*
+iresearch/main/database_*                 server/database/*
+iresearch/duckdb                          server/database/engine
+iresearch/runtime/*                       server/database/*
+iresearch/runtime/duck_executor           server/database/scheduler_executor
+iresearch/storage/magic_bytes             server/database/magic_bytes
+iresearch/common/enums/{access_mode,checkpoint_abort}  server/database/*
+iresearch/common/enums/database_*         server/database/*
+server/query/server_engine                server/database/server_engine
+iresearch/logging/*                       server/database/logging/*
+iresearch/logging/logger.cpp              server/database/logging/logger
+iresearch/main/database_file_opener       server/database/files/opener
+iresearch/common/{compressed_file_system,gzip_file_system,local_glob,opener_file_system,pipe_file_system,virtual_file_system}  server/database/files/*
+iresearch/common/exception/catalog_exception  server/database/catalog_exception
+
+# server/session: a client and what it holds
+
+iresearch/main/{active_query_context,appender,client_*,connection,external_dependencies,parse_iterator,parser_context}  server/session/*
+iresearch/main/{prepared_statement,prepared_statement_data,query_parameters,statement_iterator,table_description}  server/session/*
+iresearch/common/enums/{debug_order_verification,debug_progress_verification,debug_statement_verification,output_type,result_eagerness}  server/session/*
+server/pg/connection_context              server/session/connection_context
+server/query/prepared_cache               server/session/prepared_cache
+server/utils/drain_gate                   server/session/drain_gate
+
+iresearch/main/{query_profiler,profiler/*}  server/session/profiler/
+iresearch/main/profiler/profiler_*        server/session/profiler/*
+iresearch/common/enums/{metric_type,profiling_coverage}  server/session/profiler/*
+iresearch/common/metrics.json             server/session/profiler/metrics.json
+
+iresearch/common/progress_bar/progress_*  server/session/progress/*
+iresearch/common/progress_bar/{terminal_progress_bar_display,display/terminal_progress_bar_display}  server/session/progress/terminal_bar_display
+server/pg/progress_registry               server/session/progress/registry
+server/utils/striped_counters             server/session/progress/striped_counters
+
+iresearch/main/{query_result,query_result_stream,retained_result_collection}  server/session/result/*
+iresearch/main/result_*                   server/session/result/*
+iresearch/main/buffered_data/*            server/session/result/*
+iresearch/common/{box_renderer,box_renderer_context,client_box_renderer_context,column_data_collection_render_interface}  server/session/result/*
+iresearch/common/types/batched_data_collection  server/session/result/batched_data_collection
+iresearch/common/enums/{query_result_memory_type,query_result_state}  server/session/result/*
+iresearch/common/enums/result_{lifetime,ordering}  server/session/result/*
+
+iresearch/main/{settings,settings/settings}  server/session/settings/settings
+iresearch/main/settings/custom_settings   server/session/settings/custom
+iresearch/main/setting_info               server/session/settings/info
+iresearch/main/user_settings              server/session/settings/user
+iresearch/utils/settings                  server/session/settings/read
+iresearch/common/enums/{dialect_compatibility_mode,set_scope,sql_compatibility}  server/session/settings/*
+server/query/{config,config_variable_names,config_variables}  server/session/settings/*
+
+iresearch/transaction/*                  server/session/transaction/*
+iresearch/transaction/transaction_*       server/session/transaction/*
+iresearch/transaction/meta_transaction    server/session/transaction/meta
+
+# server/parser
+
+iresearch/parser/**                       server/parser/**
+iresearch/parser/parser_options           server/parser/options
+iresearch/parser/{expression,statement}/*_{expression,statement}  server/parser/*/*
+iresearch/parser/constraints/*_constraint  server/parser/constraints/*
+iresearch/parser/query_node/*_node        server/parser/query_node/*
+iresearch/parser/query_node/*_query_node  server/parser/query_node/*
+iresearch/parser/tableref/basetableref    server/parser/tableref/base_table
+iresearch/parser/tableref/emptytableref   server/parser/tableref/empty
+iresearch/parser/tableref/expressionlistref  server/parser/tableref/expression_list
+iresearch/parser/tableref/joinref         server/parser/tableref/join
+iresearch/parser/tableref/pivotref        server/parser/tableref/pivot
+iresearch/parser/tableref/showref         server/parser/tableref/show
+iresearch/parser/tableref/subqueryref     server/parser/tableref/subquery
+iresearch/parser/tableref/{column_data,match_recognize,table_function}_ref  server/parser/tableref/*
+
+iresearch/parser/peg/peg_parser           server/parser/peg/parser
+iresearch/parser/peg/parser_packrat       server/parser/peg/packrat
+iresearch/parser/peg/matcher              server/parser/peg/matcher/matcher
+iresearch/parser/peg/matcher_*            server/parser/peg/matcher/*
+iresearch/parser/peg/matcher/*_matcher    server/parser/peg/matcher/*
+iresearch/parser/peg/matcher/list_matcher  server/parser/peg/matcher/list_matcher
+iresearch/parser/peg/operator_matcher     server/parser/peg/matcher/operator
+iresearch/parser/peg/tokenizer/*_tokenizer  server/parser/peg/tokenizer/*
+iresearch/parser/peg/transformer/transform_*  server/parser/peg/transformer/*
+iresearch/parser/peg/transformer/peg_transformer  server/parser/peg/transformer/transformer
+iresearch/parser/peg/transformer/peg_transformer_factory  server/parser/peg/transformer/factory
+iresearch/parser/peg/{grammar_literal_table,keyword_categories,keyword_helper}  server/parser/peg/keyword_helper/*
+iresearch/parser/peg/keyword_helper/duckdb_keyword_helper  server/parser/peg/keyword_helper/sql
+iresearch/parser/peg/keyword_helper/parsed_grammar_keyword_helper  server/parser/peg/keyword_helper/parsed_grammar
+iresearch/common/tree_delete              server/parser/tree_delete
+
+iresearch/common/enums/{aggregate_handling,constraint_check_mode,cte_materialize,identifier_case_mode,index_constraint_type}  server/parser/*
+iresearch/common/enums/{joinref_type,merge_action_type,ordinality_request_type,set_operation_type}  server/parser/*
+iresearch/common/enums/{set_type,statement_type,subquery_type,tableref_type}  server/parser/*
+server/pg/sql_utils                       server/parser/sql_utils
+
+# server/planner
+
+iresearch/planner/**                      server/planner/**
+iresearch/planner/planner_pass            server/planner/pass
+iresearch/planner/logical_plan_*          server/planner/plan_*
+iresearch/planner/logical_operator        server/planner/operator/operator
+iresearch/planner/logical_operator_*      server/planner/operator/*
+iresearch/planner/logical_tokens          server/planner/operator/tokens
+iresearch/planner/operator/logical_*      server/planner/operator/*
+iresearch/common/enums/logical_operator_type  server/planner/operator/type
+iresearch/spatial/operators/spatial_join_logical  server/planner/operator/spatial_join
+iresearch/spatial/operators/spatial_operator_extension  server/planner/operator/spatial_operator
+
+iresearch/planner/constraints/bound_*_constraint  server/planner/constraints/*
+iresearch/planner/parsed_data/bound_*     server/planner/parsed_data/*
+iresearch/planner/query_node/bound_*_node  server/planner/query_node/*
+iresearch/planner/tableref/bound_*        server/planner/tableref/*
+iresearch/planner/tableref/bound_*ref     server/planner/tableref/*
+iresearch/planner/expression_binder/*_binder  server/planner/expression_binder/*
+
+iresearch/planner/expression              server/planner/expression/expression
+iresearch/planner/expression_iterator     server/planner/expression/iterator
+iresearch/planner/expression/expression_*  server/planner/expression/*
+iresearch/planner/expression/bound_*_expression  server/planner/expression/*
+iresearch/planner/expression/bound_parameter_data  server/planner/bound_parameter_data
+iresearch/planner/bound_result_modifier   server/planner/result_modifier
+iresearch/common/{index_vector,projection_index,table_index}  server/planner/*
+
+iresearch/planner/table_filter            server/planner/filter/table_filter
+iresearch/planner/table_filter_*          server/planner/filter/*
+iresearch/planner/filter/table_filter_*   server/planner/filter/*
+iresearch/planner/filter/zonemap_checker.cpp  server/planner/filter/zonemap_checker
+iresearch/common/enums/filter_reorder    server/planner/filter/reorder
+
+iresearch/planner/binder/*/bind_*         server/planner/binder/*/*
+iresearch/planner/binder/expression/bind_*_expression  server/planner/binder/expression/*
+iresearch/planner/binder/query_node/bind_*_node  server/planner/binder/query_node/*
+iresearch/planner/binder/query_node/bind_setop_node  server/planner/binder/query_node/set_operation
+iresearch/planner/binder/query_node/plan_*_node  server/planner/binder/query_node/plan_*
+iresearch/planner/binder/query_node/plan_setop  server/planner/binder/query_node/plan_set_operation
+iresearch/planner/binder/tableref/bind_basetableref  server/planner/binder/tableref/base_table
+iresearch/planner/binder/tableref/bind_emptytableref  server/planner/binder/tableref/empty
+iresearch/planner/binder/tableref/bind_expressionlistref  server/planner/binder/tableref/expression_list
+iresearch/planner/binder/tableref/bind_joinref  server/planner/binder/tableref/join
+iresearch/planner/binder/tableref/plan_joinref  server/planner/binder/tableref/plan_join
+iresearch/planner/binder/tableref/bind_showref  server/planner/binder/tableref/show
+iresearch/planner/binder/tableref/bind_subqueryref  server/planner/binder/tableref/subquery
+iresearch/planner/binder/tableref/bind_{column_data,match_recognize}_ref  server/planner/binder/tableref/*
+
+iresearch/{planner,planner/sql_export}/sql_export_*  server/planner/sql_export/@2
+iresearch/{planner,planner/sql_export}/bound_expression_sql_exporter  server/planner/sql_export/expression_exporter
+iresearch/{planner,planner/sql_export}/bound_expression_sql_exporter_internal  server/planner/sql_export/expression_exporter_internal
+iresearch/{planner,planner/sql_export}/logical_plan_sql_exporter  server/planner/sql_export/plan_exporter
+iresearch/{planner,planner/sql_export}/logical_plan_sql_exporter_internal  server/planner/sql_export/plan_exporter_internal
+iresearch/{planner,planner/sql_export}/logical_plan_sql_export_context  server/planner/sql_export/context
+iresearch/{planner,planner/sql_export}/table_function_sql_export  server/planner/sql_export/table_function
+
+iresearch/common/bind_helpers             server/planner/bind_helpers
+iresearch/common/extra_operator_info      server/planner/extra_operator_info
+iresearch/common/types/type_manager       server/planner/type_manager
+iresearch/common/enums/{collation_type,current_transaction_state,join_type,preserve_order,row_id_handling}  server/planner/*
+server/connector/iresearch_replacement_scan  server/planner/index/replacement_scan
+server/connector/index_expression         server/planner/index/expression
+server/connector/inverted_index_bind      server/planner/index/bind
+server/connector/view_index_bind          server/planner/index/view_bind
+server/connector/view_fast_path           server/planner/index/view_fast_path
+
+# server/optimizer
+
+iresearch/optimizer/**                    server/optimizer/**
+iresearch/optimizer/*_optimizer           server/optimizer/*
+iresearch/optimizer/optimizer_pass        server/optimizer/pass
+iresearch/common/enums/optimizer_type     server/optimizer/type
+iresearch/common/column_index_map         server/optimizer/column_index_map
+iresearch/spatial/operators/spatial_join_optimizer  server/optimizer/spatial_join
+iresearch/optimizer/bucket_composition    server/optimizer/compressed_materialization/bucket_composition
+iresearch/optimizer/join_order/join_order_*  server/optimizer/join_order/*
+iresearch/optimizer/matcher/*_matcher     server/optimizer/matcher/*
+iresearch/optimizer/matcher/type_matcher_id  server/optimizer/matcher/type_id
+iresearch/optimizer/pullup/pullup_*       server/optimizer/pullup/*
+iresearch/optimizer/pushdown/pushdown_*   server/optimizer/pushdown/*
+iresearch/optimizer/relation_statistics/relation_statistics_*  server/optimizer/relation_statistics/*
+iresearch/optimizer/rule/{distinct_aggregate,ordered_aggregate}_optimizer  server/optimizer/rule/*
+iresearch/optimizer/rule/in_clause_simplification_rule  server/optimizer/rule/in_clause_simplification
+iresearch/optimizer/statistics/*/propagate_*  server/optimizer/statistics/*/*
+server/connector/optimizer/*              server/optimizer/search/*
+server/connector/optimizer/iresearch_*    server/optimizer/search/*
+server/connector/{comparison_op,geo_filter_builder,geo_validate,inet_filter_builder,inet_terms,score_emit,term_dict}  server/optimizer/search/*
+server/connector/search_filter_*          server/optimizer/search/filter_*
+server/search/scorer_options              server/optimizer/search/scorer_options
+
+# server/execution: the operators, class Physical<Name>, and what runs them
+
+iresearch/execution/*                     server/execution/*
+iresearch/execution/physical_*            server/execution/*
+iresearch/execution/operator/*/*          server/execution/*/*
+iresearch/execution/operator/*/physical_*  server/execution/*/*
+iresearch/execution/physical_plan/plan_*  server/execution/plan/*
+iresearch/execution/index/index_type      server/execution/index/type
+iresearch/common/enums/order_preservation_type  server/execution/order_preservation_type
+iresearch/common/enums/physical_operator_type  server/execution/operator_type
+
+iresearch/execution/execution_context     server/execution/context
+iresearch/execution/adaptive_filter       server/execution/expression/adaptive_filter
+iresearch/execution/expression_executor   server/execution/expression/executor
+iresearch/execution/expression_executor_state  server/execution/expression/state
+iresearch/execution/expression_executor/execute_*  server/execution/expression/*
+iresearch/execution/{constant_in_list,expression_executor/constant_in_list}  server/execution/expression/constant_in_list
+
+iresearch/execution/aggregate_*           server/execution/aggregate/*
+iresearch/execution/operator/aggregate/aggregate_*  server/execution/aggregate/*
+iresearch/execution/base_aggregate_hashtable  server/execution/aggregate/base_hashtable
+iresearch/execution/perfect_aggregate_hashtable  server/execution/aggregate/perfect_hashtable
+iresearch/execution/{group_pruning,group_top_n_table,grouping_set_table,ht_entry,perfect_hash_budget,radix_partitioned_hashtable}  server/execution/aggregate/*
+iresearch/execution/operator/aggregate/physical_perfecthash_aggregate  server/execution/aggregate/perfect_hash_aggregate
+iresearch/common/clustered_aggregate      server/execution/aggregate/clustered
+iresearch/execution/operator/aggregate/physical_{window,streaming_window}  server/execution/window/*
+
+iresearch/common/types/{column,row}/*     server/execution/collection/@2
+iresearch/common/row_operations/*         server/execution/collection/*
+iresearch/common/radix_partitioning       server/execution/collection/radix_partitioning
+iresearch/common/enums/tuple_data_layout_enums  server/execution/collection/tuple_data_layout_enums
+
+iresearch/execution/join_*                server/execution/join/*
+iresearch/execution/operator/join/join_*  server/execution/join/*
+iresearch/execution/{ie_join_union,mark_join_row_comparison,perfect_hash_join_table}  server/execution/join/*
+iresearch/execution/nested_loop_join      server/execution/join/nested_loop
+iresearch/execution/nested_loop_join/nested_loop_join_*  server/execution/join/nested_loop_*
+iresearch/execution/operator/join/physical_iejoin  server/execution/join/ie_join
+iresearch/spatial/operators/spatial_join_physical  server/execution/join/spatial_join
+
+iresearch/execution/operator/{helper,schema}/*  server/execution/command/@2
+iresearch/execution/operator/{helper,schema}/physical_*  server/execution/command/@2
+iresearch/execution/operator/helper/physical_{limit,limit_percent,streaming_limit,secure_view}  server/execution/filter/*
+iresearch/execution/operator/helper/physical_result_*  server/execution/result/*
+iresearch/execution/operator/helper/physical_verify_vector  server/execution/verify_vector
+iresearch/execution/operator/helper/physical_explain_analyze  server/execution/explain/explain_analyze
+
+iresearch/execution/operator/helper/physical_{reservoir_sample,streaming_sample}  server/execution/sample/*
+iresearch/execution/{reservoir_sample,sample/reservoir_sample}  server/execution/sample/reservoir
+iresearch/execution/sample/base_reservoir_sample  server/execution/sample/base_reservoir
+
+iresearch/common/explain_value            server/execution/explain/value
+iresearch/common/render_tree              server/execution/explain/render_tree
+iresearch/common/tree_renderer            server/execution/explain/tree_renderer/tree_renderer
+iresearch/common/tree_renderer/*          server/execution/explain/tree_renderer/*
+iresearch/common/tree_renderer/*_tree_renderer  server/execution/explain/tree_renderer/*
+iresearch/common/tree_renderer/tree_renderer  server/execution/explain/tree_renderer/stream
+server/connector/explain_output           server/execution/explain/output
+server/connector/vector_explain           server/execution/explain/vector
+
+iresearch/execution/operator/persistent/*  server/execution/copy/*
+iresearch/execution/operator/persistent/copy_*  server/execution/copy/*
+iresearch/execution/operator/persistent/physical_*  server/execution/copy/*
+iresearch/execution/operator/persistent/physical_{copy_database,copy_to_file}  server/execution/copy/*
+iresearch/execution/operator/persistent/physical_merge_into  server/execution/dml/merge_into
+server/connector/duckdb_physical_search_*  server/execution/dml/*
+server/connector/common                   server/execution/dml/insert_limits
+
+iresearch/parallel/*                      server/execution/pipeline/*
+iresearch/parallel/pipeline_*             server/execution/pipeline/*
+iresearch/parallel/{pipeline_event,pipeline_executor}  server/execution/pipeline/*
+iresearch/parallel/base_pipeline_event    server/execution/pipeline/base_event
+iresearch/parallel/{async_result,callback_async_task,sleep_async_task,thread_context}  server/execution/*
+iresearch/execution/executor              server/execution/pipeline/executor
+
+iresearch/common/{sort,sorting}/*         server/execution/sort/@2
+iresearch/common/{sort,sorting}/sort_*    server/execution/sort/@2
+
+server/connector/duckdb_physical_create_index  server/execution/index/create_index
+server/connector/duckdb_index_utils       server/execution/index/feed_columns
+server/connector/duckdb_reindex_function  server/execution/index/reindex
+server/connector/duckdb_sink_writer_base  server/execution/index/sink_writer_base
+server/connector/reindex_removes          server/execution/index/reindex_removes
+server/connector/search_{table_backfill,sink_rows,sink_writer}  server/execution/index/*
+
+server/connector/scan/*                   server/execution/index_scan/*
+server/connector/scan/scan_*              server/execution/index_scan/*
+server/connector/{offsets_collector,offsets_writer}  server/execution/index_scan/*
+server/connector/index_source_*           server/execution/index_scan/source/*
+iresearch/storage/table/*                 server/execution/scan/*
+iresearch/storage/table/scan_*            server/execution/scan/*
+
+# server/function: every SQL function; a file named after a function keeps the function's name
+
+iresearch/function/function_*             server/function/*
+iresearch/core_functions/{aggregate,scalar}/**  server/function/*/**
+iresearch/core_functions/scalar/operators/*  server/function/scalar/operator/*
+iresearch/core_functions/lambda_functions  server/function/lambda_functions
+= iresearch/core_functions/{function_list,core_functions_extension}  server/function/list
+= iresearch/core_functions/aggregate/distributive/functions.json  server/function/aggregate/distributive/functions.json
+= iresearch/core_functions/scalar/{date,generic,list,map,string,struct}/functions.json  server/function/scalar/*/functions.json
+= iresearch/core_functions/scalar/operators/functions.json  server/function/scalar/operator/functions.json
+iresearch/common/types/list_segment       server/function/aggregate/list_segment
+iresearch/common/types/date_lookup_cache  server/function/scalar/date/date_lookup_cache
+iresearch/common/enums/integer_overflow_mode  server/function/integer_overflow_mode
+
+iresearch/common/named_parameter_map      server/function/named_parameter_map
+iresearch/function/window/window_*        server/function/window/*
+iresearch/function/window/window_merge_sort_tree  server/function/window/window_merge_sort_tree
+iresearch/common/enums/window_aggregation_mode  server/function/window/aggregation_mode
+iresearch/execution/merge_sort_tree       server/function/window/merge_sort_tree
+
+iresearch/function/pragma/pragma_*        server/function/pragma/*
+iresearch/function/scalar/pragma_functions  server/function/pragma/register
+iresearch/function/scalar/compressed_materialization_utils  server/function/scalar/compressed_materialization/utils
+iresearch/function/scalar/{date_bucket_rewrite,date_trunc_fast,fast_strftime,strftime_format}  server/function/scalar/date/*
+iresearch/function/to_interval            server/function/scalar/date/to_interval
+iresearch/function/scalar/generic_common  server/function/scalar/generic/common
+iresearch/function/scalar/{operators,overflow_check_function}  server/function/scalar/operator/*
+iresearch/function/scalar/row_comparison  server/function/scalar/comparison/row_comparison
+iresearch/function/scalar/sequence_utils  server/function/scalar/sequence/utils
+iresearch/function/scalar/sort_key_functions  server/function/scalar/generic/sort_key
+iresearch/function/scalar/struct_utils    server/function/scalar/struct/utils
+iresearch/function/scalar/{crypto_hash,like_matcher,lower_equality_to_ilike,regexp,string_common}  server/function/scalar/string/*
+iresearch/function/scalar/regexp_replace_constant  server/function/scalar/string/regexp/regexp_replace_constant
+iresearch/core_functions/scalar/{ascii_translate,bit_parallel_levenshtein,fast_reverse,fast_trim,simple_printf}  server/function/scalar/string/*
+iresearch/core_functions/scalar/list_distinct_strings  server/function/scalar/list/list_distinct_strings
+
+iresearch/autocomplete/autocomplete_extension  server/function/table/autocomplete
+iresearch/{tpch,tpcds}/*_extension        server/function/table/@2
+server/connector/functions/{es,otel}      server/function/table/*
+
+iresearch/json/json_{executors,functions,geojson,merge,scalar}  server/function/scalar/json/*
+iresearch/json/json_extension             server/function/scalar/json/register
+iresearch/json/json_functions/json_*      server/function/scalar/json/*
+iresearch/markdown/markdown_*_functions   server/function/scalar/markdown/*_functions
+iresearch/markdown/md_*                   server/function/scalar/markdown/*
+server/connector/functions/markdown_render  server/function/scalar/markdown/render
+
+iresearch/icu/icu-*                       server/function/scalar/timestamptz/*
+iresearch/icu/icu_extension               server/function/scalar/timestamptz/register
+iresearch/icu/icu-constant-args           server/function/scalar/timestamptz/constant_args
+iresearch/icu/icu-dateadd                 server/function/scalar/timestamptz/date_add
+iresearch/icu/icu-datefunc                server/function/scalar/timestamptz/date_func
+iresearch/icu/icu-datepart                server/function/scalar/timestamptz/date_part
+iresearch/icu/icu-datepart-{lut,stats}    server/function/scalar/timestamptz/date_part_*
+iresearch/icu/icu-datesub                 server/function/scalar/timestamptz/date_sub
+iresearch/icu/icu-datetrunc               server/function/scalar/timestamptz/date_trunc
+iresearch/icu/icu-datetrunc-lut           server/function/scalar/timestamptz/date_trunc_lut
+iresearch/icu/icu-list-range              server/function/scalar/timestamptz/list_range
+iresearch/icu/icu-makedate                server/function/scalar/timestamptz/make_date
+iresearch/icu/icu-origin-day              server/function/scalar/timestamptz/origin_day
+iresearch/icu/icu-scalar-fast             server/function/scalar/timestamptz/scalar_fast
+iresearch/icu/icu-table-range             server/function/table/timestamptz_range
+iresearch/icu/icu-timebucket              server/function/scalar/timestamptz/time_bucket
+iresearch/icu/icu-timebucket-fast         server/function/scalar/timestamptz/time_bucket_fast
+iresearch/icu/icu-timezone                server/function/scalar/timestamptz/time_zone
+iresearch/icu/icu-timezone-stats          server/function/scalar/timestamptz/time_zone_stats
+
+iresearch/function/scalar/geometry/geometry_functions  server/function/spatial/geometry_type
+iresearch/function/scalar/geometry/functions.json  server/function/spatial/functions.json
+iresearch/spatial/{geometry,util}/*       server/function/spatial/*/*
+iresearch/spatial/util/function_builder   server/function/spatial/util/function_builder
+iresearch/spatial/geometry/geometry_*     server/function/spatial/geometry/*
+iresearch/spatial/geometry/sgl            server/function/spatial/geometry/allocator
+iresearch/spatial/modules/boost/boost_*   server/function/spatial/boost/*
+iresearch/spatial/modules/{geodesic,mvt,osm,shapefile,wkb}/*_module  server/function/spatial/@1
+iresearch/spatial/spatial_extension       server/function/spatial/register
+iresearch/spatial/spatial_{settings,types}  server/function/spatial/*
+iresearch/spatial/sgl/*                   server/function/spatial/geometry/*
+iresearch/spatial/modules/main/spatial_functions  server/function/spatial/functions
+iresearch/spatial/modules/main/spatial_functions_*  server/function/spatial/functions_*
+
+server/pg/types/*                         server/function/types/*
+iresearch/inet/inet_extension             server/function/types/inet_functions
+iresearch/inet/inet_ipaddress             server/function/types/ip_address
+iresearch/inet/inet_type                  server/function/types/inet_type
+
+iresearch/utils/minhash_utils             server/function/search/minhash_utils
+server/connector/functions/ai/*           server/function/ai/*
+server/connector/functions/{minhash,search,sql_expression,tokenizer_functions,list_token_sink,ts_*}  server/function/search/*
+server/connector/highlight/*              server/function/search/highlight/*
+server/connector/highlight/highlight_*    server/function/search/highlight/*
+server/connector/functions/array          server/function/scalar/list/pg_array
+server/connector/functions/vector         server/function/scalar/list/vector_function_names
+server/connector/functions/string         server/function/scalar/string/pg_string
+server/connector/functions/formatting     server/function/scalar/string/pg_formatting
+server/connector/functions/math           server/function/scalar/math/pg_math
+server/connector/functions/json           server/function/scalar/json/pg_json
+server/connector/functions/random         server/function/scalar/random/random_state
+server/connector/functions/hash           server/function/scalar/generic/hash_city64
+server/connector/functions/encode_key     server/function/scalar/generic/encode_key
+server/connector/functions/metrics        server/function/scalar/metrics
+server/connector/functions/function_alias  server/function/alias
+
+# server/formats: file formats and COPY
+
+iresearch/formats/*                       server/formats/*
+iresearch/formats/row_*                   server/formats/rows/*
+iresearch/formats/range_lines             server/formats/rows/range_lines
+iresearch/formats/value_*                 server/formats/values/*
+iresearch/formats/nested_text             server/formats/values/nested_text
+iresearch/pg/{serialize,deserialize,encoding,input_error}  server/formats/values/*
+iresearch/pg/pg_value_decoder             server/formats/values/postgres_decoder
+iresearch/common/postgres_bool            server/formats/values/postgres_bool
+
+iresearch/pg/binary_copy_decoder          server/formats/binary/decoder
+iresearch/pg/copy_binary                  server/formats/binary/header
+server/connector/duckdb_pg_binary_copy    server/formats/binary/copy
+iresearch/formats/text_rows               server/formats/rows/writer
+
+iresearch/formats/copy_*                  server/formats/copy/*
+iresearch/common/serializer/{async_file_writer,async_memory_governor,async_write_queue}  server/formats/copy/*
+iresearch/pg/copy_{batch_builder,in_batches,in_stream}  server/formats/copy/*
+iresearch/common/enums/copy_{option_mode,overwrite_mode}  server/formats/copy/*
+server/connector/copy_from_batches        server/formats/copy/from_batches
+server/connector/copy_options             server/formats/copy/bind_options
+server/connector/copy_to_file             server/formats/copy/to_file
+server/connector/duckdb_copy_filesystem   server/formats/copy/file_system
+
+iresearch/formats/csv_*                   server/formats/csv/*
+iresearch/common/csv_writer               server/formats/csv/writer
+iresearch/function/table/{read_csv,sniff_csv}  server/formats/csv/*
+iresearch/function/table/copy_csv         server/formats/csv/builtin_copy
+server/connector/duckdb_pg_text_copy      server/formats/csv/copy
+iresearch/formats/copy_fields             server/formats/csv/fields
+iresearch/execution/operator/persistent/csv_rejects_table  server/formats/csv/rejects_table
+iresearch/execution/operator/csv_scanner/*  server/formats/csv/reader/*
+iresearch/execution/operator/csv_scanner/*/*  server/formats/csv/reader/@2
+iresearch/execution/operator/csv_scanner/csv_*  server/formats/csv/reader/*
+iresearch/execution/operator/csv_scanner/*/csv_*  server/formats/csv/reader/@2
+iresearch/execution/operator/csv_scanner/{csv_reader_options,*/csv_reader_options}  server/formats/csv/reader/options
+iresearch/execution/operator/csv_scanner/{read_single_csv_file,*/read_single_csv_file}  server/formats/csv/reader/read_single_file
+
+iresearch/formats/arrow_ipc               server/formats/arrow/ipc/metadata
+iresearch/formats/flatbuffer              server/formats/arrow/flatbuffer
+iresearch/arrow/**                        server/formats/arrow/**
+iresearch/arrow/arrow_*                   server/formats/arrow/*
+iresearch/arrow/arrow_extension           server/formats/arrow/register
+iresearch/arrow/write_arrow_stream        server/formats/arrow/writer/write_arrow_stream
+iresearch/arrow/ipc/stream_reader/base_stream_reader  server/formats/arrow/ipc/base_stream_reader
+iresearch/arrow/ipc/stream_reader/ipc_*   server/formats/arrow/ipc/*
+iresearch/arrow/{scanner,writer}/arrow_*  server/formats/arrow/*/*
+iresearch/arrow/{file_scanner,table_function}/*  server/formats/arrow/scanner/@2
+iresearch/arrow/{file_scanner,table_function}/arrow_*  server/formats/arrow/scanner/@2
+iresearch/common/arrow/**                 server/formats/arrow/**
+iresearch/common/arrow/arrow_*            server/formats/arrow/*
+iresearch/common/types/arrow_*            server/formats/arrow/*
+iresearch/common/enums/arrow_format_version  server/formats/arrow/version
+iresearch/function/table/arrow            server/formats/arrow/scan
+iresearch/function/table/arrow_conversion  server/formats/arrow/conversion
+iresearch/function/table/arrow/arrow_*    server/formats/arrow/*
+iresearch/function/table/arrow/arrow_duck_schema  server/formats/arrow/table_schema
+iresearch/function/table/arrow/enum/arrow_*  server/formats/arrow/*
+
+iresearch/avro/*                          server/formats/avro/*
+iresearch/avro/avro_*                     server/formats/avro/*
+iresearch/avro/avro_extension             server/formats/avro/register
+
+iresearch/parquet/**                      server/formats/parquet/**
+iresearch/parquet/parquet_*               server/formats/parquet/*
+iresearch/parquet/parquet_extension       server/formats/parquet/register
+iresearch/parquet/read_single_parquet_file  server/formats/parquet/read_single_file
+iresearch/parquet/parquet_{bss_*,dbp_*,dlba_*,rle_bp_*}  server/formats/parquet/encoding/*
+iresearch/parquet/decoder/*_decoder       server/formats/parquet/decoder/*
+iresearch/parquet/thrift_*                server/formats/parquet/thrift/*
+iresearch/parquet/reader/*_column_reader  server/formats/parquet/reader/*
+iresearch/parquet/reader/variant/parquet_variant_shredding  server/formats/parquet/reader/variant_shredding
+iresearch/parquet/writer/*_column_writer  server/formats/parquet/writer/*
+iresearch/parquet/writer/parquet_write_*  server/formats/parquet/writer/*
+iresearch/parquet/writer/variant/*        server/formats/parquet/writer/*
+iresearch/common/types/variant/parquet_*  server/formats/parquet/*
+
+iresearch/markdown/markdown_{copy,reader,reader_files,reader_functions,types,utils,vector_writer}  server/formats/markdown/*
+iresearch/markdown/markdown_extension     server/formats/markdown/register
+
+iresearch/json/json.json                  server/formats/json/json.json
+iresearch/json/json_{direct,engine,enums,reader_options,scan,source,structure,transform}  server/formats/json/*
+iresearch/json/json_functions/copy_json   server/formats/json/copy
+iresearch/json/json_functions/read_json   server/formats/json/read_json
+iresearch/json/json_functions/read_single_json_file  server/formats/json/read_single_file
+
+iresearch/common/multi_file/*             server/formats/multi_file/*
+iresearch/common/multi_file/multi_file_*  server/formats/multi_file/*
+iresearch/common/multi_file/table_function_multi_file  server/formats/multi_file/table_function
+iresearch/common/{filename_pattern,hive_partitioning}  server/formats/multi_file/*
+iresearch/parallel/{lookup_tasks,scan_read_ahead}  server/formats/multi_file/*
+
+server/otel/*                             server/formats/otlp/*
+
+# server/network
+
+server/network/**                         server/network/**
+server/network/http/codecs/codec          server/network/http/codec
+server/network/pg/pg_wire_session         server/network/pg/wire_session
+server/network/pg/{auth_file,hba,ident_client,ident_map,ldap_client,login,oauth,radius_client,scram_messages,tls_peer}  server/network/pg/auth/*
+iresearch/pg/{client,conninfo,frame_reader,handshake,protocol,wire}  server/network/pg/*
+iresearch/pg/scram                        server/network/pg/auth/scram
+server/pg/command_tag                     server/network/pg/command_tag
+iresearch/network/*                       server/network/*
+iresearch/http/client                     server/network/http/client
+iresearch/http/settings                   server/network/http/client_settings
+iresearch/common/enums/http_status_code   server/network/http/status_code
+
+# server/remote: other databases and remote files
+
+iresearch/postgres/postgres_*            server/remote/postgres/*
+iresearch/postgres/postgres_extension     server/remote/postgres/register
+iresearch/postgres/storage/postgres_*     server/remote/postgres/storage/*
+iresearch/clickhouse/clickhouse_*         server/remote/clickhouse/*
+iresearch/clickhouse/clickhouse_extension  server/remote/clickhouse/register
+iresearch/clickhouse/storage/clickhouse_*  server/remote/clickhouse/storage/*
+iresearch/clickhouse/clickhouse_storage   server/remote/clickhouse/storage/storage
+
+iresearch/database_connector/**           server/remote/common/**
+iresearch/database_connector/attached/attached_*  server/remote/common/attached/*
+iresearch/database_connector/optimizer/*_optimizer  server/remote/common/optimizer/*
+iresearch/database_connector/optimizer/optimizer_util  server/remote/common/optimizer/util
+iresearch/database_connector/query/query_*  server/remote/common/query/*
+iresearch/database_connector/functions/configure_pool  server/remote/common/pool/configure_pool
+iresearch/database_connector/storage/transaction_manager  server/remote/common/transaction_manager
+
+iresearch/database_connector/pool/pool_exception  server/remote/common/pool/exception
+iresearch/database_connector/table_scan/table_scan_exception  server/remote/common/table_scan/exception
+
+iresearch/httpfs/{file_system,azure/file_system,s3/file_system}  server/remote/files/*
+iresearch/httpfs/extension                server/remote/files/register
+iresearch/cloud/**                        server/remote/cloud/**
+iresearch/cloud/json                      iresearch/utils/json/object
+
+iresearch/iceberg/iceberg_*               server/remote/iceberg/*
+iresearch/iceberg/iceberg_extension       server/remote/iceberg/register
+iresearch/iceberg/common/iceberg_*        server/remote/iceberg/*
+iresearch/iceberg/rest_catalog/api.yaml   server/remote/iceberg/rest/api.yaml
+iresearch/iceberg/catalog/rest/iceberg_*  server/remote/iceberg/catalog/*
+iresearch/iceberg/catalog/rest/catalog_entry/{schema,table}/iceberg_*  server/remote/iceberg/catalog/@2
+iresearch/iceberg/catalog/rest/api/*      server/remote/iceberg/rest/*
+iresearch/iceberg/catalog/rest/api/iceberg_*  server/remote/iceberg/rest/*
+iresearch/iceberg/catalog/rest/api/iceberg_table_update  server/remote/iceberg/rest/metadata_update
+iresearch/iceberg/catalog/rest/storage/*  server/remote/iceberg/authorization/*
+iresearch/iceberg/catalog/rest/storage/iceberg_*  server/remote/iceberg/authorization/*
+iresearch/iceberg/catalog/rest/storage/authorization/*  server/remote/iceberg/authorization/*
+iresearch/iceberg/catalog/rest/transaction/iceberg_transaction  server/remote/iceberg/transaction/transaction
+iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_*  server/remote/iceberg/transaction/*
+iresearch/iceberg/core/{deletes,expression}/iceberg_*  server/remote/iceberg/*/*
+iresearch/iceberg/core/deletes/iceberg_delete_*  server/remote/iceberg/deletes/*
+iresearch/iceberg/core/deletes/iceberg_{equality,positional}_delete  server/remote/iceberg/deletes/*
+iresearch/iceberg/core/metadata/iceberg_*  server/remote/iceberg/metadata/*
+iresearch/iceberg/core/metadata/*/iceberg_*  server/remote/iceberg/metadata/@2
+iresearch/iceberg/execution/helpers/*     server/remote/iceberg/execution/*
+iresearch/iceberg/execution/{operator,scan}/iceberg_*  server/remote/iceberg/execution/@2
+iresearch/iceberg/execution/operator/{copy,merge_into}/iceberg_*  server/remote/iceberg/execution/@2
+iresearch/iceberg/function/iceberg_*      server/remote/iceberg/function/*
+iresearch/iceberg/function/{copy,metadata,scan,scan_planning}/iceberg_*  server/remote/iceberg/function/@2
+iresearch/iceberg/function/ducklake/ducklake_*  server/remote/iceberg/ducklake/*
+iresearch/iceberg/function/ducklake/iceberg_to_ducklake  server/remote/iceberg/ducklake/iceberg_to_ducklake
+iresearch/iceberg/maintenance/*           server/remote/iceberg/maintenance/*
+iresearch/iceberg/maintenance/maintenance_table_loader  server/remote/iceberg/maintenance/table_loader
+iresearch/iceberg/planning/iceberg_*      server/remote/iceberg/planning/*
+iresearch/iceberg/planning/{deletes,pruning,scan_order,scan_plan,snapshot}/iceberg_*  server/remote/iceberg/planning/@2
+iresearch/iceberg/planning/metadata_io/*  server/remote/iceberg/planning/metadata_io/*
+iresearch/iceberg/planning/metadata_io/*/*  server/remote/iceberg/planning/metadata_io/@2
+iresearch/iceberg/planning/metadata_io/*/iceberg_*  server/remote/iceberg/planning/metadata_io/@2
+iresearch/iceberg/planning/metadata_io/*/bound_iceberg_*  server/remote/iceberg/planning/metadata_io/bound_@2
+iresearch/iceberg/storage/statistics/iceberg_*  server/remote/iceberg/statistics/*
+
+# server/replication, server/shell
+
+server/replication/pg_replication_client  server/replication/client
+iresearch/shell/*                         server/shell/*
+iresearch/shell/shell_*                   server/shell/*
+iresearch/shell/duckdb_shell              server/shell/api
+iresearch/shell/shell_extension           server/shell/functions
+
+# server/session/settings/specs: every setting, one file per module
+
+iresearch/common/settings.json            server/session/settings/specs/core.json
+iresearch/{clickhouse,httpfs,iceberg,icu,json,parquet,postgres,spatial}/settings.json  server/session/settings/specs/*.json
+iresearch/httpfs/azure/settings.json      server/session/settings/specs/azure.json
+
+# server/storage: tables, their log and backups
+
+server/search/search_table_changes        server/storage/table_changes
+server/storage/*                          server/storage/*
+server/backup/*                           server/storage/backup/*
+server/backup/backup_*                    server/storage/backup/*
+server/utils/frame_stream                 server/storage/frame_stream
+server/connector/{constraint_keys,file_manifest,full_scanner,primary_key,row_position,row_position_deduplicator}  server/storage/*
+server/connector/duckdb_vacuum_function   server/storage/vacuum
+
+# iresearch: our format, and reading, writing and searching it
+
+iresearch/formats/{column,hnsw,index,ivf,posting}/**  iresearch/formats/*/**
+iresearch/formats/{basic_term_reader,field_sink,flush_state,piece_fields,posting_meta,term_reader}  iresearch/formats/*
+iresearch/formats/format_utils            iresearch/formats/utils
+iresearch/formats/norm_reader_impl        iresearch/formats/column/norm_reader_impl
+iresearch/formats/empty_term_reader       tests/iresearch/formats/empty_term_reader
+iresearch/formats/column/column_*         iresearch/formats/column/*
+iresearch/formats/column/{hot,variant}_column_reader  iresearch/formats/column/*_reader
+iresearch/formats/column/codecs/codec_type  iresearch/formats/column/codecs/type
+iresearch/formats/column/codecs/bytes/byte_codec  iresearch/formats/column/codecs/bytes/codec
+iresearch/formats/column/codecs/numeric/numeric_*  iresearch/formats/column/codecs/numeric/*
+iresearch/formats/column/codecs/text/text_function  iresearch/formats/column/codecs/text/function
+iresearch/formats/column/codecs/validity/empty_validity  iresearch/formats/column/codecs/validity/empty
+iresearch/formats/column/internal/column_*  iresearch/formats/column/internal/*
+iresearch/planner/filter/zonemap_checker.hpp  iresearch/formats/column/zonemap_checker
+iresearch/formats/hnsw/hnsw_*             iresearch/formats/hnsw/*
+iresearch/formats/ivf/ivf_*               iresearch/formats/ivf/*
+iresearch/formats/index/index_*           iresearch/formats/index/*
+iresearch/formats/index/term_dict_*       iresearch/formats/index/term_dict/*
+iresearch/formats/index/term_dict_{index,index_walk}  iresearch/formats/index/term_dict/*
+
+iresearch/index/vector_distance           iresearch/formats/vector_distance
+
+iresearch/store/storage                  iresearch/index/files
+iresearch/utils/index_utils               iresearch/index/compaction_policy
+iresearch/index/index_*                   iresearch/index/*
+iresearch/index/{document_mask,doc_removal}  iresearch/index/docs_mask/*
+iresearch/index/merge_writer              iresearch/index/merge/writer
+iresearch/index/merge/merge_*             iresearch/index/merge/*
+iresearch/index/merge/merge_{admission,executor}  server/storage/merge_*
+iresearch/index/{hit_batcher,table_filter_iterator}  server/execution/index_scan/*
+iresearch/index/index_source              server/execution/index_scan/source/index_source
+iresearch/index/segment                   iresearch/index/segment/segment
+iresearch/index/segment_*                 iresearch/index/segment/*
+
+iresearch/analysis/tokenizer_pool         server/catalog/tokenizer/pool
+iresearch/utils/numeric_utils             iresearch/analysis/numeric_term_encoding
+iresearch/utils/snowball_stemmer          iresearch/analysis/snowball_stemmer
+iresearch/analysis/text/{delim,dict}/*    iresearch/analysis/*/*
+iresearch/analysis/text/segment/{fill,options}  iresearch/analysis/segment/*
+iresearch/analysis/text/words/split_fill  iresearch/analysis/segment/split_fill
+
+# iresearch/search: from a query to its documents
+
+iresearch/parser/{query_parser,lucene_lexer.l,lucene_parser.y}  iresearch/search/parser/*
+iresearch/search/filters/*_filter         iresearch/search/filters/*
+iresearch/search/filters/filter_*         iresearch/search/filters/*
+iresearch/search/queries/*_query          iresearch/search/queries/*
+iresearch/search/queries/query_builder_impl  iresearch/search/queries/builder_impl
+iresearch/search/scorers/scorer_options   iresearch/search/scorers/options
+iresearch/search/scorers/vector_similarity_scorer  iresearch/search/scorers/vector_similarity
+
+iresearch/search/detail/{plan,resolve,root_family,scored_context,erasure,table_filter,collect,make,make_impl,make_query,make_term}  iresearch/search/plan/*
+iresearch/search/detail/boolean_*         iresearch/search/boolean/*
+iresearch/search/detail/{conjunction,exclusion_of}  iresearch/search/boolean/*
+iresearch/search/detail/bitset_*          iresearch/search/bitset/*
+iresearch/search/detail/lazy_bitset       iresearch/search/bitset/lazy
+iresearch/search/detail/{exclude_block,fold_reach,window,window_set,with_mask}  iresearch/search/bitset/*
+iresearch/search/detail/{posting_*,enc_buf,fill_posting_scored,inline_hits,landings,plain_scored}  iresearch/search/leaf/*
+iresearch/search/detail/masked_leaf       iresearch/search/leaf/masked
+iresearch/search/detail/{conjunction,probe}_leaves  iresearch/search/leaf/*
+iresearch/search/detail/{all_of,approx_of,geo_of,nested_of,ngram_of,phrase_of,token_phrase_of,vector_of,wildcard_ngram_of}  iresearch/search/match/*
+iresearch/search/detail/{nested_slots,ngram_all_slots,ngram_matcher,ngram_slots,vector_slots,verified_batch,verified_slots}  iresearch/search/match/*
+iresearch/search/detail/{compiled_phrase,phrase_match*,phrase_*_matcher,phrase_slots,phrase_variadic_pos,token_phrase,token_phrase_slots}  iresearch/search/match/*
+iresearch/search/detail/{geo_parsers,row_values,two_phase}  iresearch/search/match/*
+iresearch/search/detail/{all_terms_visitor,multiterm_collector,pattern_cache,top_k_heap,top_terms_selector}  iresearch/search/terms/*
+iresearch/search/detail/term_{acceptor,iterator,predicate}  iresearch/search/terms/*
+iresearch/search/detail/geo_terms         iresearch/search/terms/geo
+iresearch/search/detail/{collectors,column_collector,scale_score,stats_arena}  iresearch/search/scorers/*
+iresearch/search/detail/{doc_collector,score_filter}  iresearch/search/top/*
+iresearch/search/detail/exact_scan        iresearch/search/ann/exact_scan
+iresearch/search/detail/estimate          iresearch/search/queries/estimate
+iresearch/search/detail/search_range      iresearch/search/filters/search_range
+iresearch/search/detail/vector_filter_{options,util}  iresearch/search/filters/vector_*
+
+# iresearch/parallel
+
+iresearch/parallel/{concurrentqueue,interrupt,interrupt_listeners,sharded_counter,shared_steps,task}  iresearch/parallel/*
+iresearch/parallel/task_*                 iresearch/parallel/task_*
+iresearch/parallel/parallel_destroy_task  iresearch/parallel/destroy_task
+iresearch/execution/task_error_manager    iresearch/parallel/task_error_manager
+iresearch/execution/physical_table_scan_enum  iresearch/parallel/scan_execution_strategy
+iresearch/common/enums/{operator_result_type,task_scheduler_type,thread_pin_mode}  iresearch/parallel/*
+iresearch/utils/parallel_for              iresearch/parallel/parallel_for
+! iresearch/parallel/task_counter         nothing includes it
+
+# iresearch/types
+
+iresearch/common/types                    iresearch/types/logical_type
+iresearch/common/types/{bit,bignum,blob,cast_helpers,civil_date,date,datetime,decimal,double_na_equal}  iresearch/types/*
+iresearch/common/types/{geometry,geometry_crs,hash,hugeint,interval,json_decimal,null_value,size,sql_value_map,string,string_copy}  iresearch/types/*
+iresearch/common/types/{string_heap,string_type,time,time_zone_names,timestamp,timestamp_base,timestamp_tz_text,type_map,uhugeint,uuid}  iresearch/types/*
+iresearch/common/types/{value,value_map}  iresearch/types/*
+iresearch/common/{bignum,hugeint,uhugeint}  iresearch/types/*_t
+iresearch/common/logical_type_info/*      iresearch/types/*
+iresearch/common/{extension_type_info,identifier,limits,logical_type_info,number_text,number_text_float}  iresearch/types/*
+iresearch/common/{sql_identifier,text_form,text_parse,type_util,type_visitor}  iresearch/types/*
+iresearch/common/value_operations/*       iresearch/types/*
+iresearch/common/enums/date_part_specifier  iresearch/types/date_part_specifier
+
+iresearch/common/column_index             iresearch/types/column_index
+iresearch/storage/storage_index           iresearch/types/storage_index
+iresearch/common/enums/expression_type    iresearch/types/expression_type
+
+iresearch/function/cast/**                iresearch/types/cast/**
+iresearch/function/cast/*_{cast,casts}    iresearch/types/cast/*
+iresearch/function/cast/cast_*            iresearch/types/cast/*
+iresearch/function/cast/cast_function_set  iresearch/types/cast/function_set
+iresearch/function/cast/bound_cast_data   iresearch/types/cast/bound_data
+iresearch/function/cast/vector_cast_helpers  iresearch/types/cast/vector_helpers
+iresearch/function/cast/union/from_struct  iresearch/types/cast/union_from_struct
+iresearch/function/cast/variant/variant_to_variant  iresearch/types/cast/variant/variant_to_variant
+iresearch/function/cast/variant/variant_json_writer  iresearch/types/cast/variant/json_writer
+iresearch/function/cast_rules             iresearch/types/cast/rules
+iresearch/function/{combine_types_rule,combine_types_rules}  iresearch/types/cast/combine_types
+iresearch/function/function_local_state   iresearch/types/cast/local_state
+iresearch/formats/array_tokenizer         iresearch/types/cast/array_tokenizer
+
+iresearch/common/operator/*               iresearch/types/operator/*
+iresearch/common/operator/*_operators     iresearch/types/operator/*
+iresearch/function/scalar/operator/{add,multiply,subtract}  iresearch/types/operator/*
+iresearch/common/operator/{abs,interpolate,negate}  server/function/scalar/operator/*
+iresearch/common/operator/numeric_binary_operators  server/function/scalar/operator/numeric_binary
+iresearch/common/operator/aggregate_operators  server/function/aggregate/operators
+
+iresearch/common/enums/filter_propagate_result  iresearch/types/statistics/propagate_result
+iresearch/storage/statistics/*_stats    iresearch/types/statistics/*
+iresearch/storage/statistics/{base,distinct}_statistics  iresearch/types/statistics/*
+iresearch/storage/statistics/node_statistics  server/planner/node_statistics
+iresearch/storage/statistics/numeric_stats_union  iresearch/types/statistics/numeric_union
+iresearch/storage/statistics/stats_*      iresearch/types/statistics/*
+iresearch/common/types/hyperloglog        iresearch/types/statistics/hyperloglog
+
+iresearch/common/types/variant            iresearch/types/variant/variant
+iresearch/common/types/variant/variant    iresearch/types/variant/variant
+iresearch/common/types/variant_{comparison,iterator,visitor}  iresearch/types/variant/*
+iresearch/common/types/variant/variant_*  iresearch/types/variant/*
+iresearch/function/variant/variant_*      iresearch/types/variant/*
+iresearch/function/scalar/{variant_utils,variant/variant_utils}  iresearch/types/variant/utils
+iresearch/function/scalar/{variant_path_function,variant/variant_path_function}  server/function/scalar/variant/path_function
+
+# iresearch/vector
+
+iresearch/common/vector/*                 iresearch/vector/*
+iresearch/common/vector/*_vector          iresearch/vector/*
+iresearch/common/vector/vector_*          iresearch/vector/*
+iresearch/common/vector/unified_vector_format  iresearch/vector/unified_format
+iresearch/common/types/{data_chunk,validity_mask,validity_range,vector}  iresearch/vector/*
+iresearch/common/types/vector_*           iresearch/vector/*
+iresearch/common/types/vector_constants   iresearch/vector/constant_selections
+iresearch/common/types/selection_vector   iresearch/vector/selection
+iresearch/common/types/sel_cache          iresearch/vector/selection_cache
+iresearch/common/enums/{debug,scan}_vector_{verification,type}  iresearch/vector/*_*
+iresearch/common/enums/vector_type        iresearch/vector/type
+iresearch/common/vector_size              iresearch/vector/size
+iresearch/common/vector_operations/*      iresearch/vector/operations/*
+iresearch/common/vector_operations/*_{operations,operators}  iresearch/vector/operations/*
+iresearch/common/vector_operations/vector_*  iresearch/vector/operations/*
+iresearch/common/vector_operations/*_executor  iresearch/vector/executor/*
+iresearch/common/vector_operations/aggregate_executor  server/function/aggregate/executor
+iresearch/common/vector_operations/vector_cast  iresearch/types/cast/vector_operations
+iresearch/execution/expression_executor/execute_comparison  iresearch/vector/operations/select_comparison
+iresearch/common/enums/function_errors    iresearch/vector/executor/errors
+iresearch/function/{create_sort_key,scalar/create_sort_key}  iresearch/vector/operations/create_sort_key
+
+# iresearch/io: files, the file cache and the buffer pool
+
+iresearch/common/{file_buffer,file_system,handle_file_writer,local_file_system,memory_file_system,memory_mapped_file}  iresearch/io/files/*
+iresearch/common/{open_file_info,page_residency,path,query_context}  iresearch/io/files/*
+iresearch/common/file_{open_flags,opener}  iresearch/io/files/*
+iresearch/common/enums/file_*             iresearch/io/files/*
+iresearch/common/enums/file_glob_options  server/formats/multi_file/glob_options
+iresearch/common/serializer/buffered_file_{reader,writer}  iresearch/io/files/buffered_file_*
+iresearch/logging/file_system_logger      iresearch/io/files/logger
+iresearch/storage/external_file_cache/*   iresearch/io/cache/*
+iresearch/storage/external_file_cache/{caching_file_system,caching_file_system_wrapper,external_file_cache_util}  server/database/files/*
+iresearch/storage/external_file_cache/cache_validation  iresearch/io/cache/validation
+iresearch/storage/caching_mode            iresearch/io/cache/caching_mode
+iresearch/common/enums/cache_validation_mode  iresearch/io/cache/validation_mode
+iresearch/storage/{object_cache,shared_object_cache}  iresearch/io/cache/*
+iresearch/storage/{block,block_allocator,block_copy_store,block_manager}  iresearch/io/buffer/*
+iresearch/storage/{in_memory_block_manager,temporary_file_manager,temporary_memory_manager}  iresearch/io/buffer/*
+iresearch/storage/buffer_manager          iresearch/io/buffer/manager
+iresearch/storage/standard_buffer_manager  iresearch/io/buffer/standard_manager
+iresearch/storage/buffer/*                iresearch/io/buffer/*
+iresearch/storage/buffer/buffer_*         iresearch/io/buffer/*
+iresearch/common/enums/{destroy_buffer_upon,memory_tag}  iresearch/io/buffer/*
+
+# iresearch/utils: general code, by subject
+
+iresearch/common/common                   iresearch/utils/basics
+iresearch/types                           iresearch/utils/basic_types
+server/utils/unique_id                    iresearch/utils/unique_id
+! iresearch/utils/common                  nothing includes it
+! iresearch/common/atomic_ptr             nothing includes it
+! iresearch/common/enums/relation_type    nothing includes it
+
+iresearch/utils/{conjunction_acceptor,levenshtein_acceptor,levenshtein_default_pdp,levenshtein_utils}  iresearch/utils/automaton/*
+iresearch/utils/{regexp_acceptor,regexp_ngram,regexp_utils,wildcard_utils}  iresearch/utils/automaton/*
+
+iresearch/common/{bswap,read_within_page,swar}  iresearch/utils/bits/*
+iresearch/common/bit_utils                iresearch/utils/bits/count_zeros
+iresearch/utils/bit_utils                 iresearch/utils/bits/words
+iresearch/utils/bytes_utils               iresearch/utils/bits/bytes_io
+iresearch/utils/{byte_set,prefix_sum,simd}  iresearch/utils/bits/*
+iresearch/formats/csv_simd                iresearch/utils/bits/csv_simd
+
+iresearch/utils/{bitpack,compression,fsst,fsst12,fsst_detail}  iresearch/utils/compression/*
+iresearch/common/bitpacking               iresearch/utils/compression/bitpacking
+iresearch/formats/block_codecs            iresearch/utils/compression/block_codecs
+iresearch/common/enums/compression_type   iresearch/utils/compression/type
+
+iresearch/utils/containers/*              iresearch/utils/containers/*
+iresearch/utils/{object_pool,ranked_multiset,wavelet_matrix}  iresearch/utils/containers/*
+iresearch/common/arena_containers/*       iresearch/utils/containers/*
+iresearch/common/{arena_linked_list,array_ptr,case_insensitive_map,fixed_size_map,index_map}  iresearch/utils/containers/*
+iresearch/common/{insertion_order_preserving_map,lru_cache,owning_string_map,perfect_map_set,primitive_dictionary}  iresearch/utils/containers/*
+iresearch/common/{message_buffer,reference_map,string_map_set,typed_index}  iresearch/utils/containers/*
+= server/utils/message_buffer             iresearch/utils/containers/message_buffer
+! iresearch/utils/containers/s3fifo       nothing includes it
+
+iresearch/utils/assert                    iresearch/utils/debug/assert
+iresearch/common/assert                   iresearch/utils/debug/d_assert
+iresearch/common/fault_points             iresearch/utils/debug/fault_points
+iresearch/common/enums/debug_verification_mode  iresearch/utils/debug/verification_mode
+
+iresearch/index/vector_kernels           iresearch/utils/distance/vector_kernels
+iresearch/core_functions/array_kernels    iresearch/utils/distance/array_kernels
+iresearch/utils/jaro_winkler              iresearch/utils/distance/jaro_winkler
+
+iresearch/utils/pg/*                      iresearch/utils/error/*
+iresearch/utils/pg/error_*                iresearch/utils/error/*
+iresearch/common/{exception,exception_format_value,query_location,string_format}  iresearch/utils/error/*
+iresearch/common/error_data               iresearch/utils/error/data
+iresearch/common/exception/{binder,conversion,http,parser,transaction}_exception  iresearch/utils/error/*_exception
+
+iresearch/utils/geo/**                    iresearch/utils/geo/**
+iresearch/utils/geo/geo_params            iresearch/utils/geo/params
+iresearch/utils/geo/geo_json              iresearch/utils/geo/geo_json
+
+iresearch/common/checksum                 iresearch/utils/hash/checksum
+iresearch/common/enum_class_hash          iresearch/utils/hash/enum_class
+iresearch/utils/{crypto,multi_buffer}_hash  iresearch/utils/hash/*
+server/utils/wyhash                       iresearch/utils/hash/wyhash
+
+iresearch/common/json_{document,parser_buffers,raw_reader}  iresearch/utils/json/*
+iresearch/json/json_{common,serializer,deserializer}  iresearch/utils/json/*
+iresearch/formats/json_ranges             iresearch/utils/json/ranges
+iresearch/utils/json_leaf                 iresearch/utils/json/leaf
+server/utils/json_builder                 iresearch/utils/json/builder
+server/utils/simdjson_sink                iresearch/utils/json/simdjson_sink
+
+iresearch/utils/{log,topic}               iresearch/utils/log/*
+iresearch/utils/log_flags                 iresearch/utils/log/flags
+iresearch/logging/logging                 iresearch/utils/log/logging
+iresearch/logging/logger.hpp              iresearch/utils/log/logger
+
+iresearch/common/numeric_utils            iresearch/utils/math/numeric_cast
+iresearch/common/random_engine            iresearch/utils/math/random_engine
+iresearch/utils/{blas,lower_bound,shuffle}  iresearch/utils/math/*
+iresearch/utils/math_utils                iresearch/utils/math/arithmetic
+
+iresearch/common/{allocator,arena_stl_allocator,optional_ptr,optionally_owned_ptr}  iresearch/utils/memory/*
+iresearch/common/allocator/*              iresearch/utils/memory/*
+iresearch/storage/arena_allocator         iresearch/utils/memory/arena_allocator
+iresearch/utils/{default_init_allocator,huge_page_allocator,memory}  iresearch/utils/memory/*
+server/utils/pointer_union                iresearch/utils/memory/pointer_union
+
+iresearch/utils/{attribute_helper,attribute_provider,attributes,dispatch,down_cast,empty,enum_name,register,registry}  iresearch/utils/meta/*
+iresearch/utils/{singleton,type_id,type_info,type_limits}  iresearch/utils/meta/*
+iresearch/common/enum_util                iresearch/utils/meta/enum_util
+
+iresearch/common/storage_compatibility    iresearch/utils/serializer/storage_compatibility
+iresearch/storage/storage_info            iresearch/utils/serializer/storage_info
+iresearch/utils/serializer                iresearch/utils/serializer/serde
+
+iresearch/common/sorting/{loser_tree,presorted_merge}  iresearch/utils/sort/*
+iresearch/common/sorting/row_sort         iresearch/utils/sort/rows
+iresearch/common/sorting/sort_key         iresearch/utils/sort/key
+iresearch/common/sorting/sort_key_range   iresearch/utils/sort/key_range
+iresearch/common/sort/presorted_merge     iresearch/utils/sort/presorted_merge
+iresearch/common/sort/row_sort            iresearch/utils/sort/rows
+iresearch/common/radix                    iresearch/utils/sort/radix
+iresearch/common/enums/order_type         iresearch/utils/sort/order_type
+
+iresearch/utils/{char_traits,string}      iresearch/utils/string/*
+iresearch/common/char_traits_u8           iresearch/utils/string/char_traits_u8
+iresearch/common/string_util              iresearch/utils/string/util
+iresearch/formats/byte_escaper            iresearch/utils/string/byte_escaper
+iresearch/analysis/text/term_view         iresearch/utils/string/term_view
+iresearch/inet/inet_html                  iresearch/utils/string/html_unescape
+
+iresearch/common/atomic                   iresearch/utils/sync/atomic
+iresearch/utils/{blocking_once,group_commit,lazy}  iresearch/utils/sync/*
+
+iresearch/utils/{application_exit,cpu_features,crash_handler,number_of_cores,posix,remap_executable,startup}  iresearch/utils/system/*
+iresearch/common/{cgroups,memory_safety,platform,process_util,stack_depth,stacktrace,thread,thread_util}  iresearch/utils/system/*
+iresearch/common/{printer,profiler,time_point,winapi,windows,windows_undefs,windows_util}  iresearch/utils/system/*
+
+# iresearch/utils/icu: Unicode, collations, calendars and time zones
+
+iresearch/icu/{collation,datetime}/*      iresearch/utils/icu/*/*
+iresearch/icu/collation/collation_*       iresearch/utils/icu/collation/*
+iresearch/icu/properties/*                iresearch/utils/icu/*
+iresearch/icu/properties/unicode_properties  iresearch/utils/icu/properties
+iresearch/icu/text/text_*                 iresearch/utils/icu/*
+iresearch/icu/tz_calendar                 iresearch/utils/icu/datetime/tz_calendar
+iresearch/icu/icu-helpers                 iresearch/utils/icu/datetime/helpers
+iresearch/icu/icu-zone-lut                iresearch/utils/icu/datetime/zone_lut_cache
+iresearch/icu/icu-zone-lut-casts          iresearch/utils/icu/datetime/zone_lut_casts
+iresearch/icu/icu-zone-transitions        server/function/scalar/timestamptz/zone_transitions
+iresearch/common/types/zone_lut           iresearch/utils/icu/datetime/zone_lut
+iresearch/utils/{locale_serde,utf8_character_utils,utf8_grapheme,utf8_utils}  iresearch/utils/icu/*
+iresearch/formats/utf8_validation         iresearch/utils/icu/utf8_validation
+iresearch/common/unicode_bar              iresearch/utils/icu/bar
+iresearch/analysis/text/case/case         iresearch/utils/icu/segment/case
+iresearch/analysis/text/classify/block_masks  iresearch/utils/icu/segment/block_masks
+iresearch/analysis/text/segment/sentences  iresearch/utils/icu/segment/sentences
+iresearch/analysis/text/words/{ascii,masks,split_by_non_alpha}  iresearch/utils/icu/segment/*
+iresearch/analysis/text/words/unicode     iresearch/utils/icu/segment/words
+
+# generated code: committed only where generating it is expensive, in third_party/<source>-cmake,
+# at the path the including code spells
+
+iresearch/icu/{collation,datetime}/generated/*  third_party/icu-cmake/iresearch/utils/icu/*/*
+iresearch/icu/{properties,text}/generated/*  third_party/icu-cmake/iresearch/utils/icu/@2
+iresearch/utils/utf8_{case,character,grapheme}_tables  third_party/icu-cmake/iresearch/utils/icu/utf8_*_tables
+iresearch/analysis/text/segment/sentence_tables  third_party/icu-cmake/iresearch/utils/icu/segment/sentence_tables
+iresearch/analysis/text/words/tables      third_party/icu-cmake/iresearch/utils/icu/segment/word_tables
+iresearch/icu/scripts/stamps/*            third_party/icu-cmake/stamps/*
+iresearch/icu/README.md                   third_party/icu-cmake/README.md
+iresearch/icu/scripts/*                   scripts/icu/*
+
+third_party/postgres-cmake/generated_from  third_party/postgres-cmake/generated_from
+third_party/postgres-cmake/iresearch/catalog/privileges  third_party/postgres-cmake/server/catalog/privileges
+third_party/postgres-cmake/iresearch/common/enums/role_capability  third_party/postgres-cmake/iresearch/io/files/role_capability
+third_party/postgres-cmake/iresearch/pg/catalog/generated/*  third_party/postgres-cmake/server/catalog/types/generated/*
+third_party/postgres-cmake/server/pg/catalog/generated/*  third_party/postgres-cmake/server/catalog/system/generated/*
+
+~ iresearch/parser/lucene_{lexer,parser}  iresearch/search/parser/lucene_*
+~ iresearch/inet/inet_html_table          iresearch/utils/string/html_entities
+~ iresearch/storage/versions/{storage_version,storage_version_names}  iresearch/utils/serializer/*
+~ server/pg/catalog/generated/*           server/catalog/system/generated/*
+iresearch/storage/versions/version_map.json  iresearch/utils/serializer/version_map.json
+iresearch/storage/versions/generate.py    scripts/codegen/generate_storage_versions.py
+iresearch/inet/make_html_lut.py           scripts/codegen/generate_html_entities.py
+iresearch/storage/serialization/*         scripts/codegen/serialization/*
+
+# licenses of the code we took over, and texts that spoke for DuckDB
+
+iresearch/LICENSE.duckdb                  resources/licenses/duckdb/LICENSE
+iresearch/utils/LICENSE.fsst              resources/licenses/fsst/LICENSE
+iresearch/formats/column/codecs/numeric/LICENSE.alp  resources/licenses/alp/LICENSE
+iresearch/{arrow,avro,iceberg,inet,markdown,parquet,postgres,spatial}/LICENSE  resources/licenses/duckdb-*/LICENSE
+iresearch/database_connector/LICENSE      resources/licenses/database-connector/LICENSE
+iresearch/httpfs/LICENSE                  resources/licenses/duckdb-httpfs/LICENSE
+iresearch/httpfs/azure/LICENSE            resources/licenses/duckdb-azure/LICENSE
+iresearch/spatial/sgl/.{clang-format,clang-tidy}  server/function/spatial/geometry/.*
+! iresearch/core_functions/{README.md,aggregate/README.md}  about DuckDB's installations
+! iresearch/function/window/README.md     about DuckDB's versions
+! iresearch/parser/peg/README.md          about DuckDB's autocomplete extension
+! iresearch/planner/sql_export/README.md  about DuckDB's SQL
+! iresearch/spatial/modules/{shapefile,wkb}/README.md  DuckDB's to-do list and a type kept for its old files
+
+# tests: beside what they test
+
+tests/iresearch/*                         tests/iresearch/*
+tests/iresearch/{analysis,formats,index,parallel,search}/**  tests/iresearch/*/**
+
+tests/iresearch/analysis/fast_text_model_test  tests/iresearch/analysis/fast_text/model_test
+tests/iresearch/analysis/fast_text_writer  tests/iresearch/analysis/fast_text/writer
+tests/iresearch/analysis/text/{break_test_utils,normalize_tests,unicode_text_tests}  tests/iresearch/utils/icu/*
+tests/iresearch/analysis/text/{case,words}_tests  tests/iresearch/utils/icu/segment/*_test
+tests/iresearch/analysis/text/sentence_tests  tests/iresearch/utils/icu/segment/sentences_test
+tests/iresearch/analysis/text/{stem_cache,string_table}_tests  tests/iresearch/analysis/dict/*_test
+tests/iresearch/analysis/shared_object_cache_tests  tests/iresearch/io/cache/shared_object_cache_test
+
+tests/iresearch/formats/columnstore2_test  tests/iresearch/formats/column/columnstore_test
+tests/iresearch/formats/docs_slack_test   tests/iresearch/formats/posting/docs_slack_test
+tests/iresearch/formats/posting_alloc_test  tests/iresearch/formats/posting/alloc_test
+tests/iresearch/formats/formats_{10,11,12,13,15}_tests  tests/iresearch/formats/version_*_test
+tests/iresearch/formats/formats_test_case_base  tests/iresearch/formats/test_case_base
+tests/iresearch/formats/term_dict_test    tests/iresearch/formats/index/term_dict_test
+tests/iresearch/formats/column/col_*      tests/iresearch/formats/column/*
+tests/iresearch/formats/column/col_file_writer_test  tests/iresearch/formats/column/col_file_writer_test
+tests/iresearch/formats/column/column_reader_test  tests/iresearch/formats/column/reader_test
+tests/iresearch/formats/column/test_cs_helpers  tests/iresearch/formats/column/test_helpers
+tests/iresearch/formats/ivf/{fast_scan,pq_codebook,scalar_codec}_test  tests/iresearch/formats/ivf/quantizers/*_test
+
+tests/iresearch/index/index_*             tests/iresearch/index/*
+tests/iresearch/index/index_tests         tests/iresearch/index/index_test
+tests/iresearch/index/doc_removal_tests   tests/iresearch/index/docs_mask/doc_removal_test
+tests/iresearch/index/inverter_oracle_test  tests/iresearch/index/inverter/oracle_test
+tests/iresearch/index/inverter_tests      tests/iresearch/index/inverter/fields_inverter_test
+tests/iresearch/index/merge_writer_tests  tests/iresearch/index/merge/writer_test
+tests/iresearch/index/merge/merge_*       tests/iresearch/index/merge/*
+tests/iresearch/index/norm_column_test    tests/iresearch/formats/column/norm_column_test
+tests/iresearch/index/segment_writer_tests  tests/iresearch/index/segment/writer_test
+tests/iresearch/index/vector_kernels_test  tests/iresearch/utils/distance/vector_kernels_test
+
+tests/iresearch/search/*_filter_{test,tests}  tests/iresearch/search/filters/*_test
+tests/iresearch/search/filter_test_case_base  tests/iresearch/search/filters/test_case_base
+tests/iresearch/search/{query_profile,shingle_phrase,geo_tokenizer}_test  tests/iresearch/search/filters/*_test
+tests/iresearch/search/geo_test_helpers   tests/iresearch/search/filters/geo_test_helpers
+tests/iresearch/search/docs_mask_plan_test  tests/iresearch/search/queries/docs_mask_plan_test
+tests/iresearch/search/vector_similarity_query_test  tests/iresearch/search/queries/vector_similarity_test
+tests/iresearch/search/{block_scoring,bm25,boost_attribute,boost_query,dfi,idf,indri_dirichlet,lm,optimizer_scorer}_test  tests/iresearch/search/scorers/*_test
+tests/iresearch/search/{per_node_scorer,raw_tf,score_constant,scorer_to_string,tfidf}_test  tests/iresearch/search/scorers/*_test
+tests/iresearch/search/sort_tests         tests/iresearch/search/scorers/score_function_test
+tests/iresearch/search/{doc_collector,score_filter,score_prune,score_prune_norm_merge,score_prune_scoring}_test  tests/iresearch/search/top/*_test
+tests/iresearch/search/pruned_top_test    tests/iresearch/search/top/pruned_test
+tests/iresearch/search/count_{single_valued,subtract}_test  tests/iresearch/search/count/*_test
+tests/iresearch/search/bitset_docs_test   tests/iresearch/search/lead/bitset_docs_test
+tests/iresearch/search/disjoint_disjunction_test  tests/iresearch/search/lead/disjoint_disjunction_test
+tests/iresearch/search/inline_posting_test  tests/iresearch/search/fill/single_posting_docs_test
+tests/iresearch/search/boolean_window_test  tests/iresearch/search/boolean/window_test
+tests/iresearch/search/conjunction_leaves_test  tests/iresearch/search/leaf/conjunction_test
+tests/iresearch/search/masked_leaf_test   tests/iresearch/search/leaf/masked_test
+tests/iresearch/search/phrase_{open_gap_*,positions_test,slop_*,reference,families}  tests/iresearch/search/match/phrase_*
+tests/iresearch/search/{token_phrase,verified_batch}_test  tests/iresearch/search/match/*_test
+tests/iresearch/search/{pattern_cache,top_terms_selector}_test  tests/iresearch/search/terms/*_test
+tests/iresearch/search/term_predicate_test  tests/iresearch/search/terms/predicate_test
+tests/iresearch/search/explain_test       tests/iresearch/search/explain/explain_test
+tests/iresearch/search/document_mask_test  tests/iresearch/index/docs_mask/document_mask_test
+tests/iresearch/search/index_reader_test  tests/iresearch/index/segment/reader_test
+
+tests/iresearch/parser/lucene_parser_test  tests/iresearch/search/parser/lucene_parser_test
+tests/iresearch/store/*                   tests/iresearch/io/files/*
+tests/iresearch/store/directory_tests     tests/iresearch/index/files_test
+
+tests/iresearch/utils/*                   tests/iresearch/utils/*
+tests/iresearch/utils/{edit_distance,levenshtein_utils_test,re2_*,regexp_ngram_test,regexp_utils_test,wildcard_utils_test}  tests/iresearch/utils/automaton/*
+tests/iresearch/utils/bit_utils_tests     tests/iresearch/utils/bits/words_test
+tests/iresearch/utils/simd_test           tests/iresearch/utils/bits/simd_test
+tests/iresearch/utils/{bitpack,compression,fsst}_test  tests/iresearch/utils/compression/*_test
+tests/iresearch/utils/{bitset_tests,object_pool_tests,ranked_multiset_test,wavelet_matrix_test}  tests/iresearch/utils/containers/*
+tests/iresearch/utils/pg_errcodes_test    tests/iresearch/utils/error/errcodes_test
+tests/iresearch/utils/wkb_parser_test     tests/iresearch/utils/geo/wkb_test
+tests/iresearch/utils/crypto_hash_test    tests/iresearch/utils/hash/crypto_test
+tests/iresearch/utils/{utf8_grapheme,utf8_utils}_test  tests/iresearch/utils/icu/*_test
+tests/iresearch/utils/json_leaf_test      tests/iresearch/utils/json/leaf_test
+tests/iresearch/utils/lower_bound_test    tests/iresearch/utils/math/lower_bound_test
+tests/iresearch/utils/math_utils_test     tests/iresearch/utils/math/arithmetic_test
+tests/iresearch/utils/huge_page_allocator_test  tests/iresearch/utils/memory/huge_page_allocator_test
+tests/iresearch/utils/registry_test       tests/iresearch/utils/meta/registry_test
+tests/iresearch/utils/ngram_match_utils   tests/iresearch/search/match/ngram_match_utils
+tests/iresearch/utils/ngram_match_utils_tests  tests/iresearch/search/match/ngram_match_utils_test
+tests/iresearch/utils/serializer_tests    tests/iresearch/utils/serializer/serde_test
+tests/iresearch/utils/string_tests        tests/iresearch/utils/string/string_test
+tests/iresearch/utils/{blocking_once,group_commit,lazy}_test  tests/iresearch/utils/sync/*_test
+tests/iresearch/utils/{number_of_cores,remap_executable}_test  tests/iresearch/utils/system/*_test
+tests/iresearch/utils/jaro_winkler_test   tests/iresearch/utils/distance/jaro_winkler_test
+tests/iresearch/utils/numeric_utils_test  tests/iresearch/analysis/numeric_term_encoding_test
+
+tests/iresearch/duckdb/bitpacking_tests   tests/iresearch/utils/compression/bitpacking_test
+tests/iresearch/duckdb/checked_arithmetic_tests  tests/iresearch/types/operator/checked_arithmetic_test
+tests/iresearch/duckdb/{immutable_strings,validity_mask}_tests  tests/iresearch/vector/*_test
+tests/iresearch/duckdb/string_type_tests  tests/iresearch/types/string_type_test
+
+tests/server/{database,execution,formats,function,network,parser,remote}/**  tests/server/*/**
+tests/server/formats/arrow_validity_test  tests/server/formats/arrow/validity_test
+
+tests/server/{database_dir,engine_context,tests_main}  tests/server/*
+tests/server/assertions_tests             tests/iresearch/utils/debug/assert_test
+tests/server/backup/*                     tests/server/storage/backup/*
+tests/server/backup/backup_label_test     tests/server/storage/backup/label_test
+tests/server/catalog/*                    tests/server/catalog/store/*
+tests/server/catalog/entry/*              tests/server/catalog/entry/*
+tests/server/client_context_await_test    tests/server/session/client_context_await_test
+tests/server/database_detach_test         tests/server/database/detach_test
+tests/server/database_directory_test      tests/server/catalog/store/database_directory_test
+tests/server/docs_*                       tests/server/app/docs/*
+tests/server/drain_gate_test              tests/server/session/drain_gate_test
+tests/server/pointer_union_test           tests/iresearch/utils/memory/pointer_union_test
+tests/server/duckdb_roundtrip_test        tests/iresearch/utils/serializer/roundtrip_test
+tests/server/duckdb_threads_test          tests/server/session/threads_test
+tests/server/fd_table_test                tests/server/app/init_test
+tests/server/frame_stream_test            tests/server/storage/frame_stream_test
+tests/server/{lifecycle,metrics}_test     tests/server/app/*_test
+tests/server/json_serde_*                 tests/iresearch/utils/serializer/json_serde_*
+tests/server/{serializer,serializer_binary}_test  tests/iresearch/utils/serializer/*_test
+tests/server/loser_tree_test              tests/iresearch/utils/sort/loser_tree_test
+tests/server/presorted_merge_test         tests/server/execution/sort/presorted_merge_test
+tests/server/row_sort_test                tests/iresearch/utils/sort/rows_test
+tests/server/meta_transaction_snapshot_test  tests/server/session/transaction/meta_test
+tests/server/stack_trace_test             tests/server/app/thread_stacks_test
+tests/server/striped_counters_test        tests/server/session/progress/striped_counters_test
+tests/server/http_server_harness          tests/server/network/http/server_harness
+tests/server/network_*                    tests/server/network/*
+tests/server/network_duck_pump_test       tests/server/network/cpu_resumer_test
+tests/server/network_{h1_codec,header,router}_test  tests/server/network/http/*_test
+tests/server/network_http_test            tests/server/network/http/http_test
+tests/server/network_http_compression_test  tests/server/network/http/compression_test
+tests/server/network_pg_*                 tests/server/network/pg/*
+tests/server/network_pg_{hba,oauth}_test  tests/server/network/pg/auth/*_test
+tests/server/network_pg_scram_test        tests/server/network/pg/auth/scram_messages_test
+tests/server/pg_datetime_text_test        tests/server/formats/values/datetime_text_test
+tests/server/query_prepared_cache_test    tests/server/session/prepared_cache_test
+tests/server/query_result_on_finished_test  tests/server/session/result/on_finished_test
+tests/server/scorer_bounds_test           tests/server/optimizer/search/scorer_options_test
+tests/server/search_*                     tests/server/storage/*
+tests/server/search_table_changes_test    tests/server/storage/table_changes_test
+tests/server/search/columns/*             tests/server/storage/columns/*
+tests/server/search/compaction/*          tests/server/storage/*
+tests/server/search/filtered_top_test     tests/server/execution/index_scan/filtered_top_test
+tests/server/sql_functions_test           tests/server/function/sql_functions_test
+tests/server/text_tree_renderer_test      tests/server/execution/explain/tree_renderer/text_test
+
+tests/server/connector/ai_functions_test  tests/server/function/ai/ai_test
+tests/server/connector/functions/*        tests/server/function/search/*
+tests/server/connector/functions/tokenizer_{lifecycle,pool}_test  tests/server/catalog/tokenizer/*_test
+tests/server/connector/col_filter_{leaf,share}_test  tests/server/execution/index_scan/col_filter_*_test
+tests/server/connector/scan_profile_test  tests/server/execution/index_scan/profile_test
+tests/server/connector/copy_in_batches_test  tests/server/formats/copy/in_batches_test
+tests/server/connector/duckdb_search_filter_builder_test  tests/server/optimizer/search/filter_builder_test
+tests/server/connector/duckdb_search_sink_writer_test  tests/server/execution/index/sink_writer_test
+tests/server/connector/inet_terms_test    tests/server/optimizer/search/inet_terms_test
+tests/server/connector/vector_explain_test  tests/server/execution/explain/vector_test
+tests/server/connector/search_filter_printer_test  tests/server/optimizer/search/filter_printer_test
+tests/server/connector/pg_filter_pushdown_test  tests/server/remote/postgres/filter_pushdown_test
+tests/server/connector/pg_progress_registry_test  tests/server/session/progress/registry_test
+tests/server/connector/pg_serialize_*     tests/server/formats/values/serialize_*
+tests/server/connector/{pgoutput,subscription_lsn}_test  tests/server/replication/*_test
+tests/server/connector/reindex_removes_test  tests/server/execution/index/reindex_removes_test
+tests/server/connector/{row_position,row_position_deduplicator}_test  tests/server/storage/*_test
+tests/server/connector/ts_query_codec_test  tests/server/function/search/ts_query_codec_test

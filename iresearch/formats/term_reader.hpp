@@ -24,6 +24,7 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <algorithm>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <span>
@@ -58,6 +59,8 @@ struct TermReader {
   using PositionsOf = absl::FunctionRef<PostingPositions()>;
   using FoundTerm =
     absl::FunctionRef<void(size_t, const PostingMeta&, PositionsOf)>;
+
+  static constexpr size_t kSampledRun = 16;
 
   // Returns an iterator over terms for a field.
   virtual SeekTermIterator::ptr iterator() const = 0;
@@ -138,8 +141,26 @@ struct TermReader {
   // Returns the most significant term.
   virtual bytes_view max() const = 0;
 
-  virtual void SampleTerms(
-    uint64_t, absl::FunctionRef<void(std::span<const bytes_view>)>) const {}
+  virtual uint64_t CountTerms(bytes_view, bytes_view) const { return size(); }
+
+  virtual void SampleRuns(
+    bytes_view, bytes_view, uint64_t,
+    absl::FunctionRef<bool(std::span<const bytes_view>)>) const {}
+
+  void SampleTerms(
+    uint64_t bytes,
+    absl::FunctionRef<void(std::span<const bytes_view>)> visit) const {
+    constexpr uint64_t kRunBytes = 256;
+    uint64_t taken = 0;
+    SampleRuns({}, {}, std::max<uint64_t>(1, bytes / kRunBytes),
+               [&](std::span<const bytes_view> run) {
+                 visit(run);
+                 for (const auto term : run) {
+                   taken += term.size();
+                 }
+                 return taken < bytes;
+               });
+  }
 
   virtual void SampleKeys(
     uint64_t, uint64_t,

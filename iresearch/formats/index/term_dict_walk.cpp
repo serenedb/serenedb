@@ -41,30 +41,6 @@ KeyFilter MakeFilter(const A& a) {
   }
 }
 
-template<typename A>
-bstring UpperBound(const A& a) {
-  constexpr size_t kMaxBound = 64;
-  bstring upper;
-  for (auto state = a.Start(); upper.size() != kMaxBound;) {
-    const auto range = LiveRangeOf(a, state);
-    if (range.lo > range.hi) {
-      break;
-    }
-    upper.push_back(static_cast<byte_type>(range.hi));
-    state = a.Step(state, static_cast<byte_type>(range.hi));
-    if (!A::Alive(state)) {
-      break;
-    }
-  }
-  while (!upper.empty() && upper.back() == 0xFF) {
-    upper.pop_back();
-  }
-  if (!upper.empty()) {
-    ++upper.back();
-  }
-  return upper;
-}
-
 constexpr uint64_t kMaxWalkPrefetch = uint64_t{256} << 20;
 
 template<typename A>

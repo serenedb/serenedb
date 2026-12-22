@@ -80,9 +80,10 @@ class TermReaderImpl final : public TermReader {
   uint64_t total_term_freq() const noexcept final { return _total_term_freq; }
   bytes_view min() const noexcept final { return _index.MinTerm(); }
   bytes_view max() const noexcept final { return _index.MaxTerm(); }
-  void SampleTerms(
-    uint64_t bytes,
-    absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
+  uint64_t CountTerms(bytes_view from, bytes_view to) const final;
+  void SampleRuns(
+    bytes_view from, bytes_view to, uint64_t runs,
+    absl::FunctionRef<bool(std::span<const bytes_view>)> visit) const final;
   void SampleKeys(uint64_t step, uint64_t offset,
                   absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)>
                     visit) const final;

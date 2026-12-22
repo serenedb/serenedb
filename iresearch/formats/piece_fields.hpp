@@ -69,9 +69,10 @@ class PieceTermReader final : public TermReader {
   uint64_t docs_count() const noexcept final { return _docs; }
   bytes_view min() const noexcept final { return TermOf(0); }
   bytes_view max() const noexcept final { return TermOf(_entries.size() - 1); }
-  void SampleTerms(
-    uint64_t bytes,
-    absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
+  uint64_t CountTerms(bytes_view from, bytes_view to) const final;
+  void SampleRuns(
+    bytes_view from, bytes_view to, uint64_t runs,
+    absl::FunctionRef<bool(std::span<const bytes_view>)> visit) const final;
   void SampleKeys(uint64_t step, uint64_t offset,
                   absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)>
                     visit) const final;
@@ -103,6 +104,13 @@ class PieceTermReader final : public TermReader {
     uint32_t size = 0;
     PostingRecord record;
   };
+
+  struct Range {
+    size_t begin;
+    size_t end;
+  };
+
+  Range RangeOf(bytes_view from, bytes_view to) const noexcept;
 
   const SegmentReader* _owner;
   FieldMeta _meta;

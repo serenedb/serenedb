@@ -882,4 +882,59 @@ TEST(PieceTest, SampledKeysAreEvenlySpacedTerms) {
   }
 }
 
+TEST(PieceTest, TermsOfARangeAreCountedAndSampled) {
+  ::tests::IndexDir dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  auto trx = dir.Session();
+  trx.SetHot(7);
+  InsertDocs(trx, 50);
+  const auto sealed = trx.Seal();
+  trx.Abort();
+  ASSERT_NE(nullptr, sealed.segment);
+  const auto fields = sealed.View().Fields(kKeyword);
+  ASSERT_EQ(1, fields.size());
+  const auto& field = *fields.front();
+  std::vector<bstring> terms;
+  for (auto it = field.iterator(); it->next();) {
+    terms.emplace_back(it->value());
+  }
+  ASSERT_EQ(17, terms.size());
+  const std::pair<bstring, bstring> ranges[]{
+    {{}, {}},
+    {terms[3], {}},
+    {{}, terms[3]},
+    {terms[2], terms[9]},
+    {terms[2], terms[2]},
+    {terms[9], terms[2]},
+    {terms[16] + byte_type{1}, {}},
+  };
+  for (const auto& [from, to] : ranges) {
+    const auto begin = absl::c_lower_bound(terms, from) - terms.begin();
+    const auto end = to.empty()
+                       ? std::ssize(terms)
+                       : absl::c_lower_bound(terms, to) - terms.begin();
+    SCOPED_TRACE(testing::Message("terms ") << begin << ".." << end);
+    const auto count =
+      static_cast<uint64_t>(std::max<ptrdiff_t>(end - begin, 0));
+    EXPECT_EQ(count, field.CountTerms(from, to));
+    for (const uint64_t runs : {1, 2, 64}) {
+      SCOPED_TRACE(testing::Message("runs ") << runs);
+      std::vector<bstring> sampled;
+      field.SampleRuns(from, to, runs, [&](std::span<const bytes_view> run) {
+        sampled.insert(sampled.end(), run.begin(), run.end());
+        return true;
+      });
+      const auto every = runs == 1 ? std::min<uint64_t>(count, 16) : count;
+      EXPECT_EQ((std::vector<bstring>{terms.begin() + begin,
+                                      terms.begin() + begin + every}),
+                sampled);
+    }
+  }
+  size_t runs = 0;
+  field.SampleRuns({}, {}, 64, [&](std::span<const bytes_view>) {
+    ++runs;
+    return false;
+  });
+  EXPECT_EQ(1, runs);
+}
+
 }  // namespace

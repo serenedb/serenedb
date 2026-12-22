@@ -26,23 +26,12 @@
 #include <span>
 
 #include "iresearch/formats/index/term_dict_index.hpp"
+#include "iresearch/utils/acceptor_bounds.hpp"
 #include "iresearch/utils/byte_set.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs::term_dict {
-
-struct LabelRange {
-  uint32_t lo;
-  uint32_t hi;
-};
-
-template<typename A>
-LabelRange LiveRangeOf(const A& a, const typename A::State& state) {
-  LabelRange range{.lo = 1, .hi = 0};
-  a.LiveRange(state, range.lo, range.hi);
-  return range;
-}
 
 inline constexpr size_t kMaxGuess = 4;
 

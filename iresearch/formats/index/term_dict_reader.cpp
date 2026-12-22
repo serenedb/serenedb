@@ -27,6 +27,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/formats/posting/common.hpp"
@@ -173,31 +174,87 @@ TermReaderImpl::TermReaderImpl(SegmentReader& owner, FieldHead&& head,
   store.Account(bytes);
 }
 
-void TermReaderImpl::SampleTerms(
-  uint64_t bytes,
-  absl::FunctionRef<void(std::span<const bytes_view>)> visit) const {
-  constexpr size_t kRun = 16;
-  constexpr uint64_t kRunBytes = 256;
-  const uint64_t runs = std::max<uint64_t>(1, bytes / kRunBytes);
-  const uint32_t step =
-    std::max<uint32_t>(1, static_cast<uint32_t>(Blocks() / runs));
+uint64_t TermReaderImpl::CountTerms(bytes_view from, bytes_view to) const {
+  if (max() < from || (!to.empty() && to <= min())) {
+    return 0;
+  }
+  if (from <= min() && (to.empty() || max() < to)) {
+    return _terms;
+  }
+  struct Place {
+    uint32_t block;
+    uint32_t entry;
+  };
+  const Place end{.block = Blocks() - 1, .entry = LastEntry() + 1};
   Cursor cursor{*this};
-  std::array<bstring, kRun> keys;
-  std::array<bytes_view, kRun> run;
-  uint64_t taken = 0;
-  for (uint32_t block = 0; block < Blocks() && taken < bytes; block += step) {
-    cursor.Start(block);
+  const auto place_of = [&](bytes_view term) -> Place {
+    if (cursor.SeekGe(term) == SeekResult::End) {
+      return end;
+    }
+    return {.block = cursor.BlockIndex(), .entry = cursor.Entries().Entry()};
+  };
+  const auto first =
+    from <= min() ? Place{.block = 0, .entry = FirstEntry()} : place_of(from);
+  const auto last = to.empty() ? end : place_of(to);
+  if (last.block <= first.block) {
+    return last.block == first.block && first.entry < last.entry
+             ? last.entry - first.entry
+             : 0;
+  }
+  PinnedRange pinned;
+  const uint64_t head = BlockEntries(Block(first.block, pinned)) - first.entry;
+  const uint64_t between = last.block - first.block - 1;
+  return std::min(_terms, head + _terms * between / Blocks() + last.entry);
+}
+
+void TermReaderImpl::SampleRuns(
+  bytes_view from, bytes_view to, uint64_t runs,
+  absl::FunctionRef<bool(std::span<const bytes_view>)> visit) const {
+  if (max() < from || (!to.empty() && to <= min())) {
+    return;
+  }
+  Cursor cursor{*this};
+  if (from <= min()) {
+    cursor.Start(0);
+  } else {
+    cursor.SeekGe(from);
+  }
+  const uint32_t begin = cursor.BlockIndex();
+  const uint32_t end = _index.BlockEnd(to);
+  if (end <= begin) {
+    return;
+  }
+  const uint64_t blocks = end - begin;
+  const auto step = std::max<uint64_t>(1, blocks / runs);
+  if (blocks > 1) {
+    std::vector<duckdb::FileRange> sampled;
+    sampled.reserve(blocks / step + 1);
+    for (uint64_t block = begin; block < end; block += step) {
+      const uint64_t offset = BlockOffset(block);
+      sampled.push_back(
+        {.offset = offset, .size = BlockOffset(block + 1) - offset});
+    }
+    Store().Input().Hint(sampled);
+  }
+  std::array<bstring, kSampledRun> keys;
+  std::array<bytes_view, kSampledRun> run;
+  for (uint64_t block = begin; block < end; block += step) {
+    if (block != begin) {
+      cursor.Start(static_cast<uint32_t>(block));
+    }
+    const bool below = to.empty() || block + 1 != end;
     size_t n = 0;
-    for (;;) {
+    while (below || cursor.Term() < to) {
       keys[n].assign(cursor.Term());
       run[n] = keys[n];
-      taken += keys[n].size();
-      if (++n == kRun || cursor.AtBlockEnd()) {
+      if (++n == kSampledRun || cursor.AtBlockEnd()) {
         break;
       }
       cursor.Advance();
     }
-    visit({run.data(), n});
+    if (n == 0 || !visit({run.data(), n})) {
+      return;
+    }
   }
 }
 

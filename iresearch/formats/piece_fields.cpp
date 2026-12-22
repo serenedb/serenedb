@@ -199,6 +199,13 @@ size_t PieceTermReader::LowerBound(bytes_view term) const noexcept {
   return lo;
 }
 
+PieceTermReader::Range PieceTermReader::RangeOf(bytes_view from,
+                                                bytes_view to) const noexcept {
+  const size_t begin = LowerBound(from);
+  const size_t end = to.empty() ? _entries.size() : LowerBound(to);
+  return {.begin = begin, .end = std::max(begin, end)};
+}
+
 size_t PieceTermReader::Find(bytes_view term) const noexcept {
   const auto i = LowerBound(term);
   return i != _entries.size() && TermOf(i) == term ? i : _entries.size();
@@ -257,9 +264,8 @@ void PieceTermReader::ReadDocs(const PostingMeta& meta,
 
 bool PieceTermReader::CoverRange(bytes_view from, bytes_view to,
                                  TermVisitor visit) const {
-  const size_t begin = from.empty() ? 0 : LowerBound(from);
-  const size_t end = to.empty() ? _entries.size() : LowerBound(to);
-  for (auto i = begin; i < end; ++i) {
+  const auto [begin, end] = RangeOf(from, to);
+  for (auto i = begin; i != end; ++i) {
     if (!visit(TermOf(i), MetaAt(i))) {
       break;
     }
@@ -267,23 +273,25 @@ bool PieceTermReader::CoverRange(bytes_view from, bytes_view to,
   return false;
 }
 
-void PieceTermReader::SampleTerms(
-  uint64_t bytes,
-  absl::FunctionRef<void(std::span<const bytes_view>)> visit) const {
-  constexpr size_t kRun = 16;
-  constexpr uint64_t kRunBytes = 256;
-  const auto runs = std::max<uint64_t>(1, bytes / kRunBytes);
-  const auto step =
-    std::max<size_t>(kRun, static_cast<size_t>(_entries.size() / runs));
-  std::array<bytes_view, kRun> run;
-  uint64_t taken = 0;
-  for (size_t i = 0; i < _entries.size() && taken < bytes; i += step) {
+uint64_t PieceTermReader::CountTerms(bytes_view from, bytes_view to) const {
+  const auto [begin, end] = RangeOf(from, to);
+  return end - begin;
+}
+
+void PieceTermReader::SampleRuns(
+  bytes_view from, bytes_view to, uint64_t runs,
+  absl::FunctionRef<bool(std::span<const bytes_view>)> visit) const {
+  const auto [begin, end] = RangeOf(from, to);
+  const auto step = std::max<size_t>(kSampledRun, (end - begin) / runs);
+  std::array<bytes_view, kSampledRun> run;
+  for (size_t i = begin; i < end; i += step) {
     size_t n = 0;
-    for (; n != kRun && i + n != _entries.size(); ++n) {
+    for (; n != kSampledRun && i + n != end; ++n) {
       run[n] = TermOf(i + n);
-      taken += run[n].size();
     }
-    visit({run.data(), n});
+    if (!visit({run.data(), n})) {
+      return;
+    }
   }
 }
 

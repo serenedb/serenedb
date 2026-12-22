@@ -1765,6 +1765,150 @@ TEST_P(TermDictTest, sampled_keys_land_a_step_of_terms_apart) {
   }
 }
 
+TEST_P(TermDictTest, terms_of_a_range_are_counted_and_sampled) {
+  std::vector<irs::bstring> keys;
+  for (size_t i = 0; i != 30000; ++i) {
+    keys.emplace_back(Bytes(absl::StrCat("w", absl::Dec(i, absl::kZeroPad5))));
+  }
+  const Field fields[]{
+    {.id = 1, .entries = MakeEntries({Bytes("x"), Bytes("y"), Bytes("z")})},
+    {.id = 2, .entries = MakeEntries(std::move(keys))},
+    {.id = 3, .entries = MakeEntries({Bytes("false"), Bytes("true")})},
+  };
+  Write(fields);
+  const auto* reader = Get(2);
+  ASSERT_NE(nullptr, reader);
+  const auto& entries = fields[1].entries;
+  const auto& impl = Blocks(*reader);
+  ASSERT_LT(20, impl.Blocks());
+  ASSERT_NE(0, impl.FirstEntry());
+  std::vector<uint64_t> block_terms(impl.Blocks());
+  for (const auto& entry : entries) {
+    ++block_terms[BlockOf(impl, entry.key)];
+  }
+  const uint64_t largest = absl::c_max_element(block_terms)[0];
+  const auto rank = [&](irs::bytes_view key) {
+    return static_cast<size_t>(
+      absl::c_lower_bound(entries, key,
+                          [](const Entry& entry, irs::bytes_view k) {
+                            return irs::bytes_view{entry.key} < k;
+                          }) -
+      entries.begin());
+  };
+  std::vector<std::pair<std::string, std::string>> ranges{
+    {"", ""},
+    {"", "w1"},
+    {"w1", ""},
+    {"w1", "w2"},
+    {"w10", "w11"},
+    {"w12345", "w12346"},
+    {"w00000", "w3"},
+    {"w29", "x"},
+    {"a", "w00001"},
+    {"w299999", "w3"},
+    {"a", "b"},
+    {"a", "w00000"},
+    {"x", ""},
+    {"w2", "w1"},
+    {"w123", "w124"},
+    {"w29990", ""},
+    {"w29999", "w3"},
+    {"w12345", "w123456"},
+    {"w123456", "w12346"},
+  };
+  size_t last = entries.size();
+  for (size_t block = impl.Blocks() - 1; block > impl.Blocks() - 4; --block) {
+    last -= block_terms[block];
+    const auto key = [&](size_t at) {
+      return std::string{irs::ViewCast<char>(irs::bytes_view{entries[at].key})};
+    };
+    ranges.emplace_back(key(last - 1), key(last));
+    ranges.emplace_back(key(last), key(last + 1));
+    ranges.emplace_back(key(last - 1) + "x",
+                        key(std::min(last + 20, entries.size() - 1)));
+    ranges.emplace_back(key(last - 1) + "x", key(last));
+    ranges.emplace_back(key(last - 5), key(last + 1));
+  }
+  for (const auto& [from, to] : ranges) {
+    SCOPED_TRACE(testing::Message("[") << from << ", " << to << ")");
+    const auto lower = Bytes(from);
+    const auto upper = Bytes(to);
+    const auto begin = rank(lower);
+    const auto end = std::max(begin, to.empty() ? entries.size() : rank(upper));
+    const auto block_of = [&](size_t at) {
+      return at == entries.size() ? impl.Blocks() - 1
+                                  : BlockOf(impl, entries[at].key);
+    };
+    const size_t blocks = block_of(end) - block_of(begin) + 1;
+    const auto counted = reader->CountTerms(lower, upper);
+    if (blocks <= 2 || (begin == 0 && end == entries.size())) {
+      EXPECT_EQ(end - begin, counted);
+    } else {
+      EXPECT_LE(end - begin, counted + largest);
+      EXPECT_LE(counted, end - begin + largest);
+    }
+    for (const uint64_t runs : {1, 4, 64, 1000}) {
+      SCOPED_TRACE(testing::Message("runs ") << runs);
+      std::vector<size_t> heads;
+      reader->SampleRuns(
+        lower, upper, runs, [&](std::span<const irs::bytes_view> run) {
+          EXPECT_FALSE(run.empty());
+          EXPECT_GE(16, run.size());
+          const auto head = rank(run.front());
+          EXPECT_GE(end, head + run.size());
+          for (size_t i = 0; i != run.size(); ++i) {
+            EXPECT_EQ(irs::bytes_view{entries[head + i].key}, run[i]);
+          }
+          heads.push_back(head);
+          return true;
+        });
+      ASSERT_EQ(begin == end, heads.empty());
+      if (heads.empty()) {
+        continue;
+      }
+      EXPECT_EQ(begin, heads.front());
+      EXPECT_TRUE(absl::c_is_sorted(heads, std::less_equal{}));
+      EXPECT_GE(2 * runs, heads.size());
+      EXPECT_LE(std::min<size_t>(runs, blocks - 1), heads.size());
+      EXPECT_GE(heads.back() + (blocks / runs + 1) * largest, end);
+    }
+    size_t stopped = 0;
+    reader->SampleRuns(lower, upper, 64, [&](std::span<const irs::bytes_view>) {
+      ++stopped;
+      return false;
+    });
+    EXPECT_EQ(begin == end ? 0 : 1, stopped);
+  }
+}
+
+TEST_P(TermDictTest, the_only_term_is_counted_and_sampled_in_its_ranges) {
+  const Field fields[]{{.id = 1, .entries = MakeEntries({Bytes("only")})}};
+  Write(fields);
+  const auto* reader = Get(1);
+  ASSERT_NE(nullptr, reader);
+  constexpr struct {
+    std::string_view from;
+    std::string_view to;
+    uint64_t terms;
+  } kRanges[]{
+    {"", "", 1},     {"only", "onlz", 1}, {"on", "", 1},
+    {"", "only", 0}, {"onlz", "", 0},     {"onlz", "only", 0},
+  };
+  for (const auto& [from, to, terms] : kRanges) {
+    SCOPED_TRACE(testing::Message("[") << from << ", " << to << ")");
+    const auto lower = Bytes(from);
+    const auto upper = Bytes(to);
+    EXPECT_EQ(terms, reader->CountTerms(lower, upper));
+    std::vector<irs::bstring> taken;
+    reader->SampleRuns(lower, upper, 7,
+                       [&](std::span<const irs::bytes_view> run) {
+                         taken.insert(taken.end(), run.begin(), run.end());
+                         return true;
+                       });
+    EXPECT_EQ(std::vector<irs::bstring>(terms, Bytes("only")), taken);
+  }
+}
+
 TEST_P(TermDictTest, seeks_find_every_term_in_any_order) {
   std::vector<irs::bstring> keys;
   for (size_t i = 0; i != 30000; ++i) {

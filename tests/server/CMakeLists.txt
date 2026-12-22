@@ -83,6 +83,7 @@ add_library(
     connector/ts_query_codec_test.cpp
     connector/vector_explain_test.cpp
     search/compaction/merge_executor_test.cpp
+    search/table_keys_test.cpp
 )
 
 target_link_libraries(

@@ -2215,7 +2215,7 @@ string_t StringCastFromDecimal::Operation(hugeint_t input, uint8_t width, uint8_
 //===--------------------------------------------------------------------===//
 template <class T, class OP = NumericHelper>
 bool TryCastBoolToDecimal(bool input, T &result, CastParameters &parameters, uint8_t width, uint8_t scale) {
-	if (input && width == scale) {
+	if (input && width <= scale) {
 		HandleCastError::AssignError(absl::StrCat("Could not cast value true to DECIMAL(", width, ",", scale, ")"),
 		                             parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
 		return false;

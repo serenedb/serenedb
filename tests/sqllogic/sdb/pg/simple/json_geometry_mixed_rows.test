@@ -1,0 +1,12 @@
+# JSON strings that aren't valid WKT fail as a cast does, next to GeoJSON objects too.
+
+query
+SELECT i, TRY_CAST(j AS GEOMETRY)::TEXT AS g FROM (VALUES
+  (1, '{"type":"Point","coordinates":[1,2]}'::JSON), (2, '"POINT(3 4)"'::JSON), (3, '"POINT(3"'::JSON), (4, '"nonsense"'::JSON), (5, NULL)) t(i, j) ORDER BY i;
+----
+i	g
+1	POINT (1 2)
+2	POINT (3 4)
+3	NULL
+4	NULL
+5	NULL

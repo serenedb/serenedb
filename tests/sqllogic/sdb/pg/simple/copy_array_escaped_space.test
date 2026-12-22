@@ -1,0 +1,33 @@
+control substitution on
+
+statement ok
+CREATE TABLE caes_text (id INT, v TEXT);
+
+
+statement ok
+INSERT INTO caes_text VALUES
+    (1, '{a\ }'), (2, '{a\ ,b\  }'), (3, '{\ }'), (4, '{a }'), (5, '{a\\ }'), (6, '{ a b , "c " }');
+
+
+statement count 6
+COPY caes_text TO '${__TEST_DIR__}/copy_array_escaped_space.txt';
+
+
+statement ok
+CREATE TABLE caes (id INT, v TEXT[]);
+
+
+statement count 6
+COPY caes FROM '${__TEST_DIR__}/copy_array_escaped_space.txt';
+
+
+query
+SELECT id, replace(array_to_string(v, '|'), E'\\', '/') || '.' AS elements FROM caes ORDER BY id;
+----
+id	elements
+1	a .
+2	a |b .
+3	 .
+4	a.
+5	a/.
+6	a b|c .

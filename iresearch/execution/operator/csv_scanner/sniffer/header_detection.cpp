@@ -4,11 +4,11 @@
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/simplified_token.hpp"
-
-#include "utf8proc.hpp"
+#include "iresearch/icu/text/text_normalizer.hpp"
+#include "iresearch/utils/utf8_character_utils.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/base/attributes.h>
-#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
@@ -21,35 +21,22 @@ static std::string GenerateColumnName(const idx_t total_cols, const idx_t col_nu
 	return absl::StrCat(prefix, std::string(NumericCast<idx_t>(max_digits - digits), '0'), col_number);
 }
 
-// Helper function for UTF-8 aware space trimming
 static std::string_view TrimWhitespace(std::string_view col_name ABSL_ATTRIBUTE_LIFETIME_BOUND) {
-	utf8proc_int32_t codepoint;
-	const auto str = reinterpret_cast<const utf8proc_uint8_t *>(col_name.data());
-	const idx_t size = col_name.size();
-	// Find the first character that is not left trimmed
 	idx_t begin = 0;
-	while (begin < size) {
-		auto bytes = utf8proc_iterate(str + begin, NumericCast<utf8proc_ssize_t>(size - begin), &codepoint);
-		D_ASSERT(bytes > 0);
-		if (utf8proc_category(codepoint) != UTF8PROC_CATEGORY_ZS) {
-			break;
-		}
-		begin += NumericCast<idx_t>(bytes);
-	}
-
-	// Find the last character that is not right trimmed
-	idx_t end = begin;
-	for (auto next = begin; next < col_name.size();) {
-		auto bytes = utf8proc_iterate(str + next, NumericCast<utf8proc_ssize_t>(size - next), &codepoint);
-		D_ASSERT(bytes > 0);
-		next += NumericCast<idx_t>(bytes);
-		if (utf8proc_category(codepoint) != UTF8PROC_CATEGORY_ZS) {
+	idx_t end = 0;
+	for (idx_t next = 0; next < col_name.size();) {
+		uint32_t codepoint;
+		const auto bytes = irs::utf8_utils::DecodeWellFormed(col_name.data() + next, col_name.size() - next, codepoint);
+		const bool space = bytes != 0 && irs::utf8_utils::CharGeneralCategory(codepoint) ==
+		                                     irs::utf8_utils::GeneralCategory('Z', 's');
+		next += bytes != 0 ? bytes : 1;
+		if (!space) {
 			end = next;
+		} else if (end == 0) {
+			begin = next;
 		}
 	}
-
-	// return the trimmed string
-	return col_name.substr(begin, end - begin);
+	return col_name.substr(begin, end > begin ? end - begin : 0);
 }
 
 bool NormalizeThis(const KeywordCategory category, const std::string &col_name) {
@@ -58,11 +45,11 @@ bool NormalizeThis(const KeywordCategory category, const std::string &col_name) 
 }
 
 static std::string NormalizeColumnName(const std::string &col_name) {
-	// normalize UTF8 characters to NFKD
-	auto nfkd = utf8proc_NFKD(reinterpret_cast<const utf8proc_uint8_t *>(col_name.c_str()),
-	                          NumericCast<utf8proc_ssize_t>(col_name.size()));
-	absl::Cleanup free_nfkd = [nfkd] { free(nfkd); };
-	const std::string_view col_name_nfkd = const_char_ptr_cast(nfkd);
+	constexpr auto FORM = text::NormalizationForm::NFKD;
+	std::string col_name_nfkd;
+	col_name_nfkd.resize_and_overwrite(text::Normalizer::Utf8Bound(FORM, col_name.size()), [&](char *data, size_t) {
+		return text::Normalizer::Normalize(FORM, col_name, data);
+	});
 
 	// only keep ASCII characters 0-9 a-z A-Z and replace spaces with regular whitespace
 	std::string col_name_ascii;
@@ -77,7 +64,7 @@ static std::string NormalizeColumnName(const std::string &col_name) {
 	}
 
 	// trim whitespace and replace remaining whitespace by _
-	const auto col_name_trimmed = TrimWhitespace(col_name_ascii);
+	const auto col_name_trimmed = absl::StripAsciiWhitespace(col_name_ascii);
 	std::string col_name_cleaned;
 	bool in_whitespace = false;
 	for (idx_t i = 0; i < col_name_trimmed.size(); i++) {

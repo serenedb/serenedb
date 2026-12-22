@@ -27,7 +27,7 @@ std::string OnConflictToString(const OnConflictInfo &conflict_info) {
 	D_ASSERT(!set_info || set_info->columns.size() == set_info->expressions.size());
 	const bool has_set_condition = set_info && set_info->condition;
 	return absl::StrCat(
-	    " ON CONFLICT ", has_target ? "(" : "",
+	    " ON CONFLICT", has_target ? " (" : "",
 	    absl::StrJoin(conflict_info.indexed_columns, ", ",
 	                  [](std::string *out, const Identifier &column) {
 		                  out->append(SQLIdentifier::ToString(column.GetIdentifierName(), false));

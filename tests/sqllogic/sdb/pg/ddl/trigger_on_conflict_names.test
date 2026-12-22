@@ -24,3 +24,41 @@ FROM pg_trigger WHERE tgname = 'tocn_trg';
 ----
 quoted
 t
+
+statement ok
+CREATE TRIGGER tocn_bare AFTER INSERT ON tocn_src FOR EACH STATEMENT
+INSERT INTO tocn VALUES (2, 2, 2) ON CONFLICT DO NOTHING;
+
+
+query
+SELECT position(' ON CONFLICT DO NOTHING' IN pg_get_triggerdef(oid)) > 0 AS single_space
+FROM pg_trigger WHERE tgname = 'tocn_bare';
+----
+single_space
+t
+
+statement ok
+CREATE TABLE tocn_job_t ("order" INT PRIMARY KEY, "Val" INT, val INT);
+
+
+statement ok
+INSERT INTO tocn_job_t VALUES (1, 1, 1);
+
+
+statement ok
+CREATE JOB tocn_job EVERY 1 DAY SUSPENDED AS
+INSERT INTO tocn_job_t VALUES (1, 5, 5) ON CONFLICT ("order") DO UPDATE SET "Val" = 7;
+
+
+statement ok
+EXECUTE JOB tocn_job;
+
+
+query
+SELECT "order", "Val", val FROM tocn_job_t;
+----
+order	Val	val
+1	7	1
+
+statement ok
+DROP JOB tocn_job;

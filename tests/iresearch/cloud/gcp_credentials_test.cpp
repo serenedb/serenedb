@@ -146,7 +146,7 @@ TEST(GcpCredentialsTest, SignsAServiceAccountAssertion) {
     EXPECT_TRUE(parsed_header && parsed);
     if (parsed_header && parsed) {
       EXPECT_EQ(parsed_header->Text("alg"), "RS256");
-      EXPECT_EQ(parsed_header->Text("kid"), "key-1");
+      EXPECT_EQ(parsed_header->Text("kid"), "key\t1");
       EXPECT_EQ(parsed->Text("iss"), "robot@project.iam.gserviceaccount.com");
       EXPECT_EQ(parsed->Text("scope"), kScope);
       EXPECT_TRUE(absl::EndsWith(parsed->Text("aud"), "/token"));
@@ -156,7 +156,7 @@ TEST(GcpCredentialsTest, SignsAServiceAccountAssertion) {
   }};
   const auto json = absl::StrCat(
     R"({"type": "service_account", "project_id": "project",
-        "private_key_id": "key-1", "private_key": ")",
+        "private_key_id": "key\t1", "private_key": ")",
     JsonEscape(key.pem), R"(",
         "client_email": "robot@project.iam.gserviceaccount.com",
         "token_uri": ")",

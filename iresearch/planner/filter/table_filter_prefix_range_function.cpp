@@ -551,9 +551,6 @@ bool ComputeSpan(const Value &lower_bound, const Value &upper_bound, uhugeint_t 
 }
 
 bool ComputeStringPrefixSpan(const Value &lower_bound, const Value &upper_bound, uhugeint_t &result) {
-#ifdef DUCKDB_DEBUG_NO_INLINE
-	return false;
-#else
 	auto lb_value = lower_bound.GetValueUnsafe<string_t>().GetPrefixIntegerComparable();
 	auto ub_value = upper_bound.GetValueUnsafe<string_t>().GetPrefixIntegerComparable();
 	uint32_t res;
@@ -563,7 +560,6 @@ bool ComputeStringPrefixSpan(const Value &lower_bound, const Value &upper_bound,
 	} else {
 		return false;
 	}
-#endif
 }
 
 std::unique_ptr<PrefixRangeFilter> PrefixRangeFilter::CreatePrefixRangeFilter(const LogicalType &key_type) {
@@ -585,11 +581,7 @@ std::unique_ptr<PrefixRangeFilter> PrefixRangeFilter::CreatePrefixRangeFilter(co
 	case PhysicalType::INT64:
 		return std::make_unique<NumericPrefixRangeFilter<int64_t>>();
 	case PhysicalType::VARCHAR:
-#ifdef DUCKDB_DEBUG_NO_INLINE
-		throw NotImplementedException("Prefix range filter is not implemented for type %s", key_type.ToString());
-#else
 		return std::make_unique<StringPrefixRangeFilter>();
-#endif
 	case PhysicalType::INT128:
 	case PhysicalType::UINT128:
 	default:
@@ -638,13 +630,8 @@ bool PrefixRangeFilter::SupportedType(const LogicalType &type) {
 	case PhysicalType::INT16:
 	case PhysicalType::INT32:
 	case PhysicalType::INT64:
-		return true;
 	case PhysicalType::VARCHAR:
-#ifdef DUCKDB_DEBUG_NO_INLINE
-		return false;
-#else
 		return true;
-#endif
 	case PhysicalType::INT128:
 	case PhysicalType::UINT128:
 	default:

@@ -38,7 +38,7 @@ DecodeErrorBehavior GetDecodeErrorBehavior(const string_t &specifier_p) {
 
 struct UnaryBlobDecodeOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input) {
 		auto input_data = input.GetData();
 		auto input_length = input.GetSize();
 		if (!irs::utf8_utils::IsValid(input_data, input_length)) {
@@ -62,7 +62,7 @@ void UnaryDecodeFunction(DataChunk &args, ExpressionState &state, Vector &result
 void BinaryDecodeFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	// decode is also a nop cast, but requires verification if the provided string is actually
 	BinaryExecutor::Execute<string_t, string_t, string_t>(
-	    args.data[0], args.data[1], result, [&](string_t input, string_t error_option) {
+	    args.data[0], args.data[1], result, [&](const string_t &input, const string_t &error_option) {
 		    auto input_data = input.GetData();
 		    auto input_length = input.GetSize();
 

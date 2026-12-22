@@ -270,7 +270,8 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | lower               | Yes           |                                                            |
 | lpad                | Yes           |                                                            |
 | ltrim               | Yes           | Same as `btrim`                                            |
-| normalize           | Partial       | Returns the text unchanged: no normalization form is applied |
+| normalize           | Yes           |                                                            |
+| is_normalized       | Yes           | The syntax `x IS NORMALIZED` is not supported              |
 | octet_length        | Yes           |                                                            |
 | overlay             | Yes           |                                                            |
 | position            | Yes           |                                                            |

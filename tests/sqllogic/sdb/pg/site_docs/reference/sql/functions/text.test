@@ -399,6 +399,14 @@ SELECT instr('test test', 'es') AS result;
 result
 2
 
+# DOCS_TEST: is_normalized
+# DOCS_TEST_BODY
+query
+SELECT is_normalized('e' || chr(769)) AS nfc, is_normalized('e' || chr(769), 'NFD') AS nfd;
+----
+nfc	nfd
+f	t
+
 # DOCS_TEST: least
 # DOCS_TEST_BODY
 query
@@ -520,6 +528,14 @@ SELECT nfc_normalize('ardèch') AS result;
 ----
 result
 ardèch
+
+# DOCS_TEST: normalize
+# DOCS_TEST_BODY
+query
+SELECT normalize('e' || chr(769)) = 'é' AS nfc, normalize('é', NFD) = 'e' || chr(769) AS nfd, normalize('ﬁ', NFKC) AS nfkc;
+----
+nfc	nfd	nfkc
+t	t	fi
 
 # DOCS_TEST: not_ilike_escape
 # DOCS_TEST_BODY

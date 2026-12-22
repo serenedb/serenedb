@@ -59,9 +59,8 @@ inline idx_t CharacterOffset(const char *data, idx_t size, idx_t chars) {
 
 template <typename Write>
 string_t WriteBoundedString(StringHeap &heap, size_t size, size_t bound, Write &&write) {
-	if (size <= string_t::INLINE_LENGTH) {
-		char local[64];
-		SDB_ASSERT(bound <= sizeof(local));
+	char local[64];
+	if (size <= string_t::INLINE_LENGTH && bound <= sizeof(local)) {
 		return heap.AddBlob(local, write(local));
 	}
 	auto &arena = heap.GetAllocator();

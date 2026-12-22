@@ -128,6 +128,48 @@
         "struct": "NFCNormalizeFun"
     },
     {
+        "name": "normalize",
+        "variants": [
+            {
+                "parameters": [{"name": "string", "type": "VARCHAR"}],
+                "description": "Converts `string` to the Unicode normalization form NFC.",
+                "example": "normalize('e\u0301')",
+                "categories": ["string"]
+            },
+            {
+                "parameters": [
+                    {"name": "string", "type": "VARCHAR"},
+                    {"name": "form", "type": "VARCHAR"}
+                ],
+                "description": "Converts `string` to the Unicode normalization form `form`: NFC, NFD, NFKC or NFKD.",
+                "example": "normalize('ﬁ', NFKC)",
+                "categories": ["string"]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "is_normalized",
+        "variants": [
+            {
+                "parameters": [{"name": "string", "type": "VARCHAR"}],
+                "description": "Returns `true` if `string` is in the Unicode normalization form NFC.",
+                "example": "is_normalized('e\u0301')",
+                "categories": ["string"]
+            },
+            {
+                "parameters": [
+                    {"name": "string", "type": "VARCHAR"},
+                    {"name": "form", "type": "VARCHAR"}
+                ],
+                "description": "Returns `true` if `string` is in the Unicode normalization form `form`: NFC, NFD, NFKC or NFKD.",
+                "example": "is_normalized('ﬁ', 'NFKC')",
+                "categories": ["string"]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
         "name": "length",
         "variants": [
             {

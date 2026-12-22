@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <iresearch/common/explain_value.hpp>
@@ -36,7 +37,8 @@
 namespace sdb::connector {
 
 inline uint64_t ElapsedTicks(int64_t start) noexcept {
-  return static_cast<uint64_t>(duckdb::TimePoint::Now() - start);
+  return static_cast<uint64_t>(
+    std::max<int64_t>(duckdb::TimePoint::Now() - start, 1));
 }
 
 struct ScanChecks {

@@ -155,51 +155,34 @@ public:
 	}
 
 	void Extend(const VertexXY &vertex) {
-		x_min = std::min(vertex.x, x_min);
-		x_max = std::max(vertex.x, x_max);
-		y_min = std::min(vertex.y, y_min);
-		y_max = std::max(vertex.y, y_max);
+		ExtendAxis(x_min, x_max, vertex.x, vertex.x);
+		ExtendAxis(y_min, y_max, vertex.y, vertex.y);
 	}
 
 	void Extend(const VertexXYZ &vertex) {
-		x_min = std::min(vertex.x, x_min);
-		x_max = std::max(vertex.x, x_max);
-		y_min = std::min(vertex.y, y_min);
-		y_max = std::max(vertex.y, y_max);
-		z_min = std::min(vertex.z, z_min);
-		z_max = std::max(vertex.z, z_max);
+		ExtendAxis(x_min, x_max, vertex.x, vertex.x);
+		ExtendAxis(y_min, y_max, vertex.y, vertex.y);
+		ExtendAxis(z_min, z_max, vertex.z, vertex.z);
 	}
 
 	void Extend(const VertexXYM &vertex) {
-		x_min = std::min(vertex.x, x_min);
-		x_max = std::max(vertex.x, x_max);
-		y_min = std::min(vertex.y, y_min);
-		y_max = std::max(vertex.y, y_max);
-		m_min = std::min(vertex.m, m_min);
-		m_max = std::max(vertex.m, m_max);
+		ExtendAxis(x_min, x_max, vertex.x, vertex.x);
+		ExtendAxis(y_min, y_max, vertex.y, vertex.y);
+		ExtendAxis(m_min, m_max, vertex.m, vertex.m);
 	}
 
 	void Extend(const VertexXYZM &vertex) {
-		x_min = std::min(vertex.x, x_min);
-		x_max = std::max(vertex.x, x_max);
-		y_min = std::min(vertex.y, y_min);
-		y_max = std::max(vertex.y, y_max);
-		z_min = std::min(vertex.z, z_min);
-		z_max = std::max(vertex.z, z_max);
-		m_min = std::min(vertex.m, m_min);
-		m_max = std::max(vertex.m, m_max);
+		ExtendAxis(x_min, x_max, vertex.x, vertex.x);
+		ExtendAxis(y_min, y_max, vertex.y, vertex.y);
+		ExtendAxis(z_min, z_max, vertex.z, vertex.z);
+		ExtendAxis(m_min, m_max, vertex.m, vertex.m);
 	}
 
 	void Merge(const GeometryExtent &other) {
-		x_min = std::min(other.x_min, x_min);
-		y_min = std::min(other.y_min, y_min);
-		z_min = std::min(other.z_min, z_min);
-		m_min = std::min(other.m_min, m_min);
-
-		x_max = std::max(other.x_max, x_max);
-		y_max = std::max(other.y_max, y_max);
-		z_max = std::max(other.z_max, z_max);
-		m_max = std::max(other.m_max, m_max);
+		ExtendAxis(x_min, x_max, other.x_min, other.x_max);
+		ExtendAxis(y_min, y_max, other.y_min, other.y_max);
+		ExtendAxis(z_min, z_max, other.z_min, other.z_max);
+		ExtendAxis(m_min, m_max, other.m_min, other.m_max);
 	}
 
 	bool IntersectsXY(const GeometryExtent &other) const {
@@ -224,6 +207,17 @@ public:
 	double y_max;
 	double z_max;
 	double m_max;
+
+private:
+	static void ExtendAxis(double &min, double &max, double lower, double upper) {
+		if (std::isnan(lower) || std::isnan(upper)) {
+			min = UNKNOWN_MIN;
+			max = UNKNOWN_MAX;
+			return;
+		}
+		min = std::min(lower, min);
+		max = std::max(upper, max);
+	}
 };
 
 enum class GeometryStorageType : uint8_t {

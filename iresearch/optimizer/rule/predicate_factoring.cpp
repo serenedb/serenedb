@@ -101,7 +101,7 @@ static column_binding_map_t<std::vector<std::reference_wrapper<Expression>>> Get
 	for (auto &entry : remaining_binding_map) {
 		auto &seen = seen_predicates[entry.first];
 		for (auto &predicate : entry.second) {
-			seen.insert(predicate.get());
+			seen.emplace(predicate.get());
 		}
 	}
 
@@ -119,7 +119,7 @@ static column_binding_map_t<std::vector<std::reference_wrapper<Expression>>> Get
 			}
 			auto &seen = seen_predicates[entry.first];
 			for (auto &new_predicate : child_it->second) {
-				if (seen.insert(new_predicate.get()).second) {
+				if (seen.emplace(new_predicate.get()).second) {
 					entry.second.push_back(new_predicate.get());
 				}
 			}

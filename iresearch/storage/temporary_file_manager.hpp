@@ -11,7 +11,6 @@
 #include "iresearch/common/allocator.hpp"
 #include <array>
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/enum_class_hash.hpp"
 #include "iresearch/common/file_system.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/random_engine.hpp"
@@ -205,7 +204,7 @@ private:
 class TemporaryFileMap {
 private:
 	template <class T>
-	using temporary_buffer_size_map_t = irs::containers::NodeHashMap<TemporaryBufferSize, T, EnumClassHash>;
+	using temporary_buffer_size_map_t = irs::containers::NodeHashMap<TemporaryBufferSize, T>;
 	using temporary_file_map_t = irs::containers::NodeHashMap<idx_t, std::unique_ptr<TemporaryFileHandle>>;
 
 public:
@@ -363,7 +362,7 @@ private:
 	//! Map of block_id -> temporary file position
 	irs::containers::NodeHashMap<block_id_t, TemporaryFileIndex> used_blocks;
 	//! Map of TemporaryBufferSize -> manager of in-use temporary file indexes
-	irs::containers::NodeHashMap<TemporaryBufferSize, BlockIndexManager, EnumClassHash> index_managers;
+	irs::containers::NodeHashMap<TemporaryBufferSize, BlockIndexManager> index_managers;
 	//! The size in bytes of the temporary files that are currently alive
 	std::atomic<idx_t> &size_on_disk;
 	//! The max amount of disk space that can be used

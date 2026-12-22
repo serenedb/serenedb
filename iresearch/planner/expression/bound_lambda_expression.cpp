@@ -25,16 +25,13 @@ bool BoundLambdaExpression::Equals(const BaseExpression &other_p) const {
 		return false;
 	}
 	auto &other = other_p.Cast<BoundLambdaExpression>();
-	if (lambda_expr != other.lambda_expr && !Expression::Equals(*lambda_expr, *other.lambda_expr)) {
-		return false;
-	}
-	if (!Expression::ListEquals(captures, other.captures)) {
-		return false;
-	}
-	if (parameter_count != other.parameter_count) {
-		return false;
-	}
-	return true;
+	return parameter_count == other.parameter_count &&
+	       (lambda_expr == other.lambda_expr || Expression::Equals(*lambda_expr, *other.lambda_expr)) &&
+	       Expression::ListEquals(captures, other.captures);
+}
+
+absl::HashState BoundLambdaExpression::HashNode(absl::HashState state) const {
+	return absl::HashState::combine(Expression::HashNode(std::move(state)), parameter_count, *lambda_expr, captures);
 }
 
 std::unique_ptr<Expression> BoundLambdaExpression::Copy() const {

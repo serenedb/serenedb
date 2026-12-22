@@ -62,17 +62,10 @@ void SetOpAliasGatherer::GatherAliases(BoundStatement &stmt, const std::vector<i
 			continue;
 		}
 		idx_t index = reorder_idx[i];
-		// now check if the node is already in the set of expressions
-		auto expr_entry = bind_state.projection_map.find(*expr);
-		if (expr_entry != bind_state.projection_map.end()) {
-			// the node is in there
-			// repeat the same as with the alias: if there is an ambiguity we insert "-1"
-			if (expr_entry->second != index) {
-				bind_state.projection_map[*expr] = DConstants::INVALID_INDEX;
-			}
-		} else {
-			// not in there yet, just place it in there
-			bind_state.projection_map[*expr] = index;
+		const auto [entry, inserted] = bind_state.projection_map.try_emplace(ExpressionKey(*expr), index);
+		// if there is an ambiguity we insert "-1"
+		if (!inserted && entry->second != index) {
+			entry->second = DConstants::INVALID_INDEX;
 		}
 	}
 }

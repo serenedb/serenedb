@@ -10,6 +10,8 @@
 
 #include "iresearch/common/constants.hpp"
 
+#include <utility>
+
 namespace duckdb {
 
 //! CRTP base for strongly typed index wrappers
@@ -43,6 +45,11 @@ struct TypedIndex {
 	}
 	friend bool operator>=(const T &lhs, const T &rhs) {
 		return lhs.index >= rhs.index;
+	}
+
+	template <typename H>
+	friend H AbslHashValue(H state, const T &value) {
+		return H::combine(std::move(state), value.index);
 	}
 };
 

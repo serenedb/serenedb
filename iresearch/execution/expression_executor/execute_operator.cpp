@@ -4,7 +4,6 @@
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
@@ -112,7 +111,7 @@ struct InState : public ExpressionState {
 	bool use_set = false;
 	bool list_has_null = false;
 	std::unique_ptr<Vector> keys;
-	absl::flat_hash_set<string_t, StringHash, StringEquality> set;
+	absl::flat_hash_set<string_t> set;
 };
 
 } // namespace

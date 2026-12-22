@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
@@ -44,7 +43,7 @@ private:
 	VectorValidityIterator key_validity;
 	std::unique_ptr<Vector> sort_key_data;
 	std::unique_ptr<VectorIterator<string_t>> sort_keys;
-	absl::flat_hash_set<string_t, StringHash, StringEquality> seen;
+	absl::flat_hash_set<string_t> seen;
 };
 
 } // namespace duckdb

@@ -75,6 +75,12 @@ struct OrderByNode {
 	std::unique_ptr<ParsedExpression> expression;
 
 public:
+	bool operator==(const OrderByNode &other) const;
+	template <typename H>
+	friend H AbslHashValue(H state, const OrderByNode &order) {
+		return H::combine(std::move(state), order.type, order.null_order, order.expression);
+	}
+
 	std::string ToString() const;
 
 	void Serialize(Serializer &serializer) const;
@@ -117,6 +123,10 @@ public:
 
 public:
 	bool Equals(const ResultModifier &other) const override;
+	template <typename H>
+	friend H AbslHashValue(H state, const std::unique_ptr<OrderModifier> &modifier) {
+		return modifier ? H::combine(std::move(state), true, modifier->orders) : H::combine(std::move(state), false);
+	}
 	std::unique_ptr<ResultModifier> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;

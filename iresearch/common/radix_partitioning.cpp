@@ -133,9 +133,8 @@ void RadixPartitionedColumnData::InitializeAppendStateInternal(PartitionedColumn
 		partitions[i]->InitializeAppend(*state.partition_append_states[i]);
 		state.partition_buffers.emplace_back(CreatePartitionBuffer());
 	}
-
-	// Initialize fixed-size map
-	state.fixed_partition_entries.resize(RadixPartitioning::NumberOfPartitions(radix_bits));
+	state.chunk_rows.resize(num_partitions);
+	state.chunk_partitions.resize(num_partitions + 1);
 }
 
 void RadixPartitionedColumnData::ComputePartitionIndices(PartitionedColumnDataAppendState &state, DataChunk &input) {

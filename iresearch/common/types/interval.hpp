@@ -14,6 +14,7 @@
 #include "iresearch/common/numeric_utils.hpp"
 
 #include <limits>
+#include <utility>
 
 namespace duckdb {
 
@@ -296,18 +297,13 @@ interval_t interval_t::Normalize() const {
 	return result;
 }
 
+template <typename H>
+H AbslHashValue(H state, const interval_t &value) {
+	int64_t months;
+	int64_t days;
+	int64_t micros;
+	value.Normalize(months, days, micros);
+	return H::combine(std::move(state), months, days, micros);
+}
+
 } // namespace duckdb
-
-namespace std {
-template <>
-struct hash<duckdb::interval_t> {
-	size_t operator()(const duckdb::interval_t &val) const {
-		int64_t months, days, micros;
-		val.Normalize(months, days, micros);
-		using std::hash;
-
-		return hash<int32_t> {}(duckdb::UnsafeNumericCast<int32_t>(days)) ^
-		       hash<int32_t> {}(duckdb::UnsafeNumericCast<int32_t>(months)) ^ hash<int64_t> {}(micros);
-	}
-};
-} // namespace std

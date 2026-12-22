@@ -49,14 +49,11 @@ public:
 	Identifier GetName() const override;
 
 	bool Equals(const BaseExpression &other) const override;
-	using Expression::Hash;
+	absl::HashState HashNode(absl::HashState state) const override;
 	std::unique_ptr<Expression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
 	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
-
-protected:
-	hash_t NodeHash() const override;
 
 private:
 	//! Column index set by the binder, used to generate the final BoundReferenceExpression

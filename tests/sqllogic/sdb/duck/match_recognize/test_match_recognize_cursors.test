@@ -79,7 +79,7 @@ SELECT count(*), sum(n), sum(hash(c)) FROM (
     )
 )
 ----
-43543	195811	536611468996828047980025
+43543	195811	380679807607950117195841
 
 statement ok
 pragma threads=1;

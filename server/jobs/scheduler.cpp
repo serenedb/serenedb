@@ -21,6 +21,7 @@
 #include "jobs/scheduler.h"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/hash/hash.h>
 #include <absl/numeric/int128.h>
 #include <absl/strings/str_cat.h>
 #include <absl/time/clock.h>
@@ -36,7 +37,6 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/operator/date_trunc_operators.hpp>
 #include <iresearch/common/types/date.hpp>
-#include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/interval.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
@@ -105,8 +105,7 @@ int64_t Jitter(duckdb::idx_t seed, duckdb::timestamp_t slot, int64_t spread) {
   if (spread == 0) {
     return 0;
   }
-  const auto hash =
-    duckdb::CombineHash(duckdb::Hash(seed), duckdb::Hash(slot.value));
+  const auto hash = absl::HashOf(seed, slot.value);
   return static_cast<int64_t>(hash % static_cast<uint64_t>(spread)) -
          spread / 2;
 }

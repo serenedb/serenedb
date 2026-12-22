@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/common/types.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include <vector>

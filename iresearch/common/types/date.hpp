@@ -242,16 +242,9 @@ private:
 	static void ExtractYearOffset(int32_t &n, int32_t &year, int32_t &year_offset);
 };
 
+template <typename H>
+H AbslHashValue(H state, const date_t &value) {
+	return H::combine(std::move(state), value.days);
+}
+
 } // namespace duckdb
-
-namespace std {
-
-//! Date
-template <>
-struct hash<duckdb::date_t> {
-	std::size_t operator()(const duckdb::date_t &k) const {
-		using std::hash;
-		return hash<int32_t>()((int32_t)k);
-	}
-};
-} // namespace std

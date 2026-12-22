@@ -9,6 +9,9 @@
 #pragma once
 
 #include "iresearch/json/json_common.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+
+#include <string_view>
 
 namespace duckdb {
 
@@ -81,7 +84,7 @@ public:
 	LogicalTypeId type = LogicalTypeId::INVALID;
 
 	//! Map to children and children
-	json_key_map_t<idx_t> key_map;
+	irs::containers::FlatHashMap<std::string_view, idx_t> key_map;
 	std::vector<JSONStructureNode> children;
 
 	//! Candidate types (if auto-detecting and type == LogicalTypeId::VARCHAR)

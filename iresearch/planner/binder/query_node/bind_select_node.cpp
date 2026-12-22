@@ -581,7 +581,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 			    *bind_context.PositionToColumn(expr->Cast<PositionalReferenceExpression>()));
 		}
 		if (has_modifiers) {
-			bind_state.projection_map[*expr] = i;
+			bind_state.projection_map[ExpressionKey(*expr)] = i;
 		}
 		if (has_modifiers || has_alias[i] || !expr->HasSubquery()) {
 			bind_state.original_expressions.push_back(expr->Copy());

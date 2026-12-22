@@ -157,7 +157,10 @@ struct QualifiedName {
 	//! Render only the qualification (every component before the name), with a trailing "." after each component
 	std::string QualificationToString(QualifiedNameToStringMode mode = QualifiedNameToStringMode::DEFAULT) const;
 
-	hash_t Hash() const;
+	template <typename H>
+	friend H AbslHashValue(H state, const QualifiedName &name) {
+		return H::combine(std::move(state), name.path);
+	}
 	bool operator==(const QualifiedName &rhs) const;
 	bool operator!=(const QualifiedName &rhs) const;
 
@@ -193,6 +196,11 @@ struct QualifiedColumnName {
 	bool IsQualified() const;
 
 	bool operator==(const QualifiedColumnName &rhs) const;
+	template <typename H>
+	friend H AbslHashValue(H state, const QualifiedColumnName &name) {
+		// hash only on the column name - since we match based on the shortest possible match
+		return H::combine(std::move(state), name.column);
+	}
 };
 
 } // namespace duckdb

@@ -97,9 +97,9 @@ SELECT date_part(['year','month','day','era','dayofyear','week','isoyear'], '202
 (1445,12,9,0,334,48,1445)
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1950-01-01 12:00:00+00'::TIMESTAMPTZ, '2050-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 5 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1950-01-01 12:00:00+00'::TIMESTAMPTZ, '2050-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 5 DAY) t(ts)
 ----
-7306	67594305393640859729195
+7306	22cfa2cdf394535085573161d862cbe7
 
 # islamic rgsa
 statement ok
@@ -139,6 +139,6 @@ SELECT date_part(['year','month','day','era','dayofyear','week','isoyear'], '202
 (1445,12,9,0,334,48,1445)
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1950-01-01 12:00:00+00'::TIMESTAMPTZ, '2050-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 5 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1950-01-01 12:00:00+00'::TIMESTAMPTZ, '2050-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 5 DAY) t(ts)
 ----
-7306	67594305393640859729195
+7306	22cfa2cdf394535085573161d862cbe7

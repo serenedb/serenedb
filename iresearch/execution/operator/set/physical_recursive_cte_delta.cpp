@@ -1,10 +1,11 @@
 #include "iresearch/execution/operator/set/physical_recursive_cte_delta.hpp"
 
 #include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/operator/set/physical_recursive_cte_state.hpp"
 #include "iresearch/main/client_context.hpp"
+
+#include <absl/hash/hash.h>
 
 namespace duckdb {
 
@@ -52,7 +53,7 @@ bool RecursiveCTEGroupAddressSet::Insert(data_ptr_t address) {
 	if (entries.empty() || occupied_slots.size() + 1 > entries.size() / 2) {
 		Resize(entries.empty() ? 8 : entries.size() * 2);
 	}
-	auto entry = Hash(CastPointerToValue(address)) & (entries.size() - 1);
+	auto entry = absl::TableHash(address) & (entries.size() - 1);
 	while (entries[entry]) {
 		if (entries[entry] == address) {
 			return false;
@@ -68,7 +69,7 @@ bool RecursiveCTEGroupAddressSet::Contains(data_ptr_t address) const {
 	if (occupied_slots.empty()) {
 		return false;
 	}
-	auto entry = Hash(CastPointerToValue(address)) & (entries.size() - 1);
+	auto entry = absl::TableHash(address) & (entries.size() - 1);
 	while (entries[entry]) {
 		if (entries[entry] == address) {
 			return true;

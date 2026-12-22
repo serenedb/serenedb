@@ -26,6 +26,8 @@
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 static constexpr idx_t LINEAR_SCAN_LIMIT = 32;
@@ -51,8 +53,11 @@ bool ListDistinctStrings::TryExecute(DataChunk &args, Vector &result) {
 		auto list = writer.WriteDynamicList();
 		const auto length = entry.GetListLength();
 		const bool linear = length <= LINEAR_SCAN_LIMIT;
-		seen.clear();
-		seen_set.clear();
+		if (linear) {
+			seen.clear();
+		} else {
+			seen_set.clear();
+		}
 		for (idx_t i = 0; i < length; i++) {
 			auto element = entry.GetChildValue(i);
 			if (!element.IsValid()) {
@@ -60,14 +65,7 @@ bool ListDistinctStrings::TryExecute(DataChunk &args, Vector &result) {
 			}
 			auto value = element.GetValue();
 			if (linear) {
-				bool duplicate = false;
-				for (auto &previous : seen) {
-					if (previous == value) {
-						duplicate = true;
-						break;
-					}
-				}
-				if (duplicate) {
+				if (absl::c_linear_search(seen, value)) {
 					continue;
 				}
 				seen.push_back(value);

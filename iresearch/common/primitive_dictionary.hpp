@@ -12,6 +12,8 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 
+#include <absl/hash/hash.h>
+
 namespace duckdb {
 
 struct ParquetOperatorPageState;
@@ -166,7 +168,7 @@ public:
 	}
 	//! Look up a value in the dictionary using linear probing
 	primitive_dictionary_entry_t &Lookup(const SRC &value) const {
-		auto offset = Hash(value) & capacity_mask;
+		auto offset = absl::TableHash(value) & capacity_mask;
 		while (!dictionary[offset].IsEmpty() && dictionary[offset].value != value) {
 			++offset &= capacity_mask;
 		}
@@ -188,7 +190,7 @@ private:
 			if (entry.IsEmpty()) {
 				continue;
 			}
-			auto offset = Hash(entry.value) & grown_mask;
+			auto offset = absl::TableHash(entry.value) & grown_mask;
 			while (!grown_dictionary[offset].IsEmpty()) {
 				++offset &= grown_mask;
 			}

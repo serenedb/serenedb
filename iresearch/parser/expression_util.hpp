@@ -26,8 +26,6 @@ public:
 private:
 	template <class T>
 	static bool ExpressionListEquals(const std::vector<std::unique_ptr<T>> &a, const std::vector<std::unique_ptr<T>> &b);
-	template <class T>
-	static bool ExpressionSetEquals(const std::vector<std::unique_ptr<T>> &a, const std::vector<std::unique_ptr<T>> &b);
 };
 
 } // namespace duckdb

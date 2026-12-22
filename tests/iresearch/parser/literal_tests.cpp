@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/hash/hash.h>
+
 #include <cstdint>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
@@ -171,7 +173,7 @@ TEST(LiteralTest, IntegerSpellingsOfOneValueAreEqual) {
       SCOPED_TRACE(text);
       const auto literal = Literal::Number(text);
       EXPECT_TRUE(literal == first);
-      EXPECT_EQ(literal.Hash(), first.Hash());
+      EXPECT_EQ(absl::HashOf(literal), absl::HashOf(first));
     }
   }
   EXPECT_FALSE(Literal::Number("16") == Literal::Number("-16"));

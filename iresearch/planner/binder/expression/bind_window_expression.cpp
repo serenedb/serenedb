@@ -10,6 +10,7 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
+#include "iresearch/parser/expression_map.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -328,8 +329,11 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 	auto result =
 	    std::make_unique<BoundWindowExpression>(sql_type, std::move(aggregate), std::move(window_func), std::move(bind_info));
 	result->GetChildrenMutable() = std::move(children);
+	expression_set_t distinct_partitions;
 	for (auto &bound_partition : bound_partitions) {
-		result->PartitionsMutable().push_back(std::move(bound_partition));
+		if (distinct_partitions.insert(ExpressionKey(*bound_partition)).second) {
+			result->PartitionsMutable().push_back(std::move(bound_partition));
+		}
 	}
 	result->IgnoreNullsMutable() = window.IgnoreNulls();
 	result->DistinctMutable() = window.Distinct();

@@ -32,35 +32,10 @@ bool CanDepend(Catalog &dependent, Catalog &subject) {
 	return &dependent == &subject || (dependent.CrossCatalogDependencies() && subject.CrossCatalogDependencies());
 }
 
-uint64_t LogicalDependencyHashFunction::operator()(const LogicalDependency &a) const {
-	auto &name = a.entry.name;
-	auto &type = a.entry.type;
-	auto &catalog = a.catalog;
-
-	hash_t hash = duckdb::Hash(name.c_str());
-	for (auto &schema : a.entry.schema_path) {
-		hash = CombineHash(hash, duckdb::Hash(schema.c_str()));
-	}
-	hash = CombineHash(hash, duckdb::Hash(catalog.c_str()));
-	hash = CombineHash(hash, duckdb::Hash<uint8_t>(static_cast<uint8_t>(type)));
-	return hash;
-}
-
-bool LogicalDependencyEquality::operator()(const LogicalDependency &a, const LogicalDependency &b) const {
-	IdentifierEquality same(true);
-	if (a.entry.type != b.entry.type) {
-		return false;
-	}
-	if (!same(a.entry.name, b.entry.name)) {
-		return false;
-	}
-	if (!CatalogEntryInfo::SamePath(a.entry.schema_path, b.entry.schema_path)) {
-		return false;
-	}
-	if (!same(a.catalog, b.catalog)) {
-		return false;
-	}
-	return true;
+bool LogicalDependency::operator==(const LogicalDependency &other) const {
+	const IdentifierEquality same(true);
+	return entry.type == other.entry.type && same(entry.name, other.entry.name) &&
+	       CatalogEntryInfo::SamePath(entry.schema_path, other.entry.schema_path) && same(catalog, other.catalog);
 }
 
 LogicalDependency::LogicalDependency(CatalogEntry &entry) {
@@ -92,40 +67,25 @@ void LogicalDependencyList::AddDependency(CatalogEntry &entry, DependencyDepende
 }
 
 void LogicalDependencyList::AddDependency(const LogicalDependency &entry) {
-	auto it = set.find(entry);
-	if (it == set.end()) {
-		set.insert(entry);
+	const auto [it, inserted] = set.insert(entry);
+	if (inserted) {
 		return;
 	}
 	// Merge flags instead of discarding the new ones - the same subject can be depended on for multiple reasons
-	auto merged = *it;
+	auto node = set.extract(it);
+	auto &merged = node.value();
 	merged.flags.Apply(entry.flags);
-	merged.owned_by = merged.owned_by || entry.owned_by;
+	merged.owned_by |= entry.owned_by;
 	merged.subdependencies.insert(entry.subdependencies.begin(), entry.subdependencies.end());
-	set.erase(it);
-	set.insert(std::move(merged));
+	set.insert(std::move(node));
 }
 
-bool LogicalDependencyList::Contains(CatalogEntry &entry_p) {
-	LogicalDependency logical_entry(entry_p);
-	return set.count(logical_entry);
+bool LogicalDependencyList::Contains(CatalogEntry &entry) {
+	return set.contains(LogicalDependency(entry));
 }
 
 const LogicalDependencyList::create_info_set_t &LogicalDependencyList::Set() const {
 	return set;
-}
-
-bool LogicalDependencyList::operator==(const LogicalDependencyList &other) const {
-	if (set.size() != other.set.size()) {
-		return false;
-	}
-
-	for (auto &entry : set) {
-		if (!other.set.count(entry)) {
-			return false;
-		}
-	}
-	return true;
 }
 
 } // namespace duckdb

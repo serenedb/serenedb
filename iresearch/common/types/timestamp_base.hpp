@@ -10,6 +10,8 @@
 
 #include "iresearch/common/limits.hpp"
 
+#include <utility>
+
 namespace duckdb {
 
 template <int64_t P, bool Z>
@@ -99,52 +101,9 @@ using timestamp_tz_us_t = timestamp_base_t<1000000, true>;
 //! It is physically the same as timestamp_ns_t, both hold nanoseconds since epoch.
 using timestamp_tz_ns_t = timestamp_base_t<1000000000, true>;
 
+template <typename H, int64_t P, bool Z>
+H AbslHashValue(H state, const timestamp_base_t<P, Z> &value) {
+	return H::combine(std::move(state), value.value);
+}
+
 } // namespace duckdb
-
-namespace std {
-
-//! Timestamp
-template <>
-struct hash<duckdb::timestamp_t> {
-	std::size_t operator()(const duckdb::timestamp_t &k) const {
-		using std::hash;
-		return hash<int64_t>()((int64_t)k);
-	}
-};
-template <>
-struct hash<duckdb::timestamp_ms_t> {
-	std::size_t operator()(const duckdb::timestamp_ms_t &k) const {
-		using std::hash;
-		return hash<int64_t>()((int64_t)k);
-	}
-};
-template <>
-struct hash<duckdb::timestamp_ns_t> {
-	std::size_t operator()(const duckdb::timestamp_ns_t &k) const {
-		using std::hash;
-		return hash<int64_t>()((int64_t)k);
-	}
-};
-template <>
-struct hash<duckdb::timestamp_sec_t> {
-	std::size_t operator()(const duckdb::timestamp_sec_t &k) const {
-		using std::hash;
-		return hash<int64_t>()((int64_t)k);
-	}
-};
-template <>
-struct hash<duckdb::timestamp_tz_t> {
-	std::size_t operator()(const duckdb::timestamp_tz_t &k) const {
-		using std::hash;
-		return hash<int64_t>()((int64_t)k);
-	}
-};
-template <>
-struct hash<duckdb::timestamp_tz_ns_t> {
-	std::size_t operator()(const duckdb::timestamp_tz_ns_t &k) const {
-		using std::hash;
-		return hash<int64_t>()((int64_t)k);
-	}
-};
-
-} // namespace std

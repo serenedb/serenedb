@@ -83,6 +83,11 @@ public:
 		//! FIXME: does it make sense to check children here?
 		return index < rhs.index;
 	}
+	template <typename H>
+	friend H AbslHashValue(H state, const ColumnIndex &value) {
+		state = H::combine(std::move(state), value.type, value.index_type, value.child_indexes, value.has_index);
+		return value.has_index ? H::combine(std::move(state), value.index) : H::combine(std::move(state), value.field);
+	}
 
 public:
 	bool HasPrimaryIndex() const {

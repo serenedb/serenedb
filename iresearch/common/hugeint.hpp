@@ -8,6 +8,7 @@
 
 #include <absl/numeric/int128.h>
 #include <bit>
+#include <utility>
 
 namespace duckdb {
 
@@ -232,14 +233,9 @@ private:
 	}
 };
 
-} // namespace duckdb
+template <typename H>
+H AbslHashValue(H state, const hugeint_t &value) {
+	return H::combine(std::move(state), value.lower, value.upper);
+}
 
-namespace std {
-template <>
-struct hash<duckdb::hugeint_t> {
-	size_t operator()(const duckdb::hugeint_t &val) const {
-		using std::hash;
-		return hash<int64_t> {}(val.upper) ^ hash<uint64_t> {}(val.lower);
-	}
-};
-} // namespace std
+} // namespace duckdb

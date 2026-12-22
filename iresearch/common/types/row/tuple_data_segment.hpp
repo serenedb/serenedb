@@ -10,7 +10,6 @@
 
 #include "iresearch/common/common.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/perfect_map_set.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <vector>
 #include "iresearch/storage/buffer/buffer_handle.hpp"

@@ -290,8 +290,8 @@ void RunFunction(benchmark::State& state, const std::string& data) {
       const std::string_view token{data.data() + begin, end - begin};
       if (to_lower) {
         lowered.resize(token.size());
-        absl::ascii_internal::AsciiStrToLower(lowered.data(), token.data(),
-                                              token.size());
+        absl::ascii_internal::AsciiStrToLower(lowered.data(),
+                                              {token.data(), token.size()});
         benchmark::DoNotOptimize(lowered);
       } else {
         benchmark::DoNotOptimize(token);
@@ -331,8 +331,8 @@ void RunEmit(benchmark::State& state, const std::string& data) {
   for (auto _ : state) {
     const char* src = data.data();
     if constexpr (F == Fold::PerValueAbsl) {
-      absl::ascii_internal::AsciiStrToLower(value.data(), data.data(),
-                                            data.size());
+      absl::ascii_internal::AsciiStrToLower(value.data(),
+                                            {data.data(), data.size()});
       src = value.data();
     }
     size_t at = 0;
@@ -342,7 +342,7 @@ void RunEmit(benchmark::State& state, const std::string& data) {
         const size_t n = end - begin;
         char* dst = out.data() + at;
         if constexpr (F == Fold::PerTokenAbsl) {
-          absl::ascii_internal::AsciiStrToLower(dst, src + begin, n);
+          absl::ascii_internal::AsciiStrToLower(dst, {src + begin, n});
         } else if constexpr (F == Fold::PerTokenExact) {
           irs::analysis::casing::CaseConvertAsciiExact<true>(dst, src + begin,
                                                              n);

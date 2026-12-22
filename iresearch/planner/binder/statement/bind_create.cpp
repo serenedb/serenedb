@@ -646,33 +646,7 @@ idx_t Binder::MergeMacroOverloads(CreateInfo &info) {
 }
 
 SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
-	//! Set to identify exact matches in macro overloads
-	struct VectorOfLogicalTypeHash {
-		std::size_t operator()(const std::vector<LogicalType> &k) const {
-			auto hash = std::hash<size_t>()(k.size());
-			for (auto &type : k) {
-				hash = CombineHash(hash, type.Hash());
-			}
-			return hash;
-		}
-	};
-
-	struct VectorOfLogicalTypeEquality {
-		bool operator()(const std::vector<LogicalType> &a, const std::vector<LogicalType> &b) const {
-			if (a.size() != b.size()) {
-				return false;
-			}
-			for (idx_t i = 0; i < a.size(); i++) {
-				if (a[i] != b[i]) {
-					return false;
-				}
-			}
-			return true;
-		}
-	};
-
-	using vector_of_logical_type_set_t =
-	    irs::containers::NodeHashSet<std::vector<LogicalType>, VectorOfLogicalTypeHash, VectorOfLogicalTypeEquality>;
+	using vector_of_logical_type_set_t = irs::containers::NodeHashSet<std::vector<LogicalType>>;
 
 	// Bind the catalog/schema
 	SearchSchema(info);

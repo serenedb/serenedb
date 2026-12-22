@@ -4,7 +4,6 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 

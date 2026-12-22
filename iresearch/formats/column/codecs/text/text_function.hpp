@@ -132,7 +132,7 @@ IRS_NO_INLINE void CutRows(Compression& builder, const Config& config,
                            const Values& values, uint64_t begin, uint64_t end,
                            uint32_t target, Segment& seg) {
   const std::span<const uint32_t> codes = values.codes;
-  const std::span<const duckdb::string_t* const> distinct = values.distinct;
+  const std::span<const duckdb::string_t> distinct = values.distinct;
   builder.InitCompression(config, begin, distinct.size(), seg);
   for (auto row = begin; row < end;) {
     builder.Compress(codes[row++], distinct);

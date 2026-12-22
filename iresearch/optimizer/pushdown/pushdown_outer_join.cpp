@@ -4,6 +4,9 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 
+#include <functional>
+#include <span>
+
 namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
@@ -16,56 +19,43 @@ using Filter = FilterPushdown::Filter;
 //! `FlattenedCoalesce::Of({a, coalesce(b, c)}) == FlattenedCoalesce.Of({a, b, c})`
 struct FlattenedCoalesce {
 public:
-	std::vector<std::reference_wrapper<Expression>> args;
+	std::vector<ExpressionKey<Expression>> args;
 
-	bool operator==(const FlattenedCoalesce &other) const {
-		if (args.size() != other.args.size()) {
-			return false;
-		}
+	bool operator==(const FlattenedCoalesce &other) const = default;
 
-		for (idx_t i = 0; i < args.size(); i++) {
-			if (!args[i].get().Equals(other.args[i].get())) {
-				return false;
-			}
-		}
-
-		return true;
+	template <typename H>
+	friend H AbslHashValue(H state, const FlattenedCoalesce &coalesce) {
+		return H::combine(std::move(state), coalesce.args);
 	}
 
-	static FlattenedCoalesce Of(const std::vector<std::reference_wrapper<Expression>> &expressions) {
-		std::vector<std::reference_wrapper<Expression>> args {};
-		for (auto expr : expressions) {
-			EnumerateFlattenedCoalesceArgs(expr, [&](Expression &arg) { args.push_back(arg); });
+	static FlattenedCoalesce Of(std::span<const std::reference_wrapper<const Expression>> expressions) {
+		FlattenedCoalesce result;
+		for (const Expression &expr : expressions) {
+			result.AddArgs(expr);
 		}
-		return {args};
+		return result;
 	}
 
 private:
-	static void EnumerateFlattenedCoalesceArgs(Expression &expr, const std::function<void(Expression &arg)> &callback) {
+	void AddArgs(const Expression &expr) {
 		if (expr.GetExpressionType() == ExpressionType::OPERATOR_COALESCE) {
-			ExpressionIterator::EnumerateChildren(
-			    expr, [&](Expression &arg) { EnumerateFlattenedCoalesceArgs(arg, callback); });
+			ExpressionIterator::EnumerateChildren(expr, [&](const Expression &arg) { AddArgs(arg); });
 		} else {
-			callback(expr);
+			args.emplace_back(expr);
 		}
 	}
 };
 
-struct FlattenedCoalesceHash {
-	hash_t operator()(const FlattenedCoalesce &coalesce) const {
-		hash_t hash = 0;
-		for (auto arg : coalesce.args) {
-			hash = CombineHash(hash, arg.get().Hash());
-		}
-		return hash;
-	}
-};
+static bool ContainsCoalesce(const expression_set_t &coalesce_exprs, const Expression &expr) {
+	return expr.GetExpressionType() == ExpressionType::OPERATOR_COALESCE &&
+	       coalesce_exprs.contains(ExpressionKey(expr));
+}
 
 //! Replace all occurrences of `exprs_to_replace` in `expr` with `replacement_expr`
 static std::unique_ptr<Expression> ReplaceIn(std::unique_ptr<Expression> expr, const expression_set_t &exprs_to_replace,
                                         const Expression &replacement_expr) {
 	ExpressionIterator::EnumerateExpression(expr, [&](std::unique_ptr<Expression> &sub_expr) {
-		if (exprs_to_replace.find(*sub_expr) != exprs_to_replace.end()) {
+		if (ContainsCoalesce(exprs_to_replace, *sub_expr)) {
 			sub_expr = replacement_expr.Copy();
 		}
 	});
@@ -79,7 +69,7 @@ static bool ExprIsFunctionOnlyOf(const Expression &expr, const expression_set_t 
 	auto expr_to_check = expr.Copy();
 
 	ExpressionIterator::EnumerateExpression(expr_to_check, [&](std::unique_ptr<Expression> &sub_expr) {
-		if (args.find(*sub_expr) != args.end()) {
+		if (ContainsCoalesce(args, *sub_expr)) {
 			auto null_value = std::make_unique<BoundConstantExpression>(Value(sub_expr->GetReturnType()));
 			sub_expr = std::move(null_value);
 		}
@@ -99,19 +89,15 @@ PushDownFiltersOnCoalescedEqualJoinKeys(std::vector<std::unique_ptr<Filter>> &fi
                                         const std::function<void(std::unique_ptr<Expression> filter)> &pushdown_right) {
 	// Generate set of all possible coalesced join keys expressions to later
 	// discover filters on such expressions which are candidates for pushdown
-	irs::containers::NodeHashMap<FlattenedCoalesce, std::reference_wrapper<const JoinCondition>, FlattenedCoalesceHash>
+	irs::containers::NodeHashMap<FlattenedCoalesce, std::reference_wrapper<const JoinCondition>>
 	    join_cond_by_coalesced_join_keys;
 
 	for (auto &cond : join_conditions) {
 		if (cond.IsComparison() && cond.GetComparisonType() == ExpressionType::COMPARE_EQUAL) {
 			auto &left = cond.GetLHS();
 			auto &right = cond.GetRHS();
-			auto coalesce_left_right = FlattenedCoalesce::Of({std::ref(left), std::ref(right)});
-			auto coalesce_right_left = FlattenedCoalesce::Of({std::ref(right), std::ref(left)});
-			join_cond_by_coalesced_join_keys.emplace(coalesce_left_right, std::ref(cond));
-			join_cond_by_coalesced_join_keys.emplace(coalesce_right_left, std::ref(cond));
-			join_cond_by_coalesced_join_keys.emplace(coalesce_left_right, std::ref(cond));
-			join_cond_by_coalesced_join_keys.emplace(coalesce_right_left, std::ref(cond));
+			join_cond_by_coalesced_join_keys.emplace(FlattenedCoalesce::Of({left, right}), cond);
+			join_cond_by_coalesced_join_keys.emplace(FlattenedCoalesce::Of({right, left}), cond);
 		}
 	}
 
@@ -138,8 +124,7 @@ PushDownFiltersOnCoalescedEqualJoinKeys(std::vector<std::unique_ptr<Filter>> &fi
 				return;
 			}
 
-			auto sub_expr_flattened_coalesce = FlattenedCoalesce::Of({sub_expr});
-			auto join_cond_it = join_cond_by_coalesced_join_keys.find(sub_expr_flattened_coalesce);
+			auto join_cond_it = join_cond_by_coalesced_join_keys.find(FlattenedCoalesce::Of({sub_expr}));
 			if (join_cond_it == join_cond_by_coalesced_join_keys.end()) {
 				return;
 			}
@@ -151,7 +136,7 @@ PushDownFiltersOnCoalescedEqualJoinKeys(std::vector<std::unique_ptr<Filter>> &fi
 			}
 
 			join_cond_ptr = new_join_cond_ptr;
-			coalesce_exprs_to_replace.insert(sub_expr);
+			coalesce_exprs_to_replace.emplace(sub_expr);
 		});
 
 		if (coalesce_exprs_to_replace.empty() || many_non_equivalent_coalesce_exprs ||

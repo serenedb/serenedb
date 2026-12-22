@@ -112,9 +112,9 @@ SELECT date_part(['year','month','day','era','dayofyear','week','isoyear'], '202
 (41,5,10,78,127,18,2024)
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 5 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 5 DAY) t(ts)
 ----
-14610	135157634957480441469538
+14610	5b3c6595fc73c1fc8e25a724edd37546
 
 query
 SELECT y, count(distinct m) FROM (SELECT year(ts) y, month(ts) m FROM generate_series('2020-01-01 12:00:00+00'::TIMESTAMPTZ, '2030-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 1 DAY) t(ts)) GROUP BY ALL ORDER BY ALL
@@ -186,11 +186,11 @@ SELECT date_part(['year','month','day','era','dayofyear','week','isoyear'], '202
 (41,5,10,78,127,18,2024)
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1880-01-01 12:00:00+00'::TIMESTAMPTZ, '1930-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 3 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1880-01-01 12:00:00+00'::TIMESTAMPTZ, '1930-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 3 DAY) t(ts)
 ----
-6088	55481525822251398986757
+6088	6b9a5955330a788ac5963e1060786fb7
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1950-01-01 12:00:00+00'::TIMESTAMPTZ, '2050-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 5 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1950-01-01 12:00:00+00'::TIMESTAMPTZ, '2050-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 5 DAY) t(ts)
 ----
-7306	67359559255948659926973
+7306	aaa858fdc052c8fed45333860dd61815

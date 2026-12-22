@@ -934,7 +934,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 	reference_map_t<LogicalOperator, std::vector<JoinCondition>> operator_conditions;
 	expression_set_t filter_set;
 	auto is_new_filter = [&](const Expression &expr) {
-		return expr.IsVolatile() || filter_set.insert(expr).second;
+		return expr.IsVolatile() || filter_set.emplace(expr).second;
 	};
 	auto normalize_conditions = [&](LogicalComparisonJoin &join, const column_binding_set_t &semantic_left_bindings,
 	                                const column_binding_set_t &semantic_right_bindings) {

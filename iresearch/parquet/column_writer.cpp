@@ -1,8 +1,5 @@
 #include "iresearch/parquet/column_writer.hpp"
 
-#include <cmath>
-#include <limits>
-#include <type_traits>
 #include <utility>
 
 #include "iresearch/utils/containers/reserve.hpp"
@@ -22,8 +19,7 @@
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types/datetime.hpp"
-#include "iresearch/common/types/double_na_equal.hpp"
-#include "iresearch/common/types/hash.hpp"
+#include "iresearch/common/types/float_bits.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
@@ -506,10 +502,10 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(ClientContext 
 	case LogicalTypeId::UBIGINT:
 		return std::make_unique<StandardColumnWriter<uint64_t, uint64_t>>(writer, std::move(schema), path_in_schema);
 	case LogicalTypeId::FLOAT:
-		return std::make_unique<StandardColumnWriter<float_na_equal, float, FloatingPointOperator>>(writer, std::move(schema),
-		                                                                                     path_in_schema);
+		return std::make_unique<StandardColumnWriter<FloatBits<float>, float, FloatingPointOperator>>(
+		    writer, std::move(schema), path_in_schema);
 	case LogicalTypeId::DOUBLE:
-		return std::make_unique<StandardColumnWriter<double_na_equal, double, FloatingPointOperator>>(
+		return std::make_unique<StandardColumnWriter<FloatBits<double>, double, FloatingPointOperator>>(
 		    writer, std::move(schema), path_in_schema);
 	case LogicalTypeId::DECIMAL:
 		switch (type.InternalType()) {
@@ -545,64 +541,6 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(ClientContext 
 	default:
 		throw InternalException("Unsupported type \"%s\" in Parquet writer", type.ToString());
 	}
-}
-
-template <>
-struct NumericLimits<float_na_equal> {
-	static constexpr float Minimum() {
-		return NumericLimits<float>::Minimum();
-	};
-	static constexpr float Maximum() {
-		return NumericLimits<float>::Maximum();
-	};
-	static constexpr bool IsSigned() {
-		return std::is_signed<float>::value;
-	}
-	static constexpr bool IsIntegral() {
-		return std::is_integral<float>::value;
-	}
-};
-
-template <>
-struct NumericLimits<double_na_equal> {
-	static constexpr double Minimum() {
-		return NumericLimits<double>::Minimum();
-	};
-	static constexpr double Maximum() {
-		return NumericLimits<double>::Maximum();
-	};
-	static constexpr bool IsSigned() {
-		return std::is_signed<double>::value;
-	}
-	static constexpr bool IsIntegral() {
-		return std::is_integral<double>::value;
-	}
-};
-
-template <>
-hash_t Hash(ParquetIntervalTargetType val) {
-	return Hash(const_char_ptr_cast(val.bytes), ParquetIntervalTargetType::PARQUET_INTERVAL_SIZE);
-}
-
-template <>
-hash_t Hash(ParquetUUIDTargetType val) {
-	return Hash(const_char_ptr_cast(val.bytes), ParquetUUIDTargetType::PARQUET_UUID_SIZE);
-}
-
-template <>
-hash_t Hash(float_na_equal val) {
-	if (std::isnan(val.val)) {
-		return Hash<float>(std::numeric_limits<float>::quiet_NaN());
-	}
-	return Hash<float>(val.val);
-}
-
-template <>
-hash_t Hash(double_na_equal val) {
-	if (std::isnan(val.val)) {
-		return Hash<double>(std::numeric_limits<double>::quiet_NaN());
-	}
-	return Hash<double>(val.val);
 }
 
 } // namespace duckdb

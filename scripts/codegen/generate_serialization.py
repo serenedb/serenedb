@@ -289,9 +289,8 @@ supported_member_entries = [
     "version",
     "serialize_condition",
     "required_until",
-    # equality/hash generation annotations (used by generate_util.py)
+    # equality/hash generation annotation (used by generate_util.py)
     "equals_skip",
-    "hash_skip",
     # skip (de)serialization entirely (member only exists for equals/hash/copy generation)
     "serialize_skip",
     # accessor annotations (used by generate_util.py for Children/ChildrenMutable generation)

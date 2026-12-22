@@ -326,13 +326,14 @@ static void RejectMatcherFields(const Expression &expr, TableIndex match_number_
 //! Record a column the matcher is handed per row, or report where it already is
 static idx_t AddMatcherInput(const std::unique_ptr<Expression> &column, std::vector<std::unique_ptr<Expression>> &children,
                              expression_map_t<idx_t> &child_index) {
-	auto entry = child_index.find(*column);
+	const ExpressionKey key(*column);
+	auto entry = child_index.find(key);
 	if (entry != child_index.end()) {
 		return entry->second;
 	}
 	const auto index = children.size();
 	children.push_back(column->Copy());
-	child_index[*children.back()] = index;
+	child_index.emplace(key.ForCopy(*children.back()), index);
 	return index;
 }
 

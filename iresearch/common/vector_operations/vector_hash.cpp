@@ -3,542 +3,523 @@
 // Description: This file contains the vectorized hash implementations
 //===--------------------------------------------------------------------===//
 
+#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/vector/array_vector.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/types/null_value.hpp"
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/simd.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
+#include <absl/hash/stable_hash.h>
+
+#include <algorithm>
+#include <cstring>
+#include <memory>
+#include <span>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace duckdb {
-
 namespace {
 
-struct HashOp {
-	static const hash_t NULL_HASH = 0xbf58476d1ce4e5b9;
+namespace stable = absl::stable_hash;
 
-	template <class T>
-	static hash_t Operation(T input, bool is_null) {
-		return is_null ? NULL_HASH : duckdb::Hash<T>(input);
-	}
+constexpr idx_t kChunk = 128;
+
+alignas(64) constexpr hash_t kZeros[kChunk] = {};
+
+struct Kernels {
+	void (*hash_words)(const hash_t *__restrict words, idx_t count, hash_t *__restrict out);
+	void (*hash_blocks)(const uint64_t *__restrict blocks, idx_t count, hash_t *__restrict out);
+	void (*hash_groups)(const hash_t *const *words, idx_t columns, idx_t count, hash_t *out);
 };
 
-struct CachedHashOp {
-	template <class T>
-	static hash_t Operation(T) {
-		throw InternalException("CachedHashOp::Operation called on non-hash input");
-	}
-};
-
-template <>
-hash_t CachedHashOp::Operation(hash_t input) {
-	return input;
-}
-
-hash_t CombineHashScalar(hash_t a, hash_t b) {
-	a ^= a >> 32;
-	a *= 0xd6e8feb86659fd93U;
-	return a ^ b;
-}
-
-template <bool HAS_RSEL, bool HAS_SEL_VECTOR, class T, bool INPUT_IS_ALREADY_HASH>
-void TightLoopHash(const T *__restrict ldata, hash_t *__restrict result_data, const SelectionVector *rsel, idx_t count,
-                   const SelectionVector *__restrict sel_vector, const ValidityMask &mask) {
-	if (mask.CanHaveNull()) {
-		for (idx_t i = 0; i < count; i++) {
-			auto ridx = HAS_RSEL ? rsel->get_index_unsafe(i) : i;
-			auto idx = HAS_SEL_VECTOR ? sel_vector->get_index_unsafe(ridx) : ridx;
-			result_data[ridx] = INPUT_IS_ALREADY_HASH ? CachedHashOp::Operation(ldata[idx])
-			                                          : HashOp::Operation(ldata[idx], !mask.RowIsValidUnsafe(idx));
-		}
-	} else {
-		for (idx_t i = 0; i < count; i++) {
-			auto ridx = HAS_RSEL ? rsel->get_index_unsafe(i) : i;
-			auto idx = HAS_SEL_VECTOR ? sel_vector->get_index_unsafe(ridx) : ridx;
-			result_data[ridx] =
-			    INPUT_IS_ALREADY_HASH ? CachedHashOp::Operation(ldata[idx]) : duckdb::Hash<T>(ldata[idx]);
-		}
-	}
-}
-
-template <bool HAS_RSEL, class T, bool INPUT_IS_ALREADY_HASH = false>
-void TemplatedLoopHash(const Vector &input, Vector &result, const SelectionVector *rsel, idx_t count) {
-	if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-		result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		FlatVector::SetSize(result, count_t(count));
-
-		auto ldata = ConstantVector::GetData<T>(input);
-		auto result_data = ConstantVector::GetData<hash_t>(result);
-		*result_data = INPUT_IS_ALREADY_HASH ? CachedHashOp::Operation(*ldata)
-		                                     : HashOp::Operation(*ldata, ConstantVector::IsNull(input));
-	} else {
-		result.SetVectorType(VectorType::FLAT_VECTOR);
-		FlatVector::SetSize(result, count_t(count));
-
-		UnifiedVectorFormat idata;
-		input.ToUnifiedFormat(idata);
-
-		if (idata.sel->IsSet()) {
-			TightLoopHash<HAS_RSEL, true, T, INPUT_IS_ALREADY_HASH>(UnifiedVectorFormat::GetData<T>(idata),
-			                                                        FlatVector::GetDataMutable<hash_t>(result), rsel,
-			                                                        count, idata.sel, idata.validity);
-		} else {
-			TightLoopHash<HAS_RSEL, false, T, INPUT_IS_ALREADY_HASH>(UnifiedVectorFormat::GetData<T>(idata),
-			                                                         FlatVector::GetDataMutable<hash_t>(result), rsel,
-			                                                         count, idata.sel, idata.validity);
-		}
-	}
-}
-
-template <bool HAS_RSEL, bool FIRST_HASH>
-void StructLoopHash(const Vector &input, Vector &hashes, const SelectionVector *rsel, idx_t count) {
-	const auto &children = StructVector::GetEntries(input);
-
-	if (children.empty()) {
-		// an empty struct has no fields to hash: for the first hash every row gets the same constant value.
-		if (FIRST_HASH) {
-			hashes.SetVectorType(VectorType::CONSTANT_VECTOR);
-			FlatVector::SetSize(hashes, count_t(count));
-			*ConstantVector::GetData<hash_t>(hashes) = 0x9e3779b97f4a7c15ULL; // some (arbitrary) constant
-		}
-		return;
-	}
-	idx_t col_no = 0;
-	if (HAS_RSEL) {
-		if (FIRST_HASH) {
-			VectorOperations::Hash(children[col_no++], hashes, *rsel, count);
-		} else {
-			VectorOperations::CombineHash(hashes, children[col_no++], *rsel, count);
-		}
-		while (col_no < children.size()) {
-			VectorOperations::CombineHash(hashes, children[col_no++], *rsel, count);
-		}
-	} else {
-		if (FIRST_HASH) {
-			VectorOperations::Hash(children[col_no++], hashes, count);
-		} else {
-			VectorOperations::CombineHash(hashes, children[col_no++], count);
-		}
-		while (col_no < children.size()) {
-			VectorOperations::CombineHash(hashes, children[col_no++], count);
-		}
-	}
-}
-
-template <bool HAS_RSEL, bool FIRST_HASH>
-void ListLoopHash(const Vector &input, Vector &hashes, const SelectionVector *rsel, idx_t count) {
-	// FIXME: if we want to be more efficient we shouldn't flatten, but the logic here currently requires it
-	hashes.Flatten();
-	FlatVector::SetSize(hashes, count_t(count));
-	auto hdata = FlatVector::GetDataMutable<hash_t>(hashes);
-
-	UnifiedVectorFormat idata;
-	input.ToUnifiedFormat(idata);
-	const auto ldata = UnifiedVectorFormat::GetData<list_entry_t>(idata);
-
-	// Hash the children into a temporary
-	const auto &child = ListVector::GetChild(input);
-	const auto child_count = ListVector::GetListSize(input);
-
-	Vector child_hashes(LogicalType::HASH, child_count);
-	if (child_count > 0) {
-		VectorOperations::Hash(child, child_hashes, child_count);
-		child_hashes.Flatten();
-	}
-	auto chdata = FlatVector::GetDataMutable<hash_t>(child_hashes);
-
-	// Reduce the number of entries to check to the non-empty ones
-	SelectionVector unprocessed(count);
-	SelectionVector cursor(HAS_RSEL ? STANDARD_VECTOR_SIZE : count);
-	idx_t remaining = 0;
+IRS_FORCE_INLINE void HashWordsLoop(const hash_t *__restrict words, idx_t count, hash_t *__restrict out) {
 	for (idx_t i = 0; i < count; ++i) {
-		const idx_t ridx = HAS_RSEL ? rsel->get_index(i) : i;
-		const auto lidx = idata.sel->get_index(ridx);
-		const auto &entry = ldata[lidx];
-		if (idata.validity.RowIsValid(lidx) && entry.length > 0) {
-			unprocessed.set_index(remaining++, ridx);
-			cursor.set_index(ridx, entry.offset);
-		} else if (FIRST_HASH) {
-			hdata[ridx] = HashOp::NULL_HASH;
-		}
-		// Empty or NULL non-first elements have no effect.
+		out[i] = stable::HashWord(words[i]);
 	}
+}
 
-	count = remaining;
-	if (count == 0) {
+void HashWords(const hash_t *__restrict words, idx_t count, hash_t *__restrict out) {
+	HashWordsLoop(words, count, out);
+}
+
+void HashBlocks(const uint64_t *__restrict blocks, idx_t count, hash_t *__restrict out) {
+	for (idx_t i = 0; i < count; ++i) {
+		out[i] = stable::HashBlock(blocks[2 * i], blocks[2 * i + 1]);
+	}
+}
+
+void HashGroupRows(const hash_t *const *words, idx_t columns, idx_t begin, idx_t end, hash_t *out) {
+	for (idx_t i = begin; i < end; ++i) {
+		out[i] = stable::HashWords(columns, [&](size_t column) { return words[column][i]; });
+	}
+}
+
+void HashGroups(const hash_t *const *words, idx_t columns, idx_t count, hash_t *out) {
+	HashGroupRows(words, columns, 0, count, out);
+}
+
+#if defined(__x86_64__)
+
+using irs::simd::U64x8;
+
+IRS_TARGET_AVX512 void HashWordsAvx512(const hash_t *__restrict words, idx_t count, hash_t *__restrict out) {
+	HashWordsLoop(words, count, out);
+}
+
+struct RowPairs {
+	U64x8 even;
+	U64x8 odd;
+};
+
+IRS_TARGET_AVX512_VAES IRS_FORCE_INLINE U64x8 SpreadX4(uint64_t low, uint64_t high) {
+	return U64x8 {low, high, low, high, low, high, low, high};
+}
+
+IRS_TARGET_AVX512_VAES IRS_FORCE_INLINE U64x8 KeyX4(stable::KeyIndex key) {
+	return SpreadX4(stable::kKeys[2 * key], stable::kKeys[2 * key + 1]);
+}
+
+IRS_TARGET_AVX512_VAES IRS_FORCE_INLINE U64x8 LoadX4(const uint64_t *from) {
+	U64x8 lanes;
+	std::memcpy(&lanes, from, sizeof(lanes));
+	return lanes;
+}
+
+IRS_TARGET_AVX512_VAES IRS_FORCE_INLINE RowPairs LoadPairsX4(const hash_t *low, const hash_t *high) {
+	const auto left = LoadX4(low);
+	const auto right = LoadX4(high);
+	return {
+	    .even = __builtin_shufflevector(left, right, 0, 8, 2, 10, 4, 12, 6, 14),
+	    .odd = __builtin_shufflevector(left, right, 1, 9, 3, 11, 5, 13, 7, 15),
+	};
+}
+
+IRS_TARGET_AVX512_VAES IRS_FORCE_INLINE U64x8 NextX4(U64x8 lanes, U64x8 blocks) {
+	return irs::simd::AesEncRound(irs::simd::AesEncRound(lanes, U64x8 {}), blocks);
+}
+
+IRS_TARGET_AVX512_VAES IRS_FORCE_INLINE U64x8 ScrambleX4(U64x8 lanes, U64x8 tweak) {
+	using irs::simd::AesEncRound;
+	return AesEncRound(AesEncRound(AesEncRound(AesEncRound(lanes, tweak), U64x8 {}), U64x8 {}), U64x8 {});
+}
+
+IRS_TARGET_AVX512_VAES void HashBlocksAvx512(const uint64_t *__restrict blocks, idx_t count,
+                                             hash_t *__restrict out) {
+	const auto key = KeyX4(stable::kWideKey);
+	idx_t i = 0;
+	for (; i + 8 <= count; i += 8) {
+		const auto first = ScrambleX4(key ^ LoadX4(blocks + 2 * i), U64x8 {});
+		const auto second = ScrambleX4(key ^ LoadX4(blocks + 2 * i + 8), U64x8 {});
+		irs::simd::Store(out + i, __builtin_shufflevector(first, second, 0, 2, 4, 6, 8, 10, 12, 14));
+	}
+	HashBlocks(blocks + 2 * i, count - i, out + i);
+}
+
+IRS_TARGET_AVX512_VAES void HashGroupsAvx512(const hash_t *const *words, idx_t columns, idx_t count, hash_t *out) {
+	const auto key = KeyX4(stable::kGroupKey);
+	const auto tweak = SpreadX4(columns, 0);
+	idx_t i = 0;
+	for (; i + 8 <= count; i += 8) {
+		auto lanes = LoadPairsX4(words[0] + i, words[1] + i);
+		lanes.even ^= key;
+		lanes.odd ^= key;
+		for (idx_t column = 2; column < columns; column += 2) {
+			const auto blocks = LoadPairsX4(words[column] + i, words[column + 1] + i);
+			lanes.even = NextX4(lanes.even, blocks.even);
+			lanes.odd = NextX4(lanes.odd, blocks.odd);
+		}
+		const auto even = ScrambleX4(lanes.even, tweak);
+		const auto odd = ScrambleX4(lanes.odd, tweak);
+		irs::simd::Store(out + i, __builtin_shufflevector(even, odd, 0, 8, 2, 10, 4, 12, 6, 14));
+	}
+	HashGroupRows(words, columns, i, count, out);
+}
+
+constexpr Kernels kAvx512VaesKernels {&HashWordsAvx512, &HashBlocksAvx512, &HashGroupsAvx512};
+constexpr Kernels kAvx512Kernels {&HashWordsAvx512, &HashBlocks, &HashGroups};
+
+#endif
+
+constexpr Kernels kBaselineKernels {&HashWords, &HashBlocks, &HashGroups};
+
+const Kernels &CurrentKernels() {
+#if defined(__x86_64__)
+	if (irs::HasAvx512Vaes()) {
+		return kAvx512VaesKernels;
+	}
+	if (irs::HasAvx512()) {
+		return kAvx512Kernels;
+	}
+#endif
+	return kBaselineKernels;
+}
+
+struct Column;
+
+using Load = const hash_t *(*)(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
+                               const Kernels &kernels);
+
+struct Column {
+	const_data_ptr_t data;
+	const sel_t *sel;
+	const validity_t *validity;
+	Load words;
+	Load hashes;
+	std::span<const Column> children;
+	const hash_t *elements;
+	idx_t array_size;
+	hash_t constant_word;
+	hash_t constant_hash;
+};
+
+struct NestedColumns {
+	std::vector<std::vector<Column>> children;
+	std::vector<std::unique_ptr<hash_t[]>> elements;
+};
+
+template <class T>
+IRS_FORCE_INLINE const T *ValuesOf(const Column &column) {
+	return reinterpret_cast<const T *>(column.data);
+}
+
+IRS_FORCE_INLINE idx_t RowAt(const sel_t *sel, idx_t row) {
+	return sel ? sel[row] : row;
+}
+
+IRS_FORCE_INLINE bool IsValid(const validity_t *validity, idx_t row) {
+	idx_t entry;
+	idx_t bit;
+	ValidityMask::GetEntryIndex(row, entry, bit);
+	return ValidityMask::RowIsValid(validity[entry], bit);
+}
+
+void PatchNulls(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out) {
+	if (!column.validity) {
 		return;
 	}
-
-	// Merge the first position hash into the main hash
-	idx_t position = 1;
-	if (FIRST_HASH) {
-		remaining = 0;
-		for (idx_t i = 0; i < count; ++i) {
-			const auto ridx = unprocessed.get_index(i);
-			const auto cidx = cursor.get_index(ridx);
-			hdata[ridx] = chdata[cidx];
-
-			const auto lidx = idata.sel->get_index(ridx);
-			const auto &entry = ldata[lidx];
-			if (entry.length > position) {
-				// Entry still has values to hash
-				unprocessed.set_index(remaining++, ridx);
-				cursor.set_index(ridx, cidx + 1);
-			}
-		}
-		count = remaining;
-		if (count == 0) {
-			return;
-		}
-		++position;
-	}
-
-	// Combine the hashes for the remaining positions until there are none left
-	for (;; ++position) {
-		remaining = 0;
-		for (idx_t i = 0; i < count; ++i) {
-			const auto ridx = unprocessed.get_index(i);
-			const auto cidx = cursor.get_index(ridx);
-			hdata[ridx] = CombineHashScalar(hdata[ridx], chdata[cidx]);
-
-			const auto lidx = idata.sel->get_index(ridx);
-			const auto &entry = ldata[lidx];
-			if (entry.length > position) {
-				// Entry still has values to hash
-				unprocessed.set_index(remaining++, ridx);
-				cursor.set_index(ridx, cidx + 1);
-			}
-		}
-
-		count = remaining;
-		if (count == 0) {
-			break;
+	for (idx_t i = 0; i < count; ++i) {
+		if (!IsValid(column.validity, RowAt(column.sel, RowAt(rows, begin + i)))) {
+			out[i] = kNullHash;
 		}
 	}
 }
 
-template <bool HAS_RSEL, bool FIRST_HASH>
-void ArrayLoopHash(const Vector &input, Vector &hashes, const SelectionVector *rsel, idx_t count) {
-	hashes.Flatten();
-	FlatVector::SetSize(hashes, count_t(count));
-	auto hdata = FlatVector::GetDataMutable<hash_t>(hashes);
-
-	UnifiedVectorFormat idata;
-	input.ToUnifiedFormat(idata);
-
-	// Hash the children into a temporary
-	const auto &child = ArrayVector::GetChild(input);
-	auto array_size = ArrayType::GetSize(input.GetType());
-
-	auto is_flat = input.GetVectorType() == VectorType::FLAT_VECTOR;
-	auto is_constant = input.GetVectorType() == VectorType::CONSTANT_VECTOR;
-
-	if (!HAS_RSEL && (is_flat || is_constant)) {
-		// Fast path for contiguous vectors with no selection vector
-		auto child_count = array_size * (is_constant ? 1 : count);
-
-		Vector child_hashes(LogicalType::HASH, child_count);
-		VectorOperations::Hash(child, child_hashes, child_count);
-		child_hashes.Flatten();
-		auto chdata = FlatVector::GetDataMutable<hash_t>(child_hashes);
-
-		for (idx_t i = 0; i < count; i++) {
-			auto lidx = idata.sel->get_index(i);
-			if (idata.validity.RowIsValid(lidx)) {
-				if (FIRST_HASH) {
-					hdata[i] = 0;
+template <class T, class F>
+IRS_FORCE_INLINE void ForEachRow(const Column &column, const sel_t *rows, idx_t begin, idx_t count, F &&f) {
+	const auto *data = ValuesOf<T>(column);
+	const auto *sel = column.sel;
+	const auto *validity = column.validity;
+	irs::Resolve(rows, [&]<bool kRows> IRS_FORCE_INLINE {
+		irs::Resolve(sel, [&]<bool kSel> IRS_FORCE_INLINE {
+			irs::Resolve(validity, [&]<bool kNulls> IRS_FORCE_INLINE {
+				for (idx_t i = 0; i < count; ++i) {
+					const idx_t row = kRows ? rows[begin + i] : begin + i;
+					const idx_t idx = kSel ? sel[row] : row;
+					f(i, data[idx], !kNulls || IsValid(validity, idx));
 				}
-				for (idx_t j = 0; j < array_size; j++) {
-					auto offset = lidx * array_size + j;
-					hdata[i] = CombineHashScalar(hdata[i], chdata[offset]);
-				}
-			} else if (FIRST_HASH) {
-				hdata[i] = HashOp::NULL_HASH;
-			}
+			});
+		});
+	});
+}
+
+template <hash_t Column::*kValue>
+const hash_t *LoadConstant(const Column &column, const sel_t *, idx_t, idx_t count, hash_t *out, const Kernels &) {
+	std::fill_n(out, count, column.*kValue);
+	return out;
+}
+
+template <class T>
+const hash_t *LoadWords(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
+                        const Kernels &) {
+	if constexpr (sizeof(T) == sizeof(hash_t) && std::is_integral_v<T>) {
+		if (!rows && !column.sel && !column.validity) {
+			return ValuesOf<hash_t>(column) + begin;
 		}
+	}
+	ForEachRow<T>(column, rows, begin, count,
+	              [&](idx_t i, T value, bool valid) IRS_FORCE_INLINE { out[i] = valid ? WordOf(value) : kNullHash; });
+	return out;
+}
+
+template <class T>
+const hash_t *HashWordsOf(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
+                          const Kernels &kernels) {
+	alignas(64) hash_t words[kChunk];
+	kernels.hash_words(LoadWords<T>(column, rows, begin, count, words, kernels), count, out);
+	PatchNulls(column, rows, begin, count, out);
+	return out;
+}
+
+template <class T>
+const hash_t *LoadHashes(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
+                         const Kernels &) {
+	ForEachRow<T>(column, rows, begin, count, [&](idx_t i, const T &value, bool valid) IRS_FORCE_INLINE {
+		out[i] = valid ? Hash<T>(value) : kNullHash;
+	});
+	return out;
+}
+
+template <class T>
+const hash_t *LoadBlocks(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
+                         const Kernels &kernels) {
+	static_assert(sizeof(T) == 2 * sizeof(uint64_t));
+	if (rows || column.sel) {
+		return LoadHashes<T>(column, rows, begin, count, out, kernels);
+	}
+	kernels.hash_blocks(ValuesOf<uint64_t>(column) + 2 * begin, count, out);
+	PatchNulls(column, rows, begin, count, out);
+	return out;
+}
+
+void LoadInto(Load load, const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
+              const Kernels &kernels) {
+	const auto *loaded = load(column, rows, begin, count, out, kernels);
+	if (loaded != out) {
+		std::copy_n(loaded, count, out);
+	}
+}
+
+void HashChunk(std::span<const Column> columns, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
+               const Kernels &kernels) {
+	if (columns.size() == 1) {
+		LoadInto(columns[0].hashes, columns[0], rows, begin, count, out, kernels);
+		return;
+	}
+	alignas(64) hash_t buffers[stable::kGroupWords][kChunk];
+	const hash_t *words[stable::kGroupWords + 1];
+	idx_t used = 0;
+	for (const auto &column : columns) {
+		if (used == stable::kGroupWords) {
+			kernels.hash_groups(words, used, count, out);
+			words[0] = out;
+			used = 1;
+		}
+		words[used] = column.words(column, rows, begin, count, buffers[used], kernels);
+		++used;
+	}
+	words[used] = kZeros;
+	kernels.hash_groups(words, used, count, out);
+}
+
+const hash_t *StructHashes(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
+                           const Kernels &kernels) {
+	if (column.children.empty()) {
+		std::fill_n(out, count, stable::HashBlock<stable::kInlineKey>(stable::Zero()));
 	} else {
-		// Hash the arrays one-by-one
-		SelectionVector array_sel(array_size);
-		Vector array_hashes(LogicalType::HASH, array_size);
-		for (idx_t i = 0; i < count; i++) {
-			const auto ridx = HAS_RSEL ? rsel->get_index(i) : i;
-			const auto lidx = idata.sel->get_index(ridx);
-
-			if (idata.validity.RowIsValid(lidx)) {
-				// Create a selection vector for the array
-				for (idx_t j = 0; j < array_size; j++) {
-					array_sel.set_index(j, lidx * array_size + j);
-				}
-
-				// Hash the array slice
-				Vector dict_vec(child, array_sel, array_size);
-				VectorOperations::Hash(dict_vec, array_hashes, array_size);
-				auto ahdata = FlatVector::GetDataMutable<hash_t>(array_hashes);
-
-				if (FIRST_HASH) {
-					hdata[ridx] = 0;
-				}
-				// Combine the hashes of the array
-				for (idx_t j = 0; j < array_size; j++) {
-					hdata[ridx] = CombineHashScalar(hdata[ridx], ahdata[j]);
-					// Clear the hash for the next iteration
-					ahdata[j] = 0;
-				}
-			} else if (FIRST_HASH) {
-				hdata[ridx] = HashOp::NULL_HASH;
-			}
-		}
+		HashChunk(column.children, rows, begin, count, out, kernels);
 	}
+	PatchNulls(column, rows, begin, count, out);
+	return out;
 }
 
-template <bool HAS_RSEL>
-void HashTypeSwitch(const Vector &input, Vector &result, const SelectionVector *rsel, idx_t count) {
-	D_ASSERT(result.GetType().id() == LogicalType::HASH);
-	switch (input.GetType().InternalType()) {
-	case PhysicalType::BOOL:
-	case PhysicalType::INT8:
-		TemplatedLoopHash<HAS_RSEL, int8_t>(input, result, rsel, count);
-		break;
-	case PhysicalType::INT16:
-		TemplatedLoopHash<HAS_RSEL, int16_t>(input, result, rsel, count);
-		break;
-	case PhysicalType::INT32:
-		TemplatedLoopHash<HAS_RSEL, int32_t>(input, result, rsel, count);
-		break;
-	case PhysicalType::INT64:
-		TemplatedLoopHash<HAS_RSEL, int64_t>(input, result, rsel, count);
-		break;
-	case PhysicalType::UINT8:
-		TemplatedLoopHash<HAS_RSEL, uint8_t>(input, result, rsel, count);
-		break;
-	case PhysicalType::UINT16:
-		TemplatedLoopHash<HAS_RSEL, uint16_t>(input, result, rsel, count);
-		break;
-	case PhysicalType::UINT32:
-		TemplatedLoopHash<HAS_RSEL, uint32_t>(input, result, rsel, count);
-		break;
-	case PhysicalType::UINT64:
-		TemplatedLoopHash<HAS_RSEL, uint64_t>(input, result, rsel, count);
-		break;
-	case PhysicalType::INT128:
-		TemplatedLoopHash<HAS_RSEL, hugeint_t>(input, result, rsel, count);
-		break;
-	case PhysicalType::UINT128:
-		TemplatedLoopHash<HAS_RSEL, uhugeint_t>(input, result, rsel, count);
-		break;
-	case PhysicalType::FLOAT:
-		TemplatedLoopHash<HAS_RSEL, float>(input, result, rsel, count);
-		break;
-	case PhysicalType::DOUBLE:
-		TemplatedLoopHash<HAS_RSEL, double>(input, result, rsel, count);
-		break;
-	case PhysicalType::INTERVAL:
-		TemplatedLoopHash<HAS_RSEL, interval_t>(input, result, rsel, count);
-		break;
-	case PhysicalType::VARCHAR:
-		TemplatedLoopHash<HAS_RSEL, string_t>(input, result, rsel, count);
-		break;
-	case PhysicalType::STRUCT:
-		StructLoopHash<HAS_RSEL, true>(input, result, rsel, count);
-		break;
-	case PhysicalType::LIST:
-		ListLoopHash<HAS_RSEL, true>(input, result, rsel, count);
-		break;
-	case PhysicalType::ARRAY:
-		ArrayLoopHash<HAS_RSEL, true>(input, result, rsel, count);
-		break;
-	default:
-		throw InvalidTypeException(input.GetType(), "Invalid type for hash");
-	}
-}
-
-template <bool HAS_RSEL, class T, bool INPUT_IS_ALREADY_HASH>
-void TightLoopCombineHashConstant(const T *__restrict ldata, hash_t constant_hash, hash_t *__restrict hash_data,
-                                  const SelectionVector *rsel, idx_t count,
-                                  const SelectionVector *__restrict sel_vector, const ValidityMask &mask) {
-	if (mask.CanHaveNull()) {
-		for (idx_t i = 0; i < count; i++) {
-			auto ridx = HAS_RSEL ? rsel->get_index(i) : i;
-			auto idx = sel_vector->get_index(ridx);
-			auto other_hash = INPUT_IS_ALREADY_HASH ? CachedHashOp::Operation(ldata[idx])
-			                                        : HashOp::Operation(ldata[idx], !mask.RowIsValid(idx));
-			hash_data[ridx] = CombineHashScalar(constant_hash, other_hash);
+template <bool kArray>
+const hash_t *ElementHashes(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
+                            const Kernels &) {
+	for (idx_t i = 0; i < count; ++i) {
+		const idx_t idx = RowAt(column.sel, RowAt(rows, begin + i));
+		if (column.validity && !IsValid(column.validity, idx)) {
+			out[i] = kNullHash;
+			continue;
 		}
-	} else {
-		for (idx_t i = 0; i < count; i++) {
-			auto ridx = HAS_RSEL ? rsel->get_index(i) : i;
-			auto idx = sel_vector->get_index(ridx);
-			auto other_hash = INPUT_IS_ALREADY_HASH ? CachedHashOp::Operation(ldata[idx]) : duckdb::Hash<T>(ldata[idx]);
-			hash_data[ridx] = CombineHashScalar(constant_hash, other_hash);
-		}
-	}
-}
-
-template <bool HAS_RSEL, bool HAS_SEL, class T, bool INPUT_IS_ALREADY_HASH>
-static inline void TightLoopCombineHash(const T *__restrict ldata, hash_t *__restrict const hash_data,
-                                        const SelectionVector *__restrict const rsel, const idx_t count,
-                                        const SelectionVector *__restrict const sel_vector, const ValidityMask &mask) {
-	if (mask.CanHaveNull()) {
-		for (idx_t i = 0; i < count; i++) {
-			auto ridx = HAS_RSEL ? rsel->get_index_unsafe(i) : i;
-			auto idx = HAS_SEL ? sel_vector->get_index_unsafe(ridx) : ridx;
-			auto other_hash = INPUT_IS_ALREADY_HASH ? CachedHashOp::Operation(ldata[idx])
-			                                        : HashOp::Operation(ldata[idx], !mask.RowIsValid(idx));
-			hash_data[ridx] = CombineHashScalar(hash_data[ridx], other_hash);
-		}
-	} else {
-		for (idx_t i = 0; i < count; i++) {
-			auto ridx = HAS_RSEL ? rsel->get_index_unsafe(i) : i;
-			auto idx = HAS_SEL ? sel_vector->get_index_unsafe(ridx) : ridx;
-			auto other_hash = INPUT_IS_ALREADY_HASH ? CachedHashOp::Operation(ldata[idx]) : duckdb::Hash<T>(ldata[idx]);
-			hash_data[ridx] = CombineHashScalar(hash_data[ridx], other_hash);
-		}
-	}
-}
-
-template <bool HAS_RSEL, class T, bool INPUT_IS_ALREADY_HASH = false>
-void TemplatedLoopCombineHash(const Vector &input, Vector &hashes, const SelectionVector *rsel, idx_t count) {
-	if (input.GetVectorType() == VectorType::CONSTANT_VECTOR && hashes.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-		auto ldata = ConstantVector::GetData<T>(input);
-		auto hash_data = ConstantVector::GetData<hash_t>(hashes);
-
-		auto other_hash = INPUT_IS_ALREADY_HASH ? CachedHashOp::Operation(*ldata)
-		                                        : HashOp::Operation(*ldata, ConstantVector::IsNull(input));
-		*hash_data = CombineHashScalar(*hash_data, other_hash);
-	} else {
-		UnifiedVectorFormat idata;
-		input.ToUnifiedFormat(idata);
-		if (hashes.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-			// mix constant with non-constant, first get the constant value
-			auto constant_hash = *ConstantVector::GetData<hash_t>(hashes);
-			// now re-initialize the hashes vector to an empty flat vector
-			hashes.SetVectorType(VectorType::FLAT_VECTOR);
-			FlatVector::SetSize(hashes, count_t(count));
-			TightLoopCombineHashConstant<HAS_RSEL, T, INPUT_IS_ALREADY_HASH>(
-			    UnifiedVectorFormat::GetData<T>(idata), constant_hash, FlatVector::GetDataMutable<hash_t>(hashes), rsel,
-			    count, idata.sel, idata.validity);
-		} else {
-			D_ASSERT(hashes.GetVectorType() == VectorType::FLAT_VECTOR);
-			if (idata.sel->IsSet()) {
-				TightLoopCombineHash<HAS_RSEL, true, T, INPUT_IS_ALREADY_HASH>(
-				    UnifiedVectorFormat::GetData<T>(idata), FlatVector::GetDataMutable<hash_t>(hashes), rsel, count,
-				    idata.sel, idata.validity);
+		const auto [offset, length] = [&] -> std::pair<idx_t, idx_t> {
+			if constexpr (kArray) {
+				return {idx * column.array_size, column.array_size};
 			} else {
-				TightLoopCombineHash<HAS_RSEL, false, T, INPUT_IS_ALREADY_HASH>(
-				    UnifiedVectorFormat::GetData<T>(idata), FlatVector::GetDataMutable<hash_t>(hashes), rsel, count,
-				    idata.sel, idata.validity);
+				const auto &entry = ValuesOf<list_entry_t>(column)[idx];
+				return {entry.offset, entry.length};
 			}
+		}();
+		out[i] = stable::HashBytes(reinterpret_cast<const char *>(column.elements + offset), length * sizeof(hash_t));
+	}
+	return out;
+}
+
+idx_t UsedRows(const Column &column, const sel_t *rows, idx_t count) {
+	if (!rows && !column.sel) {
+		return count;
+	}
+	idx_t used = 0;
+	for (idx_t i = 0; i < count; ++i) {
+		used = std::max(used, RowAt(column.sel, RowAt(rows, i)) + 1);
+	}
+	return used;
+}
+
+void Prepare(Column &column, const Vector &vector, const sel_t *rows, idx_t count, NestedColumns &nested,
+             const Kernels &kernels);
+
+void PrepareElements(Column &column, const Vector &child, idx_t size, NestedColumns &nested, const Kernels &kernels) {
+	if (size == 0) {
+		return;
+	}
+	Column elements {};
+	Prepare(elements, child, nullptr, size, nested, kernels);
+	auto hashes = std::make_unique_for_overwrite<hash_t[]>(size);
+	for (idx_t begin = 0; begin < size; begin += kChunk) {
+		LoadInto(elements.words, elements, nullptr, begin, std::min(kChunk, size - begin), hashes.get() + begin,
+		         kernels);
+	}
+	column.elements = nested.elements.emplace_back(std::move(hashes)).get();
+}
+
+template <class T>
+void SetWords(Column &column) {
+	column.words = &LoadWords<T>;
+	column.hashes = &HashWordsOf<T>;
+}
+
+void SetHashes(Column &column, Load load) {
+	column.words = load;
+	column.hashes = load;
+}
+
+void SetLoads(Column &column, const Vector &vector, const sel_t *rows, idx_t count, NestedColumns &nested,
+              const Kernels &kernels) {
+	switch (vector.GetType().InternalType()) {
+	case PhysicalType::BOOL:
+	case PhysicalType::INT8:
+		return SetWords<int8_t>(column);
+	case PhysicalType::UINT8:
+		return SetWords<uint8_t>(column);
+	case PhysicalType::INT16:
+		return SetWords<int16_t>(column);
+	case PhysicalType::UINT16:
+		return SetWords<uint16_t>(column);
+	case PhysicalType::INT32:
+		return SetWords<int32_t>(column);
+	case PhysicalType::UINT32:
+		return SetWords<uint32_t>(column);
+	case PhysicalType::INT64:
+		return SetWords<int64_t>(column);
+	case PhysicalType::UINT64:
+		return SetWords<uint64_t>(column);
+	case PhysicalType::FLOAT:
+		return SetWords<float>(column);
+	case PhysicalType::DOUBLE:
+		return SetWords<double>(column);
+	case PhysicalType::INT128:
+		return SetHashes(column, &LoadBlocks<hugeint_t>);
+	case PhysicalType::UINT128:
+		return SetHashes(column, &LoadBlocks<uhugeint_t>);
+	case PhysicalType::INTERVAL:
+		return SetHashes(column, &LoadHashes<interval_t>);
+	case PhysicalType::VARCHAR:
+		return SetHashes(column, &LoadHashes<string_t>);
+	case PhysicalType::STRUCT: {
+		const auto &entries = StructVector::GetEntries(vector);
+		std::vector<Column> children(entries.size());
+		for (idx_t i = 0; i < entries.size(); ++i) {
+			Prepare(children[i], entries[i], rows, count, nested, kernels);
 		}
+		column.children = nested.children.emplace_back(std::move(children));
+		return SetHashes(column, &StructHashes);
+	}
+	case PhysicalType::LIST:
+		PrepareElements(column, ListVector::GetChild(vector), ListVector::GetListSize(vector), nested, kernels);
+		return SetHashes(column, &ElementHashes<false>);
+	case PhysicalType::ARRAY:
+		column.array_size = ArrayType::GetSize(vector.GetType());
+		PrepareElements(column, ArrayVector::GetChild(vector), UsedRows(column, rows, count) * column.array_size, nested,
+		                kernels);
+		return SetHashes(column, &ElementHashes<true>);
+	default:
+		throw InvalidTypeException(vector.GetType(), "Invalid type for hash");
 	}
 }
 
-template <bool HAS_RSEL>
-void CombineHashTypeSwitch(Vector &hashes, const Vector &input, const SelectionVector *rsel, idx_t count) {
+void Prepare(Column &column, const Vector &vector, const sel_t *rows, idx_t count, NestedColumns &nested,
+             const Kernels &kernels) {
+	const auto vector_type = vector.GetVectorType();
+	const auto *values = &vector;
+	if (vector_type == VectorType::DICTIONARY_VECTOR) {
+		column.sel = DictionaryVector::SelVector(vector).data();
+		if (DictionaryVector::CanCacheHashes(vector)) {
+			column.data = FlatVector::GetData(DictionaryVector::GetCachedHashes(vector));
+			return SetHashes(column, &LoadWords<hash_t>);
+		}
+		values = &DictionaryVector::Child(vector);
+	}
+	if (vector_type != VectorType::CONSTANT_VECTOR && values->GetVectorType() != VectorType::FLAT_VECTOR) {
+		values->Flatten();
+	}
+	column.data = FlatVector::GetData(*values);
+	column.validity = values->Buffer().GetValidityMask().GetData();
+	if (vector_type != VectorType::CONSTANT_VECTOR) {
+		SetLoads(column, vector, rows, count, nested, kernels);
+	} else {
+		SetLoads(column, vector, nullptr, 1, nested, kernels);
+		LoadInto(column.words, column, nullptr, 0, 1, &column.constant_word, kernels);
+		LoadInto(column.hashes, column, nullptr, 0, 1, &column.constant_hash, kernels);
+		column.words = &LoadConstant<&Column::constant_word>;
+		column.hashes = &LoadConstant<&Column::constant_hash>;
+	}
+}
+
+void HashColumns(std::span<const Vector> vectors, Vector &hashes, const SelectionVector *rsel, idx_t count) {
+	D_ASSERT(!vectors.empty());
 	D_ASSERT(hashes.GetType().id() == LogicalType::HASH);
-	switch (input.GetType().InternalType()) {
-	case PhysicalType::BOOL:
-	case PhysicalType::INT8:
-		TemplatedLoopCombineHash<HAS_RSEL, int8_t>(input, hashes, rsel, count);
-		break;
-	case PhysicalType::INT16:
-		TemplatedLoopCombineHash<HAS_RSEL, int16_t>(input, hashes, rsel, count);
-		break;
-	case PhysicalType::INT32:
-		TemplatedLoopCombineHash<HAS_RSEL, int32_t>(input, hashes, rsel, count);
-		break;
-	case PhysicalType::INT64:
-		TemplatedLoopCombineHash<HAS_RSEL, int64_t>(input, hashes, rsel, count);
-		break;
-	case PhysicalType::UINT8:
-		TemplatedLoopCombineHash<HAS_RSEL, uint8_t>(input, hashes, rsel, count);
-		break;
-	case PhysicalType::UINT16:
-		TemplatedLoopCombineHash<HAS_RSEL, uint16_t>(input, hashes, rsel, count);
-		break;
-	case PhysicalType::UINT32:
-		TemplatedLoopCombineHash<HAS_RSEL, uint32_t>(input, hashes, rsel, count);
-		break;
-	case PhysicalType::UINT64:
-		TemplatedLoopCombineHash<HAS_RSEL, uint64_t>(input, hashes, rsel, count);
-		break;
-	case PhysicalType::INT128:
-		TemplatedLoopCombineHash<HAS_RSEL, hugeint_t>(input, hashes, rsel, count);
-		break;
-	case PhysicalType::UINT128:
-		TemplatedLoopCombineHash<HAS_RSEL, uhugeint_t>(input, hashes, rsel, count);
-		break;
-	case PhysicalType::FLOAT:
-		TemplatedLoopCombineHash<HAS_RSEL, float>(input, hashes, rsel, count);
-		break;
-	case PhysicalType::DOUBLE:
-		TemplatedLoopCombineHash<HAS_RSEL, double>(input, hashes, rsel, count);
-		break;
-	case PhysicalType::INTERVAL:
-		TemplatedLoopCombineHash<HAS_RSEL, interval_t>(input, hashes, rsel, count);
-		break;
-	case PhysicalType::VARCHAR:
-		TemplatedLoopCombineHash<HAS_RSEL, string_t>(input, hashes, rsel, count);
-		break;
-	case PhysicalType::STRUCT:
-		StructLoopHash<HAS_RSEL, false>(input, hashes, rsel, count);
-		break;
-	case PhysicalType::LIST:
-		ListLoopHash<HAS_RSEL, false>(input, hashes, rsel, count);
-		break;
-	case PhysicalType::ARRAY:
-		ArrayLoopHash<HAS_RSEL, false>(input, hashes, rsel, count);
-		break;
-	default:
-		throw InvalidTypeException(input.GetType(), "Invalid type for hash");
+	const auto &kernels = CurrentKernels();
+	const auto *rows = rsel ? rsel->data() : nullptr;
+	NestedColumns nested;
+	absl::InlinedVector<Column, stable::kGroupWords> columns(vectors.size());
+	for (idx_t i = 0; i < vectors.size(); ++i) {
+		Prepare(columns[i], vectors[i], rows, count, nested, kernels);
+	}
+	if (absl::c_all_of(vectors,
+	                   [](const Vector &vector) { return vector.GetVectorType() == VectorType::CONSTANT_VECTOR; })) {
+		hashes.SetVectorType(VectorType::CONSTANT_VECTOR);
+		FlatVector::SetSize(hashes, count_t(count));
+		HashChunk(columns, nullptr, 0, 1, ConstantVector::GetData<hash_t>(hashes), kernels);
+		return;
+	}
+	hashes.SetVectorType(VectorType::FLAT_VECTOR);
+	FlatVector::SetSize(hashes, count_t(count));
+	auto *out = FlatVector::GetDataMutable<hash_t>(hashes);
+	for (idx_t begin = 0; begin < count; begin += kChunk) {
+		const idx_t chunk = std::min(kChunk, count - begin);
+		if (!rows) {
+			HashChunk(columns, nullptr, begin, chunk, out + begin, kernels);
+			continue;
+		}
+		alignas(64) hash_t selected[kChunk];
+		HashChunk(columns, rows, begin, chunk, selected, kernels);
+		for (idx_t i = 0; i < chunk; ++i) {
+			out[rows[begin + i]] = selected[i];
+		}
 	}
 }
 
 } // namespace
 
-void VectorOperations::Hash(const Vector &input, Vector &result, idx_t count) {
-	if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR && DictionaryVector::CanCacheHashes(input)) {
-		Vector input_hashes(DictionaryVector::GetCachedHashes(input), DictionaryVector::SelVector(input), count);
-		TemplatedLoopHash<false, hash_t, true>(input_hashes, result, nullptr, count);
-	} else {
-		HashTypeSwitch<false>(input, result, nullptr, count);
-	}
+void VectorOperations::Hash(std::span<const Vector> columns, Vector &hashes, idx_t count) {
+	HashColumns(columns, hashes, nullptr, count);
 }
 
-void VectorOperations::Hash(const Vector &input, Vector &result, const SelectionVector &sel, idx_t count) {
-	if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR && DictionaryVector::CanCacheHashes(input)) {
-		Vector input_hashes(DictionaryVector::GetCachedHashes(input), DictionaryVector::SelVector(input), count);
-		TemplatedLoopHash<true, hash_t, true>(input_hashes, result, &sel, count);
-	} else {
-		HashTypeSwitch<true>(input, result, &sel, count);
-	}
+void VectorOperations::Hash(std::span<const Vector> columns, Vector &hashes, const SelectionVector &rsel,
+                            idx_t count) {
+	HashColumns(columns, hashes, &rsel, count);
 }
 
-void VectorOperations::Hash(const Vector &input, Vector &result) {
-	Hash(input, result, input.size());
+void VectorOperations::Hash(const Vector &input, Vector &hashes, idx_t count) {
+	HashColumns({&input, 1}, hashes, nullptr, count);
 }
 
-void VectorOperations::CombineHash(Vector &hashes, const Vector &input, idx_t count) {
-	if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR && DictionaryVector::CanCacheHashes(input)) {
-		Vector input_hashes(DictionaryVector::GetCachedHashes(input), DictionaryVector::SelVector(input), count);
-		TemplatedLoopCombineHash<false, hash_t, true>(input_hashes, hashes, nullptr, count);
-	} else {
-		CombineHashTypeSwitch<false>(hashes, input, nullptr, count);
-	}
+void VectorOperations::Hash(const Vector &input, Vector &hashes, const SelectionVector &rsel, idx_t count) {
+	HashColumns({&input, 1}, hashes, &rsel, count);
 }
 
-void VectorOperations::CombineHash(Vector &hashes, const Vector &input, const SelectionVector &rsel, idx_t count) {
-	if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR && DictionaryVector::CanCacheHashes(input)) {
-		Vector input_hashes(DictionaryVector::GetCachedHashes(input), DictionaryVector::SelVector(input), count);
-		TemplatedLoopCombineHash<true, hash_t, true>(input_hashes, hashes, &rsel, count);
-	} else {
-		CombineHashTypeSwitch<true>(hashes, input, &rsel, count);
-	}
+void VectorOperations::Hash(const Vector &input, Vector &hashes) {
+	HashColumns({&input, 1}, hashes, nullptr, input.size());
 }
 
 } // namespace duckdb

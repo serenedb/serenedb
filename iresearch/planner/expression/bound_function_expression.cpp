@@ -2,7 +2,6 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/function/function_serialization.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
@@ -110,8 +109,8 @@ bool BoundFunctionExpression::PropagatesNullValues() const {
 	                                                                            : Expression::PropagatesNullValues();
 }
 
-hash_t BoundFunctionExpression::NodeHash() const {
-	return CombineHash(Expression::NodeHash(), function.Hash());
+absl::HashState BoundFunctionExpression::HashNode(absl::HashState state) const {
+	return absl::HashState::combine(Expression::HashNode(std::move(state)), function);
 }
 
 bool BoundFunctionExpression::Equals(const BaseExpression &other_p) const {

@@ -1,6 +1,5 @@
 #include "iresearch/function/function.hpp"
 
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/function_binder.hpp"
@@ -392,14 +391,6 @@ std::string Function::CallToString(const Identifier &catalog_name, const Identif
 	    CallToString(catalog_name, schema_name, name, arguments, std::vector<std::pair<Identifier, LogicalType>> {}, varargs);
 	absl::StrAppend(&result, " -> ", return_type.ToString());
 	return result;
-}
-
-hash_t BoundSimpleFunction::Hash() const {
-	hash_t hash = return_type.Hash();
-	for (auto &arg : arguments) {
-		hash = duckdb::CombineHash(hash, arg.Hash());
-	}
-	return hash;
 }
 
 std::string BoundSimpleFunction::ToString() const {

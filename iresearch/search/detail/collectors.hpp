@@ -27,6 +27,7 @@
 #include <absl/hash/hash.h>
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -57,24 +58,9 @@ struct FieldCollector {
   uint64_t total_term_freq = 0;
 };
 
-struct TermHash {
-  using is_transparent = void;
-
-  size_t operator()(bytes_view term) const noexcept {
-    return absl::HashOf(term);
-  }
-};
-
-struct TermEq {
-  using is_transparent = void;
-
-  bool operator()(bytes_view lhs, bytes_view rhs) const noexcept {
-    return lhs == rhs;
-  }
-};
-
 template<typename T>
-using TermMap = irs::containers::NodeHashMap<bstring, T, TermHash, TermEq>;
+using TermMap = irs::containers::NodeHashMap<
+  bstring, T, absl::TransparentHash<bstring, bytes_view>, std::equal_to<>>;
 
 struct TermCollector {
   void Collect(const PostingMeta& meta) noexcept {

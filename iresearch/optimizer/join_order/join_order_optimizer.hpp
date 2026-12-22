@@ -11,7 +11,6 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/optimizer/join_order/query_graph_manager.hpp"
-#include "iresearch/parser/expression_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 
 namespace duckdb {
@@ -50,9 +49,6 @@ private:
 	std::vector<std::unique_ptr<Expression>> filters;
 	//! The set of filter infos created from the extracted filters
 	std::vector<std::unique_ptr<FilterInfo>> filter_infos;
-	//! A map of all expressions a given expression has to be equivalent to. This is used to add "implied join edges".
-	//! i.e. in the join A=B AND B=C, the equivalence set of {B} is {A, C}, thus we can add an implied join edge {A = C}
-	expression_map_t<std::vector<FilterInfo *>> equivalence_sets;
 
 	irs::containers::NodeHashSet<std::string> join_nodes_in_full_plan;
 

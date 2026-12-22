@@ -1,6 +1,5 @@
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
 
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/string_util.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -17,11 +16,6 @@ bool BoundUnnestExpression::IsFoldable() const {
 
 std::string BoundUnnestExpression::ToString() const {
 	return absl::StrCat("UNNEST(", child->ToString(), ")");
-}
-
-hash_t BoundUnnestExpression::NodeHash() const {
-	hash_t result = Expression::NodeHash();
-	return CombineHash(result, duckdb::Hash("unnest"));
 }
 
 bool BoundUnnestExpression::Equals(const BaseExpression &other_p) const {

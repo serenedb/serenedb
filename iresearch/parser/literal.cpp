@@ -460,14 +460,6 @@ std::string Literal::ToString() const {
 	}
 }
 
-hash_t Literal::Hash() const {
-	auto hash = duckdb::Hash<uint8_t>(static_cast<uint8_t>(kind));
-	if (holds_magnitude) {
-		return CombineHash(hash, duckdb::Hash<uint64_t>(negative ? 0 - magnitude : magnitude));
-	}
-	return CombineHash(hash, duckdb::Hash(text.c_str(), text.size()));
-}
-
 bool Literal::operator==(const Literal &other) const {
 	if (kind != other.kind || holds_magnitude != other.holds_magnitude) {
 		return false;

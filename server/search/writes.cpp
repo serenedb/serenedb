@@ -1585,7 +1585,7 @@ void ConflictArbiter::Encode(duckdb::DataChunk& chunk,
         const auto& value = entry.GetValue();
         const auto key = value.AsView();
         scratch.keys[row * width + a] = key;
-        scratch.hashes[row * width + a] = absl::HashOf(key);
+        scratch.hashes[row * width + a] = absl::TableHash(key);
       }
     }
   }

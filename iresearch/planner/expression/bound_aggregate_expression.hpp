@@ -77,12 +77,12 @@ public:
 	bool IsFoldable() const override {
 		return false;
 	}
-	using Expression::IsVolatile;
 	bool PropagatesNullValues() const override;
 
 	std::string ToString() const override;
 
 	bool Equals(const BaseExpression &other) const override;
+	absl::HashState HashNode(absl::HashState state) const override;
 	std::unique_ptr<Expression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
@@ -90,7 +90,6 @@ public:
 
 protected:
 	bool IsNodeVolatile() const override;
-	hash_t NodeHash() const override;
 
 private:
 	//! The bound function expression

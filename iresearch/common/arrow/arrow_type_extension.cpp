@@ -1,5 +1,4 @@
 #include "iresearch/common/arrow/arrow_type_extension.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
 #include "iresearch/function/table/arrow/arrow_type_info.hpp"
@@ -33,25 +32,10 @@ ArrowExtensionMetadata::ArrowExtensionMetadata(std::string extension_name, std::
       arrow_format(std::move(arrow_format)) {
 }
 
-hash_t ArrowExtensionMetadata::GetHash() const {
-	const auto h_extension = Hash(extension_name.c_str());
-	const auto h_vendor = Hash(vendor_name.c_str());
-	const auto h_type = Hash(type_name.c_str());
-	// Most arrow extensions are unique on the extension name
-	// However we use arrow.opaque as all the non-canonical extensions, hence we do a hash-aroo of all.
-	return CombineHash(h_extension, CombineHash(h_vendor, h_type));
-}
-
 TypeInfo::TypeInfo(const LogicalType &type_p) : alias(type_p.GetAlias()), type(type_p.id()) {
 }
 
 TypeInfo::TypeInfo(std::string alias) : alias(std::move(alias)), type(LogicalTypeId::ANY) {
-}
-
-hash_t TypeInfo::GetHash() const {
-	const auto h_type_id = Hash(type);
-	const auto h_alias = Hash(alias.c_str());
-	return CombineHash(h_type_id, h_alias);
 }
 
 bool TypeInfo::operator==(const TypeInfo &other) const {
@@ -177,8 +161,8 @@ void ArrowTypeExtension::PopulateArrowSchema(DuckDBArrowSchemaHolder &root_holde
 namespace {
 
 struct ArrowTypeExtensionSet {
-	irs::containers::NodeHashMap<ArrowExtensionMetadata, ArrowTypeExtension, HashArrowTypeExtension> type_extensions;
-	irs::containers::NodeHashMap<TypeInfo, std::vector<ArrowExtensionMetadata>, HashTypeInfo> type_to_info;
+	irs::containers::NodeHashMap<ArrowExtensionMetadata, ArrowTypeExtension> type_extensions;
+	irs::containers::NodeHashMap<TypeInfo, std::vector<ArrowExtensionMetadata>> type_to_info;
 
 	void Add(const ArrowTypeExtension &extension) {
 		auto extension_info = extension.GetInfo();

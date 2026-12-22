@@ -1,3 +1,4 @@
+#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/list_vector.hpp"

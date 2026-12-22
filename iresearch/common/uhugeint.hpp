@@ -6,6 +6,7 @@
 
 #include <absl/numeric/int128.h>
 #include <bit>
+#include <utility>
 
 #if defined(_MSC_VER)
 #define DUCKDB_UHUGEINT_OUT_OF_LINE __declspec(noinline)
@@ -294,16 +295,11 @@ private:
 	}
 };
 
+template <typename H>
+H AbslHashValue(H state, const uhugeint_t &value) {
+	return H::combine(std::move(state), value.lower, value.upper);
+}
+
 } // namespace duckdb
 
 #undef DUCKDB_UHUGEINT_OUT_OF_LINE
-
-namespace std {
-template <>
-struct hash<duckdb::uhugeint_t> {
-	size_t operator()(const duckdb::uhugeint_t &val) const {
-		using std::hash;
-		return hash<uint64_t> {}(val.upper) ^ hash<uint64_t> {}(val.lower);
-	}
-};
-} // namespace std

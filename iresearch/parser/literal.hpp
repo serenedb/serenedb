@@ -10,7 +10,6 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/types/hash.hpp"
 
 #include <limits>
 #include <memory>
@@ -82,7 +81,12 @@ public:
 	//! Renders the literal as SQL text that parses back to the same literal
 	std::string ToString() const;
 
-	hash_t Hash() const;
+	template <typename H>
+	friend H AbslHashValue(H state, const Literal &literal) {
+		state = H::combine(std::move(state), literal.kind, literal.holds_magnitude);
+		return literal.holds_magnitude ? H::combine(std::move(state), literal.negative, literal.magnitude)
+		                               : H::combine(std::move(state), literal.text);
+	}
 	bool operator==(const Literal &other) const;
 	bool operator!=(const Literal &other) const;
 

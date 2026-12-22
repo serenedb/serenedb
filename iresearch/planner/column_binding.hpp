@@ -14,6 +14,7 @@
 #include "iresearch/common/projection_index.hpp"
 
 #include <functional>
+#include <utility>
 
 namespace duckdb {
 class Serializer;
@@ -31,6 +32,10 @@ public:
 
 	bool operator==(const ColumnBinding &rhs) const;
 	bool operator!=(const ColumnBinding &rhs) const;
+	template <typename H>
+	friend H AbslHashValue(H state, const ColumnBinding &binding) {
+		return H::combine(std::move(state), binding.table_index, binding.column_index);
+	}
 	static ProjectionIndex PushExpression(std::vector<std::unique_ptr<Expression>> &expressions, std::unique_ptr<Expression> new_expr);
 
 	void Serialize(Serializer &serializer) const;

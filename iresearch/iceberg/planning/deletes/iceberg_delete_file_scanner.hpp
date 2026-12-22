@@ -72,8 +72,7 @@ private:
 	//! Assembled task results retained for DELETE/UPDATE, never used to filter another task.
 	position_delete_map_t positional_delete_data;
 	//! File identities select buckets; complete descriptors retain scan semantics.
-	irs::containers::NodeHashMap<IcebergFileIdentity, std::vector<std::pair<IcebergDeleteFile, std::shared_ptr<IcebergDeleteFileLoadState>>>,
-	              IcebergFileIdentityHash>
+	irs::containers::NodeHashMap<IcebergFileIdentity, std::vector<std::pair<IcebergDeleteFile, std::shared_ptr<IcebergDeleteFileLoadState>>>>
 	    descriptor_loads;
 };
 

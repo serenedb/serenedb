@@ -10,7 +10,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/constants.hpp"
-#include <functional>
+#include <utility>
 
 namespace duckdb {
 
@@ -98,18 +98,13 @@ struct ProjectionIndex {
 		return index;
 	}
 
+	template <typename H>
+	friend H AbslHashValue(H state, const ProjectionIndex &value) {
+		return H::combine(std::move(state), value.index);
+	}
+
 private:
 	idx_t index;
 };
 
 } // namespace duckdb
-
-namespace std {
-
-template <>
-struct hash<duckdb::ProjectionIndex> {
-	size_t operator()(const duckdb::ProjectionIndex &tbl_index) const {
-		return std::hash<uint64_t> {}(tbl_index.GetIndexUnsafe());
-	}
-};
-} // namespace std

@@ -159,25 +159,8 @@ struct SortedAggregateBindData : public FunctionData {
 
 	bool Equals(const FunctionData &other_p) const override {
 		auto &other = other_p.Cast<SortedAggregateBindData>();
-		if (bind_info && other.bind_info) {
-			if (!bind_info->Equals(*other.bind_info)) {
-				return false;
-			}
-		} else if (bind_info || other.bind_info) {
-			return false;
-		}
-		if (function != other.function) {
-			return false;
-		}
-		if (orders.size() != other.orders.size()) {
-			return false;
-		}
-		for (size_t i = 0; i < orders.size(); ++i) {
-			if (!orders[i].Equals(other.orders[i])) {
-				return false;
-			}
-		}
-		return true;
+		return FunctionData::Equals(bind_info.get(), other.bind_info.get()) && function == other.function &&
+		       orders == other.orders;
 	}
 
 	ClientContext &context;

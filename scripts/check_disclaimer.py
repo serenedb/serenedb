@@ -9,7 +9,6 @@ EXCEPTIONS = {
     "iresearch/parser/lucene_parser.hpp",
     "iresearch/parser/lucene_lexer.cpp",
     "iresearch/parser/lucene_parser.cpp",
-    "server/utils/wyhash.h",
     "iresearch/pg/protocol.hpp",
     "server/pg/functions/interval.cpp",
     "tests/bench/micro/call_once.cpp",

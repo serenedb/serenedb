@@ -20,6 +20,8 @@
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 
+#include <absl/container/inlined_vector.h>
+#include <absl/hash/hash.h>
 #include <type_traits>
 
 namespace duckdb {
@@ -221,17 +223,27 @@ private:
 	}
 };
 
-template <class F>
-bool Expression::IsVolatile(F &&child_is_volatile) const {
-	return IsNodeVolatile() || ExpressionIterator::AnyChild(*this, child_is_volatile);
-}
+struct HashedNode {
+	const Expression &expr;
+	absl::InlinedVector<hash_t, 4> children;
+
+	template <typename H>
+	friend H AbslHashValue(H state, const HashedNode &node) {
+		node.expr.HashNode(absl::HashState::Create(&state));
+		if (node.expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
+			state = H::combine_unordered(std::move(state), node.children.begin(), node.children.end());
+			return H::combine(std::move(state), node.children.size());
+		}
+		return H::combine(std::move(state), node.children);
+	}
+};
 
 template <class F>
 hash_t Expression::Hash(F &&child_hash) const {
-	hash_t hash = NodeHash();
+	HashedNode node {*this, {}};
 	ExpressionIterator::EnumerateChildren(
-	    *this, [&](const Expression &child) { hash += duckdb::Hash<hash_t>(child_hash(child)); });
-	return hash;
+	    *this, [&](const Expression &child) { node.children.push_back(child_hash(child)); });
+	return absl::HashOf(node);
 }
 
 } // namespace duckdb

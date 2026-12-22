@@ -41,6 +41,7 @@
 #include <iresearch/common/vector/array_vector.hpp>
 #include <iresearch/common/vector/dictionary_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/duckdb.hpp>
@@ -5444,7 +5445,9 @@ TEST_F(ColumnReaderTest, ListCodesStayConsecutiveOnceDedupTurnsOff) {
   }
 }
 
-TEST_F(ColumnReaderTest, EqualListsShareACodeInEveryElementVectorForm) {
+template<typename T, typename ValueOf>
+void ExpectEqualListsShareACode(const duckdb::LogicalType& element_type,
+                                ValueOf&& value_of) {
   constexpr duckdb::idx_t kLists = 8;
   constexpr duckdb::idx_t kShortest = 60;
   constexpr duckdb::idx_t kRows = 64;
@@ -5455,7 +5458,7 @@ TEST_F(ColumnReaderTest, EqualListsShareACodeInEveryElementVectorForm) {
     Selected,
     Nullable,
   };
-  const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::BIGINT);
+  const auto type = duckdb::LogicalType::LIST(element_type);
   irs::ListIngest ingest{type, /*borrow=*/false};
   const auto add = [&](Form form) {
     const bool reversed = form == Form::Selected;
@@ -5465,7 +5468,7 @@ TEST_F(ColumnReaderTest, EqualListsShareACodeInEveryElementVectorForm) {
     auto* entries =
       duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(lists);
     auto& child = duckdb::ListVector::GetChildMutable(lists);
-    auto* values = duckdb::FlatVector::GetDataMutable<int64_t>(child);
+    auto* values = duckdb::FlatVector::GetDataMutable<T>(child);
     duckdb::idx_t element = 0;
     for (duckdb::idx_t row = 0; row < kRows; ++row) {
       const auto list = row % kLists;
@@ -5473,13 +5476,13 @@ TEST_F(ColumnReaderTest, EqualListsShareACodeInEveryElementVectorForm) {
       entries[row] = duckdb::list_entry_t{element, length};
       for (duckdb::idx_t j = 0; j < length; ++j, ++element) {
         values[reversed ? kElements - 1 - element : element] =
-          static_cast<int64_t>(list * 1000 + j);
+          value_of(child, list, j);
       }
     }
     ASSERT_EQ(element, kElements);
     if (form == Form::Nullable) {
       entries[kRows] = duckdb::list_entry_t{kElements, 1};
-      values[kElements] = 0;
+      values[kElements] = T{};
       auto& validity = duckdb::FlatVector::ValidityMutable(child);
       validity.Reset(kElements + 1);
       validity.SetInvalid(kElements);
@@ -5508,6 +5511,25 @@ TEST_F(ColumnReaderTest, EqualListsShareACodeInEveryElementVectorForm) {
   EXPECT_EQ(parts.codes.back(), kLists);
   EXPECT_EQ(parts.elem_count,
             kLists * kShortest + kLists * (kLists - 1) / 2 + 1);
+}
+
+TEST_F(ColumnReaderTest, EqualListsShareACodeInEveryElementVectorForm) {
+  ExpectEqualListsShareACode<int64_t>(
+    duckdb::LogicalType::BIGINT,
+    [](duckdb::Vector&, uint64_t list, uint64_t element) {
+      return static_cast<int64_t>(list * 1000 + element);
+    });
+}
+
+TEST_F(ColumnReaderTest, EqualTextListsShareACodeInEveryElementVectorForm) {
+  ExpectEqualListsShareACode<duckdb::string_t>(
+    duckdb::LogicalType::VARCHAR,
+    [](duckdb::Vector& texts, uint64_t list, uint64_t element) {
+      const std::string text =
+        absl::StrCat(element % 2 == 0 ? "" : "a text kept outside of its row ",
+                     list, "-", element);
+      return duckdb::StringVector::AddString(texts, text);
+    });
 }
 
 TEST_F(ColumnReaderTest, RepeatedListRowGroupsKeepTheirCodes) {

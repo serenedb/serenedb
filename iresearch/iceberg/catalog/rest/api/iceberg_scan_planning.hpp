@@ -18,7 +18,7 @@ struct IcebergServerSideScanPlan {
 	std::vector<IcebergManifestListEntry> data_manifests;
 	std::vector<IcebergManifestListEntry> delete_manifests;
 	//! data-file path -> file identities explicitly referenced by its FileScanTask.
-	irs::containers::NodeHashMap<std::string, irs::containers::NodeHashSet<IcebergFileIdentity, IcebergFileIdentityHash>> delete_files_by_data_file;
+	irs::containers::NodeHashMap<std::string, irs::containers::NodeHashSet<IcebergFileIdentity>> delete_files_by_data_file;
 	std::vector<rest_api_objects::StorageCredential> storage_credentials;
 	std::optional<std::string> plan_id;
 };

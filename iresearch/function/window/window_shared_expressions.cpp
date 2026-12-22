@@ -4,42 +4,28 @@
 namespace duckdb {
 
 column_t WindowSharedExpressions::RegisterExpr(const std::unique_ptr<Expression> &expr, Shared &shared) {
-	auto pexpr = expr.get();
-	if (!pexpr) {
+	if (!expr) {
 		return DConstants::INVALID_INDEX;
 	}
 
+	const column_t column = shared.expressions.size();
 	//	We need to make separate columns for volatile arguments
-	const auto is_volatile = expr->IsVolatile();
-	auto i = shared.columns.find(*pexpr);
-	if (i != shared.columns.end() && !is_volatile) {
-		return i->second.front();
-	}
-
-	// New column, find maximum column number
-	column_t result = shared.size++;
-	shared.columns[*pexpr].emplace_back(result);
-
-	return result;
-}
-
-std::vector<optional_ptr<const Expression>> WindowSharedExpressions::GetSortedExpressions(Shared &shared) {
-	std::vector<optional_ptr<const Expression>> sorted(shared.size);
-	for (auto &col : shared.columns) {
-		auto &expr = col.first.get();
-		for (auto col_idx : col.second) {
-			sorted[col_idx] = &expr;
+	if (!expr->IsVolatile()) {
+		const auto [entry, inserted] = shared.columns.try_emplace(ExpressionKey(*expr), column);
+		if (!inserted) {
+			return entry->second;
 		}
 	}
-
-	return sorted;
+	shared.expressions.emplace_back(*expr);
+	return column;
 }
-void WindowSharedExpressions::PrepareExecutors(Shared &shared, ExpressionExecutor &exec, DataChunk &chunk) {
-	const auto sorted = GetSortedExpressions(shared);
+
+void WindowSharedExpressions::PrepareExecutors(const Shared &shared, ExpressionExecutor &exec, DataChunk &chunk) {
 	std::vector<LogicalType> types;
-	for (auto expr : sorted) {
-		exec.AddExpression(*expr);
-		types.emplace_back(expr->GetReturnType());
+	types.reserve(shared.expressions.size());
+	for (const Expression &expr : shared.expressions) {
+		exec.AddExpression(expr);
+		types.emplace_back(expr.GetReturnType());
 	}
 
 	if (!types.empty()) {

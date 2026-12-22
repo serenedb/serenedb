@@ -26,21 +26,21 @@ query
 SELECT hex(s) AS signature FROM unnest(minhash(['a'], 1)) AS s;
 ----
 signature
-DCDC373E539B2B4C
+77D8D311FC466D89
 
 
 query
 SELECT hex(s) AS signature FROM unnest(minhash(['fox'], 5)) AS s;
 ----
 signature
-8BD29FA390AB8CDB
+57993770962E27E5
 
 
 query
 SELECT hex(s) AS signature FROM unnest(minhash(['fox'::BLOB], 1)) AS s;
 ----
 signature
-8BD29FA390AB8CDB
+57993770962E27E5
 
 
 query
@@ -57,10 +57,10 @@ SELECT hex(s) AS signature
 FROM unnest(minhash(['a', 'quick', 'brown', 'fox'], 16)) AS s;
 ----
 signature
-DCDC373E539B2B4C
-735BC1F515E221B6
-53D4048563BFE43C
-8BD29FA390AB8CDB
+77D8D311FC466D89
+6F9B1E46B9660278
+0A087E4C4706B8BE
+57993770962E27E5
 
 
 # --- Eight tokens, four hashes: only the four smallest hashes survive ---
@@ -70,10 +70,10 @@ SELECT hex(s) AS signature
 FROM unnest(minhash(['quick', 'brown', 'fox', 'jumps', 'over', 'the', 'lazy', 'dog'], 4)) AS s;
 ----
 signature
-ABD5594B754C1286
-F68555031EFBEF27
-53D4048563BFE43C
-63D6ADEB03DCAC09
+DD8BE255BE900BAA
+2E9829CCD639ED71
+6F9B1E46B9660278
+B21B0D3F8972B466
 
 
 query
@@ -81,9 +81,9 @@ SELECT hex(s) AS signature
 FROM unnest(minhash(['a', 'real', 'quick', 'brown', 'fox'], 3)) AS s;
 ----
 signature
-DCDC373E539B2B4C
-F734A8DCAC263610
-53D4048563BFE43C
+77D8D311FC466D89
+06C8035565EC067B
+6F9B1E46B9660278
 
 
 # --- The signature is a set property: token order does not matter ---
@@ -240,8 +240,8 @@ SELECT hex(s) AS signature
 FROM unnest(minhash(ts_lexize('mh_delim', 'abaca,aba,caaa'), 2)) AS s;
 ----
 signature
-A2887D396E1BB271
-829C67984EBDFD40
+6FFC9E024A0CF797
+66EC23C42B9D6882
 
 
 statement ok
@@ -254,9 +254,9 @@ SELECT hex(s) AS signature
 FROM unnest(minhash(ts_lexize('mh_seg', 'a Real(!) QuICK, BrowN FOX!'), 3)) AS s;
 ----
 signature
-DCDC373E539B2B4C
-F734A8DCAC263610
-53D4048563BFE43C
+77D8D311FC466D89
+06C8035565EC067B
+6F9B1E46B9660278
 
 
 statement ok
@@ -269,11 +269,11 @@ SELECT hex(s) AS signature
 FROM unnest(minhash(ts_lexize('mh_text', 'A QUICK Jumping Brownish FOX'), 6)) AS s;
 ----
 signature
-DCDC373E539B2B4C
-735BC1F515E221B6
-AB01F3DCA1C5AF00
-0DDFCB60F72C149B
-8BD29FA390AB8CDB
+77D8D311FC466D89
+6F9B1E46B9660278
+BF29D6090DA86FFF
+9DFE75DC7472A52B
+57993770962E27E5
 
 
 # --- ts_lexize on a NULL text stays NULL through minhash ---
@@ -304,10 +304,10 @@ SELECT hex(s) AS signature
 FROM unnest(ts_lexize('mh_sql', 'A quick brown fox')) AS s;
 ----
 signature
-DCDC373E539B2B4C
-735BC1F515E221B6
-53D4048563BFE43C
-8BD29FA390AB8CDB
+77D8D311FC466D89
+6F9B1E46B9660278
+0A087E4C4706B8BE
+57993770962E27E5
 
 
 query

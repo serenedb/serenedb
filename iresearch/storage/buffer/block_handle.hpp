@@ -54,16 +54,14 @@ struct BlockCopyName {
 	bool operator==(const BlockCopyName &other) const {
 		return high == other.high && low == other.low;
 	}
+	template <typename H>
+	friend H AbslHashValue(H state, const BlockCopyName &name) {
+		return H::combine(std::move(state), name.high, name.low);
+	}
 	//! 32 hex digits
 	DUCKDB_API std::string ToString() const;
 	//! Parses what ToString returns, and nothing else
 	DUCKDB_API static bool TryParse(const std::string &text, BlockCopyName &result);
-};
-
-struct BlockCopyNameHash {
-	size_t operator()(const BlockCopyName &name) const {
-		return name.low;
-	}
 };
 
 class ABSL_CACHELINE_ALIGNED BlockMemory : public std::enable_shared_from_this<BlockMemory> {

@@ -166,7 +166,7 @@ endloop
 query
 SELECT hash(i) FROM rounding_values;
 ----
-2470727412567134468
+17708392273502818676
 
 statement ok
 CREATE SEQUENCE alias_effect;

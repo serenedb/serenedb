@@ -260,12 +260,12 @@ std::vector<long> StartupStack(std::initializer_list<const char*> environment) {
   return stack;
 }
 
-std::array<uint32_t, 10> Flags(const irs::CpuFeatures& features) {
+std::array<uint32_t, 11> Flags(const irs::CpuFeatures& features) {
   return {
     features.avx512,        features.avx512_vbmi2, features.avx512_vpopcntdq,
-    features.avx512_bitalg, features.avx512_vnni,  features.dotprod,
-    features.i8mm,          features.sve,          features.sve2,
-    features.sve_bytes};
+    features.avx512_bitalg, features.avx512_vnni,  features.avx512_vaes,
+    features.dotprod,       features.i8mm,         features.sve,
+    features.sve2,          features.sve_bytes};
 }
 #endif
 
@@ -326,7 +326,8 @@ TEST(simd_test, other_variables_keep_the_runtime_extensions) {
                        __builtin_cpu_supports("avx512vbmi2"),
        .avx512_vpopcntdq = avx512 && __builtin_cpu_supports("avx512vpopcntdq"),
        .avx512_bitalg = avx512 && __builtin_cpu_supports("avx512bitalg"),
-       .avx512_vnni = avx512 && __builtin_cpu_supports("avx512vnni")}));
+       .avx512_vnni = avx512 && __builtin_cpu_supports("avx512vnni"),
+       .avx512_vaes = avx512 && __builtin_cpu_supports("vaes")}));
 #endif
 }
 
@@ -336,11 +337,11 @@ TEST(simd_test, static_initializers_see_the_detected_features) {
   const auto features =
     irs::DetectCpuFeatures(StartupStack({variable.c_str()}).data());
   EXPECT_EQ(Flags(irs::gCpuFeatures), Flags(features));
-  EXPECT_EQ(
-    tests::FeaturesAtStaticInit(),
-    (std::array{features.avx512, features.avx512_vbmi2,
-                features.avx512_vpopcntdq, features.avx512_vnni,
-                features.dotprod, features.i8mm, features.sve, features.sve2}));
+  EXPECT_EQ(tests::FeaturesAtStaticInit(),
+            (std::array{features.avx512, features.avx512_vbmi2,
+                        features.avx512_vpopcntdq, features.avx512_vnni,
+                        features.avx512_vaes, features.dotprod, features.i8mm,
+                        features.sve, features.sve2}));
 }
 #endif
 

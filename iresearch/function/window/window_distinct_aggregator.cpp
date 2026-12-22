@@ -2,6 +2,7 @@
 
 #include "iresearch/common/sorting/scalar_sort_key.hpp"
 #include "iresearch/common/sorting/sort.hpp"
+#include "iresearch/common/types/hash.hpp"
 #include "iresearch/execution/merge_sort_tree.hpp"
 #include "iresearch/function/window/window_aggregate_states.hpp"
 #include "iresearch/function/window/window_count_aggregator.hpp"
@@ -12,7 +13,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_map.h>
-#include <absl/hash/hash.h>
 
 #include <array>
 #include <numeric>
@@ -267,7 +267,7 @@ void WindowDistinctAggregatorGlobalState::Link(KeyRowsMap &linked, const uint64_
 
 void WindowDistinctAggregatorGlobalState::AddToPartition(LinkRun &run, const uint64_t key,
                                                          const LinkedRows rows) const {
-	const auto partition = link_partitions == 1 ? 0 : absl::HashOf(key) % link_partitions;
+	const auto partition = link_partitions == 1 ? 0 : Hash(key) % link_partitions;
 	run.partitions[partition].emplace_back(key, rows);
 }
 

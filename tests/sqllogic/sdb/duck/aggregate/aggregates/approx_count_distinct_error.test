@@ -1,0 +1,33 @@
+statement ok
+CREATE TABLE sets AS SELECT s, s * 100000 + i AS v FROM range(50) a(s), range(5000) b(i);
+
+query
+SELECT abs(avg(number) / 5000 - 1) < 0.03 AS number,
+       abs(avg(equal_halves) / 5000 - 1) < 0.03 AS equal_halves,
+       abs(avg(constant_last) / 5000 - 1) < 0.03 AS constant_last,
+       abs(avg(constant_first) / 5000 - 1) < 0.03 AS constant_first,
+       abs(avg(equal_fields) / 5000 - 1) < 0.03 AS equal_fields,
+       abs(avg(list) / 5000 - 1) < 0.03 AS list,
+       abs(avg(text) / 5000 - 1) < 0.03 AS text
+FROM (
+  SELECT approx_count_distinct(v) AS number,
+         approx_count_distinct(v::HUGEINT * 18446744073709551617) AS equal_halves,
+         approx_count_distinct((v, 7)) AS constant_last,
+         approx_count_distinct((7, v)) AS constant_first,
+         approx_count_distinct((v, v)) AS equal_fields,
+         approx_count_distinct([v, 7]) AS list,
+         approx_count_distinct('a customer called ' || v) AS text
+  FROM sets
+  GROUP BY s
+) t;
+----
+number	equal_halves	constant_last	constant_first	equal_fields	list	text
+t	t	t	t	t	t	t
+
+query
+SELECT approx_count_distinct(i::HUGEINT * 18446744073709551617) BETWEEN 17000 AND 23000 AS equal_halves,
+       approx_count_distinct((i, 7)) BETWEEN 17000 AND 23000 AS constant_last
+FROM range(20000) t(i);
+----
+equal_halves	constant_last
+t	t

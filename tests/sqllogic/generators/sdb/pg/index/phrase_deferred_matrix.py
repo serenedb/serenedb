@@ -94,8 +94,8 @@ t.dictionary("pdm_syn_pos", f"{SYNONYMS} WITH (frequency, position)")
 vocab = ", ".join(f"'{w}'" for w in VOCAB)
 t.table("pdm", "id INTEGER PRIMARY KEY, body VARCHAR")
 t.statement("INSERT INTO pdm SELECT i, (SELECT string_agg("
-            f"[{vocab}][1 + (hash(i, j) % {len(VOCAB)})::INTEGER], ' ' ORDER BY j) "
-            "FROM range(1 + (hash(i) % 12)::INTEGER) r(j)) FROM range(600) t(i)")
+            f"[{vocab}][1 + (md5_number_lower(i || ' ' || j) % {len(VOCAB)})::INTEGER], ' ' ORDER BY j) "
+            "FROM range(1 + (md5_number_lower(i::VARCHAR) % 12)::INTEGER) r(j)) FROM range(600) t(i)")
 t.index("pdm_text", "pdm", "id, body pdm_words", include="body")
 t.index("pdm_pos", "pdm", "id, body pdm_words_pos")
 t.index("pdm_syn_text", "pdm", "id, body pdm_syn", include="body")

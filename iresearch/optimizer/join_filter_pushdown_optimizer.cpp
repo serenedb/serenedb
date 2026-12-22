@@ -520,20 +520,15 @@ struct EquivalentFilterColumn {
 	std::reference_wrapper<const JoinFilterPushdownColumn> source;
 	ColumnBinding binding;
 
-	struct Hash {
-		hash_t operator()(const EquivalentFilterColumn &column) const {
-			auto &source = column.source.get();
-			auto result = CombineHash(duckdb::Hash(source.join_filter_idx), ColumnBindingHashFunction()(column.binding));
-			result = CombineHash(result, source.storage_type.Hash());
-			result = CombineHash(result, duckdb::Hash(uint8_t(source.mode)));
-			return source.input_expression ? CombineHash(result, source.input_expression->Hash()) : result;
-		}
-	};
-	struct Equality {
-		bool operator()(const EquivalentFilterColumn &a, const EquivalentFilterColumn &b) const {
-			return a.binding == b.binding && IsSameFilterOfAnyColumn(a.source.get(), b.source.get());
-		}
-	};
+	bool operator==(const EquivalentFilterColumn &other) const {
+		return binding == other.binding && IsSameFilterOfAnyColumn(source, other.source);
+	}
+	template <typename H>
+	friend H AbslHashValue(H state, const EquivalentFilterColumn &column) {
+		const JoinFilterPushdownColumn &source = column.source;
+		return H::combine(std::move(state), column.binding, source.join_filter_idx, source.storage_type, source.mode,
+		                  source.input_expression);
+	}
 };
 
 std::vector<JoinFilterPushdownColumn>
@@ -541,7 +536,7 @@ FilterTargetFinder::ExpandEquivalentFilterColumns(const filter_equality_graph_t 
                                                   const std::vector<JoinFilterPushdownColumn> &columns) {
 	D_ASSERT(!equalities.empty());
 	std::vector<EquivalentFilterColumn> pending;
-	irs::containers::FlatHashSet<EquivalentFilterColumn, EquivalentFilterColumn::Hash, EquivalentFilterColumn::Equality> seen;
+	irs::containers::FlatHashSet<EquivalentFilterColumn> seen;
 	for (auto &column : columns) {
 		EquivalentFilterColumn initial {column, column.probe_column_index};
 		if (seen.insert(initial).second) {

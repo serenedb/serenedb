@@ -22,16 +22,14 @@
 
 #include <absl/hash/hash.h>
 
-#include <array>
-#include <bit>
 #include <cstdint>
 #include <iresearch/common/types.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
@@ -72,13 +70,13 @@ class Values final : public State {
 
   uint64_t null_count = 0;
   uint64_t raw = 0;
-  std::vector<const duckdb::string_t*> distinct;
+  std::vector<duckdb::string_t> distinct;
   ScratchVector<uint32_t> codes;
 
  private:
   static constexpr uint64_t kMinRepeat = 2;
 
-  using Distinct = std::vector<const duckdb::string_t*>;
+  using Distinct = std::vector<duckdb::string_t>;
 
   void Add(const duckdb::Vector& input);
 
@@ -86,14 +84,11 @@ class Values final : public State {
     using is_transparent = void;
 
     size_t operator()(const duckdb::string_t& value) const noexcept {
-      if (value.IsInlined()) {
-        return absl::HashOf(std::bit_cast<std::array<uint64_t, 2>>(value));
-      }
-      return absl::HashOf(value.AsView());
+      return absl::TableHash(value);
     }
 
     size_t operator()(uint32_t code) const noexcept {
-      return (*this)(*(*distinct)[code - 1]);
+      return (*this)((*distinct)[code - 1]);
     }
 
     const Distinct* distinct;
@@ -106,7 +101,7 @@ class Values final : public State {
 
     bool operator()(uint32_t code,
                     const duckdb::string_t& value) const noexcept {
-      return *(*distinct)[code - 1] == value;
+      return (*distinct)[code - 1] == value;
     }
 
     const Distinct* distinct;

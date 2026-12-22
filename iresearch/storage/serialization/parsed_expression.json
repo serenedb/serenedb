@@ -45,15 +45,13 @@
         "type": "uint32_t",
         "property": "query_location.length",
         "default": "0",
-        "equals_skip": true,
-        "hash_skip": true
+        "equals_skip": true
       },
       {
         "name": "is_named_parameter",
         "type": "bool",
         "serialize_skip": true,
-        "equals_skip": true,
-        "hash_skip": true
+        "equals_skip": true
       }
     ]
   },
@@ -172,14 +170,12 @@
       {
         "name": "macro_parameter",
         "type": "optional_idx",
-        "serialize_skip": true,
-        "hash_skip": true
+        "serialize_skip": true
       },
       {
         "name": "macro_argument",
         "type": "bool",
-        "serialize_skip": true,
-        "hash_skip": true
+        "serialize_skip": true
       }
     ]
   },
@@ -457,8 +453,7 @@
         "id": 208,
         "name": "exclude_list",
         "type": "qualified_column_set_t",
-        "default": "qualified_column_set_t()",
-        "hash_skip": true
+        "default": "qualified_column_set_t()"
       }
     ]
   },
@@ -493,8 +488,7 @@
       {
         "name": "per_call",
         "type": "bool",
-        "serialize_skip": true,
-        "hash_skip": true
+        "serialize_skip": true
       }
     ]
   },
@@ -604,24 +598,21 @@
         "name": "catalog",
         "serialize_property": "qualified_name.Catalog()",
         "type": "Identifier",
-        "equals_skip": true,
-        "hash_skip": true
+        "equals_skip": true
       },
       {
         "id": 201,
         "name": "schema",
         "serialize_property": "qualified_name.Schema()",
         "type": "Identifier",
-        "equals_skip": true,
-        "hash_skip": true
+        "equals_skip": true
       },
       {
         "id": 202,
         "name": "type_name",
         "serialize_property": "qualified_name.Name()",
         "type": "Identifier",
-        "equals_skip": true,
-        "hash_skip": true
+        "equals_skip": true
       },
       {
         "id": 203,
@@ -642,8 +633,7 @@
         "id": 205,
         "name": "bound_type",
         "type": "LogicalType",
-        "default": "LogicalType::INVALID",
-        "hash_skip": true
+        "default": "LogicalType::INVALID"
       }
     ],
     "finalize_deserialization": [

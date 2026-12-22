@@ -94,9 +94,9 @@ public:
 		return absl::EndsWithIgnoreCase(value, suffix);
 	}
 
-	//! Case-insensitive hash of the identifier
-	hash_t Hash() const {
-		return StringUtil::CIHash(value);
+	template <typename H>
+	friend H AbslHashValue(H state, const Identifier &id) {
+		return H::combine(std::move(state), StringUtil::CIHash(id.value));
 	}
 
 	//! Equality (case-insensitive)
@@ -196,7 +196,7 @@ struct IdentifierHashFunction {
 
 	uint64_t operator()(const auto &id) const {
 		const auto name = IdentifierView(id);
-		return case_sensitive ? absl::Hash<std::string_view>()(name) : StringUtil::CIHash(name);
+		return case_sensitive ? absl::TableHash(name) : StringUtil::CIHash(name);
 	}
 
 	bool case_sensitive = false;

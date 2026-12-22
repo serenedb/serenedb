@@ -74,23 +74,24 @@ private:
 		std::optional<ExpressionValueInformation> upper;
 		value_set_t not_equal;
 	};
-	struct WrittenConstants {
-		std::vector<ExpressionValueInformation> constants;
-		ConstantComparisonIndex index;
+	struct StoredExpression {
+		std::unique_ptr<Expression> expr;
+		optional_idx equivalence_set;
+		std::vector<ExpressionValueInformation> written_constants;
+		ConstantComparisonIndex written_index;
 	};
 
 	FilterResult AddFilter(Expression &expr);
 	FilterResult AddBoundComparisonFilter(Expression &expr);
 	FilterResult AddTransitiveFilters(BoundFunctionExpression &comparison, bool is_root = true);
 	std::unique_ptr<Expression> FindTransitiveFilter(const Expression &expr);
-	Expression &GetNode(Expression &expr);
-	idx_t GetEquivalenceSet(Expression &expr);
+	StoredExpression &GetNode(const Expression &expr);
+	idx_t GetEquivalenceSet(StoredExpression &node);
 	FilterResult AddConstantComparison(idx_t equivalence_set, ExpressionValueInformation info);
 	static FilterResult AddConstantComparison(std::vector<ExpressionValueInformation> &info_list,
 	                                          ConstantComparisonIndex &index, ExpressionValueInformation info);
-	void AddWrittenConstant(Expression &node, const ExpressionValueInformation &info);
-	void GenerateConstantFilters(Expression &node, const std::vector<ExpressionValueInformation> &constants, bool derived,
-	                             const std::function<void(std::unique_ptr<Expression> filter)> &callback);
+	void GenerateConstantFilters(const Expression &node, const std::vector<ExpressionValueInformation> &constants,
+	                             bool derived, const std::function<void(std::unique_ptr<Expression> filter)> &callback);
 
 	FilterPushdownResult TryPushdownConstantFilter(TableFilterSet &table_filters, const std::vector<ColumnIndex> &column_ids,
 	                                               column_t column_id, std::vector<ExpressionValueInformation> &info_list);
@@ -111,11 +112,9 @@ private:
 private:
 	std::vector<std::unique_ptr<Expression>> remaining_filters;
 
-	expression_map_t<std::unique_ptr<Expression>> stored_expressions;
-	expression_map_t<WrittenConstants> written_constants;
-	expression_map_t<idx_t> equivalence_set_map;
+	expression_map_t<StoredExpression> stored_expressions;
 	std::map<idx_t, std::vector<ExpressionValueInformation>> constant_values;
-	std::map<idx_t, std::vector<std::reference_wrapper<Expression>>> equivalence_map;
+	std::map<idx_t, std::vector<std::reference_wrapper<StoredExpression>>> equivalence_map;
 	idx_t set_index = 0;
 
 	irs::containers::NodeHashMap<idx_t, ConstantComparisonIndex> constant_indexes;

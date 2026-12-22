@@ -26,7 +26,7 @@ struct SelectBindState {
 	//! expressions (e.g. when a * clause is present)
 	std::vector<std::unique_ptr<ParsedExpression>> original_expressions;
 	std::vector<std::unique_ptr<ParsedExpression>> unbound_groups;
-	parsed_expression_map_t<ProjectionIndex> group_map;
+	SubexpressionMap<ParsedExpression, ProjectionIndex> group_map;
 	identifier_map_t<ProjectionIndex> group_alias_map;
 	irs::containers::NodeHashMap<ProjectionIndex, ProjectionIndex> collated_groups;
 	irs::containers::NodeHashSet<idx_t> used_group_aliases;

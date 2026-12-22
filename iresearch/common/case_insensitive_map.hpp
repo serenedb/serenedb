@@ -14,10 +14,10 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/helper.hpp"
 #include <map>
-#include "iresearch/common/types/hash.hpp"
 
 #include <absl/container/flat_hash_map.h>
 #include <absl/container/flat_hash_set.h>
+#include <absl/hash/hash.h>
 #include <absl/strings/match.h>
 
 namespace duckdb {
@@ -68,7 +68,7 @@ using case_insensitive_map_view_t =
 
 struct CaseInsensitivePairHash {
 	uint64_t operator()(const std::pair<std::string_view, std::string_view> &key) const {
-		return CombineHash(StringUtil::CIHash(key.first), StringUtil::CIHash(key.second));
+		return absl::TableHash(std::pair(StringUtil::CIHash(key.first), StringUtil::CIHash(key.second)));
 	}
 };
 

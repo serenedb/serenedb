@@ -1,6 +1,5 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/main/config.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -24,11 +23,8 @@ std::unique_ptr<Expression> BoundColumnRefExpression::Copy() const {
 	return std::move(copy);
 }
 
-hash_t BoundColumnRefExpression::NodeHash() const {
-	auto result = Expression::NodeHash();
-	result = CombineHash(result, duckdb::Hash<ProjectionIndex>(binding.column_index));
-	result = CombineHash(result, duckdb::Hash<TableIndex>(binding.table_index));
-	return CombineHash(result, duckdb::Hash<uint64_t>(depth));
+absl::HashState BoundColumnRefExpression::HashNode(absl::HashState state) const {
+	return absl::HashState::combine(Expression::HashNode(std::move(state)), binding, depth);
 }
 
 bool BoundColumnRefExpression::Equals(const BaseExpression &other_p) const {

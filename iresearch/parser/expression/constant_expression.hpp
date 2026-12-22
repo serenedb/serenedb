@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/types.hpp"
 #include "iresearch/parser/literal.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 
@@ -55,7 +56,7 @@ public:
 	std::string ToString() const override;
 
 	bool Equals(const ParsedExpression &other) const override;
-	hash_t NodeHash() const override;
+	absl::HashState HashTo(absl::HashState state) const override;
 
 	std::unique_ptr<ParsedExpression> Copy() const override;
 

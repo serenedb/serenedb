@@ -418,13 +418,7 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
 		bool connected = false;
 		double cost = 0;
 	};
-	struct PairHash {
-		size_t operator()(const std::pair<const JoinRelationSet *, const JoinRelationSet *> &key) const {
-			return CombineHash(Hash(reinterpret_cast<uintptr_t>(key.first)),
-			                   Hash(reinterpret_cast<uintptr_t>(key.second)));
-		}
-	};
-	irs::containers::NodeHashMap<std::pair<const JoinRelationSet *, const JoinRelationSet *>, PairCost, PairHash> pair_costs;
+	irs::containers::NodeHashMap<std::pair<const JoinRelationSet *, const JoinRelationSet *>, PairCost> pair_costs;
 	while (join_relations.size() > 1) {
 		// now in every step of the algorithm, we greedily pick the join between the to-be-joined relations that has the
 		// smallest cost. This is O(r^2) per step, and every step will reduce the total amount of relations to-be-joined

@@ -9,17 +9,24 @@
 #pragma once
 
 #include <map>
+#include <type_traits>
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+
+#include <absl/hash/hash.h>
 
 namespace duckdb {
 
 //! Container policies that match DuckDB comparison semantics, including NaN equality and ordering.
 template <class T>
 struct SQLValueHashFunction {
-	hash_t operator()(const T &value) const {
-		return duckdb::Hash(value);
+	size_t operator()(const T &value) const {
+		if constexpr (std::is_floating_point_v<T>) {
+			return absl::TableHash(WordOf(value));
+		} else {
+			return absl::TableHash(value);
+		}
 	}
 };
 

@@ -29,6 +29,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <span>
+
 namespace duckdb {
 
 static void ConstructPivots(PivotRef &ref, std::vector<PivotValueElement> &pivot_values, idx_t pivot_idx = 0,
@@ -353,11 +355,11 @@ void ReplacePivotColumnRef(ParsedExpression &root_expr, const Identifier &name) 
 
 namespace {
 
-std::vector<Identifier> PivotColumnNames(const PivotRef &ref) {
+std::vector<Identifier> PivotColumnNames(const PivotRef &ref, std::span<const PivotValueElement> pivot_values) {
 	std::vector<Identifier> names;
-	names.reserve(ref.bound_group_names.size() + ref.bound_pivot_values.size() * ref.bound_aggregate_names.size());
+	names.reserve(ref.bound_group_names.size() + pivot_values.size() * ref.bound_aggregate_names.size());
 	names.insert(names.end(), ref.bound_group_names.begin(), ref.bound_group_names.end());
-	for (const auto &pivot_value : ref.bound_pivot_values) {
+	for (const auto &pivot_value : pivot_values) {
 		for (const auto &aggr_name : ref.bound_aggregate_names) {
 			names.emplace_back(absl::StrCat(pivot_value.name, aggr_name.GetIdentifierName()));
 		}
@@ -378,7 +380,6 @@ static std::unique_ptr<SelectNode> PivotFinalOperator(PivotBindState &bind_state
 	auto subquery_ref = std::make_unique<SubqueryRef>(std::move(subquery_select));
 
 	auto bound_pivot = std::make_unique<PivotRef>();
-	bound_pivot->bound_pivot_values = std::move(pivot_values);
 	bound_pivot->bound_group_names = std::move(bind_state.group_names);
 	bound_pivot->bound_aggregate_names = std::move(bind_state.aggregate_names);
 	bound_pivot->source = std::move(subquery_ref);
@@ -386,15 +387,28 @@ static std::unique_ptr<SelectNode> PivotFinalOperator(PivotBindState &bind_state
 	for (auto &group_name : bound_pivot->bound_group_names) {
 		final_pivot_operator->select_list.push_back(std::make_unique<ColumnRefExpression>(group_name));
 	}
-	auto names = PivotColumnNames(*bound_pivot);
-	idx_t aggr_name_idx = bound_pivot->bound_group_names.size();
-	for (idx_t pivot_idx = 0; pivot_idx < bound_pivot->bound_pivot_values.size(); pivot_idx++) {
-		for (idx_t aggr_idx = 0; aggr_idx < ref.aggregates.size(); aggr_idx++) {
+	const auto result_names = PivotColumnNames(*bound_pivot, pivot_values);
+
+	value_map_t<idx_t> columns;
+	std::vector<idx_t> column_of;
+	column_of.reserve(pivot_values.size());
+	for (auto &pivot_value : pivot_values) {
+		const auto [entry, inserted] = columns.try_emplace(Value::LIST(LogicalType::VARCHAR, pivot_value.values),
+		                                                   bound_pivot->bound_pivot_values.size());
+		column_of.push_back(entry->second);
+		if (inserted) {
+			bound_pivot->bound_pivot_values.push_back(std::move(pivot_value));
+		}
+	}
+	const auto column_names = PivotColumnNames(*bound_pivot, bound_pivot->bound_pivot_values);
+
+	const idx_t group_count = bound_pivot->bound_group_names.size();
+	const idx_t aggregate_count = ref.aggregates.size();
+	for (idx_t pivot_idx = 0; pivot_idx < column_of.size(); pivot_idx++) {
+		for (idx_t aggr_idx = 0; aggr_idx < aggregate_count; aggr_idx++) {
 			auto aggr = ref.aggregates[aggr_idx]->Copy();
-			auto &pivot_aggr_name = names[aggr_name_idx++];
-			// replace column ref with name
-			ReplacePivotColumnRef(*aggr, pivot_aggr_name);
-			aggr->SetAlias(pivot_aggr_name);
+			ReplacePivotColumnRef(*aggr, column_names[group_count + column_of[pivot_idx] * aggregate_count + aggr_idx]);
+			aggr->SetAlias(result_names[group_count + pivot_idx * aggregate_count + aggr_idx]);
 
 			final_pivot_operator->select_list.push_back(std::move(aggr));
 		}
@@ -479,7 +493,7 @@ BoundStatement Binder::BindBoundPivot(PivotRef &ref) {
 	std::vector<LogicalType> child_types;
 	result.child_binder->bind_context.GetTypesAndNames(child_names, child_types);
 
-	auto names = PivotColumnNames(ref);
+	auto names = PivotColumnNames(ref, ref.bound_pivot_values);
 	std::vector<LogicalType> types;
 	types.reserve(names.size());
 	// emit the groups
@@ -678,13 +692,9 @@ std::unique_ptr<SelectNode> Binder::BindPivot(PivotRef &ref, std::vector<std::un
 		value_set_t pivots;
 		for (auto &entry : pivot.entries) {
 			D_ASSERT(!entry.expr);
-			Value val;
-			if (entry.values.size() == 1) {
-				val = entry.values[0];
-			} else {
-				val = Value::LIST(LogicalType::VARCHAR, entry.values);
-			}
-			if (pivots.find(val) != pivots.end()) {
+			const auto val =
+			    entry.values.size() == 1 ? entry.values[0] : Value::LIST(LogicalType::VARCHAR, entry.values);
+			if (!pivots.insert(val).second) {
 				throw BinderException(ref, "The value \"%s\" was specified multiple times in the IN clause",
 				                      val.ToString());
 			}
@@ -692,7 +702,6 @@ std::unique_ptr<SelectNode> Binder::BindPivot(PivotRef &ref, std::vector<std::un
 				throw BinderException(ref, "PIVOT IN list - inconsistent amount of rows - expected %d but got %d",
 				                      pivot.pivot_expressions.size(), entry.values.size());
 			}
-			pivots.insert(val);
 		}
 	}
 	auto pivot_limit = Settings::Get<PivotLimitSetting>(context);

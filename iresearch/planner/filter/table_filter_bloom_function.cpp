@@ -12,6 +12,7 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/type_util.hpp"
+#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/vector_size.hpp"

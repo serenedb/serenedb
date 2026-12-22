@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/common/types.hpp"
 #include <vector>
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/qualified_name.hpp"
@@ -78,7 +79,7 @@ public:
 	std::unique_ptr<ParsedExpression> Copy() const override;
 
 	bool Equals(const ParsedExpression &other) const override;
-	hash_t NodeHash() const override;
+	absl::HashState HashTo(absl::HashState state) const override;
 
 	void Serialize(Serializer &serializer) const override;
 	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);

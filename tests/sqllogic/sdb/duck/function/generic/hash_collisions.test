@@ -1,0 +1,74 @@
+statement ok
+CREATE TABLE colliding AS
+SELECT
+  i,
+  [
+    166027342281351169806374004259606777631,
+    1753281118825776986769229082921717557,
+    -53750949751153869427587028869172230513,
+    30498456961340549853622706430742920887,
+    158116188829819486450176185649515623045,
+    38330596127410907107649111227438043387
+  ][1 + i % 6] AS k
+FROM range(30000) t(i);
+
+query
+SELECT count(DISTINCT k) AS keys, count(DISTINCT hash(k)) AS hashes, count(DISTINCT hash(k, k)) AS row_hashes FROM colliding;
+----
+keys	hashes	row_hashes
+6	2	2
+
+query
+SELECT k, count(*) AS rows, min(i) AS first, max(i) AS last FROM colliding GROUP BY k ORDER BY first;
+----
+k	rows	first	last
+166027342281351169806374004259606777631	5000	0	29994
+1753281118825776986769229082921717557	5000	1	29995
+-53750949751153869427587028869172230513	5000	2	29996
+30498456961340549853622706430742920887	5000	3	29997
+158116188829819486450176185649515623045	5000	4	29998
+38330596127410907107649111227438043387	5000	5	29999
+
+query
+SELECT i % 7 AS seventh, count(DISTINCT k) AS keys, count(DISTINCT (k, k)) AS pairs FROM colliding GROUP BY seventh ORDER BY seventh;
+----
+seventh	keys	pairs
+0	6	6
+1	6	6
+2	6	6
+3	6	6
+4	6	6
+5	6	6
+6	6	6
+
+query
+SELECT count(*) AS rows, count(*) FILTER (a.i % 6 <> b.i) AS wrong
+FROM colliding a JOIN (SELECT i, k FROM colliding WHERE i < 4) b USING (k);
+----
+rows	wrong
+20000	0
+
+query
+SELECT count(*) AS rows, count(*) FILTER (a.i % 6 <> b.i) AS wrong
+FROM colliding a JOIN (SELECT i, k AS x, k AS y FROM colliding WHERE i < 4) b ON a.k = b.x AND a.k = b.y;
+----
+rows	wrong
+20000	0
+
+query
+SELECT count(*) AS rows, min(i) AS first FROM colliding a WHERE NOT EXISTS (SELECT 1 FROM colliding b WHERE b.i < 5 AND b.k = a.k);
+----
+rows	first
+5000	5
+
+query
+SELECT k FROM colliding EXCEPT SELECT k FROM colliding WHERE i < 5;
+----
+k
+38330596127410907107649111227438043387
+
+query
+SELECT k FROM colliding WHERE i < 3 INTERSECT SELECT k FROM colliding WHERE i BETWEEN 2 AND 5;
+----
+k
+-53750949751153869427587028869172230513

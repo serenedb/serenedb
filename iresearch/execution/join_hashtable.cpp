@@ -623,29 +623,18 @@ void JoinHashTable::GetRowPointers(DataChunk &keys, TupleDataChunkState &key_sta
 	});
 }
 
-static void HashKey(Vector &key, const SelectionVector &sel, idx_t count, Vector &hashes) {
-	if (count == key.size()) {
+static void HashKeys(std::span<const Vector> keys, const SelectionVector &sel, idx_t count, Vector &hashes) {
+	if (count == keys.front().size()) {
 		// no null values are filtered: use regular hash functions
-		VectorOperations::Hash(key, hashes, count);
+		VectorOperations::Hash(keys, hashes, count);
 	} else {
 		// null values were filtered: use selection vector
-		VectorOperations::Hash(key, hashes, sel, count);
-	}
-}
-
-void JoinHashTable::CombineKeyHashes(DataChunk &keys, const SelectionVector &sel, idx_t count, Vector &hashes) const {
-	for (idx_t i = 1; i < equality_types.size(); i++) {
-		if (count == keys.size()) {
-			VectorOperations::CombineHash(hashes, keys.data[i], count);
-		} else {
-			VectorOperations::CombineHash(hashes, keys.data[i], sel, count);
-		}
+		VectorOperations::Hash(keys, hashes, sel, count);
 	}
 }
 
 void JoinHashTable::Hash(DataChunk &keys, const SelectionVector &sel, idx_t count, Vector &hashes) const {
-	HashKey(keys.data[0], sel, count, hashes);
-	CombineKeyHashes(keys, sel, count, hashes);
+	HashKeys(std::span(keys.data).first(equality_types.size()), sel, count, hashes);
 }
 
 static idx_t FilterNullValues(UnifiedVectorFormat &vdata, const SelectionVector &sel, idx_t count,
@@ -941,20 +930,20 @@ void JoinHashTable::Build(PartitionedTupleDataAppendState &append_state, DataChu
 
 	// hash the keys and obtain an entry in the list
 	// note that we only hash the keys used in the equality comparison
-	HashKey(keys.data[0], *current_sel, added_count, hash_values);
+	Hash(keys, *current_sel, added_count, hash_values);
 	for (idx_t key_idx = 0; key_idx < bloom_filters.size(); key_idx++) {
 		auto &filter = bloom_filters[key_idx];
 		if (!filter) {
 			continue;
 		}
 		D_ASSERT(!filter->IsSealed());
-		auto &key_hashes = state.hashes.data[key_idx == 0 ? 0 : 1];
-		if (key_idx != 0) {
-			HashKey(keys.data[key_idx], *current_sel, added_count, key_hashes);
+		auto *key_hashes = &hash_values;
+		if (!HasSingleEqualityKey()) {
+			key_hashes = &state.hashes.data[1];
+			HashKeys({&keys.data[key_idx], 1}, *current_sel, added_count, *key_hashes);
 		}
-		filter->InsertHashes(key_hashes, *current_sel, added_count);
+		filter->InsertHashes(*key_hashes, *current_sel, added_count);
 	}
-	CombineKeyHashes(keys, *current_sel, added_count, hash_values);
 
 	// Re-reference and ToUnifiedFormat the hash column after computing it
 	source_chunk.data[col_offset].Reference(hash_values);

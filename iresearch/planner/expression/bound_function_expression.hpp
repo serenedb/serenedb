@@ -62,7 +62,6 @@ public:
 		return bound_search_path;
 	}
 
-	using Expression::IsVolatile;
 	bool IsConsistent() const override;
 	bool IsFoldable() const override;
 	bool CanThrow() const override;
@@ -71,6 +70,7 @@ public:
 	std::string ToString() const override;
 	bool PropagatesNullValues() const override;
 	bool Equals(const BaseExpression &other) const override;
+	absl::HashState HashNode(absl::HashState state) const override;
 
 	std::unique_ptr<Expression> Copy() const override;
 	std::unique_ptr<Expression> CopyWithChildren(std::vector<std::unique_ptr<Expression>> new_children) const;
@@ -81,7 +81,6 @@ public:
 
 protected:
 	bool IsNodeVolatile() const override;
-	hash_t NodeHash() const override;
 
 private:
 	static ExpressionType GetFunctionExpressionType(const BoundScalarFunction &bound_function,

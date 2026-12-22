@@ -8,7 +8,6 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"

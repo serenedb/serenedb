@@ -13,13 +13,11 @@
 #include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/hash.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
-class CatalogEntry;
 
 struct DependencyFlags {
 public:
@@ -162,19 +160,17 @@ public:
 	bool operator==(const SubDependency &other) const {
 		return other.alter == alter && other.name == name;
 	}
+	template <typename H>
+	friend H AbslHashValue(H state, const SubDependency &value) {
+		return H::combine(std::move(state), value.alter, value.name);
+	}
 
 public:
 	void Serialize(Serializer &serializer) const;
 	static SubDependency Deserialize(Deserializer &deserializer);
 };
 
-struct SubDependencyHashFunction {
-	uint64_t operator()(const SubDependency &a) const {
-		return CombineHash(Hash<uint8_t>(static_cast<uint8_t>(a.alter)), a.name.Hash());
-	}
-};
-
-using subdependency_set_t = irs::containers::NodeHashSet<SubDependency, SubDependencyHashFunction>;
+using subdependency_set_t = irs::containers::NodeHashSet<SubDependency>;
 
 struct CatalogEntryInfo {
 public:
@@ -216,31 +212,5 @@ public:
 	void Serialize(Serializer &serializer) const;
 	static CatalogEntryInfo Deserialize(Deserializer &deserializer);
 };
-
-struct Dependency {
-	Dependency(CatalogEntry &entry, // NOLINT: Allow implicit conversion from `CatalogEntry`
-	           DependencyDependentFlags flags = DependencyDependentFlags().SetBlocking())
-	    : entry(entry), flags(std::move(flags)) {
-	}
-
-	//! The catalog entry this depends on
-	std::reference_wrapper<CatalogEntry> entry;
-	//! The type of dependency
-	DependencyDependentFlags flags;
-};
-
-struct DependencyHashFunction {
-	uint64_t operator()(const Dependency &a) const {
-		std::hash<void *> hash_func;
-		return hash_func((void *)&a.entry.get());
-	}
-};
-
-struct DependencyEquality {
-	bool operator()(const Dependency &a, const Dependency &b) const {
-		return RefersToSameObject(a.entry, b.entry);
-	}
-};
-using dependency_set_t = irs::containers::NodeHashSet<Dependency, DependencyHashFunction, DependencyEquality>;
 
 } // namespace duckdb

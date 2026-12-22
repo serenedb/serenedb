@@ -27,15 +27,15 @@ BoundOrderByNode BoundOrderByNode::Copy() const {
 	}
 }
 
-bool BoundOrderByNode::Equals(const BoundOrderByNode &other) const {
-	if (type != other.type || null_order != other.null_order) {
-		return false;
-	}
-	if (!expression->Equals(*other.expression)) {
-		return false;
-	}
+bool BoundOrderByNode::operator==(const BoundOrderByNode &other) const {
+	return type == other.type && null_order == other.null_order && expression->Equals(*other.expression);
+}
 
-	return true;
+absl::HashState BoundOrderByNode::HashModifiers(absl::HashState state, const std::vector<BoundOrderByNode> &orders) {
+	for (auto &order : orders) {
+		state = absl::HashState::combine(std::move(state), order.type, order.null_order);
+	}
+	return absl::HashState::combine(std::move(state), orders.size());
 }
 
 std::string BoundOrderByNode::GetOrderModifier() const {
@@ -76,15 +76,7 @@ std::unique_ptr<BoundOrderModifier> BoundOrderModifier::Copy() const {
 }
 
 bool BoundOrderModifier::Equals(const BoundOrderModifier &left, const BoundOrderModifier &right) {
-	if (left.orders.size() != right.orders.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < left.orders.size(); i++) {
-		if (!left.orders[i].Equals(right.orders[i])) {
-			return false;
-		}
-	}
-	return true;
+	return left.orders == right.orders;
 }
 
 bool BoundOrderModifier::Equals(const std::unique_ptr<BoundOrderModifier> &left,
@@ -108,15 +100,16 @@ bool BoundOrderModifier::Simplify(std::vector<BoundOrderByNode> &orders, const s
 	expression_set_t seen_expressions;
 	ProjectionIndex group_idx(0);
 	for (auto &target : groups) {
-		group_expressions.insert({*target, group_idx++});
+		group_expressions.try_emplace(ExpressionKey(*target), group_idx++);
 	}
 	std::vector<BoundOrderByNode> new_order_nodes;
 	for (auto &order_node : orders) {
-		if (seen_expressions.find(*order_node.expression) != seen_expressions.end()) {
+		const ExpressionKey key(*order_node.expression);
+		if (!seen_expressions.insert(key).second) {
 			// we do not need to order by this node
 			continue;
 		}
-		auto it = group_expressions.find(*order_node.expression);
+		auto it = group_expressions.find(key);
 		bool add_to_new_order = it == group_expressions.end();
 		if (!add_to_new_order && grouping_sets) {
 			auto group_idx = it->second;
@@ -127,7 +120,6 @@ bool BoundOrderModifier::Simplify(std::vector<BoundOrderByNode> &orders, const s
 				}
 			}
 		}
-		seen_expressions.insert(*order_node.expression);
 		if (add_to_new_order) {
 			new_order_nodes.push_back(std::move(order_node));
 		}

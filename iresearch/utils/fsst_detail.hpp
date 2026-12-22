@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
-#include <absl/hash/hash.h>
 
 #include <bit>
 #include <cstddef>
@@ -134,7 +133,8 @@ template<typename Symbol>
 class Candidates {
  public:
   void Add(const Symbol& symbol, uint32_t count) {
-    _gains[symbol] += count * Length(symbol);
+    const uint32_t length = Length(symbol);
+    _gains[{symbol.num, length}] += count * length;
   }
 
   template<typename Table>
@@ -142,8 +142,9 @@ class Candidates {
     _heap.clear();
     _heap.reserve(_gains.size());
     for (const auto& [symbol, gain] : _gains) {
+      const auto& [num, length] = symbol;
       _heap.push_back(Priority{gain} << kGainShift |
-                      Priority{~symbol.num} << kNumShift | Length(symbol));
+                      Priority{~num} << kNumShift | length);
     }
     _gains.erase(_gains.begin(), _gains.end());
     absl::c_make_heap(_heap);
@@ -164,19 +165,7 @@ class Candidates {
   static constexpr uint32_t kGainShift = kNumShift + 64;
   static constexpr uint32_t kLengthMask = (1 << kNumShift) - 1;
 
-  struct SymbolHash {
-    size_t operator()(const Symbol& s) const noexcept {
-      return absl::HashOf(s.num, Length(s));
-    }
-  };
-
-  struct SymbolEq {
-    bool operator()(const Symbol& a, const Symbol& b) const noexcept {
-      return a.num == b.num && Length(a) == Length(b);
-    }
-  };
-
-  containers::FlatHashMap<Symbol, uint32_t, SymbolHash, SymbolEq> _gains;
+  containers::FlatHashMap<std::pair<uint64_t, uint32_t>, uint32_t> _gains;
   std::vector<Priority> _heap;
 };
 

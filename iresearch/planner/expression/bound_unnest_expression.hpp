@@ -30,16 +30,12 @@ public:
 	bool IsFoldable() const override;
 	std::string ToString() const override;
 
-	using Expression::Hash;
 	bool Equals(const BaseExpression &other) const override;
 
 	std::unique_ptr<Expression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
 	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
-
-protected:
-	hash_t NodeHash() const override;
 
 private:
 	std::unique_ptr<Expression> child;

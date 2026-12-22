@@ -2,6 +2,7 @@
 #include "iresearch/parser/parsed_expression.hpp"
 
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/common/types.hpp"
 namespace duckdb {
 struct MacroParameter {
 	std::unique_ptr<ParsedExpression> expression;

@@ -20,6 +20,7 @@
 
 #include "executor.h"
 
+#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <fast_float/fast_float.h>
@@ -57,7 +58,6 @@
 
 #include "index_builder.h"
 #include "line_source.h"
-#include "server/utils/wyhash.h"
 #include "test_resources.hpp"
 
 namespace bench {
@@ -66,7 +66,7 @@ namespace {
 template<typename T>
 size_t HashBatch(size_t hash, const T* data, size_t size) {
   for (size_t i = 0; i != size; ++i) {
-    hash = sdb::utils::WyHash(data + i, sizeof(T), hash);
+    hash = absl::HashOf(hash, data[i]);
   }
   return hash;
 }
@@ -74,8 +74,7 @@ size_t HashBatch(size_t hash, const T* data, size_t size) {
 template<typename T, typename U>
 size_t HashPairs(size_t hash, const T* docs, const U* scores, size_t size) {
   for (size_t i = 0; i != size; ++i) {
-    hash = sdb::utils::WyHash(docs + i, sizeof(T), hash);
-    hash = sdb::utils::WyHash(scores + i, sizeof(U), hash);
+    hash = absl::HashOf(hash, docs[i], scores[i]);
   }
   return hash;
 }

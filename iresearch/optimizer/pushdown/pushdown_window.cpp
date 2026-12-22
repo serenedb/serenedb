@@ -153,7 +153,10 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(std::unique_ptr<
 					auto &partition_func = partition_expr->Cast<BoundFunctionExpression>();
 					auto &children = partition_func.GetChildren();
 					if (children.size() == 1) {
-						window_partition_funcs[partition_func]++;
+						auto &shared_by = window_partition_funcs[ExpressionKey(partition_func)];
+						if (shared_by == window_exprs_partition_bindings.size()) {
+							shared_by++;
+						}
 					}
 				}
 				break;
@@ -186,7 +189,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(std::unique_ptr<
 			if (p.second != window_exprs_partition_bindings.size()) {
 				continue;
 			}
-			auto aux_filter = CreateAuxiliaryFilter(p.first, *filters.at(i));
+			auto aux_filter = CreateAuxiliaryFilter(p.first.Get(), *filters.at(i));
 			if (aux_filter) {
 				pushdown.filters.push_back(std::move(aux_filter));
 			}

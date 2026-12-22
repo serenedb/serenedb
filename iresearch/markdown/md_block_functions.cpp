@@ -31,9 +31,6 @@ static void AppendBlockquote(std::string &result, std::string_view text) {
 	std::string_view line;
 	size_t line_position = 0;
 	while (markdown_utils::NextLine(text, line_position, line)) {
-		if (!line.empty() && line.back() == '\r') {
-			line.remove_suffix(1);
-		}
 		absl::StrAppend(&result, line.empty() ? ">" : "> ", line, "\n");
 	}
 	result += '\n';
@@ -894,7 +891,7 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parse
 			// children have ALREADY emitted "  \n", and joining that again gave
 			// four trailing spaces. A plain-text one has none to strip, so it is
 			// unaffected.
-			while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) {
+			while (!line.empty() && (line.back() == ' ' || line.back() == '\t')) {
 				line.remove_suffix(1);
 			}
 			lines.push_back(line);
@@ -1130,9 +1127,6 @@ static std::string IndentContinuation(std::string_view text, std::string_view ma
 	size_t line_position = 0;
 	bool first = true;
 	while (markdown_utils::NextLine(text, line_position, line)) {
-		if (!line.empty() && line.back() == '\r') {
-			line.remove_suffix(1);
-		}
 		const std::string_view line_prefix = first ? marker : line.empty() ? std::string_view {} : pad;
 		first = false;
 		absl::StrAppend(&out, line_prefix, line, "\n");
@@ -1533,9 +1527,6 @@ static std::string YamlBlockScalar(std::string_view text, int indent) {
 	std::string_view line;
 	size_t line_position = 0;
 	while (markdown_utils::NextLine(text, line_position, line)) {
-		if (!line.empty() && line.back() == '\r') {
-			line.remove_suffix(1);
-		}
 		absl::StrAppend(&out, pad, line, "\n");
 	}
 	return out;

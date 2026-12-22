@@ -1,0 +1,13 @@
+query
+SELECT name,
+       md_extract_tags(doc)[1].line_number AS tag_line,
+       md_extract_wikilinks(doc)[1].line_number AS wikilink_line,
+       md_extract_links(doc)[1].is_reference AS is_reference
+FROM (SELECT name, replace(E'# Title\n\nSee [[Page]] and #tag [a][r]\n\n[r]: http://x', E'\n', line_break) AS doc
+      FROM (VALUES ('cr', E'\r'), ('crlf', E'\r\n'), ('lf', E'\n')) v(name, line_break)) t
+ORDER BY name;
+----
+name	tag_line	wikilink_line	is_reference
+cr	3	3	t
+crlf	3	3	t
+lf	3	3	t

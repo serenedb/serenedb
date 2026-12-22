@@ -48,12 +48,14 @@ NULL	()
 2	(2)
 3	(3)
 
-# FIXME: this works as expected in Postgres
-statement error
+# The qualified star sees the preceding table. A bare star still needs a local FROM clause.
+query
 SELECT * FROM integers, LATERAL (SELECT integers.*) t2(k) ORDER BY i;
 ----
-<slt:ignore>* expression<slt:ignore>
-
+NULL	NULL
+1	1
+2	2
+3	3
 
 statement error
 SELECT * FROM integers, LATERAL (SELECT *) t2(k) ORDER BY i;

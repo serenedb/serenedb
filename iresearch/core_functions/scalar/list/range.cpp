@@ -60,8 +60,9 @@ struct TimestampRangeInfo {
 	}
 	static uint64_t ListLength(timestamp_t start_value, timestamp_t end_value, interval_t increment_value,
 	                           bool inclusive_bound) {
-		bool is_positive = increment_value.months > 0 || increment_value.days > 0 || increment_value.micros > 0;
-		bool is_negative = increment_value.months < 0 || increment_value.days < 0 || increment_value.micros < 0;
+		constexpr interval_t ZERO {0, 0, 0};
+		const bool is_positive = increment_value > ZERO;
+		const bool is_negative = increment_value < ZERO;
 		if (!is_negative && !is_positive) {
 			// interval is 0: no result
 			return 0;
@@ -71,10 +72,6 @@ struct TimestampRangeInfo {
 			throw InvalidInputException("Interval infinite bounds not supported");
 		}
 
-		if (is_negative && is_positive) {
-			// we don't allow a mix of
-			throw InvalidInputException("Interval with mix of negative/positive entries not supported");
-		}
 		if (start_value > end_value && is_positive) {
 			return 0;
 		}

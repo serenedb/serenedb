@@ -1,0 +1,26 @@
+# The list-valued range and generate_series take a step with mixed signs as the table functions do.
+
+statement ok
+SET TimeZone = 'UTC';
+
+
+query
+SELECT list_transform(range(TIMESTAMP '2024-01-01', TIMESTAMP '2024-03-01', INTERVAL '1 month -1 day'), lambda x: x::DATE) AS up,
+  list_transform(range(TIMESTAMP '2024-03-01', TIMESTAMP '2024-01-01', INTERVAL '-1 month 1 day'), lambda x: x::DATE) AS down,
+  len(range(TIMESTAMP '2024-03-01', TIMESTAMP '2024-01-01', INTERVAL '1 month -1 day')) AS away,
+  len(range(TIMESTAMP '2024-01-01', TIMESTAMP '2024-03-01', INTERVAL '1 month -30 days')) AS zero;
+----
+up	down	away	zero
+{2024-01-01,2024-01-31,2024-02-28}	{2024-03-01,2024-02-02,2024-01-03}	0	0
+
+
+query
+SELECT len(range(TIMESTAMPTZ '2024-01-01 00:00:00+00', TIMESTAMPTZ '2024-01-01 03:00:00+00', INTERVAL '1 day -23 hours')) AS up,
+  len(range(TIMESTAMPTZ '2024-01-01 03:00:00+00', TIMESTAMPTZ '2024-01-01 00:00:00+00', INTERVAL '-1 day 23 hours')) AS down;
+----
+up	down
+3	3
+
+
+statement ok
+RESET TimeZone;

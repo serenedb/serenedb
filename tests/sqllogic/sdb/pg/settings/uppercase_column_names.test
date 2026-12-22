@@ -10,10 +10,12 @@ CREATE VIEW ucn_v AS SELECT a AS "x" FROM ucn_t;
 statement ok
 SET preserve_identifier_case = 'uppercase';
 
-query error
+statement error
 SELECT a FROM "ucn_t";
 ----
-db error: ERROR: column "A" does not exist<slt:ignore>
+db error: ERROR: Referenced column "A" not found in FROM clause!
+Candidate bindings: "a"
+
 
 query
 SELECT "a", "Mixed" FROM "ucn_t";

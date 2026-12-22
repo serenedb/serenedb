@@ -1306,7 +1306,11 @@ void ProfilingRendererSettingsSetting::SetLocal(ClientContext &context, const Va
 	irs::containers::NodeHashMap<std::string, Value> new_settings;
 	for (auto &entry : MapValue::GetChildren(input)) {
 		auto &key_value = StructValue::GetChildren(entry);
-		new_settings[absl::AsciiStrToLower(key_value[0].ToString())] = key_value[1];
+		auto name = absl::AsciiStrToLower(key_value[0].ToString());
+		if (key_value[1].IsNull()) {
+			throw InvalidInputException("Renderer setting \"%s\" must not be NULL", name);
+		}
+		new_settings[std::move(name)] = key_value[1];
 	}
 	// eagerly configure the renderer of the current profiler format to validate the setting values
 	auto renderer = QueryProfiler::Get(context).GetRenderer();

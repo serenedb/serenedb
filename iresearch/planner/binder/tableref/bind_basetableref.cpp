@@ -101,9 +101,13 @@ std::vector<CatalogSearchEntry> Binder::GetSearchPath(const Catalog &catalog, co
 	return view_search_path;
 }
 
-void Binder::SetSearchPath(const Catalog &catalog, const Identifier &schema) {
-	auto search_path = GetSearchPath(catalog, schema);
-	entry_retriever.SetSearchPath(std::move(search_path));
+void Binder::SetSearchPath(const SchemaCatalogEntry &schema) {
+	auto &catalog = schema.ParentCatalog();
+	if (!schema.GetParentSchemaPath().empty()) {
+		entry_retriever.SetSearchPath({CatalogSearchEntry(catalog.GetName(), INVALID_SCHEMA)});
+		return;
+	}
+	entry_retriever.SetSearchPath(GetSearchPath(catalog, schema.name));
 }
 
 void Binder::SetBodySearchPath(const Catalog &catalog, const Identifier &schema, bool as_owner) {

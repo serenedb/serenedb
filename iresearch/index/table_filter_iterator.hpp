@@ -155,6 +155,7 @@ class ColFilterChain {
     // Window-local: the zonemap said ALWAYS_TRUE, so the filter pass skipped
     // this column and the final survivors gather it densely instead.
     bool deferred = false;
+    bool compact = false;
     // A dynamic filter's bound tightens while the scan runs; its verdict is
     // re-evaluated per window instead of cached (duckdb's segment_checked).
     bool is_dynamic = false;

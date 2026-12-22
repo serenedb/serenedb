@@ -44,6 +44,7 @@ namespace {
 using duckdb::Col;
 
 struct ListedJob {
+  duckdb::SchemaCatalogEntry& schema;
   catalog::JobCatalogEntry& entry;
   JobStatus status;
   bool scheduled = false;
@@ -65,10 +66,9 @@ constexpr auto kInterval = [] -> duckdb::LogicalType {
 };
 
 constexpr std::tuple kJobColumns{
-  Col{"database_name",
-      [](auto& row) -> auto& { return row.entry.catalog.GetName(); }},
-  Col{"database_oid", [](auto& row) { return row.entry.catalog.GetOid(); }},
-  Col{"schema_name", [](auto& row) { return row.entry.ParentSchemaName(); }},
+  Col{"database_name", duckdb::listed::DATABASE_NAME},
+  Col{"database_oid", duckdb::listed::DATABASE_OID},
+  Col{"schema_name", duckdb::listed::SCHEMA_NAME},
   Col{"job_name", duckdb::listed::NAME},
   Col{"job_oid", duckdb::listed::OID},
   Col{"schedule", [](auto& row) { return row.entry.Schedule().ToString(); }},
@@ -122,19 +122,19 @@ duckdb::ListedRows<ListedJob> ListJobs(duckdb::ClientContext& context,
   };
   const duckdb::CatalogEntryRetriever retriever{
     context, duckdb::Role(context, input.bound_role)};
-  for (auto& schema :
+  for (duckdb::SchemaCatalogEntry& schema :
        duckdb::Catalog::GetAllSchemas(retriever, false, holds_jobs)) {
     duckdb::Catalog::ScanListedEntries(
-      retriever, schema.get(), duckdb::CatalogType::JOB_ENTRY,
+      retriever, schema, duckdb::CatalogType::JOB_ENTRY,
       [&](duckdb::CatalogEntry& entry) {
-        rows.emplace_back(entry.Cast<catalog::JobCatalogEntry>());
+        rows.emplace_back(schema, entry.Cast<catalog::JobCatalogEntry>());
       });
   }
-  for (auto& [job, status, scheduled] : rows) {
-    auto& state = *job.State();
+  for (auto& row : rows) {
+    auto& state = *row.entry.State();
     absl::MutexLock lock{&state.mutex};
-    status = state.status;
-    scheduled = state.timer != 0;
+    row.status = state.status;
+    row.scheduled = state.timer != 0;
   }
   return rows;
 }

@@ -575,6 +575,25 @@ schema_name	job_name
 jd_androed	jd_nested
 
 
+statement ok
+BEGIN;
+
+
+statement ok
+ALTER SCHEMA jd_androed RENAME TO jd_flying;
+
+
+query
+SELECT schema_name, job_name FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jd_nested';
+----
+schema_name	job_name
+jd_flying	jd_nested
+
+
+statement ok
+ROLLBACK;
+
+
 statement error
 DROP SCHEMA jd_androed;
 ----

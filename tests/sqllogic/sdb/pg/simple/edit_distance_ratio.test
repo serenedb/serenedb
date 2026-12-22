@@ -1,0 +1,34 @@
+# editDistanceRatio and stringSimilarityRatio return what ClickHouse's functions of these names do, by characters on text and by bytes on blobs
+
+query
+SELECT editDistanceRatio('kitten', 'sitting') AS edit, stringSimilarityRatio('kitten', 'sitting') AS common, editDistanceRatio('我是谁', '我是我') AS edit_characters, stringSimilarityRatio('我是谁', '我是我') AS common_characters
+----
+edit	common	edit_characters	common_characters
+0.5714285714285714	0.6153846153846154	0.6666666666666667	0.6666666666666667
+
+query
+SELECT editDistanceRatio('', '') AS empty, stringSimilarityRatio('', '') AS common_empty, editDistanceRatio('', 'abc') AS one_empty, stringSimilarityRatio('abc', '') AS common_one_empty, editDistanceRatio('abc', 'abc') AS equal, stringSimilarityRatio('abc', 'xyz') AS unrelated, editDistanceRatio(NULL, 'abc') AS none
+----
+empty	common_empty	one_empty	common_one_empty	equal	unrelated	none
+1	1	0	0	1	0	NULL
+
+query
+SELECT editDistanceRatio(encode('é'), encode('e')) AS bytes, stringSimilarityRatio(encode('éa'), encode('ea')) AS common_bytes, editDistanceRatio(''::BLOB, ''::BLOB) AS empty_bytes, levenshteinRatio('ab', 'ac') AS ratio, editDistanceRatioUTF8('éb', 'éc') AS utf8, levenshteinRatioUTF8('éb', 'éc') AS ratio_utf8, stringSimilarityRatioUTF8('éb', 'éc') AS common_utf8
+----
+bytes	common_bytes	empty_bytes	ratio	utf8	ratio_utf8	common_utf8
+0	0.4	1	0.5	0.5	0.5	0.5
+
+statement ok
+CREATE TABLE names AS SELECT i, s, CASE WHEN i % 5 = 0 THEN NULL WHEN i % 5 = 1 THEN s WHEN i % 5 = 2 THEN replace(s, 'a', 'ä') WHEN i % 5 = 3 THEN reverse(s) ELSE left(s, i % 40) END AS t FROM (SELECT i, CASE i % 4 WHEN 0 THEN 'Bahnhofstrasse ' || i WHEN 1 THEN repeat('Zürich ', i % 60) || i WHEN 2 THEN '' ELSE md5(i::VARCHAR) || md5((i + 1)::VARCHAR) || md5((i + 2)::VARCHAR) END AS s FROM range(3000) r(i))
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE editDistanceRatio(s, t) IS DISTINCT FROM CASE WHEN t IS NOT NULL THEN 1 - levenshtein(s, t)::DOUBLE / nullif(greatest(length(s), length(t)), 0) END AND s || t <> '') AS edit, count(*) FILTER (WHERE stringSimilarityRatio(s, t) IS DISTINCT FROM CASE WHEN t IS NOT NULL THEN 1 - levenshtein(s, t, 1, 1, 2)::DOUBLE / nullif(length(s) + length(t), 0) END AND s || t <> '') AS common, count(*) FILTER (WHERE editDistanceRatio(s, 'Zürich 1000') <> editDistanceRatio('Zürich 1000', s)) AS constant, count(*) FILTER (WHERE stringSimilarityRatio(s, s) <> 1) AS equal FROM names
+----
+rows	edit	common	constant	equal
+3000	0	0	0	0
+
+query
+SELECT count(editDistanceRatio(l.s, r.s)) AS edit, count(stringSimilarityRatio(r.s, l.s)) AS common, count(levenshtein(l.s, r.s)) AS distance, count(*) AS rows FROM names l LEFT JOIN names r ON l.i = r.i + 100000
+----
+edit	common	distance	rows
+0	0	0	3000

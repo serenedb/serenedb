@@ -30,6 +30,7 @@
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
+#include "iresearch/function/scalar/string_common.hpp"
 
 namespace duckdb {
 namespace {
@@ -145,6 +146,48 @@ void EditDistance(DataChunk& args, ExpressionState& state, Vector& result) {
       }
       irs::EditDistances(kMetric, batch, limited ? limits.data() : nullptr,
                          FlatVector::GetDataMutable<int64_t>(result));
+    });
+}
+
+class Lengths {
+ public:
+  Lengths(irs::TextUnit unit, const irs::StringArgument& texts)
+    : _unit{unit}, _texts{texts}, _constant{texts.constant ? Count(0) : 0} {}
+
+  size_t operator[](idx_t row) const {
+    return _texts.constant ? _constant : Count(row);
+  }
+
+ private:
+  size_t Count(idx_t row) const {
+    const auto& text = _texts[row];
+    return _unit == irs::TextUnit::Byte ? text.GetSize()
+                                        : Length<string_t, size_t>(text);
+  }
+
+  irs::TextUnit _unit;
+  const irs::StringArgument& _texts;
+  size_t _constant;
+};
+
+template<irs::EditMetric kMetric>
+void EditRatio(DataChunk& args, ExpressionState& state, Vector& result) {
+  WithBatch(
+    args, state, result,
+    [&](const irs::DistanceBatch& batch, const Arguments&) {
+      std::array<int64_t, STANDARD_VECTOR_SIZE> distances;
+      irs::EditDistances(kMetric, batch, nullptr, distances.data());
+      const Lengths a{batch.unit, batch.a};
+      const Lengths b{batch.unit, batch.b};
+      auto* ratios = FlatVector::GetDataMutable<double>(result);
+      ForEachRow(batch, [&](idx_t row) {
+        const size_t largest = kMetric == irs::EditMetric::Indel
+                                 ? a[row] + b[row]
+                                 : std::max(a[row], b[row]);
+        ratios[row] = largest == 0 ? 1
+                                   : 1 - static_cast<double>(distances[row]) /
+                                           static_cast<double>(largest);
+      });
     });
 }
 
@@ -358,6 +401,15 @@ ScalarFunctionSet LevenshteinLessEqualFun::GetFunctions() {
 ScalarFunctionSet DamerauLevenshteinFun::GetFunctions() {
   return TextDistances(LogicalType::BIGINT,
                        EditDistance<irs::EditMetric::DamerauLevenshtein>);
+}
+
+ScalarFunctionSet EditdistanceratioFun::GetFunctions() {
+  return TextDistances(LogicalType::DOUBLE,
+                       EditRatio<irs::EditMetric::Levenshtein>);
+}
+
+ScalarFunctionSet StringsimilarityratioFun::GetFunctions() {
+  return TextDistances(LogicalType::DOUBLE, EditRatio<irs::EditMetric::Indel>);
 }
 
 ScalarFunctionSet JaroSimilarityFun::GetFunctions() {

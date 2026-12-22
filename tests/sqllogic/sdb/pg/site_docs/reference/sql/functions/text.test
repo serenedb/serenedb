@@ -937,6 +937,14 @@ SELECT damerau_levenshtein('serene', 'esrnee') AS result;
 result
 2
 
+# DOCS_TEST: edit_distance_ratio
+# DOCS_TEST_BODY
+query
+SELECT editDistanceRatio('serene', 'serenedb') AS result;
+----
+result
+0.75
+
 # DOCS_TEST: hamming
 # DOCS_TEST_BODY
 query
@@ -1022,6 +1030,19 @@ name	distance
 Johnathan	1
 Jonathon	1
 Nathaniel	3
+
+# DOCS_TEST: string_similarity_ratio
+# DOCS_TEST_BODY
+query
+SELECT name, round(stringSimilarityRatio(name, 'Jonathan Smith'), 2) AS similarity,
+       round(editDistanceRatio(name, 'Jonathan Smith'), 2) AS edit_ratio
+FROM (VALUES ('Jonathan Smyth'), ('Jonathan Q. Smith'), ('John Smith')) t(name)
+ORDER BY similarity DESC;
+----
+name	similarity	edit_ratio
+Jonathan Smyth	0.93	0.93
+Jonathan Q. Smith	0.9	0.82
+John Smith	0.83	0.71
 
 # DOCS_TEST: md5_number
 # DOCS_TEST_RAW

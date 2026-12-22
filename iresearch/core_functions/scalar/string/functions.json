@@ -78,6 +78,31 @@
         "type": "scalar_function_set"
     },
     {
+        "name": "editDistanceRatio",
+        "variants": [
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"}
+                ],
+                "description": "The Levenshtein distance between two strings as a similarity from 0 to 1: 1 - distance / length of the longer string. Two empty strings give 1. Characters of different cases (e.g., `a` and `A`) are considered different.",
+                "example": "editDistanceRatio('kitten', 'sitting')",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"}
+                ],
+                "description": "The Levenshtein distance between the bytes of two blobs as a similarity from 0 to 1: 1 - distance / length of the longer blob. Two empty blobs give 1.",
+                "example": "editDistanceRatio('\\xAABB'::BLOB, '\\xAA'::BLOB)",
+                "categories": ["text_similarity", "blob"]
+            }
+        ],
+        "type": "scalar_function_set",
+        "aliases": ["levenshteinRatio", "editDistanceRatioUTF8", "levenshteinRatioUTF8"]
+    },
+    {
         "name": "format",
         "parameters": "format,...",
         "description": "Formats a string using the fmt syntax.",
@@ -613,6 +638,31 @@
         ],
         "categories": ["string"],
         "type": "scalar_function_set"
+    },
+    {
+        "name": "stringSimilarityRatio",
+        "variants": [
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"}
+                ],
+                "description": "The share of characters two strings have in common in the same order, from 0 to 1: 2 * length of their longest common subsequence / sum of their lengths. Two empty strings give 1. Characters of different cases (e.g., `a` and `A`) are considered different.",
+                "example": "stringSimilarityRatio('kitten', 'sitting')",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"}
+                ],
+                "description": "The share of bytes two blobs have in common in the same order, from 0 to 1: 2 * length of their longest common subsequence / sum of their lengths. Two empty blobs give 1.",
+                "example": "stringSimilarityRatio('\\xAABB'::BLOB, '\\xAA'::BLOB)",
+                "categories": ["text_similarity", "blob"]
+            }
+        ],
+        "type": "scalar_function_set",
+        "aliases": ["stringSimilarityRatioUTF8"]
     },
     {
         "name": "translate",

@@ -43,6 +43,7 @@ public:
 	irs::containers::NodeHashSet<column_t> on_conflict_filter;
 	std::vector<PhysicalIndex> set_columns;
 	bool replace_in_place = false;
+	std::vector<column_t> returning_virtual_columns;
 
 public:
 	void Serialize(Serializer &serializer) const override;

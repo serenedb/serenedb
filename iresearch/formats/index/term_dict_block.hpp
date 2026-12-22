@@ -796,23 +796,24 @@ struct PendingSuffix {
   bool restart = false;
 };
 
-inline uint32_t Find(const BlockView& view, Probe key,
-                     const duckdb_fsst_decoder_t* fsst,
-                     uint32_t& from) noexcept {
+struct Found {
+  uint32_t entry;
+  bool equal;
+};
+
+inline Found Find(const BlockView& view, Probe key,
+                  const duckdb_fsst_decoder_t* fsst, uint32_t& from) noexcept {
   if (!view.fixed) {
     const auto bound = VarLowerBound(view, key, fsst, from);
     from = bound.restarts == 0 ? 0 : bound.restarts - 1;
-    return bound.equal ? bound.entry : kNoEntry;
-  }
-  if (key.size != size_t{view.prefix} + view.stride ||
-      PaddedMismatch(Prefix(view).data(), key.data, view.prefix) !=
-        view.prefix) {
-    return kNoEntry;
+    return {.entry = bound.entry, .equal = bound.equal};
   }
   const auto [entry, at] = FixedLowerBound(view, key, from);
   from = entry / kFixedHeadInterval;
-  if (entry == view.count) {
-    return kNoEntry;
+  if (entry == view.count || key.size != size_t{view.prefix} + view.stride ||
+      PaddedMismatch(Prefix(view).data(), key.data, view.prefix) !=
+        view.prefix) {
+    return {.entry = entry, .equal = false};
   }
   const auto* rest = key.data + view.prefix;
   const bool equal =
@@ -821,7 +822,7 @@ inline uint32_t Find(const BlockView& view, Probe key,
           LoadStride(rest, view.stride)
       : PaddedMismatch(view.keys + uint64_t{entry} * view.stride, rest,
                        view.stride) == view.stride;
-  return equal ? entry : kNoEntry;
+  return {.entry = entry, .equal = equal};
 }
 
 class BlockCursor {

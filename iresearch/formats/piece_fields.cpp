@@ -31,6 +31,7 @@
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/conjunction_acceptor.hpp"
 #include "iresearch/utils/levenshtein_acceptor.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 
 namespace irs {
@@ -47,30 +48,27 @@ struct TermBound {
   bool exact = false;
 };
 
-TermBound LowerBoundFrom(const PieceTermReader& field, bytes_view term,
-                         size_t lo) noexcept {
-  size_t hi = field.size();
-  SDB_ASSERT(lo <= hi);
+TermBound SeekTerm(const PieceTermReader& field, bytes_view term,
+                   size_t near = 0) noexcept {
   bool exact = false;
-  const auto narrow = [&](size_t i) {
+  const auto below = [&](size_t i) {
     const auto order = field.TermOf(i) <=> term;
-    if (order < 0) {
-      lo = i + 1;
-      return false;
-    }
-    hi = i;
-    exact = order == 0;
-    return true;
+    exact |= order == 0;
+    return order < 0;
   };
-  if (lo != 0) {
-    for (size_t step = 1; step < hi - lo; step *= 4) {
-      if (narrow(lo + step)) {
-        break;
-      }
-    }
+  size_t lo = 0;
+  size_t hi = field.size();
+  if (near != 0) {
+    lo = GallopIndex(near, hi, below);
+    return {lo, exact};
   }
   while (lo < hi) {
-    narrow(lo + (hi - lo) / 2);
+    const auto middle = lo + (hi - lo) / 2;
+    if (below(middle)) {
+      lo = middle + 1;
+    } else {
+      hi = middle;
+    }
   }
   return {lo, exact};
 }
@@ -131,9 +129,7 @@ class PieceTermIterator : public SeekTermIterator {
       }
       return _term.value == target ? SeekResult::Found : SeekResult::NotFound;
     }
-    const auto lo =
-      _position == Position::At && _term.value < target ? _at + 1 : 0;
-    const auto bound = LowerBoundFrom(*_field, target, lo);
+    const auto bound = SeekTerm(*_field, target);
     _at = bound.offset;
     if (!Stand()) {
       return SeekResult::End;
@@ -225,11 +221,11 @@ void PieceTermReader::Seal(uint64_t docs, uint64_t total_freq) {
 }
 
 size_t PieceTermReader::LowerBound(bytes_view term) const noexcept {
-  return LowerBoundFrom(*this, term, 0).offset;
+  return SeekTerm(*this, term).offset;
 }
 
 size_t PieceTermReader::Find(bytes_view term) const noexcept {
-  const auto bound = LowerBoundFrom(*this, term, 0);
+  const auto bound = SeekTerm(*this, term);
   return bound.exact ? bound.offset : _entries.size();
 }
 
@@ -268,25 +264,36 @@ PostingMeta PieceTermReader::Lookup(bytes_view term) const {
 
 void PieceTermReader::LookupBatch(size_t count, TermAt term,
                                   FoundTerm found) const {
-  if (!count || _entries.empty()) {
+  constexpr size_t kNear = 8;
+  constexpr size_t kDense = 64;
+  if (_entries.empty()) {
     return;
   }
-  const auto first = min();
-  const auto last = max();
+  const bool dense = _entries.size() < count * kDense;
   size_t next = 0;
+  bool near = false;
   for (size_t i = 0; i != count; ++i) {
     const auto key = term(i);
-    if (key < first || last < key) {
+    SDB_ASSERT(i == 0 || term(i - 1) <= key);
+    const auto order = TermOf(next) <=> key;
+    if (order > 0) {
+      i = GallopIndex(i + 1, count,
+                      [&](size_t j) { return term(j) < TermOf(next); }) -
+          1;
       continue;
     }
-    if (next == _entries.size() || TermOf(next) != key) {
-      next = Find(key);
+    if (order < 0) {
+      const auto bound = SeekTerm(*this, key, near ? next + 1 : 0);
+      near = dense || bound.offset - next < kNear;
+      next = bound.offset;
       if (next == _entries.size()) {
+        return;
+      }
+      if (!bound.exact) {
         continue;
       }
     }
     found(i, MetaAt(next), [&] { return PositionsAt(next); });
-    ++next;
   }
 }
 

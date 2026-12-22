@@ -22,15 +22,13 @@
 
 #include <absl/algorithm/container.h>
 
-#include <bitset>
-#include <iresearch/common/vector_size.hpp>
 #include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/parser/constraints/foreign_key_constraint.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/type_limits.hpp>
-#include <numeric>
+#include <utility>
 
 #include "catalog/base_catalog.h"
 #include "catalog/dependency.h"
@@ -41,6 +39,8 @@
 
 namespace sdb::search {
 namespace {
+
+constexpr size_t kMinBatch = 4;
 
 irs::bytes_view Bytes(std::string_view key) noexcept {
   return {reinterpret_cast<const irs::byte_type*>(key.data()), key.size()};
@@ -362,20 +362,15 @@ void KeyProbe::Add(const Segment& segment) {
   }
 }
 
-void KeyProbe::RestrictTo(const Segment& segment) {
-  if (_segments.empty()) {
-    return;
-  }
-  const auto* incoming = KeyField(segment.sub, _field);
-  if (!incoming || incoming->size() == 0) {
-    _segments.clear();
-    return;
-  }
-  const auto first = incoming->min();
-  const auto last = incoming->max();
-  std::erase_if(_segments, [&](const auto& source) {
-    return source.field->size() == 0 || source.field->max() < first ||
-           last < source.field->min();
+void KeyProbe::RestrictTo(std::span<const Segment> segments) {
+  std::erase_if(_segments, [&](const Source& source) {
+    return source.field->size() == 0 ||
+           absl::c_none_of(segments, [&](const Segment& segment) {
+             const auto* field = KeyField(segment.sub, _field);
+             return field && field->size() != 0 &&
+                    field->min() <= source.field->max() &&
+                    source.field->min() <= field->max();
+           });
   });
 }
 
@@ -398,185 +393,127 @@ void KeyProbe::AddLive(const LiveSegments& live,
   }
 }
 
-void KeyProbe::ForEach(std::string_view key,
-                       absl::FunctionRef<bool(const KeyHolder&)> visit) const {
-  bool more = true;
-  for (const auto& source : _segments) {
-    source.field->ReadDocs(Bytes(key), [&](irs::doc_id_t doc) {
-      if (source.masks.Contains(doc)) {
+bool KeyProbe::Buffered(irs::bytes_view key) const {
+  return absl::c_any_of(_hots, [&](const Hot& hot) {
+    bool found = false;
+    hot.keys->ForEach(_field, Chars(key), [&](irs::doc_id_t doc) {
+      found = doc < hot.docs && !(hot.removed && hot.removed->Contains(doc));
+      return !found;
+    });
+    return found;
+  });
+}
+
+irs::doc_id_t KeyProbe::Source::LiveDoc(const irs::PostingMeta& meta) const {
+  auto live = irs::doc_limits::kEOF;
+  if (meta.docs_count != 0) {
+    field->ReadDocs(meta, [&](irs::doc_id_t doc) {
+      if (masks.Contains(doc)) {
         return true;
       }
-      more = visit({.segment = source.id, .doc = doc});
-      return more;
+      live = doc;
+      return false;
     });
-    if (!more) {
-      return;
-    }
   }
-  for (const auto& hot : _hots) {
-    hot.keys->ForEach(_field, key, [&](irs::doc_id_t doc) {
-      if (doc >= hot.docs || (hot.removed && hot.removed->Contains(doc))) {
-        return true;
-      }
-      more = visit({.segment = hot.id, .doc = doc});
-      return more;
+  return live;
+}
+
+bool KeyProbe::Source::Holds(irs::bytes_view key) const {
+  return !irs::doc_limits::eof(LiveDoc(field->Lookup(key)));
+}
+
+void KeyProbe::Source::Lookup(
+  size_t count, irs::TermReader::TermAt key,
+  absl::FunctionRef<void(size_t index, irs::doc_id_t doc)> visit) const {
+  const auto visit_live = [&](size_t i, const irs::PostingMeta& meta) {
+    if (const auto doc = LiveDoc(meta); !irs::doc_limits::eof(doc)) {
+      visit(i, doc);
+    }
+  };
+  if (count < kMinBatch) {
+    for (size_t i = 0; i != count; ++i) {
+      visit_live(i, field->Lookup(key(i)));
+    }
+    return;
+  }
+  field->LookupBatch(
+    count, key,
+    [&](size_t i, const irs::PostingMeta& meta, irs::TermReader::PositionsOf) {
+      visit_live(i, meta);
     });
-    if (!more) {
-      return;
-    }
-  }
 }
 
 void KeyProbe::ForEachSorted(
-  std::span<const std::string_view> keys, std::vector<uint32_t>& rest,
+  size_t count, irs::TermReader::TermAt key, std::vector<Missing>& missing,
   absl::FunctionRef<void(size_t index, const KeyHolder& holder)> visit) const {
-  SDB_ASSERT(keys.size() <= STANDARD_VECTOR_SIZE);
-  SDB_ASSERT(_hots.empty());
-  rest.resize(keys.size());
-  std::iota(rest.begin(), rest.end(), 0);
-  std::bitset<STANDARD_VECTOR_SIZE> found;
+  missing.clear();
+  irs::containers::ReserveMore(missing, count);
+  for (size_t i = 0; i != count; ++i) {
+    missing.push_back({.key = key(i), .index = i});
+  }
   for (const auto& source : _segments) {
-    if (rest.empty()) {
+    if (missing.empty()) {
       return;
     }
-    source.field->LookupBatch(
-      rest.size(), [&](size_t i) { return Bytes(keys[rest[i]]); },
-      [&](size_t i, const irs::PostingMeta& meta,
-          irs::TermReader::PositionsOf) {
-        source.field->ReadDocs(meta, [&](irs::doc_id_t doc) {
-          if (source.masks.Contains(doc)) {
-            return true;
-          }
-          found[rest[i]] = true;
-          visit(rest[i], {.segment = source.id, .doc = doc});
-          return false;
-        });
+    bool found = false;
+    source.Lookup(
+      missing.size(), [&](size_t i) { return missing[i].key; },
+      [&](size_t i, irs::doc_id_t doc) {
+        found = true;
+        visit(std::exchange(missing[i].index, count),
+              {.segment = source.id, .doc = doc});
       });
-    std::erase_if(rest, [&](uint32_t index) { return found[index]; });
+    if (found) {
+      std::erase_if(missing,
+                    [&](const Missing& row) { return row.index == count; });
+    }
   }
 }
 
-size_t KeyProbe::FirstMatchSorted(
-  std::span<const duckdb::string_t> keys) const {
-  SDB_ASSERT(_hots.empty());
+size_t KeyProbe::FirstMatch(size_t count, irs::TermReader::TermAt key) const {
+  if (count < kMinBatch) {
+    size_t i = 0;
+    while (i != count && !Exists(Chars(key(i)))) {
+      ++i;
+    }
+    return i;
+  }
   for (const auto& source : _segments) {
-    if (keys.empty()) {
-      break;
-    }
-    const auto& field = *source.field;
-    if (field.size() == 0 || field.max() < keys.front().AsBytesView() ||
-        keys.back().AsBytesView() < field.min()) {
-      continue;
-    }
-    const auto below = [](const auto& key, auto term) {
-      return key.AsBytesView() < term;
-    };
-    const auto first = absl::c_lower_bound(keys, field.min(), below);
-    const auto last = absl::c_upper_bound(
-      keys, field.max(),
-      [](auto max, const auto& key) { return max < key.AsBytesView(); });
-    auto rest = std::span{first, last};
-    const auto terms = rest.size() > 1 ? field.iterator() : nullptr;
-    while (!rest.empty()) {
-      bool found = false;
-      const auto visit = [&](irs::doc_id_t doc) {
-        found = !source.masks.Contains(doc);
-        return !found;
-      };
-      if (terms) {
-        const auto result = terms->seek_ge(rest.front().AsBytesView());
-        if (result == irs::SeekResult::End) {
-          break;
-        }
-        if (result == irs::SeekResult::NotFound) {
-          const auto term = terms->value();
-          rest = rest.subspan(1);
-          if (rest.empty() || term < rest.front().AsBytesView()) {
-            continue;
-          }
-          const auto next = absl::c_lower_bound(rest, term, below);
-          rest = rest.subspan(next - rest.begin());
-          if (rest.empty() || rest.front().AsBytesView() != term) {
-            continue;
-          }
-        }
-        field.ReadDocs(terms->cookie(), visit);
-      } else {
-        field.ReadDocs(rest.front().AsBytesView(), visit);
-      }
-      if (found) {
-        keys = keys.first(rest.data() - keys.data());
-        break;
-      }
-      rest = rest.subspan(1);
-    }
+    auto match = count;
+    source.Lookup(count, key,
+                  [&](size_t i, irs::doc_id_t) { match = std::min(match, i); });
+    count = match;
   }
-  return keys.size();
+  if (_hots.empty()) {
+    return count;
+  }
+  size_t i = 0;
+  while (i != count && !Buffered(key(i))) {
+    ++i;
+  }
+  return i;
 }
 
-KeyProbe::Sorted::Sorted(const KeyProbe& probe) : _probe{probe} {
-  if (!_probe._hots.empty()) {
-    return;
-  }
-  _cursors.reserve(probe._segments.size());
-  for (const auto& source : probe._segments) {
-    if (source.field->size()) {
-      _cursors.push_back({.next = source.field->min(),
-                          .last = source.field->max(),
-                          .source = &source,
-                          .terms = nullptr});
+size_t KeyProbe::FirstMissing(size_t count, irs::TermReader::TermAt key) const {
+  if (count < kMinBatch) {
+    size_t i = 0;
+    while (i != count && Exists(Chars(key(i)))) {
+      ++i;
     }
+    return i;
   }
-}
-
-bool KeyProbe::Sorted::Cursor::Seek(irs::bytes_view term) {
-  if (!terms) {
-    terms = source->field->iterator();
-  }
-  const auto result = terms->seek_ge(term);
-  next = terms->value();
-  if (result != irs::SeekResult::Found) {
-    return false;
-  }
-  bool found = false;
-  source->field->ReadDocs(terms->cookie(), [&](irs::doc_id_t doc) {
-    found = !source->masks.Contains(doc);
-    return !found;
-  });
-  return found;
-}
-
-bool KeyProbe::Sorted::Exists(std::string_view key) {
-  if (!_probe._hots.empty()) {
-    return _probe.Exists(key);
-  }
-  const auto term = Bytes(key);
-  if (_nearest && term < _nearest->next) {
-    return false;
-  }
-  _nearest = nullptr;
-  for (auto& cursor : _cursors) {
-    if (cursor.last < term) {
-      continue;
-    }
-    if (cursor.next <= term && cursor.Seek(term)) {
-      _nearest = nullptr;
-      return true;
-    }
-    if (!_nearest || cursor.next < _nearest->next) {
-      _nearest = &cursor;
-    }
-  }
-  return false;
+  std::vector<Missing> missing;
+  ForEachSorted(count, key, missing, [](size_t, const KeyHolder&) {});
+  const auto first = absl::c_find_if(
+    missing, [&](const Missing& row) { return !Buffered(row.key); });
+  return first == missing.end() ? count : first->index;
 }
 
 bool KeyProbe::Exists(std::string_view key) const {
-  bool found = false;
-  ForEach(key, [&](const KeyHolder&) {
-    found = true;
-    return false;
-  });
-  return found;
+  return absl::c_any_of(
+           _segments,
+           [&](const Source& source) { return source.Holds(Bytes(key)); }) ||
+         Buffered(Bytes(key));
 }
 
 void ForEachSegmentKey(

@@ -17,7 +17,7 @@
 
 namespace duckdb {
 
-static std::string_view MergeActionName(MergeActionType action_type) {
+std::string_view MergeActionName(MergeActionType action_type) {
 	switch (action_type) {
 	case MergeActionType::MERGE_UPDATE:
 		return "UPDATE";

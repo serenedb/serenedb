@@ -81,6 +81,7 @@ EsError DescribeError(const duckdb::ErrorData& error, std::string_view index) {
       return {HttpStatus::Forbidden, "security_exception",
               std::move(data.errmsg)};
     case ERRCODE_TOO_MANY_CONNECTIONS:
+    case ERRCODE_T_R_SERIALIZATION_FAILURE:
       return {HttpStatus::TooManyRequests, "es_rejected_execution_exception",
               std::move(data.errmsg)};
     default:

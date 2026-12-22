@@ -248,6 +248,12 @@ BoundStatement Binder::Bind(MergeIntoStatement &stmt) {
 	return Bind(*stmt.node);
 }
 
+virtual_column_map_t Binder::MergeActionColumn() {
+	virtual_column_map_t columns;
+	columns.emplace(VIRTUAL_COLUMN_START, TableColumn(Identifier(MERGE_ACTION_COLUMN), LogicalType::VARCHAR));
+	return columns;
+}
+
 BoundStatement Binder::BindNode(MergeQueryNode &node, bool inserts_checked) {
 	// bind the target table
 	auto target_binder = Binder::CreateBinder(context, this);
@@ -484,11 +490,8 @@ BoundStatement Binder::BindNode(MergeQueryNode &node, bool inserts_checked) {
 		auto merge_table_index = merge_into->table_index;
 		std::unique_ptr<LogicalOperator> index_as_logicaloperator = std::move(merge_into);
 
-		// add the merge_action virtual column
-		virtual_column_map_t virtual_columns;
-		virtual_columns.insert(std::make_pair(VIRTUAL_COLUMN_START, TableColumn("merge_action", LogicalType::VARCHAR)));
 		return BindReturning(node, std::move(node.returning_list), table, target, table_alias, merge_table_index,
-		                     std::move(index_as_logicaloperator), std::move(virtual_columns));
+		                     std::move(index_as_logicaloperator), MergeActionColumn());
 	}
 
 	BoundStatement result;

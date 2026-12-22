@@ -118,16 +118,41 @@ class HttpWriter final : public connector::EsWriter {
     const absl::Cleanup clear = [&] {
       connection.SetSideChannel<const EsBulkInput>(nullptr);
     };
-    co_return co_await _ctx.RunPrepared(*prepared.statement);
+    co_return co_await Retry(
+      [&] { return _ctx.RunPrepared(*prepared.statement); });
   }
 
-  Query ExecuteDelete(std::unique_ptr<duckdb::DeleteStatement> statement,
-                      Args* args) final {
-    return _ctx.RunStatement(std::move(statement), args);
+  Query ExecuteDelete(Group items) final {
+    Args args;
+    co_return co_await Retry([&] {
+      args.clear();
+      auto statement = DeleteStatement(items, args);
+      return _ctx.RunStatement(std::move(statement),
+                               args.empty() ? nullptr : &args);
+    });
+  }
+
+  static Query Retry(auto run) {
+    constexpr int kAttempts = 256;
+    for (int attempt = 1;; ++attempt) {
+      auto result = co_await run();
+      if (attempt == kAttempts || connector::ResultErrcode(*result) !=
+                                    ERRCODE_T_R_SERIALIZATION_FAILURE) {
+        co_return result;
+      }
+    }
   }
 
   RequestContext& _ctx;
 };
+
+EsError DescribeWriteError(const EsWriteItem& item) {
+  auto error = DescribeError(*item.error, item.index);
+  if (error.type == "mapper_parsing_exception") {
+    error.type = "document_parsing_exception";
+  }
+  return error;
+}
 
 HttpStatus AppendWriteResult(sdb::utils::JsonBuilder& sb,
                              const EsWriteItem& item, bool bulk) {
@@ -137,11 +162,8 @@ HttpStatus AppendWriteResult(sdb::utils::JsonBuilder& sb,
   sb.AppendQuoted(item.id);
   auto status = HttpStatus::Ok;
   if (item.error) {
-    auto error = DescribeError(*item.error, item.index);
+    const auto error = DescribeWriteError(item);
     status = error.status;
-    if (error.type == "mapper_parsing_exception") {
-      error.type = "document_parsing_exception";
-    }
     sb.AppendRaw(R"(,"error":{"type":)");
     sb.AppendQuoted(error.type);
     sb.AppendRaw(R"(,"reason":)");
@@ -205,7 +227,7 @@ yaclib::Task<> WriteGroupedBulk(http::HttpResponseWriter& writer,
                                 const connector::EsBatch& batch,
                                 std::chrono::steady_clock::time_point start) {
   const bool errors = absl::c_any_of(
-    batch.items, [](const auto& item) { return item.error != nullptr; });
+    batch.items, [](const auto& item) -> bool { return !!item.error; });
   sdb::utils::JsonBuilder sb{kBulkResponseFlushBytes};
   sb.AppendRaw(R"({"took":)");
   sb.Append(TookMs(start));
@@ -322,6 +344,15 @@ class DocHandler final : public HttpHandler {
                  "op_type must be create or index");
       co_return {};
     }
+    for (const std::string_view condition :
+         {"if_seq_no", "if_primary_term", "version", "version_type"}) {
+      if (!request.Query(condition).empty()) {
+        WriteError(writer, HttpStatus::BadRequest,
+                   "action_request_validation_exception",
+                   "conditional writes are not supported");
+        co_return {};
+      }
+    }
     const auto padded = FlattenBody(request.body, simdjson::SIMDJSON_PADDING);
     const std::string_view body{padded.data(),
                                 padded.size() - simdjson::SIMDJSON_PADDING};
@@ -343,10 +374,15 @@ class DocHandler final : public HttpHandler {
       .source = body,
       .action = op == "create" && _action == EsAction::Index ? EsAction::Create
                                                              : _action};
-    HttpWriter writes{ctx};
-    co_await writes.ApplyDocument(item, padded.data() + padded.size());
+    try {
+      HttpWriter writes{ctx};
+      co_await writes.ApplyDocument(item, padded.data() + padded.size());
+    } catch (const std::exception& ex) {
+      item.error = std::make_shared<duckdb::ErrorData>(ex);
+    }
     if (item.error) {
-      WriteSqlError(writer, *item.error, index);
+      const auto error = DescribeWriteError(item);
+      WriteError(writer, error.status, error.type, error.reason);
       co_return {};
     }
     sdb::utils::JsonBuilder sb;

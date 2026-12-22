@@ -752,7 +752,7 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
             stopped);
 
   std::vector<size_t> found;
-  const std::vector<std::string> probes{terms[1], "cat-none", terms[3]};
+  const std::vector<std::string> probes{terms[1], terms[1] + "-", terms[3]};
   field.LookupBatch(
     probes.size(),
     [&](size_t i) { return ViewCast<byte_type>(std::string_view{probes[i]}); },
@@ -767,8 +767,8 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
   EXPECT_EQ((std::vector<size_t>{0, 2}), found);
 
   const std::vector<std::string> keys{
-    "",           terms.front(), terms.front(), terms[1], terms[2], between,
-    terms.back(), "zzz",         terms[3],      terms[4], terms[1]};
+    "",       terms.front(), terms.front(), terms[1],     terms[2],
+    terms[3], terms[4],      between,       terms.back(), "zzz"};
   const auto key = [&](size_t i) {
     return ViewCast<byte_type>(std::string_view{keys[i]});
   };
@@ -783,7 +783,7 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
   field.LookupBatch(0, key, hit);
   EXPECT_TRUE(found.empty());
   field.LookupBatch(keys.size(), key, hit);
-  EXPECT_EQ((std::vector<size_t>{1, 2, 3, 4, 6, 8, 9, 10}), found);
+  EXPECT_EQ((std::vector<size_t>{1, 2, 3, 4, 5, 6, 8}), found);
 
   for (std::string_view start : terms) {
     for (std::string_view end : terms) {
@@ -792,6 +792,26 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
       ASSERT_EQ(SeekResult::Found, it->seek_ge(target));
       EXPECT_EQ(target, it->value());
       EXPECT_EQ(field.Lookup(target), it->cookie());
+    }
+  }
+
+  for (size_t first = 0; first != terms.size(); ++first) {
+    for (size_t second = first; second + 1 != terms.size(); ++second) {
+      const std::vector<std::string> jumps{terms[first], terms[second],
+                                           terms[second] + "-", terms.back()};
+      const auto jump = [&](size_t i) {
+        return ViewCast<byte_type>(std::string_view{jumps[i]});
+      };
+      found.clear();
+      field.LookupBatch(jumps.size(), jump,
+                        [&](size_t i, const PostingMeta& meta,
+                            TermReader::PositionsOf positions) {
+                          EXPECT_EQ(field.Lookup(jump(i)), meta);
+                          EXPECT_EQ(field.LookupRecord(jump(i)).pos,
+                                    positions());
+                          found.push_back(i);
+                        });
+      EXPECT_EQ((std::vector<size_t>{0, 1, 3}), found);
     }
   }
 }

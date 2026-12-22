@@ -132,7 +132,7 @@ INSERT INTO es.slt_actions (_id, _source)
 SELECT _id, _source
 FROM sdb_es_bulk_actions('slt_actions', '{"index":{}}
 {"value":1000}
-{"create":{"_id":null}}
+{"create":{"_id":null,"_index":null,"routing":null}}
 {"value":2000}
 ');
 

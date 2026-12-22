@@ -98,8 +98,7 @@ class RequestContext {
     duckdb::PreparedStatement& statement) = 0;
   using StatementArgs = duckdb::identifier_map_t<duckdb::BoundParameterData>;
   virtual yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunStatement(
-    std::unique_ptr<duckdb::SQLStatement> statement,
-    StatementArgs* args = nullptr) = 0;
+    std::unique_ptr<duckdb::SQLStatement> statement, StatementArgs* args) = 0;
   // A per-session slot for a statement prepared on Connection(); a handler
   // prepares into it once and re-executes it on later requests.
   virtual PreparedCache& PreparedSlot(PreparedSlotId slot) = 0;

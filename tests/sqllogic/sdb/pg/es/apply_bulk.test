@@ -283,6 +283,122 @@ n
 statement ok
 ROLLBACK;
 
+statement ok
+CALL es_create_index('slt_apply_seen', '{"mappings":{"properties":{"title":{"type":"keyword"},"body":{"type":"text"},"day":{"type":"date"}}}}');
+
+statement ok
+INSERT INTO es.slt_apply_seen SELECT * FROM es_doc('slt_apply_seen', '1', '{"title":"one"}');
+
+statement ok
+INSERT INTO es.slt_apply_seen SELECT * FROM es_doc('slt_apply_seen', '2', '{"title":"two"}');
+
+query
+SELECT t._id, t.title, changes.result
+FROM es.slt_apply_seen AS t
+LEFT JOIN sdb_es_apply_bulk('slt_apply_seen', '{"index":{"_id":"2"}}
+{"title":"second, and longer than before"}
+{"index":{"_id":"3"}}
+{"title":"third"}
+') AS changes ON changes._id = t._id
+ORDER BY t._id;
+----
+_id	title	result
+1	one	NULL
+2	two	updated
+
+query
+SELECT _id, title FROM es.slt_apply_seen ORDER BY _id;
+----
+_id	title
+1	one
+2	second, and longer than before
+3	third
+
+statement error
+UPDATE es.slt_apply_seen SET title = 'outer'
+WHERE _id IN (SELECT _id FROM sdb_es_apply_bulk('slt_apply_seen', '{"index":{"_id":"1"}}
+{"title":"inner"}
+'));
+----
+db error: ERROR: cannot update or delete rows of table "slt_apply_seen" in a statement whose function call already changed them
+
+
+statement error
+DELETE FROM es.slt_apply_seen
+WHERE _id IN (SELECT _id FROM sdb_es_apply_bulk('slt_apply_seen', '{"index":{"_id":"1"}}
+{"title":"inner"}
+'));
+----
+db error: ERROR: cannot update or delete rows of table "slt_apply_seen" in a statement whose function call already changed them
+
+
+statement count 1
+UPDATE es.slt_apply_seen SET title = 'outer'
+WHERE _id IN (SELECT _id FROM sdb_es_apply_bulk('slt_apply_b', '{"create":{"_id":"1"}}
+{}
+{"delete":{"_id":"1"}}
+') WHERE action = 'create');
+
+query
+SELECT ordinal, result, error
+FROM sdb_es_apply_bulk('slt_apply_seen', '{"index":{"_id":"4"}}
+{"day":1700000000000}
+{"index":{"_id":"5"}}
+{"day":1700000000000000000}
+{"index":{"_id":"6"}}
+{"day":1700000000001}
+')
+ORDER BY ordinal;
+----
+ordinal	result	error
+1	created	NULL
+2	NULL	failed to parse field [day] for index [slt_apply_seen]: expected epoch milliseconds
+3	created	NULL
+
+query
+SELECT _id, title, day FROM es.slt_apply_seen ORDER BY _id;
+----
+_id	title	day
+1	outer	NULL
+2	second, and longer than before	NULL
+3	third	NULL
+4	NULL	2023-11-14 22:13:20
+6	NULL	2023-11-14 22:13:20.001
+
+statement ok
+DROP TABLE es.slt_apply_seen;
+
+statement ok
+CREATE TABLE es.slt_apply_plain (_id VARCHAR PRIMARY KEY, body VARCHAR);
+
+statement ok
+CREATE TABLE es.slt_apply_bare (body VARCHAR);
+
+query
+SELECT ordinal, result, split_part(error, E'\n', 1) AS error
+FROM sdb_es_apply_bulk('slt_apply_plain', '{"index":{"_id":"1"}}
+{"body":"x"}
+{"delete":{"_index":"slt_apply_bare","_id":"1"}}
+{"delete":{"_id":"1"}}
+{"create":{"_index":"slt_apply_b","_id":"plain"}}
+{}
+{"delete":{"_index":"slt_apply_b","_id":"plain"}}
+')
+ORDER BY ordinal;
+----
+ordinal	result	error
+1	NULL	table [slt_apply_plain] cannot store documents: it needs text columns [_id] and [_source]
+2	NULL	Referenced column "_id" not found in FROM clause!
+3	not_found	NULL
+4	created	NULL
+5	deleted	NULL
+
+statement ok
+DROP TABLE es.slt_apply_plain;
+
+statement ok
+DROP TABLE es.slt_apply_bare;
+
 query
 SELECT ordinal, result, error IS NOT NULL AS failed
 FROM sdb_es_apply_bulk('slt_apply_b', '{"create":{"_id":"a"}}
@@ -388,6 +504,19 @@ ORDER BY ordinal;
 result	error
 created	NULL
 NULL	permission denied for table slt_apply_b
+
+query
+SELECT _id, result, error
+FROM sdb_es_apply_bulk('slt_apply_b', '{"index":{"_id":"limited"}}
+{}
+{"index":{"_id":"added"}}
+{}
+')
+ORDER BY ordinal;
+----
+_id	result	error
+limited	NULL	permission denied for table slt_apply_b
+added	created	NULL
 
 statement ok
 RESET ROLE;

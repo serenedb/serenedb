@@ -483,10 +483,10 @@ std::string_view ParseAction(duckdb::ArenaAllocator* arena, EsWriteItem& item,
           param.value().get(value) != simdjson::SUCCESS) {
         ThrowMalformedAction(before, "malformed parameters");
       }
+      if (http && IsJsonNull(value)) {
+        continue;
+      }
       if (name == "_id") {
-        if (http && value.is_null()) {
-          continue;
-        }
         id_token = value.raw_json_token();
         item.id = ReadActionString(arena, value, before, true);
         if (item.action == EsAction::Delete) {
@@ -556,7 +556,7 @@ void WriteGroupedRows(EsBulkState& state, EsBulkLocalState& local,
             ERR_MSG("failed to parse document for index [", data.index, "]"));
         }
         WriteEsDocRow(data, local.fields, local.doc_json.Document(), item.id,
-                      item.source, output, row);
+                      item.source, output, row, state.grouped->body);
         ++row;
       } catch (const irs::SqlException& error) {
         if (error.error().errcode != ERRCODE_INVALID_TEXT_REPRESENTATION) {
@@ -596,9 +596,8 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
       EsWriteItem item{.index = state.require_index
                                   ? std::string_view{}
                                   : std::string_view{data.index}};
-      id_token =
-        ParseAction(nullptr, item, local.action_json,
-                    body.substr(0, action_pos), state.items != nullptr);
+      id_token = ParseAction(nullptr, item, local.action_json,
+                             body.substr(0, action_pos), !!state.items);
       if (state.items && (item.error || item.action == EsAction::Delete ||
                           item.index != data.index)) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
@@ -816,11 +815,6 @@ std::string_view GenerateEsDocId(std::array<char, kEsDocIdSize>& out) {
                                                 simdutf::base64_url);
   SDB_ASSERT(size == out.size());
   return {out.data(), size};
-}
-
-std::string GenerateEsDocId() {
-  std::array<char, kEsDocIdSize> out;
-  return std::string{GenerateEsDocId(out)};
 }
 
 bool EsBulkIsParallel(size_t body_size) noexcept {

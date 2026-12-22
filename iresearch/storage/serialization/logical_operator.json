@@ -782,6 +782,11 @@
         "name": "replace_in_place",
         "type": "bool",
         "default": "false"
+      },
+      {
+        "id": 16604,
+        "name": "returning_virtual_columns",
+        "type": "std::vector<column_t>"
       }
     ],
     "constructor": [

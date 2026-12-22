@@ -89,13 +89,15 @@ struct EsBulkResult {
   EsBatch batch;
 };
 
+int ResultErrcode(duckdb::QueryResult& result);
+
 class EsWriter {
  public:
   using Args = duckdb::identifier_map_t<duckdb::BoundParameterData>;
   using Query = yaclib::Task<std::unique_ptr<duckdb::QueryResult>>;
 
-  explicit EsWriter(duckdb::ClientContext& context, bool retry)
-    : _context{context}, _retry{retry} {}
+  explicit EsWriter(duckdb::ClientContext& context, bool insert_first)
+    : _context{context}, _insert_first{insert_first} {}
   virtual ~EsWriter() = default;
 
   yaclib::Task<> ApplyBulk(std::string_view index,
@@ -104,17 +106,22 @@ class EsWriter {
   yaclib::Task<> ApplyDocument(EsWriteItem& item, const char* limit);
   yaclib::Task<> ApplyBatch(std::span<EsWriteItem> items, const char* limit);
 
+ protected:
+  using Group = std::span<EsWriteItem*>;
+
+  static std::unique_ptr<duckdb::DeleteStatement> DeleteStatement(Group items,
+                                                                  Args& args);
+
  private:
   virtual Query ExecuteInsert(EsInsert insert, const EsBulkInput& input) = 0;
-  virtual Query ExecuteDelete(
-    std::unique_ptr<duckdb::DeleteStatement> statement, Args* args) = 0;
-  using Group = std::span<EsWriteItem*>;
+  virtual Query ExecuteDelete(Group items) = 0;
   yaclib::Task<> ApplyInserts(Group items, EsWriteGroup::Ids& pending,
                               const char* limit, size_t bytes);
   yaclib::Task<> ApplyDeletes(Group items, EsWriteGroup::Ids& pending);
 
   duckdb::ClientContext& _context;
-  bool _retry;
+  std::shared_ptr<const std::string> _body;
+  bool _insert_first;
 };
 
 void ApplyEsWrites(duckdb::ClientContext& context,

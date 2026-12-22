@@ -42,6 +42,7 @@
 #include "catalog/dependency.h"
 #include "catalog/entry/foreign_server.h"
 #include "catalog/entry/role.h"
+#include "connector/common.h"
 #include "pg/connection_context.h"
 
 namespace sdb::connector {
@@ -51,11 +52,6 @@ namespace {
 // directly instead of building a duckdb::Value per cell.
 void SetUnsigned(duckdb::Vector& vec, duckdb::idx_t i, uint64_t v) {
   duckdb::FlatVector::GetDataMutable<uint64_t>(vec)[i] = v;
-}
-
-void SetString(duckdb::Vector& vec, duckdb::idx_t i, std::string_view v) {
-  duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[i] =
-    duckdb::StringVector::AddString(vec, v);
 }
 
 struct CatalogSetRow {

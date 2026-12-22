@@ -31,7 +31,7 @@ std::vector<TableIndex> LogicalInsert::GetTableIndex() const {
 
 std::vector<ColumnBinding> LogicalInsert::GetColumnBindings() {
 	if (return_chunk) {
-		return GenerateColumnBindings(table_index, table.GetTypes().size());
+		return GenerateColumnBindings(table_index, table.GetTypes().size() + returning_virtual_columns.size());
 	}
 	return {ColumnBinding(table_index, ProjectionIndex(0))};
 }
@@ -39,6 +39,7 @@ std::vector<ColumnBinding> LogicalInsert::GetColumnBindings() {
 void LogicalInsert::ResolveTypes() {
 	if (return_chunk) {
 		types = table.GetTypes();
+		types.resize(types.size() + returning_virtual_columns.size(), LogicalType::VARCHAR);
 	} else {
 		types.emplace_back(LogicalType::BIGINT);
 	}

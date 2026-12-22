@@ -6,7 +6,7 @@ namespace duckdb {
 namespace {
 struct Base64EncodeOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
 		auto result_str = heap.EmptyString(Blob::ToBase64Size(input));
 		Blob::ToBase64(input, result_str.GetDataWriteable());
 		result_str.Finalize();
@@ -16,7 +16,7 @@ struct Base64EncodeOperator {
 
 struct Base64DecodeOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
 		auto result_size = Blob::FromBase64Size(input);
 		auto result_blob = heap.EmptyString(result_size);
 		auto decoded_size = Blob::FromBase64(input, data_ptr_cast(result_blob.GetDataWriteable()), result_size);

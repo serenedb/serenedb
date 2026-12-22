@@ -21,6 +21,7 @@
 #include <absl/strings/match.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/bitpacking.hpp>
@@ -171,7 +172,7 @@ struct Scan : EntryScan {
                        decoder)) [[unlikely]] {
       ThrowCorrupted("text", "symbol table is inconsistent");
     }
-    prefix_ends.assign(prefixes.Count() + 1, 0);
+    prefix_begins.assign(prefixes.Count() + 2, 0);
     for (uint32_t id = 1; id <= prefixes.Count(); ++id) {
       const auto encoded = prefixes.Encoded(id);
       const auto at = heap.size();
@@ -183,15 +184,14 @@ struct Scan : EntryScan {
         ThrowCorrupted("text", "prefix is inconsistent");
       }
       heap.resize(at + n);
-      prefix_ends[id] = heap.size();
+      prefix_begins[id + 1] = heap.size();
     }
+    heap.resize(heap.size() + kFrameSlack);
   }
 
   std::string_view Prefix(uint32_t id) const noexcept {
-    return id == 0
-             ? std::string_view{}
-             : std::string_view{heap}.substr(
-                 prefix_ends[id - 1], prefix_ends[id] - prefix_ends[id - 1]);
+    return {heap.data() + prefix_begins[id],
+            prefix_begins[id + 1] - prefix_begins[id]};
   }
 
   template<typename Frames, typename Visit>
@@ -199,33 +199,58 @@ struct Scan : EntryScan {
     const auto& m = s.frames[f];
     const auto end = s.FrameEnd(f);
     const uint64_t enc_end = CompEnd(m);
+    const std::string_view data{s.Data(), s.header.data_size};
+    const auto count = prefixes.Count();
     uint64_t enc_off = m.comp_off;
     uint64_t off = 0;
-    for (auto e = m.first_entry; e < end; ++e) {
-      const auto id = ids.At(e);
-      const uint64_t enc = s.length_reader.At(e);
-      if (!(id <= prefixes.Count() && enc_off + enc <= enc_end)) [[unlikely]] {
-        ThrowCorrupted("text", "entry is inconsistent");
-      }
-      const auto prefix = Prefix(id);
-      if (off + prefix.size() > m.raw_len) [[unlikely]] {
+    fsst::Batch batch;
+    std::array<uint32_t, fsst::kBatchStrings> id;
+    const auto each = [&](uint32_t e, uint32_t i) {
+      const uint64_t enc = batch.sizes[i];
+      const uint64_t shared = batch.gaps[i];
+      if (off + shared > m.raw_len || enc_off + enc > enc_end) [[unlikely]] {
         ThrowCorrupted("text", "frame is inconsistent");
       }
-      if (!prefix.empty()) {
-        std::memcpy(out + off, prefix.data(), prefix.size());
-      }
-      const auto room = m.raw_len - off - prefix.size();
-      const auto dec = enc == 0
-                         ? 0
-                         : decoder.Decode(s.Data() + enc_off, enc,
-                                          out + off + prefix.size(), room);
+      fsst::CopyChunks(out + off, heap.data() + prefix_begins[id[i]], shared);
+      const auto room = m.raw_len - off - shared;
+      const auto dec = enc == 0 ? 0
+                                : decoder.Decode(data.data() + enc_off, enc,
+                                                 out + off + shared, room);
       if (dec > room) [[unlikely]] {
         ThrowCorrupted("text", "entry is inconsistent");
       }
-      const std::string_view v{out + off, prefix.size() + dec};
-      visit(e, v);
-      off += v.size();
+      const std::string_view value{out + off, shared + dec};
+      visit(e, value);
+      off += value.size();
       enc_off += enc;
+    };
+    for (auto e = m.first_entry; e < end;) {
+      const auto strings = std::min(end - e, fsst::kBatchStrings);
+      s.length_reader.Read(e, strings, batch.sizes.data());
+      ids.Read(e, strings, id.data());
+      for (uint32_t i = 0; i < strings; ++i) {
+        if (id[i] > count) [[unlikely]] {
+          ThrowCorrupted("text", "entry is inconsistent");
+        }
+        batch.gaps[i] = static_cast<uint32_t>(prefix_begins[id[i] + 1] -
+                                              prefix_begins[id[i]]);
+      }
+      const auto done = decoder.DecodeBatch<false>(
+        data.substr(enc_off), enc_end - enc_off, batch, strings, out + off,
+        m.raw_len - off,
+        [&](uint32_t i)
+          IRS_FORCE_INLINE { return heap.data() + prefix_begins[id[i]]; },
+        [&](uint32_t i, std::string_view value)
+          IRS_FORCE_INLINE { visit(e + i, value); });
+      if (done.strings == 0) {
+        for (uint32_t i = 0; i < strings; ++i, ++e) {
+          each(e, i);
+        }
+        continue;
+      }
+      e += static_cast<uint32_t>(done.strings);
+      off += done.written;
+      enc_off += done.read;
     }
     if (off != m.raw_len || enc_off != enc_end) [[unlikely]] {
       ThrowCorrupted("text", "frame is inconsistent");
@@ -263,8 +288,10 @@ struct Scan : EntryScan {
   Prefixes prefixes;
   PackedReader ids{nullptr, 0};
   std::string heap;
-  std::vector<uint64_t> prefix_ends;
+  std::vector<uint64_t> prefix_begins;
 };
+
+static_assert(kFrameSlack >= irs::fsst::kOutputSlack);
 
 struct Fetch {
   void Reset(const Header& h, duckdb::data_ptr_t base) {

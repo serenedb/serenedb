@@ -45,19 +45,6 @@ IRS_FORCE_INLINE inline duckdb::string_t ReplaceTerm(
   return MakeTermViewPadded(mem, size);
 }
 
-template<bool ToLower>
-IRS_FORCE_INLINE inline duckdb::string_t CaseConvertTermAscii(
-  duckdb::string_t term, duckdb::ArenaAllocator& arena) {
-  const uint32_t size = term.GetSize();
-  if (size <= duckdb::string_t::INLINE_LENGTH) [[likely]] {
-    return CaseConvertTermViewAscii<ToLower>(term);
-  }
-  auto* mem = arena.Allocate(std::max<size_t>(size, kTermViewSlack));
-  casing::CaseConvertAsciiTerm<ToLower>(reinterpret_cast<char*>(mem),
-                                        term.GetData(), size);
-  return MakeTermViewPadded(mem, size);
-}
-
 struct TokenStage {
   virtual bool ProcessTokens(TokenBatch& batch, BatchCtx& ctx) = 0;
 
@@ -147,7 +134,7 @@ struct TypedTokenStage : TokenStage {
     template<TokenLayout L, bool Lower, EmitTag... Rest>
     IRS_FORCE_INLINE void EmitCaseConverted(const duckdb::string_t& value,
                                             Rest...) {
-      *_slot = CaseConvertTermAscii<Lower>(value, *_arena);
+      *_slot = casing::CaseConvertTermAscii<Lower>(value, *_arena);
       _emitted = true;
     }
   };

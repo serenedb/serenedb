@@ -80,7 +80,8 @@ static string_t PadString(ExpressionState &state, Vector &result, const string_t
 template <bool LEFT>
 static void PadFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	TernaryExecutor::Execute<string_t, int32_t, string_t, string_t>(
-	    args.data[0], args.data[1], args.data[2], result, [&](string_t str, int32_t len, string_t pad) {
+	    args.data[0], args.data[1], args.data[2], result,
+	    [&](const string_t &str, int32_t len, const string_t &pad) {
 		    return PadString<LEFT>(state, result, str, UnsafeNumericCast<idx_t>(MaxValue<int32_t>(len, 0)), pad);
 	    });
 }

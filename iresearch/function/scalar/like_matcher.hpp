@@ -67,7 +67,7 @@ struct LikeMatcher : public FunctionData {
 		return !has_end_percentage;
 	}
 
-	bool MatchPlan(string_t &str) const {
+	bool MatchPlan(const string_t &str) const {
 		return plan->Match(absl::string_view(str.GetData(), str.GetSize()));
 	}
 

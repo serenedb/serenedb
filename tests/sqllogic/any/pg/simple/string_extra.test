@@ -940,6 +940,14 @@ data	e_acute	pair	long_form	mixed_pair
 data	é	😀	😀	😀
 
 
+# an octal escape takes up to three digits and a hexadecimal one up to two
+query
+SELECT E'\1\2\3\4\5\6\7'::bytea AS one_digit, E'\18\29\3g'::bytea AS then_text, E'\x4g\xg'::bytea AS hexadecimal;
+----
+one_digit	then_text	hexadecimal
+\\x01020304050607	\\x013802390367	\\x04677867
+
+
 statement error invalid Unicode escape
 SELECT E'\u00e';
 

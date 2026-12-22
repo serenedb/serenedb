@@ -55,5 +55,17 @@ SELECT count(*) AS n FROM esc_u;
 n
 0
 
+query
+SELECT column_name FROM (DESCRIBE E'esc_\x75');
+----
+column_name
+a
+
+statement error
+DESCRIBE E'';
+----
+db error: ERROR: Expected a table name, but got an empty string
+
+
 statement ok
 DROP TABLE esc_u;

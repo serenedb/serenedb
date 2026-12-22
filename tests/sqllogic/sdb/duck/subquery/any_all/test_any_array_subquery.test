@@ -77,3 +77,18 @@ SELECT 'b' = ANY(['a', 'b']);
 ----
 ?column?
 t
+
+# a string is read as an array of the type on the left
+query
+SELECT 2 = ANY('{1,2}'), '02'::INTEGER = ANY('{1,2}'), x = ANY('{a,b}') FROM s ORDER BY x NULLS LAST;
+----
+?column?	?column?	?column?
+t	t	t
+t	t	f
+t	t	NULL
+
+# an operator that compares nothing
+statement error
+SELECT 1 === ANY(ARRAY[1]);
+----
+db error: ERROR: Unsupported comparison "===" for ANY/ALL subquery

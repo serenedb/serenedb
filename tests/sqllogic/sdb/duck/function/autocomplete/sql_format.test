@@ -31,6 +31,22 @@ SELECT sdb_format_sql('select ''$customer, $select'', $1') = $$SELECT '$customer
 ----
 t
 
+# A dollar sign without a name is not a parameter.
+query
+SELECT sdb_format_sql('select $ + 1, $') = 'SELECT $ + 1, $';
+----
+t
+
+# A keyword is found at the very start and at the very end of the text.
+query
+SELECT sdb_format_sql('case when quantity > 100 then ''more than anyone needs'' when quantity > 10 then ''enough for everyone'' else ''too few'' end') = $$CASE
+    WHEN quantity > 100 THEN 'more than anyone needs'
+    WHEN quantity > 10 THEN 'enough for everyone'
+    ELSE 'too few'
+END$$;
+----
+t
+
 # Preserve mode leaves both the SQL keyword and parameter spelling unchanged.
 query
 SELECT sdb_format_sql('Select $customer, $MiXeD, $SELECT, $YEAR, $1', MAP {'keyword_case': 'preserve'}) = $$Select $customer, $MiXeD, $SELECT, $YEAR, $1$$

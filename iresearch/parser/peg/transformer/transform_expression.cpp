@@ -1319,7 +1319,7 @@ PEGTransformerFactory::TransformInExpressionList(PEGTransformer &transformer,
 	auto in_children = std::move(expression);
 	if (in_children.size() == 1 && in_children[0]->GetExpressionClass() == ExpressionClass::SUBQUERY) {
 		auto &subquery_expr = in_children[0]->Cast<SubqueryExpression>();
-		if (subquery_expr.GetSubqueryType() == SubqueryType::SCALAR && !subquery_expr.GetChild()) {
+		if (subquery_expr.GetSubqueryType() == SubqueryType::SCALAR) {
 			auto result = std::make_unique<SubqueryExpression>();
 			result->GetSubqueryTypeMutable() = SubqueryType::ANY;
 			result->GetComparisonTypeMutable() = ExpressionType::COMPARE_EQUAL;

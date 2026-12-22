@@ -19,6 +19,50 @@ A cast converts a value to another data type. Write it as `CAST(value AS type)` 
 
 SereneDB also casts values on its own where an expression needs another type, as described in [Implicit casts](#implicit-casting).
 
+## Cast to a date or timestamp
+
+Text in the form `YYYY-MM-DD` casts to `DATE`, and text with a time of day after the date casts to `TIMESTAMP`. A `TIMESTAMP` cast to `DATE` keeps only the day:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_date" />
+
+To count rows per day, cast a timestamp column to `DATE` and group by the result:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_date_group" />
+
+Text in another format, such as `03/15/2024`, fails the cast, and so does a day that doesn't exist. `TRY_CAST` returns `NULL` for both, and [`to_date`](../functions/date-formatting.md#to_datetext-format) reads the other format with a format string:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_date_error" />
+
+[Text to dates and times](#text-to-dates-and-times) lists the forms of text that a cast accepts.
+
+## Cast to text
+
+Every value casts to `TEXT`. `VARCHAR` is another name for the same type, so `CAST(x AS VARCHAR)` gives the same result:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_text_basic" />
+
+A cast to `TEXT` doesn't fail, so it needs no `TRY_CAST`. `||` joins a number or a date to text without a cast, but a text function such as `length` doesn't take a number: without the cast, the query fails:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_text_functions" />
+
+[To TEXT](#to-text) gives the text form of each type.
+
+## Cast to an integer or decimal
+
+Text that holds a number casts to an integer type or to `DECIMAL(precision, scale)`. A fraction cast to an integer type rounds to the nearest whole number. To drop the fraction instead, apply `trunc` first:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_number" />
+
+To add up amounts stored as text, cast them to `DECIMAL` in the aggregate:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_number_sum" />
+
+The cast fails for text that isn't a number and for a value out of the target type's range. `TRY_CAST` returns `NULL` for both. Spaces around a number don't make a cast fail:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_number_error" />
+
+[Numbers](#numbers) gives the rounding rules, and [Text to numbers](#text-to-numbers) the forms of text that a cast accepts.
+
 ## Cast syntax {#explicit-casting}
 
 <RailroadDiagram source={CastSyntax} production="rrdiagram" />

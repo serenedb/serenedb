@@ -45,6 +45,13 @@ void SelectivityOptionalFilterState::SelectivityStats::Update(idx_t accepted, id
 	}
 }
 
+void SelectivityOptionalFilterState::SelectivityStats::CheckNextVector() {
+	vectors_processed = n_vectors_to_check - 1;
+	tuples_accepted = 0;
+	tuples_processed = 0;
+	status = FilterStatus::ACTIVE;
+}
+
 bool SelectivityOptionalFilterState::SelectivityStats::IsActive() const {
 	return status == FilterStatus::ACTIVE;
 }

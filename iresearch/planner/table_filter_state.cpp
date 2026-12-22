@@ -651,6 +651,10 @@ public:
 		return comparison->FilterSelection(sel, vector, scan_count, approved_tuple_count);
 	}
 
+	bool HasChanged() const override {
+		return filter_data->version.load(std::memory_order_acquire) != version;
+	}
+
 	bool FiltersValues() const override {
 		return true;
 	}
@@ -662,7 +666,7 @@ public:
 
 private:
 	void Refresh() {
-		if (filter_data->version.load(std::memory_order_acquire) == version) {
+		if (!HasChanged()) {
 			return;
 		}
 		Value constant;
@@ -948,10 +952,14 @@ public:
 		if (approved_tuple_count == 0) {
 			return 0;
 		}
-		if (child) {
-			FilterOptional(stats, sel, approved_tuple_count,
-			               [&] { child->FilterSelection(sel, vector, scan_count, approved_tuple_count); });
+		if (!child) {
+			return approved_tuple_count;
 		}
+		if (!stats.IsActive() && child->HasChanged()) {
+			stats.CheckNextVector();
+		}
+		FilterOptional(stats, sel, approved_tuple_count,
+		               [&] { child->FilterSelection(sel, vector, scan_count, approved_tuple_count); });
 		return approved_tuple_count;
 	}
 

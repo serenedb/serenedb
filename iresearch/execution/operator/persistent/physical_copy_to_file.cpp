@@ -2151,9 +2151,12 @@ std::optional<PartitionedCopyTask> PartitionedCopyHashGroup::TryNextBatchTask() 
 		if (batch_size_bytes.IsValid()) {
 			const auto partition_end = batch_row_idx;
 			batch_row_idx = row_before;
-			do {
+			while (batch_row_idx < partition_end) {
 				current_batch_size_bytes += row_sizes[batch_row_idx++];
-			} while (batch_row_idx < partition_end && current_batch_size_bytes < batch_size_bytes.GetIndex());
+				if (current_batch_size_bytes >= batch_size_bytes.GetIndex()) {
+					break;
+				}
+			}
 			found_next_partition = found_next_partition && batch_row_idx == partition_end;
 		} else {
 			auto &segment = segments[batch_scan_state.segment_index];

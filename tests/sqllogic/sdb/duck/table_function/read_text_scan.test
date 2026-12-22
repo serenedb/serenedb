@@ -115,6 +115,31 @@ SELECT * FROM read_single_text_file('${__TEST_DIR__}/rts_missing.txt');
 db error: ERROR: Cannot open file "<slt:ignore>/rts_missing.txt": No such file or directory
 
 
+foreach function read_single_text_file read_single_blob_file
+
+
+foreach projection count(*) filename size last_modified file_row_number
+
+
+statement error
+SELECT ${projection} FROM ${function}('${__TEST_DIR__}/rts_missing.txt');
+----
+db error: ERROR: Cannot open file "<slt:ignore>/rts_missing.txt": No such file or directory
+
+
+endloop
+
+
+endloop
+
+
+query
+SELECT count(*) AS n, min(size) AS size, min(last_modified) > '2020-01-01' AS modified FROM read_single_text_file('${__TEST_DIR__}/rts_105.txt');
+----
+n	size	modified
+1	117	t
+
+
 foreach function read_single_text_file read_single_blob_file read_single_avro_file read_single_arrow_file read_single_markdown_file read_single_csv_file read_single_json_file read_single_parquet_file
 
 statement error requires a non-NULL file name

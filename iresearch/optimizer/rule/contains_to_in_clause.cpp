@@ -4,7 +4,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include <algorithm>
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -42,7 +42,7 @@ std::unique_ptr<Expression> ContainsToInClauseRule::Apply(LogicalOperator &op, s
 	}
 
 	const auto &elements = ListValue::GetChildren(list_val);
-	if (std::ranges::all_of(elements, &Value::IsNull)) {
+	if (absl::c_all_of(elements, [](const Value &elem) { return elem.IsNull(); })) {
 		changes_made = true;
 		return ExpressionRewriter::ConstantOrNull(GetContext(), probe_arg->Copy(), Value::BOOLEAN(false));
 	}

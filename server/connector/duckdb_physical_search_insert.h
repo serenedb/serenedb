@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <bitset>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/execution/physical_operator.hpp>
 #include <iresearch/planner/bound_constraint.hpp>
@@ -132,6 +133,11 @@ class SereneDBSearchUpsert final : public SereneDBSearchInsert {
     duckdb::OperatorSinkFinalizeInput& input) const final;
 
  private:
+  using Rows = std::bitset<STANDARD_VECTOR_SIZE>;
+
+  void Return(duckdb::ColumnDataCollection& returned, duckdb::DataChunk& chunk,
+              const Rows& replaced) const;
+
   bool _replace;
   bool _in_place;
   std::vector<ColumnId> _target;

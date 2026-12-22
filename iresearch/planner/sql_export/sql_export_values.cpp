@@ -233,7 +233,7 @@ LogicalPlanSQLExportResult LogicalColumnDataGet::ToSQL(LogicalPlanSQLExportConte
 	idx_t remaining = get.collection->Count();
 	bool repacked = false;
 	for (auto &chunk : get.collection->Chunks(get.GetColumnIds())) {
-		repacked |= chunk.size() != MinValue<idx_t>(remaining, STANDARD_VECTOR_SIZE);
+		repacked |= chunk.size() != std::min<idx_t>(remaining, STANDARD_VECTOR_SIZE);
 		remaining -= chunk.size();
 		for (idx_t row = 0; row < chunk.size(); row++) {
 			std::vector<std::unique_ptr<ParsedExpression>> exported_row;

@@ -357,7 +357,7 @@ void DataChunk::Deserialize(Deserializer &deserializer) {
 	});
 
 	// initialize the data chunk
-	Initialize(Allocator::DefaultAllocator(), types, MaxValue<idx_t>(row_count, STANDARD_VECTOR_SIZE));
+	Initialize(Allocator::DefaultAllocator(), types, std::max<idx_t>(row_count, STANDARD_VECTOR_SIZE));
 
 	// read the data
 	deserializer.ReadList(102, "columns", [&](Deserializer::List &list, idx_t i) {

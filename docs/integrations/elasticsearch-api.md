@@ -182,8 +182,11 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_doc/1 \
 - The index must exist. A write to a missing index fails with `404 index_not_found_exception`, and no write creates an index.
 - A document is one JSON object. Fields outside the mapping are kept in `_source` and returned with the document, but queries, sorts and aggregations cannot use them.
 - An ID is at most 512 bytes and cannot be empty.
+- Conditional writes are not supported: `if_seq_no`, `if_primary_term`, `version` and `version_type` fail with `400 action_request_validation_exception`.
+- There are no ingest pipelines: a write with a `pipeline` URL parameter fails with `400 illegal_argument_exception`.
+- When requests write the same document at the same time, each write replaces the one before it. A request that keeps losing to other writers fails with `429 es_rejected_execution_exception`, which clients retry.
 
-A mapped field takes a single JSON value. An array fails with `400 mapper_parsing_exception`, and so does a value the field does not accept:
+A mapped field takes a single JSON value. An array fails with `400 document_parsing_exception`, and so does a value the field does not accept:
 
 | Mapping type | Accepts |
 |---|---|
@@ -231,8 +234,8 @@ EOF
 - Follow `index` or `create` with a document line. Follow `update` with the same request body as a [partial update](#partial-updates). A `delete` takes just one line. End the last line with a newline.
 - Each action can set `_index`. The index in the URL supplies the default. One request can write to several indices, and operations on the same ID in an index run in order.
 - A number or boolean in `_id` becomes its text representation. A missing or null `_id` on `index` or `create` generates a 20-character URL-safe ID. Generated IDs can share a prefix. Use the full ID for lookups and deletes.
-- An empty ID string fails that item. Unsupported action parameters and missing `_id` values on `delete` or `update` fail the request before any write.
-- Malformed action lines fail the request before any write. A valid request returns HTTP `200` with one result per action in request order. Check `errors` and each item's `status` and `error` before retrying. Other items can succeed when a document fails to parse or a `create` conflicts.
+- An empty ID string fails that item. Unsupported action parameters, such as `pipeline` and `version`, and missing `_id` values on `delete` or `update` fail the request before any write. `routing` and `_type` are accepted and have no effect. A parameter set to `null` counts as missing.
+- Malformed action lines fail the request before any write. A valid request returns HTTP `200` with one result per action in request order. Check `errors` and each item's `status` and `error` before retrying. Other items can succeed when a document fails to parse or a `create` conflicts. If an ID in the request exists already and the role lacks `SELECT` on `_id`, every document for that index fails with `status: 403`.
 - Deleting a missing ID returns an item with `status: 404` and `result: not_found` and does not set `errors`. Deleting from a missing index sets `errors`.
 
 ### Inspecting bulk requests in SQL
@@ -253,7 +256,9 @@ Use `sdb_es_apply_bulk(default_index, ndjson)` to write documents to existing in
 
 Each row gives the request ordinal, action, index, document ID, result and error. The result is `created`, `updated`, `noop`, `deleted` or `not_found`. A failed item has a NULL result and an error message. A malformed action fails the whole statement before any writes.
 
-The function runs with your privileges and requires `SELECT` on `_id` in addition to the write privileges listed above. The writes participate in the SQL transaction. Use `ROLLBACK` to undo successful actions. Filtering the output or limiting the rows you read can hide action results. Use the inspection function to preview a request.
+The function runs with your privileges and requires `SELECT` on `_id` in addition to the write privileges listed above. The writes participate in the SQL transaction. Use `ROLLBACK` to undo successful actions. Filtering the output or limiting the rows you read can hide action results, and a query that needs no rows, such as one with `LIMIT 0`, writes nothing. Use the inspection function to preview a request.
+
+The rest of the statement sees the indices as they were before the function ran. It cannot update or delete rows of an index the function wrote to; use a second statement for that.
 
 ### Refresh and request bodies
 
@@ -575,7 +580,9 @@ Errors use the Elasticsearch envelope:
 |---|---|---|
 | 400 | `parsing_exception` | the body is not a JSON object, a `term` or `range` number is malformed, or a `_count` body has keys other than `query` |
 | 400 | `illegal_argument_exception` | an unsupported clause, parameter, aggregation or bulk action; an invalid `size`, `from` or document ID |
-| 400 | `mapper_parsing_exception` | an invalid mapping; a document or value that does not parse |
+| 400 | `mapper_parsing_exception` | an invalid mapping |
+| 400 | `document_parsing_exception` | a document or value that does not parse |
+| 400 | `action_request_validation_exception` | a delete action without an ID; a conditional write |
 | 400 | `invalid_index_name_exception` | an index name outside the naming rules |
 | 400 | `resource_already_exists_exception` | the index already exists |
 | 400 | `query_shard_exception` | a sort or aggregation on a field that is not in the mapping |
@@ -585,7 +592,7 @@ Errors use the Elasticsearch envelope:
 | 404 | `document_missing_exception` | an update for a missing document without an upsert |
 | 404 | `search_context_missing_exception` | a scroll ID that does not decode |
 | 409 | `version_conflict_engine_exception` | a create-only write uses an existing ID or another write conflicts with the update |
-| 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT` |
+| 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT`; other writers kept changing the same documents |
 | 500 | `exception` | any other failure |
 
 A few answers have no envelope:

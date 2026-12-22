@@ -22,17 +22,23 @@
 
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
-#include "utf8proc.hpp"
+#include "iresearch/utils/utf8_character_utils.hpp"
 
 namespace duckdb {
+namespace {
 
-static bool IsSpaceSeparator(const char *data, idx_t size) {
-	int32_t codepoint;
-	DecodeCodepoint(data, size, codepoint);
-	return utf8proc_category(codepoint) == UTF8PROC_CATEGORY_ZS;
+bool IsSpaceSeparator(int32_t codepoint) {
+	return irs::utf8_utils::CharGeneralCategory(static_cast<uint32_t>(codepoint)) ==
+	       irs::utf8_utils::GeneralCategory('Z', 's');
 }
 
-static idx_t LeftTrimEnd(const char *data, idx_t size) {
+bool IsSpaceSeparator(const char *data, idx_t size) {
+	int32_t codepoint;
+	DecodeCodepoint(data, size, codepoint);
+	return IsSpaceSeparator(codepoint);
+}
+
+idx_t LeftTrimEnd(const char *data, idx_t size) {
 	idx_t begin = 0;
 	while (begin < size) {
 		auto c = static_cast<unsigned char>(data[begin]);
@@ -45,7 +51,7 @@ static idx_t LeftTrimEnd(const char *data, idx_t size) {
 		}
 		int32_t codepoint;
 		auto bytes = DecodeCodepoint(data + begin, size - begin, codepoint);
-		if (utf8proc_category(codepoint) != UTF8PROC_CATEGORY_ZS) {
+		if (!IsSpaceSeparator(codepoint)) {
 			break;
 		}
 		begin += bytes;
@@ -53,7 +59,7 @@ static idx_t LeftTrimEnd(const char *data, idx_t size) {
 	return begin;
 }
 
-static idx_t RightTrimBegin(const char *data, idx_t begin, idx_t size) {
+idx_t RightTrimBegin(const char *data, idx_t begin, idx_t size) {
 	idx_t end = size;
 	while (end > begin) {
 		auto c = static_cast<unsigned char>(data[end - 1]);
@@ -65,7 +71,7 @@ static idx_t RightTrimBegin(const char *data, idx_t begin, idx_t size) {
 			continue;
 		}
 		idx_t start = end - 1;
-		while (start > begin && Utf8Proc::IsContinuation(static_cast<uint8_t>(data[start]))) {
+		while (start > begin && irs::utf8_utils::IsContinuation(static_cast<uint8_t>(data[start]))) {
 			start--;
 		}
 		if (!IsSpaceSeparator(data + start, end - start)) {
@@ -76,9 +82,11 @@ static idx_t RightTrimBegin(const char *data, idx_t begin, idx_t size) {
 	return end;
 }
 
+} // namespace
+
 void FastTrim::Execute(const Vector &input, Vector &result, bool ltrim, bool rtrim) {
 	StringVector::AddHeapReference(result, input);
-	UnaryExecutor::Execute<string_t, string_t>(input, result, [&](string_t str) {
+	UnaryExecutor::Execute<string_t, string_t>(input, result, [&](const string_t &str) {
 		auto data = str.GetData();
 		auto size = str.GetSize();
 		idx_t begin = ltrim ? LeftTrimEnd(data, size) : 0;

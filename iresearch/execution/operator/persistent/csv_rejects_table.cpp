@@ -76,7 +76,7 @@ idx_t CSVRejectsTable::GetFileIndexBase(idx_t query_id, const void *scan_key, id
 		return entry->second;
 	}
 	const idx_t base = next_file_index;
-	next_file_index += MaxValue<idx_t>(file_count, 1);
+	next_file_index += std::max<idx_t>(file_count, 1);
 	scan_file_index_base.emplace(scan_key, base);
 	return base;
 }

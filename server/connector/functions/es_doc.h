@@ -42,7 +42,7 @@ using EsFieldColumns = irs::containers::FlatHashMap<std::string, size_t>;
 using EsFieldOrder = std::array<const EsFieldColumns::value_type*, 16>;
 
 struct EsWriteBindData final : duckdb::TableFunctionData {
-  bool RegistersDataVersions() const final { return !sql_body && !group; }
+  bool RegistersDataVersions() const final { return true; }
 
   std::string index;
   std::string id;
@@ -65,6 +65,11 @@ inline void ValidateEsDocId(std::string_view id) {
                             "than 512 bytes but was: ",
                             id.size()));
   }
+}
+
+inline bool IsJsonNull(simdjson::ondemand::value& value) {
+  bool null = false;
+  return value.is_null().get(null) == simdjson::SUCCESS && null;
 }
 
 std::unique_ptr<EsWriteBindData> BindEsWriteTarget(

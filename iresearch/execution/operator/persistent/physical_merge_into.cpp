@@ -17,7 +17,7 @@
 
 namespace duckdb {
 
-static std::string_view MergeActionName(MergeActionType action_type) {
+std::string_view MergeActionName(MergeActionType action_type) {
 	switch (action_type) {
 	case MergeActionType::MERGE_UPDATE:
 		return "UPDATE";
@@ -74,7 +74,7 @@ public:
 			}
 			producer_threads += threads.GetIndex();
 		}
-		return producer_threads == 0 ? max_threads : MinValue(max_threads, producer_threads);
+		return producer_threads == 0 ? max_threads : std::min(max_threads, producer_threads);
 	}
 
 	//! Signal that the pipeline of this action no longer reads from the exchange - the merge into must not block on

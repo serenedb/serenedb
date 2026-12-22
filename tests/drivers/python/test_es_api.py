@@ -12,6 +12,7 @@ import json
 import os
 import socket
 import struct
+from concurrent.futures import ThreadPoolExecutor
 from itertools import product
 
 import psycopg
@@ -900,6 +901,7 @@ def test_bulk_errors(conn, index):
         ('{}\n{"f":1}\n', "illegal_argument_exception"),
         ('{"index":{"_index":2}}\n{"f":1}\n', "illegal_argument_exception"),
         ('{"index":{"_id":[]}}\n{}\n', "illegal_argument_exception"),
+        ('{"index":{"_id":nope}}\n{}\n', "illegal_argument_exception"),
         ('{"index":{}}\n{}', "illegal_argument_exception"),
         ('{"index":{},"create":{}}\n{}\n', "illegal_argument_exception"),
         ('{"index":[]}\n{}\n', "illegal_argument_exception"),
@@ -1003,6 +1005,45 @@ def test_bulk_invalid_action_after_valid_id(conn, index, bad):
     assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == 0
 
 
+@pytest.mark.parametrize("prefix", ["", '{"delete":{"_id":"missing","routing":null}}\n'])
+def test_bulk_null_parameters(conn, index, prefix):
+    meta = '{"_id":null,"_index":null,"routing":null,"pipeline":null}'
+    status, body = _bulk(conn, index, prefix + "".join(
+        '{"%s":%s}\n{"year":%d}\n' % (op, meta, i) for i, op in enumerate(["index", "create"])))
+    assert status == 200 and not body["errors"]
+    rows = [next(iter(item.values())) for item in body["items"]][-2:]
+    assert [(row["_index"], row["status"], len(row["_id"])) for row in rows] == [(index, 201, 20)] * 2
+    assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == 2
+
+
+def test_bulk_parameters_without_effect(conn, index):
+    meta = '"_id":"%s","_type":"_doc","routing":"r"'
+    status, body = _bulk(conn, index, "".join((
+        '{"index":{%s}}\n{"year":1}\n' % (meta % "a"),
+        '{"create":{%s}}\n{"year":2}\n' % (meta % "b"),
+        '{"delete":{%s}}\n' % (meta % "a"))))
+    assert status == 200 and not body["errors"]
+    assert [next(iter(item.values()))["status"] for item in body["items"]] == [201, 201, 200]
+    assert _request(conn, "GET", f"/{index}/_source/b") == (200, {"year": 2})
+
+
+@pytest.mark.parametrize("parameter", ['"pipeline":"p"', '"version":3', '"version_type":"external"'])
+def test_bulk_unsupported_parameters(conn, index, parameter):
+    status, body = _bulk(conn, index,
+                         '{"index":{"_id":"a"}}\n{}\n{"index":{"_id":"b",%s}}\n{}\n' % parameter)
+    assert (status, body["error"]["type"]) == (400, "illegal_argument_exception")
+    assert "unknown parameter" in body["error"]["reason"]
+    assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == 0
+
+
+@pytest.mark.parametrize("path", ["_bulk", "_doc", "_doc/a", "_create/a"])
+def test_pipeline_in_url(conn, index, path):
+    status, body = _request(conn, "POST", f"/{index}/{path}?pipeline=p", {})
+    assert (status, body["error"]["type"]) == (400, "illegal_argument_exception")
+    assert body["error"]["reason"] == "pipeline with id [p] does not exist"
+    assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == 0
+
+
 def test_bulk_partial_document_does_not_fill_next_row(client, index):
     reply = client.bulk(index=index, refresh=True, operations=[
         {"index": {"_id": "a"}}, {"title": "kept", "year": 2001},
@@ -1012,6 +1053,16 @@ def test_bulk_partial_document_does_not_fill_next_row(client, index):
     assert [row["index"]["status"] for row in reply["items"]] == [201, 400, 201]
     assert client.count(index=index, query={"match": {"title": "discard"}})["count"] == 0
     assert client.count(index=index, query={"match": {"title": "kept"}})["count"] == 1
+
+
+def test_bulk_date_out_of_range_fails_one_item(conn, index):
+    status, body = _bulk(conn, index, "".join(
+        '{"index":{"_id":"%s"}}\n{"published":%d}\n' % (key, millis) for key, millis in
+        (("a", 1700000000000), ("nanos", 1700000000000000000), ("b", 1700000000001))))
+    assert status == 200 and body["errors"]
+    assert [item["index"]["status"] for item in body["items"]] == [201, 400, 201]
+    assert body["items"][1]["index"]["error"]["type"] == "document_parsing_exception"
+    assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == 2
 
 
 def test_bulk_only_blank_lines(conn, index):
@@ -1334,6 +1385,15 @@ def test_doc_conflict_and_errors(conn, index):
         status, body = _request(conn, "PUT", path, {})
         assert status == 400
         assert body["error"]["type"] == "illegal_argument_exception"
+    status, body = _request(conn, "PUT", f"/{index}/_doc/dup", {"year": "x"})
+    assert (status, body["error"]["type"]) == (400, "document_parsing_exception")
+    for method in ("PUT", "DELETE"):
+        for condition in ("if_seq_no=9&if_primary_term=9", "version=9&version_type=external"):
+            status, body = _request(
+                conn, method, f"/{index}/_doc/dup?{condition}", {"year": 3})
+            assert status == 400, body
+            assert body["error"]["type"] == "action_request_validation_exception"
+    assert _request(conn, "GET", f"/{index}/_source/dup") == (200, {"year": 1})
 
     conn.request("POST", f"/{index}/_doc", body="")
     response = conn.getresponse()
@@ -1344,6 +1404,98 @@ def test_doc_conflict_and_errors(conn, index):
     status, body = _request(conn, "PUT", "/drv_es_missing/_doc/1", {"a": 1})
     assert status == 404
     assert body["error"]["type"] == "index_not_found_exception"
+
+
+def test_doc_into_table_without_document_columns(conn):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute("CREATE SCHEMA IF NOT EXISTS es")
+        for columns in ("a TEXT, b TEXT", "_id INT, _source TEXT", "_id TEXT, b TEXT"):
+            pg.execute("DROP TABLE IF EXISTS es.drv_es_plain")
+            pg.execute(f"CREATE TABLE es.drv_es_plain ({columns})")
+            status, body = _request(conn, "PUT", "/drv_es_plain/_doc/1", {"b": "x"})
+            assert status == 400, body
+            assert body["error"]["type"] == "illegal_argument_exception"
+            assert pg.execute("SELECT count(*) FROM es.drv_es_plain").fetchone() == (0,)
+        pg.execute("DROP TABLE es.drv_es_plain")
+
+
+def test_writes_after_columns_change(conn, index):
+    def write(document):
+        created = [_request(conn, "POST", f"/{index}/_doc", document)[0] for _ in range(2)]
+        assert created == [201, 201]
+        replaced = [_request(conn, "PUT", f"/{index}/_doc/1", document)[0] for _ in range(2)]
+        assert replaced == [200, 200]
+        payload = '{"index":{"_id":"1"}}\n%s\n{"index":{}}\n%s\n' % ((json.dumps(document),) * 2)
+        for _ in range(2):
+            _, body = _bulk(conn, index, payload)
+            assert [item["index"]["status"] for item in body["items"]] == [200, 201]
+
+    assert _request(conn, "PUT", f"/{index}/_doc/1", {})[0] == 201
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        write({"year": 1})
+        pg.execute(f"ALTER TABLE es.{index} ADD COLUMN pages INT")
+        write({"year": 2, "pages": 20})
+        pg.execute(f"ALTER TABLE es.{index} DROP COLUMN year")
+        write({"year": "gone", "pages": 30})
+        pg.execute(f"ALTER TABLE es.{index} RENAME COLUMN pages TO sheets")
+        write({"pages": "gone", "sheets": 40})
+        rows = pg.execute(
+            f"SELECT sheets, count(*) FROM es.{index} GROUP BY sheets ORDER BY sheets NULLS FIRST")
+        assert rows.fetchall() == [(None, 4), (20, 4), (30, 4), (40, 5)]
+        assert pg.execute(f"SELECT sheets FROM es.{index} WHERE _id = '1'").fetchone() == (40,)
+
+
+def test_writes_after_privileges_change(conn, index):
+    role = "drv_es_writer"
+    credentials = base64.b64encode(f"{role}:drv_es_pw".encode()).decode()
+
+    def write(key, authorization):
+        conn.request("PUT", f"/{index}/_doc/{key}", body="{}",
+                     headers={"Authorization": f"Basic {authorization}"})
+        response = conn.getresponse()
+        response.read()
+        return response.status
+
+    owner = AUTH.removeprefix("Basic ")
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {role}")
+        pg.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'drv_es_pw'")
+        try:
+            pg.execute(f"GRANT USAGE ON SCHEMA es TO {role}")
+            pg.execute(f"GRANT SELECT, INSERT, UPDATE ON es.{index} TO {role}")
+            assert [write(key, credentials) for key in "aab"] == [201, 200, 201]
+            pg.execute(f"REVOKE UPDATE ON es.{index} FROM {role}")
+            assert [write(key, credentials) for key in "ac"] == [403, 201]
+            assert [write(key, owner) for key in "ad"] == [200, 201]
+            pg.execute(f"REVOKE INSERT ON es.{index} FROM {role}")
+            assert [write(key, credentials) for key in "ae"] == [403, 403]
+            assert write("e", owner) == 201
+        finally:
+            pg.execute(f"DROP OWNED BY {role}")
+            pg.execute(f"DROP ROLE {role}")
+
+
+def test_concurrent_writes_of_the_same_documents(index):
+    import http.client
+
+    def write(worker):
+        connection = _authorize(http.client.HTTPConnection(HOST, PORT, timeout=600))
+        seen = set()
+        for turn in range(20):
+            status, body = _request(
+                connection, "PUT", f"/{index}/_doc/0", {"year": worker * 100 + turn})
+            seen.add((status, body.get("result")))
+            _, body = _bulk(connection, index, "".join(
+                '{"index":{"_id":"%d"}}\n{"year":%d}\n' % (key, turn)
+                for key in range(worker % 2, 10)))
+            seen |= {(item["index"]["status"], item["index"].get("result"))
+                     for item in body["items"]}
+        connection.close()
+        return seen
+
+    with ThreadPoolExecutor(8) as pool:
+        seen = set().union(*pool.map(write, range(8)))
+    assert seen <= {(201, "created"), (200, "updated")}
 
 
 def test_get_doc_missing(conn, index):
@@ -2042,12 +2194,13 @@ def test_role_connection_limit_is_too_many_requests(index):
     client = http.client.HTTPConnection(HOST, PORT, timeout=600)
     try:
         credentials = base64.b64encode(f"{role}:drv_es_pw".encode()).decode()
-        client.request("GET", f"/{index}/_mapping",
-                       headers={"Authorization": f"Basic {credentials}"})
-        response = client.getresponse()
-        body = json.loads(response.read())
-        assert response.status == 429, body
-        assert body["error"]["type"] == "es_rejected_execution_exception", body
+        for method, path in [("GET", f"/{index}/_mapping"), ("PUT", f"/{index}/_doc/1")]:
+            client.request(method, path, body="{}",
+                           headers={"Authorization": f"Basic {credentials}"})
+            response = client.getresponse()
+            body = json.loads(response.read())
+            assert response.status == 429, body
+            assert body["error"]["type"] == "es_rejected_execution_exception", body
     finally:
         client.close()
         with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:

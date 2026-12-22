@@ -28,7 +28,7 @@ std::vector<ErrorData> ForEachCandidate(ClientContext &context, idx_t count, con
 			}
 		}
 	};
-	const idx_t tasks = MinValue<idx_t>(count, TaskScheduler::QueryThreads(context));
+	const idx_t tasks = std::min<idx_t>(count, TaskScheduler::QueryThreads(context));
 	if (tasks <= 1) {
 		run();
 		return errors;
@@ -663,8 +663,8 @@ NewLineIdentifier CSVSniffer::DetectNewLineDelimiter(CSVBufferManager &buffer_ma
 	buffer_manager.sniffing = sniffing;
 	const char *data = buffer->Ptr();
 	const idx_t size = buffer->actual_size;
-	for (idx_t end = 0, piece = NEW_LINE_FIRST_PIECE; end < size; piece = MinValue(piece * 2, NEW_LINE_PIECE)) {
-		end = MinValue<idx_t>(size, end + piece);
+	for (idx_t end = 0, piece = NEW_LINE_FIRST_PIECE; end < size; piece = std::min(piece * 2, NEW_LINE_PIECE)) {
+		end = std::min<idx_t>(size, end + piece);
 		if (search.Feed(data, end, end == size)) {
 			break;
 		}

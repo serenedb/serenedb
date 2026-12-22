@@ -155,7 +155,7 @@ void FieldCalendar::SetFirstDayOfWeek(int32_t dow) {
 }
 
 void FieldCalendar::SetMinimalDaysInFirstWeek(int32_t days) {
-	days = MinValue<int32_t>(MaxValue<int32_t>(days, 1), 7);
+	days = std::min<int32_t>(std::max<int32_t>(days, 1), 7);
 	if (minimal_days_in_first_week != days) {
 		minimal_days_in_first_week = days;
 		fields_set = false;
@@ -174,7 +174,7 @@ void FieldCalendar::SetTimeChecked(int64_t millis) {
 	if (failed) {
 		return;
 	}
-	time = MinValue<int64_t>(MaxValue<int64_t>(millis, MIN_MILLIS), MAX_MILLIS);
+	time = std::min<int64_t>(std::max<int64_t>(millis, MIN_MILLIS), MAX_MILLIS);
 	fields_set = false;
 	all_fields_set = false;
 	time_set = true;
@@ -358,7 +358,7 @@ CalendarField FieldCalendar::ResolveFields(ResolutionTable table) const {
 					complete = false;
 					break;
 				}
-				line_stamp = MaxValue(line_stamp, s);
+				line_stamp = std::max(line_stamp, s);
 			}
 			if (!complete || line_stamp <= best_stamp) {
 				continue;
@@ -397,8 +397,8 @@ int64_t FieldCalendar::ComputeMillisInDay() const {
 	// together with the half of the day
 	int64_t millis_in_day = 0;
 	const auto hour_of_day_stamp = stamp[CAL_HOUR_OF_DAY];
-	const auto hour_stamp = MaxValue(stamp[CAL_HOUR], stamp[CAL_AM_PM]);
-	const auto best_stamp = MaxValue(hour_stamp, hour_of_day_stamp);
+	const auto hour_stamp = std::max(stamp[CAL_HOUR], stamp[CAL_AM_PM]);
+	const auto best_stamp = std::max(hour_stamp, hour_of_day_stamp);
 	if (best_stamp != STAMP_UNSET) {
 		if (best_stamp == hour_of_day_stamp) {
 			// values are deliberately not normalized, so that they carry into the next period
@@ -1199,7 +1199,7 @@ void FieldCalendar::PrepareGetActual(CalendarField field, bool is_minimum) {
 		break;
 	case CAL_YEAR_WOY:
 		Set(CAL_WEEK_OF_YEAR, GetLimit(CAL_WEEK_OF_YEAR, LimitType::GREATEST_MINIMUM));
-		DUCKDB_EXPLICIT_FALLTHROUGH;
+		[[fallthrough]];
 	case CAL_MONTH:
 		Set(CAL_DATE, GetLimit(CAL_DATE, LimitType::GREATEST_MINIMUM));
 		break;

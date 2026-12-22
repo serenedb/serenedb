@@ -202,10 +202,11 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
       duckdb::timestamp_t ts;
       if (read.type == JsonType::number) {
         int64_t ms = 0;
-        if (value.get_int64().get(ms) != simdjson::SUCCESS) {
+        if (value.get_int64().get(ms) != simdjson::SUCCESS ||
+            !duckdb::Timestamp::TryFromEpochUnits(
+              ms, duckdb::Interval::MICROS_PER_MSEC, ts.value)) {
           ThrowFieldParseError(index, field, "epoch milliseconds");
         }
-        ts = duckdb::Timestamp::FromEpochMsPossiblyInfinite(ms);
       } else {
         bool has_offset = false;
         duckdb::string_t tz{nullptr, 0};
@@ -289,19 +290,30 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
                                table->GetColumns().LogicalColumnCount());
   irs::containers::ReserveMore(names, table->GetColumns().LogicalColumnCount());
   size_t i = 0;
+  std::optional<size_t> id;
+  std::optional<size_t> source;
   for (const auto& column : table->GetColumns().Logical()) {
     const auto name = column.Name().GetIdentifierName();
+    const bool text = column.Type().id() == duckdb::LogicalTypeId::VARCHAR;
     return_types.push_back(column.Type());
     names.emplace_back(name);
-    if (name == kEsIdColumn) {
-      data->id_column = i;
-    } else if (name == kEsSourceColumn) {
-      data->source_column = i;
+    if (text && name == kEsIdColumn) {
+      id = i;
+    } else if (text && name == kEsSourceColumn) {
+      source = i;
     } else {
       data->field_columns.emplace(name, i);
     }
     ++i;
   }
+  if (!id || !source) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("table [", data->index,
+                            "] cannot store documents: it needs text columns [",
+                            kEsIdColumn, "] and [", kEsSourceColumn, "]"));
+  }
+  data->id_column = *id;
+  data->source_column = *source;
   return data;
 }
 
@@ -379,8 +391,7 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
         ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
         ERR_MSG("malformed document for index [", bind.index, "]"));
     }
-    if (bool is_null = false;
-        value.is_null().get(is_null) == simdjson::SUCCESS && is_null) {
+    if (IsJsonNull(value)) {
       continue;
     }
     auto& vec = output.data[column->second];

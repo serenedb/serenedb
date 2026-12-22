@@ -136,7 +136,9 @@ class PrefixTrie {
 
   struct Finger {
     containers::SmallVector<Step, 32> steps;
-    bstring key;
+    bytes_view key;
+    size_t looked = std::numeric_limits<size_t>::max();
+    uint32_t block = 0;
   };
 
   PrefixTrie() = default;

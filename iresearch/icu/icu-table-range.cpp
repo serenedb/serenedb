@@ -137,14 +137,11 @@ struct ICUTableRange {
 			throw BinderException("RANGE with infinite bounds is not supported");
 		}
 
-		if (result.increment.months == 0 && result.increment.days == 0 && result.increment.micros == 0) {
+		constexpr interval_t ZERO {0, 0, 0};
+		if (result.increment == ZERO) {
 			throw BinderException("interval cannot be 0!");
 		}
-		// all elements should point in the same direction
-		if (result.increment.months > 0 || result.increment.days > 0 || result.increment.micros > 0) {
-			if (result.increment.months < 0 || result.increment.days < 0 || result.increment.micros < 0) {
-				throw BinderException("RANGE with composite interval that has mixed signs is not supported");
-			}
+		if (result.increment > ZERO) {
 			result.greater_than_check = true;
 			if (result.start > result.end) {
 				result.empty_range = true;
@@ -192,7 +189,7 @@ struct ICUTableRange {
 			return 0;
 		}
 		auto fraction = (static_cast<double>(state.current.load(std::memory_order_relaxed)) - start) / range;
-		return 100.0 * MaxValue<double>(MinValue<double>(fraction, 1.0), 0.0);
+		return 100.0 * std::max<double>(0.0, std::min<double>(1.0, fraction));
 	}
 
 	static std::unique_ptr<NodeStatistics> Cardinality(ClientContext &context, const FunctionData *bind_data_p) {

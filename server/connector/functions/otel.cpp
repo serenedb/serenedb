@@ -188,6 +188,8 @@ constexpr void Expect() {
 }
 
 struct SourceBindData final : duckdb::TableFunctionData {
+  bool RegistersDataVersions() const final { return true; }
+
   const void* request = nullptr;
   // Output column of each schema column.
   std::vector<duckdb::idx_t> slots;

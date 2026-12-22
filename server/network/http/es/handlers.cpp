@@ -118,25 +118,52 @@ class HttpWriter final : public connector::EsWriter {
     const absl::Cleanup clear = [&] {
       connection.SetSideChannel<const EsBulkInput>(nullptr);
     };
-    co_return co_await _ctx.RunPrepared(*prepared.statement);
+    co_return co_await Retry(
+      [&] { return _ctx.RunPrepared(*prepared.statement); });
   }
 
-  Query Execute(std::unique_ptr<duckdb::SQLStatement> statement, Args* args,
+  Query ExecuteDelete(Group items) final {
+    const auto key = absl::StrCat("delete:", items.front()->index);
+    co_return co_await Retry([&] {
+      Args args;
+      auto statement = DeleteStatement(items, args, true);
+      return Execute(std::move(statement), std::move(args), key);
+    });
+  }
+
+  Query Execute(std::unique_ptr<duckdb::SQLStatement> statement, Args args,
                 std::string_view cache_key) final {
-    if (cache_key.empty()) {
-      co_return co_await _ctx.RunStatement(std::move(statement), args);
-    }
     auto prepared = PrepareCached(_ctx, PreparedSlotId::EsBulk, cache_key,
                                   [&] { return std::move(statement); });
     if (prepared.error) {
       co_return std::make_unique<duckdb::QueryResult>(
         std::move(*prepared.error));
     }
-    co_return co_await _ctx.RunPrepared(*prepared.statement, args);
+    co_return co_await _ctx.RunPrepared(*prepared.statement,
+                                        args.empty() ? nullptr : &args);
+  }
+
+  static Query Retry(auto run) {
+    constexpr int kAttempts = 256;
+    for (int attempt = 1;; ++attempt) {
+      auto result = co_await run();
+      if (attempt == kAttempts || connector::ResultErrcode(*result) !=
+                                    ERRCODE_T_R_SERIALIZATION_FAILURE) {
+        co_return result;
+      }
+    }
   }
 
   RequestContext& _ctx;
 };
+
+EsError DescribeWriteError(const EsWriteItem& item) {
+  auto error = DescribeError(*item.error, item.index);
+  if (error.type == "mapper_parsing_exception") {
+    error.type = "document_parsing_exception";
+  }
+  return error;
+}
 
 HttpStatus AppendWriteResult(sdb::utils::JsonBuilder& sb,
                              const EsWriteItem& item, bool bulk) {
@@ -146,11 +173,8 @@ HttpStatus AppendWriteResult(sdb::utils::JsonBuilder& sb,
   sb.AppendQuoted(item.id);
   auto status = HttpStatus::Ok;
   if (item.error) {
-    auto error = DescribeError(*item.error, item.index);
+    const auto error = DescribeWriteError(item);
     status = error.status;
-    if (error.type == "mapper_parsing_exception") {
-      error.type = "document_parsing_exception";
-    }
     sb.AppendRaw(R"(,"error":{"type":)");
     sb.AppendQuoted(error.type);
     sb.AppendRaw(R"(,"reason":)");
@@ -214,7 +238,7 @@ yaclib::Task<> WriteGroupedBulk(http::HttpResponseWriter& writer,
                                 const connector::EsBatch& batch,
                                 std::chrono::steady_clock::time_point start) {
   const bool errors = absl::c_any_of(
-    batch.items, [](const auto& item) { return item.error != nullptr; });
+    batch.items, [](const auto& item) -> bool { return !!item.error; });
   sdb::utils::JsonBuilder sb{kBulkResponseFlushBytes};
   sb.AppendRaw(R"({"took":)");
   sb.Append(TookMs(start));
@@ -246,10 +270,24 @@ yaclib::Task<> WriteGroupedBulk(http::HttpResponseWriter& writer,
   co_return {};
 }
 
+bool RefusesPipeline(const HttpRequest& request,
+                     http::HttpResponseWriter& writer) {
+  const auto pipeline = request.Query("pipeline");
+  if (pipeline.empty()) {
+    return false;
+  }
+  WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
+             absl::StrCat("pipeline with id [", pipeline, "] does not exist"));
+  return true;
+}
+
 class BulkHandler final : public HttpHandler {
  public:
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         http::HttpResponseWriter& writer) override {
+    if (RefusesPipeline(request, writer)) {
+      co_return {};
+    }
     const auto padded = std::make_shared<const std::string>(
       FlattenBody(request.body, simdjson::SIMDJSON_PADDING));
     const auto start = std::chrono::steady_clock::now();
@@ -341,6 +379,18 @@ class DocHandler final : public HttpHandler {
                  "op_type must be create or index");
       co_return {};
     }
+    for (const std::string_view condition :
+         {"if_seq_no", "if_primary_term", "version", "version_type"}) {
+      if (!request.Query(condition).empty()) {
+        WriteError(writer, HttpStatus::BadRequest,
+                   "action_request_validation_exception",
+                   "conditional writes are not supported");
+        co_return {};
+      }
+    }
+    if (RefusesPipeline(request, writer)) {
+      co_return {};
+    }
     const auto padded = FlattenBody(request.body, simdjson::SIMDJSON_PADDING);
     const std::string_view body{padded.data(),
                                 padded.size() - simdjson::SIMDJSON_PADDING};
@@ -362,10 +412,15 @@ class DocHandler final : public HttpHandler {
       .source = body,
       .action = op == "create" && _action == EsAction::Index ? EsAction::Create
                                                              : _action};
-    HttpWriter writes{ctx};
-    co_await writes.ApplyDocument(item, padded.data() + padded.size());
+    try {
+      HttpWriter writes{ctx};
+      co_await writes.ApplyDocument(item, padded.data() + padded.size());
+    } catch (const std::exception& ex) {
+      item.error = std::make_shared<duckdb::ErrorData>(ex);
+    }
     if (item.error) {
-      WriteSqlError(writer, *item.error, index);
+      const auto error = DescribeWriteError(item);
+      WriteError(writer, error.status, error.type, error.reason);
       co_return {};
     }
     sdb::utils::JsonBuilder sb;

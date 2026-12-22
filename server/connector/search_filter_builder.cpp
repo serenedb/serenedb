@@ -2989,13 +2989,14 @@ NumericBound ResolveNumericBound(const duckdb::LogicalType& type,
                                  bool strict) {
   auto cast = CastToColumn(value, type);
   if (cast.outside != 0) {
-    if ((cast.outside > 0) != upper) {
+    const bool above = cast.outside > 0;
+    strict = above != upper;
+    if (strict && !type.IsTemporal()) {
       return {.kind = NumericBound::Kind::Empty};
     }
-    cast = CastToColumn(upper ? duckdb::Value::MaximumValue(type)
+    cast = CastToColumn(above ? duckdb::Value::MaximumValue(type)
                               : duckdb::Value::MinimumValue(type),
                         type);
-    strict = false;
   } else if (const int order = CastOrder(cast.value, value); order != 0) {
     strict = upper ? order > 0 : order < 0;
   }

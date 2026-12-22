@@ -624,6 +624,45 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       SCOPED_TRACE(testing::Message("batch probe ") << i);
       AssertSameMeta(reader.Lookup(terms[i]), metas[i]);
     }
+    const size_t stride = terms.size() / 3 + 1;
+    for (size_t from = 0; from != stride; ++from) {
+      std::vector<irs::bytes_view> sparse;
+      for (size_t i = from; i < terms.size(); i += stride) {
+        sparse.insert(sparse.end(), 2, terms[i]);
+      }
+      const auto found = BatchLookup(reader, sparse);
+      for (size_t i = 0; i != sparse.size(); ++i) {
+        SCOPED_TRACE(testing::Message("sparse probe ") << from << " " << i);
+        AssertSameMeta(metas[from + i / 2 * stride], found[i]);
+      }
+    }
+    const auto neighbours = [&](size_t from, size_t step, size_t count) {
+      std::vector<irs::bstring> keys;
+      for (size_t i = from; count != 0 && i < terms.size(); i += step) {
+        --count;
+        irs::bstring key{terms[i]};
+        for (const irs::byte_type last : {0x00, 0x01, 0x02, 0xFF}) {
+          keys.push_back(key + last);
+        }
+        keys.push_back(key);
+        for (size_t next = 0; next != 6 && !key.empty(); ++next) {
+          ++key.back();
+          keys.push_back(key);
+        }
+      }
+      absl::c_sort(keys);
+      const std::vector<irs::bytes_view> views{keys.begin(), keys.end()};
+      const auto found = BatchLookup(reader, views);
+      for (size_t i = 0; i != views.size(); ++i) {
+        SCOPED_TRACE(testing::Message("neighbour ") << from << " " << i);
+        AssertSameMeta(reader.Lookup(views[i]), found[i]);
+      }
+    };
+    neighbours(0, 1, 100);
+    neighbours(terms.size() / 2, 1, 100);
+    for (size_t from = 0; from < stride; from += stride / 8 + 1) {
+      neighbours(from, stride, 3);
+    }
     auto shared = reader.iterator();
     for (const auto& probe : probes) {
       SCOPED_TRACE(testing::Message("probe size ") << probe.size());
@@ -3426,11 +3465,11 @@ TEST_P(TermDictTest, infix_hits_refuse_corrupt_fsst_suffixes) {
     }
     const auto* end = view.suffixes + irs::term_dict::SuffixOffset(view, 1);
     const auto* coded = view.suffixes + irs::term_dict::HeaderAt(view, 0).len;
-    if (end - coded < 2 || end[-2] == FSST_ESC) {
+    if (end - coded < 2 || end[-2] == irs::fsst::kEscape) {
       continue;
     }
     std::vector<irs::byte_type> copy(bytes.begin(), bytes.end());
-    copy[end - 1 - bytes.data()] = FSST_ESC;
+    copy[end - 1 - bytes.data()] = irs::fsst::kEscape;
     irs::term_dict::BlockCursor cursor{impl.Fsst()};
     cursor.Open({copy.data(), copy.size()}, irs::term_dict::kNoEntry);
     irs::term_dict::InfixFilter filter{infix};
@@ -4599,21 +4638,25 @@ void AssertRouting(std::vector<irs::bstring> terms, size_t block_size,
       ASSERT_EQ(expected, index.FindFrom(last, padded.View()));
     }
     const irs::bytes_view key{probe};
+    const auto term = key.substr(prefix.size());
     const bool present =
-      key.starts_with(prefix) &&
-      absl::c_binary_search(dict->terms, key.substr(prefix.size()));
-    const auto holding = index.BlockHolding(padded.View());
+      key.starts_with(prefix) && absl::c_binary_search(dict->terms, term);
+    const auto holding = index.BlockHolding(term);
     if (present || holding != irs::term_dict::kNoBlock) {
       ASSERT_EQ(expected, holding);
     }
-    ASSERT_EQ(holding, index.BlockHolding(padded.View(), finger));
+    ASSERT_EQ(holding, index.BlockHolding(term, finger));
+  }
+  finger = {};
+  absl::c_sort(probes);
+  for (const auto& probe : probes) {
+    const auto term = irs::bytes_view{probe}.substr(prefix.size());
+    ASSERT_EQ(index.BlockHolding(term), index.BlockHolding(term, finger));
   }
   finger = {};
   for (size_t i = 0; i != dict->terms.size(); ++i) {
-    const irs::term_dict::PaddedKey padded{irs::bstring{prefix} +
-                                           dict->terms[i]};
-    ASSERT_EQ(dict->blocks[i], index.BlockHolding(padded.View()));
-    ASSERT_EQ(dict->blocks[i], index.BlockHolding(padded.View(), finger));
+    ASSERT_EQ(dict->blocks[i], index.BlockHolding(dict->terms[i]));
+    ASSERT_EQ(dict->blocks[i], index.BlockHolding(dict->terms[i], finger));
   }
 }
 
@@ -4892,7 +4935,7 @@ void AssertSeparatorRouting(std::vector<irs::bstring> separators,
         static_cast<uint32_t>(absl::c_upper_bound(views, key) - views.begin());
       ASSERT_EQ(expected, index->BlockOf(view));
       ASSERT_EQ(key.starts_with(chain) ? expected : irs::term_dict::kNoBlock,
-                index->BlockHolding(view));
+                index->BlockHolding(key));
       ASSERT_EQ(expected, index->FindFrom(expected / 2, view));
     }
   }

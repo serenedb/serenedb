@@ -105,8 +105,6 @@ struct KeyHolder {
 
 class KeyProbe {
  public:
-  class Sorted;
-
   struct Segment {
     uint64_t id = 0;
     irs::SegmentView sub;
@@ -123,7 +121,7 @@ class KeyProbe {
   explicit KeyProbe(irs::field_id field) : _field{field} {}
 
   void Add(const Segment& segment);
-  void RestrictTo(const Segment& segment);
+  void RestrictTo(std::span<const Segment> segments);
   void Add(const Hot& hot) { _hots.push_back(hot); }
   void AddLive(const LiveSegments& live, const LiveSegments* since = nullptr);
   void AddLive(const LiveSegments& live,
@@ -131,44 +129,36 @@ class KeyProbe {
 
   bool Empty() const noexcept { return _segments.empty() && _hots.empty(); }
 
-  // Visits the live rows holding `key` until `visit` returns false.
-  void ForEach(std::string_view key,
-               absl::FunctionRef<bool(const KeyHolder&)> visit) const;
+  struct Missing {
+    irs::bytes_view key;
+    size_t index;
+  };
+
   void ForEachSorted(
-    std::span<const std::string_view> keys, std::vector<uint32_t>& rest,
+    size_t count, irs::TermReader::TermAt key, std::vector<Missing>& missing,
     absl::FunctionRef<void(size_t index, const KeyHolder& holder)> visit) const;
   bool Exists(std::string_view key) const;
-  size_t FirstMatchSorted(std::span<const duckdb::string_t> keys) const;
+  size_t FirstMatch(size_t count, irs::TermReader::TermAt key) const;
+  size_t FirstMissing(size_t count, irs::TermReader::TermAt key) const;
 
  private:
   struct Source {
     uint64_t id = 0;
     const irs::TermReader* field = nullptr;
     RowMasks masks;
+
+    irs::doc_id_t LiveDoc(const irs::PostingMeta& meta) const;
+    bool Holds(irs::bytes_view key) const;
+    void Lookup(
+      size_t count, irs::TermReader::TermAt key,
+      absl::FunctionRef<void(size_t index, irs::doc_id_t doc)> visit) const;
   };
+
+  bool Buffered(irs::bytes_view key) const;
 
   irs::field_id _field;
   std::vector<Source> _segments;
   std::vector<Hot> _hots;
-};
-
-class KeyProbe::Sorted {
- public:
-  explicit Sorted(const KeyProbe& probe);
-  bool Exists(std::string_view key);
-
- private:
-  struct Cursor {
-    irs::bytes_view next;
-    irs::bytes_view last;
-    const Source* source;
-    irs::SeekTermIterator::ptr terms;
-
-    bool Seek(irs::bytes_view term);
-  };
-  const KeyProbe& _probe;
-  std::vector<Cursor> _cursors;
-  const Cursor* _nearest = nullptr;
 };
 
 struct KeyRange {

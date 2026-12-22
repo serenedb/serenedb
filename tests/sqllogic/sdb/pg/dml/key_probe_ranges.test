@@ -341,6 +341,32 @@ SELECT count(*), count(DISTINCT id) AS unique_ids FROM kpr_segments;
 count	unique_ids
 9002	9002
 
+statement count 100
+INSERT INTO kpr_segments SELECT -i FROM range(1, 101) t(i);
+
+statement error
+INSERT INTO kpr_segments SELECT 50 - i FROM range(150, 400) t(i);
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_segments_pkey"
+DETAIL: Key (id)=(-100) already exists.
+
+
+statement ok
+BEGIN;
+
+statement count 100
+INSERT INTO kpr_segments SELECT 20000 + i FROM range(100) t(i);
+
+statement error
+INSERT INTO kpr_segments SELECT 20200 - i FROM range(150) t(i);
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_segments_pkey"
+DETAIL: Key (id)=(20051) already exists.
+
+
+statement ok
+ROLLBACK;
+
 statement ok
 DROP TABLE kpr_segments;
 
@@ -382,3 +408,237 @@ count	unique_ids
 
 statement ok
 DROP TABLE kpr_prefix;
+
+statement ok
+CREATE TABLE kpr_long (id VARCHAR PRIMARY KEY);
+
+connection a
+statement ok
+BEGIN;
+
+connection a
+statement count 4096
+INSERT INTO kpr_long
+SELECT 'a key of more than twelve bytes ' || lpad(i::VARCHAR, 5, '0') FROM range(4096) t(i);
+
+connection b
+statement ok
+INSERT INTO kpr_long VALUES
+  ('a key of more than twelve bytes 99999'), ('a key of more than twelve bytes 03000');
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_long_pkey"
+DETAIL: Key (id)=(a key of more than twelve bytes 03000) already exists.
+
+
+query
+SELECT count(*) AS n FROM kpr_long;
+----
+n
+2
+
+connection a
+statement ok
+BEGIN;
+
+connection a
+statement count 4096
+INSERT INTO kpr_long SELECT repeat('k', 600) || lpad(i::VARCHAR, 5, '0') FROM range(4096) t(i);
+
+connection b
+statement ok
+INSERT INTO kpr_long VALUES (repeat('k', 600) || '99999'), (repeat('k', 600) || '03000');
+
+connection a
+statement error
+COMMIT;
+----
+<REGEX>:.*duplicate key value violates unique constraint "kpr_long_pkey".*k03000\) already exists.*
+
+
+query
+SELECT count(*) AS n FROM kpr_long;
+----
+n
+4
+
+statement ok
+DROP TABLE kpr_long;
+
+statement ok
+CREATE TABLE kpr_own (id BIGINT PRIMARY KEY);
+
+statement error
+INSERT INTO kpr_own SELECT i % 2999 FROM range(3000) t(i);
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_own_pkey"
+DETAIL: Key (id)=(0) already exists.
+
+
+connection a
+statement ok
+BEGIN;
+
+connection a
+statement count 3000
+INSERT INTO kpr_own SELECT i FROM range(3000) t(i);
+
+connection a
+statement count 3000
+INSERT INTO kpr_own SELECT 100000 + i FROM range(3000) t(i);
+
+connection b
+statement ok
+INSERT INTO kpr_own VALUES (50000);
+
+connection a
+statement ok
+COMMIT;
+
+connection a
+statement ok
+BEGIN;
+
+connection a
+statement count 3000
+INSERT INTO kpr_own SELECT 200000 + i FROM range(3000) t(i);
+
+connection a
+statement count 3000
+INSERT INTO kpr_own SELECT 300000 + i FROM range(3000) t(i);
+
+connection b
+statement ok
+INSERT INTO kpr_own VALUES (302999);
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_own_pkey"
+DETAIL: Key (id)=(302999) already exists.
+
+
+connection a
+statement ok
+BEGIN;
+
+connection a
+statement count 3000
+INSERT INTO kpr_own SELECT 400000 + i FROM range(3000) t(i);
+
+connection a
+statement count 3000
+INSERT INTO kpr_own SELECT 500000 + i FROM range(3000) t(i);
+
+connection b
+statement ok
+INSERT INTO kpr_own VALUES (400000);
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_own_pkey"
+DETAIL: Key (id)=(400000) already exists.
+
+
+statement ok
+BEGIN;
+
+statement count 3000
+INSERT INTO kpr_own SELECT 600000 + i FROM range(3000) t(i);
+
+statement count 3000
+INSERT INTO kpr_own SELECT 700000 + i FROM range(3000) t(i);
+
+statement error
+INSERT INTO kpr_own SELECT 602999 + i FROM range(3000) t(i);
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_own_pkey"
+DETAIL: Key (id)=(602999) already exists.
+
+
+statement ok
+ROLLBACK;
+
+query
+SELECT count(*), count(DISTINCT id) AS unique_ids, max(id) FROM kpr_own;
+----
+count	unique_ids	max
+6003	6003	400000
+
+statement ok
+DROP TABLE kpr_own;
+
+statement ok
+CREATE TABLE kpr_parent (id BIGINT PRIMARY KEY);
+
+statement ok
+CREATE TABLE kpr_child (pid BIGINT REFERENCES kpr_parent(id));
+
+statement count 2000
+INSERT INTO kpr_parent SELECT i * 2 FROM range(2000) t(i);
+
+statement count 2000
+INSERT INTO kpr_parent SELECT i * 2 FROM range(2000, 4000) t(i);
+
+statement count 2000
+INSERT INTO kpr_parent SELECT i * 2 FROM range(4000, 6000) t(i);
+
+statement count 6001
+INSERT INTO kpr_child SELECT i * 2 FROM range(6000) t(i) UNION ALL SELECT NULL;
+
+statement error
+INSERT INTO kpr_child SELECT i * 2 + (i IN (5000, 5500))::BIGINT FROM range(6000) t(i);
+----
+db error: ERROR: insert or update on table "kpr_child" violates foreign key constraint "kpr_child_pid_fkey"
+DETAIL: Key (pid)=(10001) is not present in table "kpr_parent".
+
+
+statement count 1
+DELETE FROM kpr_child WHERE pid = 7000;
+
+statement count 1
+DELETE FROM kpr_parent WHERE id = 7000;
+
+statement error
+INSERT INTO kpr_child SELECT i * 2 FROM range(3400, 3600) t(i);
+----
+db error: ERROR: insert or update on table "kpr_child" violates foreign key constraint "kpr_child_pid_fkey"
+DETAIL: Key (pid)=(7000) is not present in table "kpr_parent".
+
+
+statement ok
+BEGIN;
+
+statement count 20
+INSERT INTO kpr_parent SELECT 20000 + i FROM range(20) t(i);
+
+statement count 40
+INSERT INTO kpr_child SELECT i * 2 FROM range(20) t(i) UNION ALL SELECT 20000 + i FROM range(20) t(i);
+
+statement error
+INSERT INTO kpr_child SELECT 20000 + i FROM range(30) t(i);
+----
+db error: ERROR: insert or update on table "kpr_child" violates foreign key constraint "kpr_child_pid_fkey"
+DETAIL: Key (pid)=(20020) is not present in table "kpr_parent".
+
+
+statement ok
+ROLLBACK;
+
+query
+SELECT count(*) AS n, count(pid) AS keys, max(pid) AS last FROM kpr_child;
+----
+n	keys	last
+6000	5999	11998
+
+statement ok
+DROP TABLE kpr_child;
+
+statement ok
+DROP TABLE kpr_parent;

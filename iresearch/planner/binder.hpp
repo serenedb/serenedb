@@ -595,7 +595,7 @@ public:
 	std::unique_ptr<LogicalOperator> UnionOperators(std::vector<std::unique_ptr<LogicalOperator>> nodes, idx_t column_count = 1,
 	                                           TableIndex table_index = TableIndex());
 
-	void SetSearchPath(const Catalog &catalog, const Identifier &schema);
+	void SetSearchPath(const SchemaCatalogEntry &schema);
 	void SetBodySearchPath(const Catalog &catalog, const Identifier &schema, bool as_owner);
 	static bool BindsBodiesAsOwner(const Catalog &catalog);
 
@@ -716,6 +716,7 @@ private:
 	void BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &get, std::vector<idx_t> &return_columns,
 	                                std::vector<std::unique_ptr<Expression>> &projection_expressions,
 	                                LogicalOperator &target_binding);
+	static virtual_column_map_t MergeActionColumn();
 	BoundStatement BindReturning(QueryNode &node, std::vector<std::unique_ptr<ParsedExpression>> returning_list,
 	                             TableCatalogEntry &table, const RelationChecks &target, const Identifier &alias,
 	                             TableIndex update_table_index, std::unique_ptr<LogicalOperator> child_operator,

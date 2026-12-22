@@ -93,7 +93,6 @@ struct EsGroupedSource final : duckdb::TableFunctionInfo {
 };
 
 std::string_view GenerateEsDocId(std::array<char, kEsDocIdSize>& out);
-std::string GenerateEsDocId();
 
 bool EsBulkIsParallel(size_t body_size) noexcept;
 

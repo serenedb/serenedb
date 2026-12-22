@@ -13,7 +13,7 @@ CREATE JOB job_seq_free AFTER 1 HOUR SUSPENDED AS CREATE SEQUENCE job_seq_of_non
 
 
 query
-SELECT body FROM sdb_jobs() WHERE job_name IN ('job_seq_owned', 'job_seq_free') ORDER BY job_name;
+SELECT body FROM sdb_jobs() WHERE database_name = current_database() AND job_name IN ('job_seq_owned', 'job_seq_free') ORDER BY job_name;
 ----
 body
 CREATE SEQUENCE job_seq_of_none INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START 1 CYCLE;

@@ -110,11 +110,11 @@ bool BoundComparisonExpression::TryBindComparison(ClientContext &context, const 
 				result_type = res;
 				return true;
 			}
-			max_width = MaxValue<uint8_t>(width, max_width);
-			max_scale = MaxValue<uint8_t>(scale, max_scale);
-			max_width_over_scale = MaxValue<uint8_t>(width - scale, max_width_over_scale);
+			max_width = std::max<uint8_t>(width, max_width);
+			max_scale = std::max<uint8_t>(scale, max_scale);
+			max_width_over_scale = std::max<uint8_t>(width - scale, max_width_over_scale);
 		}
-		max_width = MaxValue<uint8_t>(max_scale + max_width_over_scale, max_width);
+		max_width = std::max<uint8_t>(max_scale + max_width_over_scale, max_width);
 		if (max_width > Decimal::MAX_WIDTH_DECIMAL) {
 			// target width does not fit in decimal: truncate the scale (if possible) to try and make it fit
 			max_width = Decimal::MAX_WIDTH_DECIMAL;
@@ -182,6 +182,11 @@ bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type, std::un
 		                  absl::StrCat("Cannot compare values of type ", left_sql_type.ToString(), " and type ",
 		                               right_sql_type.ToString(), " - an explicit cast is required"));
 		return false;
+	}
+	if (input_type.id() == LogicalTypeId::ENUM && left_sql_type.id() != right_sql_type.id() &&
+	    (comparison_type == ExpressionType::COMPARE_DISTINCT_FROM ||
+	     comparison_type == ExpressionType::COMPARE_NOT_DISTINCT_FROM)) {
+		input_type = LogicalType::VARCHAR;
 	}
 	// add casts (if necessary)
 	left =

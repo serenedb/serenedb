@@ -111,7 +111,7 @@ static void renderText(size_t &render_pos, char *&buf, size_t &len, size_t pos, 
 			}
 		}
 		if (highlight) {
-			bool is_dot_command = buf[0] == '.' || buf[0] == '\\';
+			bool is_dot_command = buf[0] == '.' || buf[0] == '\\' || buf[0] == '!';
 			auto tokens = Highlighting::Tokenize(buf, len, is_dot_command);
 			highlight_buffer = Highlighting::HighlightText(buf, len, start_pos, cpos, tokens);
 			buf = (char *)highlight_buffer.c_str();
@@ -850,7 +850,7 @@ void Linenoise::RefreshMultiLine() {
 
 	std::vector<highlightToken> tokens;
 	if (Highlighting::IsEnabled()) {
-		bool is_dot_command = buf[0] == '.' || buf[0] == '\\';
+		bool is_dot_command = buf[0] == '.' || buf[0] == '\\' || buf[0] == '!';
 		tokens = Highlighting::Tokenize(render_buf, render_len, is_dot_command);
 
 		// add error highlighting
@@ -971,7 +971,7 @@ void Linenoise::RefreshMultiLine() {
 		completion_columns = oversized ? 1 : column_count;
 		idx_t first = 0;
 		if (completion_idx.IsValid()) {
-			const idx_t per_row = MaxValue<idx_t>(completion_columns, 1);
+			const idx_t per_row = std::max<idx_t>(completion_columns, 1);
 			const idx_t available = NumericCast<idx_t>(ws.ws_row) > NumericCast<idx_t>(rows) + 1
 			                            ? NumericCast<idx_t>(ws.ws_row) - NumericCast<idx_t>(rows) - 1
 			                            : 1;

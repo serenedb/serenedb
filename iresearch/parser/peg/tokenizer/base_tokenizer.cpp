@@ -389,7 +389,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 		case TokenizeState::NUMERIC:
 			if (i == last_pos + 1 && sql[last_pos] == '0' && CharacterIsIntegerPrefix(c)) {
 				const auto length = PrefixedIntegerLength(sql.substr(last_pos));
-				i = last_pos + MaxValue<idx_t>(length, 2);
+				i = last_pos + std::max<idx_t>(length, 2);
 				if (length == 0 || (i < sql.size() && CharacterIsIdentifierPart(sql[i]))) {
 					while (i < sql.size() && CharacterIsIdentifierPart(sql[i])) {
 						i++;

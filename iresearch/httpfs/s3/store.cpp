@@ -33,6 +33,7 @@
 #include <iresearch/common/exception/http_exception.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/uuid.hpp>
+#include <iresearch/formats/byte_escaper.hpp>
 #include <iresearch/httpfs/secrets.hpp>
 #include <iresearch/httpfs/upload.hpp>
 #include <iresearch/logging/logger.hpp>
@@ -815,9 +816,9 @@ void S3Store::DeleteMany(std::span<const std::string> keys) {
       "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Delete "
       "xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
     for (size_t i = begin; i != end; ++i) {
-      xml += "<Object><Key>";
-      cloud::AppendXmlEscaped(xml, keys[i]);
-      xml += "</Key></Object>";
+      absl::StrAppend(&xml, "<Object><Key>",
+                      duckdb::EntityEscaper::Xml().Escaped(keys[i]),
+                      "</Key></Object>");
     }
     xml += "<Quiet>true</Quiet></Delete>";
     Call call{.method = http::Method::Post, .op = Op::DeleteMany};
@@ -1042,9 +1043,9 @@ std::string S3Store::UploadComplete(std::string_view key,
     "<CompleteMultipartUpload "
     "xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
   for (size_t i = 0; i != parts.size(); ++i) {
-    xml += "<Part><ETag>";
-    cloud::AppendXmlEscaped(xml, parts[i].id);
-    absl::StrAppend(&xml, "</ETag><PartNumber>", i + 1, "</PartNumber></Part>");
+    absl::StrAppend(&xml, "<Part><ETag>",
+                    duckdb::EntityEscaper::Xml().Escaped(parts[i].id),
+                    "</ETag><PartNumber>", i + 1, "</PartNumber></Part>");
   }
   xml += "</CompleteMultipartUpload>";
   Call call{.method = http::Method::Post, .op = Op::Complete, .key = key};

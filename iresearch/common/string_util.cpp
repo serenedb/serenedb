@@ -420,7 +420,7 @@ std::vector<std::string> StringUtil::TopNStrings(std::vector<std::pair<std::stri
 	});
 	std::vector<std::string> result;
 	result.push_back(scores[0].first);
-	for (idx_t i = 1; i < MinValue<idx_t>(scores.size(), n); i++) {
+	for (idx_t i = 1; i < std::min<idx_t>(scores.size(), n); i++) {
 		if (scores[i].second < threshold) {
 			break;
 		}

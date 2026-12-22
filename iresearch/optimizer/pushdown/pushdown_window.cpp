@@ -84,7 +84,7 @@ std::unique_ptr<Filter> CreateAuxiliaryFilter(const Expression &partition, const
 		if (!IsStrict(arg_props.monotonicity)) {
 			aux_type = ExpressionType::COMPARE_LESSTHANOREQUALTO;
 		}
-		DUCKDB_EXPLICIT_FALLTHROUGH;
+		[[fallthrough]];
 	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
 		break;
 	case ExpressionType::COMPARE_GREATERTHAN:
@@ -92,7 +92,7 @@ std::unique_ptr<Filter> CreateAuxiliaryFilter(const Expression &partition, const
 		if (!IsStrict(arg_props.monotonicity)) {
 			aux_type = ExpressionType::COMPARE_GREATERTHANOREQUALTO;
 		}
-		DUCKDB_EXPLICIT_FALLTHROUGH;
+		[[fallthrough]];
 	case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
 		break;
 	default:

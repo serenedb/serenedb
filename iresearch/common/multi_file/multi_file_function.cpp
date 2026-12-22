@@ -1,6 +1,7 @@
 #include "iresearch/common/enums/role_capability.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -294,11 +295,15 @@ public:
 	}
 
 	static void ReplaceEmptyFile(MultiFileGlobalState &gstate) {
-		absl::MutexLock guard(gstate.lock);
-		gstate.files_wanted.fetch_add(1, std::memory_order_relaxed);
-		if (gstate.read_ahead) {
-			gstate.read_ahead->Resume();
+		SDB_PARK_ONCE_ON_FAILURE("pause_before_replacing_empty_file");
+		{
+			absl::MutexLock guard(gstate.lock);
+			gstate.files_wanted.fetch_add(1, std::memory_order_relaxed);
+			if (gstate.read_ahead) {
+				gstate.read_ahead->Resume();
+			}
 		}
+		SDB_PARK_ONCE_ON_FAILURE("pause_after_replacing_empty_file");
 	}
 
 	static ReaderInitializeType InitializeReader(MultiFileReaderData &reader_data, const MultiFileBindData &bind_data,

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/json_document.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/formats/json_ranges.hpp"

@@ -556,8 +556,11 @@ void JsonScanGlobal::PlanDirect() {
 	}
 	if (!features) {
 		D_ASSERT(columns.key_columns.size() == bind.key_names.size());
+		const case_insensitive_set_view_t read(columns.names.begin(), columns.names.end());
 		for (idx_t i = 0; i < columns.key_columns.size(); i++) {
-			keys.Add(bind.key_names[i], columns.key_columns[i]);
+			if (columns.key_columns[i] != DConstants::INVALID_INDEX || read.contains(bind.key_names[i])) {
+				keys.Add(bind.key_names[i], columns.key_columns[i]);
+			}
 		}
 	}
 	walked.assign(column_count, false);

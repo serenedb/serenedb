@@ -117,7 +117,7 @@ The index holds the key of every row, and a search reads the rows it returns fro
 | Attached PostgreSQL view, foreign table, partitioned table or table with child tables, without a primary key | None | A `ctid` doesn't identify a row there: `CREATE INDEX` fails and asks for [`key_columns`](#overriding-the-key-with-key_columns). |
 | Attached ClickHouse table | The table's primary-key columns, in order | The whole `ORDER BY` / `PRIMARY KEY` tuple is used, at whatever arity and column types it has — composite keys are the norm in ClickHouse. |
 
-When the primary key of the remote table or the type of a key column changes, a search that fetches rows fails and asks for a `REINDEX INDEX`; counts, scores and `INCLUDE`d columns still come off the index. When the type of an `INCLUDE`d column changes, every search over the index asks for it.
+When the primary key of the remote table or the type of a key column changes, a search that fetches rows fails and asks for a `REINDEX INDEX`; counts, scores and `INCLUDE`d columns still come off the index. When the type of an `INCLUDE`d column changes, every search over the index asks for it, and when the type of an indexed column changes, a search that filters by it does. Any other column of the remote table can change its type without a `REINDEX INDEX`: [one search fails](../integrations/databases/postgresql.md#remote-changes), and the next one returns the new values.
 
 An index over an attached PostgreSQL table that an older SereneDB release created without `key_columns` needs one `REINDEX INDEX` after the upgrade. Over a partitioned table without a primary key, drop the index and create it with `key_columns`.
 

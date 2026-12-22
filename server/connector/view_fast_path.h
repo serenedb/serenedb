@@ -139,6 +139,7 @@ struct ViewFastPath {
   // in the table identifies a row (see RequireKey); empty for
   // ExternalPostgresCtid (keyed on the virtual duckdb rowid).
   std::vector<ExternalKeyColumn> key_columns;
+  std::vector<duckdb::LogicalType> current_types;
   bool supports_filters = false;
   // The view supports per-file DELTA refresh -- it decomposes exactly per
   // source file: glob pk shape, no union_by_name, no LIMIT. LIMIT is the

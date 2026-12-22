@@ -215,6 +215,7 @@ struct ViewSpec {
   std::string name;
   std::vector<std::string> column_names;
   std::optional<ViewFastPath> fast_path;
+  std::vector<ColumnId> changed_columns;
 };
 
 struct ScanColumns {

@@ -299,6 +299,16 @@ std::optional<connector::SearchColumnInfo> TermColumnInfo(
       .tokenizer = {.analyzer = catalog::Tokenizer::TokenizerWrapper{
                       new irs::KeywordTokenizer(), {}}}};
   }
+  if (scan.view && absl::c_contains(scan.view->changed_columns, col_id))
+    [[unlikely]] {
+    const auto& index = scan.relation.inverted_index->name;
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+      ERR_MSG("index \"", index.GetIdentifierName(),
+              "\" is out of date: the type of column \"",
+              scan.ColumnNameById(col_id), "\" changed"),
+      ERR_HINT("Run REINDEX INDEX \"", index.GetIdentifierName(), "\"."));
+  }
   auto column_info =
     MakeSearchColumnInfo(term, info, std::move(type), dicts.Acquire(term));
   if (scan.relation.Stores(col_id)) {

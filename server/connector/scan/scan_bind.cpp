@@ -331,13 +331,19 @@ std::unique_ptr<ScanBindData> MakeViewScanBindData(
   } else {
     data->lookup.label = "view";
   }
+  const auto& types = spec.fast_path && !spec.fast_path->current_types.empty()
+                        ? spec.fast_path->current_types
+                        : view_base.types;
   irs::containers::ReserveMore(data->columns.ids, view_base.names.size());
   irs::containers::ReserveMore(data->columns.types, view_base.names.size());
   irs::containers::ReserveMore(spec.column_names, view_base.names.size());
   for (duckdb::idx_t i = 0; i < view_base.names.size(); ++i) {
     data->columns.ids.emplace_back(i);
-    data->columns.types.emplace_back(view_base.types[i]);
+    data->columns.types.emplace_back(types[i]);
     spec.column_names.emplace_back(view_base.names[i].GetIdentifierName());
+    if (types[i] != view_base.types[i]) {
+      spec.changed_columns.emplace_back(i);
+    }
   }
   return data;
 }

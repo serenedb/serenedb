@@ -1,0 +1,191 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pg (TYPE postgres, remote true);
+
+
+statement ok
+CREATE SCHEMA pg.s${__DATABASE__}_cs;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY words AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+CALL postgres_execute('pg', 'CREATE TABLE s${__DATABASE__}_cs.docs (id int PRIMARY KEY, body text, price int, amount int, remark text)');
+
+
+statement ok
+CALL postgres_execute('pg', 'INSERT INTO s${__DATABASE__}_cs.docs SELECT g, ''doc '' || g, g * 100, g * 10, ''r'' || g FROM generate_series(1, 5) g');
+
+
+statement ok
+CREATE VIEW docs AS SELECT id, body, price, price::int AS whole, amount, remark FROM pg.s${__DATABASE__}_cs.docs;
+
+
+statement ok
+CREATE INDEX docs_idx ON docs USING inverted(body words, amount);
+
+
+query
+SELECT id, price, whole FROM docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+id	price	whole
+1	100	100
+2	200	200
+
+
+query
+SELECT id, amount FROM docs_idx WHERE amount >= 40 ORDER BY id;
+----
+id	amount
+4	40
+5	50
+
+
+# A column that a search only fetches.
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_cs.docs ALTER price TYPE real USING price + 0.5');
+
+
+statement error
+SELECT id, price, whole FROM docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+db error: ERROR: the type of column "price" of "docs" changed
+HINT: Repeat the query.
+
+
+query
+SELECT id, price, whole FROM docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+id	price	whole
+1	100.5	100
+2	200.5	200
+
+
+query
+SELECT id, price FROM docs_idx WHERE body @@ ts_phrase('doc') AND price > 400 ORDER BY id;
+----
+id	price
+4	400.5
+5	500.5
+
+
+# A column the index holds the values of.
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_cs.docs ALTER amount TYPE real USING amount + 0.5');
+
+
+statement error
+SELECT id, amount FROM docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+db error: ERROR: the type of column "amount" of "docs" changed
+HINT: Repeat the query.
+
+
+query
+SELECT id, amount FROM docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+id	amount
+1	10.5
+2	20.5
+
+
+query
+SELECT count(*) FROM docs_idx WHERE body @@ ts_phrase('doc');
+----
+count
+5
+
+
+statement error
+SELECT id, amount FROM docs_idx WHERE amount >= 40 ORDER BY id;
+----
+db error: ERROR: index "docs_idx" is out of date: the type of column "amount" changed
+HINT: Run REINDEX INDEX "docs_idx".
+
+
+statement ok
+REINDEX INDEX docs_idx;
+
+
+query
+SELECT id, amount FROM docs_idx WHERE amount >= 40 ORDER BY id;
+----
+id	amount
+4	40.5
+5	50.5
+
+
+# The rows ORDER BY ... LIMIT reads by their ctid.
+query
+SELECT id, price FROM pg.s${__DATABASE__}_cs.docs ORDER BY id DESC LIMIT 2;
+----
+id	price
+5	500.5
+4	400.5
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_cs.docs ALTER price TYPE numeric(10,2)');
+
+
+statement error
+SELECT id, price FROM pg.s${__DATABASE__}_cs.docs ORDER BY id DESC LIMIT 2;
+----
+db error: ERROR: the type of column "price" of "docs" changed
+HINT: Repeat the query.
+
+
+query
+SELECT id, price FROM pg.s${__DATABASE__}_cs.docs ORDER BY id DESC LIMIT 2;
+----
+id	price
+5	500.50
+4	400.50
+
+
+# A column that is gone.
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_cs.docs DROP remark');
+
+
+statement error
+SELECT id, remark FROM docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+db error: ERROR: Failed to execute query "SELECT u.ord, t."id", t."remark" FROM unnest($1) WITH ORDINALITY u(k0, ord) JOIN "s${__DATABASE__}_cs"."docs" AS t ON t."id" = u.k0": ERROR:  column t.remark does not exist
+LINE 1: SELECT u.ord, t."id", t."remark" FROM unnest($1) WITH ORDINA...
+                              ^
+
+
+statement error
+SELECT id, remark FROM docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+db error: ERROR: column "remark" of the indexed view is not a column of its source
+
+
+query
+SELECT id, price FROM docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+id	price
+1	100.50
+2	200.50
+
+
+statement ok
+DROP VIEW docs CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY words;
+
+
+statement ok
+DROP SCHEMA pg.s${__DATABASE__}_cs CASCADE;
+
+
+statement ok
+DETACH pg;

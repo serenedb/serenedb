@@ -169,6 +169,7 @@ duckdb::LogicalType ExternalKeyStructType(
 struct ViewBody {
   const duckdb::TableRef& source;
   std::vector<std::string> projection_columns;
+  std::vector<bool> casts;
   bool has_limit = false;
 };
 
@@ -197,6 +198,7 @@ std::optional<ViewBody> GetViewBody(const duckdb::CreateViewInfo& view) {
     }
   }
   std::vector<std::string> projection_columns;
+  std::vector<bool> casts;
   if (select_node.select_list.size() != 1 ||
       select_node.select_list[0]->GetExpressionClass() !=
         duckdb::ExpressionClass::STAR) {
@@ -214,11 +216,35 @@ std::optional<ViewBody> GetViewBody(const duckdb::CreateViewInfo& view) {
       }
       projection_columns.emplace_back(
         colref.GetColumnName().GetIdentifierName());
+      casts.push_back(cur != item.get());
     }
   }
   return ViewBody{.source = *select_node.from_table,
                   .projection_columns = std::move(projection_columns),
+                  .casts = std::move(casts),
                   .has_limit = has_limit};
+}
+
+std::vector<duckdb::LogicalType> CurrentTypes(
+  const duckdb::ColumnList& source, const duckdb::CreateViewInfo& view,
+  std::span<const std::string> source_names, const std::vector<bool>& casts) {
+  auto types = view.types;
+  for (size_t i = 0; i < types.size(); ++i) {
+    if (!casts.empty() && casts[i]) {
+      continue;
+    }
+    if (source_names.empty()) {
+      if (i < source.LogicalColumnCount()) {
+        types[i] = source.GetColumn(duckdb::LogicalIndex{i}).GetType();
+      }
+      continue;
+    }
+    const duckdb::Identifier name{source_names[i]};
+    if (source.ColumnExists(name)) {
+      types[i] = source.GetColumn(name).GetType();
+    }
+  }
+  return types;
 }
 
 ViewFastPath CatalogFastPath(const duckdb::Catalog& catalog,
@@ -278,7 +304,7 @@ std::optional<ViewFastPath> ExternalFastPath(
 }
 
 std::optional<ViewFastPath> ResolveTableSource(
-  duckdb::Binder& binder, ViewBody body,
+  duckdb::Binder& binder, const duckdb::CreateViewInfo& view, ViewBody body,
   std::span<const std::string> key_columns) {
   auto& retriever = binder.EntryRetriever();
   auto name = body.source.Cast<duckdb::BaseTableRef>().GetQualifiedName();
@@ -314,6 +340,13 @@ std::optional<ViewFastPath> ResolveTableSource(
     return IcebergFastPath(std::move(out), body.has_limit);
   }
   if (cat_type == "postgres" || cat_type == "clickhouse") {
+    if (out.projection_columns.empty() && view.aliases.empty()) {
+      absl::c_transform(
+        view.names, std::back_inserter(out.projection_columns),
+        [](const auto& name) { return name.GetIdentifierName(); });
+    }
+    out.current_types = CurrentTypes(table.GetColumns(), view,
+                                     out.projection_columns, body.casts);
     return ExternalFastPath(table, std::move(out), key_columns);
   }
   return std::nullopt;
@@ -410,14 +443,7 @@ std::optional<ViewFastPath> ResolveViewFastPath(
   binder->SetBodySearchPath(view_catalog, view.GetQualifiedName().Schema(),
                             as_owner);
   if (body->source.type == duckdb::TableReferenceType::BASE_TABLE) {
-    auto out = ResolveTableSource(*binder, std::move(*body), key_columns);
-    if (out && IsExternalPK(out->pk_spec) && out->projection_columns.empty() &&
-        view.aliases.empty()) {
-      absl::c_transform(
-        view.names, std::back_inserter(out->projection_columns),
-        [](const auto& name) { return name.GetIdentifierName(); });
-    }
-    return out;
+    return ResolveTableSource(*binder, view, std::move(*body), key_columns);
   }
   if (body->source.type == duckdb::TableReferenceType::TABLE_FUNCTION) {
     return ResolveFunctionSource(*binder, std::move(*body));

@@ -15,12 +15,27 @@ import RailroadSource from './pattern-matching.diagram.js';
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-SereneDB tests text against a pattern in four ways:
+## Regular expressions in SQL
+
+A regular expression, or regex, is a pattern that describes text. In SQL, `text ~ 'pattern'` tests whether the text contains a match and `~*` does the same ignoring letter case, `regexp_matches` gives the same test as a function, `regexp_extract` returns the part that matches, and `regexp_replace` replaces it:
+
+<SqlLogicTest id="reference/sql/functions/pattern-matching/overview" />
+
+In these patterns, `\d` stands for a digit and `+` for one or more of them, and `$` for the end of the text. [Regular expression syntax](#regular-expression-syntax) lists more elements. The option `'g'` tells `regexp_replace` to replace every match.
+
+Parentheses make a capture group. `regexp_extract` with a group number returns only that group, and `\1` to `\9` in a `regexp_replace` replacement insert the groups, for example to reorder the parts of a date or a name:
+
+<SqlLogicTest id="reference/sql/functions/pattern-matching/overview_groups" />
+
+Every regex function and option is described under [Regular expressions](#regular-expressions) below.
+
+SereneDB also tests text against a pattern in three other ways:
 
 - the [`LIKE` operator](#like) of standard SQL, with `%` and `_` wildcards
 - the [`SIMILAR TO` operator](#similar-to) of the SQL:1999 standard, which adds regex operators to `LIKE` wildcards
 - the [`GLOB` operator](#glob), with the wildcards of file names
-- [regular expressions](#regular-expressions), with operators such as `~` and functions such as `regexp_extract`
+
+**`LIKE` or regex?** `LIKE` is enough for a fixed prefix, suffix or substring, such as `'Order%'`, and works in any SQL database. A regex is needed for character classes, repetition, alternatives and capture groups, such as `'ORD-\d{4}'`; [Speed of regex filters](#speed-of-regex-filters) shows which regex filters run as fast as `LIKE`.
 
 ## `LIKE`
 
@@ -188,11 +203,7 @@ The operators `LIKE`, `SIMILAR TO` and `GLOB` above also test text against a pat
 | `~*`     | `regexp_matches(string, regex, 'i')` |
 | `!~*`    | `NOT regexp_matches(string, regex, 'i')` |
 
-A regular expression, or regex, is a pattern that describes text. In SQL, `text ~ 'pattern'` tests whether the text contains a match, `regexp_extract` returns the part that matches, and `regexp_replace` replaces it:
-
-<SqlLogicTest id="reference/sql/functions/pattern-matching/overview" />
-
-In these patterns, `\d` stands for a digit and `+` for one or more of them. [Regular expression syntax](#regular-expression-syntax) lists more elements. The option `'g'` tells `regexp_replace` to replace every match.
+[Regular expressions in SQL](#regular-expressions-in-sql) at the top of the page shows them at work.
 
 ### Regular expression functions {#functions}
 

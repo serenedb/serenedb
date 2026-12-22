@@ -53,14 +53,16 @@ std::string DirectoryPath(std::string_view directory) {
   return absl::StrCat(directory, "/");
 }
 
-std::string Fingerprint(std::string_view bucket,
-                        const duckdb::SecretEntry* secret, const Config& config,
-                        const http::Options& options) {
+std::string Fingerprint(const S3Store& store,
+                        const duckdb::SecretEntry* secret) {
+  const auto settings = store.Settings();
+  const auto& config = *settings;
+  const auto& options = store.Options();
   std::string result;
   auto add = [&](std::string_view value) {
     absl::StrAppend(&result, value.size(), ":", value);
   };
-  add(bucket);
+  add(store.Bucket());
   add(secret ? std::string_view{secret->storage_mode} : std::string_view{});
   add(secret ? std::string_view{secret->secret->GetName().GetIdentifierName()}
              : std::string_view{});
@@ -85,7 +87,7 @@ std::string Fingerprint(std::string_view bucket,
   add(options.proxy.password);
   add(options.bearer_token);
   add(options.ca_file);
-  for (const auto& [name, value] : options.extra_headers) {
+  for (const auto& [name, value] : store.ExtraHeaders()) {
     add(name);
     add(value);
   }
@@ -217,9 +219,8 @@ void S3FileSystem::RemoveFiles(
     auto [object, store] = Open(path, opener, std::move(config));
     ReadOnly(object.version);
     Forget(path);
-    auto key = Fingerprint(object.bucket, secret.get(), *store->Settings(),
-                           store->Options());
-    auto [it, inserted] = index.try_emplace(std::move(key), batches.size());
+    auto [it, inserted] =
+      index.try_emplace(Fingerprint(*store, secret.get()), batches.size());
     if (inserted) {
       batches.push_back({std::move(store), {}});
     }

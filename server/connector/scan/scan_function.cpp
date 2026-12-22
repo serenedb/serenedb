@@ -309,7 +309,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   state->vector_scorer = ss.score.vector ? &*ss.score.vector : nullptr;
   state->top_k = ss.score.top_k;
   state->top_offset = ss.score.top_n_consumed ? ss.score.top_offset : 0;
-  if (!state->top_k && ss.score.top_k_expr) {
+  if (!state->top_k && ss.score.AppliesTopK()) {
     EvaluateTopK(context, ss, *state);
   }
   if (state->top_k) {

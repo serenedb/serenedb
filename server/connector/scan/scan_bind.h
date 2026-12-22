@@ -100,6 +100,14 @@ struct ScoreSpec {
   float static_floor = std::numeric_limits<float>::lowest();
 
   bool HasTopK() const noexcept { return top_k || top_k_expr; }
+
+  bool AppliesTopK() const {
+    if (!top_k_expr || top_n_consumed) {
+      return HasTopK();
+    }
+    return !top_k_expr->IsVolatile() &&
+           (!top_offset_expr || !top_offset_expr->IsVolatile());
+  }
 };
 
 struct ScanOrderSpec {

@@ -486,7 +486,7 @@ void ScanBindData::AppendSummary(
                absl::StrCat(VectorMetricFunctionName(vector->metric), "(",
                             name_of(col_id, irs::StringLayout::kStrings), ", ",
                             ctype.ToString(), ")"));
-    if (vector->exact || !score.HasTopK()) {
+    if (vector->exact || !score.AppliesTopK()) {
       out.insert("Exact", "brute force over the stored vectors");
     }
   }
@@ -494,7 +494,7 @@ void ScanBindData::AppendSummary(
     query_scorer = search::MakeScorer(*score.text);
     out.insert("Score", query_scorer->ToString());
   }
-  if (score.HasTopK()) {
+  if (score.AppliesTopK()) {
     std::string topk_val =
       score.top_k ? absl::StrCat(*score.top_k -
                                  (score.top_n_consumed ? score.top_offset : 0))

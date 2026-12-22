@@ -1,0 +1,206 @@
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY view_star_words AS split_text(case := 'lower') WITH (frequency, position);
+
+
+statement ok
+COPY (SELECT i AS id, 'red fox ' || i AS body, 'note ' || i AS extra, {'body': 'inner ' || i, 'n': i} AS nested
+      FROM range(3) t(i))
+TO '${__TEST_DIR__}/view_star.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW view_star_exclude AS SELECT * EXCLUDE (id) FROM read_parquet('${__TEST_DIR__}/view_star.parquet');
+
+
+statement ok
+CREATE INDEX view_star_exclude_i ON view_star_exclude USING inverted(body view_star_words);
+
+
+query
+SELECT body, extra FROM view_star_exclude_i WHERE body @@ '1';
+----
+body	extra
+red fox 1	note 1
+
+
+statement ok
+CREATE VIEW view_star_replace AS
+  SELECT * REPLACE (id::VARCHAR AS id, upper(extra) AS extra)
+  FROM read_parquet('${__TEST_DIR__}/view_star.parquet');
+
+
+statement ok
+CREATE INDEX view_star_replace_i ON view_star_replace USING inverted(body view_star_words);
+
+
+query
+SELECT id || '!' AS id, body FROM view_star_replace_i WHERE body @@ '1';
+----
+id	body
+1!	red fox 1
+
+
+statement error
+SELECT extra FROM view_star_replace_i WHERE body @@ '1';
+----
+db error: ERROR: column "upper(extra)" of the indexed view is not a column of its source
+
+
+statement ok
+CREATE VIEW view_star_rename AS
+  SELECT t.* EXCLUDE (id) RENAME (body AS extra, extra AS body)
+  FROM read_parquet('${__TEST_DIR__}/view_star.parquet') t;
+
+
+statement ok
+CREATE INDEX view_star_rename_i ON view_star_rename USING inverted(extra view_star_words);
+
+
+query
+SELECT body, extra FROM view_star_rename_i WHERE extra @@ '1';
+----
+body	extra
+note 1	red fox 1
+
+
+statement ok
+CREATE VIEW view_star_twice AS
+  SELECT * RENAME (extra AS body)
+  FROM read_parquet('${__TEST_DIR__}/view_star.parquet');
+
+
+statement ok
+CREATE INDEX view_star_twice_i ON view_star_twice USING inverted(body view_star_words);
+
+
+query
+SELECT id, body FROM view_star_twice_i WHERE body @@ '1';
+----
+id	body
+1	red fox 1
+
+
+statement ok
+CREATE VIEW view_star_replaced AS
+  SELECT * REPLACE (upper(extra) AS extra) RENAME (body AS extra)
+  FROM read_parquet('${__TEST_DIR__}/view_star.parquet');
+
+
+statement ok
+CREATE INDEX view_star_replaced_i ON view_star_replaced USING inverted(extra view_star_words);
+
+
+statement error
+SELECT "extra:1" FROM view_star_replaced_i WHERE extra @@ '1';
+----
+db error: ERROR: materialising real columns from this view-backed inverted index is not yet supported -- view body must be a simple `SELECT * FROM <reader>(literal_args)` over a recognised fast-path source (read_parquet/csv/json/...)
+
+
+statement ok
+CREATE VIEW view_star_columns AS
+  SELECT COLUMNS('body|extra')
+  FROM read_parquet('${__TEST_DIR__}/view_star.parquet');
+
+
+statement ok
+CREATE INDEX view_star_columns_i ON view_star_columns USING inverted(body view_star_words);
+
+
+query
+SELECT body, extra FROM view_star_columns_i WHERE body @@ '1';
+----
+body	extra
+red fox 1	note 1
+
+
+statement ok
+CREATE VIEW view_star_pattern AS
+  SELECT COLUMNS(*) AS "c_\0"
+  FROM read_parquet('${__TEST_DIR__}/view_star.parquet');
+
+
+statement ok
+CREATE INDEX view_star_pattern_i ON view_star_pattern USING inverted(c_body view_star_words);
+
+
+query
+SELECT c_id, c_body FROM view_star_pattern_i WHERE c_body @@ '1';
+----
+c_id	c_body
+1	red fox 1
+
+
+statement ok
+CREATE VIEW view_star_fields AS
+  SELECT nested.*
+  FROM read_parquet('${__TEST_DIR__}/view_star.parquet');
+
+
+statement ok
+CREATE INDEX view_star_fields_i ON view_star_fields USING inverted(body view_star_words) INCLUDE (n);
+
+
+query
+SELECT n FROM view_star_fields_i WHERE body @@ '1';
+----
+n
+1
+
+
+statement error
+SELECT body FROM view_star_fields_i WHERE body @@ '1';
+----
+db error: ERROR: materialising real columns from this view-backed inverted index is not yet supported -- view body must be a simple `SELECT * FROM <reader>(literal_args)` over a recognised fast-path source (read_parquet/csv/json/...)
+
+
+statement ok
+CREATE VIEW view_star_aliases AS
+  SELECT * EXCLUDE (nested) FROM read_parquet('${__TEST_DIR__}/view_star.parquet') AS t(extra, words, id);
+
+
+statement ok
+CREATE INDEX view_star_aliases_i ON view_star_aliases USING inverted(words view_star_words);
+
+
+query
+SELECT extra, words, id FROM view_star_aliases_i WHERE words @@ '1';
+----
+extra	words	id
+1	red fox 1	note 1
+
+
+statement ok
+CREATE VIEW view_star_alias_list AS
+  SELECT words, id FROM read_parquet('${__TEST_DIR__}/view_star.parquet') AS t(extra, words, id);
+
+
+statement ok
+CREATE INDEX view_star_alias_list_i ON view_star_alias_list USING inverted(words view_star_words);
+
+
+query
+SELECT words, id FROM view_star_alias_list_i WHERE words @@ '1';
+----
+words	id
+red fox 1	note 1
+
+
+statement ok
+COPY (SELECT 1 AS a, 'red fox' AS body, 2 AS "A") TO '${__TEST_DIR__}/view_star_case.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW view_star_case AS SELECT * FROM read_parquet('${__TEST_DIR__}/view_star_case.parquet');
+
+
+statement ok
+CREATE INDEX view_star_case_i ON view_star_case USING inverted(body view_star_words);
+
+
+query
+SELECT * FROM view_star_case_i WHERE body @@ 'fox';
+----
+a	body	A:1
+1	red fox	2

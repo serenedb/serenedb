@@ -98,11 +98,11 @@ A **fast-path source** is a view body SereneDB recognizes well enough to both de
 
 The view body may shape the source and still qualify as fast-path:
 
-- a column subset, reordering or renaming (`SELECT body, id FROM …`, `SELECT a AS x FROM …`);
-- a cast on a column (`SELECT id::BIGINT, body FROM …`);
+- a column subset, reordering or renaming (`SELECT body, id FROM …`, `SELECT a AS x FROM …`, `SELECT * EXCLUDE (raw) FROM …`);
+- a cast on a column (`SELECT id::BIGINT, body FROM …`, `SELECT * REPLACE (id::BIGINT AS id) FROM …`);
 - a `WHERE` / `ORDER BY` / `LIMIT` in the view body (the index then captures only the rows the view emits).
 
-An indexed **expression** over source columns (`upper(body)`, `(json ->> 'b')`) goes in the index definition, over a plain view.
+An indexed **expression** over source columns (`upper(body)`, `(json ->> 'b')`) goes in the index definition, over a plain view. A column that `* REPLACE (…)` computes can be indexed and stored, but not read back from the source: selecting it raises an error unless the index [`INCLUDE`s](#include-columns) it.
 
 A body with **no fast-path leaf** — a SereneDB table, inline `VALUES`, a `UNION ALL`, a join — is a *generic* view: it indexes normally but supports only the non-materializing queries below. Over a SereneDB table, create the index on the table itself, or [`INCLUDE`](#include-columns) the columns you return to get a searchable snapshot of the view.
 

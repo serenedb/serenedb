@@ -30,7 +30,9 @@
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/execution/execution_context.hpp>
 #include <iresearch/formats/column/filter_selection.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <iresearch/parallel/thread_context.hpp>
+#include <iresearch/planner/bind_context.hpp>
 #include <iresearch/transaction/transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
@@ -197,11 +199,15 @@ void NativeIndexSource::BindFiles(
                              return candidate.index == file_col_idx;
                            });
   };
+  auto names = duckdb::BindContext::AliasColumnNames(
+    duckdb::Identifier{fast_path.function_name}, multi_bd.names,
+    fast_path.column_aliases);
+  duckdb::QueryResult::DeduplicateColumns(names);
   auto& column_ids = _source->GetMutableColumnIds();
   duckdb::idx_t column = 0;
   InitProjection(
     context, projected_columns, projected_types, bind_column_ids,
-    SourceColumns{multi_bd.names, &duckdb::Identifier::GetIdentifierName},
+    SourceColumns{names, &duckdb::Identifier::GetIdentifierName},
     [&](duckdb::idx_t file_col_idx) {
       SDB_ASSERT(file_col_idx < multi_bd.types.size());
       if (reader_bind.file_row_number_idx == file_col_idx) {

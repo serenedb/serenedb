@@ -1463,13 +1463,13 @@ void ShellState::OpenDB() {
 			// structured errors: the engine renders them as JSON instead of a LINE/caret block
 			ExecuteQuery("SET errors_as_json = true");
 		}
-		if (safe_mode) {
-			ExecuteQuery("SET enable_external_access=false");
-			ExecuteQuery("SET lock_configuration=true");
-		}
 		if (stdout_is_console || agent_mode_active) {
 			ExecuteQuery("PRAGMA enable_progress_bar");
 			ExecuteQuery("PRAGMA enable_print_progress_bar");
+		}
+		if (safe_mode) {
+			ExecuteQuery("SET enable_external_access=false");
+			ExecuteQuery("SET lock_configuration=true");
 		}
 	}
 }

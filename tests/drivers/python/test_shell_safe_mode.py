@@ -93,6 +93,26 @@ def test_lock_config(shell):
     result = test.run()
     result.check_stderr('locked')
 
+@pytest.mark.parametrize("sql", [
+    "PRAGMA disable_optimizer",
+    "PRAGMA enable_progress_bar",
+    "PRAGMA disable_print_progress_bar",
+    "PRAGMA enable_profiling",
+    "PRAGMA disable_profiling",
+    "PRAGMA verify_parallelism",
+    "CALL enable_profiling(format='json')",
+    "CALL disable_profiling()",
+    "CALL enable_logging('QueryLog')",
+    "CALL disable_logging()",
+])
+def test_lock_config_pragma_and_call(shell, sql):
+    test = (
+        ShellTest(shell, ['-safe'])
+        .statement(sql)
+    )
+    result = test.run()
+    result.check_stderr('the configuration has been locked')
+
 def test_safe_mode_agent_mode(shell):
     result = (
         ShellTest(shell, ['-safe', '-agent'])

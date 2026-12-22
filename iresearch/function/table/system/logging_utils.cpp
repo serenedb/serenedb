@@ -6,7 +6,9 @@
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/main/database.hpp"
+#include "iresearch/main/settings.hpp"
 
 #include <absl/strings/ascii.h>
 
@@ -24,6 +26,13 @@ public:
 
 static void EnableLogging(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
 	auto bind_data = data.bind_data->Cast<EnableLoggingBindData>();
+
+	auto &config = DBConfig::GetConfig(context);
+	config.CheckLock(EnableLogging::Name);
+	config.CheckLock(EnabledLogTypes::Name);
+	config.CheckLock(LoggingLevel::Name);
+	config.CheckLock(LoggingMode::Name);
+	config.CheckLock(LoggingStorage::Name);
 
 	DUCKDB_LOG_DEBUG(context, "The logging settings have been changed so you may lose warnings printed in the CLI.\n"
 	                          "To continue printing warnings to the console, set storage='shell_log_storage'.")
@@ -135,6 +144,7 @@ static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, T
 
 //! Reset the logmanager to the defaults
 static void DisableLogging(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
+	DBConfig::GetConfig(context).CheckLock(EnableLogging::Name);
 	context.db->GetLogManager().SetEnableLogging(false);
 }
 

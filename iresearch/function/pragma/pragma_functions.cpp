@@ -17,6 +17,7 @@
 namespace duckdb {
 
 static void PragmaEnableProfilingStatement(ClientContext &context, const FunctionParameters &parameters) {
+	DBConfig::GetConfig(context).CheckLock(EnableProfilingSetting::Name);
 	auto &config = ClientConfig::GetConfig(context);
 	config.enable_profiler = true;
 }
@@ -30,39 +31,48 @@ void RegisterEnableProfiling(BuiltinFunctions &set) {
 }
 
 static void PragmaDisableProfiling(ClientContext &context, const FunctionParameters &parameters) {
+	DBConfig::GetConfig(context).CheckLock(EnableProfilingSetting::Name);
 	auto &config = ClientConfig::GetConfig(context);
 	config.enable_profiler = false;
 }
 
 static void PragmaEnableProgressBar(ClientContext &context, const FunctionParameters &parameters) {
+	DBConfig::GetConfig(context).CheckLock(EnableProgressBarSetting::Name);
 	ClientConfig::GetConfig(context).enable_progress_bar = true;
 }
 
 static void PragmaDisableProgressBar(ClientContext &context, const FunctionParameters &parameters) {
+	DBConfig::GetConfig(context).CheckLock(EnableProgressBarSetting::Name);
 	ClientConfig::GetConfig(context).enable_progress_bar = false;
 }
 
 static void PragmaEnablePrintProgressBar(ClientContext &context, const FunctionParameters &parameters) {
+	DBConfig::GetConfig(context).CheckLock(EnableProgressBarPrintSetting::Name);
 	ClientConfig::GetConfig(context).print_progress_bar = true;
 }
 
 static void PragmaDisablePrintProgressBar(ClientContext &context, const FunctionParameters &parameters) {
+	DBConfig::GetConfig(context).CheckLock(EnableProgressBarPrintSetting::Name);
 	ClientConfig::GetConfig(context).print_progress_bar = false;
 }
 
 static void PragmaEnableForceParallelism(ClientContext &context, const FunctionParameters &parameters) {
+	DBConfig::GetConfig(context).CheckLock("verify_parallelism");
 	ClientConfig::GetConfig(context).verify_parallelism = true;
 }
 
 static void PragmaDisableForceParallelism(ClientContext &context, const FunctionParameters &parameters) {
+	DBConfig::GetConfig(context).CheckLock("verify_parallelism");
 	ClientConfig::GetConfig(context).verify_parallelism = false;
 }
 
 static void PragmaEnableOptimizer(ClientContext &context, const FunctionParameters &parameters) {
+	DBConfig::GetConfig(context).CheckLock(EnableOptimizerSetting::Name);
 	Settings::Set<EnableOptimizerSetting>(context, SetScope::SESSION, Value::BOOLEAN(true));
 }
 
 static void PragmaDisableOptimizer(ClientContext &context, const FunctionParameters &parameters) {
+	DBConfig::GetConfig(context).CheckLock(EnableOptimizerSetting::Name);
 	Settings::Set<EnableOptimizerSetting>(context, SetScope::SESSION, Value::BOOLEAN(false));
 }
 

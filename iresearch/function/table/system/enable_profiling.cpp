@@ -1,5 +1,6 @@
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/execution/operator/helper/physical_set.hpp"
@@ -36,6 +37,18 @@ static std::unique_ptr<GlobalTableFunctionState> EnableProfilingInit(ClientConte
 static void EnableProfiling(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
 	auto bind_data = data.bind_data->Cast<EnableProfilingBindData>();
 	const auto &role = Role(context, data.global_state->Cast<EnableProfilingState>().bound_role);
+
+	auto &config = DBConfig::GetConfig(context);
+	config.CheckLock(EnableProfilingSetting::Name);
+	if (!bind_data.coverage.IsNull()) {
+		config.CheckLock(ProfilingCoverageSetting::Name);
+	}
+	if (!bind_data.save_location.IsNull()) {
+		config.CheckLock(ProfilingOutputSetting::Name);
+	}
+	if (!bind_data.metrics.IsNull()) {
+		config.CheckLock(TrackedMetricsSetting::Name);
+	}
 
 	auto &client_config = ClientConfig::GetConfig(context);
 	client_config.enable_profiler = true;
@@ -108,6 +121,7 @@ static std::unique_ptr<FunctionData> BindEnableProfiling(ClientContext &context,
 }
 
 static void DisableProfiling(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
+	DBConfig::GetConfig(context).CheckLock(EnableProfilingSetting::Name);
 	auto &client_config = ClientConfig::GetConfig(context);
 	client_config.enable_profiler = false;
 }

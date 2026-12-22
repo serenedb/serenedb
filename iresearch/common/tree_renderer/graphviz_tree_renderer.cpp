@@ -8,7 +8,7 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/main/query_profiler.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/strings/str_cat.h>
 

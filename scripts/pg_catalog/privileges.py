@@ -2,11 +2,12 @@ import os
 import re
 
 from . import source
-from .common import DUCKDB_INCLUDE, camel, cpp_bool, cpp_char, cpp_str
+from .common import (DUCKDB_INCLUDE, DUCKDB_OUTPUT, camel, cpp_bool, cpp_char,
+                     cpp_str)
 
 CATALOG_TYPE = os.path.join(DUCKDB_INCLUDE, 'common', 'enums',
                             'catalog_type.hpp')
-PRIVILEGES = os.path.join(DUCKDB_INCLUDE, 'catalog', 'privileges.hpp')
+PRIVILEGES = os.path.join(DUCKDB_OUTPUT, 'catalog', 'privileges.hpp')
 
 CONTAINERS = ('NONE', 'CLUSTER', 'DATABASE', 'SCHEMA', 'RELATION')
 

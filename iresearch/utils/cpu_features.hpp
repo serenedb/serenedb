@@ -68,30 +68,27 @@ struct CpuFeatures {
 
 CpuFeatures DetectCpuFeatures() noexcept;
 
-inline const CpuFeatures& GetCpuFeatures() noexcept {
-  static const CpuFeatures kFeatures = DetectCpuFeatures();
-  return kFeatures;
-}
+extern const CpuFeatures kCpuFeatures;
 
-inline bool HasAvx512() noexcept { return GetCpuFeatures().avx512; }
+inline bool HasAvx512() noexcept { return kCpuFeatures.avx512; }
 
-inline bool HasAvx512Vbmi2() noexcept { return GetCpuFeatures().avx512_vbmi2; }
+inline bool HasAvx512Vbmi2() noexcept { return kCpuFeatures.avx512_vbmi2; }
 
 inline bool HasAvx512Vpopcntdq() noexcept {
-  return GetCpuFeatures().avx512_vpopcntdq;
+  return kCpuFeatures.avx512_vpopcntdq;
 }
 
-inline bool HasAvx512Vnni() noexcept { return GetCpuFeatures().avx512_vnni; }
+inline bool HasAvx512Vnni() noexcept { return kCpuFeatures.avx512_vnni; }
 
-inline bool HasDotprod() noexcept { return GetCpuFeatures().dotprod; }
+inline bool HasDotprod() noexcept { return kCpuFeatures.dotprod; }
 
-inline bool HasI8mm() noexcept { return GetCpuFeatures().i8mm; }
+inline bool HasI8mm() noexcept { return kCpuFeatures.i8mm; }
 
-inline bool HasSve() noexcept { return GetCpuFeatures().sve; }
+inline bool HasSve() noexcept { return kCpuFeatures.sve; }
 
-inline bool HasSve2() noexcept { return GetCpuFeatures().sve2; }
+inline bool HasSve2() noexcept { return kCpuFeatures.sve2; }
 
-inline uint32_t SveBytes() noexcept { return GetCpuFeatures().sve_bytes; }
+inline uint32_t SveBytes() noexcept { return kCpuFeatures.sve_bytes; }
 
 #if defined(__x86_64__)
 enum class CpuidRegister : uint8_t {

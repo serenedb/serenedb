@@ -29,6 +29,7 @@
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/utf8_case_tables.hpp"
 #include "iresearch/utils/utf8_character_tables.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace irs::utf8_utils {
 
@@ -41,33 +42,13 @@ constexpr bool CharIsWhiteSpace(uint32_t c) noexcept {
   return absl::c_count(kWhiteSpaceTable, c) != 0;
 }
 
-// Note: frozen binary search make recursion and not inline for large sizes
-
-// TODO(mbkkt)
-// Our Category data format is force us to make complex search
-// Instead of first symbol in range, better to have last symbol in range
-// Another helpful shit, is make this table S+-tree, it will be 10 times faster
-// https://en.algorithmica.org/hpc/data-structures/s-tree/
-
-static_assert(kSmallCategoryTable.back().codepoint ==
-              std::numeric_limits<uint16_t>::max());
-static_assert(kLargeCategoryTable.back().codepoint ==
-              std::numeric_limits<uint32_t>::max());
-
-template<typename V, typename Container>
-constexpr uint16_t CharCategoryImpl(V v, const Container& c) noexcept {
-  const auto it = absl::c_lower_bound(c, Category<V>{v, 0});
-  if (it != c.begin() && it->codepoint != v) {
-    return std::prev(it)->category;
-  }
-  return it->category;
+constexpr uint16_t GeneralCategory(char major, char minor) noexcept {
+  return static_cast<uint16_t>(static_cast<uint8_t>(major) << 8 |
+                               static_cast<uint8_t>(minor));
 }
 
 constexpr uint16_t CharGeneralCategory(uint32_t c) noexcept {
-  if (c <= std::numeric_limits<uint16_t>::max()) [[likely]] {
-    return CharCategoryImpl(static_cast<uint16_t>(c), kSmallCategoryTable);
-  }
-  return CharCategoryImpl(c, kLargeCategoryTable);
+  return kGeneralCategoryCodes[c <= kMaxChar32 ? GeneralCategoryIndex(c) : 0];
 }
 
 constexpr char CharPrimaryCategory(uint32_t c) noexcept {

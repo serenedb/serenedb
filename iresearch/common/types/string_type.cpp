@@ -4,7 +4,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 constexpr idx_t string_t::MAX_STRING_SIZE;
@@ -32,7 +32,7 @@ void string_t::VerifyUTF8() const {
 	(void)dataptr;
 	D_ASSERT(dataptr);
 
-	if (!Utf8Proc::IsValid(dataptr, GetSize())) {
+	if (!irs::utf8_utils::IsValid(dataptr, GetSize())) {
 		throw InternalException("Invalid UTF8 found in string - %s", AsView());
 	}
 }

@@ -1,0 +1,86 @@
+show-column-names false
+control comparemode duckdb
+control substitution on
+
+# description: dsdgen generates one of several parts of the data with children and step
+
+statement error
+CALL dsdgen(sf=0.01, children=2);
+----
+db error: ERROR: Step must be defined when children are defined
+
+
+statement error
+CALL dsdgen(sf=0.01, children=0, step=0);
+----
+db error: ERROR: children must be at least 1
+
+
+statement error
+CALL dsdgen(sf=0.01, children=-1, step=0);
+----
+db error: ERROR: Could not cast value -1 to named parameter "children" of type UINTEGER: Type INT32 with value -1 can't be cast because the value is out of range for the destination type UINT32
+
+
+statement error
+CALL dsdgen(sf=0.01, children=2, step=NULL);
+----
+db error: ERROR: Cannot use NULL as function argument
+
+
+statement ok
+SET threads = 4
+
+statement ok
+CALL dsdgen(sf=0.01)
+
+# a step past the last one creates and generates nothing
+statement ok
+CALL dsdgen(sf=0.01, children=3, step=3, suffix='_3')
+
+query
+SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name LIKE '%\_3' ESCAPE '\'
+----
+0
+
+# the steps, generated in order, hold the rows of a full generation
+loop i 0 3
+
+statement ok
+CALL dsdgen(sf=0.01, children=3, step=${i}, suffix='_3')
+
+endloop
+
+# a step does not depend on the steps generated before it or on the threads: in reverse order, the tables hold the same rows
+statement ok
+SET threads = 1
+
+foreach i 7 6 5 4 3 2 1 0
+
+statement ok
+CALL dsdgen(sf=0.01, children=8, step=${i}, suffix='_8', keys=true)
+
+endloop
+
+statement ok
+CALL dsdgen(sf=0.01, children=8, step=100, suffix='_8')
+
+# step 0 of a single child is the full generation; step 1 is past it
+statement ok
+CALL dsdgen(sf=0.01, step=0, suffix='_1')
+
+statement ok
+CALL dsdgen(sf=0.01, step=1, suffix='_1')
+
+foreach tbl call_center catalog_page catalog_returns catalog_sales customer customer_address customer_demographics date_dim household_demographics income_band inventory item promotion reason ship_mode store store_returns store_sales time_dim warehouse web_page web_returns web_sales web_site
+
+foreach suffix _3 _8 _1
+
+query
+SELECT (SELECT (count(*), sum(hash(t))) FROM ${tbl} t) = (SELECT (count(*), sum(hash(t))) FROM ${tbl}${suffix} t)
+----
+t
+
+endloop
+
+endloop

@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <fsst.h>
-
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -36,12 +34,13 @@
 #include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/fsst.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::codecs::text::fsst {
 
 inline constexpr size_t kMaxExpansion = 8;
-inline constexpr size_t kPrefixSlack = 31;
+inline constexpr size_t kPrefixSlack = irs::fsst::kPrefixSlack;
 inline constexpr uint64_t kEncodeExpansion = 2;
 inline constexpr uint64_t kEncodeSlack = 8;
 
@@ -49,39 +48,34 @@ struct Fsst8 {
   static constexpr ByteCodec kCodec = ByteCodec::Fsst;
   static constexpr bool kSharedTable = false;
 
-  using Encoding = duckdb_fsst_encoder_t;
-  using Table = duckdb_fsst_decoder_t;
-  using Exported = std::array<unsigned char, sizeof(Table)>;
+  using EncoderPtr = irs::fsst::EncoderPtr;
+  using Exported = std::array<unsigned char, irs::fsst::kMaxTableSize>;
 
-  static Encoding* Create(size_t n, size_t* lengths,
-                          const unsigned char** strings) {
-    return duckdb_fsst_create(n, lengths, const_cast<unsigned char**>(strings),
-                              0);
+  static EncoderPtr Create(size_t n, const size_t* lengths,
+                           const unsigned char* const* strings) {
+    return irs::fsst::Train(n, lengths, strings);
   }
 
-  static void Destroy(Encoding* encoder) noexcept {
-    duckdb_fsst_destroy(encoder);
+  static size_t Export(const irs::fsst::Encoder& encoder,
+                       Exported& table) noexcept {
+    return irs::fsst::Export(encoder, table.data());
   }
 
-  static size_t Export(Encoding* encoder, Exported& table) {
-    return duckdb_fsst_export(encoder, table.data());
-  }
-
-  static size_t Compress(Encoding* encoder, size_t n, size_t* lengths,
-                         const unsigned char** strings, size_t capacity,
+  static size_t Compress(const irs::fsst::Encoder& encoder, size_t n,
+                         const size_t* lengths,
+                         const unsigned char* const* strings, size_t capacity,
                          unsigned char* out, size_t* out_lengths,
                          unsigned char** out_strings) {
-    return duckdb_fsst_compress(encoder, n, lengths,
-                                const_cast<unsigned char**>(strings), capacity,
-                                out, out_lengths, out_strings);
+    return irs::fsst::Compress(encoder, n, lengths, strings, capacity, out,
+                               out_lengths, out_strings);
   }
 
-  using Imported = Table;
+  using Imported = irs::fsst::Decoder;
 
   static bool Import(Imported& imported, std::string_view table) noexcept {
-    return duckdb_fsst_import(
-             &imported, reinterpret_cast<const unsigned char*>(table.data()),
-             table.size()) == table.size();
+    return irs::fsst::Import(imported,
+                             reinterpret_cast<const uint8_t*>(table.data()),
+                             table.size()) == table.size();
   }
 
   static bool Import(Imported& imported, std::string_view table,
@@ -92,15 +86,13 @@ struct Fsst8 {
   static size_t Decompress(const Imported& imported, const unsigned char* in,
                            size_t size, unsigned char* out,
                            size_t capacity) noexcept {
-    return duckdb_fsst_decompress(const_cast<Table*>(&imported), size, in,
-                                  capacity, out);
+    return irs::fsst::Decompress(imported, in, size, out, capacity);
   }
 
   static size_t DecompressPrefix(const Imported& imported,
                                  const unsigned char* in, size_t size,
                                  unsigned char* out, size_t bytes) noexcept {
-    return duckdb_fsst_decompress_prefix(const_cast<Table*>(&imported), size,
-                                         in, bytes, out);
+    return irs::fsst::DecompressPrefix(imported, in, size, out, bytes);
   }
 };
 
@@ -129,14 +121,13 @@ class Encoder {
         reinterpret_cast<const unsigned char*>(strings[i].GetData() + skip[i]);
     }
     if (!_encoder) {
-      _encoder.reset(Impl::Create(n, _in_lengths.data(), _in_ptrs.data()));
-      SDB_ENSURE(_encoder, "fsst: cannot build a symbol table");
-      _table_size = Impl::Export(_encoder.get(), _table);
+      _encoder = Impl::Create(n, _in_lengths.data(), _in_ptrs.data());
+      _table_size = Impl::Export(*_encoder, _table);
     }
     _out_lengths.resize(n);
     _out_ptrs.resize(n);
     const size_t done =
-      Impl::Compress(_encoder.get(), n, _in_lengths.data(), _in_ptrs.data(),
+      Impl::Compress(*_encoder, n, _in_lengths.data(), _in_ptrs.data(),
                      capacity, reinterpret_cast<unsigned char*>(out),
                      _out_lengths.data(), _out_ptrs.data());
     size_t used = 0;
@@ -152,13 +143,7 @@ class Encoder {
   }
 
  private:
-  struct Free {
-    void operator()(typename Impl::Encoding* encoder) const noexcept {
-      Impl::Destroy(encoder);
-    }
-  };
-
-  std::unique_ptr<typename Impl::Encoding, Free> _encoder;
+  typename Impl::EncoderPtr _encoder;
   typename Impl::Exported _table;
   size_t _table_size = 0;
   std::vector<size_t> _in_lengths;

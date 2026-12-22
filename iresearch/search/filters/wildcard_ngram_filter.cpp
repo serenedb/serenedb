@@ -28,7 +28,6 @@
 
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
-#include <utf8proc_wrapper.hpp>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/analysis/token_sinks.hpp"
@@ -134,7 +133,7 @@ Literal WholeCharacters(Literal literal) {
   auto body = literal.bytes.substr(
     head, literal.bytes.size() - head - size_t{literal.end});
   size_t cut = 0;
-  while (cut != body.size() && duckdb::Utf8Proc::IsContinuation(body[cut])) {
+  while (cut != body.size() && irs::utf8_utils::IsContinuation(body[cut])) {
     ++cut;
   }
   body.remove_prefix(cut);

@@ -1,5 +1,5 @@
 #include "iresearch/core_functions/scalar/blob_functions.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/formats/utf8_validation.hpp"
@@ -41,7 +41,7 @@ struct UnaryBlobDecodeOperator {
 	static RESULT_TYPE Operation(INPUT_TYPE input) {
 		auto input_data = input.GetData();
 		auto input_length = input.GetSize();
-		if (!Utf8Proc::IsValid(input_data, input_length)) {
+		if (!irs::utf8_utils::IsValid(input_data, input_length)) {
 			throw ConversionException(
 			    "Failure in decode: could not convert blob to UTF8 string, the blob "
 			    "contained invalid UTF8 characters. \n"
@@ -66,7 +66,7 @@ void BinaryDecodeFunction(DataChunk &args, ExpressionState &state, Vector &resul
 		    auto input_data = input.GetData();
 		    auto input_length = input.GetSize();
 
-		    if (Utf8Proc::IsValid(input_data, input_length)) {
+		    if (irs::utf8_utils::IsValid(input_data, input_length)) {
 			    return input;
 		    }
 		    auto const error_behavior = GetDecodeErrorBehavior(error_option);

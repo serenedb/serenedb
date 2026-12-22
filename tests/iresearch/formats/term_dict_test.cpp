@@ -3426,11 +3426,11 @@ TEST_P(TermDictTest, infix_hits_refuse_corrupt_fsst_suffixes) {
     }
     const auto* end = view.suffixes + irs::term_dict::SuffixOffset(view, 1);
     const auto* coded = view.suffixes + irs::term_dict::HeaderAt(view, 0).len;
-    if (end - coded < 2 || end[-2] == FSST_ESC) {
+    if (end - coded < 2 || end[-2] == irs::fsst::kEscape) {
       continue;
     }
     std::vector<irs::byte_type> copy(bytes.begin(), bytes.end());
-    copy[end - 1 - bytes.data()] = FSST_ESC;
+    copy[end - 1 - bytes.data()] = irs::fsst::kEscape;
     irs::term_dict::BlockCursor cursor{impl.Fsst()};
     cursor.Open({copy.data(), copy.size()}, irs::term_dict::kNoEntry);
     irs::term_dict::InfixFilter filter{infix};

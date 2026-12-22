@@ -290,11 +290,6 @@ public:
 	                                                                 const EntryLookupInfo &schema_lookup,
 	                                                                 OnEntryNotFound if_not_found) = 0;
 
-	//! Whether schema strings can denote nested paths as well as literal schema names.
-	bool SupportsNestedSchemas() const {
-		return false;
-	}
-
 	DUCKDB_API optional_ptr<SchemaCatalogEntry>
 	GetSchema(NoCheckTag, ClientContext &context, const EntryLookupInfo &schema_lookup, OnEntryNotFound if_not_found);
 	[[deprecated("Pass NoCheck, or look the name up through a CatalogEntryRetriever")]] optional_ptr<SchemaCatalogEntry>

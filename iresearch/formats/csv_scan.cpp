@@ -26,7 +26,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/formats/utf8_validation.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -309,7 +309,7 @@ void LeanStrings(const LeanSource &source, idx_t count, const CsvScanColumn &col
 		}
 		if (validate && value + size > source.valid_end &&
 		    !(source.reject_nul ? simdutf::validate_utf8_text(value, size)
-		                        : Utf8Proc::IsValid(value, UnsafeNumericCast<uint32_t>(size)))) {
+		                        : irs::utf8_utils::IsValid(value, UnsafeNumericCast<uint32_t>(size)))) {
 			retry.push_back(i);
 			out[i] = string_t();
 			continue;
@@ -355,7 +355,7 @@ string_t CsvRemoveEscape(const char *value, idx_t size, char escape, char quote,
 }
 
 void CsvSanitize(std::string &text) {
-	text.resize(Utf8Proc::MakeValid(&text[0], text.size()));
+	text.resize(irs::utf8_utils::MakeValid(&text[0], text.size()));
 }
 
 static CsvScanSource FileSource(CSVFileScan &file) {
@@ -1999,7 +1999,7 @@ idx_t CsvScan::ValidTo(idx_t from, idx_t to) const {
 		}
 	}
 	if (cursor.non_ascii) {
-		size = Utf8Proc::ValidPrefixLength(data, size);
+		size = irs::utf8_utils::ValidPrefixLength(data, size);
 	}
 	return from + size;
 }

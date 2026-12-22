@@ -10,7 +10,7 @@
 
 #include "iresearch/parquet/column_writer.hpp"
 #include "iresearch/parquet/parquet_geometry.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -161,7 +161,7 @@ public:
 		// for varchar we need to truncate to a valid UTF8 string - so we need to truncate to the last valid UTF8 byte
 		auto str_data = str.GetData();
 		for (; max_size > 0; max_size--) {
-			if (!Utf8Proc::IsContinuation(str_data[max_size])) {
+			if (!irs::utf8_utils::IsContinuation(str_data[max_size])) {
 				break;
 			}
 		}

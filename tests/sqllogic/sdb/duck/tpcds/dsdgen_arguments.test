@@ -1,0 +1,73 @@
+show-column-names false
+control comparemode duckdb
+
+# description: dsdgen options of other types than VARCHAR, and how catalog and schema arguments resolve
+
+statement ok
+CALL dsdgen(sf=0, suffix=1234567890123456789)
+
+query
+SELECT count(*) FROM call_center1234567890123456789
+----
+0
+
+statement ok
+CREATE SCHEMA dsdgen_args_a
+
+statement ok
+CREATE SCHEMA dsdgen_args_a.b
+
+statement ok
+CREATE SCHEMA "dsdgen_args_a.b"
+
+statement ok
+SET search_path TO "dsdgen_args_a.b"
+
+statement ok
+CALL dsdgen(sf=0)
+
+query
+SELECT count(*) FROM "dsdgen_args_a.b".call_center
+----
+0
+
+statement error
+SELECT count(*) FROM dsdgen_args_a.b.call_center
+----
+db error: ERROR: Table with name call_center does not exist!
+Did you mean "dsdgen_args_a.b.call_center"?
+
+
+statement ok
+RESET search_path
+
+statement ok
+CREATE SCHEMA "dsdgen_args_a""b"""
+
+statement ok
+CALL dsdgen(sf=0, schema='dsdgen_args_a"b"')
+
+query
+SELECT count(*) FROM "dsdgen_args_a""b""".call_center
+----
+0
+
+statement ok
+CREATE DATABASE dsdgen_args_other
+
+statement ok
+CALL dsdgen(sf=0, catalog='dsdgen_args_other', suffix='_other')
+
+query
+SELECT count(*) FROM dsdgen_args_other.public.call_center_other
+----
+0
+
+statement error
+CALL dsdgen(sf=0, catalog='dsdgen_args_missing')
+----
+db error: ERROR: Catalog "dsdgen_args_missing" does not exist!
+
+
+statement ok
+DROP DATABASE dsdgen_args_other

@@ -13,7 +13,6 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "utf8proc.hpp"
 
 namespace duckdb {
 

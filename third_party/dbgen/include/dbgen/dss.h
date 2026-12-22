@@ -146,8 +146,6 @@ typedef struct SEED_T {
 struct DBGenContext;
 
 /* bm_utils.c */
-const char *tpch_env_config PROTO((const char *var, const char *dflt));
-long yes_no PROTO((char *prompt));
 void tpch_a_rnd PROTO((int min, int max, seed_t *seed, char *dest));
 int tx_rnd PROTO((long min, long max, long column, char *tgt));
 long julian PROTO((long date));
@@ -156,7 +154,7 @@ long dssncasecmp PROTO((const char *s1, const char *s2, int n));
 long dsscasecmp PROTO((const char *s1, const char *s2));
 int pick_str PROTO((distribution * s, seed_t *seed, char *target));
 void agg_str PROTO((distribution * set, long count, seed_t *seed, char *dest, DBGenContext *ctx));
-void read_dist PROTO((const char *path, const char *name, distribution *target));
+void read_dist PROTO((const char *name, distribution *target));
 void embed_str PROTO((distribution * d, int min, int max, int stream, char *dest));
 void permute_dist PROTO((distribution * d, int needed, seed_t *seed, DBGenContext *ctx));
 #ifndef STDLIB_HAS_GETOPT
@@ -371,8 +369,6 @@ EXTERN int set_seeds;
 #define HUGE_CMP(op1, op2)      (*op1 == *op2) ? 0 : (*op1 < *op2) - 1 : 1
 
 /******** environmental variables and defaults ***************/
-#define DIST_TAG    "DSS_DIST"   /* environment var to override ... */
-#define DIST_DFLT   "dists.dss"  /* default file to hold distributions */
 #define PATH_TAG    "DSS_PATH"   /* environment var to override ... */
 #define PATH_DFLT   "."          /* default directory to hold tables */
 #define CONFIG_TAG  "DSS_CONFIG" /* environment var to override ... */

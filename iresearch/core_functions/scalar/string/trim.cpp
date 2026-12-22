@@ -5,7 +5,6 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
-#include "utf8proc.hpp"
 
 #include <string.h>
 

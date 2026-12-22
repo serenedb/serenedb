@@ -68,8 +68,5 @@ void set_int(const char *var, const char *val);
 double get_dbl(const char *var);
 int is_set(const char *flag);
 int find_table(const char *szParamName, const char *tname);
-int read_file(const char *param_name, const char *arg);
-int usage(const char *param_name, const char *msg);
 int fnd_param(const char *name);
 int init_params(void);
-int set_option(const char *pname, const char *value);

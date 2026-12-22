@@ -22,10 +22,12 @@
 
 #include <absl/strings/ascii.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstring>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <string_view>
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"
@@ -192,8 +194,31 @@ inline constexpr auto kThreeByteUnchanged = [] {
   return blocks;
 }();
 
+template<bool ToLower>
+inline constexpr auto kCasedLeads = [] {
+  uint64_t leads[4]{};
+  const auto add = [&](const auto& table) {
+    for (const auto& m : table) {
+      if (m.cp >= 0x80 && m.to != m.cp) {
+        const uint32_t lead = m.cp < 0x800     ? 0xC0 | (m.cp >> 6)
+                              : m.cp < 0x10000 ? 0xE0 | (m.cp >> 12)
+                                               : 0xF0 | (m.cp >> 18);
+        leads[lead / 64] |= uint64_t{1} << (lead % 64);
+      }
+    }
+  };
+  if constexpr (ToLower) {
+    add(utf8_utils::kSimpleLowerTable);
+  } else {
+    add(utf8_utils::kSimpleUpperTable);
+  }
+  return classify::NibbleClasses::FromBits(leads);
+}();
+static_assert(kCasedLeads<true>.Blockable() && kCasedLeads<false>.Blockable());
+
+template<typename Block>
 struct ScriptBlock {
-  classify::Block bytes;
+  Block bytes;
   uint32_t prefix;
 };
 
@@ -227,7 +252,7 @@ IRS_FORCE_INLINE inline uint32_t ValidPrefix(classify::Cmp valid) noexcept {
            : static_cast<uint32_t>(std::countr_one(classify::MoveMask(valid)));
 }
 
-IRS_FORCE_INLINE inline ScriptBlock LowerCyrillicBlock(
+IRS_FORCE_INLINE inline ScriptBlock<classify::Block> LowerCyrillicBlock(
   classify::Block b, classify::Block prev, classify::Block next) noexcept {
   using classify::Block;
   using classify::Cmp;
@@ -262,12 +287,11 @@ IRS_FORCE_INLINE inline ScriptBlock LowerCyrillicBlock(
                 (lead & next_cont & (d0 | (next < uint8_t{0xA0}))))};
 }
 
-template<bool ToLower, bool Fold = false>
-IRS_FORCE_INLINE inline ScriptBlock ConvertScriptBlock(
-  classify::Block b, classify::Block prev, classify::Block next) noexcept {
+template<bool ToLower, bool Fold = false, typename Block>
+IRS_FORCE_INLINE inline ScriptBlock<Block> ConvertScriptBlock(
+  Block b, Block prev, Block next) noexcept {
   static_assert(ToLower || !Fold);
-  using classify::Block;
-  using classify::Cmp;
+  using Cmp = simd::Vec<int8_t, simd::kLanes<Block>>;
   const auto bytes = [](Cmp c)
                        IRS_FORCE_INLINE { return std::bit_cast<Block>(c); };
   const Cmp ascii = std::bit_cast<Cmp>(b) >= int8_t{0};
@@ -279,7 +303,7 @@ IRS_FORCE_INLINE inline ScriptBlock ConvertScriptBlock(
   const Cmp lead = (c3 | d0 | d1) & next_cont;
   const auto prefix = [&](Cmp valid) IRS_FORCE_INLINE {
     if (simd::AllLanes(valid)) {
-      return static_cast<uint32_t>(classify::kClassifyBlock);
+      return static_cast<uint32_t>(simd::kLanes<Block>);
     }
     const Cmp cd = b == uint8_t{0xCD};
     const Cmp after_cd = cont & (prev == uint8_t{0xCD});
@@ -291,7 +315,7 @@ IRS_FORCE_INLINE inline ScriptBlock ConvertScriptBlock(
         ~((after_cd & (b == uint8_t{0x85})) | (cd & (next == uint8_t{0x85})));
     }
     return static_cast<uint32_t>(
-      std::countr_one(classify::MoveMask(valid | marks)));
+      std::countr_one(simd::MoveMask(valid | marks)));
   };
   if constexpr (ToLower) {
     static constexpr std::array<byte_type, 16> kRowByLow{0x08, 0x0C, 0, 0x04};
@@ -384,7 +408,7 @@ inline constexpr GreekClasses kGreekClasses = [] {
 }();
 
 template<bool Fold>
-IRS_FORCE_INLINE inline ScriptBlock LowerGreekBlock(
+IRS_FORCE_INLINE inline ScriptBlock<classify::Block> LowerGreekBlock(
   classify::Block b, classify::Block prev, classify::Block next) noexcept {
   using classify::Block;
   using classify::Cmp;
@@ -592,6 +616,81 @@ size_t CaseConvertUtf8(std::string_view in, byte_type* dst) {
     out += utf8_utils::FromChar32(cp, out);
   }
   return out - dst;
+}
+
+static_assert(duckdb::string_t::INLINE_LENGTH < 'A');
+
+template<bool ToLower>
+IRS_FORCE_INLINE inline duckdb::string_t CaseConvertTermViewAscii(
+  const duckdb::string_t& view) noexcept {
+  SDB_ASSERT(view.IsInlined());
+  return std::bit_cast<duckdb::string_t>(
+    CaseConvertAscii<ToLower>(std::bit_cast<simd::U8x16>(view)));
+}
+
+template<bool ToLower>
+IRS_FORCE_INLINE inline duckdb::string_t CaseConvertTermAscii(
+  const duckdb::string_t& term, duckdb::ArenaAllocator& arena) {
+  if (term.IsInlined()) [[likely]] {
+    return CaseConvertTermViewAscii<ToLower>(term);
+  }
+  const auto size = static_cast<uint32_t>(term.GetSize());
+  auto* mem = arena.Allocate(std::max<size_t>(size, kTermViewSlack));
+  CaseConvertAsciiTerm<ToLower>(reinterpret_cast<char*>(mem), term.GetData(),
+                                size);
+  return MakeTermViewPadded(mem, size);
+}
+
+template<bool ToLower>
+IRS_FORCE_INLINE inline bool CaseConvertTermViewUtf8(
+  duckdb::string_t& view) noexcept {
+  SDB_ASSERT(view.IsInlined());
+  SDB_ASSERT(utf8_utils::IsValid(view.GetData(), view.GetSize()));
+  using Block = simd::U8x16;
+  const auto text = std::bit_cast<Block>(view);
+  const auto script = ConvertScriptBlock<ToLower>(
+    text,
+    __builtin_shufflevector(text, Block{}, 16, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+                            11, 12, 13, 14),
+    __builtin_shufflevector(text, Block{}, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+                            12, 13, 14, 15, 16));
+  if (script.prefix == simd::kLanes<Block>) {
+    view = std::bit_cast<duckdb::string_t>(script.bytes);
+    return true;
+  }
+  auto words = std::bit_cast<__uint128_t>(CaseConvertAscii<ToLower>(text));
+  for (uint32_t leads = simd::MoveMask(text >= uint8_t{0xC0}); leads != 0;
+       leads &= leads - 1) {
+    const auto shift = 8 * std::countr_zero(leads);
+    const auto bytes = static_cast<uint32_t>(words >> shift);
+    const uint32_t lead = bytes & 0xFF;
+    const uint32_t second = (bytes >> 8) & 0x3F;
+    uint32_t change;
+    if (lead < 0xE0) {
+      const auto mapped =
+        kTwoByteCase<ToLower>[((lead & 0x1F) << 6) | second];
+      if (mapped == 0) {
+        return false;
+      }
+      change = std::byteswap(mapped) ^ (bytes & 0xFFFF);
+    } else if (lead < 0xF0) {
+      const uint32_t cp =
+        ((lead & 0x0F) << 12) | (second << 6) | ((bytes >> 16) & 0x3F);
+      const uint32_t mapped = ToLower ? utf8_utils::CharToLowerSimple(cp)
+                                      : utf8_utils::CharToUpperSimple(cp);
+      if (mapped < 0x800 || mapped > 0xFFFF) {
+        return false;
+      }
+      const auto differs = cp ^ mapped;
+      change = (differs >> 12) | ((differs >> 6 & 0x3F) << 8) |
+               ((differs & 0x3F) << 16);
+    } else {
+      return false;
+    }
+    words ^= __uint128_t{change} << shift;
+  }
+  view = std::bit_cast<duckdb::string_t>(words);
+  return true;
 }
 
 bool AsciiCaseSafe(const char* locale_name) noexcept;

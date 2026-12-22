@@ -49,8 +49,8 @@ struct Decoder {
 
 struct Decompressed {
   size_t strings = 0;
-  size_t codes = 0;
-  size_t bytes = 0;
+  size_t read = 0;
+  size_t written = 0;
 };
 
 class Encoder;

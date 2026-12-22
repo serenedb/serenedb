@@ -6,6 +6,7 @@
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "re2/literal_finder.h"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/utf8_grapheme.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
@@ -76,20 +77,27 @@ FilterPropagateResult PrefixFilterPrune(const FunctionStatisticsPruneInput &inpu
 ScalarFunction GetStringContains();
 DUCKDB_API bool Glob(const char *s, idx_t slen, const char *pattern, idx_t plen, bool allow_question_mark = true);
 
+inline bool IsAscii(const string_t &text) {
+	return text.IsInlined() ? !irs::simd::AnyHighBit(std::bit_cast<irs::simd::U8x16>(text))
+	                        : irs::utf8_utils::IsAscii(text.GetData(), text.GetSize());
+}
+
 template <class TA, class TR>
 static inline TR Length(const TA &input) {
+	if (input.IsInlined()) {
+		const auto text = std::bit_cast<irs::simd::U8x16>(input);
+		return UnsafeNumericCast<TR>(input.GetSize() - irs::simd::CountTrue((text & uint8_t(0xC0)) == uint8_t(0x80)));
+	}
 	return UnsafeNumericCast<TR>(Utf8CharacterCount(input.GetData(), input.GetSize()));
 }
 
 template <class TA, class TR>
 static inline TR GraphemeCount(const TA &input) {
-	auto input_data = input.GetData();
-	auto input_length = input.GetSize();
-	if (irs::utf8_utils::IsAscii(input_data, input_length)) {
+	if (IsAscii(input)) {
 		// ASCII: every byte is a grapheme cluster
-		return UnsafeNumericCast<TR>(input_length);
+		return UnsafeNumericCast<TR>(input.GetSize());
 	}
-	return UnsafeNumericCast<TR>(irs::utf8_utils::CountGraphemes(input_data, input_length));
+	return UnsafeNumericCast<TR>(irs::utf8_utils::CountGraphemes(input.GetData(), input.GetSize()));
 }
 
 } // namespace duckdb

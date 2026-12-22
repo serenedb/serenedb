@@ -138,7 +138,7 @@ void StringConcatFunction(DataChunk &args, Vector &result, bool null_if_any_null
 
 void ConcatOperator(DataChunk &args, ExpressionState &state, Vector &result) {
 	BinaryExecutor::Execute<string_t, string_t, string_t>(
-	    args.data[0], args.data[1], result, [&](string_t a, string_t b) {
+	    args.data[0], args.data[1], result, [&](const string_t &a, const string_t &b) {
 		    auto a_data = a.GetData();
 		    auto b_data = b.GetData();
 		    auto a_length = a.GetSize();

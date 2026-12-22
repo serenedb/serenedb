@@ -18,26 +18,32 @@ namespace duckdb {
 namespace {
 
 template <bool IS_UPPER>
-string_t ASCIICaseConvert(StringHeap &heap, const char *input_data, idx_t input_length) {
-	auto result_str = heap.EmptyString(input_length);
-	irs::analysis::casing::CaseConvertAscii<!IS_UPPER>(result_str.GetDataWriteable(), input_data, input_length);
-	result_str.Finalize();
-	return result_str;
+IRS_NO_INLINE string_t ConvertCase(const string_t &input, StringHeap &heap) {
+	const auto view = input.AsView();
+	if (input.IsInlined()) {
+		auto converted = input;
+		if (irs::analysis::casing::CaseConvertTermViewUtf8<!IS_UPPER>(converted)) {
+			return converted;
+		}
+	} else if (irs::utf8_utils::AsciiPrefix(view.data(), view.size()) == view.size()) {
+		return irs::analysis::casing::CaseConvertTermAscii<!IS_UPPER>(input, heap.GetAllocator());
+	}
+	return WriteBoundedString(heap, view.size(), irs::analysis::casing::CaseConvertUtf8Bound(view.size()),
+	                          [&](char *output) {
+		                          return irs::analysis::casing::CaseConvertUtf8<!IS_UPPER>(
+		                              view, reinterpret_cast<irs::byte_type *>(output));
+	                          });
 }
 
 template <bool IS_UPPER>
 struct CaseConvertOperator {
 	template <typename INPUT_TYPE, typename RESULT_TYPE>
 	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
-		const auto view = input.AsView();
-		if (irs::utf8_utils::AsciiPrefix(view.data(), view.size()) == view.size()) {
-			return ASCIICaseConvert<IS_UPPER>(heap, view.data(), view.size());
+		using irs::analysis::casing::kCasedLeads;
+		if (input.IsInlined() && !irs::analysis::classify::HasLead(input, kCasedLeads<!IS_UPPER>)) {
+			return irs::analysis::casing::CaseConvertTermViewAscii<!IS_UPPER>(input);
 		}
-		return WriteBoundedString(heap, view.size(), irs::analysis::casing::CaseConvertUtf8Bound(view.size()),
-		                          [&](char *output) {
-			                          return irs::analysis::casing::CaseConvertUtf8<!IS_UPPER>(
-			                              view, reinterpret_cast<irs::byte_type *>(output));
-		                          });
+		return ConvertCase<IS_UPPER>(input, heap);
 	}
 };
 
@@ -50,9 +56,7 @@ template <bool IS_UPPER>
 struct CaseConvertOperatorASCII {
 	template <typename INPUT_TYPE, typename RESULT_TYPE>
 	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
-		auto input_data = input.GetData();
-		auto input_length = input.GetSize();
-		return ASCIICaseConvert<IS_UPPER>(heap, input_data, input_length);
+		return irs::analysis::casing::CaseConvertTermAscii<!IS_UPPER>(input, heap.GetAllocator());
 	}
 };
 

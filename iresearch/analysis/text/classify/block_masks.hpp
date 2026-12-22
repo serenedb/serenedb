@@ -199,9 +199,10 @@ constexpr PairClasses BuildPairClasses(SecondBytes second_bytes) {
   return result;
 }
 
-IRS_FORCE_INLINE inline Block LookupNibbles(
+template<typename Bytes>
+IRS_FORCE_INLINE inline Bytes LookupNibbles(
   const std::array<byte_type, 16>& low, const std::array<byte_type, 16>& high,
-  Block bytes) noexcept {
+  Bytes bytes) noexcept {
   return simd::Lookup16(simd::Load<simd::U8x16>(low.data()),
                         bytes & uint8_t{0x0F}) &
          simd::Lookup16(simd::Load<simd::U8x16>(high.data()), bytes >> 4);
@@ -212,6 +213,14 @@ IRS_FORCE_INLINE inline uint32_t ClassifyNibbleClassesBlock(
   SDB_ASSERT(set.Blockable());
   const auto hits = LookupNibbles(set.lo, set.hi, block) & set.masks[0];
   return simd::AnyLane(hits) ? MoveMask(hits != 0) : 0;
+}
+
+IRS_FORCE_INLINE inline bool HasLead(const duckdb::string_t& inlined,
+                                     const NibbleClasses& leads) noexcept {
+  SDB_ASSERT(inlined.IsInlined());
+  SDB_ASSERT(leads.Blockable());
+  return simd::AnyLane(
+    LookupNibbles(leads.lo, leads.hi, std::bit_cast<simd::U8x16>(inlined)));
 }
 
 template<typename Visitor>

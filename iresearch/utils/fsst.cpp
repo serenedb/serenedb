@@ -1052,10 +1052,12 @@ size_t Compress512(const Encoder& encoder, size_t n, const size_t* lengths,
 #endif
 
 constexpr size_t kGroupCodes = sizeof(uint64_t);
+constexpr size_t kGroupBytes = kGroupCodes * kMaxLength;
+constexpr size_t kGroupGaps = std::numeric_limits<uint8_t>::max() - kGroupBytes;
 constexpr size_t kRunCodes = 4096;
 constexpr size_t kRunSlack = sizeof(simd::U8x64);
-constexpr size_t kGroupBytes = kGroupCodes * kMaxLength;
-constexpr size_t kRunGaps = std::numeric_limits<uint16_t>::max() - kGroupBytes;
+constexpr size_t kMinRunStrings = 16;
+constexpr size_t kLongCodes = 40;
 
 static_assert(kOutputSlack >= kGroupBytes);
 
@@ -1064,8 +1066,8 @@ struct Run {
     return bases[code / kGroupCodes] + offsets[code];
   }
 
-  alignas(kRunSlack) uint16_t gaps[kRunCodes + kRunSlack];
-  alignas(kRunSlack) uint16_t offsets[kRunCodes + kRunSlack];
+  alignas(kRunSlack) uint8_t gaps[kRunCodes + kRunSlack];
+  alignas(kRunSlack) uint8_t offsets[kRunCodes + kRunSlack];
   alignas(kRunSlack) uint64_t bases[(kRunCodes + kRunSlack) / kGroupCodes];
   uint16_t escapes[kRunCodes / 2 + 1];
   size_t escape_count;
@@ -1076,7 +1078,6 @@ IRS_FORCE_INLINE void Locate(const Decoder& decoder, const uint8_t* in,
                              size_t codes, Run& IRS_RESTRICT run) noexcept {
   constexpr size_t kBlock = sizeof(Bytes);
   using Signed = simd::Vec<int8_t, kBlock>;
-  using Words = simd::Vec<uint16_t, kBlock / 2>;
   using Groups = simd::Vec<uint64_t, kBlock / kGroupCodes>;
   std::array<Signed, kMaxLength - 1> length_ends;
   for (size_t i = 0; i < length_ends.size(); ++i) {
@@ -1116,23 +1117,14 @@ IRS_FORCE_INLINE void Locate(const Decoder& decoder, const uint8_t* in,
         Signed);
       lengths = (lengths & (is_literal - int8_t{1})) | is_literal;
     }
-    const auto halves = simd::Halves(lengths);
-    std::array<Groups, 2> filled;
-    for (size_t half = 0; half < halves.size(); ++half) {
-      const size_t from = begin + half * simd::kLanes<Words>;
-      const auto own = __builtin_convertvector(halves[half], Words);
-      auto ends = own + simd::Load<Words>(run.gaps + from);
-      ends += simd::ShiftLanesUp<1>(ends);
-      ends += simd::ShiftLanesUp<2>(ends);
-      ends += simd::ShiftLanesUp<4>(ends);
-      simd::Store(run.offsets + from, ends - own);
-      filled[half] = __builtin_bit_cast(Groups, ends);
-    }
-    const auto sizes =
-      [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
-        return __builtin_shufflevector(filled[0], filled[1], (2 * I + 1)...);
-      }(std::make_index_sequence<simd::kLanes<Groups>>{}) >>
-      48;
+    const auto own = __builtin_bit_cast(Bytes, lengths);
+    auto filled =
+      __builtin_bit_cast(Groups, own + simd::Load<Bytes>(run.gaps + begin));
+    filled += filled << 8;
+    filled += filled << 16;
+    filled += filled << 32;
+    simd::Store(run.offsets + begin, __builtin_bit_cast(Bytes, filled) - own);
+    const auto sizes = filled >> (8 * (kGroupCodes - 1));
     auto ends = sizes;
     simd::ScanCarry(ends, carry);
     simd::Store(run.bases + begin / kGroupCodes, ends - sizes);
@@ -1176,8 +1168,39 @@ void Place(const Decoder& decoder, const uint8_t* in, size_t codes,
   }
 }
 
+template<bool kChecked>
+size_t PlaceGaps(std::span<const uint32_t> sizes, const uint32_t* gaps,
+                 Run& run, size_t& codes) noexcept {
+  size_t code = 0;
+  size_t group = 0;
+  size_t group_gaps = 0;
+  size_t i = 0;
+  for (; i < sizes.size(); ++i) {
+    if constexpr (kChecked) {
+      group_gaps = (code / kGroupCodes == group ? group_gaps : 0) + gaps[i];
+      group = code / kGroupCodes;
+      if (group_gaps > kGroupGaps || code + sizes[i] > kRunCodes) {
+        break;
+      }
+    }
+    run.gaps[code] += static_cast<uint8_t>(gaps[i]);
+    code += sizes[i];
+  }
+  codes = code;
+  return i;
+}
+
 bool EndInsideEscape(const uint8_t* in,
                      std::span<const uint32_t> sizes) noexcept {
+  const auto* end = in;
+  bool ends_with_escape = false;
+  for (const size_t size : sizes) {
+    end += size;
+    ends_with_escape |= size != 0 && end[-1] == kEscape;
+  }
+  if (!ends_with_escape) [[likely]] {
+    return false;
+  }
   for (const size_t size : sizes) {
     size_t left = size;
     while (left != 0 && in[left - 1] == kEscape) {
@@ -1191,27 +1214,17 @@ bool EndInsideEscape(const uint8_t* in,
   return false;
 }
 
-IRS_NO_INLINE size_t DecompressRun(const Decoder& decoder, const uint8_t* in,
-                                   size_t codes,
-                                   std::span<const uint32_t> sizes,
-                                   const uint32_t* gaps,
-                                   uint8_t* IRS_RESTRICT out, size_t capacity,
-                                   uint32_t* ends) noexcept {
-  Run run;
-  std::memset(run.gaps, 0,
-              (codes / kRunSlack + 1) * kRunSlack * sizeof(run.gaps[0]));
-  size_t code = 0;
-  for (size_t i = 0; i < sizes.size(); ++i) {
-    run.gaps[code] += static_cast<uint16_t>(gaps[i]);
-    code += sizes[i];
-  }
+size_t DecompressRun(const Decoder& decoder, const uint8_t* in, size_t codes,
+                     std::span<const uint32_t> sizes, const uint32_t* gaps,
+                     Run& run, uint8_t* IRS_RESTRICT out, size_t capacity,
+                     uint32_t* ends) noexcept {
   Locate(decoder, in, codes, run);
   if (run.Position(codes) > capacity ||
       (run.escape_count != 0 && EndInsideEscape(in, sizes))) {
     return kCorrupt;
   }
   Place(decoder, in, codes, run, out);
-  code = 0;
+  size_t code = 0;
   size_t end = 0;
   for (size_t i = 0; i < sizes.size(); ++i) {
     code += sizes[i];
@@ -1224,13 +1237,13 @@ IRS_NO_INLINE size_t DecompressRun(const Decoder& decoder, const uint8_t* in,
 IRS_NO_INLINE size_t DecompressLastRun(const Decoder& decoder,
                                        const uint8_t* in, size_t codes,
                                        std::span<const uint32_t> sizes,
-                                       const uint32_t* gaps, uint8_t* out,
-                                       size_t capacity,
+                                       const uint32_t* gaps, Run& run,
+                                       uint8_t* out, size_t capacity,
                                        uint32_t* ends) noexcept {
   std::array<uint8_t, kRunCodes + kRunSlack> padded;
   std::memcpy(padded.data(), in, codes);
   std::memset(padded.data() + codes, 0, kRunSlack);
-  return DecompressRun(decoder, padded.data(), codes, sizes, gaps, out,
+  return DecompressRun(decoder, padded.data(), codes, sizes, gaps, run, out,
                        capacity, ends);
 }
 
@@ -1310,48 +1323,37 @@ Decompressed DecompressStrings(const Decoder& decoder,
                                std::span<const uint32_t> sizes,
                                const uint32_t* gaps, uint8_t* IRS_RESTRICT out,
                                size_t capacity, uint32_t* ends) noexcept {
+  if (sizes.size() < kMinRunStrings) {
+    return {};
+  }
   size_t codes = 0;
   size_t gap = 0;
   for (size_t i = 0; i < sizes.size(); ++i) {
     codes += sizes[i];
     gap += gaps[i];
   }
-  size_t strings = sizes.size();
-  if (codes > kRunCodes || gap > kRunGaps) {
-    codes = 0;
-    gap = 0;
-    strings = 0;
-    while (codes + sizes[strings] <= kRunCodes &&
-           gap + gaps[strings] <= kRunGaps) {
-      codes += sizes[strings];
-      gap += gaps[strings];
-      ++strings;
-    }
-  }
-  if (strings == 0) {
-    if (sizes.empty() || sizes[0] > in.size()) {
-      return {};
-    }
-    const size_t bytes = detail::DecompressEach(
-      in.data(), sizes.first(1), gaps, out, capacity, ends,
-      [&](const uint8_t* from, size_t size, uint8_t* to, size_t room)
-        IRS_FORCE_INLINE { return Decompress(decoder, from, size, to, room); });
-    return bytes == kCorrupt
-             ? Decompressed{}
-             : Decompressed{.strings = 1, .codes = sizes[0], .bytes = bytes};
-  }
-  if (codes > in.size()) {
+  if (gap * kGroupCodes > codes * kGroupGaps ||
+      (codes > kLongCodes * sizes.size() && !HasAvx512())) {
     return {};
   }
-  const size_t bytes =
-    in.size() - codes < kRunSlack
-      ? DecompressLastRun(decoder, in.data(), codes, sizes.first(strings), gaps,
-                          out, capacity, ends)
-      : DecompressRun(decoder, in.data(), codes, sizes.first(strings), gaps,
-                      out, capacity, ends);
-  return bytes == kCorrupt
-           ? Decompressed{}
-           : Decompressed{.strings = strings, .codes = codes, .bytes = bytes};
+  Run run;
+  std::memset(run.gaps, 0,
+              (std::min(codes, kRunCodes) / kRunSlack + 1) * kRunSlack);
+  const size_t strings = codes <= kRunCodes && gap <= kGroupGaps
+                           ? PlaceGaps<false>(sizes, gaps, run, codes)
+                           : PlaceGaps<true>(sizes, gaps, run, codes);
+  if (strings < kMinRunStrings) {
+    return {};
+  }
+  sizes = sizes.first(strings);
+  const size_t written =
+    codes > in.size() ? kCorrupt
+    : in.size() - codes < kRunSlack
+      ? DecompressLastRun(decoder, in.data(), codes, sizes, gaps, run, out,
+                          capacity, ends)
+      : DecompressRun(decoder, in.data(), codes, sizes, gaps, run, out,
+                      capacity, ends);
+  return {.strings = strings, .read = codes, .written = written};
 }
 
 size_t detail::DecompressClipped(const Decoder& decoder, const uint8_t* in,

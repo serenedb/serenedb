@@ -69,7 +69,7 @@ static idx_t FindLast(const char *data_ptr, idx_t input_size, const std::string 
 }
 
 template <class CB>
-static idx_t SplitPath(string_t input, const std::string &sep, CB &&emit) {
+static idx_t SplitPath(const string_t &input, const std::string &sep, CB &&emit) {
 	auto input_data = input.GetData();
 	auto input_size = input.GetSize();
 	if (!input_size) {
@@ -209,7 +209,7 @@ static void ParseDirpathFunction(DataChunk &args, ExpressionState &state, Vector
 
 	auto &heap = StringVector::GetStringHeap(result);
 	BinaryExecutor::Execute<string_t, string_t, string_t>(
-	    path, separator, result, [&](string_t input_path, string_t input_sep) {
+	    path, separator, result, [&](const string_t &input_path, const string_t &input_sep) {
 		    auto path = input_path.GetData();
 		    auto path_size = input_path.GetSize();
 		    auto sep = GetSeparator(input_sep.GetString());

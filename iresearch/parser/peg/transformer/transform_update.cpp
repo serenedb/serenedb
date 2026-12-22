@@ -82,20 +82,23 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(PE
 	return result;
 }
 
-std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetElementList(
-    PEGTransformer &transformer, std::vector<std::pair<std::string, std::unique_ptr<ParsedExpression>>> update_set_element) {
+std::unique_ptr<UpdateSetInfo>
+PEGTransformerFactory::TransformUpdateSetElementList(PEGTransformer &transformer,
+                                                     std::vector<UpdateSetElement> update_set_element) {
 	auto result = std::make_unique<UpdateSetInfo>();
 	for (auto &element : update_set_element) {
-		result->columns.emplace_back(std::move(element.first));
-		result->expressions.push_back(std::move(element.second));
+		result->columns.emplace_back(std::move(element.column));
+		result->column_locations.push_back(element.location);
+		result->expressions.push_back(std::move(element.expression));
 	}
 	return result;
 }
 
-std::pair<std::string, std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformUpdateSetElement(PEGTransformer &transformer, const std::string &update_set_column_target,
-                                                 std::unique_ptr<ParsedExpression> expression) {
-	return {update_set_column_target, std::move(expression)};
+UpdateSetElement PEGTransformerFactory::TransformUpdateSetElement(PEGTransformer &transformer,
+                                                                  const std::string &update_set_column_target,
+                                                                  std::unique_ptr<ParsedExpression> expression,
+                                                                  optional_idx query_location) {
+	return {update_set_column_target, std::move(expression), query_location};
 }
 
 std::string PEGTransformerFactory::TransformUpdateSetColumnTarget(PEGTransformer &transformer, const Identifier &column_name,

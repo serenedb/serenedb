@@ -106,7 +106,8 @@ std::string_view TransformPassword(ParseResult &opt) {
 	auto &list = opt.Cast<ListParseResult>();
 	auto &encryption = list.Child<OptionalParseResult>(0);
 	if (encryption.HasResult() && absl::EqualsIgnoreCase(FirstKeyword(encryption.GetResult()).keyword, "UNENCRYPTED")) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("UNENCRYPTED PASSWORD is no longer supported"), ERR_HINT("Remove UNENCRYPTED to store the password in encrypted form instead."));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("UNENCRYPTED PASSWORD is no longer supported"),
+		                ERR_HINT("Remove UNENCRYPTED to store the password in encrypted form instead."));
 	}
 	return list.GetChild(2).Cast<StringLiteralParseResult>().result;
 }

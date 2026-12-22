@@ -68,7 +68,9 @@ namespace {
     ERR_MSG("duplicate key value violates unique constraint \"",
             spec.constraint, "\""),
     ERR_DETAIL(text ? absl::StrCat("Key ", *text, " already exists.")
-                    : std::string{}));
+                    : std::string{}),
+    ERR_SCHEMA(table.ParentSchemaName().GetIdentifierName()),
+    ERR_TABLE(table.name.GetIdentifierName()), ERR_CONSTRAINT(spec.constraint));
 }
 
 [[noreturn]] void ThrowProposedTwice() {
@@ -88,7 +90,9 @@ namespace {
     ERR_CODE(ERRCODE_UNIQUE_VIOLATION),
     ERR_MSG("could not create unique index \"", spec.constraint, "\""),
     ERR_DETAIL(text ? absl::StrCat("Key ", *text, " is duplicated.")
-                    : std::string{"Duplicate keys exist."}));
+                    : std::string{"Duplicate keys exist."}),
+    ERR_SCHEMA(table.ParentSchemaName().GetIdentifierName()),
+    ERR_TABLE(table.name.GetIdentifierName()), ERR_CONSTRAINT(spec.constraint));
 }
 
 void AddChanged(StoreWrites& w, Tick snapshot,
@@ -117,7 +121,9 @@ void AddChanged(StoreWrites& w, Tick snapshot,
       !parent || duckdb::Check<duckdb::AclMode::See>(context, role, *parent)
         ? absl::StrCat("table \"", spec.referenced.GetIdentifierName(), "\"")
         : std::string{"another table"},
-      "."));
+      "."),
+    ERR_SCHEMA(table.ParentSchemaName().GetIdentifierName()),
+    ERR_TABLE(table.name.GetIdentifierName()), ERR_CONSTRAINT(spec.constraint));
 }
 
 [[noreturn]] void ThrowStillReferenced(duckdb::ClientContext& context,
@@ -143,7 +149,9 @@ void AddChanged(StoreWrites& w, Tick snapshot,
             "\" violates foreign key constraint \"",
             referencing.spec->constraint, "\" on table \"", child, "\""),
     ERR_DETAIL("Key ", key_text, "is still referenced from table \"", child,
-               "\"."));
+               "\"."),
+    ERR_SCHEMA(referencing.table->ParentSchemaName().GetIdentifierName()),
+    ERR_TABLE(child), ERR_CONSTRAINT(referencing.spec->constraint));
 }
 
 const duckdb::RoleAccess& WriterAccess(duckdb::ClientContext& context,

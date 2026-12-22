@@ -27,7 +27,8 @@ BindResult ConstantBinder::BindExpression(std::unique_ptr<ParsedExpression> &exp
 		                CURSOR_POS(expr.GetQueryLocation()));
 	}
 	case ExpressionClass::SUBQUERY:
-		THROW_SQL_ERROR(ERR_CODE(subquery_code), ERR_MSG(clause, " cannot contain subqueries"));
+		THROW_SQL_ERROR(ERR_CODE(subquery_code), ERR_MSG(clause, " cannot contain subqueries"),
+		                CURSOR_POS(expr.GetQueryLocation()));
 	case ExpressionClass::DEFAULT:
 		return BindUnsupportedExpression(expr, depth, ERRCODE_SYNTAX_ERROR,
 		                                 absl::StrCat(clause, " cannot contain DEFAULT clause"));

@@ -25,6 +25,7 @@
 #include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/expression_binder/select_binder.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/utils/pg/error_position.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -518,6 +519,8 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 				arguments.emplace_back(arg.GetName(), std::move(child));
 			}
 			FunctionBinder function_binder(binder);
+			const irs::ErrorPositionScope position {function.GetQueryLocation().offset,
+			                                        function.GetQueryLocation().length};
 			auto result =
 			    function_binder.BindScalarFunction(scalar, std::move(arguments), error, function.IsOperator(), &binder);
 			if (!result) {
@@ -569,6 +572,7 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 			                                                ConstantExpression::Boolean(true));
 		}
 		unnest_func->SetAlias(function.GetAlias().empty() ? function.FunctionName() : function.GetAlias());
+		unnest_func->SetQueryLocation(function.GetQueryLocation());
 		expr_ptr = std::move(unnest_func);
 		return BindExpression(expr_ptr, depth, false);
 	}
@@ -636,6 +640,7 @@ BindResult ExpressionBinder::BindFunction(FunctionExpression &function, ScalarFu
 	}
 
 	FunctionBinder function_binder(binder);
+	const irs::ErrorPositionScope position {function.GetQueryLocation().offset, function.GetQueryLocation().length};
 	auto result = function_binder.BindScalarFunction(func, std::move(arguments), error, function.IsOperator(), &binder);
 	if (!result) {
 		error.AddQueryLocation(function);
@@ -831,6 +836,7 @@ BindResult ExpressionBinder::BindLambdaFunction(const FunctionExpression &functi
 	}
 
 	FunctionBinder function_binder(binder);
+	const irs::ErrorPositionScope position {function.GetQueryLocation().offset, function.GetQueryLocation().length};
 	std::unique_ptr<Expression> result =
 	    function_binder.BindScalarFunction(func, std::move(children), error, function.IsOperator(), &binder);
 	if (!result) {
@@ -882,7 +888,9 @@ BindResult ExpressionBinder::BindAggregate(FunctionExpression &expr, AggregateFu
 }
 
 BindResult ExpressionBinder::BindWindow(FunctionExpression &expr, WindowFunctionCatalogEntry &function, idx_t depth) {
-	return BindUnsupportedExpression(expr, depth, ERRCODE_WRONG_OBJECT_TYPE, UnsupportedWindowMessage());
+	return BindUnsupportedExpression(
+	    expr, depth, ERRCODE_WRONG_OBJECT_TYPE,
+	    absl::StrCat("window function ", function.name.GetIdentifierName(), " requires an OVER clause"));
 }
 
 BindResult ExpressionBinder::BindUnnest(FunctionExpression &expr, idx_t depth, bool root_expression) {

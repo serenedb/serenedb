@@ -25,14 +25,17 @@
 #include <absl/synchronization/mutex.h>
 
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/planner/constraints/bound_not_null_constraint.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/parallel_for.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
@@ -249,15 +252,18 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
       const auto it = absl::c_find_if(gstate.patched, [&](const auto& column) {
         return column.index == index;
       });
-      if (it == gstate.patched.end()) {
+      if (it == gstate.patched.end() ||
+          !duckdb::VectorOperations::HasNull(chunk.data[it->input])) {
         continue;
       }
-      duckdb::DataChunk row;
-      row.InitializeEmpty(gstate.table.types);
-      row.data[index.index].Reference(chunk.data[it->input]);
-      row.SetCardinalityUnsafe(num_rows);
-      duckdb::TableCatalogEntry::VerifyRowConstraint(context.client, _table,
-                                                     *constraint, row);
+      const auto& column = _table.GetColumns().GetColumn(index).Name();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+                      ERR_MSG("NOT NULL constraint failed: ",
+                              duckdb::SQLIdentifier::ToString(_table.name), ".",
+                              duckdb::SQLIdentifier::ToString(column)),
+                      ERR_SCHEMA(_table.ParentSchemaName().GetIdentifierName()),
+                      ERR_TABLE(_table.name.GetIdentifierName()),
+                      ERR_COLUMN(column.GetIdentifierName()));
     }
     const auto positions =
       chunk.data[gstate.rowid.input_col_idx].Values<int64_t>();

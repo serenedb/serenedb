@@ -69,6 +69,7 @@ statement error (23514)
 INSERT INTO lxc_checked VALUES (3, 'sad', 'three words', 3);
 ----
 db error: ERROR: CHECK constraint failed on table "lxc_checked" with expression CHECK((len(ts_lexize(<slt:ignore>, tag)) = 1))
+DETAIL: Failing row contains (3, sad, three words, 3).
 
 
 connection after_crash

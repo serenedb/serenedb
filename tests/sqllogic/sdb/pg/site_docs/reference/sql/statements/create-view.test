@@ -180,13 +180,13 @@ WHERE total > 15;
 
 # DOCS_TEST: temporary_names
 
-statement error (3F000)
+statement error (42P16)
 CREATE TEMP VIEW public.small_orders AS
 SELECT id
 FROM orders
 WHERE total < 15;
 ----
-db error: ERROR: Schema with name public does not exist!
+db error: ERROR: cannot create temporary relation in non-temporary schema
 
 
 # DOCS_TEST: recursive

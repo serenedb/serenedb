@@ -153,6 +153,11 @@ ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext &context, const V
 			footer_key = keys.GetKey(footer_key_name);
 		} else if (struct_key == "footer_key_value") {
 			footer_key = StringValue::Get(children[i].DefaultCastAs(LogicalType::BLOB));
+			if (!ParquetCrypto::ValidKey(footer_key)) {
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				    ERR_MSG("Invalid AES key. Must have a length of 128, 192, or 256 bits (16, 24, or 32 bytes)"));
+			}
 		} else if (struct_key == "column_keys") {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 			                ERR_MSG("Parquet encryption_config column_keys not yet implemented"));

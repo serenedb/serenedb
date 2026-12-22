@@ -171,9 +171,8 @@ TO ExactNumericCast(double val) {
 #if defined(DEBUG) || defined(UNSAFE_NUMERIC_CAST)
 	if (val != double(res)) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-		                ERR_MSG("Information loss on double cast: value ", std::to_string(val),
-		                        " outside of target range [", std::to_string(double(res)), ", ",
-		                        std::to_string(double(res)), "]"));
+		                ERR_MSG("Information loss on double cast: value ", val, " outside of target range [",
+		                        double(res), ", ", double(res), "]"));
 	}
 #endif
 	return res;
@@ -185,9 +184,8 @@ TO ExactNumericCast(float val) {
 #if defined(DEBUG) || defined(UNSAFE_NUMERIC_CAST)
 	if (val != float(res)) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-		                ERR_MSG("Information loss on float cast: value ", std::to_string(val),
-		                        " outside of target range [", std::to_string(float(res)), ", ",
-		                        std::to_string(float(res)), "]"));
+		                ERR_MSG("Information loss on float cast: value ", val, " outside of target range [",
+		                        float(res), ", ", float(res), "]"));
 	}
 #endif
 	return res;

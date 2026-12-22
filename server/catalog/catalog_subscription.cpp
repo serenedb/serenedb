@@ -811,6 +811,11 @@ void SereneDBCatalog::DropSubscription(duckdb::CatalogTransaction transaction,
     *this, transaction, info.GetQualifiedName().Name(),
     info.if_not_found != duckdb::OnEntryNotFound::THROW_EXCEPTION);
   if (!subscription) {
+    transaction.GetContext().NoticeUser(
+      ERRCODE_SUCCESSFUL_COMPLETION,
+      absl::StrCat("subscription \"",
+                   info.GetQualifiedName().Name().GetIdentifierName(),
+                   "\" does not exist, skipping"));
     return;
   }
   if (!subscription->Config().slot_name.empty()) {

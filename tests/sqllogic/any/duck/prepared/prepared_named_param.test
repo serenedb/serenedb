@@ -33,8 +33,31 @@ execute q01(4, 2, 0)
 statement error (0A000) Mixing named and positional parameters is not supported yet
 prepare q02 as select $1, $param, $2;
 
-statement error (0A000) Only scalar parameters, named parameters or NULL supported for EXECUTE
+onlyif duckdb
+statement error
 execute q01(a, 2, 0)
+----
+<REGEX>:.*Only scalar parameters, named parameters or NULL supported for EXECUTE.*
+
+
+skipif duckdb
+statement error (42601)
+execute q01(a, 2, 0)
+
+
+skipif duckdb
+statement error (42703)
+execute q01(a, 2)
+----
+db error: ERROR: EXECUTE statement cannot contain column names
+
+
+skipif duckdb
+statement error (0A000)
+execute q01((SELECT 1), 2)
+----
+db error: ERROR: EXECUTE statement cannot contain subqueries
+
 
 # missing named parameters must be reported in declaration order, not hash order
 statement ok

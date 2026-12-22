@@ -125,7 +125,7 @@ std::unique_ptr<duckdb::FunctionData> BindCopyTo(
     duckdb::ParseCopyFormatOptions(Format, false, input.info.options);
   duckdb::CheckCopyFormatOptions(options, false);
   duckdb::AppendCompressionExtension(input.file_extension, options.compression);
-  auto formats = CopyFieldFormats(options, names);
+  auto formats = CopyFieldFormats(options, input.info, names);
   return std::make_unique<PgTextCopyBindData>(
     sql_types, std::move(options), input.query_names, std::move(formats));
 }
@@ -178,15 +178,17 @@ void SetCopyFormat(irs::pg::SerializationContext& context,
 }
 
 std::vector<irs::pg::VarFormat> CopyFieldFormats(
-  const duckdb::CopyFormatOptions& options,
+  const duckdb::CopyFormatOptions& options, const duckdb::CopyInfo& info,
   const std::vector<duckdb::Identifier>& names) {
   if (options.format == duckdb::CopyFormat::TEXT) {
     return std::vector<irs::pg::VarFormat>(names.size(),
                                            irs::pg::VarFormat::CopyText);
   }
-  const auto quoted =
-    duckdb::CopyColumnMask(options.force_quote, names, "FORCE_QUOTE",
-                           duckdb::CopyDialectKind::PG_COPY);
+  const duckdb::CopyRelation relation{
+    info.GetQualifiedName().Name().GetIdentifierName(), names};
+  const auto quoted = duckdb::CopyColumnMask(
+    options.force_quote, names, "FORCE_QUOTE", duckdb::CopyDialectKind::PG_COPY,
+    true, info.select_list.empty() ? &relation : nullptr);
   std::vector<irs::pg::VarFormat> formats(names.size(),
                                           irs::pg::VarFormat::CopyCsv);
   for (size_t column = 0; column < quoted.size(); ++column) {

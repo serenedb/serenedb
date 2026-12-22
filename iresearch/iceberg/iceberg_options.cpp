@@ -26,7 +26,9 @@ IcebergOptions::IcebergOptions(named_argument_map_t &named_parameters) : Iceberg
 			auto value = StringValue::Get(kv.second);
 			auto string_substitutions = IcebergUtils::CountOccurrences(value, "%s");
 			if (string_substitutions != 2) {
-				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(StringUtil::Format("'version_name_format' has to contain two occurrences of '%s' in it, found %d", value, string_substitutions)));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("'version_name_format' has to contain two occurrences of '%s' in it, found ",
+				                        string_substitutions));
 			}
 			version_name_format = value;
 		} else if (loption == "snapshot_from_id") {

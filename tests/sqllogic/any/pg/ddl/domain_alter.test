@@ -43,6 +43,12 @@ ALTER DOMAIN e_not_dom SET SCHEMA s_dom_move;
 statement error (42809) db error: ERROR: e_not_dom is not a domain
 ALTER DOMAIN e_not_dom OWNER TO CURRENT_USER;
 
+statement error (42809) db error: ERROR: "e_not_dom" is not a domain
+GRANT USAGE ON DOMAIN e_not_dom TO PUBLIC;
+
+statement error (42809) db error: ERROR: "e_not_dom" is not a domain
+DROP DOMAIN e_not_dom;
+
 statement ok
 CREATE DOMAIN d_move AS int4 CHECK (VALUE > 0);
 

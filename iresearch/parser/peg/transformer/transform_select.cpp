@@ -1171,7 +1171,7 @@ PEGTransformerFactory::FinalizeWindowDefinitionTrampoline(PEGTransformer &transf
 	auto window_function = process.TakeResult<std::unique_ptr<WindowExpression>>(0);
 	transformer.in_window_definition = false;
 	auto window_name = list_pr.Child<IdentifierParseResult>(0).identifier;
-	transformer.RegisterWindowClause(window_name, *window_function);
+	transformer.RegisterWindowClause(window_name, list_pr.GetChild(2).location, *window_function);
 	std::unique_ptr<ParsedExpression> result = std::move(window_function);
 	return transformer.MakeResult<std::unique_ptr<ParsedExpression>>(std::move(result));
 }
@@ -1363,7 +1363,8 @@ PEGTransformerFactory::TransformSelectClause(PEGTransformer &transformer, std::o
 	}
 	if (select_into_clause) {
 		if (transformer.select_depth > 1 || transformer.select_into_target) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("SELECT ... INTO is not allowed here"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("SELECT ... INTO is not allowed here"),
+			                CURSOR_POS((*select_into_clause)->query_location));
 		}
 		transformer.select_into_target = std::move(*select_into_clause);
 	}
@@ -1736,15 +1737,32 @@ PEGTransformerFactory::TransformWindowClause(PEGTransformer &transformer,
 	return window_definition;
 }
 
+static SampleMethod SampleMethodFromName(const Identifier &name) {
+	const auto &method_name = name.GetIdentifierName();
+	const auto method = magic_enum::enum_cast<SampleMethod>(method_name, magic_enum::case_insensitive);
+	if (!method || *method == SampleMethod::INVALID) {
+		std::vector<std::string> methods;
+		for (const auto value : magic_enum::enum_values<SampleMethod>()) {
+			if (value != SampleMethod::INVALID) {
+				methods.emplace_back(magic_enum::enum_name(value));
+			}
+		}
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("tablesample method ", method_name, " does not exist",
+		                        StringUtil::CandidatesMessage(StringUtil::TopNJaroWinkler(methods, method_name),
+		                                                      "Candidates")));
+	}
+	return *method;
+}
+
 SampleMethod PEGTransformerFactory::TransformSampleFunction(PEGTransformer &transformer, const Identifier &col_id) {
-	return EnumFromString<SampleMethod>(col_id.GetIdentifierName());
+	return SampleMethodFromName(col_id);
 }
 
 std::pair<SampleMethod, optional_idx>
 PEGTransformerFactory::TransformSampleProperties(PEGTransformer &transformer, const Identifier &col_id,
                                                  const std::optional<optional_idx> &sample_seed) {
-	return std::make_pair(EnumFromString<SampleMethod>(col_id.GetIdentifierName()),
-	                 sample_seed ? *sample_seed : optional_idx());
+	return std::make_pair(SampleMethodFromName(col_id), sample_seed ? *sample_seed : optional_idx());
 }
 
 optional_idx PEGTransformerFactory::TransformRepeatableSample(PEGTransformer &transformer,

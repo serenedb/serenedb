@@ -277,7 +277,7 @@ static bool TextToInet(Vector &text, idx_t count, optional_ptr<const SelectionVe
 			const auto message = absl::StrCat("invalid cidr value: \"", input.AsView(), "\"");
 			if (!parameters.error_message) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(message),
-				                ERR_DETAIL("Value has bits set to right of mask."));
+				                ERR_DETAIL("Value has bits set to right of mask."), CURSOR_POS(parameters.query_location));
 			}
 			HandleCastError::AssignError(message, parameters);
 			out.SetNull(row);

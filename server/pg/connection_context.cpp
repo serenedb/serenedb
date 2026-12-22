@@ -523,6 +523,13 @@ void ConnectionContext::CommitVariables() noexcept {
 
 void ConnectionContext::ValidateIsolationLevel(
   duckdb::TransactionIsolationLevel level) {
+  if (IsExplicitTransaction() && HadQueryInTransaction() &&
+      level != GetIsolationLevel()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
+      ERR_MSG(
+        "SET TRANSACTION ISOLATION LEVEL must be called before any query"));
+  }
   if (level != duckdb::TransactionIsolationLevel::READ_COMMITTED &&
       level != duckdb::TransactionIsolationLevel::REPEATABLE_READ) {
     THROW_SQL_ERROR(
@@ -531,13 +538,23 @@ void ConnectionContext::ValidateIsolationLevel(
               "\" is not supported"),
       ERR_HINT("Available values: repeatable read, read committed."));
   }
-  if (IsExplicitTransaction() && HadQueryInTransaction() &&
-      level != GetIsolationLevel()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
-      ERR_MSG(
-        "SET TRANSACTION ISOLATION LEVEL must be called before any query"));
+}
+
+bool ConnectionContext::SendsNotice(irs::pg::NoticeLevel level) {
+  if (level == irs::pg::NoticeLevel::Info) {
+    return true;
   }
+  const auto threshold = Get("client_min_messages");
+  if (!threshold) {
+    return true;
+  }
+  if (absl::EqualsIgnoreCase(*threshold, "error")) {
+    return false;
+  }
+  if (absl::EqualsIgnoreCase(*threshold, "warning")) {
+    return level == irs::pg::NoticeLevel::Warning;
+  }
+  return true;
 }
 
 uint64_t ConnectionContext::GlobalSettingsEpoch() noexcept {

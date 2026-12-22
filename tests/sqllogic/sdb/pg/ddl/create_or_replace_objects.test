@@ -3514,6 +3514,7 @@ statement error (23514)
 INSERT INTO coro_mchk_t VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "coro_mchk_t" with expression CHECK(coro_mchk(a))
+DETAIL: Failing row contains (-1).
 
 
 statement ok
@@ -3528,6 +3529,7 @@ statement error (23514)
 INSERT INTO coro_mchk_t VALUES (-10);
 ----
 db error: ERROR: CHECK constraint failed on table "coro_mchk_t" with expression CHECK(coro_mchk(a))
+DETAIL: Failing row contains (-10).
 
 
 query

@@ -450,7 +450,8 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 			}
 			if (status == "cancelled") {
 				active_plan_id.reset();
-				THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"),
+				                ERR_DETAIL("Iceberg server-side scan planning was cancelled by the server"));
 			}
 			if (status != "submitted") {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Unknown Iceberg server-side scan-planning status '", status, "'"));

@@ -380,7 +380,7 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameWithManyDots
 		auto &column_name = names[table_index + 1];
 		for (auto &alias : GetTableQualifications(names, table_index)) {
 			ErrorData attempt_error;
-			auto binding = binder.GetMatchingBinding(alias, column_name, attempt_error);
+			auto binding = binder.GetMatchingBinding(alias, column_name, attempt_error, col_ref.GetQueryLocation());
 			if (binding) {
 				struct_extract_start = table_index + 2;
 				return binder.bind_context.CreateColumnReference(binding->GetBindingAlias(), column_name);
@@ -525,7 +525,8 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameInternal(Col
 		// -> part1 is a column, part2 is a property of that column (i.e. struct_extract)
 
 		// first check if part1 is a table, and part2 is a standard column name
-		auto binding = binder.GetMatchingBinding(col_ref.ColumnNames()[0], col_ref.ColumnNames()[1], error);
+		auto binding = binder.GetMatchingBinding(col_ref.ColumnNames()[0], col_ref.ColumnNames()[1], error,
+		                                         col_ref.GetQueryLocation());
 		if (binding) {
 			// it is! return the column reference directly
 			if (col_ref.IsMacroArgument()) {

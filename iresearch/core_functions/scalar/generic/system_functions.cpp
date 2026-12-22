@@ -6,6 +6,7 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/main/database_manager.hpp"
@@ -74,7 +75,7 @@ std::unique_ptr<FunctionData> CurrentSchemasBind(BindScalarFunctionInput &input)
 	auto &context = input.GetClientContext();
 	auto &arguments = input.GetArguments();
 	if (arguments[0]->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("current_schemas requires a boolean input"));
+		arguments[0] = BoundCastExpression::AddCastToType(context, std::move(arguments[0]), LogicalType::BOOLEAN);
 	}
 	Value schema_value = input.GetConstant(0);
 	Value result_val;

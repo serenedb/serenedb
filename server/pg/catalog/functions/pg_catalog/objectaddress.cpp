@@ -527,8 +527,9 @@ void PgDescribeObjectFunction(duckdb::DataChunk& args,
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
   ForEachObject(args, [&](const std::optional<ObjectAddress>& object) {
-    const auto identity =
-      object ? IdentifyObject(session, *object) : std::nullopt;
+    const auto identity = object && (object->classid != 0 || object->objid != 0)
+                            ? IdentifyObject(session, *object)
+                            : std::nullopt;
     if (!identity || !identity->description) {
       writer.WriteNull();
       return;

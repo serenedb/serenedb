@@ -7,7 +7,8 @@ namespace duckdb {
 SourceResultType PhysicalCreateTokenizer::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
                                                           OperatorSourceInput &input) const {
 	auto &catalog = Catalog::GetCatalog(context.client, info->GetQualifiedName().Catalog());
-	catalog.CreateTokenizer(context.client, *info);
+	Catalog::NoticeSkippedCreate(context.client, *info, catalog.CreateTokenizer(context.client, *info),
+	                             info->GetQualifiedName().Name());
 	return SourceResultType::FINISHED;
 }
 

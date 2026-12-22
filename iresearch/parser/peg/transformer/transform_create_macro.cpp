@@ -49,7 +49,10 @@ static void ReplacePositionalParams(std::unique_ptr<ParsedExpression> &expr, con
 		const auto &param_id = param.Identifier().GetIdentifierName();
 		idx_t idx = 0;
 		auto [ptr, ec] = fast_float::from_chars(param_id.data(), param_id.data() + param_id.size(), idx);
-		if (ec == std::errc() && ptr == param_id.data() + param_id.size() && idx >= 1 && idx <= param_names.size()) {
+		if (ec == std::errc() && ptr == param_id.data() + param_id.size()) {
+			if (idx < 1 || idx > param_names.size()) {
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER), ERR_MSG("there is no parameter $", idx));
+			}
 			auto replacement =
 			    std::make_unique<ColumnRefExpression>(param_names[idx - 1], Identifier(DummyBinding::DUMMY_NAME));
 			replacement->SetAlias(expr->GetAlias());
@@ -70,9 +73,6 @@ static void ReplacePositionalParamsInQuery(QueryNode &node, const std::vector<Id
 }
 
 static void ApplyPositionalParamRewrite(MacroFunction &macro) {
-	if (macro.parameters.empty()) {
-		return;
-	}
 	std::vector<Identifier> param_name_list;
 	for (auto &p : macro.parameters) {
 		if (p->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
@@ -183,6 +183,13 @@ static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResu
 		} else if (decorator_name == "LanguageClause") {
 			const std::string language = decorator_choice.Cast<ListParseResult>().Child<IdentifierParseResult>(1).identifier;
 			if (!absl::EqualsIgnoreCase(language, "sql")) {
+				const bool builtin_language = absl::EqualsIgnoreCase(language, "plpgsql") ||
+				                              absl::EqualsIgnoreCase(language, "c") ||
+				                              absl::EqualsIgnoreCase(language, "internal");
+				if (!builtin_language) {
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+					                ERR_MSG("language \"", language, "\" does not exist"));
+				}
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 				                ERR_MSG("language \"", language, "\" is not supported"));
 			}
@@ -222,8 +229,10 @@ static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResu
 			for (const std::string_view entry : set_config) {
 				const auto key = Settings::ConfigKey(entry);
 				if (!absl::EqualsIgnoreCase(key, "search_path")) {
-					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("SET of parameter \"", absl::AsciiStrToLower(key),
-					                        "\" on a function is not supported"), ERR_DETAIL("A function can set only search_path."));
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("SET of parameter \"", absl::AsciiStrToLower(key),
+					                        "\" on a function is not supported"),
+					                ERR_DETAIL("A function can set only search_path."));
 				}
 				macro_function.config = {absl::StrCat("search_path", entry.substr(key.size()))};
 				info.has_config = true;

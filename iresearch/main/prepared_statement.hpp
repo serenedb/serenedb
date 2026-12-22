@@ -185,7 +185,8 @@ public:
 			    ClientConfig::GetConfig(*context).GetUserVariable(identifier, variable_value)) {
 				continue;
 			}
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER), ERR_MSG(MissingValuesException(expected, provided, context)));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
+			                ERR_MSG(MissingValuesException(expected, provided, context)));
 		}
 	}
 

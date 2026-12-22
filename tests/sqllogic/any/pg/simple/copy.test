@@ -197,14 +197,11 @@ id	name	iq	iamdegenereted
 3	babsky	993	1224
 
 
-onlyif postgres
 statement error (42P10)
 COPY varus(iamdegenereted) FROM '${__TEST_DIR__}/lmao';
-
-
-skipif postgres
-statement error (428C9)
-COPY varus(iamdegenereted) FROM '${__TEST_DIR__}/lmao';
+----
+db error: ERROR: column "iamdegenereted" is a generated column
+DETAIL: Generated columns cannot be used in COPY.
 
 
 skipif postgres

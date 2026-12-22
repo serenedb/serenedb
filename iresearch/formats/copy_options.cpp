@@ -56,6 +56,9 @@ std::string OptionText(const std::vector<Value> &values) {
 }
 
 char OptionChar(const std::vector<Value> &values, std::string_view what) {
+	if (values.empty()) {
+		ThrowCopyError(ERRCODE_SYNTAX_ERROR, absl::StrCat(what, " requires a parameter"));
+	}
 	const auto text = OptionText(values);
 	if (text.size() != 1) {
 		ThrowCopyError(ERRCODE_FEATURE_NOT_SUPPORTED,
@@ -311,6 +314,9 @@ CsvOptionValue ParsePostgresOption(const CopyDialect &dialect, const Identifier 
 		return option;
 	}
 	if (key == "encoding") {
+		if (values.empty()) {
+			ThrowCopyError(ERRCODE_SYNTAX_ERROR, "encoding requires a parameter");
+		}
 		return TextOption(CopyOptionId::ENCODING, CopyEncodingName(OptionText(values), true));
 	}
 	if (key == "rendering") {
@@ -742,16 +748,7 @@ void CheckPostgres(const CopyDialect &dialect, const CopyFormatOptions &options)
 	if (csv && options.quote != '\0' && options.delimiter == options.quote) {
 		ThrowInvalid("COPY delimiter and quote must be different");
 	}
-	const auto check_columns = [&](const CopyColumns &columns, std::string_view option, bool allowed_from,
-	                               int errcode) {
-		if ((columns.all || !columns.names.empty()) && from != allowed_from) {
-			ThrowCopyError(errcode,
-			               absl::StrCat("COPY ", option, " cannot be used with ", from ? "COPY FROM" : "COPY TO"));
-		}
-	};
-	check_columns(options.force_quote, "FORCE_QUOTE", false, ERRCODE_FEATURE_NOT_SUPPORTED);
-	check_columns(options.force_not_null, "FORCE_NOT_NULL", true, ERRCODE_INVALID_PARAMETER_VALUE);
-	check_columns(options.force_null, "FORCE_NULL", true, ERRCODE_INVALID_PARAMETER_VALUE);
+	CheckCopyForceDirection(options, from);
 	if (options.null_str.find(options.delimiter) != std::string::npos) {
 		ThrowInvalid("COPY delimiter character must not appear in the NULL specification");
 	}
@@ -1142,6 +1139,19 @@ void CheckCopyFormatOptions(const CopyFormatOptions &options, bool from) {
 	CheckCopyOptions(CopyDialect::ForPostgres(options.format, from), view);
 }
 
+void CheckCopyForceDirection(const CopyFormatOptions &options, bool from) {
+	const auto check_columns = [&](const CopyColumns &columns, std::string_view option, bool allowed_from,
+	                               int errcode) {
+		if ((columns.all || !columns.names.empty()) && from != allowed_from) {
+			ThrowCopyError(errcode,
+			               absl::StrCat("COPY ", option, " cannot be used with ", from ? "COPY FROM" : "COPY TO"));
+		}
+	};
+	check_columns(options.force_quote, "FORCE_QUOTE", false, ERRCODE_FEATURE_NOT_SUPPORTED);
+	check_columns(options.force_not_null, "FORCE_NOT_NULL", true, ERRCODE_INVALID_PARAMETER_VALUE);
+	check_columns(options.force_null, "FORCE_NULL", true, ERRCODE_INVALID_PARAMETER_VALUE);
+}
+
 void NormalizeCopyErrorOptions(identifier_map_t<std::vector<Value>> &options) {
 	auto on_error = options.find("on_error");
 	if (on_error != options.end()) {
@@ -1188,7 +1198,7 @@ CopyLogVerbosity ParseCopyLogVerbosity(const std::vector<Value> &values) {
 }
 
 std::vector<bool> CopyColumnMask(const CopyColumns &columns, const std::vector<Identifier> &names, const Identifier &option,
-                            CopyDialectKind dialect, bool require_all) {
+                            CopyDialectKind dialect, bool require_all, const CopyRelation *relation) {
 	if (!columns.all && columns.names.empty()) {
 		return {};
 	}
@@ -1200,8 +1210,19 @@ std::vector<bool> CopyColumnMask(const CopyColumns &columns, const std::vector<I
 				continue;
 			}
 			if (dialect == CopyDialectKind::PG_COPY) {
-				ThrowCopyError(ERRCODE_INVALID_COLUMN_REFERENCE,
-				               absl::StrCat(option.GetIdentifierName(), " column \"", name, "\" not referenced by COPY"));
+				for (auto &listed : columns.names) {
+					if (!relation || FindCopyColumn(relation->columns, listed).IsValid()) {
+						continue;
+					}
+					if (relation->name.empty()) {
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+						                ERR_MSG("column \"", listed, "\" does not exist"));
+					}
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+					                ERR_MSG("column \"", listed, "\" of relation \"", relation->name, "\" does not exist"));
+				}
+				ThrowCopyError(ERRCODE_INVALID_COLUMN_REFERENCE, absl::StrCat(option.GetIdentifierName(), " column \"",
+				                                                               name, "\" not referenced by COPY"));
 			}
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
 			                ERR_MSG(SQLQuotedIdentifier::ToString(option), " expected to find ", name,

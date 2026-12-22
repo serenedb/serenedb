@@ -345,11 +345,12 @@ static void VerifySchemaEvolution(const IcebergTableMetadata &table_metadata, co
 	int32_t sort_order_id;
 	auto sort_order_field = FindCurrentSortOrderFieldBySourceId(table_metadata, column.id, sort_order_id);
 	if (sort_order_field) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG(absl::StrCat(
-		    "Column '", column.name, "' of type '", original_type.ToString(), "' can't be altered to type '",
-		    target_type.ToString(), "' (there is a sort order that refers to the column (sort_order_id: ", sort_order_id,
-		    ", transform: ", sort_order_field->transform.RawType(), ", direction: ", sort_order_field->direction,
-		    ", null_order: ", sort_order_field->null_order, "))")));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG("Column '", column.name, "' of type '", original_type.ToString(), "' can't be altered to type '",
+		            target_type.ToString(), "' (there is a sort order that refers to the column (sort_order_id: ",
+		            sort_order_id, ", transform: ", sort_order_field->transform.RawType(),
+		            ", direction: ", sort_order_field->direction, ", null_order: ", sort_order_field->null_order, "))"));
 	}
 	switch (original_type.id()) {
 	case LogicalTypeId::SQLNULL: {
@@ -477,7 +478,9 @@ IcebergColumnDefinition &ResolveColumn(T &alter_table_info, const std::shared_pt
 
 	auto column_p = new_schema->GetMutableFromPath({column_name}, nullptr);
 	if (!column_p) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG(StringUtil::Format("Binder Error: Table \"%s\" does not have a column with name \"%s\"", alter_table_info.GetAlterEntryData().GetQualifiedName().ToString(), column_name)));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+		                ERR_MSG("Table \"", alter_table_info.GetAlterEntryData().GetQualifiedName().ToString(),
+		                        "\" does not have a column with name \"", column_name.GetIdentifierName(), "\""));
 	}
 	auto &column = *column_p;
 	return column;
@@ -879,7 +882,9 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 
 		auto column_p = new_schema->GetMutableFromPath({column_name}, nullptr);
 		if (!column_p) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG(StringUtil::Format("Binder Error: Table \"%s\" does not have a column with name \"%s\"", table_entry.name.GetIdentifierName(), column_name.GetIdentifierName())));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+			                ERR_MSG("Table \"", table_entry.name.GetIdentifierName(),
+			                        "\" does not have a column with name \"", column_name.GetIdentifierName(), "\""));
 		}
 		auto &column = *column_p;
 

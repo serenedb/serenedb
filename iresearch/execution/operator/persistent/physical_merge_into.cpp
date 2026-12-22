@@ -418,7 +418,9 @@ public:
 			return;
 		}
 		if (on_conflict_update) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CARDINALITY_VIOLATION), ERR_MSG("ON CONFLICT DO UPDATE command cannot affect row a second time"), ERR_HINT("Ensure that no rows proposed for insertion within the same command have duplicate "
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
+			                ERR_MSG("ON CONFLICT DO UPDATE command cannot affect row a second time"),
+			                ERR_HINT("Ensure that no rows proposed for insertion within the same command have duplicate "
 			                         "constrained values."));
 		}
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),

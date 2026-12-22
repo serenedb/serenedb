@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/text_form.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/datetime.hpp"
@@ -25,6 +26,7 @@ enum class TimestampCastResult : uint8_t {
 	ERROR_INCORRECT_FORMAT,
 	ERROR_NON_UTC_TIMEZONE,
 	ERROR_RANGE,
+	ERROR_TZ_DISPLACEMENT,
 	STRICT_UTC
 };
 
@@ -180,7 +182,7 @@ public:
 	DUCKDB_API static TimestampComponents GetComponents(timestamp_t timestamp);
 
 	DUCKDB_API static bool TryParseUTCOffset(const char *str, idx_t &pos, idx_t len, int &hh, int &mm, int &ss,
-	                                         bool strict = true);
+	                                         bool strict = true, optional_ptr<TextFailure> failure = nullptr);
 
 	DUCKDB_API static std::string FormatError(std::string_view str);
 	DUCKDB_API static std::string FormatError(string_t str);
@@ -188,6 +190,7 @@ public:
 	DUCKDB_API static std::string UnsupportedTimezoneError(string_t str);
 	DUCKDB_API static std::string RangeError(std::string_view str);
 	DUCKDB_API static std::string RangeError(string_t str);
+	DUCKDB_API static std::string DisplacementError(std::string_view str);
 };
 
 } // namespace duckdb

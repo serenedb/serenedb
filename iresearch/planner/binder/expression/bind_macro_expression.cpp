@@ -1565,9 +1565,8 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 	auto &macro_def = macro_func.macros[bind_result.function_idx.GetIndex()]->Cast<ScalarMacroFunction>();
 	if (macro_def.is_procedure) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-		                ERR_MSG(function.FunctionName().GetIdentifierName(),
-		                        "() is a procedure\nHINT: To call a procedure, use CALL."),
-		                CURSOR_POS(function.GetQueryLocation()));
+		                ERR_MSG(function.FunctionName().GetIdentifierName(), "() is a procedure"),
+		                ERR_HINT("To call a procedure, use CALL."), CURSOR_POS(function.GetQueryLocation()));
 	}
 	const bool owned = PermissionsOf(macro_func).owner != 0;
 	binder.Execute(macro_func, macro_def);

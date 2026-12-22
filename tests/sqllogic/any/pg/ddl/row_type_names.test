@@ -38,13 +38,7 @@ statement ok
 CREATE TYPE rtn_composite AS (a int);
 
 
-onlyif postgres
-statement error (42P07) (?i)(relation|type) (with name )?"rtn_composite" already exists
-CREATE TABLE rtn_composite (a int);
-
-
-skipif postgres
-statement error (42710) (?i)(relation|type) (with name )?"rtn_composite" already exists
+statement error (42P07) relation "rtn_composite" already exists
 CREATE TABLE rtn_composite (a int);
 
 

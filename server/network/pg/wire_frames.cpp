@@ -278,8 +278,66 @@ void WriteCommandComplete(message::Buffer& out, const sdb::pg::CommandTag& tag,
   });
 }
 
+namespace {
+
+size_t ErrorPosition(std::string_view query, uint32_t offset) {
+  if (query.empty()) {
+    return size_t{offset} + 1;
+  }
+  query = query.substr(0, offset);
+  return absl::c_count_if(
+           query,
+           [](char c) { return (static_cast<uint8_t>(c) & 0xC0) != 0x80; }) +
+         1;
+}
+
+std::string_view FileName(std::string_view path) {
+  const auto slash = path.rfind('/');
+  return slash == std::string_view::npos ? path : path.substr(slash + 1);
+}
+
+std::string RoutineName(std::string_view function) {
+  static constexpr std::string_view kAnonymous = "(anonymous namespace)::";
+  std::string name;
+  for (size_t start = 0;;) {
+    const auto anonymous = function.find(kAnonymous, start);
+    if (anonymous == std::string_view::npos) {
+      name.append(function.substr(start));
+      break;
+    }
+    name.append(function.substr(start, anonymous - start));
+    start = anonymous + kAnonymous.size();
+  }
+  static constexpr std::string_view kOperator = "::operator";
+  int depth = 0;
+  size_t begin = 0;
+  size_t end = name.size();
+  for (size_t i = 0; i < name.size() && end == name.size(); ++i) {
+    if (depth == 0 && std::string_view{name}.substr(i).starts_with(kOperator)) {
+      i += kOperator.size();
+      if (std::string_view{name}.substr(i).starts_with("()")) {
+        i += 2;
+      }
+      i = std::min(name.find('(', i), name.size());
+      end = i;
+    } else if (name[i] == '<') {
+      ++depth;
+    } else if (name[i] == '>') {
+      --depth;
+    } else if (name[i] == '(' && depth == 0) {
+      end = i;
+    } else if (name[i] == ' ' && depth == 0) {
+      begin = i + 1;
+    }
+  }
+  return name.substr(begin, end - begin);
+}
+
+}  // namespace
+
 void WriteDiagnostic(message::Buffer& out, char type, std::string_view severity,
-                     const irs::pg::SqlErrorData& data) {
+                     const irs::pg::SqlErrorData& data,
+                     std::string_view query = {}) {
   char sql_state[irs::pg::kSqlStateSize];
   irs::pg::UnpackSqlState(sql_state, data.errcode);
   WriteFrame(out, type, [&](message::Writer& w) {
@@ -297,15 +355,31 @@ void WriteDiagnostic(message::Buffer& out, char type, std::string_view severity,
       WriteNoticeField(w, 'W', data.context);
     }
     if (data.location.IsValid()) {
-      WriteNoticeField(w, 'P', absl::StrCat(size_t{data.location.offset} + 1));
+      WriteNoticeField(
+        w, 'P', absl::StrCat(ErrorPosition(query, data.location.offset)));
+    }
+    for (const auto& [tag, name] :
+         {std::pair{'s', &data.schema_name}, std::pair{'t', &data.table_name},
+          std::pair{'c', &data.column_name},
+          std::pair{'d', &data.datatype_name},
+          std::pair{'n', &data.constraint_name}}) {
+      if (!name->empty()) {
+        WriteNoticeField(w, tag, *name);
+      }
+    }
+    if (data.source.line() != 0) {
+      WriteNoticeField(w, 'F', FileName(data.source.file_name()));
+      WriteNoticeField(w, 'L', absl::StrCat(data.source.line()));
+      WriteNoticeField(w, 'R', RoutineName(data.source.function_name()));
     }
     w.Write(kNull);
   });
 }
 
 void WriteErrorResponse(message::Buffer& out,
-                        const irs::pg::SqlErrorData& error) {
-  WriteDiagnostic(out, PQ_MSG_ERROR_RESPONSE, "ERROR", error);
+                        const irs::pg::SqlErrorData& error,
+                        std::string_view query) {
+  WriteDiagnostic(out, PQ_MSG_ERROR_RESPONSE, "ERROR", error, query);
 }
 
 void WriteFatalResponse(message::Buffer& out,
@@ -321,6 +395,8 @@ std::string_view NoticeSeverity(irs::pg::NoticeLevel level) {
       return "NOTICE";
     case irs::pg::NoticeLevel::Warning:
       return "WARNING";
+    case irs::pg::NoticeLevel::Info:
+      return "INFO";
   }
   SDB_UNREACHABLE();
 }

@@ -93,7 +93,8 @@ std::unique_ptr<CreateInfo> CatalogEntry::GetInfo(CatalogTransaction transaction
 }
 
 std::string CatalogEntry::ToSQL() const {
-	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported catalog type for ToSQL()"));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported catalog type for ToSQL()"),
+	                ERR_DETAIL("Catalog type: ", CatalogTypeToString(type)));
 }
 
 void CatalogEntry::SetChild(std::unique_ptr<CatalogEntry> child_p) {

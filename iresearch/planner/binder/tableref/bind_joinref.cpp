@@ -57,14 +57,15 @@ bool Binder::TryFindBinding(const Identifier &using_column, const std::string &j
 	// find the join binding
 	for (auto &binding : bindings) {
 		if (result.IsSet()) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN), ERR_MSG(absl::StrCat(
-			    "Column name \"", using_column.GetIdentifierName(), "\" is ambiguous: it exists more than once on ",
-			    join_side, " side of join.\nCandidates:",
-			    absl::StrJoin(bindings, "", [&](std::string *out, const auto &binding_ref) {
-				    auto &other_binding = binding_ref.get();
-				    absl::StrAppend(out, "\n\t", other_binding.GetAlias().GetIdentifierName(), ".",
-				                    bind_context.GetActualColumnName(other_binding, using_column));
-			    }))));
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
+			    ERR_MSG("Column name \"", using_column.GetIdentifierName(), "\" is ambiguous: it exists more than once on ",
+			            join_side, " side of join.\nCandidates:",
+			            absl::StrJoin(bindings, "", [&](std::string *out, const auto &binding_ref) {
+				            auto &other_binding = binding_ref.get();
+				            absl::StrAppend(out, "\n\t", other_binding.GetAlias().GetIdentifierName(), ".",
+				                            bind_context.GetActualColumnName(other_binding, using_column));
+			            })));
 		} else {
 			result = binding.get().GetBindingAlias();
 		}
@@ -239,7 +240,9 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 		if (result->lateral) {
 			// lateral join: can only be an INNER or LEFT join
 			if (result->type != JoinType::INNER && result->type != JoinType::LEFT) {
-				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE), ERR_MSG("The combining JOIN type must be INNER or LEFT for a LATERAL reference"));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+				                ERR_MSG("The combining JOIN type must be INNER or LEFT for a LATERAL reference"),
+				                CURSOR_POS(ref.right->query_location));
 			}
 		}
 	}

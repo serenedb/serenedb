@@ -69,10 +69,10 @@ statement error (22023)
 CREATE TABLE ts_precision(sec TIMESTAMP(1, 1));
 
 # Handle infinite values
-statement error (22007)
+statement error (22008)
 SELECT TIMESTAMP_NS '2262-04-11 23:47:16.854775807';
 ----
-<slt:ignore>Could not convert string '2262-04-11 23:47:16.854775807' to INT64<slt:ignore>
+db error: ERROR: timestamp field value out of range: "2262-04-11 23:47:16.854775807"
 
 
 statement error (42601) TIMESTAMP precision cannot be NULL

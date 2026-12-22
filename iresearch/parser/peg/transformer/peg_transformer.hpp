@@ -10,6 +10,7 @@
 #include "iresearch/parser/peg/ast/add_column_entry.hpp"
 #include "iresearch/parser/peg/ast/column_constraint_entry.hpp"
 #include "iresearch/parser/peg/ast/analyze_target.hpp"
+#include "iresearch/parser/peg/ast/call_target.hpp"
 #include "iresearch/parser/peg/ast/column_elements.hpp"
 #include "iresearch/parser/peg/ast/create_table_column_element.hpp"
 #include "iresearch/parser/peg/ast/create_table_definition.hpp"
@@ -20,6 +21,7 @@
 #include "iresearch/parser/peg/ast/generic_copy_option.hpp"
 #include "iresearch/parser/peg/ast/generic_copy_option_value.hpp"
 #include "iresearch/parser/peg/ast/index_element_definition.hpp"
+#include "iresearch/parser/peg/ast/insert_target_column.hpp"
 #include "iresearch/parser/peg/ast/insert_values.hpp"
 #include "iresearch/parser/peg/ast/create_pivot_entry.hpp"
 #include "iresearch/parser/peg/ast/join_prefix.hpp"
@@ -37,6 +39,7 @@
 #include "iresearch/parser/peg/ast/trim_arguments.hpp"
 #include "iresearch/parser/peg/ast/trigger_event_info.hpp"
 #include "iresearch/parser/peg/ast/trigger_table_referencing_info.hpp"
+#include "iresearch/parser/peg/ast/update_set_element.hpp"
 #include "iresearch/parser/peg/ast/window_frame.hpp"
 #include "iresearch/function/macro_function.hpp"
 #include <optional>
@@ -393,7 +396,8 @@ public:
 	void PivotEntryCheck(const std::string &type);
 	void ExtractCTEsRecursive(CommonTableExpressionMap &cte_map);
 	bool IsWindowFrameDefault(WindowBoundary start, WindowBoundary end);
-	void RegisterWindowClause(const Identifier &window_name, const WindowExpression &window);
+	void RegisterWindowClause(const Identifier &window_name, QueryLocation definition_location,
+	                          const WindowExpression &window);
 	std::unique_ptr<WindowExpression> GetWindowClause(const Identifier &window_name);
 	void SetQueryLocation(ParsedExpression &expr, QueryLocation query_location);
 	void SetQueryLocation(TableRef &ref, QueryLocation query_location);

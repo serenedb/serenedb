@@ -40,8 +40,10 @@ std::optional<irs::pg::SqlErrorData> TryParseMacaddr(std::string_view text,
                                                      uint64_t& mac);
 std::optional<irs::pg::SqlErrorData> TryParseMacaddr8(std::string_view text,
                                                       uint64_t& mac);
-std::optional<uint64_t> MacaddrRecv(std::string_view bytes);
-std::optional<uint64_t> Macaddr8Recv(std::string_view bytes);
+std::optional<uint64_t> MacaddrRecv(
+  std::string_view bytes, std::optional<irs::pg::SqlErrorData>& error);
+std::optional<uint64_t> Macaddr8Recv(
+  std::string_view bytes, std::optional<irs::pg::SqlErrorData>& error);
 void MacSend(uint64_t mac, size_t bytes, uint8_t* buffer);
 
 void RegisterMacaddr(duckdb::CastFunctionSet& casts, Functions& functions);

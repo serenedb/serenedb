@@ -455,7 +455,7 @@ std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &i
 	}
 
 	if (!entry) {
-		info.reset();
+		info->missing = true;
 		return nullptr;
 	}
 

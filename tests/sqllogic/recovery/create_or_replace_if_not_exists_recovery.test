@@ -2507,6 +2507,7 @@ statement error (23514)
 INSERT INTO coinr_pk (id) VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "coinr_pk" with expression CHECK((id > 0))
+DETAIL: Failing row contains (-1, dflt).
 
 
 connection after_replay

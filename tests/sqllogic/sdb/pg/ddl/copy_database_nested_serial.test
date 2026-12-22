@@ -83,6 +83,7 @@ statement error (23514)
 INSERT INTO nss_c1.nss_c2.nss_w (a) VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "nss_w" with expression CHECK(nss_dst_<slt:ignore>.nss_c1.nss_c2.nss_pos(a))
+DETAIL: Failing row contains (3, -1).
 
 
 query

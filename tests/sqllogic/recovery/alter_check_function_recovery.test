@@ -152,6 +152,7 @@ statement error (23514)
 INSERT INTO acf_checked VALUES (2, -1, 2);
 ----
 db error: ERROR: CHECK constraint failed on table "acf_checked" with expression CHECK(acf_fs.acf_pos(a))
+DETAIL: Failing row contains (2, -1, 2).
 
 
 connection restarted
@@ -209,3 +210,4 @@ statement error (23514)
 INSERT INTO acf_t VALUES (2, -1, 2);
 ----
 db error: ERROR: CHECK constraint failed on table "acf_t" with expression CHECK(acf_app_pos(a))
+DETAIL: Failing row contains (2, -1, 2).

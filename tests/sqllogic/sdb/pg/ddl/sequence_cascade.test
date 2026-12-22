@@ -98,6 +98,7 @@ statement error (23502)
 INSERT INTO clickclack_dashboards_audit (payload) VALUES ('would-have-been-default');
 ----
 db error: ERROR: NOT NULL constraint failed: clickclack_dashboards_audit.id
+DETAIL: Failing row contains (null, would-have-been-default).
 
 
 statement ok
@@ -183,6 +184,7 @@ statement error (23502)
 INSERT INTO iceberg_partitions (v) VALUES ('omitted');
 ----
 db error: ERROR: NOT NULL constraint failed: iceberg_partitions.id
+DETAIL: Failing row contains (null, omitted).
 
 
 statement count 1
@@ -193,6 +195,7 @@ statement error (23502)
 INSERT INTO iceberg_audits (v) VALUES ('omitted');
 ----
 db error: ERROR: NOT NULL constraint failed: iceberg_audits.id
+DETAIL: Failing row contains (null, omitted).
 
 
 statement ok

@@ -47,7 +47,8 @@ irs::pg::SqlErrorData ErrorManager::InvalidUnicodeError(std::string_view input, 
 	size_t pos;
 	auto unicode = Utf8Proc::Analyze(input.data(), input.size(), &reason, &pos);
 	if (unicode != UnicodeType::INVALID) {
-		return SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(absl::StrCat("Invalid unicode error thrown but no invalid unicode detected in ", context)));
+		return SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                      ERR_MSG("Invalid unicode error thrown but no invalid unicode detected in ", context));
 	}
 	const auto base_message = [&]() -> std::string_view {
 		switch (reason) {
@@ -59,7 +60,8 @@ irs::pg::SqlErrorData ErrorManager::InvalidUnicodeError(std::string_view input, 
 			return {};
 		}
 	}();
-	return SQL_ERROR_DATA(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE), ERR_MSG(absl::StrCat(base_message, " detected in ", context)));
+	return SQL_ERROR_DATA(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+	                      ERR_MSG(base_message, " detected in ", context));
 }
 
 irs::pg::SqlErrorData ErrorManager::InvalidatedDatabase(ClientContext &context, const std::string &invalidated_msg) {
@@ -68,7 +70,8 @@ irs::pg::SqlErrorData ErrorManager::InvalidatedDatabase(ClientContext &context, 
 }
 
 irs::pg::SqlErrorData ErrorManager::InvalidatedTransaction(ClientContext &context) {
-	return SQL_ERROR_DATA(ERR_CODE(ERRCODE_IN_FAILED_SQL_TRANSACTION), ERR_MSG(ErrorManager::FormatException(context, ErrorType::INVALIDATED_TRANSACTION)));
+	return SQL_ERROR_DATA(ERR_CODE(ERRCODE_IN_FAILED_SQL_TRANSACTION),
+	                      ERR_MSG(ErrorManager::FormatException(context, ErrorType::INVALIDATED_TRANSACTION)));
 }
 
 ErrorManager &ErrorManager::Get(ClientContext &context) {

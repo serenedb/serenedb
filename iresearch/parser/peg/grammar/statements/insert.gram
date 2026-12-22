@@ -1,4 +1,4 @@
-InsertStatement <- WithClause? 'INSERT' OrAction? 'INTO' InsertTarget ByNameOrPosition? InsertColumnList? OverridingClause? InsertValues OnConflictClause? ReturningClause?
+InsertStatement <- WithClause? 'INSERT' OrAction? 'INTO' InsertTarget ByNameOrPosition? InsertTargetColumns? OverridingClause? InsertValues OnConflictClause? ReturningClause?
 
 OrAction <- InsertOrReplace / InsertOrIgnore
 InsertOrReplace <- 'OR' 'REPLACE'
@@ -14,6 +14,8 @@ InsertAlias <- 'AS' Identifier
 
 ColumnList <- List(ColId)
 InsertColumnList <- Parens(ColumnList)
+InsertTargetColumns <- Parens(List(InsertTargetColumn))
+InsertTargetColumn <- ColId
 
 OverridingClause <- 'OVERRIDING' OverridingKind 'VALUE'
 OverridingKind <- OverridingSystem / OverridingUser

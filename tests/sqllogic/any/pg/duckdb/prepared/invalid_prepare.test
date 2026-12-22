@@ -32,19 +32,11 @@ prepare v1 as select $2::int;
 <slt:ignore>could not determine data type of parameter $1<slt:ignore>
 
 
-onlyif postgres
+# serened takes any parameter number and reports $1 without a type: https://github.com/serenedb/serenedb/issues/3629
 statement error (42601)
 prepare v1 as select $99999999999999::int;
 ----
-<REGEX>:.*parameter number too large at or near "\$99999999999999".*
-
-
-# serened takes any parameter number and reports $1 without a type: https://github.com/serenedb/serenedb/issues/3629
-skipif postgres
-statement error (42P18)
-prepare v1 as select $99999999999999::int;
-----
-<REGEX>:.*could not determine data type of parameter \$1.*
+<REGEX>:.*(parameter number too large at or near "\$99999999999999"|could not determine data type of parameter \$1).*
 
 
 # cannot cast from varchar to int

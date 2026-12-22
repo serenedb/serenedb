@@ -162,28 +162,28 @@ db error: ERROR: Could not cast value 1000000000000000000.00 to DECIMAL(20,2)
 statement ok
 COPY (SELECT TIMESTAMP '3000-01-01 00:00:00' AS a) TO '${__TEST_DIR__}/oor_ts_ns_high.bin' (FORMAT binary);
 
-statement error (22P03)
+statement error (22008)
 COPY oor_ts_ns FROM '${__TEST_DIR__}/oor_ts_ns_high.bin' (FORMAT binary);
 ----
-db error: ERROR: incorrect binary data format
+db error: ERROR: timestamp out of range
 
 
 statement ok
 COPY (SELECT TIMESTAMP '1600-01-01 00:00:00' AS a) TO '${__TEST_DIR__}/oor_ts_ns_low.bin' (FORMAT binary);
 
-statement error (22P03)
+statement error (22008)
 COPY oor_ts_ns FROM '${__TEST_DIR__}/oor_ts_ns_low.bin' (FORMAT binary);
 ----
-db error: ERROR: incorrect binary data format
+db error: ERROR: timestamp out of range
 
 
 statement ok
 COPY (SELECT TIMESTAMPTZ '3000-01-01 00:00:00+00' AS a) TO '${__TEST_DIR__}/oor_tz_ns_high.bin' (FORMAT binary);
 
-statement error (22P03)
+statement error (22008)
 COPY oor_tz_ns FROM '${__TEST_DIR__}/oor_tz_ns_high.bin' (FORMAT binary);
 ----
-db error: ERROR: incorrect binary data format
+db error: ERROR: timestamp out of range
 
 
 statement ok
@@ -198,28 +198,28 @@ CREATE TABLE oor_date (a DATE);
 system ok
 printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\010\000\000\000\024\364\153\004\000\377\377' > $__TEST_DIR__/oor_time_25h.bin
 
-statement error (22P03)
+statement error (22008)
 COPY oor_time FROM '${__TEST_DIR__}/oor_time_25h.bin' (FORMAT binary);
 ----
-db error: ERROR: incorrect binary data format
+db error: ERROR: time out of range
 
 
 system ok
 printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\014\000\000\000\000\000\000\000\000\000\001\031\100\377\377' > $__TEST_DIR__/oor_timetz_zone.bin
 
-statement error (22P03)
+statement error (22009)
 COPY oor_timetz FROM '${__TEST_DIR__}/oor_timetz_zone.bin' (FORMAT binary);
 ----
-db error: ERROR: incorrect binary data format
+db error: ERROR: time zone displacement out of range
 
 
 system ok
 printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\004\177\377\375\170\377\377' > $__TEST_DIR__/oor_date_high.bin
 
-statement error (22P03)
+statement error (22008)
 COPY oor_date FROM '${__TEST_DIR__}/oor_date_high.bin' (FORMAT binary);
 ----
-db error: ERROR: incorrect binary data format
+db error: ERROR: date out of range
 
 
 statement ok

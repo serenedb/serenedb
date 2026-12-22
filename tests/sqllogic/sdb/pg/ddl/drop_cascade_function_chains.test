@@ -372,18 +372,21 @@ statement error (23514)
 INSERT INTO vedernikoff_iceberg_t_alpha VALUES (500);
 ----
 db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_alpha" with expression CHECK(vedernikoff_iceberg_threshold(v))
+DETAIL: Failing row contains (500).
 
 
 statement error (23514)
 INSERT INTO vedernikoff_iceberg_t_bravo VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_bravo" with expression CHECK(vedernikoff_iceberg_threshold(v))
+DETAIL: Failing row contains (-1).
 
 
 statement error (23514)
 INSERT INTO vedernikoff_iceberg_t_charlie VALUES (10000);
 ----
 db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_charlie" with expression CHECK(vedernikoff_iceberg_threshold(v))
+DETAIL: Failing row contains (10000).
 
 
 statement error (2BP01)

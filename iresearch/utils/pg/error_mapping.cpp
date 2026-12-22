@@ -28,15 +28,39 @@
 #include <utility>
 
 #include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/error_position.hpp"
 #include "iresearch/utils/pg/sql_exception.hpp"
 
 namespace irs {
+namespace {
+
+thread_local const ErrorPositionScope* gErrorPosition = nullptr;
+
+}  // namespace
 
 std::string CaptureStackTracePointers() {
   return duckdb::StackTrace::GetStacktracePointers();
 }
 
+ErrorPositionScope::ErrorPositionScope(uint32_t offset,
+                                       uint32_t length) noexcept
+  : _location{offset, length}, _outer{std::exchange(gErrorPosition, this)} {
+  if (!_location.IsValid() && _outer) {
+    _location = _outer->_location;
+  }
+}
+
+ErrorPositionScope::~ErrorPositionScope() { gErrorPosition = _outer; }
+
+const pg::SqlErrorLocation* ErrorPositionScope::Current() noexcept {
+  return gErrorPosition ? &gErrorPosition->_location : nullptr;
+}
+
 void CompleteSqlError(pg::SqlErrorData& data) {
+  if (const auto* position = ErrorPositionScope::Current();
+      position && !data.location.IsValid()) {
+    data.location = *position;
+  }
   if (data.errcode == ERRCODE_INTERNAL_ERROR &&
       data.stack_trace_pointers.empty()) {
     data.stack_trace_pointers = CaptureStackTracePointers();

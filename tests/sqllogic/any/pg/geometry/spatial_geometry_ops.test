@@ -217,6 +217,14 @@ v
 t
 
 query
+SELECT ST_AsText(ST_PointOnSurface('POLYGON EMPTY'::geometry)) AS polygon,
+       ST_AsText(ST_PointOnSurface('LINESTRING EMPTY'::geometry)) AS line,
+       ST_AsText(ST_PointOnSurface('MULTIPOINT EMPTY'::geometry)) AS points;
+----
+polygon	line	points
+POINT EMPTY	POINT EMPTY	POINT EMPTY
+
+query
 SELECT ST_Equals(ST_ClosestPoint('LINESTRING(0 0,2 2,4 4)'::geometry, 'POINT(0 0)'::geometry), 'POINT(0 0)'::geometry) AS v;
 ----
 v

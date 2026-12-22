@@ -1200,15 +1200,14 @@ void VerifyExistingChunk(duckdb::ClientContext& context,
   if (constraint.type == duckdb::ConstraintType::NOT_NULL) {
     const auto& not_null = constraint.Cast<duckdb::BoundNotNullConstraint>();
     if (duckdb::VectorOperations::HasNull(rows.data[not_null.index.index])) {
+      const auto& column =
+        table.GetColumns().GetColumn(not_null.index).Name().GetIdentifierName();
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
-        ERR_MSG("column \"",
-                table.GetColumns()
-                  .GetColumn(not_null.index)
-                  .Name()
-                  .GetIdentifierName(),
-                "\" of relation \"", table.name.GetIdentifierName(),
-                "\" contains null values"));
+        ERR_MSG("column \"", column, "\" of relation \"",
+                table.name.GetIdentifierName(), "\" contains null values"),
+        ERR_SCHEMA(table.ParentSchemaName().GetIdentifierName()),
+        ERR_TABLE(table.name.GetIdentifierName()), ERR_COLUMN(column));
     }
     return;
   }
@@ -1222,7 +1221,10 @@ void VerifyExistingChunk(duckdb::ClientContext& context,
         ERR_CODE(ERRCODE_CHECK_VIOLATION),
         ERR_MSG("check constraint \"", check.source.constraint_name,
                 "\" of relation \"", table.name.GetIdentifierName(),
-                "\" is violated by some row"));
+                "\" is violated by some row"),
+        ERR_SCHEMA(table.ParentSchemaName().GetIdentifierName()),
+        ERR_TABLE(table.name.GetIdentifierName()),
+        ERR_CONSTRAINT(check.source.constraint_name));
     }
   }
 }
@@ -1513,6 +1515,10 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterDropConstraint(
   const auto it = FindConstraint(constraints, info.constraint_name);
   if (it == constraints.end()) {
     if (info.if_constraint_not_found) {
+      context.NoticeUser(
+        ERRCODE_SUCCESSFUL_COMPLETION,
+        absl::StrCat("constraint \"", info.constraint_name, "\" of relation \"",
+                     name.GetIdentifierName(), "\" does not exist, skipping"));
       return nullptr;
     }
     ThrowUndefinedConstraint(info.constraint_name, name.GetIdentifierName());
@@ -1603,6 +1609,11 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterAddColumn(
   duckdb::ClientContext& context, duckdb::AddColumnInfo& info) {
   auto& column = info.new_column;
   if (info.if_column_not_exists && ColumnExists(column.Name())) {
+    context.NoticeUser(
+      ERRCODE_DUPLICATE_COLUMN,
+      absl::StrCat("column \"", column.Name().GetIdentifierName(),
+                   "\" of relation \"", name.GetIdentifierName(),
+                   "\" already exists, skipping"));
     return nullptr;
   }
   if (!column.CatalogOid()) {
@@ -1629,6 +1640,11 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterDropColumn(
   const auto removed =
     GetColumnIndex(info.removed_column, info.if_column_exists);
   if (!removed.IsValid()) {
+    context.NoticeUser(
+      ERRCODE_SUCCESSFUL_COMPLETION,
+      absl::StrCat("column \"", info.removed_column.GetIdentifierName(),
+                   "\" of relation \"", name.GetIdentifierName(),
+                   "\" does not exist, skipping"));
     return nullptr;
   }
   const auto dropped = WithGeneratedDependents(_columns, removed);

@@ -17,6 +17,7 @@
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <utility>
 
 namespace duckdb {
 
@@ -41,9 +42,22 @@ bool IntervalTryAddition(std::string_view input, T &target, int64_t value, int64
                          CastParameters &parameters, double fraction = 0) {
 	int64_t addition;
 	T addition_base;
-	if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(value, multiplier, addition) ||
-	    !NumericTryCast::Operation<int64_t, T>(addition, addition_base) ||
-	    !TryAddOperator::Operation<T, T, T>(target, addition_base, target)) {
+	if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(value, multiplier, addition)) {
+		AssignFieldOverflowErrorOrThrow(input, parameters);
+		return false;
+	}
+	if (!NumericTryCast::Operation<int64_t, T>(addition, addition_base)) {
+		const bool months_from_years = std::is_same<T, int32_t>::value &&
+		                               multiplier % Interval::MONTHS_PER_YEAR == 0 &&
+		                               std::in_range<int32_t>(value * (multiplier / Interval::MONTHS_PER_YEAR));
+		if (months_from_years) {
+			HandleCastError::AssignError("interval out of range", parameters, ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
+			return false;
+		}
+		AssignFieldOverflowErrorOrThrow(input, parameters);
+		return false;
+	}
+	if (!TryAddOperator::Operation<T, T, T>(target, addition_base, target)) {
 		AssignFieldOverflowErrorOrThrow(input, parameters);
 		return false;
 	}
@@ -280,7 +294,12 @@ interval_parse_time : {
 	// parse the remainder of the time as a Time type
 	dtime_t time;
 	idx_t pos;
-	if (!Time::TryConvertInterval(str + start_pos, len - start_pos, pos, time)) {
+	auto failure = TextFailure::SYNTAX;
+	if (!Time::TryConvertInterval(str + start_pos, len - start_pos, pos, time, false, nullptr, &failure)) {
+		const bool signed_field = start_pos > 0 && (str[start_pos - 1] == '-' || str[start_pos - 1] == '+');
+		if (failure == TextFailure::RANGE && !signed_field) {
+			AssignFieldOverflowErrorOrThrow(input, parameters);
+		}
 		return false;
 	}
 	if (!IntervalTryAddition<int64_t>(input, result.micros, negative ? -time.value : time.value, 1, parameters)) {

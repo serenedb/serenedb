@@ -341,14 +341,14 @@ customers
 
 # DOCS_TEST_END
 
-query error (XX000)
+query error (22023)
 SELECT *
 FROM read_parquet(
     '${__TEST_DIR__}/customers_export.parquet',
     encryption_config = {footer_key_value: 'secret'}
 );
 ----
-db error: ERROR: Invalid AES key length for GCM
+db error: ERROR: Invalid AES key. Must have a length of 128, 192, or 256 bits (16, 24, or 32 bytes)
 
 
 # DOCS_TEST: column_keys

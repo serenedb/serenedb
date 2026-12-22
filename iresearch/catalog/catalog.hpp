@@ -197,6 +197,8 @@ public:
 	DUCKDB_API virtual optional_ptr<CatalogEntry> CreateSchema(CatalogTransaction transaction,
 	                                                           CreateSchemaInfo &info) = 0;
 	DUCKDB_API optional_ptr<CatalogEntry> CreateSchema(ClientContext &context, CreateSchemaInfo &info);
+	DUCKDB_API static void NoticeSkippedCreate(ClientContext &context, const CreateInfo &info,
+	                                           optional_ptr<CatalogEntry> created, const Identifier &name);
 	//! Creates a table in the catalog.
 	DUCKDB_API optional_ptr<CatalogEntry> CreateTable(CatalogTransaction transaction, BoundCreateTableInfo &info);
 	DUCKDB_API optional_ptr<CatalogEntry> CreateTable(ClientContext &context, BoundCreateTableInfo &info);

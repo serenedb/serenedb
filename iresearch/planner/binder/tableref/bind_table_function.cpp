@@ -137,12 +137,15 @@ bool Binder::BindTableFunctionParameters(TableFunctionCatalogEntry &table_functi
 			D_ASSERT(table_function.functions.Size() == 1);
 			const auto &fun = *table_function.functions.GetFunctionByOffset(0);
 			if (table_function.functions.Size() != 1 || fun.GetSignature().GetPositionalParameterCount() == 0) {
-				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Only table-in-out functions can have subquery parameters - ",
-				                        SQLQuotedIdentifier::ToString(fun.GetName()), " only accepts constant parameters"));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Only table-in-out functions can have subquery parameters - ",
+				                        SQLQuotedIdentifier::ToString(fun.GetName()), " only accepts constant parameters"),
+				                CURSOR_POS(child->GetQueryLocation()));
 			}
 			if (seen_subquery) {
 				error = ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-				                   ERR_MSG("Table function can have at most one subquery parameter"));
+				                   ERR_MSG("Table function can have at most one subquery parameter"),
+				                   CURSOR_POS(child->GetQueryLocation()));
 				return false;
 			}
 			auto binder = Binder::CreateBinder(this->context, this);
@@ -174,7 +177,8 @@ bool Binder::BindTableFunctionParameters(TableFunctionCatalogEntry &table_functi
 			// unnamed parameter
 			if (!named_arguments.empty()) {
 				error = ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-				                   ERR_MSG("Unnamed parameters cannot come after named parameters"));
+				                   ERR_MSG("Unnamed parameters cannot come after named parameters"),
+				                   CURSOR_POS(expr->GetQueryLocation()));
 				return false;
 			}
 			positional_arguments.push_back(std::move(expr));

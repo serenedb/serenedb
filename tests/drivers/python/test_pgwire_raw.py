@@ -1006,15 +1006,16 @@ def test_char_oid18_text_param(conn, param, text):
         (27, 0, b"abc", "22P02"),
         (18, 1, b"ab", "22P03"),
         (3904, 0, b"garbage", "22P02"),
-        (3904, 1, b"", "22P03"),
-        (3904, 1, b"\x02", "22P03"),
-        (3904, 1, b"\x02\xff\xff\xff\xfe", "22P03"),
+        (3904, 1, b"", "08P01"),
+        (3904, 1, b"\x02", "08P01"),
+        (3904, 1, b"\x02\xff\xff\xff\xfe", "08P01"),
+        (3904, 1, b"\x18\x00", "08P01"),
         (4451, 0, b"{garbage}", "22P02"),
         (4451, 0, b"garbage", "22P02"),
-        (4451, 1, b"\x00\x00\x00", "22P03"),
+        (4451, 1, b"\x00\x00\x00", "08P01"),
         (4451, 1, b"\xff\xff\xff\xff", "22P03"),
-        (4451, 1, b"\x00\x00\x00\x01", "22P03"),
-        (4451, 1, b"\x00\x00\x00\x01\xff\xff\xff\xfe", "22P03"),
+        (4451, 1, b"\x00\x00\x00\x01", "08P01"),
+        (4451, 1, b"\x00\x00\x00\x01\xff\xff\xff\xfe", "08P01"),
         (22, 0, b"a b", "22P02"),
         (1007, 0, b"{{1,2},{3,4}}", "22P02"),
         (1020, 0, b'{"(1,1),(0,0)","(2,2),(1,1)"}', "22P02"),
@@ -1793,22 +1794,50 @@ def test_inet_binary_param_and_result_roundtrip(conn):
 
 
 @pytest.mark.parametrize(
-    "value",
+    "value, sqlstate, message",
     [
-        bytes([9, 24, 0, 4, 10, 0, 0, 1]),
-        bytes([2, 33, 0, 4, 10, 0, 0, 1]),
-        bytes([3, 24, 0, 4, 10, 0, 0, 1]),
-        bytes([2, 24, 0, 4, 10, 0, 0]),
+        (bytes([9, 24, 0, 4, 10, 0, 0, 1]), "22P03",
+         'invalid address family in external "inet" value'),
+        (bytes([2, 33, 0, 4, 10, 0, 0, 1]), "22P03",
+         'invalid bits in external "inet" value'),
+        (bytes([3, 24, 0, 4, 10, 0, 0, 1]), "22P03",
+         'invalid length in external "inet" value'),
+        (bytes([2, 24, 0, 4, 10, 0, 0]), "08P01", "no data left in message"),
+        (bytes([2, 24, 0]), "08P01", "no data left in message"),
+        (bytes([2, 24, 0, 4, 10, 0, 0, 1, 0]), "22P03",
+         "incorrect binary data format in bind parameter 1"),
     ],
-    ids=["family", "bits", "length", "truncated"],
+    ids=["family", "bits", "length", "truncated", "header", "trailing"],
 )
-def test_inet_binary_param_rejects_malformed(conn, value):
+def test_inet_binary_param_rejects_malformed(conn, value, sqlstate, message):
     conn.parse("", "select $1::inet", oids=(869,))
     conn.bind("", "", params=(value,), formats=(1,))
     conn.execute("")
     conn.sync()
     m = conn.drain_to_ready()
-    assert sqlstates(m) == ["22P03"], errors(m)
+    assert sqlstates(m) == [sqlstate], errors(m)
+    assert [e.get("M") for e in errors(m)] == [message], errors(m)
+
+
+@pytest.mark.parametrize(
+    "oid, value, error",
+    [
+        (650, bytes([2, 24, 1, 4, 10, 0, 0, 1]),
+         ("22P03", 'invalid external "cidr" value',
+          "Value has bits set to right of mask.")),
+        (3904, b"\x02" + struct.pack("!iiii", 4, 1, 4, 5) + b"\x00",
+         ("08P01", "invalid message format", None)),
+    ],
+    ids=["cidr_host_bits", "range_trailing_bytes"],
+)
+def test_binary_param_error_fields(conn, oid, value, error):
+    conn.parse("", "select $1::text", oids=(oid,))
+    conn.bind("", "", params=(value,), formats=(1,))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert [(e.get("C"), e.get("M"), e.get("D")) for e in errors(m)] == [
+        error], errors(m)
 
 
 def test_bytea_binary_param_keeps_its_bytes(conn):

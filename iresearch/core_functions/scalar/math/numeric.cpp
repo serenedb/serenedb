@@ -2117,8 +2117,7 @@ struct NoInfiniteNoZeroDoubleWrapper {
 		}
 		if (DUCKDB_UNLIKELY((double)input == 0.0 || (double)input == -0.0)) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-			                ERR_MSG("input value ", std::to_string(input),
-			                        " is out of range for numeric function cotangent"));
+			                ERR_MSG("input value ", input, " is out of range for numeric function cotangent"));
 		}
 		return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
 	}

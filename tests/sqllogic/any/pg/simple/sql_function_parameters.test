@@ -56,14 +56,16 @@ a	b	c	d
 2024-02-01	2024-02-29	pg_class	pg_class
 
 
-onlyif postgres
-statement error (42P02) there is no parameter \$2
+statement error (42P02)
 CREATE FUNCTION fnp.add_missing(integer) RETURNS integer LANGUAGE sql RETURN $2;
+----
+db error: ERROR: there is no parameter $2
 
 
-skipif postgres
-statement error (0A000) Parameter expressions within macro's are not supported
-CREATE FUNCTION fnp.add_missing(integer) RETURNS integer LANGUAGE sql RETURN $2;
+statement error (42P02)
+CREATE FUNCTION fnp.no_arguments() RETURNS integer LANGUAGE sql RETURN $1;
+----
+db error: ERROR: there is no parameter $1
 
 
 statement error (42883) (does not support the supplied arguments|function fnp\.next_day\(character varying\) does not exist)

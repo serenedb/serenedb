@@ -219,7 +219,8 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 	bool set_returning = false;
 	for (idx_t i = num_list_args; i < args.size(); i++) {
 		if (args[i].GetExpression().HasParameter()) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Parameter not allowed in unnest parameter"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Parameter not allowed in unnest parameter"),
+			                CURSOR_POS(args[i].GetExpression().GetQueryLocation()));
 		}
 		auto alias = absl::AsciiStrToLower(args[i].GetName().GetIdentifierName());
 		auto const_child = expression_binder.BindChild(args[i].GetExpressionMutable(), depth, error);

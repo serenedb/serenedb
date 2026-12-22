@@ -3,20 +3,11 @@ statement ok
 SET client_min_messages = debug;
 
 
-skipif serenedb # SereneDB shows client_min_messages as it was set
 query
 SHOW client_min_messages;
 ----
 client_min_messages
 debug2
-
-
-onlyif serenedb
-query
-SHOW client_min_messages;
-----
-client_min_messages
-debug
 
 
 statement ok
@@ -34,20 +25,11 @@ statement ok
 SET client_min_messages = 'Warning';
 
 
-skipif serenedb # SereneDB shows client_min_messages as it was set
 query
 SHOW client_min_messages;
 ----
 client_min_messages
 warning
-
-
-onlyif serenedb
-query
-SHOW client_min_messages;
-----
-client_min_messages
-Warning
 
 
 statement ok

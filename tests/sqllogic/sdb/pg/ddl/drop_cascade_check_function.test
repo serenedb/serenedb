@@ -14,6 +14,7 @@ statement error (23514)
 INSERT INTO iceberg_snapshots VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "iceberg_snapshots" with expression CHECK(iceberg_is_valid_snapshot_id(id))
+DETAIL: Failing row contains (-1).
 
 
 statement error (2BP01)
@@ -74,12 +75,14 @@ statement error (23514)
 INSERT INTO clickclack_query_logs VALUES (0);
 ----
 db error: ERROR: CHECK constraint failed on table "clickclack_query_logs" with expression CHECK(clickclack_nonzero_qps(id))
+DETAIL: Failing row contains (0).
 
 
 statement error (23514)
 INSERT INTO clickclack_query_logs VALUES (200);
 ----
 db error: ERROR: CHECK constraint failed on table "clickclack_query_logs" with expression CHECK(clickclack_small_qps(id))
+DETAIL: Failing row contains (200).
 
 
 statement error (2BP01)
@@ -103,6 +106,7 @@ statement error (23514)
 INSERT INTO clickclack_query_logs VALUES (200);
 ----
 db error: ERROR: CHECK constraint failed on table "clickclack_query_logs" with expression CHECK(clickclack_small_qps(id))
+DETAIL: Failing row contains (200).
 
 
 statement ok

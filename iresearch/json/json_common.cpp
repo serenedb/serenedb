@@ -15,7 +15,7 @@ std::string JSONCommon::ValToString(const JSONNode &val, idx_t max_len) {
 }
 
 void JSONCommon::ThrowValFormatError(std::string_view prefix, const JSONNode &val) {
-	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(absl::StrCat(prefix, JSONCommon::ValToString(val))));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(prefix, JSONCommon::ValToString(val)));
 }
 
 std::string ThrowPathError(const char *ptr, const char *end, const bool binder) {

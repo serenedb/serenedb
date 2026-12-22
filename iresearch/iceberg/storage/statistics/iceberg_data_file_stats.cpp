@@ -120,7 +120,8 @@ void IcebergDataFileStats::PopulateFromReturnStats(ClientContext &context, Icebe
 		if (!is_map_leaf && column_info.required && stats.null_count && *stats.null_count > 0) {
 			auto normalized_col_name = absl::StrJoin(column_names, ".");
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
-			                ERR_MSG("NOT NULL constraint failed: ", table_name, ".", normalized_col_name));
+			                ERR_MSG("NOT NULL constraint failed: ", table_name, ".", normalized_col_name),
+			                ERR_TABLE(table_name), ERR_COLUMN(normalized_col_name));
 		}
 
 		auto metrics = GetColumnMetricsConfig(table_metadata, default_metrics, absl::StrJoin(column_names, "."));

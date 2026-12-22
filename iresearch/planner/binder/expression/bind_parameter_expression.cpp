@@ -43,7 +43,9 @@ BindResult ExpressionBinder::BindExpression(ParameterExpression &expr, idx_t dep
 		}
 	}
 	if (!parameters) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER), ERR_MSG("Unexpected prepared parameter. This type of statement can't be prepared!"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
+		                ERR_MSG("Unexpected prepared parameter. This type of statement can't be prepared!"),
+		                CURSOR_POS(expr.GetQueryLocation()));
 	}
 
 	auto bound_parameter = parameters->BindParameterExpression(expr);

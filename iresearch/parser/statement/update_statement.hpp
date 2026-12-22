@@ -36,6 +36,7 @@ public:
 	std::unique_ptr<ParsedExpression> condition;
 	// The columns to update
 	std::vector<Identifier> columns;
+	std::vector<QueryLocation> column_locations;
 	// The set expressions to execute
 	std::vector<std::unique_ptr<ParsedExpression>> expressions;
 

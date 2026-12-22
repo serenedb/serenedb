@@ -95,7 +95,8 @@ BindResult TableFunctionBinder::BindExpression(std::unique_ptr<ParsedExpression>
 	case ExpressionClass::COLUMN_REF:
 		return BindColumnReference(expr_ptr, depth, root_expression);
 	case ExpressionClass::SUBQUERY:
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG(clause, " cannot contain subqueries"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG(clause, " cannot contain subqueries"),
+		                CURSOR_POS(expr.GetQueryLocation()));
 	case ExpressionClass::DEFAULT:
 		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(clause, " cannot contain DEFAULT clause"),
 		                             CURSOR_POS(expr.GetQueryLocation())));

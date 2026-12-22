@@ -1,0 +1,151 @@
+control substitution on
+
+statement ok
+CREATE TABLE cbt_int (a INTEGER);
+
+statement ok
+CREATE TABLE cbt_bool (a BOOLEAN);
+
+statement ok
+CREATE TABLE cbt_uuid (a UUID);
+
+statement ok
+CREATE TABLE cbt_interval (a INTERVAL);
+
+statement ok
+CREATE TABLE cbt_date (a DATE);
+
+statement ok
+CREATE TABLE cbt_ts (a TIMESTAMP);
+
+statement ok
+CREATE TABLE cbt_time (a TIME);
+
+statement ok
+CREATE TABLE cbt_timetz (a TIMETZ);
+
+statement ok
+CREATE TABLE cbt_bit (a varbit);
+
+statement ok
+CREATE TABLE cbt_list (a INTEGER[]);
+
+statement ok
+CREATE TYPE cbt_pair AS (x INTEGER, y INTEGER);
+
+statement ok
+CREATE TABLE cbt_record (a cbt_pair);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\002\000\001\377\377' > $__TEST_DIR__/cbt_int.bin
+
+statement error (08P01) insufficient data left in message
+COPY cbt_int FROM '${__TEST_DIR__}/cbt_int.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\006\000\000\000\001\000\000\377\377' > $__TEST_DIR__/cbt_int_long.bin
+
+statement error (22P03) incorrect binary data format
+COPY cbt_int FROM '${__TEST_DIR__}/cbt_int_long.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\000\377\377' > $__TEST_DIR__/cbt_bool.bin
+
+statement error (08P01) no data left in message
+COPY cbt_bool FROM '${__TEST_DIR__}/cbt_bool.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\004\000\000\000\001\377\377' > $__TEST_DIR__/cbt_uuid.bin
+
+statement error (08P01) insufficient data left in message
+COPY cbt_uuid FROM '${__TEST_DIR__}/cbt_uuid.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\010\000\000\000\000\000\000\000\001\377\377' > $__TEST_DIR__/cbt_interval.bin
+
+statement error (08P01) insufficient data left in message
+COPY cbt_interval FROM '${__TEST_DIR__}/cbt_interval.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\002\000\001\377\377' > $__TEST_DIR__/cbt_date.bin
+
+statement error (08P01) insufficient data left in message
+COPY cbt_date FROM '${__TEST_DIR__}/cbt_date.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\004\000\000\000\001\377\377' > $__TEST_DIR__/cbt_ts.bin
+
+statement error (08P01) insufficient data left in message
+COPY cbt_ts FROM '${__TEST_DIR__}/cbt_ts.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\004\000\000\000\001\377\377' > $__TEST_DIR__/cbt_time.bin
+
+statement error (08P01) insufficient data left in message
+COPY cbt_time FROM '${__TEST_DIR__}/cbt_time.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\010\000\000\000\000\000\000\000\001\377\377' > $__TEST_DIR__/cbt_timetz.bin
+
+statement error (08P01) insufficient data left in message
+COPY cbt_timetz FROM '${__TEST_DIR__}/cbt_timetz.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\002\000\010\377\377' > $__TEST_DIR__/cbt_bit_short.bin
+
+statement error (08P01) insufficient data left in message
+COPY cbt_bit FROM '${__TEST_DIR__}/cbt_bit_short.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\006\000\000\000\010\252\001\377\377' > $__TEST_DIR__/cbt_bit_long.bin
+
+statement ok
+COPY cbt_bit FROM '${__TEST_DIR__}/cbt_bit_long.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\004\377\377\377\377\377\377' > $__TEST_DIR__/cbt_bit_negative.bin
+
+statement error (22P03) invalid length in external bit string
+COPY cbt_bit FROM '${__TEST_DIR__}/cbt_bit_negative.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\004\000\000\000\001\377\377' > $__TEST_DIR__/cbt_list_short.bin
+
+statement error (08P01) insufficient data left in message
+COPY cbt_list FROM '${__TEST_DIR__}/cbt_list_short.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\014\377\377\377\377\000\000\000\000\000\000\000\027\377\377' > $__TEST_DIR__/cbt_list_ndim.bin
+
+statement error (22P03) invalid number of dimensions: -1
+COPY cbt_list FROM '${__TEST_DIR__}/cbt_list_ndim.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\014\000\000\000\001\000\000\000\000\000\000\000\027\377\377' > $__TEST_DIR__/cbt_list_dims.bin
+
+statement error (08P01) insufficient data left in message
+COPY cbt_list FROM '${__TEST_DIR__}/cbt_list_dims.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\002\000\001\377\377' > $__TEST_DIR__/cbt_record_short.bin
+
+statement error (08P01) insufficient data left in message
+COPY cbt_record FROM '${__TEST_DIR__}/cbt_record_short.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\020\000\000\000\001\000\000\000\027\000\000\000\004\000\000\000\007\377\377' > $__TEST_DIR__/cbt_record_columns.bin
+
+statement error (42804) wrong number of columns: 1, expected 2
+COPY cbt_record FROM '${__TEST_DIR__}/cbt_record_columns.bin' (FORMAT binary);
+
+system ok
+printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\020\000\000\000\002\000\000\000\027\000\000\000\004\000\000\000\007\377\377' > $__TEST_DIR__/cbt_record_field.bin
+
+statement error (08P01) insufficient data left in message
+COPY cbt_record FROM '${__TEST_DIR__}/cbt_record_field.bin' (FORMAT binary);
+
+query
+SELECT (SELECT count(*) FROM cbt_int) + (SELECT count(*) FROM cbt_list) + (SELECT count(*) FROM cbt_record) AS n;
+----
+n
+0

@@ -125,6 +125,7 @@ statement error (23502)
 INSERT INTO sac (id, b) VALUES (6, 'foxtrot');
 ----
 db error: ERROR: NOT NULL constraint failed: sac.n
+DETAIL: Failing row contains (6, foxtrot, null, null, dflt, 6).
 
 
 statement ok
@@ -275,6 +276,7 @@ statement error (23514)
 INSERT INTO sac_ck VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "sac_ck" with expression CHECK((x > 0))
+DETAIL: Failing row contains (-1).
 
 
 statement ok

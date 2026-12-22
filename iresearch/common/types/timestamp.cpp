@@ -97,8 +97,11 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(const char *str, idx_t len,
 		idx_t time_pos = 0;
 		// TryConvertTime may recursively call us, so we use TryConvertInterval.
 		// Note that we can't pass strict== true here because we want to process any suffix.
-		if (!Time::TryConvertInterval(str + pos, time_len, time_pos, time, false, nanos) || time_pos != time_len) {
-			return TimestampCastResult::ERROR_INCORRECT_FORMAT;
+		auto time_failure = TextFailure::SYNTAX;
+		if (!Time::TryConvertInterval(str + pos, time_len, time_pos, time, false, nanos, &time_failure) ||
+		    time_pos != time_len) {
+			return time_failure == TextFailure::RANGE ? TimestampCastResult::ERROR_RANGE
+			                                          : TimestampCastResult::ERROR_INCORRECT_FORMAT;
 		}
 		//	We parsed an interval, so make sure it is in range.
 		if (time.value > Interval::MICROS_PER_DAY) {
@@ -120,6 +123,7 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(const char *str, idx_t len,
 	}
 	if (pos < len) {
 		int hh, mm, ss;
+		auto offset_failure = TextFailure::SYNTAX;
 		auto zone_pos = pos;
 		while (zone_pos < len && str[zone_pos] == ' ') {
 			zone_pos++;
@@ -132,7 +136,8 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(const char *str, idx_t len,
 			// skip a "Z" at the end (as per the ISO8601 specs)
 			pos = zone_pos + 1;
 			has_offset = true;
-		} else if ((!spaced || sign) && Timestamp::TryParseUTCOffset(str, zone_pos, len, hh, mm, ss, false)) {
+		} else if ((!spaced || sign) &&
+		           Timestamp::TryParseUTCOffset(str, zone_pos, len, hh, mm, ss, false, &offset_failure)) {
 			pos = zone_pos;
 			const int64_t delta =
 			    hh * Interval::MICROS_PER_HOUR + mm * Interval::MICROS_PER_MINUTE + ss * Interval::MICROS_PER_SEC;
@@ -141,7 +146,8 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(const char *str, idx_t len,
 			}
 			has_offset = true;
 		} else if (sign) {
-			return TimestampCastResult::ERROR_INCORRECT_FORMAT;
+			return offset_failure == TextFailure::DISPLACEMENT ? TimestampCastResult::ERROR_TZ_DISPLACEMENT
+			                                                   : TimestampCastResult::ERROR_INCORRECT_FORMAT;
 		} else {
 			// Parse a time zone: / [A-Za-z0-9/_]+/
 			if (zone_check) {
@@ -227,7 +233,7 @@ TimestampCastResult Timestamp::TryConvertTimestamp(const char *str, idx_t len, t
 		return success;
 	}
 	if (!TryFromTimestampNanos(micros, nanos, result)) {
-		return TimestampCastResult::ERROR_INCORRECT_FORMAT;
+		return TimestampCastResult::ERROR_RANGE;
 	}
 	return success;
 }
@@ -259,6 +265,10 @@ std::string Timestamp::RangeError(string_t str) {
 	return Timestamp::RangeError(str.AsView());
 }
 
+std::string Timestamp::DisplacementError(std::string_view str) {
+	return absl::StrCat("time zone displacement out of range: \"", str, "\"");
+}
+
 timestamp_t Timestamp::FromCString(const char *str, idx_t len, bool use_offset, optional_ptr<int32_t> nanos) {
 	timestamp_t result;
 	switch (Timestamp::TryConvertTimestamp(str, len, result, use_offset, nanos)) {
@@ -272,63 +282,76 @@ timestamp_t Timestamp::FromCString(const char *str, idx_t len, bool use_offset, 
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT), ERR_MSG(FormatError(std::string_view(str, len))));
 	case TimestampCastResult::ERROR_RANGE:
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW), ERR_MSG(RangeError(std::string_view(str, len))));
+	case TimestampCastResult::ERROR_TZ_DISPLACEMENT:
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE),
+		                ERR_MSG(DisplacementError(std::string_view(str, len))));
 	}
 	return result;
 }
 
-static bool TryParsePostgresUTCOffset(const char *str, idx_t &pos, idx_t len, int &hh, int &mm, int &ss) {
+static bool TryParsePostgresUTCOffset(const char *str, idx_t &pos, idx_t len, int &hh, int &mm, int &ss,
+                                      optional_ptr<TextFailure> failure) {
 	idx_t curpos = pos;
 	if (curpos >= len || (str[curpos] != '+' && str[curpos] != '-')) {
 		return false;
 	}
 	const int sign = str[curpos++] == '-' ? -1 : 1;
-	const auto read_digits = [&](idx_t limit, int &value) {
+	bool overflow = false;
+	const auto read_digits = [&](int64_t &value) {
 		const auto start = curpos;
 		value = 0;
-		while (curpos < len && curpos - start < limit && absl::ascii_isdigit(str[curpos])) {
-			value = value * 10 + (str[curpos++] - '0');
+		while (curpos < len && absl::ascii_isdigit(str[curpos])) {
+			if (value <= NumericLimits<int32_t>::Maximum()) {
+				value = value * 10 + (str[curpos] - '0');
+			}
+			curpos++;
 		}
+		overflow |= value > NumericLimits<int32_t>::Maximum();
 		return curpos - start;
 	};
-	int number;
-	const auto digits = read_digits(4, number);
+	int64_t hours;
+	const auto digits = read_digits(hours);
 	if (digits == 0) {
 		return false;
 	}
-	int hours = number;
-	int minutes = 0;
-	int seconds = 0;
-	if (digits > 2) {
-		hours = number / 100;
-		minutes = number % 100;
-	} else if (curpos < len && str[curpos] == ':') {
+	int64_t minutes = 0;
+	int64_t seconds = 0;
+	bool complete = true;
+	if (curpos < len && str[curpos] == ':') {
 		curpos++;
-		if (read_digits(2, minutes) == 0) {
-			return false;
-		}
-		if (curpos < len && str[curpos] == ':') {
+		if (read_digits(minutes) == 0) {
+			complete = false;
+		} else if (curpos < len && str[curpos] == ':') {
 			curpos++;
-			if (read_digits(2, seconds) == 0) {
-				return false;
-			}
+			complete = read_digits(seconds) != 0;
 		}
+	} else if (digits > 2) {
+		minutes = hours % 100;
+		hours /= 100;
 	}
-	if (hours > 15 || minutes >= 60 || seconds >= 60) {
+	if (overflow || hours > 15 || minutes >= 60 || seconds >= 60) {
+		if (failure) {
+			*failure = TextFailure::DISPLACEMENT;
+		}
 		return false;
 	}
-	hh = sign * hours;
-	mm = sign * minutes;
-	ss = sign * seconds;
+	if (!complete) {
+		return false;
+	}
+	hh = sign * UnsafeNumericCast<int>(hours);
+	mm = sign * UnsafeNumericCast<int>(minutes);
+	ss = sign * UnsafeNumericCast<int>(seconds);
 	pos = curpos;
 	return true;
 }
 
-bool Timestamp::TryParseUTCOffset(const char *str, idx_t &pos, idx_t len, int &hh, int &mm, int &ss, bool strict) {
+bool Timestamp::TryParseUTCOffset(const char *str, idx_t &pos, idx_t len, int &hh, int &mm, int &ss, bool strict,
+                                  optional_ptr<TextFailure> failure) {
 	hh = 0;
 	mm = 0;
 	ss = 0;
 	if (!strict) {
-		return TryParsePostgresUTCOffset(str, pos, len, hh, mm, ss);
+		return TryParsePostgresUTCOffset(str, pos, len, hh, mm, ss, failure);
 	}
 	idx_t curpos = pos;
 	// parse the next 3 characters

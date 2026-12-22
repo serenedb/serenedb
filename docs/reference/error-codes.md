@@ -209,7 +209,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `42723` | `duplicate_function` | A function moves into a schema that has one of the same name: `function f(UNKNOWN) already exists in schema "s"` |
 | `42725` | `ambiguous_function` | A function name matches several functions where it must name one, as in a `regproc` cast: `more than one function named "abs"` |
 | `42803` | `grouping_error` | A column is neither grouped nor aggregated: `column "a" must appear in the GROUP BY clause or must be part of an aggregate function.` |
-| `42804` | `datatype_mismatch` | A value has a type its place does not take: `Column 'm' has unsupported type MAP(VARCHAR, INTEGER) and can not be indexed` |
+| `42804` | `datatype_mismatch` | A value has a type its place does not take: `Column 'm' has unsupported type MAP(VARCHAR, INTEGER) and can not be indexed`. Also `LIMIT` or `OFFSET` of a type that does not convert to `bigint`: `argument of LIMIT must be type bigint, not type date` |
 | `42809` | `wrong_object_type` | A statement for one kind of object names another kind: `"t" is not a view` |
 | `42883` | `undefined_function` | A function does not exist: `Scalar Function with name f does not exist!` |
 | `42939` | `reserved_name` | A name uses a reserved prefix: `unacceptable schema name "pg_mine"` |
@@ -220,7 +220,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `42P05` | `duplicate_prepared_statement` | A prepared statement gets a name in use: `prepared statement "p" already exists` |
 | `42P06` | `duplicate_schema` | `CREATE SCHEMA` names a schema that exists: `schema "public" already exists` |
 | `42P07` | `duplicate_table` | `CREATE TABLE` names a table that exists: `relation "t" already exists`. Also `COPY ... (FORMAT ICEBERG)` to a location that holds an Iceberg table |
-| `42P10` | `invalid_column_reference` | The columns of `ON CONFLICT` have no unique constraint or index: `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX` |
+| `42P10` | `invalid_column_reference` | The columns of `ON CONFLICT` have no unique constraint or index: `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX`. Also `LIMIT` or `OFFSET` that refers to a column of its query: `argument of LIMIT must not contain variables` |
 | `42P16` | `invalid_table_definition` | A change would break a table's definition, such as `DROP NOT NULL` on a key column: `column "a" is in a primary key` |
 | `42P17` | `invalid_object_definition` | The definition of an object is not valid: `tablespace location cannot be in memory` |
 | `42P18` | `indeterminate_datatype` | The type of a parameter cannot be told from the statement, as in `PREPARE p AS SELECT $2::int`: `could not determine data type of parameter $1` |
@@ -303,6 +303,6 @@ Many messages differ from PostgreSQL's, so an error handler checks the code. The
 | An interval whose fields overflow only together, such as `'1 decade 2147483647 years'::interval` | `22008` | `22015` |
 | A `LATERAL` subquery in `UPDATE ... FROM` that refers to the table being updated | `42P01` | `42P10` |
 
-`DROP ... IF EXISTS` of an object that does not exist sends no notice, where PostgreSQL sends one with `00000`. A session that `pg_terminate_backend` ends gets no error: its connection closes, where PostgreSQL first sends `57P01`.
+A session that `pg_terminate_backend` ends gets no error: its connection closes, where PostgreSQL first sends `57P01`.
 
 The [compatibility overview](./postgresql-compatibility/index.md) and the pages it links describe the other differences from PostgreSQL.

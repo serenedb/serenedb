@@ -214,6 +214,10 @@ std::unique_ptr<duckdb::FunctionLocalState> InitInput(
 void InputError(irs::pg::SqlErrorData&& error,
                 duckdb::CastParameters& parameters) {
   if (!parameters.error_message) {
+    if (!error.location.IsValid()) {
+      error.location = {parameters.query_location.offset,
+                        parameters.query_location.length};
+    }
     THROW_SQL_ERROR_FROM_DATA(std::move(error));
   }
   duckdb::HandleCastError::AssignError(error.errmsg, parameters);

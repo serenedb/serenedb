@@ -104,12 +104,14 @@ statement error (23514)
 INSERT INTO tesp_tt (id, a) VALUES (2, -5);
 ----
 db error: ERROR: CHECK constraint failed on table "tesp_tt" with expression CHECK((pg_temp.tesp_tmp(a) > 100))
+DETAIL: Failing row contains (2, -5, 95, 102).
 
 
 statement error (23514)
 INSERT INTO tesp_tt (id) VALUES (-200);
 ----
 db error: ERROR: CHECK constraint failed on table "tesp_tt" with expression CHECK((pg_temp.tesp_tmp(id) > 100))
+DETAIL: Failing row contains (-200, 101, 201, 102).
 
 
 statement ok
@@ -227,6 +229,7 @@ statement error (23514)
 INSERT INTO public.tesp_st (id, a) VALUES (3, -1);
 ----
 db error: ERROR: CHECK constraint failed on table "tesp_st" with expression CHECK(tesp_s.tesp_pos(a))
+DETAIL: Failing row contains (3, -1, 20, 30).
 
 
 statement ok
@@ -237,6 +240,7 @@ statement error (23514)
 INSERT INTO tesp_db_${__DATABASE__}.public.tesp_x VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "tesp_x" with expression CHECK(<slt:ignore>.tesp_s.tesp_pos(a))
+DETAIL: Failing row contains (-1).
 
 
 statement ok
@@ -255,6 +259,7 @@ statement error (23514)
 INSERT INTO tesp_db_${__DATABASE__}.public.tesp_y VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "tesp_y" with expression CHECK(<slt:ignore>.public.tesp_pub(a))
+DETAIL: Failing row contains (-1).
 
 
 statement ok
@@ -318,6 +323,7 @@ statement error (23514)
 INSERT INTO public.tesp_b (n, s) VALUES (-5, 'abcdef');
 ----
 db error: ERROR: CHECK constraint failed on table "tesp_b" with expression CHECK((length(s) < 3))
+DETAIL: Failing row contains (-5, abcdef, x, 2, 5, virtual).
 
 
 connection shadow
@@ -369,6 +375,7 @@ statement error (23514)
 INSERT INTO public.tesp_b (n, s) VALUES (1, 'abcdef');
 ----
 db error: ERROR: CHECK constraint failed on table "tesp_b" with expression CHECK((length(s) < 3))
+DETAIL: Failing row contains (1, abcdef, x, 2, 1, virtual).
 
 
 statement ok
@@ -581,6 +588,7 @@ statement error (23514)
 INSERT INTO tesp_db_${__DATABASE__}.public.tesp_q VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "tesp_q" with expression CHECK(<slt:ignore>.public.tesp_pub(a))
+DETAIL: Failing row contains (-1).
 
 
 statement ok
@@ -607,6 +615,7 @@ statement error (23514)
 INSERT INTO tesp_db_${__DATABASE__}.tesp_c.tesp_w VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "tesp_w" with expression CHECK(public.tesp_cpos(a))
+DETAIL: Failing row contains (-1).
 
 
 statement ok
@@ -651,6 +660,7 @@ statement error (23514)
 INSERT INTO public.tesp_m VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "tesp_m" with expression CHECK(tesp_s.tesp_pos(c))
+DETAIL: Failing row contains (-1).
 
 
 statement ok
@@ -665,6 +675,7 @@ statement error (23514)
 INSERT INTO public.tesp_mb VALUES (0);
 ----
 db error: ERROR: CHECK constraint failed on table "tesp_mb" with expression CHECK((c.abs() > 0))
+DETAIL: Failing row contains (0).
 
 
 statement error (0A000)
@@ -934,6 +945,7 @@ statement error (23514)
 INSERT INTO tesp_shop.tesp_items (price) VALUES (0);
 ----
 db error: ERROR: CHECK constraint failed on table "tesp_items" with expression CHECK(tesp_price_ok(price))
+DETAIL: Failing row contains (2, 0, null, 2).
 
 
 statement ok
@@ -1006,6 +1018,7 @@ statement error (23514)
 INSERT INTO public.tesp_vt VALUES (5);
 ----
 db error: ERROR: CHECK constraint failed on table "tesp_vt" with expression CHECK(tesp_shop.tesp_valid(a))
+DETAIL: Failing row contains (5).
 
 
 statement ok

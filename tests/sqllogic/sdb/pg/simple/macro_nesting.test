@@ -701,6 +701,7 @@ statement error (23514)
 INSERT INTO mn_check VALUES (-1)
 ----
 db error: ERROR: CHECK constraint failed on table "mn_check" with expression CHECK((mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(i)))))))))))))))))))) >= 0))
+DETAIL: Failing row contains (-1).
 
 
 statement ok
@@ -1070,6 +1071,7 @@ statement error (23514)
 INSERT INTO mn_check_typed VALUES (-1)
 ----
 db error: ERROR: CHECK constraint failed on table "mn_check_typed" with expression CHECK((mn_typed_twice(i) > 0))
+DETAIL: Failing row contains (-1).
 
 
 statement ok
@@ -1738,6 +1740,7 @@ statement error (23514)
 INSERT INTO mn_gen_stored (c0) VALUES (-7)
 ----
 db error: ERROR: CHECK constraint failed on table "mn_gen_stored" with expression CHECK((c16 > 0))
+DETAIL: Failing row contains (-7, -7, -7, -7, -7, -7, -7, -7, -7, -7, -7, -7, -7, -7, -7, -7, -7).
 
 
 

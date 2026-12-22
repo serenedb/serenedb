@@ -71,7 +71,12 @@ static void RequireAdminOf(ClientContext &context, const RoleAccess &caller, con
 		    ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG(message()),
 		    ERR_DETAIL("Only roles with the SUPERUSER attribute may ", verb, " roles with the SUPERUSER attribute."));
 	}
-	if (membership ? Check<AclMode::Admin>(context, caller, role) : Check<AclMode::Own>(context, caller, role)) {
+	if (membership) {
+		auto &snapshot = context.security.snapshot;
+		if (snapshot && snapshot->BestAdmin(caller.role, role.oid).IsValid()) {
+			return;
+		}
+	} else if (Check<AclMode::Own>(context, caller, role)) {
 		return;
 	}
 	if (change == RoleChange::MEMBERS) {

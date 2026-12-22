@@ -1,5 +1,6 @@
 #include "iresearch/execution/operator/schema/physical_drop.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry_retriever.hpp"
 #include "iresearch/catalog/privileges.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/main/client_data.hpp"
@@ -8,8 +9,13 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "iresearch/common/enums/catalog_type.hpp"
+#include "iresearch/function/macro_function.hpp"
 #include "iresearch/parser/parsed_data/extra_drop_info.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -45,9 +51,54 @@ static optional_ptr<CatalogEntry> DropTarget(ClientContext &context, const DropI
 	                         OnEntryNotFound::RETURN_NULL);
 }
 
+static std::string_view DropNoun(CatalogType type) {
+	switch (type) {
+	case CatalogType::TABLE_ENTRY:
+		return "table";
+	case CatalogType::VIEW_ENTRY:
+		return "view";
+	case CatalogType::INDEX_ENTRY:
+		return "index";
+	case CatalogType::SEQUENCE_ENTRY:
+		return "sequence";
+	default:
+		return CatalogTypeToNoun(type);
+	}
+}
+
+static std::string DropSkippedNotice(ClientContext &context, const DropInfo &drop) {
+	const auto &name = drop.GetQualifiedName();
+	if (drop.type == CatalogType::SCHEMA_ENTRY) {
+		return absl::StrCat("schema \"", name.Path().back().GetIdentifierName(), "\" does not exist, skipping");
+	}
+	optional_ptr<SchemaCatalogEntry> schema;
+	if (!name.Schema().empty()) {
+		schema = Catalog::GetSchema(NoCheck, context, name.Catalog(), name.Schema(), OnEntryNotFound::RETURN_NULL);
+	}
+	if (!name.Schema().empty() && (!schema || !CatalogEntryRetriever(context).Shows(*schema))) {
+		return absl::StrCat("schema \"", name.Schema().GetIdentifierName(), "\" does not exist, skipping");
+	}
+	if (drop.type == CatalogType::MACRO_ENTRY || drop.type == CatalogType::TABLE_MACRO_ENTRY) {
+		return absl::StrCat(absl::AsciiStrToLower(ParseInfo::RoutineKeyword(drop.include_functions,
+		                                                                   drop.include_procedures)),
+		                    " ", name.Name().GetIdentifierName(), "(",
+		                    drop.has_func_args ? MacroFunction::ParameterTypesToString(drop.func_parameters) : std::string(),
+		                    ") does not exist, skipping");
+	}
+	return absl::StrCat(DropNoun(drop.type), " \"", name.Name().GetIdentifierName(), "\" does not exist, skipping");
+}
+
 static void DropTogether(ClientContext &context, const DropInfo &info) {
+	for (auto &object : info.skipped) {
+		DropInfo drop;
+		drop.type = object.type;
+		drop.SetQualifiedName(object.name);
+		static_cast<RoutineReference &>(drop) = object;
+		context.NoticeUser(ERRCODE_SUCCESSFUL_COMPLETION, DropSkippedNotice(context, drop));
+	}
 	DropInfo statement(info);
 	statement.objects.clear();
+	statement.skipped.clear();
 	std::vector<std::reference_wrapper<Catalog>> catalogs;
 	reference_map_t<Catalog, catalog_entry_vector_t> entries;
 	reference_map_t<Catalog, catalog_entry_map_t<std::vector<DropInfo>>> drops;
@@ -58,6 +109,9 @@ static void DropTogether(ClientContext &context, const DropInfo &info) {
 		static_cast<RoutineReference &>(drop) = object;
 		auto entry = DropTarget(context, drop);
 		if (!entry || entry->type != drop.type) {
+			if (!entry && !IsCatalogLevel(drop.type) && drop.if_not_found == OnEntryNotFound::RETURN_NULL) {
+				context.NoticeUser(ERRCODE_SUCCESSFUL_COMPLETION, DropSkippedNotice(context, drop));
+			}
 			DropCatalog(context, drop).DropEntry(context, drop);
 			continue;
 		}
@@ -115,10 +169,20 @@ SourceResultType PhysicalDrop::GetDataInternal(ExecutionContext &context, DataCh
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("DROP TRIGGER: ExtraDropTriggerInfo has no base_table"));
 		}
 		auto &base_table_ref = trigger_extra.base_table->Cast<BaseTableRef>();
+		if (info->objects.empty()) {
+			context.client.NoticeUser(ERRCODE_SUCCESSFUL_COMPLETION,
+			                          absl::StrCat("relation \"",
+			                                       base_table_ref.GetQualifiedName().Name().GetIdentifierName(),
+			                                       "\" does not exist, skipping"));
+			break;
+		}
 		auto &table_entry = Catalog::GetEntry<TableCatalogEntry>(context.client, base_table_ref.GetQualifiedName());
 		auto transaction = table_entry.ParentCatalog().GetCatalogTransaction(context.client);
 		auto &trigger = info->objects.front().name.Name();
 		if (info->if_not_found != OnEntryNotFound::THROW_EXCEPTION && !table_entry.GetTrigger(transaction, trigger)) {
+			context.client.NoticeUser(ERRCODE_SUCCESSFUL_COMPLETION,
+			                          absl::StrCat("trigger \"", trigger.GetIdentifierName(), "\" for relation \"",
+			                                       table_entry.name.GetIdentifierName(), "\" does not exist, skipping"));
 			break;
 		}
 		if (!table_entry.DropTrigger(transaction, trigger, info->cascade)) {

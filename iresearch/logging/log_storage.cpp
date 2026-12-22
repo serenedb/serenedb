@@ -255,9 +255,6 @@ void BufferingLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insens
 		} else if (absl::EqualsIgnoreCase(it.first, "only_flush_on_full_buffer")) {
 			// This is a debug option used during testing. It disables the manual
 			only_flush_on_full_buffer = it.second.GetValue<bool>();
-		} else if (absl::EqualsIgnoreCase(it.first, "normalize")) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-			                ERR_MSG("'normalize' setting should be handled in child class"));
 		} else {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 			                ERR_MSG("Unrecognized log storage config option for storage: '", GetStorageName(), "': '",

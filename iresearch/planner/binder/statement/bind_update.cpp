@@ -117,8 +117,11 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 			}
 			auto candidates =
 			    StringUtil::CandidatesErrorMessage(column_names, colname.GetIdentifierName(), "Did you mean");
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG("Referenced update column ", colname.GetIdentifierName(), " not found in table!\n",
-			                        candidates));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+			                ERR_MSG("Referenced update column ", colname.GetIdentifierName(), " not found in table!\n",
+			                        candidates),
+			                CURSOR_POS(i < set_info.column_locations.size() ? set_info.column_locations[i]
+			                                                                : QueryLocation()));
 		}
 		auto &column = table.GetColumn(colname);
 		if (column.Generated()) {

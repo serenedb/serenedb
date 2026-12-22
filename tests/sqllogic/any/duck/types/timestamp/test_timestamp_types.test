@@ -72,7 +72,7 @@ AS tbl(s)
 2024-06-04 10:17:10.98765432
 2024-06-04 10:17:10.987654321
 
-statement error (22007) Could not convert string
+statement error (22008) (Could not convert string|timestamp field value out of range)
 SELECT TIMESTAMP_NS '2262-04-11 23:47:16.854775808';
 
 # Negative timestamp_ns

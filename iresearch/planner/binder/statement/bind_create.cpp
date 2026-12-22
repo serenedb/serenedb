@@ -9,6 +9,7 @@
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
+#include "iresearch/catalog/default/default_schemas.hpp"
 #include "iresearch/function/scalar_macro_function.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -192,6 +193,16 @@ void Binder::SearchSchema(CreateInfo &info) {
 
 	if (IsInvalidCatalog(catalog) && info.temporary) {
 		catalog = Identifier::TempCatalog();
+		const bool relation = info.type == CatalogType::TABLE_ENTRY || info.type == CatalogType::VIEW_ENTRY ||
+		                      info.type == CatalogType::SEQUENCE_ENTRY;
+		if (relation && !schema_path.empty() &&
+		    (DefaultSchemaGenerator::IsDefaultSchema(schema_path[0]) ||
+		     !entry_retriever.GetSchema(AclMode::NoRights, catalog, schema_path, OnEntryNotFound::RETURN_NULL)) &&
+		    entry_retriever.GetSchema(AclMode::NoRights, search_path->ResolveCatalog(schema_path[0]), schema_path,
+		                              OnEntryNotFound::RETURN_NULL)) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+			                ERR_MSG("cannot create temporary relation in non-temporary schema"));
+		}
 	}
 	if (IsInvalidCatalog(catalog) && schema_path.empty()) {
 		// no catalog and no schema given: use the search path default for both
@@ -741,9 +752,9 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 			auto default_expr = param_expr->Copy();
 			auto bound_default = binder.Bind(default_expr);
 			if (!bound_default->IsFoldable()) {
-				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE), ERR_MSG(absl::StrCat("Default value '", param_expr->ToString(), "' for parameter ",
-				                                   SQLQuotedIdentifier::ToString(param_name),
-				                                   " is not a constant expression.")));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+				                ERR_MSG("Default value '", param_expr->ToString(), "' for parameter ",
+				                        SQLQuotedIdentifier::ToString(param_name), " is not a constant expression."));
 			}
 
 			auto default_val = ExpressionExecutor::EvaluateScalar(context, *bound_default);
@@ -910,8 +921,11 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 							auto body = record.subquery->node->Copy();
 							const auto columns = CreateBinder(context, this)->Bind(*body).types.size();
 							if (columns != ret_types.size()) {
-								THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG(StringUtil::Format("return type mismatch in function declared to return record\n"
-								                      "DETAIL: Final statement returns too %s columns.", columns > ret_types.size() ? "many" : "few")));
+								THROW_SQL_ERROR(
+								    ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+								    ERR_MSG("return type mismatch in function declared to return record"),
+								    ERR_DETAIL("Final statement returns too ", columns > ret_types.size() ? "many" : "few",
+								               " columns."));
 							}
 						}
 						auto bound = dummy_binder->Bind(*query_node);
@@ -919,12 +933,17 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 						const bool is_void_return = MacroFunction::IsVoid(resolved);
 						if (!is_void_return) {
 							if (!bound.types.empty() && !types_compatible(bound.types[0], resolved)) {
-								THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG(StringUtil::Format("return type mismatch in function declared to return %s\n"
-								                      "DETAIL: Actual return type is %s.", absl::AsciiStrToLower(resolved.ToString()), absl::AsciiStrToLower(bound.types[0].ToString()))));
+								THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+								                ERR_MSG("return type mismatch in function declared to return ",
+								                        absl::AsciiStrToLower(resolved.ToString())),
+								                ERR_DETAIL("Actual return type is ",
+								                           absl::AsciiStrToLower(bound.types[0].ToString()), "."));
 							}
 							if (bound.types.size() != 1) {
-								THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG(StringUtil::Format("return type mismatch in function declared to return %s\n"
-								                      "DETAIL: Final statement must return exactly one column.", absl::AsciiStrToLower(resolved.ToString()))));
+								THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+								                ERR_MSG("return type mismatch in function declared to return ",
+								                        absl::AsciiStrToLower(resolved.ToString())),
+								                ERR_DETAIL("Final statement must return exactly one column."));
 							}
 						}
 					}
@@ -941,8 +960,10 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 						const auto resolved = function->ResultType();
 						auto &actual = bind_result.expression->GetReturnType();
 						if (!types_compatible(actual, resolved)) {
-							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG(StringUtil::Format("return type mismatch in function declared to return %s\n"
-							                      "DETAIL: Actual return type is %s.", absl::AsciiStrToLower(resolved.ToString()), absl::AsciiStrToLower(actual.ToString()))));
+							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+							                ERR_MSG("return type mismatch in function declared to return ",
+							                        absl::AsciiStrToLower(resolved.ToString())),
+							                ERR_DETAIL("Actual return type is ", absl::AsciiStrToLower(actual.ToString()), "."));
 						}
 					}
 				}
@@ -984,27 +1005,38 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 					const auto check_count = MinValue(bound.types.size(), declared.size());
 					if (is_scalar && !is_void_return) {
 						if (check_count >= 1 && !types_compatible(bound.types[0], declared[0])) {
-							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG(StringUtil::Format("return type mismatch in function declared to return %s\n"
-							                      "DETAIL: Actual return type is %s.", absl::AsciiStrToLower(declared[0].ToString()), absl::AsciiStrToLower(bound.types[0].ToString()))));
+							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+							                ERR_MSG("return type mismatch in function declared to return ",
+							                        absl::AsciiStrToLower(declared[0].ToString())),
+							                ERR_DETAIL("Actual return type is ",
+							                           absl::AsciiStrToLower(bound.types[0].ToString()), "."));
 						}
 						if (bound.types.size() != 1) {
-							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG(StringUtil::Format("return type mismatch in function declared to return %s\n"
-							                      "DETAIL: Final statement must return exactly one column.", absl::AsciiStrToLower(declared[0].ToString()))));
+							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+							                ERR_MSG("return type mismatch in function declared to return ",
+							                        absl::AsciiStrToLower(declared[0].ToString())),
+							                ERR_DETAIL("Final statement must return exactly one column."));
 						}
 					} else if (is_table) {
 						for (idx_t i = 0; i < check_count; i++) {
 							if (!types_compatible(bound.types[i], declared[i])) {
-								THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG(StringUtil::Format("return type mismatch in function declared to return record\n"
-								                      "DETAIL: Final statement returns %s instead of %s at column %d.", absl::AsciiStrToLower(bound.types[i].ToString()), absl::AsciiStrToLower(declared[i].ToString()), i + 1)));
+								THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+								                ERR_MSG("return type mismatch in function declared to return record"),
+								                ERR_DETAIL("Final statement returns ",
+								                           absl::AsciiStrToLower(bound.types[i].ToString()), " instead of ",
+								                           absl::AsciiStrToLower(declared[i].ToString()), " at column ", i + 1,
+								                           "."));
 							}
 						}
 						if (bound.types.size() > declared.size()) {
-							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG("return type mismatch in function declared to return record\n"
-							                      "DETAIL: Final statement returns too many columns."));
+							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+							                ERR_MSG("return type mismatch in function declared to return record"),
+							                ERR_DETAIL("Final statement returns too many columns."));
 						}
 						if (bound.types.size() < declared.size()) {
-							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG("return type mismatch in function declared to return record\n"
-							                      "DETAIL: Final statement returns too few columns."));
+							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+							                ERR_MSG("return type mismatch in function declared to return record"),
+							                ERR_DETAIL("Final statement returns too few columns."));
 						}
 					}
 				}

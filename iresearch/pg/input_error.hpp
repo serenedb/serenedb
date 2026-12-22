@@ -32,6 +32,9 @@ namespace irs::pg {
 
 struct InputFailure;
 
+std::string FormatType(duckdb::ClientContext& context,
+                       const duckdb::LogicalType& type);
+
 std::exception_ptr SqlError(int code, std::string message);
 
 std::exception_ptr InvalidUtf8Error(std::string_view field);
@@ -55,6 +58,9 @@ std::exception_ptr InputError(duckdb::ClientContext& context,
                               const duckdb::LogicalType& type,
                               std::string_view value,
                               const InputFailure& failure);
+
+std::exception_ptr BinaryInputError(const InputFailure& failure,
+                                    std::string message);
 
 [[noreturn]] void ThrowInContext(const std::exception_ptr& error,
                                  std::string context);

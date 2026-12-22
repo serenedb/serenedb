@@ -1,0 +1,21 @@
+statement error (22008) time field value out of range: "25:00:00"
+SELECT '25:00:00'::TIME_NS
+
+
+statement error (22008) time field value out of range: "10:60:00"
+SELECT '10:60:00'::TIME_NS
+
+
+statement error (22009) time zone displacement out of range: "10:00:00\+16"
+SELECT '10:00:00+16'::TIME_NS
+
+
+statement error (22007) time field value out of range: "abc"
+SELECT 'abc'::TIME_NS
+
+
+query
+SELECT '10:00:00.123456789'::TIME_NS::VARCHAR AS t, TRY_CAST('25:00:00' AS TIME_NS) AS bad;
+----
+t	bad
+10:00:00.123456789	NULL

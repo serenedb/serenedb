@@ -316,6 +316,7 @@ statement error (23514)
 INSERT INTO t1 VALUES (2, -1);
 ----
 db error: ERROR: CHECK constraint failed on table "t1" with expression CHECK(((0 <= percentage) AND (percentage <= 100)))
+DETAIL: Failing row contains (2, -1).
 
 
 # DOCS_TEST: example_019
@@ -326,6 +327,7 @@ statement error (23514)
 INSERT INTO t1 VALUES (3, 101);
 ----
 db error: ERROR: CHECK constraint failed on table "t1" with expression CHECK(((0 <= percentage) AND (percentage <= 100)))
+DETAIL: Failing row contains (3, 101).
 
 
 # DOCS_TEST: example_020
@@ -345,6 +347,7 @@ statement error (23514)
 INSERT INTO t2 VALUES (2, 5, 3);
 ----
 db error: ERROR: CHECK constraint failed on table "t2" with expression CHECK((x < y))
+DETAIL: Failing row contains (2, 5, 3).
 
 
 # DOCS_TEST: example_021
@@ -366,6 +369,7 @@ statement error (23514)
 INSERT INTO t3 VALUES (2, 5, 3);
 ----
 db error: ERROR: CHECK constraint failed on table "t3" with expression CHECK((x < y))
+DETAIL: Failing row contains (2, 5, 3).
 
 
 # DOCS_TEST: example_022

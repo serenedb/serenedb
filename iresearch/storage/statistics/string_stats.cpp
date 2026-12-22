@@ -783,7 +783,10 @@ void StringStats::Verify(const BaseStatistics &stats, const Vector &vector, cons
 	}
 	// this is not exhaustive but it's better than nothing
 	if (string_data.has_total_string_length && str_len_in_vector > string_data.total_string_length) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(StringUtil::Format("Statistics mismatch: string length in vector exceeds total string length reported in stats", stats.ToString(), vector.ToString())));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Statistics mismatch: string length in vector exceeds total string length reported in "
+		                        "stats.\nStatistics: ",
+		                        stats.ToString(), "\nVector: ", vector.ToString()));
 	}
 }
 

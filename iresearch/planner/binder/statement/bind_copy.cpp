@@ -52,8 +52,16 @@ BoundStatement Binder::BindNode(CopyQueryNode &node) {
 	return Bind(statement, CopyToType::COPY_TO_FILE);
 }
 
-static bool GetBooleanArg(ClientContext &context, const std::vector<Value> &arg) {
-	return arg.empty() || arg[0].CastAs(context, LogicalType::BOOLEAN).GetValue<bool>();
+static bool GetBooleanArg(ClientContext &context, const Identifier &name, const std::vector<Value> &arg) {
+	if (arg.empty()) {
+		return true;
+	}
+	if (arg[0].IsNull()) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("NULL is not supported as a valid option for COPY option ",
+		                        SQLQuotedIdentifier::ToString(name)));
+	}
+	return arg[0].CastAs(context, LogicalType::BOOLEAN).GetValue<bool>();
 }
 
 identifier_map_t<CopyOption> Binder::GetFullCopyOptionsList(const CopyFunction &function, CopyOptionMode mode) {
@@ -554,14 +562,14 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 	stmt.info->options.clear();
 	for (auto &[option_name, option_values] : original_options) {
 		if (option_name == "use_tmp_file") {
-			parsed_options.use_tmp_file = GetBooleanArg(context, option_values);
+			parsed_options.use_tmp_file = GetBooleanArg(context, option_name, option_values);
 		} else if (option_name == "overwrite_or_ignore" || option_name == "overwrite" || option_name == "append") {
 			if (parsed_options.overwrite_mode.has_value()) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
 				                ERR_MSG("Can only set one of OVERWRITE_OR_IGNORE, OVERWRITE or APPEND"));
 			}
 
-			auto boolean = GetBooleanArg(context, option_values);
+			auto boolean = GetBooleanArg(context, option_name, option_values);
 			if (boolean) {
 				if (option_name == "overwrite_or_ignore") {
 					parsed_options.overwrite_mode = CopyOverwriteMode::COPY_OVERWRITE_OR_IGNORE;
@@ -588,7 +596,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 			}
 			bind_input.file_extension = option_values[0].CastAs(context, LogicalType::VARCHAR).GetValue<std::string>();
 		} else if (option_name == "per_thread_output") {
-			parsed_options.per_thread_output = GetBooleanArg(context, option_values);
+			parsed_options.per_thread_output = GetBooleanArg(context, option_name, option_values);
 		} else if (option_name == "batch_size" || option_name == "row_group_size") {
 			if (option_values.empty()) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("BATCH_SIZE/ROW_GROUP_SIZE cannot be empty"));
@@ -624,25 +632,25 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 		} else if (option_name == "order_by") {
 			parsed_options.order_columns = ParseOrderByColumns(*this, option_values, select_node, option_name);
 		} else if (option_name == "return_files") {
-			if (GetBooleanArg(context, option_values)) {
+			if (GetBooleanArg(context, option_name, option_values)) {
 				parsed_options.SetReturnType(CopyFunctionReturnType::CHANGED_ROWS_AND_FILE_LIST);
 			}
 		} else if (option_name == "preserve_order") {
-			if (GetBooleanArg(context, option_values)) {
+			if (GetBooleanArg(context, option_name, option_values)) {
 				parsed_options.preserve_order = PreserveOrderType::PRESERVE_ORDER;
 			} else {
 				parsed_options.preserve_order = PreserveOrderType::DONT_PRESERVE_ORDER;
 			}
 		} else if (option_name == "return_stats") {
-			if (GetBooleanArg(context, option_values)) {
+			if (GetBooleanArg(context, option_name, option_values)) {
 				parsed_options.SetReturnType(CopyFunctionReturnType::WRITTEN_FILE_STATISTICS);
 			}
 		} else if (option_name == "write_partition_columns") {
-			parsed_options.write_partition_columns = GetBooleanArg(context, option_values);
+			parsed_options.write_partition_columns = GetBooleanArg(context, option_name, option_values);
 		} else if (option_name == "write_empty_file") {
-			parsed_options.write_empty_file = GetBooleanArg(context, option_values);
+			parsed_options.write_empty_file = GetBooleanArg(context, option_name, option_values);
 		} else if (option_name == "hive_file_pattern") {
-			parsed_options.hive_file_pattern = GetBooleanArg(context, option_values);
+			parsed_options.hive_file_pattern = GetBooleanArg(context, option_name, option_values);
 		} else {
 			stmt.info->options[option_name] = option_values;
 		}
@@ -798,7 +806,13 @@ BoundStatement Binder::BindCopyFrom(CopyStatement &stmt, const CopyFunction &fun
 	BindInsertColumnList(table, stmt.info->select_list, false, named_column_map, expected_types, column_index_map);
 	expected_names.reserve(named_column_map.size());
 	for (auto &column_index : named_column_map) {
-		expected_names.push_back(table.GetColumn(column_index).Name());
+		auto &column = table.GetColumn(column_index);
+		if (column.Generated()) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+			                ERR_MSG("column \"", column.Name().GetIdentifierName(), "\" is a generated column"),
+			                ERR_DETAIL("Generated columns cannot be used in COPY."));
+		}
+		expected_names.push_back(column.Name());
 	}
 
 	// COPY FROM a file

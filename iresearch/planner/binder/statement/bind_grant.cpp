@@ -204,8 +204,11 @@ static optional_ptr<CatalogEntry> ResolvePermissionsTarget(Binder &binder, const
 		                ERR_MSG("\"", name.Name().GetIdentifierName(), "\" is not a view"));
 	}
 	if (info.is_domain && !entry->Cast<TypeCatalogEntry>().IsDomain()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-		                ERR_MSG(entry->name.GetIdentifierName(), " is not a domain"));
+		const auto &domain = entry->name.GetIdentifierName();
+		if (info.new_owner.empty()) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("\"", domain, "\" is not a domain"));
+		}
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG(domain, " is not a domain"));
 	}
 	object.type = entry->type == CatalogType::VIEW_ENTRY ? CatalogType::TABLE_ENTRY : entry->type;
 	object.name = QualifiedName::FromCatalogSchema(

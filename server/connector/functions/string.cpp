@@ -602,8 +602,7 @@ duckdb::idx_t ParseFormatPosition(std::string_view digits) {
                   ERR_HINT("For a single \"%\" use \"%%\"."));
 }
 
-std::vector<FormatPiece> ParseFormat(std::string_view fmt,
-                                     duckdb::idx_t arguments) {
+std::vector<FormatPiece> ParseFormat(std::string_view fmt) {
   std::vector<FormatPiece> pieces;
   duckdb::idx_t next_arg = 1;
   size_t literal_start = 0;
@@ -685,10 +684,6 @@ std::vector<FormatPiece> ParseFormat(std::string_view fmt,
         next_arg = position;
       }
       piece.argument = next_arg++;
-      if (piece.width_argument >= arguments || piece.argument >= arguments) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("too few arguments for format()"));
-      }
     }
     pieces.push_back(piece);
     literal_start = i;
@@ -701,7 +696,7 @@ struct FormatBindData final : duckdb::FunctionData {
   FormatBindData(std::string format_p, duckdb::idx_t arguments_p)
     : format{std::move(format_p)},
       arguments{arguments_p},
-      pieces{ParseFormat(format, arguments)} {}
+      pieces{ParseFormat(format)} {}
 
   std::unique_ptr<duckdb::FunctionData> Copy() const final {
     return std::make_unique<FormatBindData>(format, arguments);
@@ -745,8 +740,9 @@ std::unique_ptr<duckdb::FunctionData> PgFormatBind(
       }
     }
   }
-  if (!data || absl::c_any_of(data->pieces, [](const FormatPiece& piece) {
-        return piece.type == 'I' || piece.width_argument;
+  if (!data || absl::c_any_of(data->pieces, [&](const FormatPiece& piece) {
+        return piece.type == 'I' || piece.width_argument ||
+               piece.argument >= arguments.size();
       })) {
     input.GetBoundFunction().SetFallible();
   }
@@ -787,7 +783,7 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       const auto& fmt_str =
         duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(
           vdata[0])[fmt_idx];
-      parsed = ParseFormat(fmt_str.AsView(), ncols);
+      parsed = ParseFormat(fmt_str.AsView());
       pieces = &parsed;
     }
 
@@ -817,6 +813,10 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       auto width = piece.width;
       auto left_align = piece.left_align;
       if (piece.width_argument) {
+        if (piece.width_argument >= ncols) {
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("too few arguments for format()"));
+        }
         const auto value = get_arg(piece.width_argument);
         width = value ? pg::ParseInt4(*value) : 0;
         if (width < 0) {
@@ -827,6 +827,10 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
           width = -width;
           left_align = true;
         }
+      }
+      if (piece.argument >= ncols) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("too few arguments for format()"));
       }
       std::string formatted;
       switch (piece.type) {

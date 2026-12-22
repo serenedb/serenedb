@@ -427,6 +427,78 @@ COPY ccsv_three (a, b) FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, FORCE_
 db error: ERROR: FORCE_NOT_NULL column "c" not referenced by COPY
 
 
+statement error (42703)
+COPY ccsv_three FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, FORCE_NULL (nosuch));
+----
+db error: ERROR: column "nosuch" of relation "ccsv_three" does not exist
+
+
+statement error (42703)
+COPY ccsv_three (a, b) FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, FORCE_NOT_NULL (c, nosuch));
+----
+db error: ERROR: column "nosuch" of relation "ccsv_three" does not exist
+
+
+statement error (42703)
+COPY ccsv_three TO '${__TEST_DIR__}/ccsv_quote.csv' (FORMAT csv, FORCE_QUOTE (nosuch));
+----
+db error: ERROR: column "nosuch" of relation "ccsv_three" does not exist
+
+
+statement error (42P10)
+COPY ccsv_three (a) TO '${__TEST_DIR__}/ccsv_quote.csv' (FORMAT csv, FORCE_QUOTE (b));
+----
+db error: ERROR: FORCE_QUOTE column "b" not referenced by COPY
+
+
+statement error (42703)
+COPY (SELECT 1 AS x) TO '${__TEST_DIR__}/ccsv_quote.csv' (FORMAT csv, FORCE_QUOTE (nosuch));
+----
+db error: ERROR: column "nosuch" does not exist
+
+
+onlyif postgres
+statement error (22023)
+COPY ccsv_three TO '${__TEST_DIR__}/ccsv_quote.csv' (FORMAT csv, FORCE_QUOTE);
+----
+db error: ERROR: argument to option "force_quote" must be a list of column names
+
+
+skipif postgres
+statement error (22023)
+COPY ccsv_three TO '${__TEST_DIR__}/ccsv_quote.csv' (FORMAT csv, FORCE_QUOTE);
+----
+db error: ERROR: "force_quote" expects a column list or * as parameter
+
+
+onlyif postgres
+statement error (22023)
+COPY ccsv_three TO '${__TEST_DIR__}/ccsv_quote.csv' (FORMAT csv, FORCE_QUOTE 42);
+----
+db error: ERROR: argument to option "force_quote" must be a list of column names
+
+
+skipif postgres
+statement error (22023)
+COPY ccsv_three TO '${__TEST_DIR__}/ccsv_quote.csv' (FORMAT csv, FORCE_QUOTE 42);
+----
+db error: ERROR: "force_quote" expects a column list or * as parameter
+
+
+onlyif postgres
+statement error (22023)
+COPY ccsv_three FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, FORCE_NULL 1.5);
+----
+db error: ERROR: argument to option "force_null" must be a list of column names
+
+
+skipif postgres
+statement error (22023)
+COPY ccsv_three FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, FORCE_NULL 1.5);
+----
+db error: ERROR: "force_null" expects a column list or * as parameter
+
+
 statement error (0A000)
 COPY ccsv_src TO '${__TEST_DIR__}/ccsv_bad.csv' (FORMAT csv, DELIMITER 'ab');
 ----
@@ -437,13 +509,7 @@ statement error (0A000) COPY (quote|escape) must be a single one-byte character
 COPY ccsv_three FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, QUOTE '');
 
 
-onlyif postgres
-statement error (42601) (COPY delimiter must be a single one-byte character|delimiter requires a parameter)
-COPY ccsv_three FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, DELIMITER);
-
-
-skipif postgres
-statement error (0A000) (COPY delimiter must be a single one-byte character|delimiter requires a parameter)
+statement error (42601) delimiter requires a parameter
 COPY ccsv_three FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, DELIMITER);
 
 
@@ -637,13 +703,7 @@ COPY ccsv_three FROM '${__TEST_DIR__}/ccsv_bad.csv' (FORMAT csv, DELIMITER E'\r'
 db error: ERROR: COPY delimiter cannot be newline or carriage return
 
 
-onlyif postgres
-statement error (42601) (encoding requires a parameter|argument to option "encoding" must be a valid encoding name)
-COPY ccsv_src TO '${__TEST_DIR__}/ccsv_bad.csv' (FORMAT csv, ENCODING);
-
-
-skipif postgres
-statement error (22023) (encoding requires a parameter|argument to option "encoding" must be a valid encoding name)
+statement error (42601) encoding requires a parameter
 COPY ccsv_src TO '${__TEST_DIR__}/ccsv_bad.csv' (FORMAT csv, ENCODING);
 
 

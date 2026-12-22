@@ -10,6 +10,7 @@
 
 #include "iresearch/parser/parsed_data/create_info.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/parser/role_spec.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 
 namespace duckdb {

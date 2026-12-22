@@ -26,7 +26,6 @@ public:
 	~TaskSchedulerPool();
 
 public:
-	//! The pool runs [n] threads of its own beside [external] ones that belong to the callers
 	void SetThreads(idx_t n, idx_t external);
 	void SetPinThreads(ThreadPinMode mode);
 	idx_t NumberOfThreads();

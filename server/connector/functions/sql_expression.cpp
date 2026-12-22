@@ -39,6 +39,7 @@
 #include <iresearch/parser/parsed_expression_iterator.hpp>
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/bound_parameter_map.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>

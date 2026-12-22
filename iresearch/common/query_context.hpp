@@ -17,7 +17,6 @@ namespace duckdb {
 
 class ClientContext;
 
-//! What a query reads, writes and spills, counted whether or not it is profiled
 struct QueryIO {
 	std::atomic<idx_t> bytes_read {0};
 	std::atomic<idx_t> read_operations {0};
@@ -25,7 +24,7 @@ struct QueryIO {
 	std::atomic<idx_t> bytes_written {0};
 	std::atomic<idx_t> write_operations {0};
 	std::atomic<idx_t> write_time_us {0};
-	//! Bytes written to the temporary (spill) directory
+	//! Cumulative bytes written to the temporary (spill) directory
 	std::atomic<idx_t> bytes_spilled {0};
 
 	void UpdateBytesRead(idx_t n, idx_t elapsed_us) {
@@ -45,7 +44,8 @@ struct QueryIO {
 	}
 };
 
-//! The query an operation belongs to, if any.
+//! The QueryContext wraps an optional client context.
+//! It makes query-related information available to operations.
 class QueryContext {
 public:
 	QueryContext() = default;
@@ -61,7 +61,6 @@ public:
 	optional_ptr<ClientContext> GetClientContext() const {
 		return context;
 	}
-	//! The counters of the query's I/O
 	optional_ptr<QueryIO> GetIO() const {
 		return io;
 	}

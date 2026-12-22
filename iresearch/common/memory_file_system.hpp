@@ -32,11 +32,9 @@ class MemoryFileSystem : public FileSystem {
 public:
 	static constexpr const char *PREFIX = "memory://";
 
-	//! Files on the heap
 	MemoryFileSystem();
 	~MemoryFileSystem() override;
 
-	//! The files written from now on are in blocks of [cache]
 	void UseCache(ExternalFileCache &cache);
 
 	//! Opens a file for reading

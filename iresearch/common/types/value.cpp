@@ -13,6 +13,7 @@
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/decimal.hpp"
+#include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/types/interval.hpp"

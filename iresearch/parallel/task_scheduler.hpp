@@ -138,7 +138,6 @@ public:
 	void SetThreads(idx_t total_threads, idx_t external_threads);
 	void SetAsyncThreads(idx_t n);
 	void SetPinThreads(ThreadPinMode mode);
-	//! A worker returns the memory it freed to the system as it goes idle once its use peaked above [bytes]
 	void SetFlushThreshold(idx_t bytes);
 	void RelaunchThreads();
 	//! Stop and join every worker thread in every pool without destroying the scheduler. Unlike SetThreads, this

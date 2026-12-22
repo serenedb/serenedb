@@ -11,9 +11,11 @@
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/common/serializer/varint.hpp"
+#include "iresearch/storage/statistics/variant_stats.hpp"
 
 #include "iresearch/common/algorithm.hpp"
 #include <magic_enum/magic_enum.hpp>
+#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 
 #include <absl/algorithm/container.h>

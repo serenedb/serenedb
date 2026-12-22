@@ -1206,7 +1206,8 @@
         "name": "ignore_errors",
         "type": "bool",
         "default": "false",
-        "property": "options.ignore_errors"
+        "serialize_property": "options.ignore_errors.GetValue()",
+        "deserialize_property": "options.ignore_errors"
       },
       {
         "id": 101,
@@ -1303,7 +1304,8 @@
         "name": "rejects_table_name",
         "type": "std::string",
         "default": "\"reject_errors\"",
-        "property": "options.rejects_table_name"
+        "serialize_property": "options.rejects_table_name.GetValue()",
+        "deserialize_property": "options.rejects_table_name"
       },
       {
         "id": 118,

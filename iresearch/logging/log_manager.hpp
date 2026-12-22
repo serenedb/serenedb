@@ -120,7 +120,6 @@ public:
 	//! The global logger can be used when
 	DUCKDB_API Logger &GlobalLogger();
 	DUCKDB_API std::shared_ptr<Logger> GlobalLoggerReference();
-	//! The global logger when it takes messages of [log_type] at [level], null otherwise
 	std::shared_ptr<Logger> GlobalLoggerFor(std::string_view log_type, LogLevel level);
 
 	//! Flush everything

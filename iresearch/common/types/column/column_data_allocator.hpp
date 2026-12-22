@@ -40,7 +40,6 @@ class ColumnDataAllocator {
 public:
 	explicit ColumnDataAllocator(Allocator &allocator);
 	explicit ColumnDataAllocator(BufferManager &buffer_manager);
-	//! For data that can outlive the database [db]: reading it then throws an error
 	explicit ColumnDataAllocator(DatabaseInstance &db);
 	ColumnDataAllocator(ClientContext &context, ColumnDataAllocatorType allocator_type,
 	                    ColumnDataCollectionLifetime lifetime = ColumnDataCollectionLifetime::REGULAR);

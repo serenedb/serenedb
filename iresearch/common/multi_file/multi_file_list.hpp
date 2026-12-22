@@ -192,8 +192,6 @@ protected:
 	optional_ptr<ClientContext> context;
 };
 
-//! The files of [fs] that match [pattern]. When there are none, [input] says whether that is an error, or whether the
-//! pattern may name a directory whose files are meant
 std::unique_ptr<MultiFileList> GlobFiles(FileSystem &fs, const std::string &pattern, const FileGlobInput &input);
 
 //! MultiFileList that takes a list of globs and resolves all of the globs lazily into files

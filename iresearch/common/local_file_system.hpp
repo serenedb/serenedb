@@ -18,11 +18,9 @@ namespace duckdb {
 
 class LocalFileSystem : public FileSystem {
 public:
-	//! How writes are synced to storage
 	void SetSyncMode(FileSyncMode mode) {
 		sync_mode.store(mode, std::memory_order_relaxed);
 	}
-	//! Sleep before every operation, to test how slow storage is handled
 	void SetDebugDelay(idx_t delay_ms) {
 		debug_delay_ms.store(delay_ms, std::memory_order_relaxed);
 	}

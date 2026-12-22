@@ -110,7 +110,6 @@ public:
 	optional_ptr<FileOpener> GetOpener() const override {
 		return &database_opener;
 	}
-	//! The file system itself, without the opener and the access checks
 	LocalFileSystem &Unwrap() const {
 		return local_fs;
 	}

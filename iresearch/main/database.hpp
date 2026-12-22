@@ -59,7 +59,6 @@ public:
 	//! The filesystem of the files the database keeps itself, which enable_external_access does not restrict
 	DUCKDB_API FileSystem &GetInternalFileSystem();
 	DUCKDB_API FileSystem &GetLocalFileSystem();
-	//! The local files themselves, without an opener and access checks
 	LocalFileSystem &GetLocalFiles();
 	DUCKDB_API ExternalFileCache &GetExternalFileCache();
 	DUCKDB_API ResultSetManager &GetResultSetManager();

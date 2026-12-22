@@ -57,13 +57,11 @@ public:
 private:
 	//! The TemporaryMemoryManager that owns this state
 	TemporaryMemoryManager &temporary_memory_manager;
-	//! The buffer manager of the query, whose limits bound the reservation
 	const BufferManager &buffer_manager;
-	//! Number of threads of the query
+	//! Number of threads
 	const idx_t num_threads;
-	//! Number of active connections when the state was registered
+	//! Number of active connections
 	const idx_t num_connections;
-	//! Whether the query is made to process externally, for tests
 	const bool force_external;
 
 	//! The remaining size needed if it could fit fully in memory
@@ -113,7 +111,7 @@ public:
 	std::unique_ptr<TemporaryMemoryState> Register(ClientContext &context);
 
 private:
-	//! Get the default minimum reservation of a query with this many threads
+	//! Get the default minimum reservation
 	idx_t DefaultMinimumReservation(idx_t num_threads) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Cap a reservation by the current memory limit managed by TMM
 	idx_t CapReservation(idx_t reservation) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);

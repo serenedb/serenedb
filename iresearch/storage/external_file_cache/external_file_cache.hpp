@@ -484,7 +484,7 @@ public:
 
 	static ExternalFileCache &Get(DatabaseInstance &db);
 	static ExternalFileCache &Get(ClientContext &context);
-	//! A file on an object store or a web server, which is read through the cache
+	//! A file on an object store or a web server, which is read through the external file cache
 	static bool IsRemote(std::string_view path);
 	//! A pin owning a new buffer of [size] bytes for a read the cache does not keep
 	static FilePin AllocateUncached(BufferManager &buffer_manager, idx_t size);

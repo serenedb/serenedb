@@ -117,9 +117,7 @@ public:
 	virtual void SetMemoryLimit(idx_t limit = (idx_t)-1);
 	//! Set a new swap limit.
 	virtual void SetSwapLimit(optional_idx limit = optional_idx());
-	//! Set whether evicted blocks of remote files keep a copy in the temporary directory.
 	virtual void SetKeepsCopies(bool keeps) = 0;
-	//! Set the bytes these copies may take: by default (INVALID_INDEX) all of the temporary directory.
 	virtual void SetCopyLimit(idx_t limit) = 0;
 
 	//! Get the block manager used for in-memory data

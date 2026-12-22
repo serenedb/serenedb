@@ -15,6 +15,7 @@
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/function.hpp"
+#include "iresearch/function/scalar_function.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
 #include "iresearch/icu/icu-zone-lut.hpp"
 #include "iresearch/icu/tz_calendar.hpp"

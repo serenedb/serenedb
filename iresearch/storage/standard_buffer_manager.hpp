@@ -38,7 +38,6 @@ class StandardBufferManager : public BufferManager {
 	friend class BlockManager;
 
 public:
-	//! Spills to files of [fs] in [temp_directory], when it is set
 	StandardBufferManager(BufferPool &buffer_pool, FileSystem &fs, std::string temp_directory);
 	~StandardBufferManager() override;
 
@@ -192,7 +191,6 @@ protected:
 protected:
 	//! The buffer pool
 	BufferPool &buffer_pool;
-	//! The file system of the temporary directory
 	FileSystem &fs;
 	//! The variables related to temporary file management
 	TemporaryFileData temporary_directory;

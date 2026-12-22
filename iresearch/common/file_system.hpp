@@ -518,7 +518,7 @@ public:
 
 	//! Whether there is a glob in the string
 	DUCKDB_API static bool HasGlob(const std::string &str);
-	//! Runs a glob on the file system, returning a list of matching files, which may be found only as it is read
+	//! Runs a glob on the file system, returning a list of matching files
 	DUCKDB_API virtual std::unique_ptr<MultiFileList> Glob(const std::string &path, optional_ptr<FileOpener> opener);
 
 	//! registers a sub-file system to handle certain file name prefixes, e.g. http:// etc.

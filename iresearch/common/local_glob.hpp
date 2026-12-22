@@ -25,7 +25,6 @@
 
 namespace duckdb {
 
-//! The files of [fs] that match [path], found as they are read from the list
 std::unique_ptr<MultiFileList> GlobLocalFiles(LocalFileSystem &fs, const std::string &path,
                                               optional_ptr<FileOpener> opener);
 

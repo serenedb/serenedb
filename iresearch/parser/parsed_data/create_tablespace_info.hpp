@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/parser/parsed_data/create_info.hpp"
+#include "iresearch/parser/role_spec.hpp"
 
 namespace duckdb {
 

@@ -23,7 +23,6 @@ enum class DebugVerificationMode : uint8_t {
 	VERIFY_COMPRESSION
 };
 
-//! What the process verifies, besides what its asserts check
 inline constinit std::atomic<DebugVerificationMode> debug_verification_mode {DebugVerificationMode::NONE};
 
 inline bool Verifies(DebugVerificationMode mode) {

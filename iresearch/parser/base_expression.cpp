@@ -147,7 +147,7 @@ static int FigureColnameInternal(const BaseExpression &expr, std::string &name) 
 			    op.GetChildren()[1]->GetExpressionClass() == ExpressionClass::CONSTANT) {
 				auto &literal = op.GetChildren()[1]->Cast<ConstantExpression>().GetLiteral();
 				if (literal.kind == LiteralKind::STRING) {
-					name = absl::AsciiStrToLower(literal.text);
+					name = literal.text;
 					return 2;
 				}
 			}

@@ -11,11 +11,19 @@
 #include <optional>
 #include "iresearch/common/optional_idx.hpp"
 #include <string>
+#include <string_view>
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/winapi.hpp"
 
 namespace duckdb {
+
+struct FileVersion {
+	std::string_view version_tag;
+	timestamp_t last_modified;
+	timestamp_t observed_at;
+	optional_idx file_size;
+};
 
 struct CacheValidationInfo {
 	//! Whether the backend explicitly prohibits reuse. Validators cannot make such an entry reusable.
@@ -24,10 +32,15 @@ struct CacheValidationInfo {
 	//! An ordinarily expired entry can still be revalidated using validators.
 	bool IsExpired() const;
 
+	operator FileVersion() const {
+		return {version_tag, last_modified, observed_at, file_size};
+	}
+
 	//! Version tag (e.g., HTTP ETag). Empty if the storage backend does not provide one.
 	std::string version_tag;
 	//! Last modified time. Zero/non-finite if the storage backend does not provide one.
 	timestamp_t last_modified = timestamp_t(0);
+	timestamp_t observed_at = timestamp_t::ninfinity();
 	//! Freshness deadline for files without validators (e.g., HTTP Cache-Control).
 	//! The deadline is exclusive: cached data may be served only while the current time is before it.
 	//! Unset means the storage backend does not provide expiry information.
@@ -37,12 +50,15 @@ struct CacheValidationInfo {
 	optional_idx file_size;
 };
 
+enum class FileVersionMatch : uint8_t { SAME, CHANGED, UNKNOWN };
+
 struct CacheValidation {
+	DUCKDB_API static FileVersionMatch Compare(const FileVersion &recorded, const FileVersion &current);
 	//! Whether what was cached of the version [cached] is that of the version [current]: another file size is another
 	//! version whatever the validators say, and a file without validators is valid within the freshness deadline
 	DUCKDB_API static bool IsValid(const CacheValidationInfo &cached, const CacheValidationInfo &current);
 	//! Whether the version tag/last modified time provide any cache validation metadata
-	DUCKDB_API static bool HasValidationMetadata(const CacheValidationInfo &info);
+	DUCKDB_API static bool HasValidationMetadata(const FileVersion &version);
 	//! Moves the freshness deadline [cached] to [current] when that one is earlier
 	DUCKDB_API static void TightenDeadline(std::optional<timestamp_t> &cached, const std::optional<timestamp_t> &current);
 };

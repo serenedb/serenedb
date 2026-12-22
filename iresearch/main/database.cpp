@@ -360,9 +360,10 @@ std::shared_ptr<InputFile> DatabaseFileSystem::OpenBlockFile(const std::string &
 		file.extended_info->last_modified = known.validation.last_modified;
 		return cache.OpenFile(path, known, false, OpenFile(file, flags));
 	}
+	const auto observed_at = Timestamp::GetCurrentTimestamp();
 	std::shared_ptr<FileHandle> handle = OpenFile(file, flags);
 	ExternalFileCacheFileInfo info;
-	info.validation = ExternalFileCacheUtil::GetValidationInfo(*handle);
+	info.validation = ExternalFileCacheUtil::GetValidationInfo(*handle, observed_at);
 	info.can_seek = handle->CanSeek();
 	info.on_disk = handle->OnDiskFile();
 	return cache.OpenFile(path, info, false, std::move(handle));

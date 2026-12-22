@@ -17,11 +17,12 @@
 
 namespace duckdb {
 
-CacheValidationInfo ExternalFileCacheUtil::GetValidationInfo(FileHandle &handle) {
+CacheValidationInfo ExternalFileCacheUtil::GetValidationInfo(FileHandle &handle, timestamp_t observed_at) {
 	auto stats = handle.Stats();
 	CacheValidationInfo result;
 	result.file_size = NumericCast<idx_t>(stats.file_size);
 	result.last_modified = stats.last_modification_time;
+	result.observed_at = observed_at;
 	result.cache_valid_until = stats.cache_valid_until;
 	result.version_tag = std::move(stats.version_tag);
 	return result;

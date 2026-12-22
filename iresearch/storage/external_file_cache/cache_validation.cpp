@@ -1,7 +1,5 @@
 #include "iresearch/storage/external_file_cache/cache_validation.hpp"
 
-#include "iresearch/common/operator/subtract.hpp"
-
 namespace duckdb {
 
 bool CacheValidationInfo::IsCacheReuseProhibited() const {
@@ -17,49 +15,43 @@ static bool HasUsableLastModified(timestamp_t last_modified) {
 	return last_modified.IsFinite() && last_modified != timestamp_t(0);
 }
 
-//! Whether the version tags, or else the last modified times, of [cached] and [current] name one version
-static bool ValidatorsMatch(const CacheValidationInfo &cached, const CacheValidationInfo &current) {
-	if (!current.version_tag.empty() || !cached.version_tag.empty()) {
-		return cached.version_tag == current.version_tag; // Validity checked by version tag
-	}
-	if (cached.last_modified != current.last_modified) {
-		return false; // The file has certainly been modified
-	}
+bool CacheValidation::HasValidationMetadata(const FileVersion &version) {
+	return !version.version_tag.empty() || HasUsableLastModified(version.last_modified);
+}
 
-	// If the modified time is not assigned, we can't validate it.
-	if (!current.last_modified.IsFinite() || !cached.last_modified.IsFinite()) {
-		return false;
+FileVersionMatch CacheValidation::Compare(const FileVersion &recorded, const FileVersion &current) {
+	if (recorded.file_size.IsValid() && current.file_size.IsValid() && recorded.file_size != current.file_size) {
+		return FileVersionMatch::CHANGED;
+	}
+	if (!recorded.version_tag.empty() && !current.version_tag.empty()) {
+		return recorded.version_tag == current.version_tag ? FileVersionMatch::SAME : FileVersionMatch::CHANGED;
+	}
+	if (!HasUsableLastModified(recorded.last_modified) || !HasUsableLastModified(current.last_modified)) {
+		return FileVersionMatch::UNKNOWN;
+	}
+	if (recorded.last_modified != current.last_modified) {
+		return FileVersionMatch::CHANGED;
+	}
+	if (recorded.version_tag != current.version_tag) {
+		return FileVersionMatch::UNKNOWN;
 	}
 
 	// The last modified time matches. However, we cannot blindly trust this,
 	// because some file systems use a low resolution clock to set the last modified time.
-	// So, we will require that the last modified time is more than 10 seconds ago.
+	// So, we will require that the version was recorded more than 10 seconds after the last modified time.
 	static constexpr int64_t LAST_MODIFIED_THRESHOLD = 10LL * 1000LL * 1000LL;
-	const auto access_time = Timestamp::GetCurrentTimestamp();
-	if (access_time < current.last_modified) {
-		return false; // Last modified in the future?
-	}
-	int64_t last_modified_time;
-	if (!TrySubtractOperator::Operation(access_time, current.last_modified, last_modified_time)) {
-		// out of range
-		return false;
-	}
-	return last_modified_time > LAST_MODIFIED_THRESHOLD;
-}
-
-bool CacheValidation::HasValidationMetadata(const CacheValidationInfo &info) {
-	return !info.version_tag.empty() || HasUsableLastModified(info.last_modified);
+	const bool settled = recorded.observed_at > recorded.last_modified &&
+	                     recorded.observed_at.value - recorded.last_modified.value > LAST_MODIFIED_THRESHOLD;
+	return settled ? FileVersionMatch::SAME : FileVersionMatch::UNKNOWN;
 }
 
 bool CacheValidation::IsValid(const CacheValidationInfo &cached, const CacheValidationInfo &current) {
 	if (cached.IsCacheReuseProhibited() || current.IsCacheReuseProhibited()) {
 		return false;
 	}
-	if (cached.file_size.IsValid() && current.file_size.IsValid() && cached.file_size != current.file_size) {
-		return false; // The file has certainly been modified
-	}
-	if (HasValidationMetadata(cached) || HasValidationMetadata(current)) {
-		return ValidatorsMatch(cached, current);
+	const auto match = Compare(cached, current);
+	if (match != FileVersionMatch::UNKNOWN || HasValidationMetadata(cached) || HasValidationMetadata(current)) {
+		return match == FileVersionMatch::SAME;
 	}
 	// No validators at all: cached data may be served within the freshness deadline the storage backend granted
 	// when the cache entry was created (e.g., HTTP Cache-Control).

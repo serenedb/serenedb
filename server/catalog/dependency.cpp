@@ -443,7 +443,8 @@ class Rewriter {
       _new_schema{new_schema},
       _new_name{new_name},
       _qualify{qualify ||
-               Resolve(transaction, dependent, subject.type, new_name)} {}
+               (!_equals(new_name, subject.name) &&
+                Resolve(transaction, dependent, subject.type, new_name))} {}
 
   bool changed = false;
 
@@ -1574,8 +1575,10 @@ void FollowSchemaMove(duckdb::CatalogTransaction transaction,
     return;
   }
   for (const auto& edge : edges) {
-    if (!absl::c_linear_search(moving, edge.dependent->oid)) {
-      Rewrite(transaction, edge, *kind, new_schema, entry.name, true, defaults);
+    const bool moves = absl::c_linear_search(moving, edge.dependent->oid);
+    if (!moves || edge.part == Part::Default) {
+      Rewrite(transaction, edge, *kind, new_schema, entry.name, !moves,
+              defaults);
     }
   }
 }

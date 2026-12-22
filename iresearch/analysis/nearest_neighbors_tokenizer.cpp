@@ -20,15 +20,10 @@
 
 #include "nearest_neighbors_tokenizer.hpp"
 
-#include <fasttext.h>
-
-#include <istream>
 #include <string_view>
 
-#include "iresearch/analysis/fast_text_model.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
-#include "iresearch/utils/fasttext_utils.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -43,8 +38,7 @@ Tokenizer::ptr NearestNeighborsTokenizer::Make(const Options& opts,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("find_nearest_words: top_k must be positive"));
   }
-  auto model = irs::fast_text::GetOrBuildModel<fasttext::ImmutableFastText>(
-    ctx.cache, opts.model_location);
+  auto model = fast_text::GetOrBuildModel(ctx.cache, opts.model_location);
   return std::make_unique<NearestNeighborsTokenizer>(opts, std::move(model));
 }
 
@@ -52,30 +46,22 @@ NearestNeighborsTokenizer::NearestNeighborsTokenizer(const Options& options,
                                                      model_ptr model) noexcept
   : TypedTokenizer{kTraits}, _model{std::move(model)}, _top_k{options.top_k} {
   SDB_ASSERT(_model);
-
-  _model_dict = _model->getDictionary();
-  SDB_ASSERT(_model_dict);
 }
 
 template<TokenLayout Layout>
 bool NearestNeighborsTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
-  fast_text::TextBuf text{raw.AsView()};
-  std::istream ss{&text};
-
-  _model_dict->getLine(ss, _line_token_ids, _line_token_label_ids);
-
   uint32_t pos = 0;
-  for (const auto token_id : _line_token_ids) {
-    const auto neighbors =
-      _model->getNN(_model_dict->getWord(token_id), _top_k);
-    if (neighbors.empty()) {
-      continue;
+  _model->ForEachToken(raw.AsView(), [&](std::string_view token) {
+    _model->Nearest(token, _top_k, _scratch, _neighbors);
+    if (_neighbors.empty()) {
+      return;
     }
     ++pos;
-    for (const auto& [score, word] : neighbors) {
+    for (const auto& neighbor : _neighbors) {
+      const auto word = _model->Entry(neighbor.word);
       sink.Emit<Layout>(word.data(), static_cast<uint32_t>(word.size()), pos);
     }
-  }
+  });
   return true;
 }
 

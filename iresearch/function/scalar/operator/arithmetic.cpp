@@ -1170,7 +1170,7 @@ hugeint_t DivideOperator::Operation(hugeint_t left, hugeint_t right) {
 template <>
 interval_t DivideOperator::Operation(interval_t left, double right) {
 	interval_t result;
-	if (!TryMultiplyOperator::Operation<interval_t, double, interval_t>(left, 1.0 / right, result)) {
+	if (!TryDivideInterval(left, right, result)) {
 		throw OutOfRangeException("Overflow in INTERVAL division");
 	}
 

@@ -12,6 +12,12 @@ SELECT reverse('abcdefgh/привет/ijklmnop');
 reverse
 ponmlkji/тевирп/hgfedcba
 
+query
+SELECT count(*), count(*) FILTER (WHERE reverse(s) = r), count(*) FILTER (WHERE reverse(s || 'é') = 'é' || r) FROM (SELECT array_to_string(list_transform(range(n), lambda k: chr((33 + k % 90)::INTEGER)), '') AS s, array_to_string(list_transform(range(n), lambda k: chr((33 + (n - 1 - k) % 90)::INTEGER)), '') AS r FROM range(200) t(n));
+----
+count	count	count
+200	200	200
+
 # serened's reverse keeps each grapheme cluster whole, as DuckDB's does, where PostgreSQL reverses code points
 query
 SELECT reverse('xxxxxxxxxxe' || chr(769) || 'yyyyyyyyyy') = 'yyyyyyyyyye' || chr(769) || 'xxxxxxxxxx';

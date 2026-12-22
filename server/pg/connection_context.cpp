@@ -571,7 +571,13 @@ void ConnectionContext::OnSettingChange(const std::string& name,
   if (IsNonTransactionalSetting(name)) {
     return;
   }
-  OnSet(name, scope == duckdb::SetScope::LOCAL, previous);
+  const bool local = scope == duckdb::SetScope::LOCAL;
+  if (absl::EqualsIgnoreCase(name, duckdb::SchemaSetting::Name)) {
+    OnSet(duckdb::SearchPathSetting::Name, local,
+          duckdb::SearchPathSetting::GetSetting(*this));
+    return;
+  }
+  OnSet(name, local, previous);
 }
 
 void ConnectionContext::OnQueryBegin() {

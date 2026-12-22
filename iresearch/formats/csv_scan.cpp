@@ -2017,8 +2017,8 @@ void CsvScan::DecodeLean(idx_t count, DataChunk &output) {
 		scratch_chunk.Reset();
 	};
 	const idx_t columns = global.num_columns;
-	const idx_t valid_to =
-	    ValidTo(cursor.anchor + fields.rows[0], cursor.anchor + (fields.ends[count * columns - 1] & ROW_FIELD_MASK));
+	const idx_t end = cursor.anchor + (fields.ends[count * columns - 1] & ROW_FIELD_MASK);
+	const idx_t valid_to = ValidTo(cursor.anchor + fields.rows[0], end);
 	const bool late = global.late_materialization;
 	std::fill(selected.begin(), selected.begin() + NumericCast<int64_t>(count), true);
 	ClearRowState(0, count);
@@ -2028,7 +2028,9 @@ void CsvScan::DecodeLean(idx_t count, DataChunk &output) {
 			DecodeLeanColumn(i, 0, count, output, false, valid_to, bytes, true);
 		}
 	} else {
-		LeanRawFilter(count);
+		if (valid_to == end || options.utf8_validation == Utf8Validation::STRICT_UTF8) {
+			LeanRawFilter(count);
+		}
 		emitted = FilterLazily(count, output, valid_to);
 		for (idx_t i = 0; i < global.columns.size(); i++) {
 			if (!global.filtered[i]) {

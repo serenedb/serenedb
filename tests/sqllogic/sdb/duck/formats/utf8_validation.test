@@ -31,6 +31,26 @@ SELECT count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/invalid_utf8_se
 ----
 3
 
+query
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/invalid_utf8_second_column.csv', utf8_validation='replace') WHERE b = 'x?'
+----
+1	x?
+
+query
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/invalid_utf8_second_column.csv', utf8_validation='replace') WHERE contains(b, '?')
+----
+1	x?
+
+query
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/invalid_utf8_second_column.csv', utf8_validation='ignore') WHERE b = 'x'
+----
+1	x
+
+query
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/invalid_utf8_second_column.csv', utf8_validation='ignore') WHERE b = 'y'
+----
+2	y
+
 statement error utf8_validation option "lossy" not recognized, must be one of 'strict', 'replace', 'ignore'
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/invalid_utf8_second_column.csv', utf8_validation='lossy')
 

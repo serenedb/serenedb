@@ -20,8 +20,10 @@
 
 #pragma once
 
+#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/function/cast/cast_function_set.hpp>
 #include <iresearch/function/scalar/variant_utils.hpp>
 #include <memory>
 #include <span>
@@ -51,6 +53,7 @@ struct ColumnstoreProjection {
   irs::field_id column_id;
   std::vector<std::string_view> extract_path;
   duckdb::LogicalType extract_scan_type = duckdb::LogicalType::INVALID;
+  duckdb::CastFunctionSet* extract_casts = nullptr;
 
   bool IsExtract() const noexcept { return !extract_path.empty(); }
 };
@@ -69,7 +72,8 @@ class ExtractBinding {
   void Bind(const irs::ColumnReader& column, irs::ReadContext& ctx,
             std::span<const std::string_view> path,
             const duckdb::LogicalType& scan_type,
-            duckdb::ClientContext* context);
+            duckdb::CastFunctionSet& casts, duckdb::ClientContext* context);
+  void Rewind(irs::ReadContext& ctx);
 
   void MaterializeRows(DocRows rows, duckdb::Vector& out_vec, duckdb::idx_t at,
                        bool entire) const;
@@ -116,7 +120,9 @@ class ExtractBinding {
   std::unique_ptr<irs::ColumnReader::ScanState> _state;
   std::span<const std::string_view> _extract_path;
   duckdb::LogicalType _extract_scan_type = duckdb::LogicalType::INVALID;
+  duckdb::CastFunctionSet* _casts = nullptr;
   duckdb::ClientContext* _context = nullptr;
+  duckdb::Allocator* _allocator = nullptr;
 
   mutable std::vector<duckdb::VariantPathComponent> _components;
   mutable bool _components_built = false;

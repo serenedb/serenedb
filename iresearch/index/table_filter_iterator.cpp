@@ -157,7 +157,6 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
                           std::span<const ColFilterSpec> specs,
                           duckdb::ClientContext& context,
                           ColFilterStateCache& states) {
-  _context = &context;
   _states = &states;
   _col_reader = &segment.Base().Reader();
   _cols.clear();
@@ -194,7 +193,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
     if (!reader) {
       extract = std::make_unique<ExtractBinding>();
       extract->Bind(*column, ctx, spec.extract_path, *spec.extract_type,
-                    &context);
+                    *spec.extract_casts, &context);
       reader = column;
     }
     const auto& type = extract ? *spec.extract_type : reader->Type();
@@ -763,8 +762,7 @@ void ColFilterChain::Rewind(irs::ReadContext& ctx) {
     f.scan = f.reader->InitScan(ctx);
     f.scan.st.dynamic_filter = f.is_dynamic;
     if (f.extract) {
-      f.extract->Bind(*f.reader, ctx, f.extract_path, *f.extract_type,
-                      _context);
+      f.extract->Rewind(ctx);
     }
   }
   for (auto& r : _rows) {

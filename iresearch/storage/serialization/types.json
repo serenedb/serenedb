@@ -215,5 +215,29 @@
     "enum": "UNBOUND_TYPE_INFO",
     "custom_implementation": true,
     "custom_switch_code": "if (!read_unbound) {\n\tthrow SerializationException(\"A type that isn't bound can't be read without the SQL parser\");\n}\nresult = read_unbound(deserializer);\nbreak;"
+  },
+  {
+    "class": "interval_t",
+    "includes": [
+      "iresearch/common/types/interval.hpp"
+    ],
+    "members": [
+      {
+        "id": 1,
+        "name": "months",
+        "type": "int32_t"
+      },
+      {
+        "id": 2,
+        "name": "days",
+        "type": "int32_t"
+      },
+      {
+        "id": 3,
+        "name": "micros",
+        "type": "int64_t"
+      }
+    ],
+    "pointer_type": "none"
   }
 ]

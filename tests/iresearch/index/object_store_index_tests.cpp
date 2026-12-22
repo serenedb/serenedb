@@ -29,6 +29,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/formats/column/col_writer.hpp>

@@ -94,6 +94,7 @@ struct ColFilterSpec {
   const duckdb::TableFilter* not_null = nullptr;
   std::span<const std::string_view> extract_path;
   const duckdb::LogicalType* extract_type = nullptr;
+  duckdb::CastFunctionSet* extract_casts = nullptr;
   std::span<const irs::field_id> row_fields;
   std::span<const duckdb::LogicalType> row_types;
   std::span<const std::shared_ptr<const Filter>> row_leaves;
@@ -302,7 +303,6 @@ class ColFilterChain {
                                irs::score_t* scores_out);
 
  private:
-  duckdb::ClientContext* _context = nullptr;
   ColFilterStateCache* _states = nullptr;
   const irs::SegmentReader* _col_reader = nullptr;
   // The one walk behind `FilterMask` and `CountMask`: `Keep` writes the

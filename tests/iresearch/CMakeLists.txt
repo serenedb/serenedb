@@ -88,6 +88,7 @@ add_library(
     duckdb/immutable_strings_tests.cpp
     duckdb/string_type_tests.cpp
     duckdb/validity_mask_tests.cpp
+    examples_test.cpp
     formats/column/col_byte_codecs_test.cpp
     formats/column/col_codecs_test.cpp
     formats/column/col_compression_function_test.cpp

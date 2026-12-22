@@ -147,7 +147,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
       c.list_like = IsListLike(c.out_type);
       c.extract_binding = std::make_unique<ExtractBinding>();
       c.extract_binding->Bind(*r, *_ctx, p.extract_path, p.extract_scan_type,
-                              context);
+                              *p.extract_casts, context);
       if (!_rg_col) {
         _rg_col = r;
       }

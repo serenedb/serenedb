@@ -1605,30 +1605,6 @@
     "custom_implementation": true
   },
   {
-    "class": "interval_t",
-    "includes": [
-      "iresearch/common/types/interval.hpp"
-    ],
-    "members": [
-      {
-        "id": 1,
-        "name": "months",
-        "type": "int32_t"
-      },
-      {
-        "id": 2,
-        "name": "days",
-        "type": "int32_t"
-      },
-      {
-        "id": 3,
-        "name": "micros",
-        "type": "int64_t"
-      }
-    ],
-    "pointer_type": "none"
-  },
-  {
     "class": "QualifiedColumnName",
     "includes": [
       "iresearch/parser/qualified_name.hpp"

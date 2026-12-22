@@ -41,6 +41,7 @@
 #include <iresearch/common/vector/array_vector.hpp>
 #include <iresearch/common/vector/dictionary_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/formats/column/codecs/numeric/numeric_layout.hpp>

@@ -92,7 +92,8 @@ FullScanner::FullScanner(
     if (projection.IsExtract()) {
       b.extract = std::make_unique<irs::ExtractBinding>();
       b.extract->Bind(*column_reader, *_ctx, projection.extract_path,
-                      projection.extract_scan_type, context);
+                      projection.extract_scan_type, *projection.extract_casts,
+                      context);
       continue;
     }
     const auto type_id = column_reader->Type().id();

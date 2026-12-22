@@ -1,6 +1,8 @@
 import fnmatch
 import importlib.util
 import inspect
+import json
+import math
 import os
 import re
 import shutil
@@ -8,7 +10,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from ..bench import api, box, render, runner
+from ..bench import api, box, published, render, runner
 from ..bench.scale import scale_factor
 from ..config import Build, _cmake_cache
 from ..scheduler import FAILED, PASSED, Outcome, Unit
@@ -47,15 +49,19 @@ def data_root(args):
     return Path.home() / ".cache" / "serenedb-bench"
 
 
-def scale_for(args, bench):
-    scale = bench.default_scale
+def requested_scale(args, bench, default):
+    scale = default
     for item in args.bench_scale:
         name, _, value = item.rpartition("=")
         if not name:
             scale = value
         elif name == bench.name:
-            return _checked(bench, value)
-    return _checked(bench, scale)
+            return value
+    return scale
+
+
+def scale_for(args, bench):
+    return _checked(bench, requested_scale(args, bench, bench.default_scale))
 
 
 def _checked(bench, scale):
@@ -168,12 +174,14 @@ def unmatched(found, patterns):
 
 
 def bench_units(ctx, args, skips):
-    setup = Setup(ctx, args)
     found = discover(ctx.root)
     missing = unmatched(found, args.test)
     if missing:
         raise SystemExit(f"{', '.join(missing)} selects no benchmark of tests/bench, where tpch and tpcds run only "
                          "when named")
+    if args.bench_published:
+        return published_units(ctx, args, skips, found)
+    setup = Setup(ctx, args)
     units = []
     for bench in found:
         if not wanted(bench, args.test):
@@ -193,6 +201,50 @@ def bench_units(ctx, args, skips):
                           cost=cost, timeout=timeout, members=tuple(f"{uid}:{i}" for i in ids), label=False))
     ctx.bench = setup
     return units
+
+
+def published_units(ctx, args, skips, found):
+    units = []
+    for bench in found:
+        if not wanted(bench, args.test):
+            continue
+        uid = f"bench:{bench.name}"
+        if not bench.published:
+            raise SystemExit(f"{bench.name} has no published driver: run it without --bench-published")
+        skip = skipped(skips, uid)
+        if skip:
+            ctx.skips.append((uid, skip))
+            continue
+        scale = ""
+        if bench.published_rows:
+            asked = requested_scale(args, bench, bench.default_scale)
+            scale = published.dataset(bench, asked)
+            if not scale:
+                raise SystemExit(f"a scale of {bench.name} is {published.datasets_text(bench)}, not {asked}")
+        units.append(Unit(uid, "bench", _published(ctx, args, bench, scale), cpus=ctx.jobs, mem_gb=ctx.mem_gb,
+                          cost=DEFAULT_COST, timeout=math.inf, members=(uid,), label=False))
+    return units
+
+
+def _published(ctx, args, bench, scale):
+    def run(r):
+        out = ctx.out_dir / "bench" / bench.name
+        out.mkdir(parents=True, exist_ok=True)
+        p = published.Run(r, build=ctx.build, bench=bench.name, scale=scale, entry=args.bench_entry,
+                          ref=args.bench_ref, work=data_root(args) / bench.name / "published", log=_log)
+        try:
+            result = bench.published(p)
+        except (OSError, RuntimeError, ValueError) as e:
+            return Outcome(FAILED, str(e)[:2000], signature=f"bench: {bench.name} published driver")
+        finally:
+            if r.log.exists():
+                shutil.copyfile(r.log, out / "driver.log")
+        if args.bench_machine:
+            result["machine"] = args.bench_machine
+        (out / "result.json").write_text(json.dumps(result, indent=4) + "\n")
+        return Outcome(PASSED, str(out / "result.json"))
+
+    return run
 
 
 def _log(msg):

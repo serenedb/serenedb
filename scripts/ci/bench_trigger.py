@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "harness")]
 
 import bench_cloud  # noqa: E402
+from testlib.bench import published  # noqa: E402
 
 SECTION = re.compile(r"^(?:#### Benchmarks|<details><summary>Benchmarks</summary>).*?(?=^---$|\Z)", re.M | re.S)
 TICKED = re.compile(r"^- \[[xX]\] (.+?)[ \t]*$", re.M)
@@ -44,9 +45,9 @@ def blocks(reg, local):
             if own.large_scale and not b.factor:
                 b.merge_base.append((f"{name}: vs merge base, {own.large_scale} (our CI server)", "large"))
         note = ""
-        if name in bench_cloud.DATASET_SCALES:
+        if own and getattr(own, "published_rows", False):
             b.aws_scale = "large"
-            note = f" ({bench_cloud.DATASET_SCALES[name]['large']})"
+            note = f" ({published.dataset(own, 'large')})"
         machines = reg["benchmarks"].get(name, [])
         if len(machines) > 1:
             b.aws_all.append((f"{name}: AWS, all {len(machines)} machines{note}", "all"))
@@ -140,24 +141,18 @@ def summary(config, only):
     return ", ".join(parts)
 
 
-def benchmarks():
-    from testlib.suites import bench
-
-    return {b.name: b for b in bench.discover(ROOT)}
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(description="the Benchmarks section of the CI Triggers comment")
     ap.add_argument("command", choices=("form", "parse"), help="form: print the section; parse: read the "
                     "comment on stdin and print the benchmark options of build-manual.yml for $GITHUB_OUTPUT")
     args = ap.parse_args(argv)
     if args.command == "form":
-        print(form(bench_cloud.registry(), benchmarks()))
+        print(form(bench_cloud.registry(), bench_cloud.benchmarks()))
         return 0
     body = sys.stdin.read()
     ticked = TICKED.search(section(body))
     config, only, untick = parse(body, bench_cloud.registry() if ticked else {"benchmarks": {}},
-                                 benchmarks() if ticked else {})
+                                 bench_cloud.benchmarks() if ticked else {})
     print(f"config={json.dumps(config, separators=(',', ':'))}")
     print(f"only={'true' if only else 'false'}")
     print(f"summary={summary(config, only)}")

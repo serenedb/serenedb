@@ -1,4 +1,7 @@
 import json
+import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -8,8 +11,8 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "harness")]
 
 import bench_cloud  # noqa: E402
+import bench_trigger  # noqa: E402
 import ci  # noqa: E402
-from testlib.suites import bench  # noqa: E402
 
 REG = {
     "machines": {"a.small": {"arch": "x64"}, "b.large": {"arch": "x64"}, "g.arm": {"arch": "arm64"}},
@@ -83,24 +86,41 @@ def test_a_vectorbench_scale_is_a_size_of_its_published_dataset():
         bench_cloud.plan(reg, "vectorbench", "", "wiki-v3-1024-1m")
 
 
+def job_checkout(workflow, job, tmp_path):
+    text = (ROOT / ".github" / "workflows" / workflow).read_text()
+    steps = re.search(rf"^  {re.escape(job)}:\n(.*?)(?=^  \S|\Z)", text, re.M | re.S).group(1)
+    listed = re.search(r"sparse-checkout: (?:\|\n((?:[ \t]+\S+\n)+)|(\S+)\n)", steps)
+    paths = (listed.group(1) or listed.group(2)).split()
+    files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--", *paths], capture_output=True, text=True,
+                           check=True).stdout.split("\0")
+    for name in filter(None, files):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, tmp_path / name)
+    return tmp_path
+
+
+def test_the_plan_job_checks_out_every_file_the_plan_reads(tmp_path):
+    checkout = job_checkout("bench-cloud.yml", "plan", tmp_path)
+    probe = ("import json, sys; sys.path.insert(0, 'scripts/ci'); import bench_cloud; reg = bench_cloud.registry(); "
+             "print(json.dumps([r for b in reg['benchmarks'] for r in bench_cloud.plan(reg, b, 'all', 'large')]))")
+    res = subprocess.run([sys.executable, "-I", "-c", probe], cwd=checkout, capture_output=True, text=True, timeout=60)
+    assert res.returncode == 0, res.stderr
+    reg = bench_cloud.registry()
+    assert json.loads(res.stdout) == [r for b in reg["benchmarks"] for r in bench_cloud.plan(reg, b, "all", "large")]
+
+
+def test_the_trigger_job_checks_out_every_file_the_form_reads(tmp_path):
+    checkout = job_checkout("pr-build-trigger.yml", "handle", tmp_path)
+    res = subprocess.run([sys.executable, "-I", "scripts/ci/bench_trigger.py", "form"], cwd=checkout,
+                         capture_output=True, text=True, timeout=60)
+    assert res.returncode == 0, res.stderr
+    assert res.stdout == bench_trigger.form(bench_cloud.registry(), bench_cloud.benchmarks()) + "\n"
+
+
 def test_the_search_game_runs_its_whole_corpus():
     reg = {**REG, "benchmarks": {"search-benchmark-game": ["a.small"]}}
     assert bench_cloud.plan(reg, "search-benchmark-game", "", "ci 10") == [
         {"benchmark": "search-benchmark-game", "machine": "a.small", "arch": "x64", "scale": "full", "storage": ""}]
-
-
-def test_dataset_scales_take_the_rows_they_take_on_our_box():
-    found = {b.name: b for b in bench.discover(ROOT)}
-    unit = {"k": 10**3, "m": 10**6, "b": 10**9}
-    for name, scales in bench_cloud.DATASET_SCALES.items():
-        ours = found[name]
-        for scale, dataset in scales.items():
-            if scale == "large":
-                assert dataset == ours.large_scale, name
-                continue
-            rows = ours.scales[scale]
-            rows = rows[0] if isinstance(rows, tuple) else rows
-            assert rows == int(dataset[:-1]) * unit[dataset[-1]], (name, scale)
 
 
 def test_clickbench_runs_all_of_its_data_once_per_storage():

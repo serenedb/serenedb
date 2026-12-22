@@ -6,19 +6,25 @@ import subprocess
 import sys
 from pathlib import Path
 
-from testlib.bench.scale import scale_factor
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "harness")]
+
+from testlib.bench import published  # noqa: E402
+from testlib.bench.scale import scale_factor  # noqa: E402
 
 REGISTRY = Path(__file__).resolve().parent / "bench_machines.json"
 PR = re.compile(r"^#(\d{1,6})$")
-DATASET_SCALES = {"searchbench": {"smoke": "10m", "ci": "100m", "large": "1b"},
-                  "vectorbench": {"smoke": "100k", "ci": "1m", "large": "10m"}}
-DATASET = re.compile(r"\d+[kmb]")
-WHOLE_DATA = ("clickbench", "search-benchmark-game")
 NAMED_SCALES = ("smoke", "ci", "large")
 
 
 def registry(path=REGISTRY):
     return json.loads(Path(path).read_text())
+
+
+def benchmarks():
+    from testlib.suites import bench
+
+    return {b.name: b for b in bench.discover(ROOT)}
 
 
 def gh_api(path):
@@ -47,8 +53,6 @@ def plan(reg, benchmark, machines, scales, storages=""):
     unknown = [m for m in picked if m not in allowed]
     if unknown:
         raise SystemExit(f"{benchmark} runs on {', '.join(allowed)}, or all of them, not {' '.join(unknown)}")
-    if benchmark in WHOLE_DATA:
-        scales = "full"
     offered = reg.get("storages", {}).get(benchmark)
     if offered:
         storages = storages or next(iter(offered))
@@ -57,14 +61,15 @@ def plan(reg, benchmark, machines, scales, storages=""):
             raise SystemExit(f"{benchmark} stores its data as {', '.join(offered)}, not {' '.join(bad)}")
     elif storages.split():
         raise SystemExit(f"{benchmark} has one storage")
-    if benchmark in DATASET_SCALES:
-        named = DATASET_SCALES[benchmark]
-        scales = " ".join(named.get(s, s) for s in scales.split())
-        bad = [s for s in scales.split() if not DATASET.fullmatch(s)]
+    own = benchmarks().get(benchmark)
+    if own and own.published_rows:
+        bad = [s for s in scales.split() if not published.dataset(own, s)]
         if bad:
-            raise SystemExit(f"a scale of {benchmark} is smoke, ci, large or a dataset of serenedb/{benchmark} "
-                             f"by its rows, such as {named['large']}, not {' '.join(bad)}")
-    elif benchmark not in WHOLE_DATA:
+            raise SystemExit(f"a scale of {benchmark} is {published.datasets_text(own)}, not {' '.join(bad)}")
+        scales = " ".join(published.dataset(own, s) for s in scales.split())
+    elif own and own.published:
+        scales = "full"
+    else:
         bad = [s for s in scales.split() if s not in NAMED_SCALES and scale_factor(s) is None]
         if bad:
             raise SystemExit(f"a scale of {benchmark} is smoke, ci, large or a scale factor such as 10, "

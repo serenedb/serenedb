@@ -63,7 +63,10 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
-          sparse-checkout: scripts/ci
+          sparse-checkout: |
+            scripts/ci
+            tests/bench
+            tests/drivers/harness
 
       - name: Plan the runs
         id: plan
@@ -154,10 +157,10 @@ jobs:
         run: |
           echo "### ${MACHINE}" >> "$GITHUB_STEP_SUMMARY"
           cat out/test-*/bench/diff.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-          for f in out/bench-cloud/*.json; do
+          for f in out/bench-cloud/bench/*/result.json; do
             [[ -f "$f" ]] || continue
             {
-              echo "<details><summary>$(basename "$f")</summary>"
+              echo "<details><summary>$(basename "$(dirname "$f")") result</summary>"
               echo
               echo '```json'
               head -c 200000 "$f"

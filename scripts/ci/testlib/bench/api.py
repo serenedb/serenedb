@@ -336,6 +336,8 @@ class Benchmark:
     in_all = True
     cost = {}
     disk_gb = {}
+    published = None
+    published_rows = False
 
     def __init__(self, directory, root):
         self.dir = Path(directory)

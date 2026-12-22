@@ -22,7 +22,8 @@ REG = {
 }
 LOCAL = {
     "clickbench": SimpleNamespace(name="clickbench", large_scale="full", scales={"ci": 1}, default_scale="ci"),
-    "searchbench": SimpleNamespace(name="searchbench", large_scale="1b", scales={"ci": 1}, default_scale="ci"),
+    "searchbench": SimpleNamespace(name="searchbench", large_scale="1b", scales={"ci": 1}, default_scale="ci",
+                                   published_rows=True),
     "tpch": SimpleNamespace(name="tpch", large_scale="10", scales={"smoke": 0.01, "ci": 1.0}, default_scale="ci",
                             factor_scale=True, has_scale=lambda s: s in ("smoke", "ci") or api.scale_factor(s)),
     "game": SimpleNamespace(name="game", large_scale=None, scales={"ci": None}, default_scale="ci"),

@@ -3565,6 +3565,33 @@ TEST(AndRangeMerge_test, keeps_analyzed_fields) {
   EXPECT_EQ(2, CountChildren(*filter));
 }
 
+TEST(AndRangeMerge_test, merges_the_numbers_of_an_analyzed_field) {
+  constexpr irs::DictRef kNumbers{.layout = irs::DictLayout::Json,
+                                  .member = irs::DictMember::Numbers};
+  auto root = std::make_unique<irs::BooleanFilter>();
+  {
+    auto& lo = AddGranularRange(*root, irs::Occur::Must, kFieldTestField);
+    *lo.mutable_dict() = kNumbers;
+    lo.mutable_options()->range.min = irs::bstring{B("b")};
+    lo.mutable_options()->range.min_type = irs::BoundType::Inclusive;
+  }
+  {
+    auto& hi = AddGranularRange(*root, irs::Occur::Must, kFieldTestField);
+    *hi.mutable_dict() = kNumbers;
+    hi.mutable_options()->range.max = irs::bstring{B("m")};
+    hi.mutable_options()->range.max_type = irs::BoundType::Inclusive;
+  }
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {.analyzed_fields = {kFieldTestField}});
+
+  ASSERT_EQ(irs::Type<irs::ByGranularRange>::id(), filter->type());
+  const auto& merged = irs::utils::downCast<irs::ByGranularRange>(*filter);
+  EXPECT_EQ(kNumbers, merged.dict());
+  EXPECT_EQ(irs::bstring{B("b")}, merged.options().range.min);
+  EXPECT_EQ(irs::bstring{B("m")}, merged.options().range.max);
+}
+
 TEST(AndRangeMerge_test, keeps_scored) {
   auto root = std::make_unique<irs::BooleanFilter>();
   {

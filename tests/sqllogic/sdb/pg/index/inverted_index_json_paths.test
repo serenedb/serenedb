@@ -661,6 +661,29 @@ db error: ERROR: to_tsquery on a path of a JSON column needs positions
 HINT:<slt:ignore>
 
 
+# A dictionary splits texts, never numbers: two bounds of one are one range.
+statement ok
+CREATE INDEX jp_prices_words ON jp_prices USING inverted(id, doc jp_words);
+
+query
+SELECT id FROM jp_prices_words
+WHERE (doc->'price')::DOUBLE BETWEEN 4 AND 10 ORDER BY id;
+----
+id
+3
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM jp_prices_words
+WHERE (doc->'price')::DOUBLE BETWEEN 4 AND 10;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jp_prices_words; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Granular Range {Field: doc$.price(numeric); Range: >=4, <=10}
+      Granular Range {Field: doc$.price(text numeric); Range: >=4, <=10}
+
 # Relevance scores count a path's own words and lengths.
 statement ok
 CREATE TEXT SEARCH DICTIONARY jp_ranked AS split_text(case := 'lower')

@@ -48,7 +48,8 @@ struct OptimizeContext {
   Deferral* deferral = nullptr;
 
   bool HasOneTermPerRow(const FieldRef& field, DictRef dict) const noexcept {
-    return !IsList(dict.layout) && !analyzed_fields.contains(field.id);
+    return !IsList(dict.layout) && (dict.member != DictMember::Strings ||
+                                    !analyzed_fields.contains(field.id));
   }
 };
 

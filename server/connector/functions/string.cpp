@@ -24,6 +24,7 @@
 #include <absl/crc/crc32c.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <fast_float/fast_float.h>
@@ -470,7 +471,7 @@ void EncodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         const duckdb::string_t& fmt) -> duckdb::string_t {
       auto format = fmt.AsView();
       auto input = data.AsView();
-      if (format == "hex") {
+      if (absl::EqualsIgnoreCase(format, "hex")) {
         auto target =
           duckdb::StringVector::EmptyString(result, input.size() * 2);
         absl::BytesToHexStringInternal(
@@ -479,18 +480,29 @@ void EncodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         target.Finalize();
         return target;
       }
-      if (format == "base64") {
+      if (absl::EqualsIgnoreCase(format, "base64")) {
+        constexpr size_t kLineBytes = 57;
+        const auto lines = input.size() / kLineBytes;
         auto target = duckdb::StringVector::EmptyString(
-          result, duckdb::Blob::ToBase64Size(data));
-        duckdb::Blob::ToBase64(data, target.GetDataWriteable());
+          result, duckdb::Blob::ToBase64Size(data) + lines);
+        auto* out = target.GetDataWriteable();
+        for (size_t line = 0; line < lines; ++line) {
+          const duckdb::string_t bytes{input.substr(0, kLineBytes)};
+          duckdb::Blob::ToBase64(bytes, out);
+          out += duckdb::Blob::ToBase64Size(bytes);
+          *out++ = '\n';
+          input.remove_prefix(kLineBytes);
+        }
+        duckdb::Blob::ToBase64(duckdb::string_t{input}, out);
         target.Finalize();
         return target;
       }
-      if (format == "escape") {
-        // PG escape format -- same as byteaout escape
-        auto required = irs::pg::ByteaOutEscapeLength(input);
-        auto target = duckdb::StringVector::EmptyString(result, required);
-        irs::pg::ByteaOutEscape(target.GetDataWriteable(), input);
+      if (absl::EqualsIgnoreCase(format, "escape")) {
+        auto target = duckdb::StringVector::EmptyString(
+          result,
+          irs::pg::ByteaOutEscapeLength(input, irs::pg::ByteaEscape::Encode));
+        irs::pg::ByteaOutEscape(target.GetDataWriteable(), input,
+                                irs::pg::ByteaEscape::Encode);
         target.Finalize();
         return target;
       }
@@ -509,11 +521,20 @@ void DecodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         const duckdb::string_t& fmt) -> duckdb::string_t {
       auto format = fmt.AsView();
       auto input = data.AsView();
-      if (format == "hex") {
-        auto blob_size = input.size() / 2;
+      if (absl::EqualsIgnoreCase(format, "hex")) {
+        const auto is_space = [](char c) {
+          return c == ' ' || c == '\n' || c == '\t' || c == '\r';
+        };
+        const auto spaces =
+          static_cast<size_t>(absl::c_count_if(input, is_space));
+        const auto blob_size = (input.size() - spaces) / 2;
         auto target = duckdb::StringVector::EmptyString(result, blob_size);
         auto out = target.GetDataWriteable();
-        for (size_t i = 0; i < input.size(); i += 2) {
+        for (size_t i = 0; i < input.size();) {
+          if (is_space(input[i])) {
+            ++i;
+            continue;
+          }
           auto hex_val = [](char c) -> int {
             if (c >= '0' && c <= '9') {
               return c - '0';
@@ -533,11 +554,12 @@ void DecodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                             ERR_MSG("invalid hexadecimal data"));
           }
           *out++ = static_cast<char>((h1 << 4) | h2);
+          i += 2;
         }
         target.Finalize();
         return target;
       }
-      if (format == "base64") {
+      if (absl::EqualsIgnoreCase(format, "base64")) {
         auto blob = duckdb::Blob::FromBase64(data);
         return duckdb::StringVector::AddStringOrBlob(result, blob);
       }

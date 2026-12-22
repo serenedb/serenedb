@@ -5442,7 +5442,7 @@ def test_like_and_similar_to_escape_errors(conn, query, sqlstate, message, hint)
         ("SELECT regexp_replace('abc', '(', 'x')", "missing ): ("),
         ("SELECT regexp_split_to_array('abc', '(')", "missing ): ("),
         ("SELECT substring('abc' from '(')", "missing ): ("),
-        ("SELECT 'abc' SIMILAR TO '('", "missing ): ^(?:(?:)$"),
+        ("SELECT 'abc' SIMILAR TO '('", "missing ): (?s)^(?:(?:)$"),
         ("SELECT regexp_match('abc', '(')", "missing ): ("),
         ("SELECT COLUMNS('(') FROM (VALUES (1)) AS t(a)", "missing ): ("),
     ],

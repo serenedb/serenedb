@@ -459,7 +459,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 				break; // Continue tokenizing
 			}
 			// Allow underscore only when immediately followed by a digit (no consecutive underscores)
-			if (c == '_' && absl::ascii_isdigit(sql[i - 1]) && i + 1 < sql.size() && absl::ascii_isdigit(sql[i + 1])) {
+			if (c == '_' && i + 1 < sql.size() && absl::ascii_isdigit(sql[i + 1])) {
 				break;
 			}
 

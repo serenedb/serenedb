@@ -20,12 +20,17 @@
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include <absl/time/clock.h>
 #include <gtest/gtest.h>
 #include <openssl/sha.h>
+#include <sys/stat.h>
 
 #include <atomic>
+#include <barrier>
 #include <chrono>
+#include <filesystem>
+#include <functional>
 #include <iresearch/cloud/aws/credentials.hpp>
 #include <iresearch/cloud/command.hpp>
 #include <iresearch/cloud/json.hpp>
@@ -35,6 +40,7 @@
 #include <iresearch/runtime/runtime.hpp>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "cloud/environment.hpp"
@@ -443,9 +449,61 @@ TEST_F(AwsCredentialsTest, ExchangesAWebIdentityToken) {
             "web-key");
 }
 
-TEST_F(AwsCredentialsTest, RefreshesTheSsoTokenAndGetsRoleCredentials) {
+class AwsSsoTest : public AwsCredentialsTest {
+ protected:
+  void SetUp() override {
+    AwsCredentialsTest::SetUp();
+    env.Set("AWS_ENDPOINT_URL_SSO_OIDC", oidc.Url(""));
+    env.Set("AWS_ENDPOINT_URL_SSO", portal.Url(""));
+    home.Write(
+      "config",
+      "[profile sso]\nsso_session = corp\nsso_account_id = 123456789012\n"
+      "sso_role_name = Reader\n"
+      "[sso-session corp]\nsso_start_url = https://corp.awsapps.com/start\n"
+      "sso_region = us-east-1\n");
+    WriteStaleToken();
+  }
+
+  void WriteStaleToken() {
+    cache = home.Write(
+      absl::StrCat(".aws/sso/cache/", Sha1Hex("corp"), ".json"),
+      R"({"startUrl": "https://corp.awsapps.com/start", "region": "us-east-1",
+          "accessToken": "stale", "expiresAt": "2000-01-01T00:00:00Z",
+          "clientId": "client", "clientSecret": "client-secret",
+          "refreshToken": "old-refresh"})");
+    ::chmod(cache.c_str(), 0600);
+  }
+
+  static std::string AccessToken(int refresh) {
+    return absl::StrCat("fresh-access", std::string(refresh - 1, '+'));
+  }
+
+  std::string SavedToken() const {
+    const auto text = cloud::ReadFile(cache);
+    auto saved = cloud::Json::Parse(text.value_or(""));
+    if (!saved) {
+      return absl::StrCat("not a token: ", text.value_or("no file"));
+    }
+    EXPECT_EQ(saved->Text("refreshToken"), "new-refresh");
+    EXPECT_EQ(saved->Text("clientId"), "client");
+    EXPECT_EQ(saved->Text("clientSecret"), "client-secret");
+    EXPECT_GT(cloud::ParseTime(saved->Text("expiresAt")).value_or(0),
+              cloud::UnixNow());
+    const auto status = std::filesystem::status(cache);
+    EXPECT_EQ(absl::StrFormat("%o", static_cast<int>(status.permissions())),
+              "600");
+    EXPECT_EQ(std::distance(
+                std::filesystem::directory_iterator{
+                  std::filesystem::path{cache}.parent_path()},
+                std::filesystem::directory_iterator{}),
+              1);
+    return std::string{saved->Text("accessToken")};
+  }
+
+  std::string cache;
   std::atomic<int> refreshes = 0;
-  Server oidc{[&](const std::string& head, const std::string& body) {
+  std::function<void()> refreshing = [] {};
+  Server oidc{[this](const std::string& head, const std::string& body) {
     EXPECT_TRUE(head.starts_with("POST /token ")) << head;
     auto request = cloud::Json::Parse(body);
     EXPECT_TRUE(request) << body;
@@ -455,50 +513,60 @@ TEST_F(AwsCredentialsTest, RefreshesTheSsoTokenAndGetsRoleCredentials) {
       EXPECT_EQ(request->Text("clientId"), "client");
       EXPECT_EQ(request->Text("clientSecret"), "client-secret");
     }
-    ++refreshes;
-    return Reply{Ok(R"({"accessToken": "fresh-access", "expiresIn": 3600,
-                        "refreshToken": "new-refresh"})")};
+    const auto token = AccessToken(++refreshes);
+    refreshing();
+    return Reply{Ok(absl::StrCat("{\"accessToken\": \"", token,
+                                 "\", \"expiresIn\": 3600, "
+                                 "\"refreshToken\": \"new-refresh\"}"))};
   }};
-  Server portal{[&](const std::string& head, const std::string&) {
+  Server portal{[](const std::string& head, const std::string&) {
     EXPECT_TRUE(
       head.starts_with("GET /federation/credentials?account_id=123456789012&"
                        "role_name=Reader "))
       << head;
-    EXPECT_EQ(Header(head, "x-amz-sso_bearer_token"), "fresh-access");
+    EXPECT_TRUE(
+      Header(head, "x-amz-sso_bearer_token").starts_with("fresh-access"))
+      << head;
     return Reply{Ok(R"({"roleCredentials": {"accessKeyId": "sso-key",
                         "secretAccessKey": "s", "sessionToken": "t",
                         "expiration": 4070908800000}})")};
   }};
-  env.Set("AWS_ENDPOINT_URL_SSO_OIDC", oidc.Url(""));
-  env.Set("AWS_ENDPOINT_URL_SSO", portal.Url(""));
-  home.Write(
-    "config",
-    "[profile sso]\nsso_session = corp\nsso_account_id = 123456789012\n"
-    "sso_role_name = Reader\n"
-    "[sso-session corp]\nsso_start_url = https://corp.awsapps.com/start\n"
-    "sso_region = us-east-1\n");
-  const auto cache = home.Write(
-    absl::StrCat(".aws/sso/cache/", Sha1Hex("corp"), ".json"),
-    R"({"startUrl": "https://corp.awsapps.com/start", "region": "us-east-1",
-        "accessToken": "stale", "expiresAt": "2000-01-01T00:00:00Z",
-        "clientId": "client", "clientSecret": "client-secret",
-        "refreshToken": "old-refresh"})");
+};
+
+TEST_F(AwsSsoTest, RefreshesTheTokenAndGetsRoleCredentials) {
   auto credentials = Fetch({.chain = "sso", .profile = "sso"});
   ASSERT_TRUE(credentials);
   EXPECT_EQ(credentials->access_key_id, "sso-key");
   EXPECT_EQ(credentials->expiration, 4070908800);
-  EXPECT_EQ(refreshes.load(), 1);
-  const auto rewritten = cloud::ReadFile(cache);
-  ASSERT_TRUE(rewritten);
-  auto stored = cloud::Json::Parse(*rewritten);
-  ASSERT_TRUE(stored) << *rewritten;
-  EXPECT_EQ(stored->Text("accessToken"), "fresh-access");
-  EXPECT_EQ(stored->Text("refreshToken"), "new-refresh");
-  EXPECT_EQ(stored->Text("clientId"), "client");
-  EXPECT_GT(cloud::ParseTime(stored->Text("expiresAt")).value_or(0),
-            cloud::UnixNow());
+  EXPECT_EQ(SavedToken(), "fresh-access");
   EXPECT_EQ(Fetch({.profile = "sso"})->access_key_id, "sso-key");
   EXPECT_EQ(refreshes.load(), 1);
+}
+
+TEST_F(AwsSsoTest, UsesTheFreshTokenWhenItCannotBeSaved) {
+  const auto directory = std::filesystem::path{cache}.parent_path();
+  refreshing = [&] { std::filesystem::remove_all(directory); };
+  EXPECT_EQ(Fetch({.profile = "sso"})->access_key_id, "sso-key");
+  EXPECT_FALSE(std::filesystem::exists(directory));
+}
+
+TEST_F(AwsSsoTest, SavesOneWholeTokenOfTwoRefreshesAtOnce) {
+  std::barrier both{2};
+  refreshing = [&] { both.arrive_and_wait(); };
+  const auto fetch = [&] {
+    EXPECT_EQ(Fetch({.profile = "sso"})->access_key_id, "sso-key");
+  };
+  for (int round = 0; round != 20; ++round) {
+    WriteStaleToken();
+    std::thread other{fetch};
+    fetch();
+    other.join();
+    const auto saved = SavedToken();
+    EXPECT_TRUE(saved == AccessToken(refreshes) ||
+                saved == AccessToken(refreshes - 1))
+      << saved;
+  }
+  EXPECT_EQ(refreshes.load(), 40);
 }
 
 TEST_F(AwsCredentialsTest, SendsStsAndSsoThroughTheProxyAndMetadataDirectly) {

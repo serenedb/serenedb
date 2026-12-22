@@ -4595,6 +4595,30 @@ TEST_P(DirectoryTestCase, write_whole) {
   irs::WriteWhole(fs, path, {}, true);
   EXPECT_EQ("", read());
   EXPECT_EQ(std::vector<std::string>{"file"}, _dir->Files());
+
+  irs::WriteWhole(fs, path, "whole", true);
+  EXPECT_THROW(irs::WriteWhole(
+                 fs, path,
+                 [](duckdb::FileHandle& handle) {
+                   handle.Write(duckdb::QueryContext{},
+                                const_cast<char*>("half"), 4, 0);
+                   throw duckdb::IOException("no space left");
+                 },
+                 true),
+               duckdb::IOException);
+  EXPECT_EQ("whole", read());
+  EXPECT_EQ(std::vector<std::string>{"file"}, _dir->Files());
+
+  irs::WriteWhole(
+    fs, path,
+    [&](duckdb::FileHandle& handle) {
+      irs::WriteWhole(fs, path, "second", true, ".2");
+      EXPECT_EQ("second", read());
+      handle.Write(duckdb::QueryContext{}, const_cast<char*>("first"), 5, 0);
+    },
+    true, ".1");
+  EXPECT_EQ("first", read());
+  EXPECT_EQ(std::vector<std::string>{"file"}, _dir->Files());
 }
 
 TEST_P(DirectoryTestCase, create_truncates_existing_file) {

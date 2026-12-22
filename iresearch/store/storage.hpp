@@ -151,10 +151,11 @@ std::optional<Bytes> TryReadWhole(duckdb::QueryContext context,
 inline constexpr std::string_view kReplacingSuffix = ".tmp";
 
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
-                std::string_view content, bool durable);
+                std::string_view content, bool durable,
+                std::string_view writer = {});
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
                 absl::FunctionRef<void(duckdb::FileHandle&)> write,
-                bool durable);
+                bool durable, std::string_view writer = {});
 
 bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
                       std::span<const std::string> names);

@@ -29,18 +29,22 @@
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 #include <absl/time/clock.h>
-#include <unistd.h>
 
 #include <iresearch/cloud/command.hpp>
 #include <iresearch/cloud/json.hpp>
 #include <iresearch/cloud/token.hpp>
 #include <iresearch/cloud/xml_reader.hpp>
+#include <iresearch/common/error_data.hpp>
 #include <iresearch/common/exception.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/common/json_document.hpp>
+#include <iresearch/common/types/uuid.hpp>
 #include <iresearch/http/client.hpp>
+#include <iresearch/store/storage.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/crypto_hash.hpp>
+#include <iresearch/utils/log.hpp>
 #include <vector>
 
 namespace irs::aws {
@@ -475,15 +479,14 @@ std::string SsoToken(const Files& files, std::string_view profile,
         root.AddString("refreshToken",
                        rotated.empty() ? refresh_token : rotated);
         cache.SetRoot(root);
-        const auto temporary = absl::StrCat(path, ".", ::getpid());
-        if (auto* file = std::fopen(temporary.c_str(), "w")) {
-          const auto content = cache.ToString();
-          const bool written = std::fwrite(content.data(), 1, content.size(),
-                                           file) == content.size();
-          std::fclose(file);
-          if (!written || std::rename(temporary.c_str(), path.c_str()) != 0) {
-            std::remove(temporary.c_str());
-          }
+        try {
+          irs::WriteWhole(
+            *duckdb::FileSystem::CreateLocal(), path, cache.ToString(), true,
+            absl::StrCat(
+              ".", duckdb::UUID::ToString(duckdb::UUID::GenerateRandomUUID())));
+        } catch (const std::exception& e) {
+          SDB_WARN(GENERAL, "could not save the refreshed SSO token in '", path,
+                   "': ", duckdb::ErrorData{e}.RawMessage());
         }
         return token;
       }

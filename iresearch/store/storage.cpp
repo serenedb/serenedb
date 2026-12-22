@@ -158,40 +158,35 @@ std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
 }
 
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
-                std::string_view content, bool durable) {
+                std::string_view content, bool durable,
+                std::string_view writer) {
   WriteWhole(
     fs, path,
     [&](duckdb::FileHandle& handle) {
       handle.Write(duckdb::QueryContext{}, const_cast<char*>(content.data()),
                    content.size(), 0);
     },
-    durable);
+    durable, writer);
 }
 
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
                 absl::FunctionRef<void(duckdb::FileHandle&)> write,
-                bool durable) {
+                bool durable, std::string_view writer) {
   const bool remote = duckdb::Path::IsRemote(path);
   durable = durable && !remote;
-  const auto target = durable ? absl::StrCat(path, kReplacingSuffix) : path;
+  const auto target =
+    durable ? absl::StrCat(path, writer, kReplacingSuffix) : path;
   if (!remote) {
     fs.TryRemoveFile(target);
   }
-  {
-    const auto handle =
-      fs.OpenFile(target, duckdb::FileFlags::FILE_FLAGS_WRITE |
-                            duckdb::FileFlags::FILE_FLAGS_FILE_CREATE |
-                            duckdb::FileFlags::FILE_FLAGS_PRIVATE);
-    write(*handle);
-    if (durable) {
-      handle->Sync();
-    }
-    handle->Close();
-  }
-  if (!durable) {
-    return;
-  }
+  const auto handle =
+    fs.OpenFile(target, duckdb::FileFlags::FILE_FLAGS_WRITE |
+                          duckdb::FileFlags::FILE_FLAGS_FILE_CREATE |
+                          duckdb::FileFlags::FILE_FLAGS_PRIVATE);
   absl::Cleanup drop_temp = [&]() noexcept {
+    if (!durable) {
+      return;
+    }
     try {
       fs.TryRemoveFile(target);
     } catch (const std::exception& e) {
@@ -199,6 +194,14 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
                "': ", duckdb::ErrorData{e}.RawMessage());
     }
   };
+  write(*handle);
+  if (durable) {
+    handle->Sync();
+  }
+  handle->Close();
+  if (!durable) {
+    return;
+  }
   fs.MoveFile(target, path);
   std::move(drop_temp).Cancel();
   fs.SyncDirectory(fs.JoinPath(path, ".."));

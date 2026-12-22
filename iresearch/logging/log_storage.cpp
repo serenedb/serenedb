@@ -198,7 +198,7 @@ void CSVLogStorage::InitializeCastChunk(LoggingTargetTable table) {
 
 	std::vector<LogicalType> types;
 	types.resize(GetSchema(table).size(), LogicalType::VARCHAR);
-	idx_t buffer_size = MaxValue<idx_t>(GetBufferLimit(), 1);
+	idx_t buffer_size = std::max<idx_t>(GetBufferLimit(), 1);
 	cast_buffers[table]->Initialize(Allocator::DefaultAllocator(), types, buffer_size);
 }
 
@@ -551,7 +551,7 @@ BufferingLogStorage::BufferingLogStorage(DatabaseInstance &db_p, idx_t buffer_si
 }
 
 void BufferingLogStorage::ResetLogBuffers() {
-	idx_t buffer_size = MaxValue<idx_t>(buffer_limit, 1);
+	idx_t buffer_size = std::max<idx_t>(buffer_limit, 1);
 	// initialize the new buffers before replacing the old ones - initializing allocates, and a buffer that is
 	// replaced but not initialized has no columns, so every later write to it indexes out of bounds
 	if (normalize_contexts) {
@@ -653,10 +653,10 @@ void BufferingLogStorage::WriteLogEntry(timestamp_t timestamp, LogLevel level, s
 	auto &log_entries_buffer =
 	    normalize_contexts ? buffers[LoggingTargetTable::LOG_ENTRIES] : buffers[LoggingTargetTable::ALL_LOGS];
 
-	// The buffer holds at most MaxValue(buffer_limit, 1) rows. It can still be full on entry when
+	// The buffer holds at most std::max(buffer_limit, 1) rows. It can still be full on entry when
 	// buffer_limit is 0 (capacity 1) or when a previous flush threw (e.g. a file I/O error left the
 	// row un-reset): flush before writing so we never index past the buffer's capacity.
-	if (log_entries_buffer->size() >= MaxValue<idx_t>(buffer_limit, 1)) {
+	if (log_entries_buffer->size() >= std::max<idx_t>(buffer_limit, 1)) {
 		FlushInternal(normalize_contexts ? LoggingTargetTable::LOG_ENTRIES : LoggingTargetTable::ALL_LOGS);
 	}
 
@@ -770,9 +770,9 @@ void BufferingLogStorage::WriteLoggingContext(const RegisteredLoggingContext &co
 	auto &log_contexts_buffer = buffers[LoggingTargetTable::LOG_CONTEXTS];
 
 	// Flush before writing whenever the buffer is full so we never index past its capacity
-	// (MaxValue(buffer_limit, 1)). The buffer can be full on entry when buffer_limit is 0 or when a
+	// (std::max(buffer_limit, 1)). The buffer can be full on entry when buffer_limit is 0 or when a
 	// previous flush threw and left the row un-reset.
-	if (log_contexts_buffer->size() >= MaxValue<idx_t>(buffer_limit, 1)) {
+	if (log_contexts_buffer->size() >= std::max<idx_t>(buffer_limit, 1)) {
 		FlushInternal(LoggingTargetTable::LOG_CONTEXTS);
 	}
 

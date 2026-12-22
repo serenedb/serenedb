@@ -132,7 +132,7 @@ static idx_t MaxDynamicFilterTargetCardinality(LogicalComparisonJoin &join, cons
 	idx_t result = 0;
 	for (auto &target : targets) {
 		auto &get = target.get;
-		result = MaxValue(result, get.has_estimated_cardinality ? get.estimated_cardinality : idx_t(0));
+		result = std::max(result, get.has_estimated_cardinality ? get.estimated_cardinality : idx_t(0));
 	}
 	return result;
 }
@@ -152,7 +152,7 @@ static double DynamicFilterBuildBonus(LogicalComparisonJoin &join, const idx_t p
 	    build_cardinality > max_target_cardinality / JoinFilterBuildSideHeuristics::MAX_BUILD_TO_TARGET_RATIO) {
 		return 1;
 	}
-	return static_cast<double>(max_target_cardinality) / static_cast<double>(MaxValue<idx_t>(build_cardinality, 1));
+	return static_cast<double>(max_target_cardinality) / static_cast<double>(std::max<idx_t>(build_cardinality, 1));
 }
 
 BuildSize BuildProbeSideOptimizer::GetBuildSizes(const LogicalOperator &op, const idx_t lhs_cardinality,
@@ -206,7 +206,7 @@ double BuildProbeSideOptimizer::GetBuildSize(std::vector<LogicalType> types, con
 	// This is a not a smooth cost function, so instead we do the average, which is ~3 * sizeof(ht_entry_t)
 	row_width += 3 * sizeof(ht_entry_t);
 
-	return MaxValue<double>(static_cast<double>(row_width) * static_cast<double>(cardinality), sizeof(ht_entry_t));
+	return std::max<double>(sizeof(ht_entry_t), static_cast<double>(row_width) * static_cast<double>(cardinality));
 }
 
 bool BuildProbeSideOptimizer::ChildHasJoins(LogicalOperator &op) {

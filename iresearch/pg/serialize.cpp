@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/logical_type_info.hpp>
+#include <iresearch/common/operator/date_trunc_operators.hpp>
 #include <iresearch/common/types/bit.hpp>
 #include <iresearch/common/types/time.hpp>
 #include <iresearch/common/types/timestamp.hpp>
@@ -309,15 +310,20 @@ using UbigintBinCore = IntegerNumericBinCore<uint64_t, uint64_t>;
 using HugeintBinCore = IntegerNumericBinCore<duckdb::hugeint_t, absl::int128>;
 using UhugeintBinCore = IntegerNumericBinCore<duckdb::hugeint_t, absl::uint128>;
 
-duckdb::ByteSet ByteaSpecials() {
+duckdb::ByteSet ByteaSpecials(char last_control, char first_high) {
   duckdb::ByteSet set;
-  set.AddRange('\0', '\x1f');
-  set.AddRange('\x7f', '\xff');
+  set.AddRange('\0', last_control);
+  set.AddRange(first_high, '\xff');
   set.Add('\\');
   return set;
 }
 
-const duckdb::ByteSet kByteaSpecials = ByteaSpecials();
+const duckdb::ByteSet kByteaSpecials = ByteaSpecials('\x1f', '\x7f');
+const duckdb::ByteSet kEncodeSpecials = ByteaSpecials('\0', '\x80');
+
+const duckdb::ByteSet& SpecialsOf(ByteaEscape form) {
+  return form == ByteaEscape::Encode ? kEncodeSpecials : kByteaSpecials;
+}
 
 struct BoolBinCore {
   using Value = bool;
@@ -435,7 +441,9 @@ int64_t TimestampMillisToWire(int64_t value) {
 }
 
 int64_t TimestampNanosToWire(int64_t value) {
-  return InfinityToWire(value, [](int64_t v) { return v / 1000 - kGapUs; });
+  return InfinityToWire(value, [](int64_t v) {
+    return duckdb::DateTrunc::FloorDiv<int64_t>(v, 1000) - kGapUs;
+  });
 }
 
 int64_t TimestampMicrosToWire(int64_t value) {
@@ -2235,25 +2243,26 @@ void ByteaOutHex(char* buf, std::string_view value) {
     reinterpret_cast<const unsigned char*>(value.data()), buf, value.size());
 }
 
-size_t ByteaOutEscapeLength(std::string_view value) {
-  return duckdb::EscapedSize(value, kByteaSpecials, [](char c) {
+size_t ByteaOutEscapeLength(std::string_view value, ByteaEscape form) {
+  return duckdb::EscapedSize(value, SpecialsOf(form), [](char c) {
     return c == '\\' ? size_t{1} : size_t{3};
   });
 }
 
-char* ByteaOutEscape(char* out, std::string_view value) {
-  return duckdb::WriteEscaped(out, value, kByteaSpecials, [](char* to, char c) {
-    to[0] = '\\';
-    if (c == '\\') {
-      to[1] = '\\';
-      return to + 2;
-    }
-    const auto byte = static_cast<unsigned char>(c);
-    to[1] = static_cast<char>('0' + (byte >> 6));
-    to[2] = static_cast<char>('0' + ((byte >> 3) & 07));
-    to[3] = static_cast<char>('0' + (byte & 07));
-    return to + 4;
-  });
+char* ByteaOutEscape(char* out, std::string_view value, ByteaEscape form) {
+  return duckdb::WriteEscaped(
+    out, value, SpecialsOf(form), [](char* to, char c) {
+      to[0] = '\\';
+      if (c == '\\') {
+        to[1] = '\\';
+        return to + 2;
+      }
+      const auto byte = static_cast<unsigned char>(c);
+      to[1] = static_cast<char>('0' + (byte >> 6));
+      to[2] = static_cast<char>('0' + ((byte >> 3) & 07));
+      to[3] = static_cast<char>('0' + (byte & 07));
+      return to + 4;
+    });
 }
 
 OutputSettings ReadOutputSettings(duckdb::ClientContext& client) {

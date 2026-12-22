@@ -1,95 +1,89 @@
-#include "jaro_winkler.hpp"
-
 #include "iresearch/core_functions/scalar/string_functions.hpp"
+#include "iresearch/utils/jaro_winkler.hpp"
+
+#include <array>
 
 namespace duckdb {
+namespace {
 
-static inline double JaroScalarFunction(const string_t &s1, const string_t &s2, const double_t &score_cutoff = 0.0) {
-	auto s1_begin = s1.GetData();
-	auto s2_begin = s2.GetData();
-	return duckdb_jaro_winkler::jaro_similarity(s1_begin, s1_begin + s1.GetSize(), s2_begin, s2_begin + s2.GetSize(),
-	                                            score_cutoff);
+template <bool WINKLER>
+double Similarity(const string_t &s1, const string_t &s2, double score_cutoff) {
+	return WINKLER ? irs::JaroWinklerSimilarity(s1.AsView(), s2.AsView(), score_cutoff)
+	               : irs::JaroSimilarity(s1.AsView(), s2.AsView(), score_cutoff);
 }
 
-static inline double JaroWinklerScalarFunction(const string_t &s1, const string_t &s2,
-                                               const double_t &score_cutoff = 0.0) {
-	auto s1_begin = s1.GetData();
-	auto s2_begin = s2.GetData();
-	return duckdb_jaro_winkler::jaro_winkler_similarity(s1_begin, s1_begin + s1.GetSize(), s2_begin,
-	                                                    s2_begin + s2.GetSize(), 0.1, score_cutoff);
+template <typename F>
+void ForEachRow(DataChunk &args, Vector &result, F &&similarity) {
+	D_ASSERT(args.ColumnCount() == 2 || args.ColumnCount() == 3);
+	const auto count = args.size();
+	const bool with_cutoff = args.ColumnCount() == 3;
+	std::array<UnifiedVectorFormat, 3> formats;
+	for (idx_t i = 0; i < args.ColumnCount(); ++i) {
+		args.data[i].ToUnifiedFormat(formats[i]);
+	}
+	const auto *lefts = UnifiedVectorFormat::GetData<string_t>(formats[0]);
+	const auto *rights = UnifiedVectorFormat::GetData<string_t>(formats[1]);
+	const auto *cutoffs = with_cutoff ? UnifiedVectorFormat::GetData<double>(formats[2]) : nullptr;
+	result.SetVectorType(VectorType::FLAT_VECTOR);
+	if (result.size() != count) {
+		FlatVector::SetSize(result, count);
+	}
+	auto *out = FlatVector::GetDataMutable<double>(result);
+	auto &validity = FlatVector::ValidityMutable(result);
+	validity.Reset(count);
+	const bool nulls = formats[0].validity.CanHaveNull() || formats[1].validity.CanHaveNull() ||
+	                   (with_cutoff && formats[2].validity.CanHaveNull());
+	for (idx_t row = 0; row < count; ++row) {
+		const auto left = formats[0].sel->get_index(row);
+		const auto right = formats[1].sel->get_index(row);
+		const auto cutoff = with_cutoff ? formats[2].sel->get_index(row) : 0;
+		if (nulls && (!formats[0].validity.RowIsValid(left) || !formats[1].validity.RowIsValid(right) ||
+		              (with_cutoff && !formats[2].validity.RowIsValid(cutoff)))) {
+			validity.SetInvalid(row);
+			continue;
+		}
+		out[row] = similarity(lefts[left], rights[right], with_cutoff ? cutoffs[cutoff] : 0.0);
+	}
 }
 
-template <class CACHED_SIMILARITY>
-static void CachedFunction(Vector &constant, Vector &other, Vector &result, DataChunk &args) {
-	auto val = constant.GetValue(0);
-	if (val.IsNull()) {
-		auto &result_validity = FlatVector::ValidityMutable(result);
-		result_validity.SetAllInvalid(other.size());
+template <bool WINKLER>
+void TemplatedJaroWinklerFunction(DataChunk &args, ExpressionState &, Vector &result) {
+	const bool arg0_constant = args.data[0].GetVectorType() == VectorType::CONSTANT_VECTOR;
+	const bool arg1_constant = args.data[1].GetVectorType() == VectorType::CONSTANT_VECTOR;
+	if (arg0_constant == arg1_constant) {
+		ForEachRow(args, result, [](const string_t &s1, const string_t &s2, double score_cutoff) {
+			return Similarity<WINKLER>(s1, s2, score_cutoff);
+		});
 		return;
 	}
-
-	auto str_val = StringValue::Get(val);
-	auto cached = CACHED_SIMILARITY(str_val);
-
-	D_ASSERT(args.ColumnCount() == 2 || args.ColumnCount() == 3);
-	if (args.ColumnCount() == 2) {
-		UnaryExecutor::Execute<string_t, double>(other, result, [&](const string_t &other_str) {
-			auto other_str_begin = other_str.GetData();
-			return cached.similarity(other_str_begin, other_str_begin + other_str.GetSize());
-		});
-	} else {
-		const auto &score_cutoff = args.data[2];
-		BinaryExecutor::Execute<string_t, double_t, double>(
-		    other, score_cutoff, result, [&](const string_t &other_str, const double_t score_cutoff) {
-			    auto other_str_begin = other_str.GetData();
-			    return cached.similarity(other_str_begin, other_str_begin + other_str.GetSize(), score_cutoff);
-		    });
+	const auto val = args.data[arg0_constant ? 0 : 1].GetValue(0);
+	if (val.IsNull()) {
+		FlatVector::ValidityMutable(result).SetAllInvalid(args.size());
+		return;
 	}
-}
-
-template <class CACHED_SIMILARITY, class SIMILARITY_FUNCTION>
-static void TemplatedJaroWinklerFunction(DataChunk &args, Vector &result, SIMILARITY_FUNCTION fun) {
-	bool arg0_constant = args.data[0].GetVectorType() == VectorType::CONSTANT_VECTOR;
-	bool arg1_constant = args.data[1].GetVectorType() == VectorType::CONSTANT_VECTOR;
-	if (!(arg0_constant ^ arg1_constant)) {
-		// We can't optimize by caching one of the two strings
-		D_ASSERT(args.ColumnCount() == 2 || args.ColumnCount() == 3);
-		if (args.ColumnCount() == 2) {
-			BinaryExecutor::Execute<string_t, string_t, double>(
-			    args.data[0], args.data[1], result,
-			    [&](const string_t &s1, const string_t &s2) { return fun(s1, s2, 0.0); });
-			return;
-		} else {
-			TernaryExecutor::Execute<string_t, string_t, double_t, double>(args.data[0], args.data[1], args.data[2],
-			                                                               result, fun);
-			return;
-		}
-	}
-
+	const irs::JaroPattern pattern(StringValue::Get(val));
+	const auto match = [&](const string_t &text, double score_cutoff) {
+		return WINKLER ? pattern.JaroWinkler(text.AsView(), score_cutoff) : pattern.Jaro(text.AsView(), score_cutoff);
+	};
 	if (arg0_constant) {
-		CachedFunction<CACHED_SIMILARITY>(args.data[0], args.data[1], result, args);
+		ForEachRow(args, result,
+		           [&](const string_t &, const string_t &text, double score_cutoff) { return match(text, score_cutoff); });
 	} else {
-		CachedFunction<CACHED_SIMILARITY>(args.data[1], args.data[0], result, args);
+		ForEachRow(args, result,
+		           [&](const string_t &text, const string_t &, double score_cutoff) { return match(text, score_cutoff); });
 	}
 }
 
-static void JaroFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	TemplatedJaroWinklerFunction<duckdb_jaro_winkler::CachedJaroSimilarity<char>>(args, result, JaroScalarFunction);
-}
-
-static void JaroWinklerFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	TemplatedJaroWinklerFunction<duckdb_jaro_winkler::CachedJaroWinklerSimilarity<char>>(args, result,
-	                                                                                     JaroWinklerScalarFunction);
-}
+} // namespace
 
 ScalarFunctionSet JaroSimilarityFun::GetFunctions() {
 	ScalarFunctionSet jaro;
 
-	auto fun = ScalarFunction({}, LogicalType::DOUBLE, JaroFunction);
+	auto fun = ScalarFunction({}, LogicalType::DOUBLE, TemplatedJaroWinklerFunction<false>);
 	fun.GetSignature().AddParameter("s1", LogicalType::VARCHAR).AddParameter("s2", LogicalType::VARCHAR);
 	jaro.AddFunction(fun);
 
-	fun = ScalarFunction({}, LogicalType::DOUBLE, JaroFunction);
+	fun = ScalarFunction({}, LogicalType::DOUBLE, TemplatedJaroWinklerFunction<false>);
 	fun.GetSignature()
 	    .AddParameter("s1", LogicalType::VARCHAR)
 	    .AddParameter("s2", LogicalType::VARCHAR)
@@ -101,11 +95,11 @@ ScalarFunctionSet JaroSimilarityFun::GetFunctions() {
 ScalarFunctionSet JaroWinklerSimilarityFun::GetFunctions() {
 	ScalarFunctionSet jaroWinkler;
 
-	auto fun = ScalarFunction({}, LogicalType::DOUBLE, JaroWinklerFunction);
+	auto fun = ScalarFunction({}, LogicalType::DOUBLE, TemplatedJaroWinklerFunction<true>);
 	fun.GetSignature().AddParameter("s1", LogicalType::VARCHAR).AddParameter("s2", LogicalType::VARCHAR);
 	jaroWinkler.AddFunction(fun);
 
-	fun = ScalarFunction({}, LogicalType::DOUBLE, JaroWinklerFunction);
+	fun = ScalarFunction({}, LogicalType::DOUBLE, TemplatedJaroWinklerFunction<true>);
 	fun.GetSignature()
 	    .AddParameter("s1", LogicalType::VARCHAR)
 	    .AddParameter("s2", LogicalType::VARCHAR)

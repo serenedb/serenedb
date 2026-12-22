@@ -292,7 +292,7 @@ TEST_F(DocsIndex, ResolveLinkOpensSiteUrlsAndPathsWithoutExtension) {
               Db(), "https://serenedb.com/docs/sql/functions/search/scoring")),
             "reference/sql/functions/search/scoring.md#Relevance_Scoring");
   EXPECT_EQ(path(ResolveLink(Db(), "https://serenedb.com/docs/sql/data_types")),
-            "reference/sql/types/index.md#Data_types");
+            "reference/sql/types/index.md#SQL_data_types_and_literals");
   EXPECT_EQ(path(ResolveLink(Db(), "sql/functions/search/scoring")),
             "reference/sql/functions/search/scoring.md#Relevance_Scoring");
   EXPECT_EQ(path(ResolveLink(Db(), "scoring.md")),

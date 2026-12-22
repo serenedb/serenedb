@@ -197,15 +197,13 @@ public:
 		if (!state.BuildParseResult()) {
 			return MatcherResult::Success();
 		}
-		std::string_view result_text = token_text;
-		// unlike IdentifierMatcher this rule does not unwrap path literals, it only has to avoid folding them
-		const bool is_path_literal = IsSingleQuoted(token_text) && SupportsStringLiteral();
-		if (IsQuoted(token_text)) {
-			result_text = state.context.allocator.Unquote(Body(token_text), '"');
-		} else if (!is_path_literal) {
-			result_text = state.FoldIdentifier(token_text);
-		}
+		const auto result_text = IsQuoted(token_text) ? state.context.allocator.Unquote(Body(token_text), '"')
+		                                              : state.FoldIdentifier(token_text);
 		return state.AllocateParseResult<IdentifierParseResult>(result_text, start_offset, token_length);
+	}
+
+	uint8_t FirstTokenClasses() const override {
+		return MatcherTokenClass::WORD;
 	}
 
 	keyword_categories_t FirstWordCategories() const override {
@@ -218,7 +216,7 @@ private:
 		if (!token) {
 			return false;
 		}
-		if (!IsIdentifier(*token)) {
+		if (!(token->token_classes & MatcherTokenClass::WORD)) {
 			return false;
 		}
 		state.token_iterator.Advance();

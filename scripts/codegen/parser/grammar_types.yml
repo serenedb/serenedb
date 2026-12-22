@@ -918,6 +918,7 @@ QualifiedName:
     - QualifiedSequenceName
     - SeqOwner
     - SeqOwnerNone
+    - SeqOwnerTable
     - IdentifierOrStringLiteral
     - QualifiedTypeName
     - TypeNameAsQualifiedName
@@ -940,7 +941,7 @@ QualifiedName:
     - SchemaNameAsUseTarget
     - CatalogNameAsUseTarget
     - CatalogReservedSchemaIdentifier
-    - SchemaReservedIdentifierOrStringLiteral
+    - SchemaReservedIdentifier
 
 OrderByNode:
   type: "OrderByNode"
@@ -1662,6 +1663,9 @@ SecretPersistType:
     - Persistent
     - TempPersistent
     - TemporaryPersistent
+    - CreatePersistence
+    - LocalTemporary
+    - TempOrTemporary
 
 DiscardTarget:
   type: "DiscardTarget"
@@ -2018,7 +2022,6 @@ IdentifierType:
     - NamedParameterName
     - IdentifierColId
     - CopyFileNameSuffix
-    - ReservedIdentifierOrStringLiteral
     - AttachAlias
     - TargetAlias
     - CollationName

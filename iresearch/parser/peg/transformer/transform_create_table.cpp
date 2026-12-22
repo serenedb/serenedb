@@ -28,7 +28,7 @@ namespace duckdb {
 
 std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformCreateStatement(PEGTransformer &transformer, const std::optional<bool> &or_replace,
-                                                const std::optional<SecretPersistType> &temporary,
+                                                const std::optional<SecretPersistType> &create_persistence,
                                                 std::unique_ptr<CreateStatement> create_statement_variation) {
 	auto result = std::move(create_statement_variation);
 	auto &conflict_policy = result->info->on_conflict;
@@ -38,14 +38,14 @@ PEGTransformerFactory::TransformCreateStatement(PEGTransformer &transformer, con
 		}
 		conflict_policy = OnCreateConflict::REPLACE_ON_CONFLICT;
 	}
-	if (temporary && *temporary == SecretPersistType::PERSISTENT && result->info->type != CatalogType::SECRET_ENTRY) {
+	if (create_persistence == SecretPersistType::PERSISTENT && result->info->type != CatalogType::SECRET_ENTRY) {
 		throw ParserException("PERSISTENT is only supported for CREATE SECRET");
 	}
 	if (result->info->type == CatalogType::SECRET_ENTRY) {
 		auto &secret_info = result->info->Cast<CreateSecretInfo>();
-		secret_info.persist_type = temporary ? *temporary : SecretPersistType::DEFAULT;
+		secret_info.persist_type = create_persistence.value_or(SecretPersistType::DEFAULT);
 	}
-	result->info->temporary = temporary && *temporary == SecretPersistType::TEMPORARY;
+	result->info->temporary = create_persistence == SecretPersistType::TEMPORARY;
 	if (result->info->temporary) {
 		// the grammar allows TEMPORARY in front of every create variation - reject it where the entry does not
 		// carry a user-supplied flag, but derives one from the table it belongs to

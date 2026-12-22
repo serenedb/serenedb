@@ -459,7 +459,7 @@ struct SortedAggregateFunction {
 						finalize_inner(sorted);
 						create_inner();
 					}
-					const auto input_count = MinValue(state_unprocessed[sorted], scanned.size() - consumed);
+					const auto input_count = std::min(state_unprocessed[sorted], scanned.size() - consumed);
 					for (column_t col_idx = 0; col_idx < scanned.ColumnCount(); ++col_idx) {
 						sliced.data[col_idx].Slice(scanned.data[col_idx], consumed, consumed + input_count);
 					}

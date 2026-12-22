@@ -68,8 +68,8 @@ public:
 			min_id = block_id;
 			max_id = block_id;
 		} else {
-			min_id = MinValue(min_id, block_id);
-			max_id = MaxValue(max_id, block_id);
+			min_id = std::min(min_id, block_id);
+			max_id = std::max(max_id, block_id);
 		}
 	}
 

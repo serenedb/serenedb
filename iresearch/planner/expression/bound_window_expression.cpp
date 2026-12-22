@@ -12,6 +12,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <span>
 
 namespace duckdb {
@@ -62,7 +63,7 @@ bool BoundWindowExpression::PartitionsAreEquivalent(const BoundWindowExpression 
 }
 
 idx_t BoundWindowExpression::GetSharedOrders(const std::vector<BoundOrderByNode> &lhs, const std::vector<BoundOrderByNode> &rhs) {
-	const auto overlap = MinValue(lhs.size(), rhs.size());
+	const auto overlap = std::min(lhs.size(), rhs.size());
 	return absl::c_equal(std::span(lhs).first(overlap), std::span(rhs).first(overlap)) ? overlap : 0;
 }
 

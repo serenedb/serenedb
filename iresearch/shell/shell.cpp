@@ -2547,7 +2547,7 @@ LIMIT 5)");
 
 	// page width: terminal width, clamped to a readable range
 	idx_t content_width = GetMaxRenderWidth();
-	content_width = duckdb::MaxValue<idx_t>(40, duckdb::MinValue<idx_t>(content_width, 98));
+	content_width = std::max<idx_t>(40, std::min<idx_t>(content_width, 98));
 
 	// coloring is only applied on an interactive console (matching the shell's SQL highlighter);
 	// structural elements: reference markers/rules like the EXPLAIN layout (gray), section headings
@@ -3342,7 +3342,7 @@ idx_t ShellState::ReadCopyData(char *buffer, idx_t size) {
 		if (copy_in_offset == copy_in_line.size() && (copy_in_done || !ReadCopyLine())) {
 			break;
 		}
-		auto count = duckdb::MinValue<idx_t>(size - read, copy_in_line.size() - copy_in_offset);
+		auto count = std::min<idx_t>(size - read, copy_in_line.size() - copy_in_offset);
 		memcpy(buffer + read, copy_in_line.data() + copy_in_offset, count);
 		copy_in_offset += count;
 		read += count;

@@ -649,7 +649,7 @@ public:
 		idx_t head_bytes = 0;
 		std::vector<std::string> tail_ring;
 		idx_t tail_next = 0;
-		const idx_t tail_max = duckdb::MinValue<idx_t>(SAMPLE_ROWS, max_rows / 2);
+		const idx_t tail_max = std::min<idx_t>(SAMPLE_ROWS, max_rows / 2);
 		auto push_tail = [&](std::string line) {
 			if (tail_max == 0) {
 				return;
@@ -701,7 +701,7 @@ public:
 			return SuccessState::SUCCESS;
 		}
 		// a sample: the first rows within half the byte budget, then the last rows within the other half
-		const idx_t head_max = duckdb::MinValue<idx_t>(SAMPLE_ROWS, max_rows - tail_max);
+		const idx_t head_max = std::min<idx_t>(SAMPLE_ROWS, max_rows - tail_max);
 		const idx_t half_bytes = max_bytes / 2;
 		idx_t bytes = 0;
 		for (auto &line : head_lines) {
@@ -879,7 +879,7 @@ public:
 					out.PrintDashes(actualWidth[i] + 1);
 					out.Print(":");
 				} else {
-					out.PrintDashes(duckdb::MaxValue<idx_t>(actualWidth[i] + 2, 3));
+					out.PrintDashes(std::max<idx_t>(actualWidth[i] + 2, 3));
 				}
 			}
 			out.Print(zSep);

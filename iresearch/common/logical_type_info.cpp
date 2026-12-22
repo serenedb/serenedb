@@ -39,7 +39,7 @@ bool ExtensionTypeInfo::Equals(optional_ptr<ExtensionTypeInfo> lhs, optional_ptr
 	// Compare modifiers
 	const auto &lhs_mods = lhs->modifiers;
 	const auto &rhs_mods = rhs->modifiers;
-	const auto common_mods = MinValue(lhs_mods.size(), rhs_mods.size());
+	const auto common_mods = std::min(lhs_mods.size(), rhs_mods.size());
 	for (idx_t i = 0; i < common_mods; i++) {
 		// If the types are not strictly equal, they are not equal
 		auto &lhs_val = lhs_mods[i].value;

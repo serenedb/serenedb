@@ -116,6 +116,17 @@ def _wal_owner(node: Path) -> tuple[bytes, bytes]:
     return owner[:16], owner[16:]
 
 
+def _wait_parked(conn: psycopg.Connection, point: str) -> None:
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            conn.execute(f"SET sdb_faults = '-{point}:parked'")
+            return
+        except psycopg.Error:
+            assert time.monotonic() < deadline, f"nothing parked at {point}"
+            time.sleep(0.05)
+
+
 @pytest.mark.faults
 def test_a_server_moves_between_wal_directories_after_a_handover_stop(
         tmp_path: Path) -> None:
@@ -262,7 +273,9 @@ def test_an_untidy_handover_stop_exits_with_failure_and_keeps_the_owner(
                 conn.execute("VACUUM (FLUSH_ALL)")
                 conn.execute("CHECKPOINT")
                 conn.execute("SET sdb_faults = 'storage_removal_fails'")
+                conn.execute("SET sdb_faults = 'pause_failed_removal'")
                 conn.execute("DROP TABLE dropped")
+                _wait_parked(conn, "pause_failed_removal")
                 conn.execute("SET sdb_faults = 'handover_at_stop'")
         finally:
             code = first.stop()

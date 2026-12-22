@@ -23,7 +23,7 @@ struct CoalesceState : public ExpressionState {
 		if (count <= capacity) {
 			return;
 		}
-		capacity = MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE);
+		capacity = std::max<idx_t>(count, STANDARD_VECTOR_SIZE);
 		sel_a.Initialize(capacity);
 		sel_b.Initialize(capacity);
 		slice_sel.Initialize(capacity);

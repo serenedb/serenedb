@@ -8,6 +8,8 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 
+#include <algorithm>
+
 namespace duckdb {
 
 namespace {
@@ -127,8 +129,8 @@ std::unique_ptr<Expression> DistributivityRule::Apply(LogicalOperator &op, std::
 			// nothing found: abort
 			return nullptr;
 		}
-		smallest = MinValue<idx_t>(smallest, common + uncommon);
-		largest = MaxValue<idx_t>(largest, common + uncommon);
+		smallest = std::min(smallest, common + uncommon);
+		largest = std::max(largest, common + uncommon);
 		branches_seen++;
 	}
 	std::erase_if(candidates, [&](const CommonTerm &term) { return term.branches != branches_seen; });

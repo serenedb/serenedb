@@ -132,7 +132,7 @@ void JoinFilterPushdownInfo::InitializeBloomFilters(ClientContext &context, cons
 		}
 		return;
 	}
-	const auto build_estimate = MaxValue<idx_t>(op.children[1].get().estimated_cardinality, 1);
+	const auto build_estimate = std::max<idx_t>(op.children[1].get().estimated_cardinality, 1);
 	if (!ht.HasSingleEqualityKey()) {
 		// the hash table hashes all keys together, so each pushed key column gets a filter of its own
 		std::vector<idx_t> key_idxs;
@@ -173,7 +173,7 @@ void JoinFilterPushdownInfo::Combine(JoinFilterGlobalState &gstate, JoinFilterLo
 }
 
 static idx_t InFilterMaxBuildScanCount(idx_t dynamic_or_filter_threshold) {
-	return MaxValue<idx_t>(dynamic_or_filter_threshold, JoinFilterPushdownConfig::IN_FILTER_MAX_BUILD_SCAN_COUNT);
+	return std::max<idx_t>(dynamic_or_filter_threshold, JoinFilterPushdownConfig::IN_FILTER_MAX_BUILD_SCAN_COUNT);
 }
 
 bool JoinFilterPushdownInfo::CanUseInFilter(const ClientContext &context, optional_ptr<JoinHashTable> ht,
@@ -204,7 +204,7 @@ bool JoinFilterPushdownInfo::CanUseBloomFilter(const JoinFilterPushdownFilter &i
 	}
 	auto probe_cardinality = op.children[0].get().estimated_cardinality;
 	if (build_side_has_filter) {
-		probe_cardinality = MaxValue(info.estimated_scan_cardinality, probe_cardinality);
+		probe_cardinality = std::max(info.estimated_scan_cardinality, probe_cardinality);
 	}
 	const double build_to_probe_ratio = static_cast<double>(build_count) / static_cast<double>(probe_cardinality);
 	if (build_to_probe_ratio > JoinFilterPushdownConfig::BUILD_TO_PROBE_RATIO_THRESHOLD) {
@@ -419,7 +419,7 @@ static bool CollectInFilterValues(ClientContext &context, TupleDataCollection &c
 	} else {
 		keys.InitializeEmpty({filter_input_type});
 	}
-	in_list.reserve(MinValue(total_count, threshold + 1));
+	in_list.reserve(std::min(total_count, threshold + 1));
 	Vector addresses(LogicalType::POINTER);
 	SelectionVector new_groups(STANDARD_VECTOR_SIZE);
 	CastFunctionSet cast_functions;
@@ -656,11 +656,11 @@ idx_t JoinFilterPushdownInfo::FilterFinalizer::SetRuntimeFilterBudget(
 			runtime_filter_count++;
 		}
 	}
-	const auto budget_share = MaxValue<idx_t>(runtime_filter_count, 1);
+	const auto budget_share = std::max<idx_t>(runtime_filter_count, 1);
 	const auto memory_budget = GetMemoryBudget(context);
 	ht->SetBloomFilterBudget(memory_budget / budget_share);
 	// Leave room for at least one complete build lane as well as the published bitmaps.
-	const auto prefix_range_budget = MinValue(memory_budget, MAX_PREFIX_RANGE_BUILD_MEMORY);
+	const auto prefix_range_budget = std::min(memory_budget, MAX_PREFIX_RANGE_BUILD_MEMORY);
 	const auto column_budget = prefix_range_budget / budget_share;
 	return column_budget >= 128 ? ((column_budget - 64) / 8) * 64 : 0;
 }
@@ -705,7 +705,7 @@ void JoinFilterPushdownInfo::FilterFinalizer::FinalizeCandidate(const JoinFilter
 		if (!can_emit_prf) {
 			return {};
 		}
-		const auto exact_bits = MinValue<idx_t>(JoinFilterPushdownConfig::SMALL_EXACT_PRF_BITS, prefix_range_bit_budget);
+		const auto exact_bits = std::min<idx_t>(JoinFilterPushdownConfig::SMALL_EXACT_PRF_BITS, prefix_range_bit_budget);
 		if (ht->GetPrefixRangeFilter(key_idx) || span < exact_bits) {
 			return exact_bits;
 		}
@@ -713,7 +713,7 @@ void JoinFilterPushdownInfo::FilterFinalizer::FinalizeCandidate(const JoinFilter
 		if (build_count == 0) {
 			build_count = ht->GetSinkCollection().Count();
 		}
-		const auto bloom_filter_bits = MinValue(BloomFilterBitBudget(build_count), prefix_range_bit_budget);
+		const auto bloom_filter_bits = std::min(BloomFilterBitBudget(build_count), prefix_range_bit_budget);
 		return span <= bloom_filter_bits ? optional_idx(bloom_filter_bits) : optional_idx();
 	}();
 	const auto registered_prf = prf_bits.IsValid();

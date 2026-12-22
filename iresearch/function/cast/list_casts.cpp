@@ -52,7 +52,7 @@ bool ListCast::ListToListCast(Vector &source, Vector &result, idx_t count, CastP
 	// child then does needless work and reports errors for elements that are not part of any list
 	// a constant vector repeats the same entry for every row, so only the first entry is inspected
 	const auto is_constant = source.GetVectorType() == VectorType::CONSTANT_VECTOR;
-	const idx_t entry_count = is_constant ? MinValue<idx_t>(count, 1) : count;
+	const idx_t entry_count = is_constant ? std::min<idx_t>(count, 1) : count;
 	idx_t child_count = 0;
 	bool covers_child = true;
 	for (idx_t r = 0; r < entry_count; r++) {

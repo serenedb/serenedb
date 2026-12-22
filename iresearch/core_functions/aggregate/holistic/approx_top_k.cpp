@@ -354,7 +354,7 @@ void ApproxTopKFinalize(Vector &state_vector, AggregateFinalizeInputData &, Vect
 		}
 		// get up to k values for each state
 		// this can be less of fewer unique values were found
-		new_entries += MinValue<idx_t>(state.values.size(), state.k);
+		new_entries += std::min<idx_t>(state.values.size(), state.k);
 	}
 	// reserve space in the list vector
 	ListVector::Reserve(result, old_len + new_entries);
@@ -370,7 +370,7 @@ void ApproxTopKFinalize(Vector &state_vector, AggregateFinalizeInputData &, Vect
 		}
 		list_entry_t list_entry;
 		list_entry.offset = current_offset;
-		for (idx_t val_idx = 0; val_idx < MinValue<idx_t>(state.values.size(), state.k); val_idx++) {
+		for (idx_t val_idx = 0; val_idx < std::min<idx_t>(state.values.size(), state.k); val_idx++) {
 			auto &val = state.values[val_idx].get();
 			D_ASSERT(val.count > 0);
 			OP::template HistogramFinalize<string_t>(val.str_val.str, child_data, current_offset);

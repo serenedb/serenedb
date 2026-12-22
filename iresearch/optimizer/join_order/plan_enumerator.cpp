@@ -165,7 +165,7 @@ std::unique_ptr<DPJoinNode> PlanEnumerator::CreateJoinTree(JoinRelationSet &set,
 		} else if (connection.generated_cross_product) {
 			priority = 1;
 		}
-		candidate->priority = MaxValue(candidate->priority, priority);
+		candidate->priority = std::max(candidate->priority, priority);
 	}
 	if (applicable_connections.empty()) {
 		return nullptr;

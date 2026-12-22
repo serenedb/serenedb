@@ -564,7 +564,7 @@ void FullSortLocalSinkState::AddToPartition(FullSortGlobalSinkState &gstate, Ope
 		buffer.Initialize(sort_exec.GetContext(), full_sort.payload_types);
 	}
 	while (count) {
-		const auto added = MinValue<idx_t>(count, STANDARD_VECTOR_SIZE - buffer.size());
+		const auto added = std::min<idx_t>(count, STANDARD_VECTOR_SIZE - buffer.size());
 		buffer.Append(payload_chunk, SelectionVector(rows, added), added);
 		rows += added;
 		count -= added;

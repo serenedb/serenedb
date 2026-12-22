@@ -4,7 +4,7 @@ redirect_from:
 title: "RAG chunking strategies in SQL"
 sidebar_label: Chunks and Embeddings
 sidebar_position: 4
-description: "Compare chunking strategies for RAG on 2,114 questions. Split documents by paragraph, sentence or word count in SQL, embed the chunks and search them."
+description: "Chunking strategies for RAG compared on 2,114 questions: paragraphs, sentences, word windows, overlap and semantic chunking. Run each in SQL, embed the chunks and search them."
 split: page
 ---
 
@@ -18,15 +18,9 @@ This recipe compares chunking strategies on 2,114 questions. It then splits and 
 
 The chunks are what a [vector database for RAG](https://serenedb.com/use-cases/rag-database) retrieves for the chat model.
 
-## Why split documents
-
-- An embedding model reads a limited number of tokens. `all-minilm` reads 256, which is about 190 English words, and ignores the rest.
-- An embedding is one vector for the whole text. The more topics the text covers, the less the vector says about each of them.
-- In RAG, a chat model reads the passages that the search returns. Short passages keep its prompt small.
-
 ## Which chunking strategy to use {#compare}
 
-Start with paragraphs, and split the ones that are too long for your embedding model. No other strategy found more answers in this comparison:
+**The best chunking strategy in this comparison: split by paragraph, and split only the paragraphs that are too long for your embedding model.** No other strategy found more answers, with the answer in the top 5 chunks for 88.2% of the questions:
 
 | Chunks | Words per chunk | Top 1 | Top 5 | Top 10 | Words in the top 5 |
 |---|---:|---:|---:|---:|---:|
@@ -53,7 +47,15 @@ The questions are every fifth one of the [SQuAD 1.1](https://huggingface.co/data
 
 Each question in this dataset was written for one paragraph, which favors paragraphs. [Score your own documents](#measure) before you decide.
 
+## Why split documents
+
+- An embedding model reads a limited number of tokens. `all-minilm` reads 256, which is about 190 English words, and ignores the rest.
+- An embedding is one vector for the whole text. The more topics the text covers, the less the vector says about each of them.
+- In RAG, a chat model reads the passages that the search returns. Short passages keep its prompt small.
+
 ## Split documents into paragraphs {#paragraphs}
+
+Use paragraphs when your documents have them and each one stays within what your embedding model reads. They found the most answers in the comparison.
 
 `documents` holds two short manuals. A blank line ends each paragraph:
 
@@ -65,7 +67,7 @@ Each question in this dataset was written for one paragraph, which favors paragr
 
 ## Split into chunks that overlap {#overlap}
 
-The border between two chunks can cut an answer in half. When neighboring chunks share some text, one of them is more likely to hold the whole answer.
+Use overlapping windows when the text has no paragraphs, such as transcripts, logs or extracted PDF text. The border between two chunks can cut an answer in half. When neighboring chunks share some text, one of them is more likely to hold the whole answer.
 
 This function joins `size` parts into one chunk and repeats the last `overlap` parts in the next chunk:
 
@@ -90,6 +92,8 @@ Other ways to split a text:
 The last one returns one chunk per section, without the `##` in front of its heading.
 
 ## Split only long paragraphs {#long-paragraphs}
+
+Use this when some paragraphs are longer than your embedding model reads. It found as many answers as whole paragraphs and gives the chat model less text to read.
 
 Paragraphs of up to 190 words stay whole, and longer ones become chunks of five sentences:
 
@@ -129,7 +133,7 @@ A [keyword search](../../bm25-vs-tf-idf.md) for the same question puts the parag
 
 ## Search sentences and return their paragraph {#sentences}
 
-A vector for a single sentence is more precise, and a whole paragraph gives the chat model more context. To get both, embed the sentences and return the paragraphs they belong to. This is also called small-to-big or parent document retrieval.
+Use this when the search has to find a short fact and the chat model needs the text around it. A vector for a single sentence is more precise, and a whole paragraph gives the chat model more context. To get both, embed the sentences and return the paragraphs they belong to. This is also called small-to-big or parent document retrieval.
 
 `sentences` holds one vector for each sentence of a chunk:
 

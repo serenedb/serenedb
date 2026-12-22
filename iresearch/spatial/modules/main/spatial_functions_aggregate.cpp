@@ -1,20 +1,18 @@
-#include "iresearch/spatial/geometry/bbox.hpp"
-#include "iresearch/spatial/geometry/geometry_serialization.hpp"
-#include "iresearch/spatial/geometry/sgl.hpp"
+#include "iresearch/common/types/geometry.hpp"
+#include "iresearch/spatial/geometry/geometry_local_state.hpp"
 #include "iresearch/spatial/modules/main/spatial_functions.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/util/function_builder.hpp"
+
+#include <array>
 
 namespace duckdb {
 
 namespace {
 
 struct ExtentAggState {
+	GeometryExtent extent;
 	bool is_set;
-	double xmin;
-	double xmax;
-	double ymin;
-	double ymax;
 };
 
 //------------------------------------------------------------------------
@@ -23,49 +21,19 @@ struct ExtentAggState {
 struct ExtentAggFunction {
 	template <class STATE>
 	static void Initialize(STATE &state) {
+		state.extent = GeometryExtent::Empty();
 		state.is_set = false;
 	}
 
 	template <class STATE, class OP>
 	static void Combine(const STATE &source, STATE &target, AggregateInputData &) {
-		if (!source.is_set) {
-			return;
-		}
-		if (!target.is_set) {
-			target = source;
-			return;
-		}
-		target.xmin = std::min(target.xmin, source.xmin);
-		target.xmax = std::max(target.xmax, source.xmax);
-		target.ymin = std::min(target.ymin, source.ymin);
-		target.ymax = std::max(target.ymax, source.ymax);
+		target.extent.Merge(source.extent);
+		target.is_set |= source.is_set;
 	}
 
 	template <class INPUT_TYPE, class STATE, class OP>
-	static void Operation(STATE &state, const INPUT_TYPE &input, AggregateUnaryInput &aggregate) {
-
-		// TODO: Vectorize this so we dont clear the arena after each row
-		sgl::geometry geom;
-		Serde::Deserialize(geom, aggregate.input.allocator, input.GetDataUnsafe(), input.GetSize());
-
-		auto bbox = sgl::extent_xy::smallest();
-		if (sgl::ops::get_total_extent_xy(geom, bbox)) {
-
-			if (!state.is_set) {
-				state.is_set = true;
-				state.xmin = bbox.min.x;
-				state.xmax = bbox.max.x;
-				state.ymin = bbox.min.y;
-				state.ymax = bbox.max.y;
-			} else {
-				state.xmin = std::min(state.xmin, bbox.min.x);
-				state.xmax = std::max(state.xmax, bbox.max.x);
-				state.ymin = std::min(state.ymin, bbox.min.y);
-				state.ymax = std::max(state.ymax, bbox.max.y);
-			}
-		}
-
-		aggregate.input.allocator.Reset();
+	static void Operation(STATE &state, const INPUT_TYPE &input, AggregateUnaryInput &) {
+		state.is_set |= Geometry::GetExtent(input, state.extent) != 0;
 	}
 
 	template <class INPUT_TYPE, class STATE, class OP>
@@ -77,37 +45,22 @@ struct ExtentAggFunction {
 	static void Finalize(STATE &state, T &target, AggregateFinalizeData &finalize_data) {
 		if (!state.is_set) {
 			finalize_data.ReturnNull();
-		} else {
-			// We can create the bounding box polygon directly on the stack
-			double buf[10];
-			buf[0] = state.xmin;
-			buf[1] = state.ymin;
-
-			buf[2] = state.xmin;
-			buf[3] = state.ymax;
-
-			buf[4] = state.xmax;
-			buf[5] = state.ymax;
-
-			buf[6] = state.xmax;
-			buf[7] = state.ymin;
-
-			buf[8] = state.xmin;
-			buf[9] = state.ymin;
-
-			sgl::geometry ring(sgl::geometry_type::LINESTRING, false, false);
-			ring.set_vertex_array(buf, 5);
-
-			sgl::geometry bbox(sgl::geometry_type::POLYGON, false, false);
-			bbox.append_part(&ring);
-
-			const auto size = Serde::GetRequiredSize(bbox);
-			auto blob = StringVector::EmptyString(finalize_data.result, size);
-			Serde::Serialize(bbox, blob.GetDataWriteable(), size);
-			blob.Finalize();
-
-			target = blob;
+			return;
 		}
+
+		const auto &extent = state.extent;
+		const std::array<sgl::vertex_xy, 5> vertices {{{extent.x_min, extent.y_min},
+		                                               {extent.x_min, extent.y_max},
+		                                               {extent.x_max, extent.y_max},
+		                                               {extent.x_max, extent.y_min},
+		                                               {extent.x_min, extent.y_min}}};
+		sgl::geometry ring(sgl::geometry_type::LINESTRING, false, false);
+		ring.set_vertex_array(vertices.data(), vertices.size());
+
+		sgl::geometry polygon(sgl::geometry_type::POLYGON, false, false);
+		polygon.append_part(&ring);
+
+		target = GeometryLocalState::Serialize(finalize_data.result, polygon);
 	}
 
 	static bool IgnoreNull() {

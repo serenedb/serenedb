@@ -58,6 +58,25 @@ found	wrong
 
 
 query
+SELECT count(v) AS found, count(*) FILTER (WHERE v IS DISTINCT FROM expected) AS wrong
+FROM (SELECT last_value(x IGNORE NULLS) OVER w AS v, max(x) OVER w AS expected
+      FROM numbers WINDOW w AS (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)) q;
+----
+found	wrong
+200000	0
+
+
+query
+SELECT count(v) AS found, count(*) FILTER (WHERE v IS DISTINCT FROM expected) AS wrong
+FROM (SELECT lag(CASE WHEN y % 5 <> 0 THEN y END IGNORE NULLS) OVER (ORDER BY i) AS v,
+             arg_max(CASE WHEN y % 5 <> 0 THEN y END, i) OVER (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS expected
+      FROM numbers) q;
+----
+found	wrong
+199998	0
+
+
+query
 SELECT count(*) FILTER (WHERE r IS DISTINCT FROM 1 + len(list_filter(ys, lambda v: v < y))) AS wrong_ranks,
        count(*) FILTER (WHERE n IS DISTINCT FROM r) AS wrong_numbers
 FROM (SELECT y, rank(ORDER BY y) OVER w AS r, row_number(ORDER BY y) OVER w AS n, list(y) OVER w AS ys

@@ -928,9 +928,8 @@ void WindowLocalSourceState::Finalize(ExecutionContext &context, InterruptState 
 
 	// First finalize the collection (so the executors can use it)
 	auto &gsink = gsource.gsink;
-	if (window_hash_group->collection) {
-		window_hash_group->collection->Combine(gsink.shared.coll_validity);
-	}
+	window_hash_group->collection->Combine(gsink.shared.coll_validity);
+	window_hash_group->collection->CopyValidity(task->thread_idx, window_hash_group->GetThreadCount());
 
 	// Finalize all the executors.
 	// Parallel finalisation is handled internally by the executor,

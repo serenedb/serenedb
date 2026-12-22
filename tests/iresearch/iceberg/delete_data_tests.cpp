@@ -19,9 +19,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/escaping.h>
+#include <absl/strings/str_cat.h>
+#include <zlib.h>
 
 #include <atomic>
 #include <cstdint>
+#include <iresearch/common/bswap.hpp>
 #include <iresearch/iceberg/core/deletes/iceberg_delete_data.hpp>
 #include <iresearch/iceberg/core/deletes/iceberg_deletion_vector.hpp>
 #include <memory>
@@ -137,6 +140,31 @@ TEST(IcebergDeleteDataTest, FilterKeepsTheRowsThatAreNotDeleted) {
   EXPECT_EQ(wrong, 0);
 }
 
+std::shared_ptr<duckdb::IcebergDeleteData> ReadVector(std::string_view blob) {
+  return duckdb::IcebergDeletionVector::FromBlob(
+    {"vector.puffin", 4}, reinterpret_cast<const duckdb::data_t*>(blob.data()),
+    blob.size());
+}
+
+std::string WrittenVector(const std::set<uint64_t>& rows) {
+  const auto data = DeleteDataOf(IcebergDeleteType::DELETION_VECTOR, rows);
+  const auto blob = duckdb::IcebergDeletionVector::ToBlob(*data);
+  return {reinterpret_cast<const char*>(blob.data()), blob.size()};
+}
+
+std::string BigEndian(uint32_t value) {
+  std::string bytes(sizeof(value), '\0');
+  duckdb::Store<uint32_t>(duckdb::BSwap(value),
+                          reinterpret_cast<duckdb::data_t*>(bytes.data()));
+  return bytes;
+}
+
+std::string WithLengthAndChecksum(std::string_view content) {
+  const auto checksum = crc32_z(
+    0, reinterpret_cast<const unsigned char*>(content.data()), content.size());
+  return absl::StrCat(BigEndian(content.size()), content, BigEndian(checksum));
+}
+
 TEST(IcebergDeletionVectorTest, ReadsAndWritesTheBytesOfIcebergJava) {
   constexpr uint64_t kContainer = 65536;
   std::set<uint64_t> containers{5, 7, kKey + 10, kKey + 20};
@@ -160,22 +188,45 @@ TEST(IcebergDeletionVectorTest, ReadsAndWritesTheBytesOfIcebergJava) {
   };
   for (const auto& [rows, hex] : vectors) {
     SCOPED_TRACE(hex);
-    const auto written = DeleteDataOf(IcebergDeleteType::DELETION_VECTOR, rows);
-    const auto blob = duckdb::IcebergDeletionVector::ToBlob(*written);
-    EXPECT_EQ(absl::BytesToHexString(
-                {reinterpret_cast<const char*>(blob.data()), blob.size()}),
-              hex);
+    const auto blob = WrittenVector(rows);
+    EXPECT_EQ(absl::BytesToHexString(blob), hex);
 
-    const auto read = duckdb::IcebergDeletionVector::FromBlob(
-      {"vector.puffin", 4}, blob.data(), blob.size());
+    const auto read = ReadVector(blob);
     EXPECT_EQ(read->type, IcebergDeleteType::DELETION_VECTOR);
     ASSERT_EQ(read->source_files.size(), 1);
     EXPECT_EQ(read->source_files[0],
               duckdb::IcebergFileIdentity("vector.puffin", 4));
     EXPECT_EQ(read->RowCount(), rows.size());
     EXPECT_TRUE(roaring::api::roaring64_bitmap_equals(
-      read->invalid_rows.get(), written->invalid_rows.get()));
+      read->invalid_rows.get(),
+      DeleteDataOf(IcebergDeleteType::DELETION_VECTOR, rows)
+        ->invalid_rows.get()));
   }
+}
+
+TEST(IcebergDeletionVectorTest, RefusesAVectorThatIsCutOrChanged) {
+  std::set<uint64_t> rows{1, 3, 5, 7, 9, kKey + 5};
+  rows.merge(RowRange(65600, 65700));
+  const auto blob = WrittenVector(rows);
+  const auto content = blob.substr(4, blob.size() - 8);
+  ASSERT_EQ(WithLengthAndChecksum(content), blob);
+
+  for (size_t size = 0; size < blob.size(); ++size) {
+    SCOPED_TRACE(size);
+    EXPECT_THROW(ReadVector(blob.substr(0, size)),
+                 duckdb::InvalidConfigurationException);
+    auto changed = blob;
+    changed[size] ^= 1;
+    EXPECT_THROW(ReadVector(changed), duckdb::InvalidConfigurationException);
+  }
+  for (size_t size = 0; size < content.size(); ++size) {
+    SCOPED_TRACE(size);
+    EXPECT_THROW(ReadVector(WithLengthAndChecksum(content.substr(0, size))),
+                 duckdb::InvalidConfigurationException);
+  }
+  EXPECT_THROW(ReadVector(blob + 'x'), duckdb::InvalidConfigurationException);
+  EXPECT_THROW(ReadVector(WithLengthAndChecksum(content + 'x')),
+               duckdb::InvalidConfigurationException);
 }
 
 }  // namespace

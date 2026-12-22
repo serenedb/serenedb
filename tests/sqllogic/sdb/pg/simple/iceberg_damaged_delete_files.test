@@ -1,0 +1,228 @@
+control substitution on
+
+statement count 1
+CREATE TABLE idd_plan AS
+SELECT * FROM iceberg_scan_plan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/moved_deletion_vector_path', allow_moved_paths = true);
+
+statement ok
+CREATE MACRO idd_int(n) AS unhex(lpad(to_hex(n), 8, '0'));
+
+statement ok
+CREATE MACRO idd_vector(hex) AS idd_int(octet_length(unhex(hex))) || unhex(hex) || idd_int(crc32(unhex(hex)));
+
+statement ok
+CREATE MACRO idd_puffin(vector) AS (
+  SELECT 'PFA1'::bytea || vector || ('PFA1' || footer)::bytea || unhex(to_hex(octet_length(footer)) || '00000000000000') || 'PFA1'::bytea
+  FROM (SELECT '{"blobs": [{"type": "deletion-vector-v1", "fields": [], "snapshot-id": -1, "sequence-number": -1, "offset": 4, "length": '
+               || octet_length(vector) || '}]}' AS footer) AS f);
+
+statement ok
+CREATE MACRO idd_task(first, size) AS (
+  SELECT list(t)
+  FROM (SELECT * REPLACE ([struct_update(delete_files[1], file_path := '${__TEST_DIR__}/idd.puffin', referenced_data_file := file_path,
+                                         file_size_in_bytes := first::bigint + size::bigint,
+                                         content_offset := first::bigint, content_size_in_bytes := size::bigint)] AS delete_files)
+        FROM idd_plan) AS t);
+
+statement ok
+SET VARIABLE row_0 = '3a3000000100000000000000100000000000';
+
+statement ok
+SET VARIABLE one_bitmap = idd_task(4, 42);
+
+statement ok
+SET VARIABLE two_bitmaps = idd_task(4, 64);
+
+statement count 1
+COPY (SELECT idd_puffin(idd_vector('d1d33964010000000000000000000000' || getvariable('row_0')))) TO '${__TEST_DIR__}/idd.puffin' (FORMAT blob);
+
+query
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('one_bitmap'));
+----
+count
+99
+
+statement count 1
+COPY (SELECT idd_puffin(idd_vector('d1d33964020000000000000000000000' || getvariable('row_0') || '01000000' || getvariable('row_0')))) TO '${__TEST_DIR__}/idd.puffin' (FORMAT blob);
+
+query
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('two_bitmaps'));
+----
+count
+99
+
+statement count 1
+COPY (SELECT idd_puffin(idd_int(33) || idd_vector('d1d33964010000000000000000000000' || getvariable('row_0'))[5:])) TO '${__TEST_DIR__}/idd.puffin' (FORMAT blob);
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('one_bitmap'));
+----
+db error: ERROR: Deletion vector at offset 4 of file '<slt:ignore>/idd.puffin' is corrupt: its length field does not match its length
+
+
+statement count 1
+COPY (SELECT idd_puffin(idd_vector('d1d33964010000000000000000000000' || getvariable('row_0'))[:38] || idd_int(1))) TO '${__TEST_DIR__}/idd.puffin' (FORMAT blob);
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('one_bitmap'));
+----
+db error: ERROR: Deletion vector at offset 4 of file '<slt:ignore>/idd.puffin' is corrupt: its checksum does not match its content
+
+
+statement count 1
+COPY (SELECT idd_puffin(idd_vector('d1d33965010000000000000000000000' || getvariable('row_0')))) TO '${__TEST_DIR__}/idd.puffin' (FORMAT blob);
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('one_bitmap'));
+----
+db error: ERROR: Deletion vector at offset 4 of file '<slt:ignore>/idd.puffin' is corrupt: its magic bytes are wrong
+
+
+statement count 1
+COPY (SELECT idd_puffin(idd_vector('d1d33964000000000001000000000000' || getvariable('row_0')))) TO '${__TEST_DIR__}/idd.puffin' (FORMAT blob);
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('one_bitmap'));
+----
+db error: ERROR: Deletion vector at offset 4 of file '<slt:ignore>/idd.puffin' is corrupt: its bitmaps do not match its length
+
+
+statement count 1
+COPY (SELECT idd_puffin(idd_vector('d1d33964ffffffffffffffff00000000' || getvariable('row_0')))) TO '${__TEST_DIR__}/idd.puffin' (FORMAT blob);
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('one_bitmap'));
+----
+db error: ERROR: Deletion vector at offset 4 of file '<slt:ignore>/idd.puffin' is corrupt: its bitmaps do not match its length
+
+
+statement count 1
+COPY (SELECT idd_puffin(idd_vector('d1d33964030000000000000000000000' || getvariable('row_0')))) TO '${__TEST_DIR__}/idd.puffin' (FORMAT blob);
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('one_bitmap'));
+----
+db error: ERROR: Deletion vector at offset 4 of file '<slt:ignore>/idd.puffin' is corrupt: its bitmaps do not match its length
+
+
+statement count 1
+COPY (SELECT idd_puffin(idd_vector('d1d33964000000000000000000000000' || getvariable('row_0')))) TO '${__TEST_DIR__}/idd.puffin' (FORMAT blob);
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('one_bitmap'));
+----
+db error: ERROR: Deletion vector at offset 4 of file '<slt:ignore>/idd.puffin' is corrupt: its bitmaps do not match its length
+
+
+statement count 1
+COPY (SELECT idd_puffin(idd_vector('d1d33964010000000000000000000000' || getvariable('row_0') || '01000000' || getvariable('row_0')))) TO '${__TEST_DIR__}/idd.puffin' (FORMAT blob);
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('two_bitmaps'));
+----
+db error: ERROR: Deletion vector at offset 4 of file '<slt:ignore>/idd.puffin' is corrupt: its bitmaps do not match its length
+
+
+statement count 1
+COPY (SELECT idd_puffin(idd_vector('d1d33964020000000000000001000000' || getvariable('row_0') || '00000000' || getvariable('row_0')))) TO '${__TEST_DIR__}/idd.puffin' (FORMAT blob);
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('two_bitmaps'));
+----
+db error: ERROR: Deletion vector at offset 4 of file '<slt:ignore>/idd.puffin' is corrupt: its rows are out of order or out of range
+
+
+statement count 1
+COPY (SELECT idd_puffin(idd_vector('d1d33964010000000000000000000080' || getvariable('row_0')))) TO '${__TEST_DIR__}/idd.puffin' (FORMAT blob);
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('one_bitmap'));
+----
+db error: ERROR: Deletion vector at offset 4 of file '<slt:ignore>/idd.puffin' is corrupt: its rows are out of order or out of range
+
+
+statement count 1
+COPY (SELECT idd_puffin(idd_vector('d1d33964010000000000000000000000' || '3a30000001000000000001001000000005000300'))) TO '${__TEST_DIR__}/idd.puffin' (FORMAT blob);
+
+statement ok
+SET VARIABLE two_rows = idd_task(4, 44);
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('two_rows'));
+----
+db error: ERROR: Deletion vector at offset 4 of file '<slt:ignore>/idd.puffin' is corrupt: its rows are out of order or out of range
+
+
+statement ok
+SET VARIABLE outside = idd_task(4, 1::bigint << 50);
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('outside'));
+----
+db error: ERROR: Deletion vector at offset 4 of file '<slt:ignore>/idd.puffin' is corrupt: its 1125899906842624 bytes are not within the 190 bytes of the file
+
+
+statement ok
+SET VARIABLE outside = idd_task(1::bigint << 40, 44);
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('outside'));
+----
+db error: ERROR: Deletion vector at offset 1099511627776 of file '<slt:ignore>/idd.puffin' is corrupt: its 44 bytes are not within the 190 bytes of the file
+
+
+statement ok
+SET VARIABLE outside = idd_task(5, 44);
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('outside'));
+----
+db error: ERROR: Deletion vector blob with offset (5) and length (44) not found in Puffin file '<slt:ignore>/idd.puffin'. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"
+
+
+statement ok
+CREATE MACRO idd_positions() AS (
+  SELECT list(t)
+  FROM (SELECT * REPLACE ([struct_update(delete_files[1], file_path := '${__TEST_DIR__}/idd.parquet', file_format := 'PARQUET',
+                                         file_size_in_bytes := (SELECT size FROM read_blob('${__TEST_DIR__}/idd.parquet')),
+                                         referenced_data_file := NULL::varchar, content_offset := NULL::bigint,
+                                         content_size_in_bytes := NULL::bigint)] AS delete_files)
+        FROM idd_plan) AS t);
+
+statement count 3
+COPY (SELECT CASE WHEN n <> 1 THEN file_path END AS file_path, n AS pos FROM idd_plan, generate_series(0::bigint, 2::bigint) AS g(n))
+TO '${__TEST_DIR__}/idd.parquet' (FORMAT parquet, FIELD_IDS {file_path: 2147483546, pos: 2147483545});
+
+statement ok
+SET VARIABLE positions = idd_positions();
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('positions'));
+----
+db error: ERROR: Positional delete file '<slt:ignore>/idd.parquet' is corrupt: it has a NULL file_path or pos
+
+
+statement count 3
+COPY (SELECT file_path, CASE WHEN n <> 1 THEN n END AS pos FROM idd_plan, generate_series(0::bigint, 2::bigint) AS g(n))
+TO '${__TEST_DIR__}/idd.parquet' (FORMAT parquet, FIELD_IDS {file_path: 2147483546, pos: 2147483545});
+
+statement ok
+SET VARIABLE positions = idd_positions();
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('positions'));
+----
+db error: ERROR: Positional delete file '<slt:ignore>/idd.parquet' is corrupt: it has a NULL file_path or pos
+
+
+statement count 3
+COPY (SELECT file_path, n - 2 AS pos FROM idd_plan, generate_series(0::bigint, 2::bigint) AS g(n))
+TO '${__TEST_DIR__}/idd.parquet' (FORMAT parquet, FIELD_IDS {file_path: 2147483546, pos: 2147483545});
+
+statement ok
+SET VARIABLE positions = idd_positions();
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('positions'));
+----
+db error: ERROR: Positional delete file '<slt:ignore>/idd.parquet' is corrupt: it has a negative pos -2

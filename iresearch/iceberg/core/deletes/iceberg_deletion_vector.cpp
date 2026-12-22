@@ -22,28 +22,35 @@ std::shared_ptr<IcebergDeleteData> IcebergDeletionVector::FromBlob(const Iceberg
                                                                    const_data_ptr_t blob, idx_t blob_length) {
 	//! https://iceberg.apache.org/puffin-spec/#deletion-vector-v1-blob-type
 
-	if (blob_length < 12) {
-		throw InvalidConfigurationException("Blob is too small (length of %d bytes) to be a deletion-vector-v1",
-		                                    blob_length);
-	}
+	using namespace roaring::api;
+	constexpr idx_t MINIMUM_LENGTH = sizeof(uint32_t) + sizeof(DELETION_VECTOR_MAGIC) + sizeof(uint32_t);
 	const auto checksummed_data = blob + sizeof(uint32_t);
 	const auto checksummed_data_length = blob_length - 2 * sizeof(uint32_t);
-	if (memcmp(checksummed_data, DELETION_VECTOR_MAGIC, sizeof(DELETION_VECTOR_MAGIC)) != 0) {
-		throw InvalidInputException("Magic bytes mismatch, deletion vector is corrupt!");
-	}
-	const auto stored_checksum = BSwap(Load<uint32_t>(checksummed_data + checksummed_data_length));
-	const auto checksum = Checksum(checksummed_data, checksummed_data_length);
-	if (checksum != stored_checksum) {
-		throw InvalidInputException(
-		    "Stored checksum (%d) does not match computed checksum (%d), the DeletionVector is corrupted",
-		    stored_checksum, checksum);
-	}
+	const auto bitmaps = reinterpret_cast<const char *>(checksummed_data + sizeof(DELETION_VECTOR_MAGIC));
+	const auto bitmaps_length = blob_length - MINIMUM_LENGTH;
+
 	auto result = std::make_shared<IcebergDeleteData>(IcebergDeleteType::DELETION_VECTOR, file);
-	result->invalid_rows.reset(roaring::api::roaring64_bitmap_portable_deserialize_safe(
-	    reinterpret_cast<const char *>(checksummed_data + sizeof(DELETION_VECTOR_MAGIC)),
-	    checksummed_data_length - sizeof(DELETION_VECTOR_MAGIC)));
-	if (!result->invalid_rows) {
-		throw InvalidInputException("The bitmaps of the deletion vector are corrupt");
+	auto &rows = result->invalid_rows;
+	std::string_view error;
+	if (blob_length < MINIMUM_LENGTH || BSwap(Load<uint32_t>(blob)) != checksummed_data_length) {
+		error = "its length field does not match its length";
+	} else if (BSwap(Load<uint32_t>(checksummed_data + checksummed_data_length)) !=
+	           Checksum(checksummed_data, checksummed_data_length)) {
+		error = "its checksum does not match its content";
+	} else if (memcmp(checksummed_data, DELETION_VECTOR_MAGIC, sizeof(DELETION_VECTOR_MAGIC)) != 0) {
+		error = "its magic bytes are wrong";
+	} else if (roaring64_bitmap_portable_deserialize_size(bitmaps, bitmaps_length) != bitmaps_length) {
+		error = "its bitmaps do not match its length";
+	} else {
+		rows.reset(roaring64_bitmap_portable_deserialize_safe(bitmaps, bitmaps_length));
+		if (!rows || !roaring64_bitmap_internal_validate(rows.get(), nullptr) ||
+		    roaring64_bitmap_maximum(rows.get()) > NumericLimits<int64_t>::Maximum()) {
+			error = "its rows are out of order or out of range";
+		}
+	}
+	if (!error.empty()) [[unlikely]] {
+		throw InvalidConfigurationException("Deletion vector at offset %d of file '%s' is corrupt: %s",
+		                                    *file.content_offset, file.file_path, error);
 	}
 	return result;
 }

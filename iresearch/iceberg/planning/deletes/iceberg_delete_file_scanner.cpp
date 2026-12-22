@@ -40,7 +40,8 @@ static PuffinDeletionVectorVerificationResult VerifyPuffinDeletionVector(FileSys
 	bool contains_blob = false;
 	for (auto &blob : footer.file_metadata.blobs) {
 		if (blob.type != "deletion-vector-v1") {
-			return "Deletion vector Puffin blob type mismatch: expected deletion-vector-v1";
+			return absl::StrCat("Deletion vector Puffin blob type mismatch in Puffin file '", handle.GetPath(),
+			                    "': expected deletion-vector-v1");
 		}
 		if (blob.offset == content_offset && blob.length == content_size) {
 			contains_blob = true;
@@ -48,7 +49,7 @@ static PuffinDeletionVectorVerificationResult VerifyPuffinDeletionVector(FileSys
 	}
 	if (!contains_blob) {
 		return absl::StrCat("Deletion vector blob with offset (", content_offset, ") and length (", content_size,
-		                    ") not found in Puffin file");
+		                    ") not found in Puffin file '", handle.GetPath(), "'");
 	}
 	return std::monostate {};
 }
@@ -80,6 +81,12 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext &context, const I
 
 	auto offset = *data_file.content_offset;
 	auto length = *data_file.content_size_in_bytes;
+	const auto file_size = context.fs.GetFileSize(*file_handle);
+	if (offset < 0 || length <= 0 || length > file_size - offset) [[unlikely]] {
+		throw InvalidConfigurationException(
+		    "Deletion vector at offset %d of file '%s' is corrupt: its %d bytes are not within the %d bytes of the file",
+		    offset, data_file.file_path, length, file_size);
+	}
 	auto local_buffer = Allocator::DefaultAllocator().Allocate(length);
 	context.fs.Read(*file_handle, local_buffer.get(), length, offset);
 
@@ -116,6 +123,11 @@ static void ScanPositionalDeleteFile(const IcebergDeleteExecutionContext &contex
 	if (result.size() == 0) {
 		return;
 	}
+	if (!FlatVector::Validity(result.data[0]).CheckAllValid(result.size()) ||
+	    !FlatVector::Validity(result.data[1]).CheckAllValid(result.size())) [[unlikely]] {
+		throw InvalidConfigurationException("Positional delete file '%s' is corrupt: it has a NULL file_path or pos",
+		                                    data_file.file_path);
+	}
 
 	std::reference_wrapper<const string_t> current_file_path = names[0];
 	const auto initial_key = current_file_path.get().AsView();
@@ -135,6 +147,10 @@ static void ScanPositionalDeleteFile(const IcebergDeleteExecutionContext &contex
 			           "Iceberg Delete Scan, read 'positional_delete_file': '%s', referencing 'data_file': '%s'",
 			           data_file.file_path, key);
 			deletes = GetOrCreatePositionDeletes(positional_delete_data, data_file.file_path, key);
+		}
+		if (row_ids[i] < 0) [[unlikely]] {
+			throw InvalidConfigurationException("Positional delete file '%s' is corrupt: it has a negative pos %d",
+			                                    data_file.file_path, row_ids[i]);
 		}
 		deletes.get().AddRow(row_ids[i]);
 	}

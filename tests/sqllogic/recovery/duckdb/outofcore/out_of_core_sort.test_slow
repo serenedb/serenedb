@@ -15,7 +15,7 @@ query
 SELECT bit_xor(hash(*COLUMNS(*)))
 FROM lineitem;
 ----
-340647416945014523
+11780978028313005345
 
 foreach mem 300MiB 600MiB
 
@@ -35,7 +35,7 @@ WITH cte AS (
 SELECT bit_xor(hash(*COLUMNS(*)))
 FROM cte;
 ----
-340647416945014523
+11780978028313005345
 
 endloop
 

@@ -20,18 +20,15 @@
 
 #pragma once
 
-#include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/date_trunc_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
-#include <optional>
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/common/vector_operations/binary_executor.hpp"
-#include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/function/scalar/strftime_format.hpp"
 #include "iresearch/icu/icu-datefunc.hpp"
@@ -45,7 +42,6 @@ struct ICUScalarFast {
 	static constexpr int64_t MAX_DAYS = 1000000;
 	static constexpr int64_t MAX_MONTHS = 100000;
 	static constexpr idx_t SEARCH_STEPS = 16;
-	static constexpr int64_t MSECS_PER_HOUR = Interval::MSECS_PER_SEC * Interval::SECS_PER_HOUR;
 
 	static inline int64_t TargetMillis(int64_t micros) {
 		return micros / Interval::MICROS_PER_MSEC;
@@ -185,23 +181,19 @@ struct ICUScalarFast {
 		return true;
 	}
 
-	static inline bool TryDaySteps(const ZoneLUT &lut, int64_t origin, int64_t end, int64_t unit, int64_t &count) {
+	static inline bool TryDayCount(const ZoneLUT &lut, int64_t origin, int64_t end, int64_t &count, int64_t &added) {
 		ICUTimeBucketFast::DayOrigin day_origin;
 		int64_t end_day = 0;
 		if (!ICUTimeBucketFast::TryDayOrigin(lut, origin, day_origin) ||
 		    !ICUOriginDay::TryLocalDay(lut, end, end_day)) {
 			return false;
 		}
-		auto add = [&](int64_t n, int64_t &added) {
+		auto add = [&](int64_t days, int64_t &moved) {
 			return ICUTimeBucketFast::TryCalendarAddDays(lut, day_origin.micros, day_origin.offset, day_origin.wall,
-			                                             n * unit, added);
+			                                             days, moved);
 		};
-		return ICUTimeBucketFast::SettleCount(day_origin.millis, TargetMillis(end),
-		                                      (end_day - day_origin.local_day) / unit, add, SEARCH_STEPS, count);
-	}
-
-	static inline bool TryDayCount(const ZoneLUT &lut, int64_t origin, int64_t end, int64_t &count, int64_t &added) {
-		return TryDaySteps(lut, origin, end, 1, count) &&
+		return ICUTimeBucketFast::SettleCount(day_origin.millis, TargetMillis(end), end_day - day_origin.local_day, add,
+		                                      SEARCH_STEPS, count) &&
 		       ICUTimeBucketFast::TryCalendarAddDays(lut, origin, count, added);
 	}
 
@@ -374,286 +366,6 @@ struct ICUScalarFast {
 			}
 			return FormatOrFallback(lut, input, *last_format, tz_name, result, [&] { return fallback(input, spec); });
 		});
-		return true;
-	}
-
-	static inline bool TryMonthIndex(const ZoneLUT &lut, int64_t micros, int64_t &index) {
-		int64_t offset = 0;
-		int64_t local = 0;
-		if (!TryLocal(lut, micros, offset, local)) {
-			return false;
-		}
-		index = DateTrunc::MonthIndex(timestamp_t(local));
-		return true;
-	}
-
-	static inline bool TrySub(const ZoneLUT &lut, DatePartSpecifier part, int64_t start, int64_t end, int64_t &value) {
-		const int64_t start_ms = StartMillis(start);
-		const int64_t target_ms = TargetMillis(end);
-		const int64_t origin = start_ms * Interval::MICROS_PER_MSEC;
-		switch (part) {
-		case DatePartSpecifier::HOUR:
-			value = (target_ms - start_ms) / MSECS_PER_HOUR;
-			return true;
-		case DatePartSpecifier::DAY:
-		case DatePartSpecifier::WEEK:
-			return TryDaySteps(lut, origin, end, part == DatePartSpecifier::DAY ? 1 : 7, value);
-		case DatePartSpecifier::MONTH:
-		case DatePartSpecifier::QUARTER:
-		case DatePartSpecifier::YEAR:
-		case DatePartSpecifier::DECADE:
-		case DatePartSpecifier::CENTURY:
-		case DatePartSpecifier::MILLENNIUM: {
-			const int64_t unit = part == DatePartSpecifier::MONTH || part == DatePartSpecifier::QUARTER ? 1 : 12;
-			int64_t origin_index = 0;
-			int64_t end_index = 0;
-			if (!TryMonthIndex(lut, origin, origin_index) || !TryMonthIndex(lut, end, end_index)) {
-				return false;
-			}
-			auto add = [&](int64_t count, int64_t &added) {
-				return TryAddMonths(lut, origin, count * unit, added);
-			};
-			if (!ICUTimeBucketFast::SettleCount(start_ms, target_ms, (end_index - origin_index) / unit, add,
-			                                    SEARCH_STEPS, value)) {
-				return false;
-			}
-			value /= YearDivisor(part);
-			return true;
-		}
-		default:
-			return false;
-		}
-	}
-
-	static inline int64_t YearDivisor(DatePartSpecifier part) {
-		switch (part) {
-		case DatePartSpecifier::QUARTER:
-			return 3;
-		case DatePartSpecifier::DECADE:
-			return 10;
-		case DatePartSpecifier::CENTURY:
-			return 100;
-		case DatePartSpecifier::MILLENNIUM:
-			return 1000;
-		default:
-			return 1;
-		}
-	}
-
-	template <class ADJUST>
-	static inline bool TryResolveAdjusted(const ZoneLUT &lut, int64_t start, ADJUST &&adjust, int64_t &out) {
-		int32_t y, m, d;
-		int64_t time = 0;
-		if (!TryLocalDate(lut, start, y, m, d, time) || !adjust(y, m)) {
-			return false;
-		}
-		return lut.TryResolve(int64_t(Date::FromDate(y, m, d).days) * Interval::MICROS_PER_DAY + time, out);
-	}
-
-	static inline bool TryTruncYears(const ZoneLUT &lut, int64_t micros, int64_t multiple, int64_t &out) {
-		int64_t year_start = 0;
-		if (!TryTruncMonth(lut, micros, true, year_start)) {
-			return false;
-		}
-		auto floor_year = [&](int32_t &y, int32_t &) {
-			if (y < 1) {
-				return false;
-			}
-			y = int32_t((int64_t(y) / multiple) * multiple);
-			return y >= 1;
-		};
-		return TryResolveAdjusted(lut, year_start, floor_year, out);
-	}
-
-	static inline bool SupportedPart(DatePartSpecifier part, bool truncate) {
-		switch (part) {
-		case DatePartSpecifier::HOUR:
-		case DatePartSpecifier::DAY:
-		case DatePartSpecifier::WEEK:
-		case DatePartSpecifier::MONTH:
-		case DatePartSpecifier::QUARTER:
-		case DatePartSpecifier::YEAR:
-		case DatePartSpecifier::DECADE:
-		case DatePartSpecifier::CENTURY:
-		case DatePartSpecifier::MILLENNIUM:
-			return true;
-		case DatePartSpecifier::MICROSECONDS:
-		case DatePartSpecifier::MILLISECONDS:
-		case DatePartSpecifier::SECOND:
-		case DatePartSpecifier::MINUTE:
-			return truncate;
-		default:
-			return false;
-		}
-	}
-
-	static inline bool TryTruncMonth(const ZoneLUT &lut, int64_t micros, bool year, int64_t &out) {
-		int64_t offset = 0;
-		int64_t local = 0;
-		if (!TryLocal(lut, micros, offset, local)) {
-			return false;
-		}
-		const auto days = DateTrunc::ToDays(timestamp_t(local));
-		const int64_t start = year ? DateTrunc::YearOperator::Days(days) : DateTrunc::MonthOperator::Days(days);
-		return lut.TryResolve(start * Interval::MICROS_PER_DAY, out);
-	}
-
-	static inline bool TryTruncQuarter(const ZoneLUT &lut, int64_t micros, int64_t &out) {
-		int64_t month_start = 0;
-		if (!TryTruncMonth(lut, micros, false, month_start)) {
-			return false;
-		}
-		auto floor_quarter = [](int32_t &, int32_t &m) {
-			m = ((m - 1) / 3) * 3 + 1;
-			return true;
-		};
-		return TryResolveAdjusted(lut, month_start, floor_quarter, out);
-	}
-
-	static inline bool TryTrunc(const ZoneLUT &lut, DatePartSpecifier part, int64_t micros, int64_t &out) {
-		int64_t offset = 0;
-		int64_t local = 0;
-		switch (part) {
-		case DatePartSpecifier::MICROSECONDS:
-			out = micros;
-			return true;
-		case DatePartSpecifier::MILLISECONDS:
-			out = StartMillis(micros) * Interval::MICROS_PER_MSEC;
-			return true;
-		case DatePartSpecifier::SECOND:
-		case DatePartSpecifier::MINUTE: {
-			const int64_t unit =
-			    part == DatePartSpecifier::SECOND ? Interval::MICROS_PER_SEC : Interval::MICROS_PER_MINUTE;
-			if (!TryLocal(lut, micros, offset, local)) {
-				return false;
-			}
-			out = DateTrunc::FloorDiv(local, unit) * unit - offset;
-			return true;
-		}
-		case DatePartSpecifier::HOUR:
-			if (!TryLocal(lut, micros, offset, local)) {
-				return false;
-			}
-			return lut.TryResolve(DateTrunc::FloorDiv(local, Interval::MICROS_PER_HOUR) * Interval::MICROS_PER_HOUR,
-			                      out);
-		case DatePartSpecifier::DAY:
-		case DatePartSpecifier::WEEK: {
-			if (!TryLocal(lut, micros, offset, local)) {
-				return false;
-			}
-			const int64_t day = DateTrunc::FloorDiv(local, Interval::MICROS_PER_DAY);
-			return lut.TryResolveDay(day - DateTruncTable::FIRST_DAY, day * Interval::MICROS_PER_DAY, out);
-		}
-		case DatePartSpecifier::MONTH:
-			return TryTruncMonth(lut, micros, false, out);
-		case DatePartSpecifier::QUARTER:
-			return TryTruncQuarter(lut, micros, out);
-		case DatePartSpecifier::YEAR:
-			return TryTruncMonth(lut, micros, true, out);
-		case DatePartSpecifier::DECADE:
-		case DatePartSpecifier::CENTURY:
-		case DatePartSpecifier::MILLENNIUM:
-			return TryTruncYears(lut, micros, YearDivisor(part), out);
-		default:
-			return false;
-		}
-	}
-
-	static inline bool TryDiff(const ZoneLUT &lut, DatePartSpecifier part, int64_t start, int64_t end, int64_t &value) {
-		int64_t ts = 0;
-		int64_t te = 0;
-		if (!TryTrunc(lut, part, start, ts) || !TryTrunc(lut, part, end, te)) {
-			return false;
-		}
-		switch (part) {
-		case DatePartSpecifier::MICROSECONDS:
-			value = te - ts;
-			return true;
-		case DatePartSpecifier::MILLISECONDS:
-			value = (te - ts) / Interval::MICROS_PER_MSEC;
-			return true;
-		case DatePartSpecifier::SECOND:
-			value = (te - ts) / Interval::MICROS_PER_SEC;
-			return true;
-		case DatePartSpecifier::MINUTE:
-			value = (te - ts) / Interval::MICROS_PER_MINUTE;
-			return true;
-		default:
-			return TrySub(lut, part, ts, te, value);
-		}
-	}
-
-	template <class FALLBACK>
-	static bool TryDateSub(const ICUDateFunc::BindData &info, DatePartSpecifier part, const Vector &start,
-	                       const Vector &end, idx_t count, Vector &result, FALLBACK &&fallback) {
-		return TryDifference(info, part, start, end, count, result, false, fallback);
-	}
-
-	template <class FALLBACK>
-	static bool TryDateDiff(const ICUDateFunc::BindData &info, DatePartSpecifier part, const Vector &start,
-	                        const Vector &end, idx_t count, Vector &result, FALLBACK &&fallback) {
-		return TryDifference(info, part, start, end, count, result, true, fallback);
-	}
-
-	static inline bool ZonedPair(const ICUDateFunc::BindData &info, const Vector &start, const Vector &end) {
-		return start.GetType().id() == LogicalTypeId::TIMESTAMP_TZ &&
-		       end.GetType().id() == LogicalTypeId::TIMESTAMP_TZ && Usable(info);
-	}
-
-	static inline bool TryDifferenceRow(const ZoneLUT &lut, DatePartSpecifier part, bool truncate, int64_t start,
-	                                    int64_t end, int64_t &value) {
-		return truncate ? TryDiff(lut, part, start, end, value) : TrySub(lut, part, start, end, value);
-	}
-
-	template <class FALLBACK>
-	static bool TryDifference(const ICUDateFunc::BindData &info, DatePartSpecifier part, const Vector &start,
-	                          const Vector &end, idx_t count, Vector &result, bool truncate, FALLBACK &&fallback) {
-		if (!ZonedPair(info, start, end) || !SupportedPart(part, truncate)) {
-			return false;
-		}
-		const auto &lut = *info.lut;
-		BinaryExecutor::Execute<timestamp_tz_t, timestamp_tz_t, int64_t>(
-		    start, end, result, count, [&](timestamp_tz_t a, timestamp_tz_t b) -> std::optional<int64_t> {
-			    if (!a.IsFinite() || !b.IsFinite()) {
-				    return std::nullopt;
-			    }
-			    int64_t value = 0;
-			    if (!TryDifferenceRow(lut, part, truncate, a.value, b.value, value)) {
-				    return fallback(a, b);
-			    }
-			    return value;
-		    });
-		return true;
-	}
-
-	template <class FALLBACK>
-	static bool TryDifferenceDynamic(const ICUDateFunc::BindData &info, const Vector &parts, const Vector &start,
-	                                 const Vector &end, Vector &result, bool truncate, FALLBACK &&fallback) {
-		if (!ZonedPair(info, start, end)) {
-			return false;
-		}
-		const auto &lut = *info.lut;
-		string_t last_spec;
-		bool have_last = false;
-		bool last_supported = false;
-		DatePartSpecifier last_part = DatePartSpecifier::INVALID;
-		TernaryExecutor::Execute<string_t, timestamp_tz_t, timestamp_tz_t, int64_t>(
-		    parts, start, end, result, [&](string_t spec, timestamp_tz_t a, timestamp_tz_t b) -> std::optional<int64_t> {
-			    if (!a.IsFinite() || !b.IsFinite()) {
-				    return std::nullopt;
-			    }
-			    if (!have_last || spec != last_spec) {
-				    last_spec = spec;
-				    have_last = true;
-				    last_supported =
-				        TryGetDatePartSpecifier(spec.AsView(), last_part) && SupportedPart(last_part, truncate);
-			    }
-			    int64_t value = 0;
-			    if (!last_supported || !TryDifferenceRow(lut, last_part, truncate, a.value, b.value, value)) {
-				    return fallback(spec, a, b);
-			    }
-			    return value;
-		    });
 		return true;
 	}
 };

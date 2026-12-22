@@ -815,7 +815,7 @@ Returns how many boundaries of the part lie between `startdate` and `enddate`, a
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/date_diff" />
 
-The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. A century starts with a year that ends in 00 and a millennium with one that ends in 000, as in `date_trunc`. The two values are dates, timestamps or times of day, and for times of day the part is one of `hour` to `microsecond`. `TIMESTAMPTZ` values are compared in the session time zone.
+The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. A century starts with a year that ends in 00 and a millennium with one that ends in 000, as in `date_trunc`. The two values are dates, timestamps or times of day, and for times of day the part is one of `hour` to `microsecond`. `TIMESTAMPTZ` values are compared in the session time zone, and their hours and smaller parts count elapsed time: when the clocks go forward at night, midnight to 6 o'clock is 5 hours.
 
 Between two times of day:
 

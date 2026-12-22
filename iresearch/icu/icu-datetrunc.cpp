@@ -15,77 +15,12 @@
 namespace duckdb {
 
 struct ICUDateTrunc : public ICUDateFunc {
-	static void PreserveOffsets(Calendar *calendar) {
-		//	We have to extract _everything_ before setting anything
-		//	Otherwise ICU will clear the fStamp fields
-		//	This also means we must call this method first.
-
-		//	Force reuse of offsets when reassembling truncated sub-hour times.
-		const auto zone_offset = ExtractField(calendar, CAL_ZONE_OFFSET);
-		const auto dst_offset = ExtractField(calendar, CAL_DST_OFFSET);
-
-		calendar->Set(CAL_ZONE_OFFSET, zone_offset);
-		calendar->Set(CAL_DST_OFFSET, dst_offset);
-	}
-
-	static void TruncMicrosecondInternal(Calendar *calendar, uint64_t &micros) {
-	}
-
-	static void TruncMicrosecond(Calendar *calendar, uint64_t &micros) {
-		PreserveOffsets(calendar);
-		TruncMicrosecondInternal(calendar, micros);
-	}
-
-	static void TruncMillisecondInternal(Calendar *calendar, uint64_t &micros) {
-		TruncMicrosecondInternal(calendar, micros);
-		micros = 0;
-	}
-
-	static void TruncMillisecond(Calendar *calendar, uint64_t &micros) {
-		PreserveOffsets(calendar);
-		TruncMillisecondInternal(calendar, micros);
-	}
-
-	static void TruncSecondInternal(Calendar *calendar, uint64_t &micros) {
-		TruncMillisecondInternal(calendar, micros);
-		calendar->Set(CAL_MILLISECOND, 0);
-	}
-
-	static void TruncSecond(Calendar *calendar, uint64_t &micros) {
-		PreserveOffsets(calendar);
-		TruncSecondInternal(calendar, micros);
-	}
-
-	static void TruncMinuteInternal(Calendar *calendar, uint64_t &micros) {
-		TruncSecondInternal(calendar, micros);
-		calendar->Set(CAL_SECOND, 0);
-	}
-
-	static void TruncMinute(Calendar *calendar, uint64_t &micros) {
-		PreserveOffsets(calendar);
-		TruncMinuteInternal(calendar, micros);
-	}
-
-	static void TruncHourInternal(Calendar *calendar, uint64_t &micros) {
-		TruncMinuteInternal(calendar, micros);
-		calendar->Set(CAL_MINUTE, 0);
-	}
-
-	static void TruncHour(Calendar *calendar, uint64_t &micros) {
-		PreserveOffsets(calendar);
-		TruncHourInternal(calendar, micros);
-	}
-
 	static void TruncDay(Calendar *calendar, uint64_t &micros) {
-		TruncHourInternal(calendar, micros);
+		micros = 0;
+		calendar->Set(CAL_MILLISECOND, 0);
+		calendar->Set(CAL_SECOND, 0);
+		calendar->Set(CAL_MINUTE, 0);
 		calendar->Set(CAL_HOUR_OF_DAY, 0);
-	}
-
-	static void TruncWeek(Calendar *calendar, uint64_t &micros) {
-		calendar->SetFirstDayOfWeek(CAL_MONDAY);
-		calendar->SetMinimalDaysInFirstWeek(4);
-		TruncDay(calendar, micros);
-		calendar->Set(CAL_DAY_OF_WEEK, CAL_MONDAY);
 	}
 
 	static void TruncMonth(Calendar *calendar, uint64_t &micros) {
@@ -105,7 +40,10 @@ struct ICUDateTrunc : public ICUDateFunc {
 	}
 
 	static void TruncISOYear(Calendar *calendar, uint64_t &micros) {
-		TruncWeek(calendar, micros);
+		calendar->SetFirstDayOfWeek(CAL_MONDAY);
+		calendar->SetMinimalDaysInFirstWeek(4);
+		TruncDay(calendar, micros);
+		calendar->Set(CAL_DAY_OF_WEEK, CAL_MONDAY);
 		calendar->Set(CAL_WEEK_OF_YEAR, 1);
 	}
 
@@ -298,30 +236,10 @@ ICUDateFunc::part_trunc_t ICUDateFunc::TruncationFactory(DatePartSpecifier type)
 		return ICUDateTrunc::TruncQuarter;
 	case DatePartSpecifier::MONTH:
 		return ICUDateTrunc::TruncMonth;
-	case DatePartSpecifier::WEEK:
-	case DatePartSpecifier::YEARWEEK:
-		return ICUDateTrunc::TruncWeek;
 	case DatePartSpecifier::ISOYEAR:
 		return ICUDateTrunc::TruncISOYear;
-	case DatePartSpecifier::DAY:
-	case DatePartSpecifier::DOW:
-	case DatePartSpecifier::ISODOW:
-	case DatePartSpecifier::DOY:
-	case DatePartSpecifier::JULIAN_DAY:
-		return ICUDateTrunc::TruncDay;
-	case DatePartSpecifier::HOUR:
-		return ICUDateTrunc::TruncHour;
-	case DatePartSpecifier::MINUTE:
-		return ICUDateTrunc::TruncMinute;
-	case DatePartSpecifier::SECOND:
-	case DatePartSpecifier::EPOCH:
-		return ICUDateTrunc::TruncSecond;
-	case DatePartSpecifier::MILLISECONDS:
-		return ICUDateTrunc::TruncMillisecond;
-	case DatePartSpecifier::MICROSECONDS:
-		return ICUDateTrunc::TruncMicrosecond;
 	default:
-		throw NotImplementedException("Specifier type not implemented for ICU DATETRUNC");
+		throw InternalException("Unsupported ICU truncation part");
 	}
 }
 

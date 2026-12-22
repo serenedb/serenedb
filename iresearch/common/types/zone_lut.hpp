@@ -108,19 +108,6 @@ public:
 		return true;
 	}
 
-	[[gnu::always_inline]] inline bool TryResolveDay(int64_t day, int64_t wall, int64_t &instant) const {
-		if (fixed) {
-			instant = wall - fixed_offset;
-			return wall >= resolve_min_wall && wall <= resolve_max_wall;
-		}
-		const auto entry = Entry(walls, day);
-		if (!entry) {
-			return false;
-		}
-		instant = Resolve(*entry, wall);
-		return true;
-	}
-
 	[[gnu::always_inline]] inline bool TryDayStart(int64_t day, int64_t &instant) const {
 		if (fixed) {
 			if (day < fixed_min_day || day > fixed_max_day) {

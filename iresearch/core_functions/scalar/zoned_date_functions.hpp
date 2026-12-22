@@ -40,6 +40,18 @@ struct ZonedDatePart {
 	static double Extract(DatePartSpecifier part, timestamp_tz_t instant, const TimestampTzZone *zone);
 };
 
+struct ZonedDateDiff {
+	static scalar_function_t Function(LogicalTypeId type);
+	static function_statistics_t Statistics(DatePartSpecifier part, LogicalTypeId type);
+	static int64_t Count(DatePartSpecifier part, timestamp_tz_t start, timestamp_tz_t end, const TimestampTzZone *zone);
+};
+
+struct ZonedDateSub {
+	static scalar_function_t Function(LogicalTypeId type);
+	static function_statistics_t Statistics(DatePartSpecifier part, LogicalTypeId type);
+	static int64_t Count(DatePartSpecifier part, timestamp_tz_t start, timestamp_tz_t end, const TimestampTzZone *zone);
+};
+
 std::vector<DatePartSpecifier> BindDatePartStruct(BindScalarFunctionInput &input);
 
 } // namespace duckdb

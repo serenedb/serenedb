@@ -34,6 +34,7 @@
 #include <iresearch/index/vector_distance.hpp>
 #include <iresearch/search/scorers/score_function.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/utils/cpu_features.hpp>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -3527,8 +3528,27 @@ TEST(scalar_quantizer_test, every_path_scores_the_decoded_rows) {
             want[i] = s;
             scale = std::max(scale, std::fabs(s));
           }
+          const auto tolerance = 1e-4 * (1 + scale);
+          const bool byte_ip = metric == VectorMetric::InnerProduct &&
+                               (quant == VectorQuantization::SQ8 ||
+                                quant == VectorQuantization::USQ8);
+          std::vector<score_t> unrounded;
+          std::vector<score_t> errors;
+          if (byte_ip) {
+            auto reference = MakeKeyedReader(f, query, centroid.data());
+            ASSERT_TRUE(reference->SetQuery(query));
+            unrounded.resize(n);
+            reference->ComputeBlock(f.codes, kNoPrune, unrounded.data());
+            errors.resize(n);
+            reader->BlockErrors(f.codes, {got, n}, errors.data());
+          }
           for (size_t i = 0; i < n; ++i) {
-            ASSERT_NEAR(got[i], want[i], 1e-4 * (1 + scale))
+            if (byte_ip) {
+              ASSERT_NEAR(unrounded[i], want[i], tolerance);
+            }
+            const auto rounding =
+              byte_ip && HasAvx512Vnni() ? std::sqrt(3.0 * d) * errors[i] : 0.0;
+            ASSERT_NEAR(got[i], want[i], tolerance + rounding)
               << static_cast<int>(quant) << " metric "
               << static_cast<int>(metric) << " d " << d << " query " << q
               << " row " << i;

@@ -1366,6 +1366,16 @@ bool PEGTransformerFactory::TransformBetweenAsymmetric(PEGTransformer &transform
 	return false;
 }
 
+static std::unique_ptr<ParsedExpression> SimilarToPattern(PEGTransformer &transformer,
+                                                          std::vector<std::unique_ptr<ParsedExpression>> similar_args) {
+	std::vector<std::unique_ptr<ParsedExpression>> pattern;
+	pattern.push_back(ConstantExpression::String("(?s)"));
+	pattern.push_back(
+	    std::make_unique<FunctionExpression>(Identifier("similar_to_escape"), std::move(similar_args)));
+	transformer.AddDepth(2);
+	return std::make_unique<FunctionExpression>(Identifier("||"), std::move(pattern), nullptr, nullptr, false, true);
+}
+
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformLikeClause(PEGTransformer &transformer, const std::string &like_variations,
                                            std::unique_ptr<ParsedExpression> other_operator_expression,
@@ -1379,9 +1389,7 @@ PEGTransformerFactory::TransformLikeClause(PEGTransformer &transformer, const st
 			similar_args.push_back(std::move(*escape_clause));
 			escape_clause.reset();
 		}
-		other_operator_expression =
-		    std::make_unique<FunctionExpression>(Identifier("similar_to_escape"), std::move(similar_args));
-		transformer.AddDepth(1);
+		other_operator_expression = SimilarToPattern(transformer, std::move(similar_args));
 		like_variation = "regexp_full_match";
 	}
 	bool is_regex_operator = IsRegexMatchFunctionName(like_variation);
@@ -2868,11 +2876,9 @@ PEGTransformerFactory::TransformSubstringSimilar(PEGTransformer &transformer, st
 	std::vector<std::unique_ptr<ParsedExpression>> similar_args;
 	similar_args.push_back(std::move(expression_1));
 	similar_args.push_back(std::move(expression_2));
-	auto similar_call = std::make_unique<FunctionExpression>(Identifier("similar_to_escape"), std::move(similar_args));
 	std::vector<std::unique_ptr<ParsedExpression>> regex_args;
 	regex_args.push_back(std::move(expression));
-	regex_args.push_back(std::move(similar_call));
-	transformer.AddDepth(1);
+	regex_args.push_back(SimilarToPattern(transformer, std::move(similar_args)));
 	return std::make_unique<FunctionExpression>(Identifier("substring"), std::move(regex_args));
 }
 

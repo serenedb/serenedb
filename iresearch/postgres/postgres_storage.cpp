@@ -16,7 +16,7 @@
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
 #include "iresearch/postgres/storage/postgres_transaction_manager.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_grapheme.hpp"
 
 namespace duckdb {
 
@@ -72,7 +72,7 @@ static std::string ExtractConnectDisplay(Value &value) {
 	auto display = value.ToString();
 	// this has to happen before anything below inspects the string - RenderWidth walks UTF-8 sequences and
 	// relies on them being well formed
-	if (!Utf8Proc::IsValid(display.c_str(), display.size())) {
+	if (!irs::utf8_utils::IsValid(display.c_str(), display.size())) {
 		throw BinderException("Value for \"CONNECT_DISPLAY\" option must be valid UTF-8");
 	}
 	for (idx_t i = 0; i < display.size(); i++) {
@@ -89,7 +89,7 @@ static std::string ExtractConnectDisplay(Value &value) {
 			                      "value is rendered directly into the shell prompt");
 		}
 	}
-	auto width = Utf8Proc::RenderWidth(display);
+	auto width = irs::utf8_utils::RenderWidth(display);
 	if (width > max_width) {
 		throw BinderException("Value for \"CONNECT_DISPLAY\" option must be at most %d columns wide, was %d", max_width,
 		                      idx_t(width));

@@ -23,7 +23,6 @@
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/main/database_file_opener.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <string_view>
@@ -137,7 +136,7 @@ SystemRows<Metric> LoadMetrics(SystemScan& scan) {
       "evicted blocks written to the temporary directory since start");
   add("external_file_cache_spill_reads", stats.spill_reads,
       "blocks read back from the temporary directory since start");
-  const auto uploads = duckdb::DatabaseFileSystem::GetPendingUploads();
+  const auto uploads = duckdb::ExternalFileCache::GetPendingUploads();
   add("index_uploads_pending", uploads.files,
       "index files being written to an object store whose upload has not "
       "completed");

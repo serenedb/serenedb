@@ -38,7 +38,6 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/segment_writer.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -50,6 +49,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "host.hpp"
 
 namespace tests {
 
@@ -71,6 +72,7 @@ struct IndexOptions {
       .field_options = fields.get(),
       .workers = workers,
       .sort = sort.get(),
+      .codecs = codecs,
     };
   }
 
@@ -79,6 +81,7 @@ struct IndexOptions {
   std::shared_ptr<const irs::IndexFieldOptions> fields = FieldOptions();
   irs::SegmentLimits limits;
   std::shared_ptr<const std::vector<irs::SortKey>> sort;
+  irs::CodecPolicy codecs;
 };
 
 irs::WrittenSegment MakeSegment(
@@ -129,11 +132,10 @@ class Reader {
 
 class IndexDir {
  public:
-  IndexDir(duckdb::DatabaseInstance& db, std::string_view root);
-  IndexDir(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-           std::string_view root);
+  explicit IndexDir(std::string_view root, Host& host = Host::Get());
+  IndexDir(duckdb::FileSystem& fs, std::string_view root);
   IndexDir(duckdb::BufferManager& buffers, duckdb::FileSystem& fs,
-           std::string_view root);
+           duckdb::MemoryFileSystem& scratch, std::string_view root);
 
   std::unique_ptr<duckdb::BufferedFileWriter> Create(
     std::string_view name) const;
@@ -203,7 +205,7 @@ class IndexDir {
 
   struct State {
     State(duckdb::BufferManager& buffers, duckdb::FileSystem& fs,
-          std::string root, StorageKind kind,
+          duckdb::MemoryFileSystem& scratch, std::string root, StorageKind kind,
           std::shared_ptr<Segments> segments, bool owner);
     ~State();
 
@@ -224,7 +226,7 @@ class IndexDir {
 
 class WriteScratch {
  public:
-  WriteScratch(duckdb::DatabaseInstance& db, std::string_view root);
+  explicit WriteScratch(std::string_view root, Host& host = Host::Get());
   WriteScratch(const WriteScratch&) = delete;
   WriteScratch& operator=(const WriteScratch&) = delete;
 

@@ -1,0 +1,267 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2016 by EMC Corporation, All Rights Reserved
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is EMC Corporation
+///
+/// @author Andrey Abramov
+/// @author Vasiliy Nabatchikov
+////////////////////////////////////////////////////////////////////////////////
+
+#include "tests_shared.hpp"
+
+#include <absl/strings/str_cat.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <iostream>
+#include <iresearch/common/memory_file_system.hpp>
+#include <iterator>
+#include <limits>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "gtest_command.h"
+#include "tests_config.hpp"
+
+#ifdef _WIN32
+// +1 for \0 at end of string
+#define mkdtemp(templ)                                                    \
+  0 == _mkdir(0 == _mktemp_s(templ, strlen(templ) + 1) ? templ : nullptr) \
+    ? templ                                                               \
+    : nullptr
+#endif
+
+namespace {
+
+std::string gOptionOutput;
+std::string gOptionOutputPath;
+std::string gOptionResourceDir = IRS_TEST_RESOURCE_DIR;
+
+constexpr std::pair<std::string_view, std::string*> kOptions[] = {
+  {"--ires_output=", &gOptionOutput},
+  {"--ires_output_path=", &gOptionOutputPath},
+  {"--ires_resource_dir=", &gOptionResourceDir},
+};
+
+int TakeOptions(int argc, char* argv[]) {
+  int kept = 1;
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view arg{argv[i]};
+    const auto* option = std::ranges::find_if(
+      kOptions, [&](const auto& o) { return arg.starts_with(o.first); });
+    if (option == std::end(kOptions)) {
+      argv[kept++] = argv[i];
+    } else {
+      *option->second = arg.substr(option->first.size());
+    }
+  }
+  argv[kept] = nullptr;
+  return kept;
+}
+
+struct IterationTracker final : ::testing::Environment {
+  static uint32_t gSIteration;
+
+  void SetUp() final { ++gSIteration; }
+};
+
+uint32_t IterationTracker::gSIteration = (std::numeric_limits<uint32_t>::max)();
+
+const std::string kIresOutputPath("ires_output_path");
+const std::string kIresResourceDir("ires_resource_dir");
+
+}  // namespace
+
+const std::string TestEnv::kTestResults("test_detail.xml");
+
+std::filesystem::path TestEnv::gExecPath;
+std::filesystem::path TestEnv::gExecDir;
+std::filesystem::path TestEnv::gExecFile;
+std::filesystem::path TestEnv::gOutDir;
+std::filesystem::path TestEnv::gResourceDir;
+std::filesystem::path TestEnv::gResDir;
+std::filesystem::path TestEnv::gResPath;
+std::string TestEnv::gTestName;
+int TestEnv::gArgc;
+char** TestEnv::gArgv;
+decltype(TestEnv::gArgvIresOutput) TestEnv::gArgvIresOutput;
+
+uint32_t TestEnv::iteration() { return IterationTracker::gSIteration; }
+
+std::filesystem::path TestEnv::resource(const std::string& name) {
+  return gResourceDir / name;
+}
+
+std::string TestEnv::MemoryRoot() {
+  static constinit std::atomic<uint64_t> count{0};
+  return absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "test/",
+                      count.fetch_add(1, std::memory_order_relaxed));
+}
+
+bool TestEnv::prepare() {
+  if (!make_directories()) {
+    return false;
+  }
+
+  if (!gOptionOutput.empty()) {
+    std::unique_ptr<char*[]> argv(new char*[2 + gArgc]);
+    std::memcpy(argv.get(), gArgv, sizeof(char*) * (gArgc));
+    gArgvIresOutput.append("--gtest_output=xml:").append(gResPath.string());
+    argv[gArgc++] = &gArgvIresOutput[0];
+
+    // let last argv equals to nullptr
+    argv[gArgc] = nullptr;
+    gArgv = argv.release();
+  }
+  return true;
+}
+
+bool TestEnv::make_directories() {
+  std::filesystem::path exec_path(gArgv[0]);
+
+  gExecPath = exec_path;
+  gExecFile = exec_path.filename();
+  gExecDir = exec_path.parent_path();
+  gTestName = exec_path.stem().string();
+
+  if (gOutDir.native().empty()) {
+    gOutDir = gExecDir;
+  }
+
+  std::cout << "launching: " << gExecPath.string() << std::endl;
+  std::cout << "options:" << std::endl;
+  std::cout << "\t" << kIresOutputPath << ": " << gOutDir.string() << std::endl;
+  std::cout << "\t" << kIresResourceDir << ": " << gResourceDir.string()
+            << std::endl;
+
+  gOutDir = std::filesystem::absolute(gOutDir);
+  (gResDir = gOutDir) /= gTestName;
+
+  // add timestamp to res_dir_
+  {
+    std::tm tinfo;
+    const std::time_t now = std::time(nullptr);
+    if (::localtime_r(&now, &tinfo) != nullptr) {
+      char buf[21]{};
+
+      strftime(buf, sizeof buf, "_%Y_%m_%d_%H_%M_%S", &tinfo);
+      gResDir += std::string_view{buf, sizeof buf - 1};
+    } else {
+      gResDir += "_unknown";
+    }
+  }
+
+  // add temporary string to res_dir_
+  {
+    char templ[] = "_XXXXXX";
+
+    gResDir += std::string_view{templ, sizeof templ - 1};
+  }
+
+  auto res_dir_templ = gResDir.string();
+
+  std::filesystem::create_directories(gOutDir);
+  if (!mkdtemp(res_dir_templ.data())) {
+    std::cerr << "cannot create " << res_dir_templ << ": "
+              << std::strerror(errno) << std::endl;
+    return false;
+  }
+  gResDir = res_dir_templ;
+  (gResPath = gResDir) /= kTestResults;
+  return true;
+}
+
+void TestEnv::parse_command_line() {
+  gResourceDir = std::filesystem::path{gOptionResourceDir};
+  gOutDir = std::filesystem::path{gOptionOutputPath};
+}
+
+void TestEnv::remove_empty_results() {
+  size_t all_paths = 0;
+  std::vector<std::filesystem::path> empty_paths;
+  for (const auto& entry :
+       std::filesystem::recursive_directory_iterator{gResDir}) {
+    ++all_paths;
+    if (std::filesystem::is_empty(entry.path())) {
+      empty_paths.emplace_back(entry.path());
+    }
+  }
+
+  if (all_paths == 0) {
+    std::filesystem::remove(gResDir);
+    return;
+  }
+  const auto outside = gResDir.parent_path();
+  for (auto& path : empty_paths) {
+    do {
+      std::filesystem::remove(path);
+      path = path.parent_path();
+    } while (path != outside && std::filesystem::is_empty(path));
+  }
+}
+
+int TestEnv::Run(int argc, char* argv[], const char* command,
+                 bool (*mine)(std::string_view file)) {
+  auto args = sdb::test::CommandArgv(argc, argv, command);
+  gArgc = TakeOptions(static_cast<int>(args.size()) - 1, args.data());
+  gArgv = args.data();
+
+  parse_command_line();
+  if (!prepare()) {
+    return EXIT_FAILURE;
+  }
+
+  ::testing::AddGlobalTestEnvironment(new IterationTracker());
+  ::testing::InitGoogleTest(&gArgc, gArgv);
+  const int code =
+    sdb::test::SelectTests(mine) ? RUN_ALL_TESTS() : EXIT_FAILURE;
+  remove_empty_results();
+  return code;
+}
+
+void TestBase::SetUp() {
+  const auto* ti = ::testing::UnitTest::GetInstance()->current_test_info();
+
+  if (!ti) {
+    throw std::runtime_error("not a test suite");
+  }
+
+  _test_dir = test_results_dir();
+  if (GTEST_FLAG_GET(repeat) < 0 || 1 < GTEST_FLAG_GET(repeat)) {
+    _test_dir /= absl::StrCat("iteration ", iteration());
+  }
+
+  _test_dir /= ti->test_case_name();
+  _test_dir /= ti->name();
+  std::filesystem::create_directories(_test_dir);
+}
+
+void TestBase::TearDown() {
+  if (!_test_dir.empty()) {
+    auto path = _test_dir;
+    if (!HasFailure()) {
+      std::filesystem::remove_all(path);
+    } else if (std::filesystem::is_empty(path)) {
+      std::filesystem::remove(path);
+    }
+  }
+}

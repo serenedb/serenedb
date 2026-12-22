@@ -62,8 +62,8 @@ class TestEnv {
  public:
   static const std::string kTestResults;
 
-  static int initialize(int argc, char* argv[],
-                        bool (*mine)(std::string_view file));
+  static int Run(int argc, char* argv[], const char* command,
+                 bool (*mine)(std::string_view file));
   static const std::filesystem::path& exec_path() { return gExecPath; }
   static const std::filesystem::path& exec_dir() { return gExecDir; }
   static const std::filesystem::path& exec_file() { return gExecFile; }
@@ -93,6 +93,7 @@ class TestEnv {
   static bool make_directories();
   static void parse_command_line();
   static bool prepare();
+  static void remove_empty_results();
 
   static int gArgc;
   static char** gArgv;

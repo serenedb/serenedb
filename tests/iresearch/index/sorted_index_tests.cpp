@@ -32,6 +32,7 @@
 #include <iresearch/common/sorting/row_sort.hpp>
 #include <iresearch/common/sorting/sort_key.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/index/doc_removal.hpp>
@@ -40,8 +41,6 @@
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_writer.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <limits>
 #include <numeric>
@@ -845,32 +844,51 @@ TEST_P(SortedIndexTestCase,
   RemoveAfterCompaction(spec, 0);
 }
 
+std::vector<duckdb::Value> EveryKindRow(int64_t i) {
+  using duckdb::LogicalType;
+  using duckdb::Value;
+  constexpr int64_t kNewYear2026 = 1767225600;
+  const auto integer = [](int64_t v) {
+    return Value::INTEGER(static_cast<int32_t>(v));
+  };
+  const auto texts = [](std::vector<Value> values) {
+    return Value::LIST(LogicalType::VARCHAR, std::move(values));
+  };
+  const auto variant = LogicalType::VARIANT();
+  return {
+    Value::BIGINT(static_cast<int64_t>(duckdb::Hash(i) % 97)),
+    i % 7 == 0
+      ? Value{LogicalType::MAP(LogicalType::VARCHAR, LogicalType::BIGINT)}
+      : Value::MAP(LogicalType::VARCHAR, LogicalType::BIGINT,
+                   {Value{"a"}, Value{"b"}},
+                   {Value::BIGINT(i % 5), Value::BIGINT(i % 3)}),
+    Value::ARRAY(LogicalType::INTEGER,
+                 {integer(i % 10), integer(i * 3 % 10), integer(i * 7 % 10)}),
+    Value::LIST({Value::STRUCT({{"a", Value::BIGINT(i % 4)},
+                                {"b", texts({Value{absl::StrCat("x", i % 9)},
+                                             Value{"y"}})}}),
+                 Value::STRUCT({{"a", Value::BIGINT(1)}, {"b", texts({})}})}),
+    i % 3 == 0   ? Value::BIGINT(i).DefaultCastAs(variant)
+    : i % 3 == 1 ? Value{absl::StrCat("s", i)}.DefaultCastAs(variant)
+                 : Value{variant},
+    i % 11 == 0 ? Value{LogicalType::DECIMAL(18, 3)}
+                : Value::DECIMAL(i % 13 * 1125, 18, 3),
+    Value::TIMESTAMP(duckdb::timestamp_t{(kNewYear2026 + i) * 1'000'000}),
+    Value::UUID(
+      absl::StrCat("00000000-0000-0000-0000-", absl::Dec(i, absl::kZeroPad12))),
+    Value::HUGEINT(duckdb::hugeint_t{i * 1'000'000'000'000}),
+    Value::STRUCT(
+      {{"x", Value::BIGINT(i % 3)},
+       {"tags", texts({Value{absl::StrCat("t", i % 4)}, Value{"u"}})}}),
+  };
+}
+
 TEST_P(SortedIndexTestCase, sorted_flush_of_every_column_kind) {
   const std::vector<irs::SortKey> spec{
     {{.column = kTypedColumn, .order = duckdb::OrderType::DESCENDING},
      {.column = kTypedColumn + 5,
       .null_order = duckdb::OrderByNullType::NULLS_FIRST}}};
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
-  auto result = connection.Query(
-    "SELECT (hash(i) % 97)::BIGINT AS k, "
-    "CASE WHEN i % 7 = 0 THEN NULL ELSE MAP {'a': i % 5, 'b': i % 3} END AS m, "
-    "[i % 10, (i * 3) % 10, (i * 7) % 10]::INTEGER[3] AS arr, "
-    "[{'a': i % 4, 'b': ['x' || (i % 9), 'y']}, {'a': 1, 'b': []}] AS ls, "
-    "CASE i % 3 WHEN 0 THEN i::VARIANT WHEN 1 THEN ('s' || i)::VARIANT END "
-    "AS v, "
-    "CASE WHEN i % 11 = 0 THEN NULL ELSE ((i % 13) * 1.125)::DECIMAL(18, 3) "
-    "END AS d, "
-    "TIMESTAMP '2026-01-01' + to_seconds(i) AS ts, "
-    "('00000000-0000-0000-0000-' || lpad(i::VARCHAR, 12, '0'))::UUID AS u, "
-    "i::HUGEINT * 1000000000000 AS h, "
-    "{'x': i % 3, 'tags': ['t' || (i % 4), 'u']} AS st "
-    "FROM range(5000) t(i)");
-  ASSERT_FALSE(result->HasError()) << result->GetError();
-  std::vector<std::unique_ptr<duckdb::DataChunk>> chunks;
-  while (auto chunk = result->Fetch()) {
-    chunk->Flatten();
-    chunks.push_back(std::move(chunk));
-  }
+  const auto chunks = MakeChunks(5000, &EveryKindRow);
   ASSERT_LT(2, chunks.size());
   const auto plain_dir = MemoryDir();
   auto plain = OpenPlain(plain_dir);

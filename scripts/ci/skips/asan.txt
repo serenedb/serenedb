@@ -59,7 +59,7 @@ gtest:iresearch-tests:Format15Test/Format15TestCase.LongPostingsStressOffs1/sim	
 gtest:iresearch-tests:TokenizerFuzz.BlockFillMatchesPerValue	slow	takes 8 min under asan; dev runs it
 gtest:iresearch-tests:TokenizerFuzz.EdgeCases	slow	takes 9 min under asan; dev runs it
 gtest:iresearch-tests:TokenizerInversion.PostingsMatchEmittedTokens	slow	takes 6 min under asan; dev runs it
-gtest:iresearch-tests:TokenizerLifecycle.PooledInstancesStayEquivalent	slow	takes 4 min under asan; dev runs it
+gtest:serenedb-tests:TokenizerLifecycle.PooledInstancesStayEquivalent	slow	takes 4 min under asan; dev runs it
 gtest:iresearch-tests:acceptor_walk_index_test/AcceptorWalkIndexTestCase.conjunction_walk_is_the_intersection/memory	slow	takes 6 min under asan; dev runs it
 gtest:iresearch-tests:acceptor_walk_index_test/AcceptorWalkIndexTestCase.walks_match_re2_perl0/memory	slow	takes 9 min under asan; dev runs it
 gtest:iresearch-tests:acceptor_walk_index_test/AcceptorWalkIndexTestCase.walks_match_re2_perl2/memory	slow	takes 6 min under asan; dev runs it

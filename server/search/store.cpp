@@ -350,8 +350,10 @@ bool Store::CloseFiles() {
 }
 
 void Store::Open() {
-  auto& buffers = irs::Runtime::Get().Db().GetBufferManager();
+  auto& db = irs::Runtime::Get().Db();
+  auto& buffers = db.GetBufferManager();
   auto& fs = catalog::StorageFileSystem();
+  auto& scratch = db.GetMemoryFiles();
   _on_disk = !_in_memory;
   const auto memory = MemoryRoot(_db_id, _id);
   _root = _on_disk ? _path : fs.JoinPath(memory, "segments");
@@ -362,17 +364,18 @@ void Store::Open() {
   const bool detached = _on_disk && _read_only;
   const auto hnsw = std::make_shared<irs::HnswBases>();
   _segments = std::make_shared<const irs::SegmentDirectory>(
-    buffers, fs, _root, detached ? nullptr : _released, hnsw, !OwnsFiles());
+    buffers, fs, _root, scratch, detached ? nullptr : _released, hnsw,
+    !OwnsFiles());
   _writes = detached ? std::make_shared<const irs::SegmentDirectory>(
-                         buffers, fs, fs.JoinPath(memory, "segments"), nullptr,
-                         hnsw, true)
+                         buffers, fs, fs.JoinPath(memory, "segments"), scratch,
+                         nullptr, hnsw, true)
                      : _segments;
   {
     WithPublishedConfig([&](const auto& config) { OpenVersions(config); });
   }
   if (IsSearchTable()) {
     _pieces = std::make_shared<const irs::SegmentDirectory>(
-      buffers, fs, fs.JoinPath(memory, "pieces"), nullptr, hnsw, true);
+      buffers, fs, fs.JoinPath(memory, "pieces"), scratch, nullptr, hnsw, true);
   }
 }
 

@@ -46,8 +46,8 @@
 #include "catalog/entry/tokenizer.h"
 #include "connector/column_id.h"
 #include "connector/search_sink_writer.hpp"
+#include "database_dir.h"
 #include "engine_context.h"
-#include "index_dir.hpp"
 #include "search/store_version.h"
 
 namespace sdb::test {
@@ -134,7 +134,8 @@ inline std::vector<std::pair<uint64_t, irs::doc_id_t>> RemovedDocs(
 }
 
 struct OneRowIndex {
-  ::tests::IndexDir dir{EngineDb(), MemoryRoot("one_row_segments")};
+  ::tests::IndexDir dir =
+    DatabaseDir(EngineDb(), MemoryRoot("one_row_segments"));
   ::tests::Reader reader = [this] {
     for (int64_t value = 0; value != 8; ++value) {
       auto session = dir.Session();

@@ -26,9 +26,6 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/formats/format_utils.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/type_limits.hpp>
 

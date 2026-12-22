@@ -23,7 +23,6 @@
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/analysis/union_tokenizer.hpp>
-#include <iresearch/duckdb.hpp>
 #include <memory>
 #include <optional>
 #include <random>
@@ -33,7 +32,6 @@
 
 #include "bound_config.hpp"
 #include "pipeline_reference.hpp"
-#include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "tokenizer_fuzz_checks.hpp"
 #include "tokenizer_fuzz_corpus.hpp"
@@ -47,16 +45,6 @@ using irs::analysis::PipelineTokenizer;
 using irs::analysis::Tokenizer;
 using irs::analysis::TokenizerOptions;
 using irs::analysis::UnionTokenizer;
-
-duckdb::ClientContext& Context() { return tests::EngineContext(); }
-
-Tokenizer::ptr Build(const TokenizerOptions& config) {
-  auto tokenizer = tests::MakeBound(config);
-  if (tokenizer) {
-    tokenizer->Bind(Context());
-  }
-  return tokenizer;
-}
 
 std::unique_ptr<TokenizerOptions> Child(const Spec& spec) {
   return std::make_unique<TokenizerOptions>(spec.config());
@@ -115,7 +103,7 @@ bool Chainable(const Spec& spec) {
       spec.input != duckdb::LogicalTypeId::VARCHAR) {
     return false;
   }
-  auto tokenizer = Make(spec, Context());
+  auto tokenizer = Make(spec);
   if (!tokenizer) {
     return false;
   }
@@ -205,11 +193,11 @@ TEST(TokenizerChainFuzz, PipelineEqualsSequentialApplication) {
   for (size_t iter = 0; iter < iters; ++iter) {
     const auto stages = Pick(rng, length(rng));
     SCOPED_TRACE(Describe(stages, " | "));
-    auto chain = Build(Chain(stages));
+    auto chain = tests::MakeBound(Chain(stages));
     ASSERT_NE(nullptr, chain);
     std::vector<Tokenizer::ptr> oracle;
     for (const auto* spec : stages) {
-      oracle.push_back(Make(*spec, Context()));
+      oracle.push_back(Make(*spec));
       ASSERT_NE(nullptr, oracle.back());
     }
     for (const auto& value : Values(stages, Seed() + iter, 4)) {
@@ -255,8 +243,8 @@ TEST(TokenizerChainFuzz, NestedPipelineEqualsFlatPipeline) {
     for (const auto* spec : std::span{stages}.subspan(split)) {
       nested.children.push_back(Child(*spec));
     }
-    auto flat = Build(Chain(stages));
-    auto grouped = Build(TokenizerOptions{std::move(nested)});
+    auto flat = tests::MakeBound(Chain(stages));
+    auto grouped = tests::MakeBound(TokenizerOptions{std::move(nested)});
     ASSERT_NE(nullptr, flat);
     ASSERT_NE(nullptr, grouped);
     for (const auto& value : Values(stages, Seed() + iter, 2)) {
@@ -270,8 +258,8 @@ TEST(TokenizerChainFuzz, SingleStagePipelineIsTheStage) {
   for (const auto* spec : Stages()) {
     SCOPED_TRACE(spec->name);
     const Spec* stages[] = {spec};
-    auto chain = Build(Chain(stages));
-    auto alone = Make(*spec, Context());
+    auto chain = tests::MakeBound(Chain(stages));
+    auto alone = Make(*spec);
     ASSERT_NE(nullptr, chain);
     ASSERT_NE(nullptr, alone);
     EXPECT_EQ(alone->type(), chain->type());
@@ -289,11 +277,11 @@ TEST(TokenizerChainFuzz, UnionMergesEveryBranch) {
   for (size_t iter = 0; iter < iters; ++iter) {
     const auto members = Pick(rng, width(rng));
     SCOPED_TRACE(Describe(members, " , "));
-    auto merged = Build(Branches(members));
+    auto merged = tests::MakeBound(Branches(members));
     ASSERT_NE(nullptr, merged);
     std::vector<Tokenizer::ptr> branches;
     for (const auto* spec : members) {
-      branches.push_back(Make(*spec, Context()));
+      branches.push_back(Make(*spec));
       ASSERT_NE(nullptr, branches.back());
     }
     for (const auto& value : Values(members, Seed() + iter, 2)) {
@@ -338,7 +326,7 @@ TEST(TokenizerChainFuzz, ChainSurvivesPoison) {
   for (size_t iter = 0; iter < 64; ++iter) {
     const auto stages = Pick(rng, length(rng));
     SCOPED_TRACE(Describe(stages, " | "));
-    auto chain = Build(Chain(stages));
+    auto chain = tests::MakeBound(Chain(stages));
     ASSERT_NE(nullptr, chain);
     for (const auto& value : poison) {
       const auto terms = Terms(*chain, value);

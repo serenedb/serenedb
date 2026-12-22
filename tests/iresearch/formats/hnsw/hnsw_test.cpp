@@ -28,7 +28,6 @@
 #include <cmath>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/hnsw/hnsw_graph.hpp>
 #include <iresearch/formats/hnsw/hnsw_reader.hpp>
@@ -37,7 +36,6 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/ann/family.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
@@ -282,7 +280,7 @@ TEST_P(HnswIndexTest, RecallAgainstBruteForce) {
   constexpr size_t kK = 10;
 
   const auto vecs = MakeVectors(kRows, 7);
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto reader = BuildIndex(dir, vecs, metric, Quant(), NbBits());
   ASSERT_EQ(1U, reader.size());
   ASSERT_EQ(kRows, reader.Docs());
@@ -319,7 +317,7 @@ TEST_P(HnswIndexTest, RecallAcrossManyRowBatches) {
   constexpr uint32_t kEf = 64;
 
   const auto vecs = MakeVectors(kRows, 21);
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto reader = BuildIndex(dir, vecs, metric, Quant(), NbBits());
   ASSERT_EQ(kRows, reader.Docs());
 
@@ -354,7 +352,7 @@ TEST_P(HnswIndexTest, MergeReusesDonorGraph) {
 
   auto vecs = MakeVectors(kBig + kSmall, 31);
 
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   const auto options = WriterOptions();
   auto writer = dir.Session(options);
   for (const size_t bound : {kBig, kBig + kSmall}) {
@@ -373,7 +371,7 @@ TEST_P(HnswIndexTest, MergeReusesDonorGraph) {
   ASSERT_EQ(1U, merged.size());
   ASSERT_EQ(kBig + kSmall, merged.Docs());
 
-  tests::IndexDir fresh_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir fresh_dir{TestEnv::MemoryRoot()};
   auto fresh = BuildIndex(fresh_dir, vecs, metric, Quant(), NbBits());
 
   size_t total = 0;
@@ -410,7 +408,7 @@ TEST_P(HnswIndexTest, NullRowsStayOutOfTrainingAndResults) {
   constexpr size_t kK = 10;
   const auto vecs = MakeVectors(2 * kRows, 41);
 
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   const auto options = WriterOptions();
   auto writer = dir.Session(options);
   const auto write_part = [&](size_t part) {
@@ -485,7 +483,7 @@ TEST_P(HnswIndexTest, MergeOfManySourcesMatchesRebuild) {
 
   auto vecs = MakeVectors(kRows, 41);
 
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   const auto options = WriterOptions();
   auto writer = dir.Session(options);
   for (size_t seg = 0; seg < kSegments; ++seg) {
@@ -504,7 +502,7 @@ TEST_P(HnswIndexTest, MergeOfManySourcesMatchesRebuild) {
   ASSERT_EQ(1U, merged.size());
   ASSERT_EQ(kRows, merged.Docs());
 
-  tests::IndexDir fresh_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir fresh_dir{TestEnv::MemoryRoot()};
   auto fresh = BuildIndex(fresh_dir, vecs, metric, Quant(), NbBits());
 
   size_t total = 0;
@@ -537,7 +535,7 @@ TEST_P(HnswIndexTest, MergeOfManySourcesMatchesRebuild) {
 TEST_P(HnswIndexTest, SerializedGraphSurvivesReopen) {
   const auto metric = Metric();
   const auto vecs = MakeVectors(200, 11);
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto reader = BuildIndex(dir, vecs, metric, Quant(), NbBits());
 
   auto filter = MakeKnnFilter(vecs[0], metric, Quant(), 64);
@@ -553,7 +551,7 @@ TEST_P(HnswIndexTest, SerializedGraphSurvivesReopen) {
 TEST_P(HnswIndexTest, QueryVectorFindsItself) {
   const auto metric = Metric();
   const auto vecs = MakeVectors(300, 13);
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto reader = BuildIndex(dir, vecs, metric, Quant(), NbBits());
 
   size_t found = 0;
@@ -569,7 +567,7 @@ TEST_P(HnswIndexTest, QueryVectorFindsItself) {
 TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheSegmentMeta) {
   constexpr size_t kRows = 200;
   const auto vecs = MakeVectors(kRows, 17);
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto reader = BuildIndex(dir, vecs, Metric(), Quant(), NbBits());
   const auto& segment = (reader)[0];
   const auto& built = segment.Hnsw(kVec)->Header();
@@ -581,7 +579,7 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheSegmentMeta) {
   auto bytes = dir.ReadWhole(name);
   ASSERT_EQ(size, bytes.size());
   absl::c_fill(bytes, irs::byte_type{0});
-  tests::IndexDir zeroed{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir zeroed{TestEnv::MemoryRoot()};
   {
     auto out = zeroed.Create(name);
     out->WriteData(bytes.data(), bytes.size());
@@ -631,7 +629,7 @@ struct WideGraph {
 
 irs::Workers TestWorkers() {
   return {
-    .scheduler = &irs::Runtime::Get().Db().GetScheduler(),
+    .scheduler = &tests::Host::Get().Scheduler(),
     .width = 4,
   };
 }
@@ -676,12 +674,10 @@ TEST(HnswGraphFormatTest, PackedGraphLoadsAsTheRawGraph) {
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
   const auto workers = TestWorkers();
   const auto vecs = MakeVectors(2000, 29);
-  const tests::IndexDir raw_dir{irs::Runtime::Get().Db(),
-                                TestEnv::MemoryRoot()};
+  const tests::IndexDir raw_dir{TestEnv::MemoryRoot()};
   const auto raw = BuildWideGraph(raw_dir, vecs, workers);
   duckdb::FaultPoints::Disarm(kRawGraph);
-  const tests::IndexDir packed_dir{irs::Runtime::Get().Db(),
-                                   TestEnv::MemoryRoot()};
+  const tests::IndexDir packed_dir{TestEnv::MemoryRoot()};
   const auto packed = BuildWideGraph(packed_dir, vecs, workers);
   EXPECT_LT(packed.idx_bytes * 4, raw.idx_bytes);
 
@@ -745,7 +741,7 @@ TEST(HnswGraphFormatTest, PackedLinkArraysMustMatchTheLevels) {
 
 TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
   constexpr std::string_view kSegment = "corrupted";
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   dir.Seal(kSegment, [](duckdb::BinarySerializer& out) {
     out.WriteList(
       irs::kSegHnsw, "hnsw", 1,
@@ -794,7 +790,7 @@ std::string Refusal(absl::FunctionRef<void()> open, int code) {
 std::string OpenRefusal(uint64_t size, uint8_t metric, uint8_t quant,
                         int code) {
   constexpr std::string_view kSegment = "refused";
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   dir.Seal(kSegment, [&](duckdb::BinarySerializer& out) {
     out.WriteList(irs::kSegHnsw, "hnsw", 1,
                   [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
@@ -843,7 +839,7 @@ TEST(HnswGraphFormatTest, AnUnknownMetricOrQuantizationIsRefused) {
 }
 
 TEST(HnswGraphFormatTest, AnIndexThatEndsBeforeItsDataIsCorrupted) {
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   const auto reader =
     BuildIndex(dir, MakeVectors(200, 17), irs::VectorMetric::L2Sqr,
                irs::VectorQuantization::None);
@@ -1197,7 +1193,7 @@ TEST(HnswPanoramaBasisTest, SegmentsOfAnIndexShareOneBasis) {
     const auto vecs = MakeDecayingVectors(3 * kBatch, 41, kD);
     const std::span all{vecs};
     const std::vector indexed(vecs.begin(), vecs.begin() + 2 * kBatch);
-    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     {
       const auto options =
         MakeWriterOptions(metric, irs::VectorQuantization::None, 0, kD);
@@ -1251,7 +1247,7 @@ TEST(HnswPanoramaBasisTest, AMergeOfUnrotatedSegmentsTrainsABasis) {
   constexpr size_t kBatch = 4 * kD + 1;
   const auto vecs = MakeDecayingVectors(2 * kBatch, 59, kD);
   const std::span all{vecs};
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   const auto options = MakeWriterOptions(irs::VectorMetric::L2Sqr,
                                          irs::VectorQuantization::None, 0, kD);
   auto writer = dir.Session(options);
@@ -1278,7 +1274,7 @@ TEST(HnswPanoramaBasisTest, Sq8CodesRotateIntoTheSharedBasis) {
   constexpr auto kQuant = irs::VectorQuantization::SQ8;
   const auto vecs = MakeDecayingVectors(2 * kBatch, 47, kD);
   const std::span all{vecs};
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   const auto options = MakeWriterOptions(kMetric, kQuant, 0, kD);
   auto writer = dir.Session(options);
   AppendBatch(dir, writer, all.subspan(0, kBatch));
@@ -1316,7 +1312,7 @@ TEST(HnswPanoramaBasisTest, AnExactScanRotatesItsQueryIntoTheBasis) {
   constexpr size_t kBatch = 8 * kD;
   constexpr auto kMetric = irs::VectorMetric::InnerProduct;
   const auto vecs = MakeDecayingVectors(kBatch, 61, kD);
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto writer = dir.Session(
     MakeWriterOptions(kMetric, irs::VectorQuantization::SQ8, 0, kD));
   AppendBatch(dir, writer, vecs);
@@ -1333,7 +1329,7 @@ TEST(HnswPanoramaBasisTest, AnExactScanRotatesItsQueryIntoTheBasis) {
 TEST(HnswMergeTest, ADonorGraphBuiltWithAnotherMIsNotReused) {
   const auto vecs = MakeVectors(600, 13);
   const std::span all{vecs};
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto writer = dir.Session(
     MakeWriterOptions(irs::VectorMetric::L2Sqr, irs::VectorQuantization::None));
   AppendBatch(dir, writer, all.subspan(0, 500));
@@ -1855,7 +1851,7 @@ TEST_P(HnswBuildWorkersTest, ParallelBuildFindsTheNearestRows) {
                });
   opts.workers = &workers;
 
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto writer = dir.Session(std::move(opts));
   {
     auto& trx = writer;
@@ -1905,7 +1901,7 @@ TEST(HnswPqGraphTest, CoarseCodesLinkNodesAsTheVectorsDo) {
                    .m = 8,
                    .ef_construction = 64,
                  });
-    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     auto writer = dir.Session(std::move(opts));
     AppendBatch(dir, writer, vecs);
     const auto reader = dir.Read();

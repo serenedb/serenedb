@@ -60,7 +60,7 @@
 #include <string>
 #include <string_view>
 
-#include "test_resources.hpp"
+#include "app/embedded.h"
 
 namespace {
 
@@ -68,7 +68,7 @@ constinit std::unique_ptr<duckdb::DuckDB> gDb;
 
 duckdb::DuckDB& Db() {
   if (!gDb) {
-    gDb = std::make_unique<duckdb::DuckDB>(tests::NewInstance());
+    gDb = std::make_unique<duckdb::DuckDB>(sdb::app::NewInstance());
   }
   return *gDb;
 }

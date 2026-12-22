@@ -37,7 +37,6 @@
 #include <iresearch/index/norm.hpp>
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/parser/query_parser.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/docs/make.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -55,6 +54,7 @@
 #include <tuple>
 #include <vector>
 
+#include "host.hpp"
 #include "index_builder.h"
 #include "line_source.h"
 #include "server/utils/wyhash.h"
@@ -90,17 +90,17 @@ bool StripSuffix(std::string_view& name, std::string_view suffix) {
 
 }  // namespace
 
-tests::Reader OpenIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                        std::string_view root) {
+tests::Reader OpenIndex(std::string_view root) {
+  auto& host = tests::Host::Get();
+  auto& fs = host.Files(root);
   const auto text = irs::ReadWhole<std::string>(
     duckdb::QueryContext{}, fs, fs.JoinPath(root, kSegmentListFile));
   std::vector<irs::WrittenSegment> segments;
-  for (auto& segment :
-       irs::OpenSegmentList(std::make_shared<const irs::SegmentDirectory>(
-                              db.GetBufferManager(), fs, std::string{root},
-                              nullptr,
-                              std::make_shared<irs::HnswBases>(), false),
-                            text)) {
+  for (auto& segment : irs::OpenSegmentList(
+         std::make_shared<const irs::SegmentDirectory>(
+           host.Buffers(), fs, std::string{root}, host.MemoryFiles(), nullptr,
+           std::make_shared<irs::HnswBases>(), false),
+         text)) {
     segments.push_back({.segment = std::move(segment)});
   }
   tests::Reader reader;
@@ -157,9 +157,7 @@ Executor::Executor(std::string_view path)
   : _scorer{irs::BM25::Make(irs::BM25::Options{})},
     _tokenizer{irs::analysis::TextTokenizer::Make(
       irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())},
-    _reader{OpenIndex(
-      ::irs::Runtime::Get().Db(),
-      duckdb::FileSystem::GetFileSystem(::irs::Runtime::Get().Db()), path)} {
+    _reader{OpenIndex(path)} {
   LoadSeeds();
 }
 

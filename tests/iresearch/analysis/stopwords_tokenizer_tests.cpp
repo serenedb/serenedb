@@ -269,8 +269,8 @@ TEST(token_stopwords_stream_tests, column_fill_filters) {
 }
 
 TEST(token_stopwords_stream_tests, stopword_set_is_shared_between_instances) {
-  auto db = tests::NewInstance();
-  auto& cache = db.instance->GetSharedObjectCache();
+  tests::Host host;
+  auto& cache = host.SharedObjects();
   const auto make = [&](std::vector<std::string> mask) {
     irs::analysis::StopwordsTokenizer::Options opts;
     opts.mask = std::move(mask);

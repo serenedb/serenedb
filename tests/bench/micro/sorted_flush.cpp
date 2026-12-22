@@ -45,6 +45,7 @@
 #include <string_view>
 #include <vector>
 
+#include "database_dir.h"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
 
@@ -221,10 +222,10 @@ void BM_Flush(benchmark::State& state) {
     const auto base_kb = ResetPeakKb();
     state.ResumeTiming();
     static constinit std::atomic<uint64_t> dirs{0};
-    const tests::IndexDir dir{
+    const auto dir = sdb::test::DatabaseDir(
       irs::Runtime::Get().Db(),
       absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "sorted_flush/",
-                   dirs.fetch_add(1, std::memory_order_relaxed))};
+                   dirs.fetch_add(1, std::memory_order_relaxed)));
     tests::IndexOptions options;
     options.fields = tests::FieldOptions(
       [](irs::field_id) -> irs::ColumnOptions { return {}; });

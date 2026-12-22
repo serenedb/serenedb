@@ -52,6 +52,7 @@
 #include <vector>
 
 #include "absl/strings/str_format.h"
+#include "database_dir.h"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
 
@@ -145,10 +146,8 @@ const CachedIndex& IndexOf(size_t num_terms, Shape shape = Shape::Hex) {
                                 static_cast<int>(shape));
   std::filesystem::remove_all(cached.path);
   std::filesystem::create_directories(cached.path);
-  auto* db = &irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = cached.path.string();
-  tests::IndexDir dir{*db, fs, root};
+  const auto dir =
+    sdb::test::DatabaseDir(irs::Runtime::Get().Db(), cached.path.string());
 
   cached.terms = TermsOf(shape, num_terms);
 

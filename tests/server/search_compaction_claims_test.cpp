@@ -85,7 +85,8 @@ class CompactionClaimsTest : public ::testing::Test {
     return counts;
   }
 
-  ::tests::IndexDir _dir{EngineDb(), MemoryRoot("compaction_claims")};
+  ::tests::IndexDir _dir =
+    DatabaseDir(EngineDb(), MemoryRoot("compaction_claims"));
   search::CompactionClaims _claims;
 };
 

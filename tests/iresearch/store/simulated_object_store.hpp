@@ -28,7 +28,9 @@
 #include <cstdint>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/open_file_info.hpp>
+#include <iresearch/common/optional_ptr.hpp>
 #include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -57,7 +59,9 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
     duckdb::timestamp_t written;
   };
 
-  static SimulatedObjectStore& Register(duckdb::DatabaseInstance& db);
+  explicit SimulatedObjectStore(
+    duckdb::optional_ptr<duckdb::ExternalFileCache> cache = nullptr) noexcept
+    : _cache{cache} {}
 
   ObjectStoreRequests Requests() const noexcept;
   void ResetRequests() noexcept;
@@ -67,6 +71,13 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
 
   std::shared_ptr<const Object> Find(std::string_view path) const;
   uint64_t Publish(const std::string& path, std::string bytes);
+
+  std::shared_ptr<duckdb::InputFile> OpenBlockFile(
+    const std::string& path,
+    duckdb::optional_ptr<const duckdb::WrittenFile> written = nullptr) final;
+  std::unique_ptr<duckdb::FileWriter> OpenFileWriter(
+    const std::string& path,
+    duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) final;
 
   void Read(duckdb::FileHandle& handle, void* buffer, int64_t nr_bytes,
             duckdb::idx_t location) final;
@@ -138,8 +149,10 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
 
  private:
   void Request(std::atomic<uint64_t>& counter) const;
+  void Forget(const std::string& path);
   std::shared_ptr<const Object> Fetch(std::string_view path, uint64_t version);
 
+  duckdb::optional_ptr<duckdb::ExternalFileCache> _cache;
   mutable absl::Mutex _mutex;
   absl::flat_hash_map<std::string, std::shared_ptr<const Object>> _objects
     ABSL_GUARDED_BY(_mutex);

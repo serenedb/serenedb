@@ -4,6 +4,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/memory_file_system.hpp"
+#include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/path.hpp"
 #include "iresearch/parallel/task.hpp"
 #include "iresearch/parallel/task_executor.hpp"
@@ -621,6 +622,18 @@ ExternalFileCache::ExternalFileCache(BufferManager &buffer_manager_p, TaskSchedu
 
 ExternalFileCache::~ExternalFileCache() {
 	StopFetching();
+}
+
+ExternalFileCacheFileInfo ExternalFileCacheFileInfo::Of(FileHandle &handle) {
+	auto stats = handle.Stats();
+	ExternalFileCacheFileInfo result;
+	result.validation.file_size = NumericCast<idx_t>(stats.file_size);
+	result.validation.last_modified = stats.last_modification_time;
+	result.validation.cache_valid_until = stats.cache_valid_until;
+	result.validation.version_tag = std::move(stats.version_tag);
+	result.can_seek = handle.CanSeek();
+	result.on_disk = handle.OnDiskFile();
+	return result;
 }
 
 bool ExternalFileCache::IsRemote(std::string_view path) {

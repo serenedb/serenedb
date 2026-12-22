@@ -37,7 +37,6 @@
 #include <iresearch/formats/posting/block_index.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
@@ -111,9 +110,7 @@ class OracleTerms final : public tests::MockTerms {
 };
 
 uint64_t CacheMisses() {
-  return duckdb::ExternalFileCache::Get(irs::Runtime::Get().Db())
-    .GetStatistics()
-    .misses;
+  return tests::Host::Get().FileCache().GetStatistics().misses;
 }
 
 #ifdef SERENEDB_HAVE_JEMALLOC

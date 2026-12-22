@@ -33,9 +33,9 @@
 
 namespace examples {
 
-Segments::Segments(duckdb::DatabaseInstance& db, std::string_view root)
+Segments::Segments(Storage& storage, std::string_view root)
   : _directory{std::make_shared<const irs::SegmentDirectory>(
-      db.GetBufferManager(), db.GetFileSystem(), std::string{root},
+      storage.buffers, storage.files, std::string{root}, storage.files,
       std::make_shared<irs::ReleasedSegments>(),
       std::make_shared<irs::HnswBases>(), false)},
     _fields{std::make_shared<const irs::FunctionFieldOptions>(

@@ -43,6 +43,16 @@ struct ExternalFileCacheFileInfo {
 	bool on_disk = false;
 	//! The version comes from a record of the file's write, which no read has confirmed
 	bool recorded = false;
+
+	//! What tells the versions of an open file apart, from one stat of its handle: every way into the cache records
+	//! it, so that a later open of the same version asks the store nothing
+	static ExternalFileCacheFileInfo Of(FileHandle &handle);
+};
+
+//! Remote files being written, and the bytes written to them so far
+struct PendingUploads {
+	idx_t files = 0;
+	idx_t bytes = 0;
 };
 
 //! A block held in the cache, or bytes read into a buffer the pin owns: they stay valid and unchanged while the pin
@@ -498,6 +508,15 @@ public:
 	//! while they are fresh, and [current] may then be the earlier open's metadata.
 	std::shared_ptr<InputFile> OpenFile(const std::string &path, const ExternalFileCacheFileInfo &current, bool validate,
 	                               std::shared_ptr<FileHandle> source);
+	//! A remote file opens in the external file cache, without asking the store for its metadata when the cache knows
+	//! a fresh version of it or [written] names its version
+	std::shared_ptr<InputFile> OpenRemoteFile(FileSystem &fs, const std::string &path,
+	                                          optional_ptr<const WrittenFile> written);
+	//! With the external file cache enabled, a remote file is uploaded through a writer that keeps the blocks it fills
+	//! in the cache for the file's readers
+	std::unique_ptr<FileWriter> OpenRemoteFileWriter(FileSystem &fs, const std::string &path);
+	//! The remote files written through such writers whose upload has not completed
+	static PendingUploads GetPendingUploads();
 	//! The metadata of the fresh blocks of an earlier open of [path], when there are any
 	bool TryGetFile(const std::string &path, ExternalFileCacheFileInfo &result);
 	//! Stops sharing the blocks of [file] and drops them, once a response forbids reusing them or their writer abandons

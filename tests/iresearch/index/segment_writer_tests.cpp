@@ -31,7 +31,6 @@
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/index/segment_writer.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/string.hpp>
 #include <memory>
 #include <optional>
@@ -81,9 +80,7 @@ irs::SegmentWriterOptions SortedOptions(const std::vector<irs::SortKey>* spec) {
   return {.sort = spec};
 }
 
-tests::IndexDir MemoryDir() {
-  return {irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
-}
+tests::IndexDir MemoryDir() { return tests::IndexDir{TestEnv::MemoryRoot()}; }
 
 std::vector<std::string> BlobValues(const irs::SegmentView& segment,
                                     irs::field_id column) {
@@ -113,7 +110,7 @@ TEST_F(SegmentWriterTests, memory_index_field) {
   const irs::SegmentWriterOptions options{};
 
   {
-    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     auto writer =
       std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
     writer->Start(1);
@@ -135,7 +132,7 @@ TEST_F(SegmentWriterTests, memory_index_field) {
   }
   // write as batch
   {
-    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     auto writer =
       std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
     writer->Start(1);
@@ -195,7 +192,7 @@ TEST_F(SegmentWriterTests, memory_store_field_unsorted) {
 
   // --- (1) Per-doc loop: begin() / store / commit ------------------------
   {
-    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     auto writer =
       std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
     ASSERT_EQ(0u, writer->MemoryActive());
@@ -217,7 +214,7 @@ TEST_F(SegmentWriterTests, memory_store_field_unsorted) {
 
   // --- (2) Batched: one begin(ctx, 100), then store/commit per row ------
   {
-    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     auto writer =
       std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
     ASSERT_EQ(0u, writer->MemoryActive());
@@ -265,7 +262,7 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
 
   // --- (1) Per-doc loop: begin() / insert / store / commit ----------------
   {
-    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     auto writer =
       std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
     writer->Start(1);
@@ -286,7 +283,7 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
 
   // --- (2) Batched: one begin(ctx, 100), per-doc insert+store+commit -----
   {
-    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     auto writer =
       std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
     writer->Start(1);

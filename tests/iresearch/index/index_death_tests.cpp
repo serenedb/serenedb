@@ -25,7 +25,6 @@
 
 #include <filesystem>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <magic_enum/magic_enum.hpp>
@@ -84,7 +83,7 @@ class FailingFileSystem final : public tests::HookFileSystem {
     CLOSE,
   };
 
-  FailingFileSystem() : FailingFileSystem{tests::DatabaseFileSystem()} {}
+  FailingFileSystem() : FailingFileSystem{tests::Host::Get().LocalFiles()} {}
 
   explicit FailingFileSystem(duckdb::FileSystem& inner) noexcept
     : tests::HookFileSystem{inner} {}
@@ -137,7 +136,7 @@ class IndexDeathTest : public TestBase {
   tests::IndexDir LocalFiles(duckdb::FileSystem& fs) {
     const auto path = test_dir() / absl::StrCat("index", ++_roots);
     std::filesystem::create_directories(path);
-    return tests::IndexDir{irs::Runtime::Get().Db(), fs, path.string()};
+    return tests::IndexDir{fs, path.string()};
   }
 
   void OpenReader(

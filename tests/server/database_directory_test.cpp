@@ -44,8 +44,13 @@ namespace sdb::catalog {
 namespace {
 
 irs::SimulatedObjectStore& ObjectStore() {
-  static auto& store =
-    irs::SimulatedObjectStore::Register(irs::Runtime::Get().Db());
+  static auto& store = [] -> irs::SimulatedObjectStore& {
+    auto created = std::make_unique<irs::SimulatedObjectStore>();
+    auto& result = *created;
+    irs::Runtime::Get().Db().GetFileSystem().RegisterSubSystem(
+      std::move(created));
+    return result;
+  }();
   return store;
 }
 

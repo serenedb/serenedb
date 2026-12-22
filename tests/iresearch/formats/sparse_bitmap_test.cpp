@@ -44,7 +44,6 @@
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -63,10 +62,7 @@ namespace {
 // legacy `<DirectoryFactory, SparseBitmapVersion>` parameter pair is
 // gone (the on-disk shape no longer has a "version" knob, and the
 // directory is always in memory for these tests).
-class SparseBitmapTestCase : public ::testing::TestWithParam<bool> {
- protected:
-  duckdb::DatabaseInstance& Db() { return ::irs::Runtime::Get().Db(); }
-};
+class SparseBitmapTestCase : public ::testing::TestWithParam<bool> {};
 
 // min, max -- half-open range of valid (non-null) doc ids.
 using RangeType = std::pair<irs::doc_id_t, irs::doc_id_t>;
@@ -167,8 +163,8 @@ bool DocInRanges(const RangeType (&ranges)[N], irs::doc_id_t doc) {
 // per doc inside `ranges` (payload = `PayloadFor(doc)`) and a null row
 // for every doc in between. The column ends one row past the max range.
 template<size_t N>
-void WriteRanges(const tests::IndexDir& dir,
-                 std::string_view name, const RangeType (&ranges)[N]) {
+void WriteRanges(const tests::IndexDir& dir, std::string_view name,
+                 const RangeType (&ranges)[N]) {
   irs::ColWriter w{dir.Buffers(), dir.Tracker(name)};
   // Use the override that lets us pick the row-group size. We pass
   // skip_validity=false (we *want* the validity bits) and
@@ -213,8 +209,8 @@ void ExpectPayloadEq(irs::bytes_view payload, irs::doc_id_t doc) {
 // every other in-range row as null. We also assert `col->RowCount()`
 // equals the last-row-exclusive of the ranges (legacy `cost()`).
 template<size_t N>
-void TestRwNext(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
-  tests::IndexDir dir{db, TestEnv::MemoryRoot()};
+void TestRwNext(const RangeType (&ranges)[N]) {
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "tmp_next";
   WriteRanges(dir, kName, ranges);
 
@@ -311,8 +307,8 @@ void TestRwNext(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
 // Both passes verify validity + payload. Extra: each pass also
 // confirms `IsNullDoc(RowCount)` (past-end) returns true.
 template<size_t N>
-void TestRwSeek(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
-  tests::IndexDir dir{db, TestEnv::MemoryRoot()};
+void TestRwSeek(const RangeType (&ranges)[N]) {
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "tmp_seek";
   WriteRanges(dir, kName, ranges);
 
@@ -372,9 +368,8 @@ void TestRwSeek(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
 // reader, which is the analogue of the legacy "walk across boundaries
 // with a single iterator" structure.
 template<size_t N>
-void TestRwSeekNext(duckdb::DatabaseInstance& db,
-                    const RangeType (&ranges)[N]) {
-  tests::IndexDir dir{db, TestEnv::MemoryRoot()};
+void TestRwSeekNext(const RangeType (&ranges)[N]) {
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "tmp_seek_next";
   WriteRanges(dir, kName, ranges);
 
@@ -516,10 +511,9 @@ void TestRwSeekNext(duckdb::DatabaseInstance& db,
 //
 // Legacy `prev_doc` / `Version` / `buffered`-iterator knobs dropped.
 template<size_t N, size_t K>
-void TestRwSeekRandom(duckdb::DatabaseInstance& db,
-                      const RangeType (&ranges)[N],
+void TestRwSeekRandom(const RangeType (&ranges)[N],
                       const SeekType (&seeks)[K]) {
-  tests::IndexDir dir{db, TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "tmp_seek_rand";
   WriteRanges(dir, kName, ranges);
 
@@ -619,7 +613,7 @@ void TestRwSeekRandom(duckdb::DatabaseInstance& db,
 // We test both. Past-end IsNullDoc on the empty column also returns
 // true, mirroring "next() past eof".
 TEST_P(SparseBitmapTestCase, read_write_empty) {
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
 
   // Shape (a): segment with no columns at all.
   constexpr std::string_view kName = "empty_seg";
@@ -683,13 +677,11 @@ TEST_P(SparseBitmapTestCase, read_write_empty) {
 
 // --- mixed (interleaved dense + sparse) ------------------------------------
 
-TEST_P(SparseBitmapTestCase, rw_mixed_next) { TestRwNext(Db(), kMixed); }
+TEST_P(SparseBitmapTestCase, rw_mixed_next) { TestRwNext(kMixed); }
 
-TEST_P(SparseBitmapTestCase, rw_mixed_seek) { TestRwSeek(Db(), kMixed); }
+TEST_P(SparseBitmapTestCase, rw_mixed_seek) { TestRwSeek(kMixed); }
 
-TEST_P(SparseBitmapTestCase, rw_mixed_seek_next) {
-  TestRwSeekNext(Db(), kMixed);
-}
+TEST_P(SparseBitmapTestCase, rw_mixed_seek_next) { TestRwSeekNext(kMixed); }
 
 TEST_P(SparseBitmapTestCase, rw_mixed_seek_random) {
   // (target, expected_first_valid_at_or_after_target). 0 means "no
@@ -750,7 +742,7 @@ TEST_P(SparseBitmapTestCase, rw_mixed_seek_random) {
     {460562, 460562},  // last valid
     {460563, 0},       // past last valid doc (past column end)
   };
-  TestRwSeekRandom(Db(), kMixed, kSeeks);
+  TestRwSeekRandom(kMixed, kSeeks);
 }
 
 // --- one valid doc per 65536-doc step --------------------------------------
@@ -773,7 +765,7 @@ TEST_P(SparseBitmapTestCase, rw_sparse_blocks) {
   ASSERT_EQ(valid_docs.front(), irs::doc_limits::kMin);
   ASSERT_EQ(valid_docs.back(), (kStepCount - 1) * kStep);
 
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "sparse_blocks";
   {
     irs::ColWriter w{dir.Buffers(), dir.Tracker(kName)};
@@ -909,13 +901,11 @@ TEST_P(SparseBitmapTestCase, rw_sparse_blocks) {
 
 // --- sparse (small valid clusters, large gaps) -----------------------------
 
-TEST_P(SparseBitmapTestCase, rw_sparse_next) { TestRwNext(Db(), kSparse); }
+TEST_P(SparseBitmapTestCase, rw_sparse_next) { TestRwNext(kSparse); }
 
-TEST_P(SparseBitmapTestCase, rw_sparse_seek) { TestRwSeek(Db(), kSparse); }
+TEST_P(SparseBitmapTestCase, rw_sparse_seek) { TestRwSeek(kSparse); }
 
-TEST_P(SparseBitmapTestCase, rw_sparse_seek_next) {
-  TestRwSeekNext(Db(), kSparse);
-}
+TEST_P(SparseBitmapTestCase, rw_sparse_seek_next) { TestRwSeekNext(kSparse); }
 
 TEST_P(SparseBitmapTestCase, rw_sparse_seek_random) {
   // Coverage focuses on the cross-cluster jumps: between clusters the
@@ -950,18 +940,16 @@ TEST_P(SparseBitmapTestCase, rw_sparse_seek_random) {
     {329488, 329488},  // last valid
     {329489, 0},       // past last valid doc (column ends here)
   };
-  TestRwSeekRandom(Db(), kSparse, kSeeks);
+  TestRwSeekRandom(kSparse, kSeeks);
 }
 
 // --- dense (broad runs of valid docs) --------------------------------------
 
-TEST_P(SparseBitmapTestCase, rw_dense) { TestRwNext(Db(), kDense); }
+TEST_P(SparseBitmapTestCase, rw_dense) { TestRwNext(kDense); }
 
-TEST_P(SparseBitmapTestCase, rw_dense_seek) { TestRwSeek(Db(), kDense); }
+TEST_P(SparseBitmapTestCase, rw_dense_seek) { TestRwSeek(kDense); }
 
-TEST_P(SparseBitmapTestCase, rw_dense_seek_next) {
-  TestRwSeekNext(Db(), kDense);
-}
+TEST_P(SparseBitmapTestCase, rw_dense_seek_next) { TestRwSeekNext(kDense); }
 
 TEST_P(SparseBitmapTestCase, rw_dense_seek_random) {
   constexpr SeekType kSeeks[]{
@@ -992,16 +980,16 @@ TEST_P(SparseBitmapTestCase, rw_dense_seek_random) {
     {333585, 333585},  // last valid
     {333586, 0},       // past last valid doc (column ends here)
   };
-  TestRwSeekRandom(Db(), kDense, kSeeks);
+  TestRwSeekRandom(kDense, kSeeks);
 }
 
 // --- all (two huge dense runs) ---------------------------------------------
 
-TEST_P(SparseBitmapTestCase, rw_all_next) { TestRwNext(Db(), kAll); }
+TEST_P(SparseBitmapTestCase, rw_all_next) { TestRwNext(kAll); }
 
-TEST_P(SparseBitmapTestCase, rw_all_seek) { TestRwSeek(Db(), kAll); }
+TEST_P(SparseBitmapTestCase, rw_all_seek) { TestRwSeek(kAll); }
 
-TEST_P(SparseBitmapTestCase, rw_all_seek_next) { TestRwSeekNext(Db(), kAll); }
+TEST_P(SparseBitmapTestCase, rw_all_seek_next) { TestRwSeekNext(kAll); }
 
 TEST_P(SparseBitmapTestCase, rw_all_seek_random) {
   // kAll = {{65536, 131072}, {196608, 262144}}. Notable:
@@ -1024,7 +1012,7 @@ TEST_P(SparseBitmapTestCase, rw_all_seek_random) {
     {262143, 262143},  // last valid
     {262144, 0},       // past end (column row count == 262144).
   };
-  TestRwSeekRandom(Db(), kAll, kSeeks);
+  TestRwSeekRandom(kAll, kSeeks);
 }
 
 // --- erase-then-read --------------------------------------------------------
@@ -1042,7 +1030,7 @@ TEST_P(SparseBitmapTestCase, rw_all_seek_random) {
 // regressions where a flushed row group is mis-reported (e.g. doc 42
 // is itself a row in row-group 0, doc 50 is the second).
 TEST_P(SparseBitmapTestCase, insert_erase) {
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "insert_erase";
   constexpr irs::doc_id_t kErasedDoc = 42;
   constexpr irs::doc_id_t kSurvivorEarlyA = 50;    // valid, same RG as 42

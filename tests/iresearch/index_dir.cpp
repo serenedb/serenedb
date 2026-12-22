@@ -30,7 +30,6 @@
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_meta.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 
@@ -66,8 +65,7 @@ irs::WrittenSegment MakeSegment(
   SDB_ASSERT(live <= docs);
   if (!columns) {
     columns = std::make_unique<const irs::SegmentReader>(
-      irs::Runtime::Get().Db().GetBufferManager(),
-      std::vector<std::unique_ptr<irs::ColumnReader>>{});
+      Host::Get().Buffers(), std::vector<std::unique_ptr<irs::ColumnReader>>{});
   }
   irs::WrittenSegment written{
     .segment =
@@ -203,15 +201,16 @@ Reader Reader::Reopen(
 }
 
 IndexDir::State::State(duckdb::BufferManager& buffers, duckdb::FileSystem& fs,
-                       std::string root, StorageKind kind,
-                       std::shared_ptr<Segments> segments, bool owner)
+                       duckdb::MemoryFileSystem& scratch, std::string root,
+                       StorageKind kind, std::shared_ptr<Segments> segments,
+                       bool owner)
   : fs{fs},
     root{std::move(root)},
     kind{kind},
     owner{owner},
     segments{std::move(segments)},
     directory{std::make_shared<const irs::SegmentDirectory>(
-      buffers, fs, this->root, this->segments->released,
+      buffers, fs, this->root, scratch, this->segments->released,
       std::make_shared<irs::HnswBases>(), kind == StorageKind::Memory)} {}
 
 IndexDir::State::~State() {
@@ -224,17 +223,17 @@ IndexDir::State::~State() {
   }
 }
 
-IndexDir::IndexDir(duckdb::DatabaseInstance& db, std::string_view root)
-  : IndexDir{db, db.GetFileSystem(), root} {}
+IndexDir::IndexDir(std::string_view root, Host& host)
+  : IndexDir{host.Buffers(), host.Files(root), host.MemoryFiles(), root} {}
 
-IndexDir::IndexDir(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                   std::string_view root)
-  : IndexDir{db.GetBufferManager(), fs, root} {}
+IndexDir::IndexDir(duckdb::FileSystem& fs, std::string_view root)
+  : IndexDir{Host::Get().Buffers(), fs, Host::Get().MemoryFiles(), root} {}
 
 IndexDir::IndexDir(duckdb::BufferManager& buffers, duckdb::FileSystem& fs,
-                   std::string_view root)
-  : _state{std::make_shared<State>(buffers, fs, std::string{root}, KindOf(root),
-                                   std::make_shared<Segments>(), true)} {}
+                   duckdb::MemoryFileSystem& scratch, std::string_view root)
+  : _state{std::make_shared<State>(buffers, fs, scratch, std::string{root},
+                                   KindOf(root), std::make_shared<Segments>(),
+                                   true)} {}
 
 std::unique_ptr<duckdb::BufferedFileWriter> IndexDir::Create(
   std::string_view name) const {
@@ -446,13 +445,14 @@ Reader IndexDir::Read() const {
 
 IndexDir IndexDir::Over(duckdb::FileSystem& fs) const {
   auto result = *this;
-  result._state = std::make_shared<State>(Buffers(), fs, Root(), Kind(),
-                                          _state->segments, false);
+  result._state =
+    std::make_shared<State>(Buffers(), fs, Directory()->Scratch(), Root(),
+                            Kind(), _state->segments, false);
   return result;
 }
 
 IndexDir IndexDir::Reopen() const {
-  IndexDir reopened{Buffers(), Fs(), Root()};
+  IndexDir reopened{Buffers(), Fs(), Directory()->Scratch(), Root()};
   reopened._state->owner = false;
 
   auto committed = Read().Reopen(reopened.Directory());
@@ -466,12 +466,12 @@ IndexDir IndexDir::Reopen() const {
   return reopened;
 }
 
-WriteScratch::WriteScratch(duckdb::DatabaseInstance& db, std::string_view root)
-  : _dir{db, root},
+WriteScratch::WriteScratch(std::string_view root, Host& host)
+  : _dir{root, host},
     _file{[this] {
       return irs::format_utils::PrepareOutput(_dir.Tracker("scratch"),
                                               irs::kColFile);
     }},
-    _ctx{db.GetBufferManager(), _file} {}
+    _ctx{host.Buffers(), _file} {}
 
 }  // namespace tests

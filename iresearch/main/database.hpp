@@ -60,6 +60,7 @@ public:
 	DUCKDB_API FileSystem &GetInternalFileSystem();
 	DUCKDB_API FileSystem &GetLocalFileSystem();
 	LocalFileSystem &GetLocalFiles();
+	MemoryFileSystem &GetMemoryFiles();
 	DUCKDB_API ExternalFileCache &GetExternalFileCache();
 	DUCKDB_API ResultSetManager &GetResultSetManager();
 	DUCKDB_API TaskScheduler &GetScheduler();

@@ -29,10 +29,9 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge/doc_map.hpp>
-#include <iresearch/index/merge/merge_executor.hpp>
+#include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
 
@@ -85,6 +84,29 @@ std::vector<duckdb::LogicalType> ColumnTypes() {
           duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER),
           duckdb::LogicalType::STRUCT({{"a", duckdb::LogicalType::INTEGER},
                                        {"b", duckdb::LogicalType::VARCHAR}})};
+}
+
+std::vector<std::unique_ptr<duckdb::DataChunk>> MakeChunks(
+  int64_t rows,
+  absl::FunctionRef<std::vector<duckdb::Value>(int64_t row)> row) {
+  std::vector<duckdb::LogicalType> types;
+  for (const auto& value : row(0)) {
+    types.push_back(value.type());
+  }
+  std::vector<std::unique_ptr<duckdb::DataChunk>> chunks;
+  for (int64_t first = 0; first < rows; first += STANDARD_VECTOR_SIZE) {
+    const auto count = std::min<int64_t>(rows - first, STANDARD_VECTOR_SIZE);
+    auto& chunk = *chunks.emplace_back(std::make_unique<duckdb::DataChunk>());
+    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+    for (int64_t i = 0; i != count; ++i) {
+      const auto values = row(first + i);
+      for (size_t c = 0; c != values.size(); ++c) {
+        chunk.data[c].SetValue(i, values[c]);
+      }
+    }
+    chunk.SetChildCardinality(count);
+  }
+  return chunks;
 }
 
 size_t Generator::Uniform(size_t lo, size_t hi) {
@@ -357,9 +379,7 @@ std::vector<const irs::SegmentView*> Segments(const tests::Reader& reader) {
   return out;
 }
 
-tests::IndexDir MemoryDir() {
-  return {irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
-}
+tests::IndexDir MemoryDir() { return tests::IndexDir{TestEnv::MemoryRoot()}; }
 
 SegmentPtr MergeInto(const tests::IndexDir& out,
                      std::span<const irs::SegmentView* const> inputs,
@@ -373,17 +393,6 @@ SegmentPtr MergeInto(const tests::IndexDir& out,
   return Own(irs::MergeSegments(out.Directory(),
                                 irs::NextSegmentId(out.SegmentIds()), doc_map,
                                 parallel, progress, profile, presorted));
-}
-
-SegmentPtr MergeInto(duckdb::ClientContext& context, const tests::IndexDir& out,
-                     std::span<const irs::SegmentView* const> inputs,
-                     const irs::SegmentWriterOptions& options,
-                     const irs::MergeProgress& progress) {
-  auto doc_map = irs::MakeMergeDocMap(inputs);
-  return Own(irs::RunningMerge{
-    context, out.Directory(), irs::NextSegmentId(out.SegmentIds()), doc_map,
-    options, progress}
-               .Finish());
 }
 
 std::shared_ptr<const irs::SegmentView> AllDeleted(

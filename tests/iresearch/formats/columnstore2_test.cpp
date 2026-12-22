@@ -52,7 +52,6 @@
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <string>
@@ -71,8 +70,7 @@ namespace {
 // apply to the new cs, so the parameter is unused.
 class Columnstore2TestCase : public ::testing::TestWithParam<bool> {
  protected:
-  tests::IndexDir _dir{::irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
-  duckdb::DatabaseInstance& Db() { return ::irs::Runtime::Get().Db(); }
+  tests::IndexDir _dir{TestEnv::MemoryRoot()};
 
   // Open a BLOB column and write every doc in [lo, end) as an empty BLOB
   // (validity bit = present, payload = empty bytes) -- the new-cs analog

@@ -45,6 +45,7 @@
 #include <string>
 #include <string_view>
 
+#include "database_dir.h"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
 
@@ -111,10 +112,8 @@ const Index& IndexOf(size_t docs) {
                ("serenedb-bench-hits-window-" + std::to_string(docs));
   std::filesystem::remove_all(index.path);
   std::filesystem::create_directories(index.path);
-  auto* db = &irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = index.path.string();
-  tests::IndexDir dir{*db, fs, root};
+  const auto dir =
+    sdb::test::DatabaseDir(irs::Runtime::Get().Db(), index.path.string());
 
   tests::IndexOptions opts;
   opts.fields =

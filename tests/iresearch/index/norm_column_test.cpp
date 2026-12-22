@@ -43,10 +43,7 @@
 
 namespace {
 
-class NormColumnTest : public ::testing::Test {
- protected:
-  duckdb::DatabaseInstance& Db() { return ::irs::Runtime::Get().Db(); }
-};
+class NormColumnTest : public ::testing::Test {};
 
 bool HasNormFile(const tests::IndexDir& dir, std::string_view segment_name) {
   return dir.Has(irs::FileName(segment_name, irs::kNormExt));
@@ -185,7 +182,7 @@ void AssertNormReads(const irs::NormColumnReader& col,
 
 TEST_F(NormColumnTest, Ctor) {
   // Fresh writer + fresh norm column => Id matches, RowCount == 0.
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   {
     irs::SegmentNormsWriter w{dir.Tracker("ctor_seg")};
     auto& nw = w.Open(/*id=*/1, /*row_group_size=*/128);
@@ -208,7 +205,7 @@ TEST_F(NormColumnTest, Ctor) {
 TEST_F(NormColumnTest, FlushEmpty) {
   // --- (1) Rollback path on a norm-only writer ----------------------------
   {
-    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     {
       irs::SegmentNormsWriter w{dir.Tracker("flush_empty_rb")};
       auto& nw = w.Open(/*id=*/3, /*row_group_size=*/128);
@@ -224,7 +221,7 @@ TEST_F(NormColumnTest, FlushEmpty) {
   // exists, the typed column has one row, the norm column has one
   // implicit zero-padded row (NonZeroCount == 0, Sum == 0).
   {
-    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     std::unique_ptr<irs::SegmentReader> index;
     {
       irs::ColWriter w{dir.Buffers(), dir.Tracker("flush_empty_typed")};
@@ -262,7 +259,7 @@ TEST_F(NormColumnTest, InsertDuplicates) {
 
   // (1) All zeros.
   {
-    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     constexpr uint64_t kRowCount = 256;
     constexpr uint32_t kRowGroupSize = 64;  // 4 row groups
     irs::SegmentNormsWriter w{dir.Tracker("dup_zero")};
@@ -284,7 +281,7 @@ TEST_F(NormColumnTest, InsertDuplicates) {
 
   // (2) All same non-zero value (matches the legacy test name's intent).
   {
-    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     constexpr uint64_t kRowCount = 5000;
     constexpr uint32_t kRepeatedValue = 42;
     constexpr uint32_t kRowGroupSize = 1024;
@@ -312,7 +309,7 @@ TEST_F(NormColumnTest, InsertDuplicates) {
   }
 
   {
-    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     constexpr uint64_t kRowCount = 300;
     constexpr uint32_t kRepeatedValue = 7;
     constexpr uint32_t kRowGroupSize = 100;
@@ -350,7 +347,7 @@ TEST_F(NormColumnTest, RareLargeValues) {
   }
   expected[2058] = 255;
 
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::SegmentNormsWriter w{dir.Tracker("rare")};
   auto& nw = w.Open(9, kRowGroupSize);
   for (uint64_t i = 0; i < kRowCount; ++i) {
@@ -381,7 +378,7 @@ TEST_F(NormColumnTest, RareLargeValuesEveryRowGroup) {
   }
 
   for (const uint32_t row_group_size : {512u, 4096u}) {
-    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     irs::SegmentNormsWriter w{dir.Tracker("rare_all")};
     auto& nw = w.Open(9, row_group_size);
     for (uint64_t i = 0; i < kRowCount; ++i) {
@@ -411,7 +408,7 @@ TEST_F(NormColumnTest, CrowdedBucketOverflows) {
   }
   expected[kRowCount - 1] = 1u << 31;
 
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::SegmentNormsWriter w{dir.Tracker("crowded")};
   auto& nw = w.Open(9, kRowCount);
   for (uint64_t i = 0; i < kRowCount; ++i) {
@@ -442,7 +439,7 @@ TEST_F(NormColumnTest, WideRegions) {
     expected[i] = static_cast<uint32_t>(i % 3 == 0 ? 100000 + i : i);
   }
 
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::SegmentNormsWriter w{dir.Tracker("wide")};
   auto& nw = w.Open(9, 2048);
   for (uint64_t i = 0; i < kRowCount; ++i) {
@@ -462,7 +459,7 @@ TEST_F(NormColumnTest, WideRegions) {
 
 TEST_F(NormColumnTest, StreamedColumnsWithoutRegionsPadToTheSegment) {
   constexpr uint64_t kRowCount = 100;
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::SegmentNormsWriter w{dir.Tracker("padded")};
   w.Stream(9);
   auto written = w.Commit(kRowCount);
@@ -485,7 +482,7 @@ TEST_F(NormColumnTest, StreamedRegions) {
   };
   constexpr uint64_t kRowCount = 7000;
   std::vector<uint32_t> expected;
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   std::unique_ptr<irs::SegmentReader> index;
   {
     irs::SegmentNormsWriter w{dir.Tracker("streamed")};
@@ -534,7 +531,7 @@ TEST_F(NormColumnTest, AnInOrderSortedFlushPadsOneRowGroupAtATime) {
 #else
   constexpr uint64_t kRowCount = uint64_t{1} << 18;
   constexpr uint32_t kRowGroup = 8192;
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   std::unique_ptr<irs::SegmentReader> index;
   {
     irs::SegmentNormsWriter w{dir.Tracker("in_order")};
@@ -559,7 +556,7 @@ TEST_F(NormColumnTest, StagedNormsCountEverythingTheirValuesHold) {
   GTEST_SKIP() << "needs jemalloc's per-thread counters";
 #else
   constexpr uint64_t kRowCount = 3000;
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::SegmentNormsWriter w{dir.Tracker("staged")};
   w.SetDeferred(true);
   auto& nw = w.Open(9, 8192);

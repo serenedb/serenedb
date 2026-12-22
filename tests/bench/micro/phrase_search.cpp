@@ -51,6 +51,7 @@
 #include <string_view>
 #include <vector>
 
+#include "database_dir.h"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -216,10 +217,8 @@ Index BuildIndex(const std::vector<std::string>& docs,
     std::filesystem::temp_directory_path() / "sdb-bench-phrase" / strategy.name;
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
-  auto* db = &irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = path.string();
-  tests::IndexDir dir{*db, fs, root};
+  const auto dir =
+    sdb::test::DatabaseDir(irs::Runtime::Get().Db(), path.string());
   Index index{.strategy = &strategy, .tokenizer = MakeTokenizer(strategy)};
 
   tests::IndexOptions writer_opts;

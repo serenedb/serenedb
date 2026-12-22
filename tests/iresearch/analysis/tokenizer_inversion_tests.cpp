@@ -32,7 +32,6 @@
 #include <iresearch/index/inverter/fields_inverter.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <map>
@@ -301,7 +300,7 @@ class IndexUnderTest {
   ::tests::Reader Read() { return _dir.Read(); }
 
  private:
-  ::tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  ::tests::IndexDir _dir{TestEnv::MemoryRoot()};
   ::tests::IndexOptions _options{
     .fields = ::tests::FieldOptions(
       {}, DEFAULT_ROW_GROUP_SIZE, {},
@@ -502,8 +501,7 @@ std::vector<std::string> MakeKeys(size_t count) {
 std::map<TokenLayout, std::vector<Result>> AnalyseForPlan(
   const Spec& spec, std::span<const FieldPlan> plan,
   std::span<const std::string> values) {
-  auto conn = Connect();
-  auto reference = Make(spec, *conn.context);
+  auto reference = Make(spec);
   std::map<TokenLayout, std::vector<Result>> out;
   for (const auto& field : plan) {
     const auto layout = LayoutFromFeatures(field.features);
@@ -525,8 +523,7 @@ void BuildIndex(const Spec& spec, std::span<const FieldPlan> plan,
                 std::span<const std::string> values, IndexUnderTest& index,
                 bool consolidate) {
   auto writer = index.Open();
-  auto conn = Connect();
-  auto tokenizer = Make(spec, *conn.context);
+  auto tokenizer = Make(spec);
   ASSERT_NE(nullptr, tokenizer);
   const auto traits = tokenizer->Traits();
 
@@ -549,8 +546,7 @@ void BuildIndex(const Spec& spec, std::span<const FieldPlan> plan,
 void CheckInversion(const Spec& spec, std::span<const std::string> values,
                     bool exact, bool consolidate) {
   IndexUnderTest index;
-  auto conn = Connect();
-  auto reference = Make(spec, *conn.context);
+  auto reference = Make(spec);
   ASSERT_NE(nullptr, reference);
   const auto plan = PlanFor(reference->Traits());
   const auto keys = MakeKeys(values.size());
@@ -733,13 +729,12 @@ TEST(TokenizerInversion, MultiValueDocuments) {
     SCOPED_TRACE(testing::Message() << spec->name << " seed=" << Seed());
     const auto values =
       SpecCorpus(*spec, Seed() ^ 0x3117ull, ValueBudget(*spec, docs_wanted));
-    auto conn = Connect();
     for (const size_t per_doc : {size_t{2}, size_t{3}, size_t{7}}) {
       SCOPED_TRACE(testing::Message() << "values_per_doc=" << per_doc);
       const auto docs = GroupIntoDocs(values, per_doc);
       const auto keys = MakeKeys(docs.size());
 
-      auto reference = Make(*spec, *conn.context);
+      auto reference = Make(*spec);
       ASSERT_NE(nullptr, reference);
       const auto traits = reference->Traits();
       const auto plan = PlanFor(traits);
@@ -747,7 +742,7 @@ TEST(TokenizerInversion, MultiValueDocuments) {
       IndexUnderTest index;
       {
         auto writer = index.Open();
-        auto tokenizer = Make(*spec, *conn.context);
+        auto tokenizer = Make(*spec);
         ASSERT_NE(nullptr, tokenizer);
         auto& trx = writer;
         std::string error;
@@ -762,7 +757,7 @@ TEST(TokenizerInversion, MultiValueDocuments) {
         const bool with_freq = Has(field.features, IndexFeatures::Freq);
         const bool with_pos = Has(field.features, IndexFeatures::Pos);
         const bool with_offs = Has(field.features, IndexFeatures::Offs);
-        auto analyser = Make(*spec, *conn.context);
+        auto analyser = Make(*spec);
         ASSERT_NE(nullptr, analyser);
         for (size_t d = 0; d < docs.size(); ++d) {
           std::vector<Result> per_value;
@@ -790,8 +785,7 @@ TEST(TokenizerInversion, MultiValueDocuments) {
 
 TEST(TokenizerInversion, StoredBlobsReachTheSink) {
   for (const auto* spec : SelectedSpecs()) {
-    auto conn = Connect();
-    auto reference = Make(*spec, *conn.context);
+    auto reference = Make(*spec);
     ASSERT_NE(nullptr, reference);
     if (!reference->Traits().store) {
       continue;
@@ -809,7 +803,7 @@ TEST(TokenizerInversion, StoredBlobsReachTheSink) {
     doc_id_t first_doc = doc_limits::kInvalid;
     {
       auto writer = index.Open();
-      auto tokenizer = Make(*spec, *conn.context);
+      auto tokenizer = Make(*spec);
       ASSERT_NE(nullptr, tokenizer);
       auto& trx = writer;
       std::string error;
@@ -821,7 +815,7 @@ TEST(TokenizerInversion, StoredBlobsReachTheSink) {
     }
 
     const auto layout = LayoutFromFeatures(plan.front().features);
-    auto analyser = Make(*spec, *conn.context);
+    auto analyser = Make(*spec);
     ASSERT_NE(nullptr, analyser);
     size_t expected_blobs = 0;
     for (size_t i = 0; i < values.size(); ++i) {
@@ -852,8 +846,7 @@ TEST(TokenizerInversion, SurvivesDeletesAndUpdates) {
     ASSERT_FALSE(values.empty());
     const auto keys = MakeKeys(values.size());
 
-    auto conn = Connect();
-    auto reference = Make(*spec, *conn.context);
+    auto reference = Make(*spec);
     ASSERT_NE(nullptr, reference);
     const auto traits = reference->Traits();
     const auto plan = PlanFor(traits);
@@ -876,7 +869,7 @@ TEST(TokenizerInversion, SurvivesDeletesAndUpdates) {
 
     IndexUnderTest index;
     auto writer = index.Open();
-    auto tokenizer = Make(*spec, *conn.context);
+    auto tokenizer = Make(*spec);
     ASSERT_NE(nullptr, tokenizer);
 
     {
@@ -920,7 +913,7 @@ TEST(TokenizerInversion, SurvivesDeletesAndUpdates) {
       const bool with_freq = Has(field.features, IndexFeatures::Freq);
       const bool with_pos = Has(field.features, IndexFeatures::Pos);
       const bool with_offs = Has(field.features, IndexFeatures::Offs);
-      auto analyser = Make(*spec, *conn.context);
+      auto analyser = Make(*spec);
       ASSERT_NE(nullptr, analyser);
       for (size_t i = 0; i < live.size(); ++i) {
         if (fate[i] == kRemoved) {
@@ -988,8 +981,7 @@ TEST_P(TokenizerInversionLoad, ConcurrentWriters) {
   const auto trimmed = std::span{values}.first(std::min(total, values.size()));
   const auto keys = MakeKeys(trimmed.size());
 
-  auto conn = Connect();
-  auto reference = Make(*spec, *conn.context);
+  auto reference = Make(*spec);
   ASSERT_NE(nullptr, reference);
   const auto plan = PlanFor(reference->Traits());
 
@@ -1001,8 +993,7 @@ TEST_P(TokenizerInversionLoad, ConcurrentWriters) {
   const auto stride = (trimmed.size() + threads - 1) / threads;
   for (size_t t = 0; t < threads; ++t) {
     pool.emplace_back([&, t] {
-      auto worker_conn = Connect();
-      auto tokenizer = Make(*spec, *worker_conn.context);
+      auto tokenizer = Make(*spec);
       if (!tokenizer) {
         ++failures;
         return;

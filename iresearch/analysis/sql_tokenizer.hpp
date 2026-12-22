@@ -30,6 +30,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/serializer.hpp"
@@ -46,6 +47,11 @@ namespace irs::analysis {
 struct TokenizerOptions;
 
 struct BoundSqlExpression {
+  explicit BoundSqlExpression(
+    std::string bytes,
+    std::shared_ptr<const duckdb::Expression> expression = nullptr)
+    : bytes{std::move(bytes)}, expression{std::move(expression)} {}
+
   std::string bytes;
   std::shared_ptr<const duckdb::Expression> expression ABSL_GUARDED_BY(mutex);
   absl::Mutex mutex;

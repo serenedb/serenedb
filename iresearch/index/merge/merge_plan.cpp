@@ -535,7 +535,7 @@ void MergePlan::PlanTermSplits() {
       candidate.key, FieldProperties{.index_features = candidate.features},
       std::move(candidate.inputs), parts,
       SplitDict::Target{
-        .fs = _directory->Fs(),
+        .fs = _directory->Scratch(),
         .root = _part_root,
         .norms = &_norms.norms,
         .scorer = _scorer,

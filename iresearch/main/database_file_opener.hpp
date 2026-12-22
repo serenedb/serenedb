@@ -47,12 +47,6 @@ private:
 	DatabaseInstance &db;
 };
 
-//! Remote files being written, and the bytes written to them so far
-struct PendingUploads {
-	idx_t files = 0;
-	idx_t bytes = 0;
-};
-
 class DatabaseFileSystem : public OpenerFileSystem {
 public:
 	//! Without [checks_access_p], for the files the database keeps itself, which enable_external_access does not
@@ -72,15 +66,9 @@ public:
 		return checks_access;
 	}
 
-	//! A remote file opens in the external file cache, without asking the store for its metadata when the cache knows
-	//! a fresh version of it or [written] names its version
 	std::shared_ptr<InputFile> OpenBlockFile(const std::string &path,
 	                                    optional_ptr<const WrittenFile> written = nullptr) override;
-	//! With the external file cache enabled, a remote file is uploaded through a writer that keeps the blocks it fills
-	//! in the cache for the file's readers
 	std::unique_ptr<FileWriter> OpenFileWriter(const std::string &path, optional_ptr<FileOpener> opener = nullptr) override;
-	//! The remote files written through such writers whose upload has not completed
-	static PendingUploads GetPendingUploads();
 	//! Writing, moving or removing a remote file, or removing a directory it is in, drops its blocks from the cache
 	void MoveFile(const std::string &source, const std::string &target, optional_ptr<FileOpener> opener) override;
 	void CopyFile(const std::string &source, const std::string &target, optional_ptr<FileOpener> opener) override;

@@ -217,7 +217,7 @@ void LoadIndex(duckdb::DatabaseInstance& db, duckdb::MemoryFileSystem& fs,
       ERR_MSG("the documentation index carries no ", kSegmentsFile));
   }
   const auto directory = std::make_shared<const irs::SegmentDirectory>(
-    db.GetBufferManager(), fs, root, nullptr,
+    db.GetBufferManager(), fs, root, fs, nullptr,
     std::make_shared<irs::HnswBases>(), /*pack=*/false);
   auto opened = irs::OpenSegmentList(
     directory, {reinterpret_cast<const char*>(segments->bytes.data()),

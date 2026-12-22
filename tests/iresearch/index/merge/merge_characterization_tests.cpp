@@ -27,9 +27,7 @@
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <memory>
 #include <random>

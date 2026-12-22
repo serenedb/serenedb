@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_format.h>
 #include <absl/time/clock.h>
@@ -25,13 +26,13 @@
 
 #include <cstdio>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/misc.hpp>
 #include <iresearch/utils/remap_executable.hpp>
 #include <thread>
 
 #include "commands.h"
 #include "executor.h"
+#include "host.hpp"
 #include "index_builder.h"
 #include "insert_field.hpp"
 
@@ -42,13 +43,7 @@ int bench::BuildIndex(int argc, const char* argv[]) {
     return 1;
   }
   irs::RemapExecutable(true, std::thread::hardware_concurrency());
-  // irs::Runtime owns the process-wide DuckDB the cs codec / writer use.
-  // Bring it up before the first iresearch construction and tear it down
-  // before main returns -- duckdb's BlockAllocator dtor reads a
-  // thread_local cache libc destroys *before* static dtors, so any
-  // DuckDB instance whose lifetime extends into the static-dtor phase
-  // trips heap-use-after-free.
-  irs::Runtime runtime;
+  const absl::Cleanup stop = [] { tests::Host::Stop(); };
   int exit_code = 0;
   try {
     const auto start = absl::Now();

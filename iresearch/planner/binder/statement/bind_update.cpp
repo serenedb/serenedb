@@ -97,13 +97,9 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 		return col.Category() == TableColumnType::GENERATED_STORED;
 	});
 
-	// Snapshot the parsed SET expressions before the bind loop consumes them.
-	identifier_map_t<std::unique_ptr<ParsedExpression>> parsed_set_exprs;
+	logical_index_map_t<std::unique_ptr<ParsedExpression>> parsed_set_exprs;
 	if (has_stored_generated) {
 		parsed_set_exprs.reserve(set_info.columns.size());
-		for (idx_t i = 0; i < set_info.columns.size(); i++) {
-			parsed_set_exprs[set_info.columns[i]] = set_info.expressions[i]->Copy();
-		}
 	}
 
 	const auto assigned = columns.size();
@@ -126,6 +122,9 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 		}
 		if (absl::c_contains(columns, column.Physical())) {
 			throw BinderException("Multiple assignments to same column %s", colname);
+		}
+		if (has_stored_generated) {
+			parsed_set_exprs.emplace(column.Logical(), expr->Copy());
 		}
 		append_assignment(column, expr);
 	}
@@ -151,7 +150,11 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 		auto recompute = Binder::QualifiedGeneratedExpression(context, table, column);
 		bool depends_on_update = false;
 		ExpandStoredGeneratedExpression(recompute, table, [&](const Identifier &name) -> std::unique_ptr<ParsedExpression> {
-			auto entry = parsed_set_exprs.find(name);
+			if (!table.ColumnExists(name)) {
+				return nullptr;
+			}
+			auto &source = table.GetColumn(name);
+			auto entry = parsed_set_exprs.find(source.Logical());
 			if (entry == parsed_set_exprs.end()) {
 				return nullptr;
 			}
@@ -161,7 +164,7 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 			if (entry->second->GetExpressionType() != ExpressionType::VALUE_DEFAULT) {
 				return entry->second->Copy();
 			}
-			return Binder::QualifiedDefaultValue(context, table, table.GetColumn(name));
+			return Binder::QualifiedDefaultValue(context, table, source);
 		});
 		if (depends_on_update) {
 			append_assignment(column, recompute);

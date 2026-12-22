@@ -1,0 +1,50 @@
+statement ok
+CREATE TABLE gscc (x INT, "X" INT DEFAULT 9, g INT GENERATED ALWAYS AS (x + 100) STORED, h INT GENERATED ALWAYS AS ("X" + 200) STORED);
+
+
+statement ok
+INSERT INTO gscc (x, "X") VALUES (1, 2);
+
+
+statement ok
+UPDATE gscc SET "X" = 50;
+
+
+query
+SELECT * FROM gscc;
+----
+x	X	g	h
+1	50	101	250
+
+
+statement ok
+UPDATE gscc SET x = 3;
+
+
+query
+SELECT * FROM gscc;
+----
+x	X	g	h
+3	50	103	250
+
+
+statement ok
+UPDATE gscc SET x = "X", "X" = x;
+
+
+query
+SELECT * FROM gscc;
+----
+x	X	g	h
+50	3	150	203
+
+
+statement ok
+UPDATE gscc SET "X" = DEFAULT, x = 1;
+
+
+query
+SELECT * FROM gscc;
+----
+x	X	g	h
+1	9	101	209

@@ -39,6 +39,7 @@
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <random>
@@ -314,7 +315,8 @@ std::string Refusal(std::string record, duckdb::StorageVersion file) {
   return {};
 }
 
-std::string AddRecord(uint64_t kinds, std::span<const uint64_t> sizes) {
+std::string AddRecord(uint64_t kinds, std::span<const uint64_t> sizes,
+                      std::span<const uint64_t> positions = {}) {
   sdb::catalog::RecordBuffer out;
   duckdb::BinarySerializer object{out};
   object.Begin();
@@ -333,6 +335,11 @@ std::string AddRecord(uint64_t kinds, std::span<const uint64_t> sizes) {
           });
       });
     });
+  object.WriteOptionalList(
+    108, "positions", positions.size(),
+    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+      list.WriteElement<uint64_t>(positions[i]);
+    });
   object.End();
   std::string record;
   out.ForEachPayload([&](std::span<const uint8_t> part) {
@@ -349,6 +356,94 @@ TEST(SearchLogEntry, AnAddedSegmentRecordsItsFiles) {
   EXPECT_EQ(delta.add.front().files, logged->files);
   EXPECT_EQ(5, logged->rows);
   EXPECT_EQ(written, logged->version);
+}
+
+class PositionsReplay {
+ public:
+  void Replay(const StoreDelta& delta) {
+    auto record = Record(delta);
+    duckdb::MemoryStream stream{
+      reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
+    duckdb::BinaryDeserializer object{stream};
+    object.Begin();
+    auto& context = *_connection.context;
+    sdb::search::ReplayStoreDelta(
+      context, &_replay, &duckdb::Catalog::GetSystemCatalog(context), object,
+      stream, irs::BuildVersions().written);
+    object.End();
+  }
+
+  std::map<uint64_t, uint64_t> Positions() {
+    std::map<uint64_t, uint64_t> positions;
+    for (const auto& [id, segment] : _replay.Segments()) {
+      positions.emplace(id, segment.first);
+    }
+    return positions;
+  }
+
+  const sdb::search::StoreReplay& State() const { return _replay; }
+
+ private:
+  duckdb::Connection _connection{irs::Runtime::Get().Db()};
+  sdb::search::StoreReplay _replay;
+};
+
+StoreDelta AddedSegments(std::span<const uint64_t> ids) {
+  StoreDelta delta;
+  for (const auto id : ids) {
+    auto entry = Added(irs::BuildVersions().written).add.front();
+    entry.files.id = id;
+    delta.add.push_back(std::move(entry));
+  }
+  return delta;
+}
+
+using Positions = std::map<uint64_t, uint64_t>;
+
+TEST(SearchLogEntry, SegmentsWithoutAnInsertionOrderHaveNoPosition) {
+  PositionsReplay replay;
+  replay.Replay(AddedSegments(std::array<uint64_t, 2>{9, 4}));
+  EXPECT_FALSE(replay.State().InsertionOrder());
+  EXPECT_EQ((Positions{{4, 0}, {9, 0}}), replay.Positions());
+  EXPECT_EQ(0, replay.State().MemoryEnd());
+}
+
+TEST(SearchLogEntry, AnInsertionOrderPutsTheOldSegmentsInFront) {
+  PositionsReplay replay;
+  replay.Replay(AddedSegments(std::array<uint64_t, 2>{9, 4}));
+  auto delta = AddedSegments(std::array<uint64_t, 2>{12, 11});
+  delta.insertion_order = 100;
+  delta.positions = {110, 115};
+  replay.Replay(delta);
+  EXPECT_TRUE(replay.State().InsertionOrder());
+  EXPECT_EQ((Positions{{4, 100}, {9, 105}, {11, 115}, {12, 110}}),
+            replay.Positions());
+  EXPECT_EQ(120, replay.State().MemoryEnd());
+}
+
+TEST(SearchLogEntry, AMergeTakesThePositionTheLogGivesIt) {
+  PositionsReplay replay;
+  auto written = AddedSegments(std::array<uint64_t, 3>{1, 2, 3});
+  written.insertion_order = 0;
+  written.positions = {0, 5, 10};
+  replay.Replay(written);
+  auto merged = AddedSegments(std::array<uint64_t, 1>{4});
+  merged.drop = {1, 2};
+  merged.positions = {0};
+  replay.Replay(merged);
+  EXPECT_EQ((Positions{{3, 10}, {4, 0}}), replay.Positions());
+  EXPECT_EQ(15, replay.State().MemoryEnd());
+}
+
+TEST(SearchLogEntry, ReplayRefusesSegmentsWithoutTheirPositions) {
+  const auto written = irs::BuildVersions().written;
+  const uint64_t sizes[] = {50};
+  const uint64_t positions[] = {0, 5};
+  const std::span<const uint64_t> listed{positions};
+  EXPECT_EQ("", Refusal(AddRecord(irs::kSegFile, sizes, listed.first(1)),
+                        written));
+  EXPECT_EQ("search WAL: segments without their positions",
+            Refusal(AddRecord(irs::kSegFile, sizes, listed), written));
 }
 
 TEST(SearchLogEntry, AFileRecordsItsIdOnlyWhenItDiffersFromItsSegment) {

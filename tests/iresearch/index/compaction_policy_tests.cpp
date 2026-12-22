@@ -897,6 +897,40 @@ TEST(CompactionTierTest, LargeSegmentsAreNotRewrittenToRemoveOne) {
   EXPECT_EQ((Sizes{100, 100}), merged({100, 100, 2400, 2400}));
 }
 
+TEST(CompactionTierTest, NeighboursMergeInTheirOrder) {
+  irs::index_utils::CompactionTier options;
+  options.floor_segment_bytes = 10;
+  options.max_segments = 10;
+  options.max_segments_bytes = 5000;
+  const auto merged = [&](const std::vector<size_t>& sizes,
+                          const std::vector<uint64_t>& busy = {}) {
+    Segments meta;
+    for (size_t i = 0; i != sizes.size(); ++i) {
+      AddSegment(meta, std::to_string(i), 100, 100, sizes[i]);
+    }
+    IndexReaderMock reader{meta};
+    const irs::CompactingSegments compacting_segments{busy.begin(), busy.end()};
+    irs::Compaction candidates;
+    irs::index_utils::MakePolicy(options)(candidates, reader,
+                                          compacting_segments);
+    std::vector<uint64_t> ids;
+    for (const auto* candidate : candidates) {
+      ids.push_back(candidate->Id());
+    }
+    return ids;
+  };
+  using Ids = std::vector<uint64_t>;
+  EXPECT_EQ((Ids{3, 2, 1}), merged({500, 400, 300}));
+  EXPECT_EQ((Ids{1, 3, 4, 6}), merged({100, 4000, 100, 100, 4000, 100}));
+  options.neighbours = true;
+  EXPECT_EQ((Ids{1, 2, 3}), merged({500, 400, 300}));
+  EXPECT_EQ((Ids{3, 4}), merged({100, 4000, 100, 100, 4000, 100}));
+  EXPECT_EQ((Ids{1, 2}), merged({100, 100, 100, 100, 100}, {3}));
+  EXPECT_EQ((Ids{3, 4, 5}), merged({100, 100, 100, 100, 100}, {2}));
+  EXPECT_EQ((Ids{}), merged({100, 100, 100}, {2}));
+  EXPECT_EQ((Ids{}), merged({100, 4000, 100}));
+}
+
 TEST(CompactionTierTest, Defaults) {
   irs::index_utils::CompactionTier options;
   auto policy = irs::index_utils::MakePolicy(options);

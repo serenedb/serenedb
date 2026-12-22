@@ -77,6 +77,7 @@ add_library(
     connector/reindex_removes_test.cpp
     connector/row_position_deduplicator_test.cpp
     connector/row_position_test.cpp
+    connector/scan_batches_test.cpp
     connector/scan_profile_test.cpp
     connector/search_filter_printer_test.cpp
     connector/subscription_lsn_test.cpp

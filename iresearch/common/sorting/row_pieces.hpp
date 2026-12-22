@@ -138,6 +138,8 @@ class RowUnit {
     return {_blocks.data(), _format.Width(), _block_shift};
   }
   void MakeRoom(size_t rows);
+  void LocateRows(size_t begin, size_t count);
+  void AppendSlice(duckdb::DataChunk& rows, size_t begin, size_t count);
   void AppendKeys(duckdb::DataChunk& rows);
   SortedPiece TakeRows();
   SortedPiece CopyRows(const uint32_t* order);
@@ -153,6 +155,7 @@ class RowUnit {
   KeyColumns _keys;
   duckdb::DataChunk _key_values;
   RowCopier _copier;
+  RowSlices _slices;
   ScratchVector<uint32_t> _order;
 };
 

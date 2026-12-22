@@ -161,17 +161,31 @@ void RowUnit::MakeRoom(size_t rows) {
 void RowUnit::Append(duckdb::DataChunk& rows) {
   const size_t count = rows.size();
   MakeRoom(_size + count);
+  TupleDataCollection::ToUnifiedFormat(_state, rows);
+  const size_t together = _format.RowsTogether();
+  for (size_t begin = 0; begin < count; begin += together) {
+    AppendSlice(rows, begin, std::min(count - begin, together));
+  }
+  AppendKeys(rows);
+  _size += count;
+}
+
+void RowUnit::LocateRows(size_t begin, size_t count) {
   auto* const locations =
     FlatVector::GetDataMutable<data_ptr_t>(_state.row_locations);
   const auto place = Places();
-  const size_t size = _size;
   for (size_t i = 0; i < count; ++i) {
-    locations[i] = RowAt(place(size + i));
+    locations[i] = RowAt(place(begin + i));
   }
-  TupleDataCollection::ToUnifiedFormat(_state, rows);
-  const auto& all = *FlatVector::IncrementalSelectionVector();
+}
+
+void RowUnit::AppendSlice(duckdb::DataChunk& rows, size_t begin, size_t count) {
+  LocateRows(_size + begin, count);
+  const auto slice = count == rows.size()
+                       ? *FlatVector::IncrementalSelectionVector()
+                       : _slices.Slice(begin, count);
   if (!_format.Layout().AllConstant()) {
-    TupleDataCollection::ComputeHeapSizes(_state, rows, all, count);
+    TupleDataCollection::ComputeHeapSizes(_state, rows, slice, count);
     const auto* const sizes =
       FlatVector::GetData<duckdb::idx_t>(_state.heap_sizes);
     size_t bytes = 0;
@@ -186,19 +200,23 @@ void RowUnit::Append(duckdb::DataChunk& rows) {
       heap += sizes[i];
     }
   }
-  _format.Rows().Scatter(_state, rows, all, count);
-  _format.StoreTextWords(rows, locations);
-  AppendKeys(rows);
-  _size += count;
+  _format.Rows().Scatter(_state, rows, slice, count);
+  _format.StoreTextWords(
+    rows, begin, count,
+    FlatVector::GetData<data_ptr_t>(_state.row_locations));
 }
 
 void RowUnit::AppendKeys(duckdb::DataChunk& rows) {
   const auto& all = *FlatVector::IncrementalSelectionVector();
   const auto keys = _format.Columns().Keys();
   _key_values.Reset();
+  bool are_located = rows.size() <= _format.RowsTogether();
   for (size_t i = 0; i < keys.size(); ++i) {
     auto& values = _key_values.data[i];
     if (values.GetType().InternalType() == PhysicalType::VARCHAR) {
+      if (!std::exchange(are_located, true)) {
+        LocateRows(_size, rows.size());
+      }
       _format.Rows().Gather(_state.row_locations, all, rows.size(),
                             keys[i].column, values, all, nullptr);
     } else {

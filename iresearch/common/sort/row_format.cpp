@@ -150,15 +150,14 @@ std::vector<ordering::KeyBits::Field> RowFormat::StartFields(
   return fields;
 }
 
-void RowFormat::StoreTextWords(const duckdb::DataChunk& rows,
-                               const data_ptr_t* to) const {
-  const size_t count = rows.size();
+void RowFormat::StoreTextWords(const duckdb::DataChunk& rows, size_t begin,
+                               size_t count, const data_ptr_t* to) const {
   for (const KeyedRows::Key& key : _columns.Keys()) {
     if (!key.is_text_word) {
       continue;
     }
     const auto& column = rows.data[key.column];
-    const uint64_t* const words = FlatVector::GetData<uint64_t>(column);
+    const uint64_t* const words = FlatVector::GetData<uint64_t>(column) + begin;
     const size_t offset = Layout().GetOffsets()[key.column];
     for (size_t i = 0; i < count; ++i) {
       absl::big_endian::Store64(to[i] + offset, words[i]);
@@ -168,7 +167,7 @@ void RowFormat::StoreTextWords(const duckdb::DataChunk& rows,
       continue;
     }
     for (size_t i = 0; i < count; ++i) {
-      if (!validity.RowIsValid(i)) {
+      if (!validity.RowIsValid(begin + i)) {
         RowValues::SetInvalid(to[i], key.column);
       }
     }
@@ -186,6 +185,13 @@ RowGatherer::RowGatherer(const RowFormat& format,
   : _format{format} {
   duckdb::TupleDataCollection::InitializeChunkState(
     _state, format.Columns().Types(), std::move(columns));
+  for (uint32_t i = 0; i < _state.column_ids.size(); ++i) {
+    const auto type =
+      format.Columns().Types()[_state.column_ids[i]].InternalType();
+    const bool is_sliced = duckdb::TypeIsConstantSize(type) ||
+                           type == duckdb::PhysicalType::VARCHAR;
+    (is_sliced ? _sliced : _nested).push_back(i);
+  }
 }
 
 data_ptr_t* RowGatherer::Rows() {
@@ -196,33 +202,62 @@ void RowGatherer::Gather(size_t count, duckdb::DataChunk& to) {
   const auto& all = *FlatVector::IncrementalSelectionVector();
   duckdb::TupleDataCollection::ResetCachedCastVectors(_state,
                                                       _state.column_ids);
-  for (size_t i = 0; i < _state.column_ids.size(); ++i) {
-    const auto column = _state.column_ids[i];
-    if (const size_t words = _format.Columns().TextWords(column); words != 0) {
-      GatherTexts(count, column, words, to.data[i]);
-    } else {
-      _format.Rows().Gather(_state.row_locations, all, count, column,
-                            to.data[i], all,
-                            _state.cached_cast_vectors[i].get());
-    }
+  const size_t together = _format.RowsTogether();
+  for (size_t begin = 0; begin < count; begin += together) {
+    GatherSlice(begin, std::min(count - begin, together), to);
+  }
+  for (const uint32_t i : _nested) {
+    GatherColumn(i, all, count, to);
   }
   to.SetChildCardinality(count);
 }
 
-void RowGatherer::GatherTexts(size_t count, size_t column, size_t words,
-                              duckdb::Vector& to) {
+void RowGatherer::GatherSlice(size_t begin, size_t count,
+                              duckdb::DataChunk& to) {
+  constexpr size_t kLine = 64;
+  if (const size_t width = _format.Width(); width > kLine) {
+    const data_ptr_t* const rows = Rows() + begin;
+    for (size_t i = 0; i < count; ++i) {
+      for (size_t at = 0; at < width; at += kLine) {
+        __builtin_prefetch(rows[i] + at);
+      }
+      __builtin_prefetch(rows[i] + width - 1);
+    }
+  }
+  const auto& all = *FlatVector::IncrementalSelectionVector();
+  const auto slice = _slices.Slice(begin, count);
+  const bool is_whole = begin == 0 && count <= _format.RowsTogether();
+  for (const uint32_t i : _sliced) {
+    const auto column = _state.column_ids[i];
+    if (const size_t words = _format.Columns().TextWords(column); words != 0) {
+      GatherTexts(begin, count, column, words, to.data[i]);
+    } else {
+      GatherColumn(i, is_whole ? all : slice, count, to);
+    }
+  }
+}
+
+void RowGatherer::GatherColumn(size_t at, const duckdb::SelectionVector& rows,
+                               size_t count, duckdb::DataChunk& to) {
+  _format.Rows().Gather(_state.row_locations, rows, count,
+                        _state.column_ids[at], to.data[at], rows,
+                        _state.cached_cast_vectors[at].get());
+}
+
+void RowGatherer::GatherTexts(size_t begin, size_t count, size_t column,
+                              size_t words, duckdb::Vector& to) {
   const data_ptr_t* const rows = Rows();
   const size_t offset = _format.Layout().GetOffsets()[column];
   const size_t size = offset + words * sizeof(uint64_t) - 1;
   auto* const texts = FlatVector::GetDataMutable<duckdb::string_t>(to);
-  for (size_t i = 0; i < count; ++i) {
+  for (size_t i = begin; i < begin + count; ++i) {
     texts[i] = {reinterpret_cast<const char*>(rows[i] + offset), rows[i][size]};
   }
   if (!_format.Columns().CanHaveNull()) {
     return;
   }
   auto& validity = FlatVector::ValidityMutable(to);
-  for (size_t i = 0; i < count; ++i) {
+  for (size_t i = begin; i < begin + count; ++i) {
     if (!RowValues::IsValid(reinterpret_cast<uintptr_t>(rows[i]), column)) {
       validity.SetInvalid(i);
     }

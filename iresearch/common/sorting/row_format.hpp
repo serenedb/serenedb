@@ -33,6 +33,7 @@
 #include "iresearch/common/sorting/keyed_rows.hpp"
 #include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/common/type_util.hpp"
+#include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
@@ -40,6 +41,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/ordering/key_plan.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/ordering/tuning.hpp"
 
 namespace irs {
 
@@ -142,7 +144,13 @@ class RowFormat {
   std::vector<ordering::KeyBits::Field> StartFields(
     std::span<const KeyRange> ranges) const;
 
-  void StoreTextWords(const duckdb::DataChunk& rows,
+  size_t RowsTogether() const {
+    return std::clamp<size_t>(ordering::tuning::kRowsTogether / _width,
+                              ordering::tuning::kLeastTogether,
+                              STANDARD_VECTOR_SIZE);
+  }
+
+  void StoreTextWords(const duckdb::DataChunk& rows, size_t begin, size_t count,
                       const duckdb::data_ptr_t* to) const;
 
  private:
@@ -153,6 +161,16 @@ class RowFormat {
 
 size_t MostMoved(const KeyedRows& rows);
 
+class RowSlices {
+ public:
+  duckdb::SelectionVector Slice(size_t begin, size_t count) {
+    return duckdb::SelectionVector{_rows.data() + begin, count};
+  }
+
+ private:
+  duckdb::SelectionVector _rows{duckdb::idx_t{0}, STANDARD_VECTOR_SIZE};
+};
+
 class RowGatherer {
  public:
   RowGatherer(const RowFormat& format, std::vector<duckdb::column_t> columns);
@@ -161,11 +179,17 @@ class RowGatherer {
   void Gather(size_t count, duckdb::DataChunk& to);
 
  private:
-  void GatherTexts(size_t count, size_t column, size_t words,
+  void GatherSlice(size_t begin, size_t count, duckdb::DataChunk& to);
+  void GatherColumn(size_t at, const duckdb::SelectionVector& rows,
+                    size_t count, duckdb::DataChunk& to);
+  void GatherTexts(size_t begin, size_t count, size_t column, size_t words,
                    duckdb::Vector& to);
 
   const RowFormat& _format;
   duckdb::TupleDataChunkState _state;
+  std::vector<uint32_t> _sliced;
+  std::vector<uint32_t> _nested;
+  RowSlices _slices;
 };
 
 class RowCopier {

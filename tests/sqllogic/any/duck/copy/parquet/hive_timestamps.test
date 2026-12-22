@@ -1,5 +1,8 @@
 control substitution on
 
+statement ok
+SET threads = 1;
+
 # description: Prefer strict hive timestamps to dates
 
 skipif postgres

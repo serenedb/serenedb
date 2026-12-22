@@ -48,3 +48,8 @@ count
 6
 
 endloop
+
+system ok
+rm '$__TEST_DIR__/server.url'
+
+wait

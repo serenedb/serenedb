@@ -20,6 +20,7 @@ add_library(
     presorted_merge_test.cpp
     key_columns_test.cpp
     sort_test.cpp
+    rank_selection_test.cpp
     json_serde_test.cpp
     json_serde_types_test.cpp
     lifecycle_test.cpp

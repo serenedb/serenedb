@@ -1212,6 +1212,9 @@ private:
 					return Failed(TextFailure::SYNTAX, ptr - value);
 				}
 				ptr++;
+				if (ptr != end && (*ptr == '+' || *ptr == '-' || absl::ascii_isspace(*ptr))) {
+					return Failed(TextFailure::SYNTAX, ptr - value);
+				}
 			}
 			if (STRICT && LeadingZero(ptr, end - ptr)) {
 				return Failed(TextFailure::SYNTAX, ptr + 1 - value);

@@ -13,28 +13,28 @@ namespace duckdb {
 
 struct LeftRightUnicode {
 	template <class TA, class TR>
-	static inline TR Operation(TA input) {
+	static inline TR Operation(const TA &input) {
 		return Length<TA, TR>(input);
 	}
 
-	static string_t Substring(Vector &result, string_t input, int64_t offset, int64_t length) {
+	static string_t Substring(Vector &result, const string_t &input, int64_t offset, int64_t length) {
 		return SubstringUnicode(result, input, offset, length);
 	}
 };
 
 struct LeftRightGrapheme {
 	template <class TA, class TR>
-	static inline TR Operation(TA input) {
+	static inline TR Operation(const TA &input) {
 		return GraphemeCount<TA, TR>(input);
 	}
 
-	static string_t Substring(Vector &result, string_t input, int64_t offset, int64_t length) {
+	static string_t Substring(Vector &result, const string_t &input, int64_t offset, int64_t length) {
 		return SubstringGrapheme(result, input, offset, length);
 	}
 };
 
 template <class OP>
-static string_t LeftScalarFunction(Vector &result, const string_t str, int64_t pos) {
+static string_t LeftScalarFunction(Vector &result, const string_t &str, int64_t pos) {
 	if (pos >= 0) {
 		return OP::Substring(result, str, 1, pos);
 	}
@@ -50,7 +50,8 @@ static void LeftFunction(DataChunk &args, ExpressionState &state, Vector &result
 	const auto &pos_vec = args.data[1];
 
 	BinaryExecutor::Execute<string_t, int64_t, string_t>(
-	    str_vec, pos_vec, result, [&](string_t str, int64_t pos) { return LeftScalarFunction<OP>(result, str, pos); });
+	    str_vec, pos_vec, result,
+	    [&](const string_t &str, int64_t pos) { return LeftScalarFunction<OP>(result, str, pos); });
 	StringVector::AddHeapReference(result, str_vec);
 }
 
@@ -91,7 +92,7 @@ ScalarFunction LeftGraphemeFun::GetFunction() {
 }
 
 template <class OP>
-static string_t RightScalarFunction(Vector &result, const string_t str, int64_t pos) {
+static string_t RightScalarFunction(Vector &result, const string_t &str, int64_t pos) {
 	int64_t num_characters = OP::template Operation<string_t, int64_t>(str);
 	if (pos >= 0) {
 		int64_t len = std::min<int64_t>(num_characters, pos);
@@ -112,7 +113,8 @@ static void RightFunction(DataChunk &args, ExpressionState &state, Vector &resul
 	const auto &str_vec = args.data[0];
 	const auto &pos_vec = args.data[1];
 	BinaryExecutor::Execute<string_t, int64_t, string_t>(
-	    str_vec, pos_vec, result, [&](string_t str, int64_t pos) { return RightScalarFunction<OP>(result, str, pos); });
+	    str_vec, pos_vec, result,
+	    [&](const string_t &str, int64_t pos) { return RightScalarFunction<OP>(result, str, pos); });
 	StringVector::AddHeapReference(result, str_vec);
 }
 

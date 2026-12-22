@@ -1,0 +1,60 @@
+# encode and decode write and read PostgreSQL's hex, base64 and escape formats.
+
+query
+SELECT encode('\x01091f7f'::bytea, 'escape') = chr(1) || chr(9) || chr(31) || chr(127) AS control,
+  encode('\x00415c80ff'::bytea, 'escape') AS escaped, encode(''::bytea, 'escape') = '' AS empty;
+----
+control	escaped	empty
+t	\\000A\\\\\\200\\377	t
+
+
+query
+SELECT n, length(encode(repeat('a', n)::bytea, 'base64')) AS size,
+  position(chr(10) IN encode(repeat('a', n)::bytea, 'base64')) AS first_break,
+  right(encode(repeat('a', n)::bytea, 'base64'), 1) = chr(10) AS break_last,
+  decode(encode(repeat('a', n)::bytea, 'base64'), 'base64') = repeat('a', n)::bytea AS same
+FROM (VALUES (0), (1), (56), (57), (58), (60), (114), (115), (1000)) v(n) ORDER BY n;
+----
+n	size	first_break	break_last	same
+0	0	0	f	t
+1	4	0	f	t
+56	76	0	f	t
+57	77	77	t	t
+58	81	77	f	t
+60	81	77	f	t
+114	154	77	t	t
+115	158	77	f	t
+1000	1353	77	f	t
+
+
+query
+SELECT decode('48 65', 'hex')::text AS spaced, decode(E' 48\n65\t6c\r6C ', 'hex')::text AS lines, decode(' ', 'hex')::text AS blank;
+----
+spaced	lines	blank
+\\x4865	\\x48656c6c	\\x
+
+
+query
+SELECT encode('\x41'::bytea, 'HEX') AS hex, encode('\x41'::bytea, 'Base64') AS base64, encode('\x41'::bytea, 'ESCAPE') AS escape,
+  decode('41', 'Hex')::text AS from_hex, decode('QQ==', 'BASE64')::text AS from_base64;
+----
+hex	base64	escape	from_hex	from_base64
+41	QQ==	A	\\x41	\\x41
+
+
+statement error
+SELECT decode('4 8', 'hex');
+----
+<REGEX>:.*invalid hexadecimal d.*
+
+
+statement error
+SELECT decode('48 6', 'hex');
+----
+<REGEX>:.*invalid hexadecimal d.*
+
+
+statement error
+SELECT encode('\x41'::bytea, 'hexa');
+----
+db error: ERROR: unrecognized encoding: "hexa"

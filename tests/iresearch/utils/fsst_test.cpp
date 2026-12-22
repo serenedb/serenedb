@@ -24,7 +24,9 @@
 #include <iresearch/utils/fsst12.hpp>
 #include <memory>
 #include <random>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "tests_shared.hpp"
@@ -98,6 +100,68 @@ Compressed Compress8(const irs::fsst::Encoder& encoder, const Rows& rows,
   return c;
 }
 
+size_t DecodeInBatches(const irs::fsst::Decoder& decoder, const Rows& rows,
+                       const Compressed& c, const std::vector<uint32_t>& gaps) {
+  const size_t n = rows.values.size();
+  const std::vector<uint32_t> sizes(c.lengths.begin(), c.lengths.end());
+  size_t codes = 0;
+  size_t capacity = rows.total;
+  for (size_t i = 0; i < n; ++i) {
+    codes += sizes[i];
+    capacity += gaps[i];
+  }
+  const std::vector<uint8_t> in(c.out.begin(), c.out.begin() + codes);
+  std::vector<uint8_t> out(capacity + irs::fsst::kOutputSlack);
+  std::vector<uint32_t> ends(n);
+  size_t batched = 0;
+  size_t read = 0;
+  size_t written = 0;
+  for (size_t first = 0; first < n;) {
+    const auto done = irs::fsst::DecompressStrings(
+      decoder, std::span{in}.subspan(read), std::span{sizes}.subspan(first),
+      gaps.data() + first, out.data() + written, capacity - written,
+      ends.data());
+    if (done.strings == 0) {
+      read += sizes[first];
+      written += gaps[first] + rows.lengths[first];
+      ++first;
+      continue;
+    }
+    size_t end = 0;
+    for (size_t i = 0; i < done.strings; ++i) {
+      const auto& want = rows.values[first + i];
+      const size_t begin = end + gaps[first + i];
+      end = begin + want.size();
+      EXPECT_EQ(ends[i], end);
+      EXPECT_EQ(std::string_view(
+                  reinterpret_cast<const char*>(out.data()) + written + begin,
+                  want.size()),
+                want);
+    }
+    EXPECT_EQ(done.written, end);
+    if (testing::Test::HasFailure()) {
+      return batched;
+    }
+    batched += done.strings;
+    first += done.strings;
+    read += done.read;
+    written += done.written;
+  }
+  EXPECT_EQ(read, codes);
+  EXPECT_EQ(written, capacity);
+  return batched;
+}
+
+std::vector<uint32_t> Gaps(uint32_t seed, size_t n, uint32_t one_in,
+                           uint32_t max) {
+  std::mt19937 rng{seed};
+  std::vector<uint32_t> gaps(n);
+  for (auto& gap : gaps) {
+    gap = rng() % one_in == 0 ? rng() % (max + 1) : 0;
+  }
+  return gaps;
+}
+
 void RoundTrip8(const std::vector<std::string>& values,
                 const std::vector<std::string>& train) {
   const Rows rows{values};
@@ -148,6 +212,13 @@ void RoundTrip8(const std::vector<std::string>& values,
       ASSERT_EQ(
         std::memcmp(out.data(), want.data(), std::min(got, want.size())), 0);
     }
+  }
+  const size_t n = rows.values.size();
+  for (const auto& gaps :
+       {std::vector<uint32_t>(n, 0), std::vector<uint32_t>(n, 23),
+        Gaps(1, n, 16, 8), Gaps(2, n, 1, 60), Gaps(3, n, 4, 70000)}) {
+    DecodeInBatches(decoder, rows, c, gaps);
+    ASSERT_FALSE(testing::Test::HasFailure());
   }
 }
 
@@ -237,6 +308,103 @@ TEST(fsst_test, a_dangling_escape_is_corrupt) {
       irs::fsst::DecompressPrefix(decoder, in.data(), at + 1, out.data(), 512),
       irs::fsst::kCorrupt);
     in[at] = 0;
+  }
+}
+
+TEST(fsst_test, repeated_strings_decode_in_batches) {
+  auto values = Phrases(20, 200);
+  for (size_t i = 0; i < values.size(); ++i) {
+    if (i % 20 != 0) {
+      values[i].clear();
+    }
+  }
+  const Rows rows{values};
+  const auto encoder = irs::fsst::Train(rows.values.size(), rows.lengths.data(),
+                                        rows.starts.data());
+  uint8_t table[irs::fsst::kMaxTableSize];
+  const size_t table_size = irs::fsst::Export(*encoder, table);
+  irs::fsst::Decoder decoder;
+  ASSERT_EQ(irs::fsst::Import(decoder, table, table_size), table_size);
+  const auto c = Compress8(*encoder, rows, 7 + 2 * rows.total);
+  ASSERT_EQ(c.done, rows.values.size());
+  EXPECT_EQ(DecodeInBatches(decoder, rows, c, std::vector<uint32_t>(200, 0)),
+            200);
+  for (const uint32_t gap : {1, 9, 10, 23, 24, 191, 192, 255, 256}) {
+    DecodeInBatches(decoder, rows, c, std::vector<uint32_t>(200, gap));
+    ASSERT_FALSE(HasFailure()) << gap;
+  }
+}
+
+TEST(fsst_test, a_batch_ends_before_a_string_that_does_not_fit) {
+  const Rows rows{Phrases(21, 128)};
+  const auto encoder = irs::fsst::Train(rows.values.size(), rows.lengths.data(),
+                                        rows.starts.data());
+  uint8_t table[irs::fsst::kMaxTableSize];
+  const size_t table_size = irs::fsst::Export(*encoder, table);
+  irs::fsst::Decoder decoder;
+  ASSERT_EQ(irs::fsst::Import(decoder, table, table_size), table_size);
+  const auto c = Compress8(*encoder, rows, 7 + 2 * rows.total);
+  ASSERT_EQ(c.done, rows.values.size());
+  std::vector<uint32_t> sizes(c.lengths.begin(), c.lengths.end());
+  std::vector<uint32_t> ends(sizes.size());
+  std::vector<uint8_t> out(1 << 20);
+  const auto decode = [&](size_t strings, const std::vector<uint32_t>& gaps) {
+    return irs::fsst::DecompressStrings(
+      decoder, c.out, std::span{sizes}.first(strings), gaps.data(), out.data(),
+      out.size() - irs::fsst::kOutputSlack, ends.data());
+  };
+  std::vector<uint32_t> gaps(sizes.size());
+  EXPECT_EQ(decode(128, gaps).strings, 128);
+  EXPECT_EQ(decode(16, gaps).strings, 16);
+  EXPECT_EQ(decode(15, gaps).strings, 0);
+  gaps[40] = 192;
+  EXPECT_EQ(decode(128, gaps).strings, 40);
+  gaps[40] = 191;
+  EXPECT_EQ(decode(128, gaps).strings, 128);
+  gaps[40] = 0;
+  gaps[15] = 192;
+  EXPECT_EQ(decode(128, gaps).strings, 0);
+  gaps[15] = 0;
+  sizes[60] = 5000;
+  sizes.resize(512);
+  gaps.resize(512);
+  ends.resize(512);
+  EXPECT_EQ(decode(512, gaps).strings, 60);
+}
+
+TEST(fsst_test, a_corrupt_batch_is_reported) {
+  const Rows rows{Phrases(22, 64)};
+  const auto encoder = irs::fsst::Train(rows.values.size(), rows.lengths.data(),
+                                        rows.starts.data());
+  uint8_t table[irs::fsst::kMaxTableSize];
+  const size_t table_size = irs::fsst::Export(*encoder, table);
+  irs::fsst::Decoder decoder;
+  ASSERT_EQ(irs::fsst::Import(decoder, table, table_size), table_size);
+  std::vector<uint32_t> ends(64);
+  const std::vector<uint32_t> sizes(64, 5);
+  const std::vector<uint32_t> gaps(64, 0);
+  const auto decode = [&](const std::vector<uint8_t>& in, size_t capacity) {
+    std::vector<uint8_t> out(capacity + irs::fsst::kOutputSlack);
+    return irs::fsst::DecompressStrings(decoder, in, sizes, gaps.data(),
+                                        out.data(), capacity, ends.data());
+  };
+  std::vector<uint8_t> in(320, 0);
+  const auto whole = decode(in, 4096);
+  ASSERT_EQ(whole.strings, 64);
+  ASSERT_LE(whole.written, 4096);
+  EXPECT_EQ(decode(in, whole.written).written, whole.written);
+  EXPECT_EQ(decode(in, whole.written - 1).written, irs::fsst::kCorrupt);
+  in.pop_back();
+  EXPECT_EQ(decode(in, 4096).written, irs::fsst::kCorrupt);
+  in.push_back(0);
+  for (const size_t string : {0, 5, 6, 12, 31, 63}) {
+    auto escaped = in;
+    escaped[string * 5 + 4] = irs::fsst::kEscape;
+    EXPECT_EQ(decode(escaped, 4096).written, irs::fsst::kCorrupt) << string;
+    escaped[string * 5 + 3] = irs::fsst::kEscape;
+    EXPECT_NE(decode(escaped, 4096).written, irs::fsst::kCorrupt) << string;
+    escaped[string * 5 + 2] = irs::fsst::kEscape;
+    EXPECT_EQ(decode(escaped, 4096).written, irs::fsst::kCorrupt) << string;
   }
 }
 

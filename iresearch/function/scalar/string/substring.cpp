@@ -93,7 +93,7 @@ static bool SubstringASCIIBounds(int64_t input_size, int64_t offset, int64_t len
 	return start < end;
 }
 
-string_t SubstringASCII(Vector &result, string_t input, int64_t offset, int64_t length) {
+string_t SubstringASCII(Vector &result, const string_t &input, int64_t offset, int64_t length) {
 	auto input_data = input.GetData();
 	auto input_size = input.GetSize();
 
@@ -106,7 +106,7 @@ string_t SubstringASCII(Vector &result, string_t input, int64_t offset, int64_t 
 	return SubstringSlice(input_data, start, UnsafeNumericCast<int64_t>(end - start));
 }
 
-string_t SubstringUnicode(Vector &result, string_t input, int64_t offset, int64_t length) {
+string_t SubstringUnicode(Vector &result, const string_t &input, int64_t offset, int64_t length) {
 	auto input_data = input.GetData();
 	auto input_size = input.GetSize();
 
@@ -194,7 +194,7 @@ string_t SubstringUnicode(Vector &result, string_t input, int64_t offset, int64_
 	                      UnsafeNumericCast<int64_t>(end_pos - start_pos));
 }
 
-string_t SubstringGrapheme(Vector &result, string_t input, int64_t offset, int64_t length) {
+string_t SubstringGrapheme(Vector &result, const string_t &input, int64_t offset, int64_t length) {
 	auto input_data = input.GetData();
 	auto input_size = input.GetSize();
 
@@ -251,13 +251,13 @@ string_t SubstringGrapheme(Vector &result, string_t input, int64_t offset, int64
 namespace {
 
 struct SubstringUnicodeOp {
-	static string_t Substring(Vector &result, string_t input, int64_t offset, int64_t length) {
+	static string_t Substring(Vector &result, const string_t &input, int64_t offset, int64_t length) {
 		return SubstringUnicode(result, input, offset, length);
 	}
 };
 
 struct SubstringGraphemeOp {
-	static string_t Substring(Vector &result, string_t input, int64_t offset, int64_t length) {
+	static string_t Substring(Vector &result, const string_t &input, int64_t offset, int64_t length) {
 		return SubstringGrapheme(result, input, offset, length);
 	}
 };
@@ -271,12 +271,12 @@ void SubstringFunction(DataChunk &args, ExpressionState &state, Vector &result) 
 
 		TernaryExecutor::Execute<string_t, int64_t, int64_t, string_t>(
 		    input_vector, offset_vector, length_vector, result,
-		    [&](string_t input_string, int64_t offset, int64_t length) {
+		    [&](const string_t &input_string, int64_t offset, int64_t length) {
 			    return OP::Substring(result, input_string, offset, length);
 		    });
 	} else {
 		BinaryExecutor::Execute<string_t, int64_t, string_t>(
-		    input_vector, offset_vector, result, [&](string_t input_string, int64_t offset) {
+		    input_vector, offset_vector, result, [&](const string_t &input_string, int64_t offset) {
 			    return OP::Substring(result, input_string, offset, NumericLimits<uint32_t>::Maximum());
 		    });
 	}
@@ -291,12 +291,12 @@ void SubstringFunctionASCII(DataChunk &args, ExpressionState &state, Vector &res
 
 		TernaryExecutor::Execute<string_t, int64_t, int64_t, string_t>(
 		    input_vector, offset_vector, length_vector, result,
-		    [&](string_t input_string, int64_t offset, int64_t length) {
+		    [&](const string_t &input_string, int64_t offset, int64_t length) {
 			    return SubstringASCII(result, input_string, offset, length);
 		    });
 	} else {
 		BinaryExecutor::Execute<string_t, int64_t, string_t>(
-		    input_vector, offset_vector, result, [&](string_t input_string, int64_t offset) {
+		    input_vector, offset_vector, result, [&](const string_t &input_string, int64_t offset) {
 			    return SubstringASCII(result, input_string, offset, NumericLimits<uint32_t>::Maximum());
 		    });
 	}

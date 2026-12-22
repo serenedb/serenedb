@@ -13,6 +13,7 @@
 #include "iresearch/common/enums/filter_reorder.hpp"
 #include "iresearch/common/random_engine.hpp"
 #include <memory>
+#include <optional>
 #include <utility>
 #include "iresearch/common/time_point.hpp"
 
@@ -39,7 +40,7 @@ public:
 public:
 	void AdaptRuntimeStatistics(double duration);
 
-	bool Remap(const TableFilterSet &new_filters, std::vector<idx_t> new_ids);
+	bool Remap(const TableFilterSet &new_filters, std::vector<idx_t> &new_ids);
 
 	AdaptiveFilterState BeginFilter() const;
 	void EndFilter(AdaptiveFilterState state);
@@ -49,12 +50,11 @@ public:
 	}
 
 	void SetLogger(std::shared_ptr<Logger> logger, std::string file_path = "",
-	               AdaptiveFilterSource source = AdaptiveFilterSource::INITIAL,
-	               const std::vector<idx_t> &filter_identities = {});
+	               AdaptiveFilterSource source = AdaptiveFilterSource::INITIAL);
 
 private:
-	std::vector<std::pair<std::string, std::string>> BuildInitInfo(AdaptiveFilterSource source,
-	                                           const std::vector<idx_t> &filter_identities) const;
+	std::vector<std::pair<std::string, std::string>>
+	BuildOrderInfo(std::optional<AdaptiveFilterSource> source = {}) const;
 	bool CanSwap(idx_t idx) const;
 
 private:

@@ -105,7 +105,7 @@ void IslamicCivilCalendar::HandleComputeFields(int32_t julian_day) {
 	const auto days = int64_t(julian_day) - GetEpoch();
 	const auto year = FloorDiv::Divide(30 * days + 10646, int64_t(10631));
 	auto month = int32_t(std::ceil((double(days) - 29 - double(YearStart(int32_t(year)))) / 29.5));
-	month = MinValue(month, 11);
+	month = std::min(month, 11);
 
 	const auto dom = (days - MonthStart(int32_t(year), month)) + 1;
 	const auto doy = (days - MonthStart(int32_t(year), 0)) + 1;

@@ -177,8 +177,8 @@ std::unique_ptr<LogicalOperator> Binder::PlanLateralAliases(BoundSelectNode &sta
 			}
 			const auto source = reference.binding.column_index.GetIndex();
 			referenced[source] = true;
-			levels[i] = MaxValue(levels[i], levels[source] + 1);
-			level_count = MaxValue(level_count, levels[source] + 1);
+			levels[i] = std::max(levels[i], levels[source] + 1);
+			level_count = std::max(level_count, levels[source] + 1);
 		}
 	}
 

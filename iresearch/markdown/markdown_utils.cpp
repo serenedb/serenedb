@@ -96,7 +96,7 @@ public:
 			return ptr;
 		}
 		auto result = Allocate(size);
-		memcpy(result, ptr, MinValue(old_size, size));
+		memcpy(result, ptr, std::min(old_size, size));
 		return result;
 	}
 
@@ -145,8 +145,8 @@ private:
 			chunks[current].used = 0;
 			return;
 		}
-		const size_t grown = chunks.empty() ? FIRST_CHUNK_BYTES : MinValue(chunks.back().size * 2, MAX_CHUNK_BYTES);
-		const size_t size = MaxValue(total, grown);
+		const size_t grown = chunks.empty() ? FIRST_CHUNK_BYTES : std::min(chunks.back().size * 2, MAX_CHUNK_BYTES);
+		const size_t size = std::max(total, grown);
 		Chunk chunk {static_cast<uint8_t *>(Chunks().calloc(1, size)), size, 0};
 		retained += size;
 		if (next < chunks.size()) {

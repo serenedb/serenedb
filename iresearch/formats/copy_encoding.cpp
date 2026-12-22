@@ -66,7 +66,7 @@ CopyEncoder::CopyEncoder(TextEncoding encoding_p) : encoding(encoding_p) {
 void CopyEncoder::Encode(std::string_view input, std::string &out) {
 	if (!carry.empty()) {
 		const idx_t length = irs::utf8_utils::ClassifyLead(static_cast<uint8_t>(carry[0])).claimed;
-		const idx_t take = MinValue<idx_t>(length - carry.size(), input.size());
+		const idx_t take = std::min<idx_t>(length - carry.size(), input.size());
 		carry.append(input.data(), take);
 		input.remove_prefix(take);
 		if (carry.size() < length) {

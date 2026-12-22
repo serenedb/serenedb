@@ -281,7 +281,7 @@ std::string CopyInvalidUtf8(std::string_view bytes) {
 		offset = valid;
 		length = irs::utf8_utils::ClassifyLead(static_cast<uint8_t>(bytes[offset])).claimed;
 	}
-	const auto invalid = bytes.substr(offset, MinValue<idx_t>(offset + length, bytes.size()) - offset);
+	const auto invalid = bytes.substr(offset, std::min<idx_t>(offset + length, bytes.size()) - offset);
 	return absl::StrCat("invalid byte sequence for encoding \"UTF8\":",
 	                    absl::StrJoin(invalid, "", [](std::string *out, char byte) {
 		                    absl::StrAppend(out, " 0x", absl::Hex(static_cast<uint8_t>(byte), absl::kZeroPad2));

@@ -112,7 +112,7 @@ void Function(ClientContext &context, TableFunctionInput &input, DataChunk &outp
 		std::vector<Value> path;
 		CollectMetadata(factory.reader->GetBaseSchema(), path, state.rows);
 	}
-	idx_t count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, state.rows.size() - state.next_row);
+	idx_t count = std::min<idx_t>(STANDARD_VECTOR_SIZE, state.rows.size() - state.next_row);
 	output.data[0].Reference(Value(state.file_name), count_t(count));
 	auto keys = FlatVector::Writer<string_t>(output.data[2], count);
 	auto values = FlatVector::Writer<string_t>(output.data[3], count);

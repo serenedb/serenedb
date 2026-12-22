@@ -26,7 +26,7 @@ VectorStructBuffer::VectorStructBuffer(std::vector<Vector> children_p, capacity_
 
 VectorStructBuffer::VectorStructBuffer(VectorStructBuffer &other, const SelectionVector &sel, count_t count)
     : VectorBuffer(VectorType::FLAT_VECTOR, VectorBufferType::STRUCT_BUFFER, count),
-      capacity(MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE)) {
+      capacity(std::max<idx_t>(count, STANDARD_VECTOR_SIZE)) {
 	auto &other_vector = other.children;
 	for (auto &child_vector : other_vector) {
 		children.emplace_back(child_vector, sel, count);

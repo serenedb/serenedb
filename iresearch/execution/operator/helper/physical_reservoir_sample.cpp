@@ -101,7 +101,7 @@ ProgressData PhysicalReservoirSample::GetProgress(ClientContext &context, Global
 	if (total_rows == 0) {
 		return ProgressData {0.0, 1.0, false};
 	}
-	auto rows_scanned = MinValue<idx_t>(state.rows_scanned.load(std::memory_order_relaxed), total_rows);
+	auto rows_scanned = std::min<idx_t>(state.rows_scanned.load(std::memory_order_relaxed), total_rows);
 	return ProgressData {double(rows_scanned), double(total_rows), false};
 }
 

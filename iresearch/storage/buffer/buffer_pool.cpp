@@ -267,7 +267,7 @@ BufferPool::EvictionResult BufferPool::EvictObjectCacheEntries(MemoryTag tag, id
 		}
 		// Break if all entries cannot be evicted.
 		if (object_cache->IsEmpty() ||
-		    object_cache->EvictToReduceMemory(MaxValue(extra_memory, used - memory_limit)) == 0) {
+		    object_cache->EvictToReduceMemory(std::max(extra_memory, used - memory_limit)) == 0) {
 			break;
 		}
 	}

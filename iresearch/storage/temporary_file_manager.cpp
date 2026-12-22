@@ -469,7 +469,7 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_
 	auto stored_size = buffer.AllocSize();
 	if (used_size.IsValid()) {
 		memset(buffer.InternalBuffer(), 0, header_size);
-		stored_size = MinValue(header_size + used_size.GetIndex(), stored_size);
+		stored_size = std::min(header_size + used_size.GetIndex(), stored_size);
 	}
 	const auto adaptivity_idx = TaskScheduler::GetEstimatedCPUId() % COMPRESSION_ADAPTIVITIES;
 	auto &compression_adaptivity = compression_adaptivities[adaptivity_idx];

@@ -739,7 +739,7 @@ void WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManife
 	auto local_state = copy.copy_to_initialize_local(execution_context, *bind_data);
 
 	for (idx_t offset = 0; offset < manifest_files.size(); offset += STANDARD_VECTOR_SIZE) {
-		const auto chunk_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, manifest_files.size() - offset);
+		const auto chunk_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, manifest_files.size() - offset);
 		if (offset > 0) {
 			data.Reset();
 		}

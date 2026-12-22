@@ -393,7 +393,7 @@ int64_t ImplicitCastToUnionMember(const LogicalType &from, const LogicalType &to
 		auto target_cost = CastRules::ImplicitCast(from, target_member);
 		if (target_cost != -1) {
 			found = true;
-			cost = MinValue(cost, target_cost);
+			cost = std::min(cost, target_cost);
 		}
 	}
 	return found ? cost : -1;
@@ -551,7 +551,7 @@ static int64_t ImplicitCastBaseType(const LogicalType &from, const LogicalType &
 					auto &to_member_type = UnionType::GetMemberType(to, to_member_idx);
 
 					auto child_cost = CastRules::ImplicitCast(from_member_type, to_member_type);
-					cost = MaxValue(cost, child_cost);
+					cost = std::max(cost, child_cost);
 					found = true;
 					break;
 				}
@@ -614,7 +614,7 @@ static int64_t ImplicitCastBaseType(const LogicalType &from, const LogicalType &
 				if (child_cost == -1) {
 					return -1;
 				}
-				cost = MaxValue(cost, child_cost);
+				cost = std::max(cost, child_cost);
 			}
 		} else {
 			// Match the source members to the target members by position
@@ -625,7 +625,7 @@ static int64_t ImplicitCastBaseType(const LogicalType &from, const LogicalType &
 				if (child_cost == -1) {
 					return -1;
 				}
-				cost = MaxValue(cost, child_cost);
+				cost = std::max(cost, child_cost);
 			}
 		}
 		return cost;

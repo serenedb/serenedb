@@ -2023,7 +2023,7 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformAnonymousParam
 
 	// Register it
 	transformer.SetParam(identifier, known_param_index, PreparedParamType::AUTO_INCREMENT);
-	transformer.SetParamCount(MaxValue<idx_t>(transformer.ParamCount(), known_param_index));
+	transformer.SetParamCount(std::max<idx_t>(transformer.ParamCount(), known_param_index));
 	transformer.has_anonymous_parameters = true;
 
 	expr->IdentifierMutable() = std::move(identifier);
@@ -2065,7 +2065,7 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformQuestionMarkNu
 	}
 
 	expr->IdentifierMutable() = std::move(identifier);
-	transformer.SetParamCount(MaxValue<idx_t>(transformer.ParamCount(), known_param_index));
+	transformer.SetParamCount(std::max<idx_t>(transformer.ParamCount(), known_param_index));
 	return std::move(expr);
 }
 
@@ -2086,7 +2086,7 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNumberedParame
 	}
 
 	expr->IdentifierMutable() = std::move(identifier);
-	transformer.SetParamCount(MaxValue<idx_t>(transformer.ParamCount(), known_param_index));
+	transformer.SetParamCount(std::max<idx_t>(transformer.ParamCount(), known_param_index));
 	transformer.has_anonymous_parameters = true;
 	return std::move(expr);
 }
@@ -2108,7 +2108,7 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformColLabelParame
 	}
 
 	expr->IdentifierMutable() = Identifier(identifier);
-	transformer.SetParamCount(MaxValue<idx_t>(transformer.ParamCount(), known_param_index));
+	transformer.SetParamCount(std::max<idx_t>(transformer.ParamCount(), known_param_index));
 	return std::move(expr);
 }
 

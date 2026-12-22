@@ -141,12 +141,12 @@ double CSVFileScan::GetProgressInFile(ClientContext &context) {
 		auto decompressed_bytes = file_handle.UncompressedBytesRead();
 		double parsed_fraction = 0;
 		if (decompressed_bytes > 0) {
-			parsed_fraction = MinValue<double>(static_cast<double>(bytes_read.load(std::memory_order_relaxed)) /
-			                                       static_cast<double>(decompressed_bytes),
-			                                   1.0);
+			parsed_fraction = std::min<double>(1.0,
+			                                   static_cast<double>(bytes_read.load(std::memory_order_relaxed)) /
+			                                       static_cast<double>(decompressed_bytes));
 		}
 		auto progress = compressed_progress.Update(
-		    ProgressData {MinValue<double>(decompressed_fraction, 1.0) * parsed_fraction, 1.0, false});
+		    ProgressData {std::min<double>(1.0, decompressed_fraction) * parsed_fraction, 1.0, false});
 		return progress.done * 100.0;
 	}
 	return static_cast<double>(bytes_read.load(std::memory_order_relaxed)) / static_cast<double>(file_size) * 100.0;

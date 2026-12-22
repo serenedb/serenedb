@@ -22,7 +22,7 @@
 namespace duckdb {
 
 inline std::unique_ptr<NodeStatistics> EstimateRows(idx_t file_size, idx_t bytes_per_row) {
-	return std::make_unique<NodeStatistics>(MaxValue<idx_t>(file_size / MaxValue<idx_t>(bytes_per_row, 1), 1));
+	return std::make_unique<NodeStatistics>(std::max<idx_t>(file_size / std::max<idx_t>(bytes_per_row, 1), 1));
 }
 
 class FileRowSource : public RowSource {

@@ -117,10 +117,10 @@ ScanReadAhead::ScanReadAhead(ClientContext &context, idx_t read_ahead_depth_p, i
     : context(context), read_ahead_depth(read_ahead_depth_p), min_job_bytes(min_job_bytes_p),
       memory_governor(std::move(memory_governor_p)),
       open_window(
-          MaxValue<idx_t>(TaskScheduler::QueryAsyncThreads(context) * 2, memory_governor ? 0 : read_ahead_depth)) {
+          std::max<idx_t>(TaskScheduler::QueryAsyncThreads(context) * 2, memory_governor ? 0 : read_ahead_depth)) {
 	D_ASSERT(read_ahead_depth_p > 0);
 	if (memory_governor) {
-		memory_governor->UpdateReservation(MaxValue<idx_t>(min_job_bytes, 1));
+		memory_governor->UpdateReservation(std::max<idx_t>(min_job_bytes, 1));
 	}
 	backlog_budget = memory_governor ? memory_governor->BackpressureBudget() : NumericLimits<idx_t>::Maximum();
 	executor = std::make_shared<TaskExecutor>(context, TaskSchedulerType::ASYNC);
@@ -280,7 +280,7 @@ void ScanReadAhead::PushJob(std::unique_ptr<ScanReadAheadJob> job, std::vector<s
 		job->io_bytes += task->GetIOSize();
 		read_tasks.push_back(std::make_unique<ReadAheadIOTask>(*executor, std::move(task), completion));
 	}
-	job->io_bytes = MaxValue<idx_t>(job->io_bytes, min_job_bytes);
+	job->io_bytes = std::max<idx_t>(job->io_bytes, min_job_bytes);
 	pending_io_bytes += job->io_bytes;
 	// schedule the reads detached on the async pool right away, logged under their own label
 	if (!read_tasks.empty()) {

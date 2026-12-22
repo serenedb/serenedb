@@ -103,7 +103,7 @@ private:
 		if (!slot.computed || (exact && entry.computed)) {
 			slot = entry;
 		}
-		const idx_t known = MinValue<idx_t>(range_count, transfers.size());
+		const idx_t known = std::min<idx_t>(range_count, transfers.size());
 		while (resolved < known) {
 			const auto &current = starts[resolved];
 			const auto &found = transfers[resolved][current.Origin()];

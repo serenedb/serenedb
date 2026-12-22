@@ -141,7 +141,7 @@ SequenceData SequenceCatalogEntry::Restarted(RestartSequenceInfo &info) const {
 		                            result.max_value);
 	}
 	if (info.bind_mode != AlterBindMode::SKIP_BINDING) {
-		info.usage_count = MaxValue<uint64_t>(result.usage_count + Block(), state->reserved_usage_count) + 1;
+		info.usage_count = std::max<uint64_t>(result.usage_count + Block(), state->reserved_usage_count) + 1;
 	}
 	result.usage_count = info.usage_count;
 	result.counter = counter;
@@ -194,7 +194,7 @@ static SequenceData LogAhead(SequenceData data, idx_t steps) {
 			                (data.increment > 0 ? increment : -increment) +
 			            1;
 		}
-		auto taken = MinValue<hugeint_t>(available, Hugeint::Convert(steps));
+		auto taken = std::min<hugeint_t>(available, Hugeint::Convert(steps));
 		if (!Hugeint::TryCast<int64_t>(counter + taken * increment, data.counter)) {
 			data.counter = bound;
 		}
@@ -216,8 +216,8 @@ idx_t SequenceCatalogEntry::Block() const {
 	static constexpr idx_t LOG_AHEAD_VALUES = 32;
 	static constexpr idx_t MAX_LOG_AHEAD_VALUES = 4096;
 	const auto grown = NextPowerOfTwo(state->data.usage_count / 16);
-	const auto block = MinValue<idx_t>(MaxValue<idx_t>(LOG_AHEAD_VALUES, grown), MAX_LOG_AHEAD_VALUES);
-	return MaxValue<idx_t>(block, state->data.cache);
+	const auto block = std::min<idx_t>(std::max<idx_t>(LOG_AHEAD_VALUES, grown), MAX_LOG_AHEAD_VALUES);
+	return std::max<idx_t>(block, state->data.cache);
 }
 
 void SequenceCatalogEntry::RaiseReserved(uint64_t usage_count, int64_t counter, std::optional<int64_t> last_value) {
@@ -277,7 +277,7 @@ void SequenceCatalogEntry::Fetch(SequenceSessionValue &cached, idx_t needed) {
 void SequenceCatalogEntry::FetchLocked(SequenceSessionValue &cached, idx_t needed) {
 	ThrowIfSuperseded();
 	auto &data = state->data;
-	const auto cache = Committed() ? MaxValue<idx_t>(data.cache, 1) : 1;
+	const auto cache = Committed() ? std::max<idx_t>(data.cache, 1) : 1;
 	const auto count = (needed + cache - 1) / cache * cache;
 	const auto first = data.counter;
 	idx_t taken = 0;
@@ -356,7 +356,7 @@ void SequenceCatalogEntry::NextValues(SequenceSession &session, idx_t count, Seq
 		if (cached.remaining == 0) {
 			Fetch(cached, count - produced);
 		}
-		const auto take = MinValue<idx_t>(cached.remaining, count - produced);
+		const auto take = std::min<idx_t>(cached.remaining, count - produced);
 		if (runs.size == 2) {
 			throw InternalException("Sequence %s handed out a batch in more than two runs", name);
 		}
@@ -407,7 +407,7 @@ int64_t SequenceCatalogEntry::SetValue(int64_t value, bool is_called) {
 			data.last_value.reset();
 		}
 	}
-	data.usage_count = MaxValue(data.usage_count, state->reserved_usage_count) + 1;
+	data.usage_count = std::max(data.usage_count, state->reserved_usage_count) + 1;
 	if (logs_values) {
 		const auto target = data;
 		seqlock.unlock();

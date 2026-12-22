@@ -420,7 +420,7 @@ std::vector<std::string> StringUtil::TopNStrings(std::vector<std::pair<std::stri
 	});
 	std::vector<std::string> result;
 	result.push_back(scores[0].first);
-	for (idx_t i = 1; i < MinValue<idx_t>(scores.size(), n); i++) {
+	for (idx_t i = 1; i < std::min<idx_t>(scores.size(), n); i++) {
 		if (scores[i].second < threshold) {
 			break;
 		}
@@ -498,8 +498,8 @@ idx_t StringUtil::LevenshteinDistance(std::string_view s1_p, std::string_view s2
 			idx_t adjacent_score2 = array.Score(i, j - 1) + 1;
 			idx_t adjacent_score3 = array.Score(i - 1, j - 1) + equal;
 
-			idx_t t = MinValue<idx_t>(adjacent_score1, adjacent_score2);
-			array.Score(i, j) = MinValue<idx_t>(t, adjacent_score3);
+			idx_t t = std::min<idx_t>(adjacent_score1, adjacent_score2);
+			array.Score(i, j) = std::min<idx_t>(t, adjacent_score3);
 		}
 	}
 	return array.Score(len1, len2);

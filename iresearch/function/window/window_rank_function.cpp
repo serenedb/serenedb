@@ -225,7 +225,7 @@ void WindowRankExecutor::GetData(ExecutionContext &context, DataChunk &eval_chun
 			auto peer_begin = FlatVector::GetData<const idx_t>(bounds.data[PEER_BEGIN]);
 			for (idx_t i = 0; i < count; ++i, ++row_idx) {
 				//	Clamp peer to the frame
-				const auto frame_peer_begin = MaxValue(frame_begin[i], peer_begin[i]);
+				const auto frame_peer_begin = std::max(frame_begin[i], peer_begin[i]);
 				rdata.WriteValue(UnsafeNumericCast<int64_t>((frame_peer_begin - frame_begin[i]) + 1));
 			}
 		}
@@ -431,7 +431,7 @@ void WindowPercentRankExecutor::GetData(ExecutionContext &context, DataChunk &ev
 		if (gpeer.token_tree) {
 			for (idx_t i = 0; i < count; ++i, ++row_idx) {
 				const auto begin = frame_begin[i];
-				const auto end = MaxValue(frame_end[i], begin);
+				const auto end = std::max(frame_end[i], begin);
 				const auto rank = gpeer.token_tree->Rank(begin, end, row_idx);
 				rdata.WriteValue(PercentRank(begin, end, rank));
 			}
@@ -440,8 +440,8 @@ void WindowPercentRankExecutor::GetData(ExecutionContext &context, DataChunk &ev
 			auto peer_begin = FlatVector::GetData<const idx_t>(bounds.data[PEER_BEGIN]);
 			for (idx_t i = 0; i < count; ++i, ++row_idx) {
 				const auto begin = frame_begin[i];
-				const auto end = MaxValue(frame_end[i], begin);
-				const auto frame_peer_begin = MaxValue(begin, peer_begin[i]);
+				const auto end = std::max(frame_end[i], begin);
+				const auto frame_peer_begin = std::max(begin, peer_begin[i]);
 				lpeer.rank = (frame_peer_begin - begin) + 1;
 				rdata.WriteValue(PercentRank(begin, end, lpeer.rank));
 			}
@@ -511,7 +511,7 @@ static inline double CumeDist(const idx_t begin, const idx_t end, const idx_t pe
 		return 0;
 	}
 	const auto denom = static_cast<double>(NumericCast<int64_t>(end - begin));
-	const auto num_begin = MaxValue(peer_end, begin);
+	const auto num_begin = std::max(peer_end, begin);
 	const auto num = static_cast<double>(num_begin - begin);
 	return num / denom;
 }
@@ -528,7 +528,7 @@ void WindowCumeDistExecutor::GetData(ExecutionContext &context, DataChunk &eval_
 		if (gpeer.token_tree) {
 			for (idx_t i = 0; i < count; ++i, ++row_idx) {
 				const auto begin = frame_begin[i];
-				const auto end = MaxValue(frame_end[i], begin);
+				const auto end = std::max(frame_end[i], begin);
 				const auto peer_end = gpeer.token_tree->PeerEnd(begin, end, row_idx);
 				rdata.WriteValue(CumeDist(begin, end, peer_end));
 			}
@@ -536,9 +536,9 @@ void WindowCumeDistExecutor::GetData(ExecutionContext &context, DataChunk &eval_
 			auto peer_end = FlatVector::GetData<const idx_t>(bounds.data[PEER_END]);
 			for (idx_t i = 0; i < count; ++i, ++row_idx) {
 				const auto begin = frame_begin[i];
-				const auto end = MaxValue(frame_end[i], begin);
+				const auto end = std::max(frame_end[i], begin);
 				//	Clamp the peer end to the frame
-				const auto frame_peer_end = MinValue(peer_end[i], end);
+				const auto frame_peer_end = std::min(peer_end[i], end);
 				rdata.WriteValue(CumeDist(begin, end, frame_peer_end));
 			}
 		}

@@ -16,7 +16,7 @@ static void LowercaseHexFunction(DataChunk &args, ExpressionState &state, Vector
 		absl::big_endian::Store64(bytes, bits);
 		char buffer[16];
 		absl::BytesToHexStringInternal(bytes, buffer, sizeof(bytes));
-		const idx_t digits = MaxValue<idx_t>(16 - CountZeros<uint64_t>::Leading(bits) / 4, 1);
+		const idx_t digits = std::max<idx_t>(16 - CountZeros<uint64_t>::Leading(bits) / 4, 1);
 		return StringVector::AddString(result, buffer + 16 - digits, digits);
 	});
 }

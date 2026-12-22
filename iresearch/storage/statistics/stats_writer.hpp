@@ -160,16 +160,16 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
 		auto size = value.GetSize();
 #ifdef DUCKDB_DEBUG_NO_INLINE
 		// without inlining a short string only has `size` readable bytes
-		auto copy_count = MinValue<idx_t>(size, StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE);
+		auto copy_count = std::min<idx_t>(size, StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE);
 		if (is_set) {
 			// compare to current min/max
-			auto min_cmp_count = MinValue<idx_t>(copy_count, min_size);
+			auto min_cmp_count = std::min<idx_t>(copy_count, min_size);
 			auto min_cmp = memcmp(data, min, min_cmp_count);
 			if (min_cmp < 0 || (min_cmp == 0 && size < min_size)) {
 				memcpy(min, data, copy_count);
 				min_size = size;
 			}
-			auto max_cmp_count = MinValue<idx_t>(copy_count, max_size);
+			auto max_cmp_count = std::min<idx_t>(copy_count, max_size);
 			int max_cmp = memcmp(data, max, max_cmp_count);
 			if (max_cmp > 0 || (max_cmp == 0 && size > max_size)) {
 				memcpy(max, data, copy_count);

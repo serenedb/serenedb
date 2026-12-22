@@ -4,7 +4,7 @@ namespace duckdb {
 
 LogicalPositionalJoin::LogicalPositionalJoin(std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right)
     : LogicalUnconditionalJoin(LogicalOperatorType::LOGICAL_POSITIONAL_JOIN, std::move(left), std::move(right)) {
-	SetEstimatedCardinality(MaxValue(children[0]->estimated_cardinality, children[1]->estimated_cardinality));
+	SetEstimatedCardinality(std::max(children[0]->estimated_cardinality, children[1]->estimated_cardinality));
 }
 
 std::unique_ptr<LogicalOperator> LogicalPositionalJoin::Create(std::unique_ptr<LogicalOperator> left,

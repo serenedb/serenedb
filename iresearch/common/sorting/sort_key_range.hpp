@@ -62,7 +62,7 @@ void SortKeyRange(ITERATOR begin, ITERATOR end, idx_t sort_width, bool is_index_
 	const SkaExtractKey<SORT_KEY> extract_key {
 	    .requires_next_sort =
 	        !is_index_sort && (!SORT_KEY::CONSTANT_SIZE || SORT_KEY::INLINE_LENGTH != sizeof(uint64_t)),
-	    .ska_sort_width = MinValue<idx_t>(sort_width, sizeof(uint64_t)),
+	    .ska_sort_width = std::min<idx_t>(sort_width, sizeof(uint64_t)),
 	    .sort_skippable_bytes = sort_skippable_bytes,
 	    .interrupt_state = interrupt_state,
 	};

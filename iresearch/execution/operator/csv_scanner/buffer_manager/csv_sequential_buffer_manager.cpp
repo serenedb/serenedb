@@ -114,7 +114,7 @@ idx_t CSVSequentialBufferManager::ReadInOrder(char *data, idx_t count, idx_t off
 	data_t skipped[SKIP_BYTES];
 	while (read < count) {
 		const bool skipping = position < target;
-		const idx_t got = skipping ? file_handle->Read(skipped, MinValue<idx_t>(SKIP_BYTES, target - position))
+		const idx_t got = skipping ? file_handle->Read(skipped, std::min<idx_t>(SKIP_BYTES, target - position))
 		                           : file_handle->Read(data + read, count - read);
 		if (got == 0) {
 			absl::MutexLock parallel_lock(main_mutex);

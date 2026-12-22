@@ -803,7 +803,7 @@ private:
 		void Combine(const SubplanStats &other) {
 			this->base_table_count += other.base_table_count;
 			this->max_base_table_cardinality =
-			    MaxValue(this->max_base_table_cardinality, other.max_base_table_cardinality);
+			    std::max(this->max_base_table_cardinality, other.max_base_table_cardinality);
 		}
 	};
 

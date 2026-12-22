@@ -40,7 +40,7 @@ idx_t BitParallelLevenshtein::Distance(ExpressionState &state, const char *patte
 		if (chunk != 0) {
 			state.InterruptCheck();
 		}
-		const idx_t chunk_end = MinValue(text_size, chunk + CHECK_BYTES);
+		const idx_t chunk_end = std::min(text_size, chunk + CHECK_BYTES);
 		for (idx_t j = chunk; j < chunk_end; j++) {
 			const uint64_t eq = peq[static_cast<unsigned char>(text[j])];
 			const uint64_t xv = eq | mv;

@@ -1192,7 +1192,7 @@ static void ExtractCollationFromType(const LogicalType &source_type, const Logic
 			}
 		} else {
 			// Use positional indexing, as not both source_type and target_type are named.
-			for (idx_t i = 0; i < MinValue(target_children.size(), source_children.size()); i++) {
+			for (idx_t i = 0; i < std::min(target_children.size(), source_children.size()); i++) {
 				auto &field = collations.GetField(CollationFieldName(target_type, i));
 				ExtractCollationFromType(source_children[i].second, target_children[i].second, field);
 			}
@@ -1437,7 +1437,7 @@ static void InferTemplateType(ClientContext &context, const LogicalType &source,
 			const auto &source_children = StructType::GetChildTypes(source);
 			const auto &target_children = StructType::GetChildTypes(target);
 
-			const auto common_children = MinValue(source_children.size(), target_children.size());
+			const auto common_children = std::min(source_children.size(), target_children.size());
 			for (idx_t i = 0; i < common_children; i++) {
 				const auto &source_child_type = source_children[i].second;
 				const auto &target_child_type = target_children[i].second;
@@ -1784,7 +1784,7 @@ FunctionBinder::ResolveFunction(std::shared_ptr<const AggregateFunction> functio
 		bind_info = bound_function.GetCallbacks().GetBindCallback()(input);
 
 		// we may have lost some arguments in the bind
-		children.resize(MinValue(bound_function.GetArguments().size(), children.size()));
+		children.resize(std::min(bound_function.GetArguments().size(), children.size()));
 		VerifyArgumentCount(bound_function, argument_names.size(), children.size());
 	}
 
@@ -1866,7 +1866,7 @@ FunctionBinder::ResolveFunction(std::shared_ptr<const WindowFunction> function_p
 		BindWindowFunctionInput input(context, bound_function, children, argument_names, order_types, arg_order_types);
 		bind_info = bound_function.GetBindCallback()(input);
 		// we may have lost some arguments in the bind
-		children.resize(MinValue(bound_function.GetArguments().size(), children.size()));
+		children.resize(std::min(bound_function.GetArguments().size(), children.size()));
 		VerifyArgumentCount(bound_function, argument_names.size(), children.size());
 	}
 

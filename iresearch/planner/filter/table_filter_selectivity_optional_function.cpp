@@ -29,7 +29,7 @@ void SelectivityOptionalFilterState::SelectivityStats::Update(idx_t accepted, id
 
 	static constexpr idx_t VECTOR_PAUSE = 10;
 	D_ASSERT(n_vectors_to_check < VECTOR_PAUSE);
-	if (vectors_processed == MaxValue<idx_t>(pause_multiplier, 1) * VECTOR_PAUSE) {
+	if (vectors_processed == std::max<idx_t>(pause_multiplier, 1) * VECTOR_PAUSE) {
 		vectors_processed = 0;
 		tuples_accepted = 0;
 		tuples_processed = 0;

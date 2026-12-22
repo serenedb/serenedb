@@ -49,7 +49,7 @@ void InputFileReader::ReadAhead(Block &pinned, idx_t number, bool exact) {
 		// flight; what those leave out is asked for again
 		const auto from = blocks.BlockStart(number);
 		const auto end = range.offset + range.size;
-		const auto needed = MinValue(end, range.offset + 2 * block_size) - from;
+		const auto needed = std::min(end, range.offset + 2 * block_size) - from;
 		if (const auto asked = file->ReadAhead(from, end - from, needed); asked < end) {
 			ahead.Rewind(asked);
 		}
@@ -84,7 +84,7 @@ void InputFileReader::Underflow(QueryContext context, data_ptr_t buffer, idx_t r
 	// the bytes of the read that are asked for end here
 	auto needed = Position() + ReadWindowRoom();
 	while (true) {
-		const auto chunk = MinValue(read_size, ReadWindowRoom());
+		const auto chunk = std::min(read_size, ReadWindowRoom());
 		if (chunk != 0) {
 			memcpy(buffer, read_pos, chunk);
 			read_pos += chunk;
@@ -97,7 +97,7 @@ void InputFileReader::Underflow(QueryContext context, data_ptr_t buffer, idx_t r
 		if (InBlocks() && needed < end && Position() + ExternalFileCache::MAX_FILE_IN_FLIGHT / 2 >= needed) {
 			// a long read fetches its blocks together, a window of them at a time
 			const auto &blocks = file->Blocks();
-			const auto until = MinValue(end, Position() + ExternalFileCache::MAX_FILE_IN_FLIGHT);
+			const auto until = std::min(end, Position() + ExternalFileCache::MAX_FILE_IN_FLIGHT);
 			if (blocks.BlockOf(needed) != blocks.BlockOf(until - 1)) {
 				file->ReadAhead(needed, until - needed, until - needed);
 			}

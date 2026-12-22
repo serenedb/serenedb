@@ -118,7 +118,7 @@ std::unique_ptr<PieceCompressor> CreateCodecPieceCompressor(BlockCodec codec, in
 
 data_ptr_t CompressedPiece::Reserve(idx_t count) {
 	if (data.GetSize() - size < count) {
-		GrowAllocatedData(Allocator::DefaultAllocator(), data, size, MaxValue(size + count, 2 * data.GetSize()));
+		GrowAllocatedData(Allocator::DefaultAllocator(), data, size, std::max(size + count, 2 * data.GetSize()));
 	}
 	return data.get() + size;
 }
@@ -285,7 +285,7 @@ int64_t CompressedFile::ReadData(void *buffer, int64_t remaining) {
 		if (stream_data.out_buff_start != stream_data.out_buff_end) {
 			// there is! copy it into the output buffer
 			auto available =
-			    MinValue<idx_t>(UnsafeNumericCast<idx_t>(remaining),
+			    std::min<idx_t>(UnsafeNumericCast<idx_t>(remaining),
 			                    UnsafeNumericCast<idx_t>(stream_data.out_buff_end - stream_data.out_buff_start));
 			memcpy(static_cast<data_ptr_t>(buffer) + total_read, stream_data.out_buff_start, available);
 
@@ -330,7 +330,7 @@ int64_t CompressedFile::ReadData(void *buffer, int64_t remaining) {
 			stream_data.out_buff_end = stream_data.out_buff_start;
 			stream_data.out_buff_limit =
 			    stream_data.out_buff_start +
-			    MinValue<idx_t>(UnsafeNumericCast<idx_t>(remaining), NumericLimits<uint32_t>::Maximum());
+			    std::min<idx_t>(UnsafeNumericCast<idx_t>(remaining), NumericLimits<uint32_t>::Maximum());
 		}
 		auto finished = stream_wrapper->Read(stream_data);
 		if (direct) {
@@ -343,7 +343,7 @@ int64_t CompressedFile::ReadData(void *buffer, int64_t remaining) {
 		}
 		// the input that remains in the buffer has not been consumed by the decompressor yet
 		auto unconsumed = static_cast<idx_t>(stream_data.in_buff_end - stream_data.in_buff_start);
-		compressed_bytes_consumed.store(compressed_bytes_read - MinValue(unconsumed, compressed_bytes_read),
+		compressed_bytes_consumed.store(compressed_bytes_read - std::min(unconsumed, compressed_bytes_read),
 		                                std::memory_order_relaxed);
 		if (finished) {
 			stream_wrapper.reset();
@@ -371,7 +371,7 @@ int64_t CompressedFile::WriteData(data_ptr_t buffer, int64_t nr_bytes) {
 		if (!pending) {
 			pending = std::make_unique_for_overwrite<data_t[]>(PIECE_BYTES);
 		}
-		const auto count = MinValue(PIECE_BYTES - pending_size, total - offset);
+		const auto count = std::min(PIECE_BYTES - pending_size, total - offset);
 		memcpy(pending.get() + pending_size, buffer + offset, count);
 		pending_size += count;
 		offset += count;

@@ -335,7 +335,7 @@ static std::unique_ptr<NodeStatistics> ReadSingleJSONFileCardinality(ClientConte
 		return std::make_unique<NodeStatistics>(json_data.estimated_cardinality_per_file.GetIndex());
 	}
 	if (json_data.file_size) {
-		return EstimateRows(json_data.file_size, MaxValue<idx_t>(json_data.types.size(), 1) * 5);
+		return EstimateRows(json_data.file_size, std::max<idx_t>(json_data.types.size(), 1) * 5);
 	}
 	return std::make_unique<NodeStatistics>(42);
 }

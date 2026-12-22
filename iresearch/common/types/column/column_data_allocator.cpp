@@ -97,7 +97,7 @@ BufferHandle ColumnDataAllocator::Pin(uint32_t block_id) {
 
 BufferHandle ColumnDataAllocator::AllocateBlock(idx_t size) {
 	D_ASSERT(type == ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR || type == ColumnDataAllocatorType::HYBRID);
-	auto max_size = MaxValue<idx_t>(size, GetBufferManager().GetBlockSize());
+	auto max_size = std::max<idx_t>(size, GetBufferManager().GetBlockSize());
 	BlockMetaData data;
 	data.size = 0;
 	data.capacity = NumericCast<uint32_t>(max_size);
@@ -113,11 +113,11 @@ BufferHandle ColumnDataAllocator::AllocateBlock(idx_t size) {
 }
 
 void ColumnDataAllocator::AllocateEmptyBlock(idx_t size) {
-	auto allocation_amount = MaxValue<idx_t>(NextPowerOfTwo(size), 4096);
+	auto allocation_amount = std::max<idx_t>(NextPowerOfTwo(size), 4096);
 	if (!blocks.empty()) {
 		idx_t last_capacity = blocks.back().capacity;
-		auto next_capacity = MinValue<idx_t>(last_capacity * 2, last_capacity + Storage::DEFAULT_BLOCK_SIZE);
-		allocation_amount = MaxValue<idx_t>(next_capacity, allocation_amount);
+		auto next_capacity = std::min<idx_t>(last_capacity * 2, last_capacity + Storage::DEFAULT_BLOCK_SIZE);
+		allocation_amount = std::max<idx_t>(next_capacity, allocation_amount);
 	}
 	D_ASSERT(type == ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR);
 	BlockMetaData data;

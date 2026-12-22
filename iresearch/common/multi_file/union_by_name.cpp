@@ -53,7 +53,7 @@ UnionByName::UnionCols(ClientContext &context, const std::vector<OpenFileInfo> &
 	}
 
 	std::atomic<idx_t> next_file {0};
-	const auto num_tasks = MinValue<idx_t>(files.size(), TaskScheduler::QueryThreads(context));
+	const auto num_tasks = std::min<idx_t>(files.size(), TaskScheduler::QueryThreads(context));
 	TaskExecutor executor(context);
 	// schedule tasks for all files
 	for (idx_t task_idx = 0; task_idx < num_tasks; task_idx++) {

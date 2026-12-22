@@ -53,9 +53,9 @@ void BloomFilter::Initialize(ClientContext &context_p, idx_t number_of_rows, idx
 	// a capped filter stays complete - fewer sectors only raise the false positive rate, and Seal drops a
 	// filter that ended up too dense to reject anything
 	const idx_t min_sectors = MIN_NUM_BITS >> LOG_SECTOR_SIZE;
-	const idx_t budget_bytes = MinValue(buffer_manager.GetMaxMemory() / MAX_MEMORY_FRACTION, max_bitmap_bytes);
-	const idx_t budget_sectors = MaxValue(PreviousPowerOfTwo(budget_bytes / sizeof(uint64_t)), min_sectors);
-	num_sectors = MinValue(GetNumberOfSectors(number_of_rows), budget_sectors);
+	const idx_t budget_bytes = std::min(buffer_manager.GetMaxMemory() / MAX_MEMORY_FRACTION, max_bitmap_bytes);
+	const idx_t budget_sectors = std::max(PreviousPowerOfTwo(budget_bytes / sizeof(uint64_t)), min_sectors);
+	num_sectors = std::min(GetNumberOfSectors(number_of_rows), budget_sectors);
 	bitmask = num_sectors - 1;
 
 	const auto allocation_size = 64 + GetBitmapSize();
@@ -168,8 +168,8 @@ BloomFilter::ReadView BloomFilter::GetReadView() const {
 }
 
 idx_t BloomFilter::GetNumberOfSectors(idx_t number_of_rows) {
-	const idx_t min_bits = MaxValue(MIN_NUM_BITS, number_of_rows * MIN_NUM_BITS_PER_KEY);
-	return MinValue(NextPowerOfTwo(min_bits) >> LOG_SECTOR_SIZE, MAX_NUM_SECTORS);
+	const idx_t min_bits = std::max(MIN_NUM_BITS, number_of_rows * MIN_NUM_BITS_PER_KEY);
+	return std::min(NextPowerOfTwo(min_bits) >> LOG_SECTOR_SIZE, MAX_NUM_SECTORS);
 }
 
 static inline idx_t GetBloomSectorIndex(const hash_t hash, const uint64_t bitmask) {

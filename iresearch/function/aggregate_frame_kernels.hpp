@@ -165,7 +165,7 @@ class AggregateFrameKernel {
 		READER reader(aggr_input, rows.chunk);
 		const auto skips = rows.filter_mask.CanHaveNull() || reader.SkipsNulls();
 		for (auto state = reinterpret_cast<STATE *>(states); begin < end; ++state) {
-			const auto stop = MinValue(end, begin - begin % fanout + MinValue(fanout, end));
+			const auto stop = std::min(end, begin - begin % fanout + std::min(fanout, end));
 			if (skips) {
 				UpdateRows<true>(reader, rows, begin, stop, *state);
 			} else {
@@ -181,7 +181,7 @@ class AggregateFrameKernel {
 		auto target = reinterpret_cast<STATE *>(targets);
 		for (idx_t i = 0; i < count; ++target) {
 			STATE state = *target;
-			for (const auto stop = MinValue(count, i + MinValue(fanout, count)); i < stop; ++i) {
+			for (const auto stop = std::min(count, i + std::min(fanout, count)); i < stop; ++i) {
 				OP::template Combine<STATE, OP>(sources[i], state, aggr_input);
 			}
 			*target = state;

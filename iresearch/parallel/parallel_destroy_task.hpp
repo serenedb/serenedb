@@ -47,11 +47,11 @@ public:
 		try {
 			TaskExecutor executor(scheduler);
 			const idx_t count = end - begin;
-			const auto task_count = MinValue(count, max_tasks);
+			const auto task_count = std::min(count, max_tasks);
 			const auto batch_size = (count + task_count - 1) / task_count;
 			for (idx_t offset = 0; offset < count; offset += batch_size) {
 				executor.ScheduleTask(std::make_unique<ParallelDestroyTask>(
-				    executor, begin + offset, begin + MinValue(count, offset + batch_size)));
+				    executor, begin + offset, begin + std::min(count, offset + batch_size)));
 			}
 			executor.WorkOnTasks();
 		} catch (...) { // NOLINT

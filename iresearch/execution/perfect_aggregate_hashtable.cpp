@@ -224,7 +224,7 @@ void PerfectAggregateHashTable::Combine(PerfectAggregateHashTable &other) {
 	idx_t new_count = 0;
 	RowOperationsState row_state(*aggregate_allocator);
 	for (idx_t block = 0; block < total_groups; block += sizeof(uint64_t)) {
-		const auto block_end = MinValue<idx_t>(block + sizeof(uint64_t), total_groups);
+		const auto block_end = std::min<idx_t>(block + sizeof(uint64_t), total_groups);
 		if (block_end - block == sizeof(uint64_t) && Load<uint64_t>(const_data_ptr_cast(source_is_set + block)) == 0) {
 			continue;
 		}

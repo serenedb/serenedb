@@ -113,7 +113,7 @@ idx_t ListColumnReader::ReadInternal(ColumnReaderInput &input, optional_ptr<Vect
 			// if we have not read enough, we read another vector
 			// if we have read enough, we leave any unhandled elements in the overflow vector for a subsequent read
 			auto child_req_num_values =
-			    MinValue<idx_t>(STANDARD_VECTOR_SIZE, child_column_reader->GroupRowsAvailable());
+			    std::min<idx_t>(STANDARD_VECTOR_SIZE, child_column_reader->GroupRowsAvailable());
 			read_vector.ResetFromCache(read_cache);
 
 			ColumnReaderInput child_input(child_req_num_values, child_defines_ptr, child_repeats_ptr);

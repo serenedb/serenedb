@@ -65,7 +65,7 @@ static void ListResizeFunction(DataChunk &args, ExpressionState &state, Vector &
 		// If new_size >= length, then we copy [0, length) values.
 		// If new_size < length, then we copy [0, new_size) values.
 		const auto &source_list = list_entry.GetValue();
-		auto copy_count = MinValue<ubigint_t>(source_list.length, new_size);
+		auto copy_count = std::min<ubigint_t>(source_list.length, new_size);
 
 		auto list = result_entries.WriteDynamicList();
 		ubigint_t source_offset = source_list.offset;
@@ -81,14 +81,14 @@ static void ListResizeFunction(DataChunk &args, ExpressionState &state, Vector &
 
 		// if a default value is provided fill the list with the default value
 		if (has_default_vector) {
-			const auto batch_size = MinValue(remaining, LIST_RESIZE_BATCH);
+			const auto batch_size = std::min(remaining, LIST_RESIZE_BATCH);
 			SelectionVector sel(batch_size);
 			for (idx_t j = 0; j < batch_size; j++) {
 				sel.set_index(j, row_idx);
 			}
 			const auto &default_vector = args.data[2];
 			while (remaining > 0) {
-				const auto batch = MinValue(remaining, LIST_RESIZE_BATCH);
+				const auto batch = std::min(remaining, LIST_RESIZE_BATCH);
 				list.Append(default_vector, sel, args.size(), 0, batch);
 				remaining -= batch;
 				check_interrupt(batch);
@@ -98,7 +98,7 @@ static void ListResizeFunction(DataChunk &args, ExpressionState &state, Vector &
 
 		// Fill the remaining space with NULL.
 		while (remaining > 0) {
-			const auto batch = MinValue(remaining, LIST_RESIZE_BATCH);
+			const auto batch = std::min(remaining, LIST_RESIZE_BATCH);
 			list.AppendNulls(batch);
 			remaining -= batch;
 			check_interrupt(batch);

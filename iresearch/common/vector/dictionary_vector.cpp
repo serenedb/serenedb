@@ -229,7 +229,7 @@ buffer_ptr<VectorBuffer> DictionaryBuffer::Deserialize(Deserializer &deserialize
 	SelectionVector sel(count);
 	deserializer.ReadProperty(91, "sel_vector", reinterpret_cast<data_ptr_t>(sel.data()), sizeof(sel_t) * count);
 	const auto dict_count = deserializer.ReadProperty<idx_t>(92, "dict_count");
-	Vector dict(type, MaxValue<idx_t>(dict_count, STANDARD_VECTOR_SIZE));
+	Vector dict(type, std::max<idx_t>(dict_count, STANDARD_VECTOR_SIZE));
 	dict.Deserialize(deserializer, dict_count);
 	FlatVector::SetSize(dict, dict_count);
 	dict.Slice(sel, count);

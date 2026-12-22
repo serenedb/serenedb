@@ -192,7 +192,7 @@ private:
 	bool FindSync(idx_t &position);
 	idx_t Ensure(idx_t from, idx_t to);
 	idx_t KeepFrom(idx_t start) const {
-		return searching ? MinValue(sync_from, start) : start;
+		return searching ? std::min(sync_from, start) : start;
 	}
 	const char *At(idx_t position) const {
 		return window.bytes->data + (position - window.bytes->offset);

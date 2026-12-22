@@ -153,7 +153,7 @@ bool ClampSlice(const INPUT_TYPE &value, INDEX_TYPE &begin, INDEX_TYPE &end) {
 	}
 	ClampIndex(begin, value, length, is_min);
 	ClampIndex(end, value, length, false);
-	end = MaxValue<INDEX_TYPE>(begin, end);
+	end = std::max<INDEX_TYPE>(begin, end);
 
 	return true;
 }

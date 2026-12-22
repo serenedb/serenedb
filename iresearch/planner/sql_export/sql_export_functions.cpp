@@ -148,7 +148,7 @@ BoundExpressionSQLExportState::ExportScalarFunction(const BoundFunctionExpressio
 		}
 	}
 	optional_idx lambda_index;
-	for (idx_t index = 0; index < MinValue(expression.GetChildren().size(), function.GetLogicalArguments().size());
+	for (idx_t index = 0; index < std::min(expression.GetChildren().size(), function.GetLogicalArguments().size());
 	     index++) {
 		if (expression.GetChildren()[index]->GetExpressionClass() == ExpressionClass::BOUND_LAMBDA) {
 			if (lambda_index.IsValid()) {

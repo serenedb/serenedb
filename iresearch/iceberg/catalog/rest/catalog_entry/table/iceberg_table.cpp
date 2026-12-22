@@ -362,7 +362,7 @@ idx_t IcebergTable::GetNextPartitionFieldId() {
 	// Include specs added in this transaction, which are not yet reflected in last-partition-id.
 	for (auto &entry : table_metadata.GetPartitionSpecs()) {
 		for (auto &field : entry.second.fields) {
-			next_partition_field_id = MaxValue<idx_t>(next_partition_field_id, field.partition_field_id + 1);
+			next_partition_field_id = std::max<idx_t>(next_partition_field_id, field.partition_field_id + 1);
 		}
 	}
 	return next_partition_field_id;

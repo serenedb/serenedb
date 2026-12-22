@@ -470,7 +470,7 @@ void OperatorMetrics::Accumulate(const OperatorMetrics &other) {
 
 void OperatorMetrics::Merge(const OperatorMetrics &other) {
 	MergeInternal(other);
-	total_row_groups_to_scan = MaxValue<idx_t>(total_row_groups_to_scan, other.total_row_groups_to_scan);
+	total_row_groups_to_scan = std::max<idx_t>(total_row_groups_to_scan, other.total_row_groups_to_scan);
 	if (other.final_extra_info_version > final_extra_info_version) {
 		final_extra_info = other.final_extra_info;
 		final_extra_info_version = other.final_extra_info_version;
@@ -648,7 +648,7 @@ void QueryProfiler::RenderQueryTree(BaseTreeRenderer &ss) const {
 	}
 	idx_t content_width = title.size() + 2;
 	for (auto &row : rows) {
-		content_width = MaxValue<idx_t>(content_width, row.first.size() + row.second.size());
+		content_width = std::max<idx_t>(content_width, row.first.size() + row.second.size());
 	}
 	idx_t box_width = content_width + 4;
 	// top border: ╭─ Summary ─╮

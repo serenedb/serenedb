@@ -98,7 +98,7 @@ static std::unique_ptr<GlobalTableFunctionState> ShellHistoryInit(ClientContext 
 
 static void ShellHistoryFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
 	auto &data = data_p.global_state->Cast<ShellHistoryData>();
-	idx_t chunk_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, data.count - data.offset);
+	idx_t chunk_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, data.count - data.offset);
 	auto &id_vec = output.data[0];
 	auto &sql_vec = output.data[1];
 	for (idx_t i = 0; i < chunk_count; i++) {

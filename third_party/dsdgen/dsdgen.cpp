@@ -103,8 +103,8 @@ static DSDGenTableRange GetDSDGenTableRange(int table_id, idx_t row_count, int c
 	auto step = static_cast<idx_t>(current_step);
 	auto base_count = unit_count / child_count;
 	auto extra_units = unit_count % child_count;
-	auto offset = MinValue<idx_t>(((base_count * step) + MinValue<idx_t>(step, extra_units)) * unit, row_count);
-	auto count = MinValue<idx_t>((base_count + (step < extra_units ? 1 : 0)) * unit, row_count - offset);
+	auto offset = std::min<idx_t>(((base_count * step) + std::min<idx_t>(step, extra_units)) * unit, row_count);
+	auto count = std::min<idx_t>((base_count + (step < extra_units ? 1 : 0)) * unit, row_count - offset);
 	return DSDGenTableRange {offset, count};
 }
 
@@ -223,9 +223,9 @@ static idx_t GetDSDGenTableChildCount(int table_id, idx_t row_count, idx_t threa
 	        ? 1
 	        : (output_row_count + DSDGEN_TARGET_CHUNK_ROWS - 1) / DSDGEN_TARGET_CHUNK_ROWS;
 	auto max_child_count =
-	    MinValue<idx_t>(thread_count * DSDGEN_WORK_ITEMS_PER_THREAD, DSDGEN_MAX_WORK_ITEMS_PER_TABLE);
-	max_child_count = MinValue<idx_t>(max_child_count, MaxValue<idx_t>(1, row_count / DSDGEN_MIN_PARALLEL_TASK_ROWS));
-	return MinValue<idx_t>(row_count_child_count, max_child_count);
+	    std::min<idx_t>(thread_count * DSDGEN_WORK_ITEMS_PER_THREAD, DSDGEN_MAX_WORK_ITEMS_PER_TABLE);
+	max_child_count = std::min<idx_t>(max_child_count, std::max<idx_t>(1, row_count / DSDGEN_MIN_PARALLEL_TASK_ROWS));
+	return std::min<idx_t>(row_count_child_count, max_child_count);
 }
 
 //! The work items each step of a table is split into when only one of the steps is generated. It does not depend on
@@ -234,7 +234,7 @@ static idx_t GetDSDGenStepItemCount(int table_id, idx_t row_count, uint32_t step
 	auto step_row_count = (row_count + steps - 1) / steps;
 	auto item_count = GetDSDGenTableChildCount(table_id, step_row_count, DSDGEN_MAX_WORK_ITEMS_PER_TABLE);
 	// dsdgen takes PARALLEL as an int
-	return MaxValue<idx_t>(1, MinValue<idx_t>(item_count, INT_MAX / steps));
+	return std::max<idx_t>(1, std::min<idx_t>(item_count, INT_MAX / steps));
 }
 
 static int GetDSDGenChildTable(int table_id) {
@@ -558,14 +558,14 @@ public:
 		if (total_work == 0) {
 			return 0.0;
 		}
-		auto current_generated_work = MinValue<idx_t>(generated_work.load(), total_work);
-		auto current_flushed_work = MinValue<idx_t>(flushed_work.load(), total_work);
+		auto current_generated_work = std::min<idx_t>(generated_work.load(), total_work);
+		auto current_flushed_work = std::min<idx_t>(flushed_work.load(), total_work);
 		auto generated_progress = static_cast<double>(current_generated_work) / static_cast<double>(total_work);
 		auto flushed_progress = static_cast<double>(current_flushed_work) / static_cast<double>(total_work);
 		auto flush_weight = mode == DSDGenMode::PARALLEL ? 0.05 : 0.0;
 		auto current_progress =
 		    100.0 * (generated_progress * (1.0 - flush_weight) + flushed_progress * flush_weight);
-		return MinValue<double>(current_progress, 99.9);
+		return std::min<double>(99.9, current_progress);
 	}
 
 	bool CanYield() const override {
@@ -692,8 +692,8 @@ private:
 			total_work += GetDSDGenTableProgressUnits(table_idx, row_count);
 		}
 		row_batch_size =
-		    MinValue<idx_t>(DSDGEN_MAX_ROW_BATCH_SIZE,
-		                    MaxValue<idx_t>(DSDGEN_MIN_ROW_BATCH_SIZE, total_row_count / 1000));
+		    std::min<idx_t>(DSDGEN_MAX_ROW_BATCH_SIZE,
+		                    std::max<idx_t>(DSDGEN_MIN_ROW_BATCH_SIZE, total_row_count / 1000));
 	}
 
 	bool HasParallelWork() const {
@@ -910,7 +910,7 @@ static std::string ScaleQ9Thresholds(const std::string &query, double sf) {
 			result += query.substr(start, end - start);
 			continue;
 		}
-		auto scaled = MaxValue<int64_t>(1, static_cast<int64_t>(std::llround(static_cast<double>(threshold) * sf)));
+		auto scaled = std::max<int64_t>(1, static_cast<int64_t>(std::llround(static_cast<double>(threshold) * sf)));
 		result += std::to_string(scaled);
 		scaled_count++;
 	}

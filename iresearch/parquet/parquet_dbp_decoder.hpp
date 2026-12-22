@@ -101,7 +101,7 @@ private:
 
 		while (target_values_offset < batch_size) {
 			// Copy over any remaining data
-			const idx_t next = MinValue(batch_size - target_values_offset, unpacked_count - unpacked_offset);
+			const idx_t next = std::min(batch_size - target_values_offset, unpacked_count - unpacked_offset);
 			if (next != 0) {
 				Accumulate<T, SKIP_READ>(SKIP_READ ? nullptr : target_values + target_values_offset, next);
 				target_values_offset += next;
@@ -126,7 +126,7 @@ private:
 
 			// Unpack from current miniblock
 			const auto width = list_of_bitwidths_of_miniblocks[miniblock_index];
-			unpacked_count = MinValue(number_of_values_in_a_miniblock - miniblock_offset, UNPACK_BATCH_SIZE);
+			unpacked_count = std::min(number_of_values_in_a_miniblock - miniblock_offset, UNPACK_BATCH_SIZE);
 			unpacked_offset = 0;
 			unpacked_wide = width > sizeof(uint32_t) * 8;
 			if (unpacked_wide) {

@@ -760,7 +760,7 @@ void ParquetWriter::PrepareRowGroup(ColumnDataCollection &raw_buffer, PreparedRo
 			write_column(order[i]);
 		}
 	};
-	const auto workers = MinValue<idx_t>(TaskScheduler::QueryThreads(context), order.size());
+	const auto workers = std::min<idx_t>(TaskScheduler::QueryThreads(context), order.size());
 	TaskExecutor executor(context);
 	for (idx_t worker = 1; worker < workers; worker++) {
 		executor.ScheduleTask(write_columns, "ParquetColumnTask");

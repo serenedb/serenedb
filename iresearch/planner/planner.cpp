@@ -184,7 +184,7 @@ static void CheckParameterGaps(const SQLStatement &statement) {
 	const auto &parameters = statement.named_param_map;
 	idx_t highest = 0;
 	for (auto &entry : parameters) {
-		highest = MaxValue(highest, entry.second);
+		highest = std::max(highest, entry.second);
 	}
 	if (highest == parameters.size()) {
 		return;

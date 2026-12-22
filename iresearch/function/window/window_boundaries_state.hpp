@@ -84,7 +84,7 @@ public:
 	static idx_t FindPrevStart(const ValidityMask &mask, const idx_t l, idx_t r, idx_t &n);
 	static void ClampFrame(const idx_t count, idx_t *values, const idx_t *begin, const idx_t *end) {
 		for (idx_t i = 0; i < count; ++i) {
-			values[i] = MinValue(MaxValue(values[i], begin[i]), end[i]);
+			values[i] = std::min(std::max(values[i], begin[i]), end[i]);
 		}
 	}
 

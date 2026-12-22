@@ -11,11 +11,11 @@ TableIndex GetMaxTableIndex(LogicalOperator &op) {
 	TableIndex result(0);
 	for (auto &child : op.children) {
 		auto max_child_index = GetMaxTableIndex(*child);
-		result = MaxValue<TableIndex>(result, max_child_index);
+		result = std::max<TableIndex>(result, max_child_index);
 	}
 	auto indexes = op.GetTableIndex();
 	for (auto &index : indexes) {
-		result = MaxValue<TableIndex>(result, index);
+		result = std::max<TableIndex>(result, index);
 	}
 	return result;
 }

@@ -297,7 +297,7 @@ idx_t LogicalOperator::EstimateCardinality(ClientContext &context) {
 	}
 	idx_t max_cardinality = 0;
 	for (auto &child : children) {
-		max_cardinality = MaxValue(child->EstimateCardinality(context), max_cardinality);
+		max_cardinality = std::max(child->EstimateCardinality(context), max_cardinality);
 	}
 	has_estimated_cardinality = true;
 	estimated_cardinality = max_cardinality;

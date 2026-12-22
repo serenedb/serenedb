@@ -76,9 +76,9 @@ static double GlobFunctionProgress(ClientContext &context, const FunctionData *b
 	} else {
 		// the number of files is not known yet - converge towards 100% as files are returned
 		fraction = 1 - 1 / (1 + std::log2(1 + files_returned / static_cast<double>(STANDARD_VECTOR_SIZE)));
-		fraction = MinValue<double>(fraction, 0.99);
+		fraction = std::min<double>(0.99, fraction);
 	}
-	auto result = state.progress.Update(ProgressData {MinValue<double>(fraction, 1.0), 1.0, false});
+	auto result = state.progress.Update(ProgressData {std::min<double>(1.0, fraction), 1.0, false});
 	return 100.0 * result.done;
 }
 

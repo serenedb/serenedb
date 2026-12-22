@@ -16,7 +16,7 @@
 namespace duckdb {
 
 SelectionData::SelectionData(idx_t count) {
-	owned_data = Allocator::DefaultAllocator().Allocate(MaxValue<idx_t>(count, 1) * sizeof(sel_t));
+	owned_data = Allocator::DefaultAllocator().Allocate(std::max<idx_t>(count, 1) * sizeof(sel_t));
 #ifdef DEBUG
 	auto data_ptr = reinterpret_cast<sel_t *>(owned_data.get());
 	for (idx_t i = 0; i < count; i++) {

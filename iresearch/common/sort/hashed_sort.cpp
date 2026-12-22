@@ -223,7 +223,7 @@ void HashedSortGlobalSinkState::Rehash(idx_t cardinality) {
 	const auto bits = grouping_data ? grouping_data->GetRadixBits() : 0;
 	auto new_bits = bits ? bits : 4;
 	while (new_bits < max_bits && (cardinality / RadixPartitioning::NumberOfPartitions(new_bits)) > partition_size) {
-		new_bits = MinValue(new_bits + 2, max_bits);
+		new_bits = std::min(new_bits + 2, max_bits);
 	}
 
 	// Repartition the grouping data
@@ -391,7 +391,7 @@ SinkFinalizeType HashedSort::Finalize(ClientContext &client, OperatorSinkFinaliz
 	const auto group_in_memory = group_partitions && !Settings::Get<DebugForceExternalSetting>(client);
 	const auto max_group_size = PhysicalOperator::GetMaxThreadMemory(client);
 	const auto max_sort_rows =
-	    MaxValue<idx_t>(DEFAULT_ROW_GROUP_SIZE, gsink.count / TaskScheduler::QueryThreads(client));
+	    std::max<idx_t>(DEFAULT_ROW_GROUP_SIZE, gsink.count / TaskScheduler::QueryThreads(client));
 
 	// OVER(PARTITION BY...)
 	auto &partitions = gsink.grouping_data->GetPartitions();

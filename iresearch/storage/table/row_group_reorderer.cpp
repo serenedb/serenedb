@@ -32,7 +32,7 @@ bool EncodeString(const BaseStatistics &stats, bool min, OrderModifiers modifier
 		return false;
 	}
 	const auto value = min ? StringStats::GetMinUnsafe(stats) : StringStats::GetMaxUnsafe(stats);
-	const string_t prefix(value.data(), UnsafeNumericCast<uint32_t>(MinValue<idx_t>(value.size(), STRING_PREFIX_SIZE)));
+	const string_t prefix(value.data(), UnsafeNumericCast<uint32_t>(std::min<idx_t>(value.size(), STRING_PREFIX_SIZE)));
 	CreateSortKeyHelpers::CreateSortKey(stats.GetType(), const_data_ptr_cast(&prefix), modifiers, key);
 	return true;
 }
@@ -178,7 +178,7 @@ bool SetRowGroupVector(PartitionMap &row_group_map, const optional_idx row_limit
                        const RowGroupReorderer::PartitionRowCount &row_count) {
 	const auto end = row_group_map.end();
 	auto it =
-	    std::next(row_group_map.begin(), NumericCast<int64_t>(MinValue<idx_t>(row_group_offset, row_group_map.size())));
+	    std::next(row_group_map.begin(), NumericCast<int64_t>(std::min<idx_t>(row_group_offset, row_group_map.size())));
 	if (it == end) {
 		return false;
 	}
@@ -273,7 +273,7 @@ RowGroupOrderKey RowGroupOrderKeys::Get(const Value &value, OrderType order_type
 	if (value.type().InternalType() == PhysicalType::VARCHAR) {
 		// the key of a string holds its prefix, like the keys of string statistics do
 		auto &str = StringValue::Get(value);
-		const string_t prefix(str.data(), UnsafeNumericCast<uint32_t>(MinValue<idx_t>(str.size(), STRING_PREFIX_SIZE)));
+		const string_t prefix(str.data(), UnsafeNumericCast<uint32_t>(std::min<idx_t>(str.size(), STRING_PREFIX_SIZE)));
 		CreateSortKeyHelpers::CreateSortKey(value.type(), const_data_ptr_cast(&prefix), modifiers,
 		                                    data_ptr_cast(&key.part0));
 	} else {

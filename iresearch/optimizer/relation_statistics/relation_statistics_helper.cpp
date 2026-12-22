@@ -81,7 +81,7 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractProjectionStats(Lo
 		auto expression_binding = GetChildColumnBinding(expression);
 		DistinctCount distinct_count(result.cardinality, DistinctCountSource::CARDINALITY);
 		if (expression_binding.expression_is_constant) {
-			distinct_count = DistinctCount(MinValue<idx_t>(result.cardinality, 1), DistinctCountSource::EXACT);
+			distinct_count = DistinctCount(std::min<idx_t>(result.cardinality, 1), DistinctCountSource::EXACT);
 		} else if (expression_binding.FoundColumnRef()) {
 			auto child_column = child_columns.GetColumnStats(expression_binding.child_binding);
 			if (!child_column) {
@@ -103,13 +103,13 @@ idx_t RelationStatisticsHelper::EstimateDistinctCardinality(const std::vector<Di
 	}
 	double product = 1;
 	for (auto &distinct_count : distinct_counts) {
-		product *= static_cast<double>(MaxValue<idx_t>(distinct_count.distinct_count, 1));
+		product *= static_cast<double>(std::max<idx_t>(distinct_count.distinct_count, 1));
 	}
 	product *= pow(0.95, static_cast<double>(distinct_counts.size() - 1));
 	const auto multiplier = 1.0 - exp(-static_cast<double>(input_cardinality) / product);
 	const auto estimate = multiplier == 0 ? static_cast<double>(input_cardinality) : product * multiplier;
-	auto result = LossyNumericCast<idx_t>(MinValue(estimate, static_cast<double>(input_cardinality)));
-	return input_cardinality > 0 ? MaxValue<idx_t>(result, 1) : 0;
+	auto result = LossyNumericCast<idx_t>(std::min(static_cast<double>(input_cardinality), estimate));
+	return input_cardinality > 0 ? std::max<idx_t>(result, 1) : 0;
 }
 
 std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(LogicalAggregate &aggregate,
@@ -128,7 +128,7 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(L
 				return {};
 			}
 			auto count = column->distinct_count;
-			count.distinct_count = MaxValue<idx_t>(count.distinct_count, 1);
+			count.distinct_count = std::max<idx_t>(count.distinct_count, 1);
 			set_counts.push_back(count);
 		}
 		if (set_counts.size() > cardinality_counts.size()) {
@@ -161,7 +161,7 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(L
 		                            ColumnStatsName(*expression, binding));
 	}
 	for (idx_t grouping_idx = 0; grouping_idx < aggregate.grouping_functions.size(); grouping_idx++) {
-		auto grouping_count = MinValue<idx_t>(result.cardinality, MaxValue<idx_t>(aggregate.grouping_sets.size(), 1));
+		auto grouping_count = std::min<idx_t>(result.cardinality, std::max<idx_t>(aggregate.grouping_sets.size(), 1));
 		result.columns.emplace_back(bindings[result.columns.size()],
 		                            DistinctCount(grouping_count, DistinctCountSource::CARDINALITY),
 		                            Identifier("grouping"));
@@ -204,7 +204,7 @@ static std::optional<DistinctCount> GetDistinctTargetCount(Expression &target, c
 		                                          : std::optional<DistinctCount>();
 	}
 	case ExpressionClass::BOUND_CONSTANT:
-		return DistinctCount(MinValue<idx_t>(child_stats.cardinality, 1), DistinctCountSource::EXACT);
+		return DistinctCount(std::min<idx_t>(child_stats.cardinality, 1), DistinctCountSource::EXACT);
 	default:
 		return {};
 	}
@@ -232,7 +232,7 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractDistinctStats(Logi
 	}
 	result->cardinality = EstimateDistinctCardinality(distinct_counts, child_stats.cardinality);
 	for (auto &column : result->columns) {
-		column.distinct_count.distinct_count = MinValue(column.distinct_count.distinct_count, result->cardinality);
+		column.distinct_count.distinct_count = std::min(column.distinct_count.distinct_count, result->cardinality);
 	}
 	return result;
 }

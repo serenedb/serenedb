@@ -974,7 +974,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 					const bool is_void_return = is_scalar && MacroFunction::IsVoid(declared[0]);
 					// PG checks per-column types first (up to min columns),
 					// then reports column count mismatch.
-					const auto check_count = MinValue(bound.types.size(), declared.size());
+					const auto check_count = std::min(bound.types.size(), declared.size());
 					if (is_scalar && !is_void_return) {
 						if (check_count >= 1 && !types_compatible(bound.types[0], declared[0])) {
 							throw BinderException("return type mismatch in function declared to return %s\n"

@@ -352,7 +352,7 @@ void HebrewCalendar::HandleComputeFields(int32_t julian_day) {
 	const auto dom = doy - month_start[month][type];
 
 	InternalSet(CAL_ERA, 0);
-	year = MinValue(MaxValue(year, HandleGetLimit(CAL_EXTENDED_YEAR, LimitType::MINIMUM)),
+	year = std::min(std::max(year, HandleGetLimit(CAL_EXTENDED_YEAR, LimitType::MINIMUM)),
 	                HandleGetLimit(CAL_EXTENDED_YEAR, LimitType::MAXIMUM));
 	InternalSet(CAL_YEAR, year);
 	InternalSet(CAL_EXTENDED_YEAR, year);

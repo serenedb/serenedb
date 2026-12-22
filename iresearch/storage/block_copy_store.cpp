@@ -78,9 +78,9 @@ void BlockCopyStore::Load(idx_t limit) {
 		total += copy.size;
 	}
 	const auto room = files.GetMaxSwapSpace().GetIndex() -
-	                  MinValue(files.GetMaxSwapSpace().GetIndex(), files.GetTotalUsedSpaceInBytes());
+	                  std::min(files.GetMaxSwapSpace().GetIndex(), files.GetTotalUsedSpaceInBytes());
 	idx_t kept = 0;
-	for (; kept < found.size() && total > MinValue(limit, room); kept++) {
+	for (; kept < found.size() && total > std::min(limit, room); kept++) {
 		total -= found[kept].size;
 		strays.push_back(PathOf(found[kept].name));
 	}

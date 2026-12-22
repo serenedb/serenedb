@@ -198,7 +198,7 @@ TableFunction ReadAvro::GetSingleFileFunction() {
 	function.table_scan_progress = ReadSingleAvroFileProgress;
 	function.cardinality = [](ClientContext &, const FunctionData *bind_data) {
 		auto &data = bind_data->Cast<ReadSingleAvroFileData>();
-		return EstimateRows(data.file_size, MaxValue<idx_t>(data.schema_columns, 1) * 5);
+		return EstimateRows(data.file_size, std::max<idx_t>(data.schema_columns, 1) * 5);
 	};
 	function.get_virtual_columns = MultiFileReader::FileRowNumberColumns;
 	function.projection_pushdown = true;

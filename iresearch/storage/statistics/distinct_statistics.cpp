@@ -33,9 +33,9 @@ void DistinctStatistics::UpdateSample(const Vector &new_data, idx_t count, Vecto
 	const auto original_count = count;
 	const auto sample_rate = new_data.GetType().IsIntegral() ? INTEGRAL_SAMPLE_RATE : BASE_SAMPLE_RATE;
 	// Sample up to 'sample_rate' of STANDARD_VECTOR_SIZE of this vector (at least 1)
-	count = MaxValue<idx_t>(LossyNumericCast<idx_t>(sample_rate * static_cast<double>(STANDARD_VECTOR_SIZE)), 1);
+	count = std::max<idx_t>(LossyNumericCast<idx_t>(sample_rate * static_cast<double>(STANDARD_VECTOR_SIZE)), 1);
 	// But never more than the original count
-	count = MinValue<idx_t>(count, original_count);
+	count = std::min<idx_t>(count, original_count);
 
 	UpdateInternal(new_data, count, hashes);
 }
@@ -57,7 +57,7 @@ idx_t DistinctStatistics::GetCount() const {
 		return 0;
 	}
 
-	double u = static_cast<double>(MinValue<idx_t>(log->Count(), sample_count));
+	double u = static_cast<double>(std::min<idx_t>(log->Count(), sample_count));
 	double s = static_cast<double>(sample_count.load());
 	double n = static_cast<double>(total_count.load());
 
@@ -66,7 +66,7 @@ idx_t DistinctStatistics::GetCount() const {
 
 	// Estimate total uniques using Good Turing Estimation
 	idx_t estimate = LossyNumericCast<idx_t>(u + u1 / s * (n - s));
-	return MinValue<idx_t>(estimate, total_count);
+	return std::min<idx_t>(estimate, total_count);
 }
 
 } // namespace duckdb

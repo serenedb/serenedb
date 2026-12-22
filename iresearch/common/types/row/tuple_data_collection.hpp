@@ -164,7 +164,7 @@ public:
 			auto row = cursor.rows.next;
 			auto heap = cursor.heap.next;
 			const auto heap_limit = cursor.heap.limit;
-			const auto run_end = MinValue(count, i + cursor.rows.Free() / row_width);
+			const auto run_end = std::min(count, i + cursor.rows.Free() / row_width);
 			for (; i < run_end; i++, row += row_width) {
 				if (HEAP) {
 					if (heap_sizes[i] > idx_t(heap_limit - heap)) {

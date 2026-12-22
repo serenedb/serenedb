@@ -302,7 +302,7 @@ static void TemplatedReorder(ClientContext &context, std::unique_ptr<TupleDataCo
 	while (index < total_count) {
 		context.InterruptCheck();
 
-		const auto next = MinValue<idx_t>(total_count - index, STANDARD_VECTOR_SIZE);
+		const auto next = std::min<idx_t>(total_count - index, STANDARD_VECTOR_SIZE);
 		for (idx_t i = 0; i < next; i++) {
 			key_ptrs[i] = &*it++;
 		}

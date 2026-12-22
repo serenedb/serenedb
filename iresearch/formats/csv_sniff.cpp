@@ -206,7 +206,7 @@ idx_t CsvColumnCounter::CountedTo() const {
 	if (starts.size() < 2 || window->read_to > starts[1]) {
 		return DConstants::INVALID_INDEX;
 	}
-	return MinValue(cursor.pos + CSV_BLOCK_BYTES + lexer.Lookahead(), starts[1]);
+	return std::min(cursor.pos + CSV_BLOCK_BYTES + lexer.Lookahead(), starts[1]);
 }
 
 void CsvColumnCounter::CountLike(const CsvColumnCounter &other) {
@@ -243,7 +243,7 @@ CsvCandidateBytes::CsvCandidateBytes(CSVBufferManager &buffer_manager,
 	tracked.reset(0);
 	doubling.reset(0);
 	D_ASSERT(first);
-	Covers(MinValue<idx_t>(first->actual_size, START_BYTES));
+	Covers(std::min<idx_t>(first->actual_size, START_BYTES));
 	std::vector<RowDialect> counting;
 	counting.reserve(counters.size());
 	for (idx_t i = 0; i < counters.size(); i++) {
@@ -287,7 +287,7 @@ void MarkCandidateBytes(const char *data, idx_t begin, idx_t end, const std::bit
 		}
 	}
 	for (idx_t block = begin; block < end && (missing_count > 0 || doubled_count > 0); block += CSV_BLOCK_BYTES) {
-		const idx_t available = MinValue<idx_t>(end - block, CSV_BLOCK_BYTES);
+		const idx_t available = std::min<idx_t>(end - block, CSV_BLOCK_BYTES);
 		const auto vector = LoadBlock(data + block, available);
 		const uint64_t valid = BlockMask(available);
 		for (idx_t i = 0; i < missing_count;) {
@@ -355,8 +355,8 @@ std::string CsvColumnCounter::LineText(idx_t begin, idx_t end) const {
 	const auto &bytes = *window->bytes;
 	const char *data = bytes.data;
 	const idx_t base = bytes.offset;
-	const idx_t from = MaxValue(begin, base);
-	const idx_t to = MinValue(end, window->read_to);
+	const idx_t from = std::max(begin, base);
+	const idx_t to = std::min(end, window->read_to);
 	if (from < to) {
 		idx_t position = from;
 		const char first = data[position - base];
@@ -440,7 +440,7 @@ CsvColumnCounts &CsvColumnCounter::ParseChunk() {
 			if (result.error && window_end == window->PartsEnd()) {
 				break;
 			}
-			window->Read(MinValue(MinValue(cursor.pos, cursor.line_start), window_end));
+			window->Read(std::min(std::min(cursor.pos, cursor.line_start), window_end));
 			continue;
 		}
 		D_ASSERT(cursor.ok);

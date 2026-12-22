@@ -79,7 +79,7 @@ void DeltaByteArrayDecoder::InitializePage() {
 			    "DELTA_BYTE_ARRAY on FIXED_LEN_BYTE_ARRAY: decoded length does not match type length");
 		}
 		total_size += len;
-		max_len = MaxValue(max_len, len);
+		max_len = std::max(max_len, len);
 	}
 
 	if (!is_fixed_len) {

@@ -423,7 +423,7 @@ static idx_t SkipTo(const MatchRecognizeFunctionData &config, const std::vector<
 		break;
 	}
 	// never resume at or before the row the match started on, that would not terminate
-	return MaxValue(resume, match_start + 1);
+	return std::max(resume, match_start + 1);
 }
 
 //! Work out where the partitions are, once, for every thread that reaches Finalize
@@ -466,19 +466,19 @@ public:
 		for (auto &condition : config.conditions) {
 			ExpressionIterator::VisitExpression<BoundReferenceExpression>(
 			    *condition, [&](const BoundReferenceExpression &bound_ref) {
-				    field_plan.resize(MaxValue<idx_t>(field_plan.size(), bound_ref.Index() + 1));
+				    field_plan.resize(std::max<idx_t>(field_plan.size(), bound_ref.Index() + 1));
 			    });
 		}
 		for (idx_t i = 0; i < config.navigations.size(); i++) {
-			field_plan.resize(MaxValue<idx_t>(field_plan.size(), config.navigations[i].field + 1));
+			field_plan.resize(std::max<idx_t>(field_plan.size(), config.navigations[i].field + 1));
 			field_plan[config.navigations[i].field] = FieldPlan {FieldSource::NAVIGATION, i};
 		}
 		// the collected column holds the constant the matcher rewrites per match, not the number
 		idx_t fields = config.match_number_field + 1;
 		for (auto &aggregate : config.aggregates) {
-			fields = MaxValue<idx_t>(fields, aggregate.field + 1);
+			fields = std::max<idx_t>(fields, aggregate.field + 1);
 		}
-		field_plan.resize(MaxValue<idx_t>(field_plan.size(), fields));
+		field_plan.resize(std::max<idx_t>(field_plan.size(), fields));
 		field_plan[config.match_number_field] = FieldPlan {FieldSource::MATCH_NUMBER, DConstants::INVALID_INDEX};
 		for (idx_t i = 0; i < config.aggregates.size(); i++) {
 			field_plan[config.aggregates[i].field] = FieldPlan {FieldSource::AGGREGATE, i};
@@ -663,14 +663,14 @@ private:
 		// the matcher supplies the match number and one field per aggregate, past the plan's columns
 		idx_t supplied = config.match_number_field + 1;
 		for (auto &aggregate : config.aggregates) {
-			supplied = MaxValue<idx_t>(supplied, aggregate.field + 1);
+			supplied = std::max<idx_t>(supplied, aggregate.field + 1);
 		}
 		for (auto &navigation : config.navigations) {
 			if (navigation.classifier) {
-				supplied = MaxValue<idx_t>(supplied, navigation.field + 1);
+				supplied = std::max<idx_t>(supplied, navigation.field + 1);
 			}
 		}
-		types.resize(MaxValue<idx_t>(types.size(), supplied), LogicalType::UBIGINT);
+		types.resize(std::max<idx_t>(types.size(), supplied), LogicalType::UBIGINT);
 		for (auto &aggregate : config.aggregates) {
 			types[aggregate.field] = aggregate.expression->GetReturnType();
 		}
@@ -692,7 +692,7 @@ private:
 			row_grows = row_grows || !TypeIsConstantSize(types[aggregate.field].InternalType());
 		}
 		ResetRow();
-		field_plan.resize(MaxValue<idx_t>(field_plan.size(), types.size()));
+		field_plan.resize(std::max<idx_t>(field_plan.size(), types.size()));
 
 		// a field that reads a collected row does so in place; a navigation that lands outside the
 		// match reads a row that is not there, which is the one value it needs of its own
@@ -1096,7 +1096,7 @@ static void ScanPartitions(ExecutionContext &context, WindowMatchRecognizeGlobal
 				continue;
 			}
 			// a match can never reach beyond its own partition
-			const auto match_end = MinValue(matcher.match_end - 1, partition_end);
+			const auto match_end = std::min(matcher.match_end - 1, partition_end);
 			match_number++;
 
 			for (idx_t match_row = row; match_row <= match_end; match_row++) {

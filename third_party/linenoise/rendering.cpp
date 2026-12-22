@@ -971,7 +971,7 @@ void Linenoise::RefreshMultiLine() {
 		completion_columns = oversized ? 1 : column_count;
 		idx_t first = 0;
 		if (completion_idx.IsValid()) {
-			const idx_t per_row = MaxValue<idx_t>(completion_columns, 1);
+			const idx_t per_row = std::max<idx_t>(completion_columns, 1);
 			const idx_t available = NumericCast<idx_t>(ws.ws_row) > NumericCast<idx_t>(rows) + 1
 			                            ? NumericCast<idx_t>(ws.ws_row) - NumericCast<idx_t>(rows) - 1
 			                            : 1;

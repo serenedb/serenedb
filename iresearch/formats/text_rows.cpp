@@ -103,8 +103,8 @@ void TextListColumn::SizeLists(const TextColumn &column, idx_t begin, idx_t coun
 		}
 		const auto entry = self.Entry(idx);
 		if (entry.length > 0) {
-			lo = MinValue<idx_t>(lo, entry.offset);
-			hi = MaxValue<idx_t>(hi, entry.offset + entry.length);
+			lo = std::min<idx_t>(lo, entry.offset);
+			hi = std::max<idx_t>(hi, entry.offset + entry.length);
 		}
 	}
 	self.child_first = hi > lo ? lo : 0;
@@ -261,7 +261,7 @@ void TextRows::Measure(const std::vector<TextColumn> &columns, idx_t begin_p, id
 				null_rows.resize(count, false);
 			}
 			null_rows[row] = true;
-			scratch = MaxValue(scratch, row_sizes[row]);
+			scratch = std::max(scratch, row_sizes[row]);
 			row_sizes[row] = shape.null_row.size();
 		}
 		null_scratch.resize_and_overwrite(scratch, [](char *, size_t size) { return size; });

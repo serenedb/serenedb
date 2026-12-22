@@ -253,7 +253,7 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleParquetFileInitGlobal
 		result->state.row_group_order = std::make_unique<std::vector<idx_t>>(*file_input.partitions);
 	}
 	const auto row_groups = file_input.partitions ? file_input.partitions->size() : reader.NumRowGroups();
-	result->max_threads = MaxValue<idx_t>(row_groups, 1);
+	result->max_threads = std::max<idx_t>(row_groups, 1);
 	return std::move(result);
 }
 

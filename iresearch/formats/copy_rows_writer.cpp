@@ -83,7 +83,7 @@ std::vector<std::span<const data_t>> Spans(const message::Chain &chain, size_t s
 	std::vector<std::span<const data_t>> spans;
 	for (auto *chunk = chain.head; chunk; chunk = chunk->Next()) {
 		const auto data = chunk->Data(chunk->GetBegin(), chunk->GetEnd());
-		const auto dropped = MinValue(skip, data.size());
+		const auto dropped = std::min(skip, data.size());
 		skip -= dropped;
 		if (data.size() > dropped) {
 			spans.push_back(data.subspan(dropped));
@@ -141,7 +141,7 @@ void Prepare(const CopyRowsGlobal &g, std::unique_ptr<PieceCompressor> &compress
 	chain.bytes = 0;
 	while (chunk) {
 		auto *next = chunk->DetachNext();
-		const auto dropped = MinValue(strip, chunk->Size());
+		const auto dropped = std::min(strip, chunk->Size());
 		chunk->SetBegin(chunk->GetBegin() + dropped);
 		strip -= dropped;
 		if (chunk->Size() == 0) {

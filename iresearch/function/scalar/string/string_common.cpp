@@ -15,7 +15,7 @@ void FillRepeated(ExpressionState &state, char *data, idx_t unit_size, idx_t siz
 	static constexpr idx_t CHECK_BYTES = 1 << 20;
 	if (unit_size == 1) {
 		for (idx_t filled = 1; filled < size;) {
-			auto chunk = MinValue(CHECK_BYTES, size - filled);
+			auto chunk = std::min(CHECK_BYTES, size - filled);
 			memset(data + filled, data[0], chunk);
 			filled += chunk;
 			if (filled < size) {
@@ -24,10 +24,10 @@ void FillRepeated(ExpressionState &state, char *data, idx_t unit_size, idx_t siz
 		}
 		return;
 	}
-	idx_t filled = MinValue(unit_size, size);
+	idx_t filled = std::min(unit_size, size);
 	idx_t period = filled;
 	while (filled < size) {
-		auto chunk = MinValue(period, size - filled);
+		auto chunk = std::min(period, size - filled);
 		memcpy(data + filled, data, chunk);
 		filled += chunk;
 		if (period < CHECK_BYTES) {

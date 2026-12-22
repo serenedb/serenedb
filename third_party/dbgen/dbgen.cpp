@@ -164,7 +164,7 @@ static int PaddedNumberWidth(DSS_HUGE value, int min_width) {
 	for (auto remaining = value; remaining >= 10; remaining /= 10) {
 		width++;
 	}
-	return MaxValue(width, min_width);
+	return std::max(width, min_width);
 }
 
 static void WritePaddedNumber(char *target, DSS_HUGE value, int width) {
@@ -832,7 +832,7 @@ static DBGenTableRange GetDBGenTableRange(idx_t row_count, int children, int cur
 	if (part_offset >= row_count) {
 		return DBGenTableRange {part_offset, 0};
 	}
-	return DBGenTableRange {part_offset, MinValue<idx_t>(part_size, row_count - part_offset)};
+	return DBGenTableRange {part_offset, std::min<idx_t>(part_size, row_count - part_offset)};
 }
 
 static idx_t GetDBGenTotalWork(const DBGenContext &dbgen_ctx, int children, int start_step, int end_step) {
@@ -890,7 +890,7 @@ static idx_t GetDefaultTableChildCount(const DBGenContext &dbgen_ctx, int table_
 		return 1;
 	}
 	auto child_count = (row_count + DBGEN_TARGET_CHUNK_ROWS - 1) / DBGEN_TARGET_CHUNK_ROWS;
-	return MinValue<idx_t>(child_count, MAX_CHILDREN);
+	return std::min<idx_t>(child_count, MAX_CHILDREN);
 }
 
 class TPCHDataAppender {
@@ -1102,14 +1102,14 @@ public:
 		if (total_work == 0) {
 			return 0.0;
 		}
-		auto current_generated_work = MinValue<idx_t>(generated_work.load(), total_work);
-		auto current_flushed_work = MinValue<idx_t>(flushed_work.load(), total_work);
+		auto current_generated_work = std::min<idx_t>(generated_work.load(), total_work);
+		auto current_flushed_work = std::min<idx_t>(flushed_work.load(), total_work);
 		auto generated_progress = static_cast<double>(current_generated_work) / static_cast<double>(total_work);
 		auto flushed_progress = static_cast<double>(current_flushed_work) / static_cast<double>(total_work);
 		auto flush_weight = mode == DBGenMode::PARALLEL ? 0.05 : 0.5;
 		auto current_progress =
 		    100.0 * (generated_progress * (1.0 - flush_weight) + flushed_progress * flush_weight);
-		return MinValue<double>(current_progress, 99.9);
+		return std::min<double>(99.9, current_progress);
 	}
 
 private:
@@ -1151,7 +1151,7 @@ private:
 			return 1;
 		}
 		static constexpr idx_t CHILDREN_PER_SCALE_FACTOR = 20;
-		return MinValue<idx_t>(static_cast<idx_t>(CHILDREN_PER_SCALE_FACTOR * flt_scale), MAX_CHILDREN);
+		return std::min<idx_t>(static_cast<idx_t>(CHILDREN_PER_SCALE_FACTOR * flt_scale), MAX_CHILDREN);
 	}
 
 	bool UseStatsCompatibleChildCount(int table_index) const {
@@ -1289,7 +1289,7 @@ private:
 					continue;
 				}
 				auto remaining = sequential_table_count - sequential_table_generated;
-				auto generate_count = MinValue<idx_t>(remaining, DBGEN_ROW_BATCH_SIZE);
+				auto generate_count = std::min<idx_t>(remaining, DBGEN_ROW_BATCH_SIZE);
 				sequential_appender->GenerateTableData(table_index, generate_count,
 				                                       sequential_table_offset + sequential_table_generated);
 				sequential_table_generated += generate_count;

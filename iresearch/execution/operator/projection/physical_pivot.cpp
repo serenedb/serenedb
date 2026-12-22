@@ -98,7 +98,7 @@ OperatorResultType PhysicalPivot::Execute(ExecutionContext &context, DataChunk &
 	}
 	std::vector<idx_t> next(column_start.begin(), column_start.end() - 1);
 	std::vector<idx_t> target_rows(column_start.back());
-	SelectionVector sources(MaxValue<idx_t>(column_start.back(), 1));
+	SelectionVector sources(std::max<idx_t>(column_start.back(), 1));
 	for (auto &match : matches) {
 		for (idx_t aggr = 0; aggr < aggregate_count; aggr++) {
 			auto pivot_value_lists = FlatVector::GetData<list_entry_t>(input.data[bound_pivot.group_count + aggr]);

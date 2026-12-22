@@ -181,7 +181,7 @@ void PrimitiveColumnWriter::BeginWrite(ColumnWriterState &state_p) {
 
 		write_info.temp_writer = std::make_unique<MemoryStream>(
 		    BufferAllocator::Get(writer.GetContext()),
-		    MaxValue<idx_t>(NextPowerOfTwo(page_info.estimated_page_size), MemoryStream::DEFAULT_INITIAL_CAPACITY));
+		    std::max<idx_t>(NextPowerOfTwo(page_info.estimated_page_size), MemoryStream::DEFAULT_INITIAL_CAPACITY));
 		write_info.write_count = page_info.empty_count;
 		write_info.max_write_count = page_info.row_count;
 		write_info.page_state = InitializePageState(state, page_idx);
@@ -310,7 +310,7 @@ void PrimitiveColumnWriter::Write(ColumnWriterState &state_p, Vector &vector, id
 			throw InternalException("Writes are not correctly aligned!?");
 		}
 		auto &temp_writer = *write_info.temp_writer;
-		idx_t write_count = MinValue<idx_t>(remaining, write_info.max_write_count - write_info.write_count);
+		idx_t write_count = std::min<idx_t>(remaining, write_info.max_write_count - write_info.write_count);
 		D_ASSERT(write_count > 0);
 
 		WriteVector(temp_writer, state.stats_state.get(), write_info.page_state.get(), vector, offset,

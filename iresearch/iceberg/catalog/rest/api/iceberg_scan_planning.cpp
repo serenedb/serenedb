@@ -368,7 +368,7 @@ static idx_t GetPollDelay(ClientContext &context, const irs::http::Response &res
 		// HTTP-date Retry-After values are uncommon here; retain exponential polling for values we cannot parse.
 		return fallback_ms;
 	}
-	return NumericCast<idx_t>(MinValue<uint64_t>(seconds, 60) * 1000);
+	return NumericCast<idx_t>(std::min<uint64_t>(seconds, 60) * 1000);
 }
 
 static void WaitForPoll(ClientContext &context, idx_t delay_ms) {
@@ -376,7 +376,7 @@ static void WaitForPoll(ClientContext &context, idx_t delay_ms) {
 		if (context.IsInterrupted()) {
 			throw InterruptException();
 		}
-		auto step_ms = MinValue<idx_t>(delay_ms, 100);
+		auto step_ms = std::min<idx_t>(delay_ms, 100);
 		std::this_thread::sleep_for(std::chrono::milliseconds(step_ms));
 		delay_ms -= step_ms;
 	}
@@ -470,7 +470,7 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 				throw InterruptException();
 			}
 			WaitForPoll(context, GetPollDelay(context, response, poll_delay_ms));
-			poll_delay_ms = MinValue<idx_t>(poll_delay_ms * 2, 1000);
+			poll_delay_ms = std::min<idx_t>(poll_delay_ms * 2, 1000);
 
 			endpoint = TableEndpoint(table_info);
 			endpoint.AddPathComponent(IRCPathComponent::RegularComponent("plan"));

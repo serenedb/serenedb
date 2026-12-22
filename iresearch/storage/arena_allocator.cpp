@@ -112,7 +112,7 @@ data_ptr_t ArenaAllocator::Reallocate(data_ptr_t pointer, idx_t old_size, idx_t 
 	}
 	// The allocation may belong to an earlier chunk or another arena.
 	auto result = Allocate(size);
-	memcpy(result, pointer, MinValue(old_size, size));
+	memcpy(result, pointer, std::min(old_size, size));
 	return result;
 }
 

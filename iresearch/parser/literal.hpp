@@ -153,7 +153,7 @@ inline Literal Literal::Integer(bool negative, uint64_t magnitude) {
 }
 
 inline Literal Literal::Number(std::string_view text) {
-	const auto unchecked_end = MinValue<idx_t>(text.size(), std::numeric_limits<uint64_t>::digits10);
+	const auto unchecked_end = std::min<idx_t>(text.size(), std::numeric_limits<uint64_t>::digits10);
 	uint64_t value = 0;
 	idx_t pos = 0;
 	for (; pos != unchecked_end; pos++) {

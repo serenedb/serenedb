@@ -438,7 +438,7 @@ private:
 				// handle special case of the minimal value, as it cannot be negated like all other values.
 				return sizeof(T) * 8;
 			} else {
-				value = MaxValue((T)-min_value, max_value);
+				value = std::max((T)-min_value, max_value);
 			}
 		} else {
 			value = max_value;

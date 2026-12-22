@@ -587,12 +587,12 @@ static bool DEEstimateCollapse(const LogicalComparisonJoin &join, idx_t &effecti
 	    !join.children[1]->has_estimated_cardinality) {
 		return false;
 	}
-	const auto c0 = static_cast<double>(MaxValue<idx_t>(join.children[0]->estimated_cardinality, 1));
-	const auto c1 = static_cast<double>(MaxValue<idx_t>(join.children[1]->estimated_cardinality, 1));
-	const auto cj = static_cast<double>(MaxValue<idx_t>(join.estimated_cardinality, 1));
-	double ndv = MaxValue<double>(1.0, (c0 * c1) / cj);
-	ndv = MinValue<double>(ndv, MinValue<double>(c0, c1));
-	effective_ndv = MaxValue<idx_t>(static_cast<idx_t>(ndv), 1);
+	const auto c0 = static_cast<double>(std::max<idx_t>(join.children[0]->estimated_cardinality, 1));
+	const auto c1 = static_cast<double>(std::max<idx_t>(join.children[1]->estimated_cardinality, 1));
+	const auto cj = static_cast<double>(std::max<idx_t>(join.estimated_cardinality, 1));
+	double ndv = std::max<double>((c0 * c1) / cj, 1.0);
+	ndv = std::min<double>(std::min<double>(c1, c0), ndv);
+	effective_ndv = std::max<idx_t>(static_cast<idx_t>(ndv), 1);
 	const auto min_collapse = effective_ndv <= DoubleEagerHeuristics::MAX_SMALL_GROUP_COUNT
 	                              ? DoubleEagerHeuristics::MIN_SMALL_COLLAPSE
 	                              : DoubleEagerHeuristics::MIN_LARGE_COLLAPSE;
@@ -950,7 +950,7 @@ bool PartialAggregatePushdown::TryOwnerOuterCountPushdown(std::unique_ptr<Logica
 		return false;
 	}
 	const auto aggregate_cardinality = aggregate_stats->cardinality;
-	const auto key_count = MinValue(key_stats->distinct_count.distinct_count, aggregate_cardinality);
+	const auto key_count = std::min(key_stats->distinct_count.distinct_count, aggregate_cardinality);
 	if (aggregate_cardinality == 0 || key_count == 0 ||
 	    static_cast<double>(aggregate_cardinality) <
 	        static_cast<double>(PartialAggregatePushdownHeuristics::MIN_AGGREGATE_TO_DIMENSION_RATIO) *

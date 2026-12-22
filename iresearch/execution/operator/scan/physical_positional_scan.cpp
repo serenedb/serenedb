@@ -15,7 +15,7 @@ namespace duckdb {
 PhysicalPositionalScan::PhysicalPositionalScan(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                                PhysicalOperator &left, PhysicalOperator &right)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::POSITIONAL_SCAN, std::move(types),
-                       MaxValue(left.estimated_cardinality, right.estimated_cardinality)) {
+                       std::max(left.estimated_cardinality, right.estimated_cardinality)) {
 	// Manage the children ourselves
 	if (left.type == PhysicalOperatorType::TABLE_SCAN) {
 		child_tables.emplace_back(left);
@@ -111,7 +111,7 @@ public:
 			for (idx_t target_offset = 0; target_offset < count;) {
 				const auto needed = count - target_offset;
 				const auto available = exhausted ? needed : (source_count - source_offset);
-				const auto copy_count = MinValue(needed, available);
+				const auto copy_count = std::min(needed, available);
 				const auto source_end = source_offset + copy_count;
 				for (idx_t i = 0; i < source.ColumnCount(); ++i) {
 					VectorOperations::Copy(source.data[i], output.data[col_offset + i], source_end, source_offset,
@@ -169,7 +169,7 @@ SourceResultType PhysicalPositionalScan::GetDataInternal(ExecutionContext &conte
 	// Find the longest source block
 	idx_t count = 0;
 	for (auto &scanner : lstate.scanners) {
-		count = MaxValue(count, scanner->Refill(context));
+		count = std::max(count, scanner->Refill(context));
 	}
 
 	//	All done?

@@ -93,7 +93,7 @@ std::string_view AvroCodecName(std::optional<BlockCodec> codec) {
 }
 
 bool AvroParseHeader(const char *data, idx_t size, AvroHeader &header) {
-	if (memcmp(data, AVRO_MAGIC, MinValue(size, AVRO_MAGIC_SIZE)) != 0) {
+	if (memcmp(data, AVRO_MAGIC, std::min(size, AVRO_MAGIC_SIZE)) != 0) {
 		throw InvalidInputException("Incorrect Avro container file magic number");
 	}
 	if (size < AVRO_MAGIC_SIZE) {

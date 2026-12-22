@@ -286,8 +286,8 @@ private:
 	static constexpr idx_t MINIMUM_COMPACTION_BATCH = 128;
 
 	static idx_t NextCompaction(idx_t limit, idx_t kept) {
-		const auto filled = MaxValue(limit, kept);
-		return filled + MinValue(MaxValue(filled, MINIMUM_COMPACTION_BATCH), NumericLimits<idx_t>::Maximum() - filled);
+		const auto filled = std::max(limit, kept);
+		return filled + std::min(std::max(filled, MINIMUM_COMPACTION_BATCH), NumericLimits<idx_t>::Maximum() - filled);
 	}
 
 	CODEC codec;

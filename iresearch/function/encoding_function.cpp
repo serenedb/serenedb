@@ -109,9 +109,9 @@ Utf8DecodeResult DecodeUnits(const char *input, idx_t size, char *output, idx_t 
 	idx_t read = 0;
 	idx_t written = 0;
 	while (true) {
-		auto count = MinValue<idx_t>(units - read, (capacity - written) / DECODER::UTF8_PER_UNIT);
+		auto count = std::min<idx_t>(units - read, (capacity - written) / DECODER::UTF8_PER_UNIT);
 		if (!direct) {
-			count = MinValue<idx_t>(count, BLOCK_BYTES / sizeof(UNIT));
+			count = std::min<idx_t>(count, BLOCK_BYTES / sizeof(UNIT));
 		}
 		if (count != 0 && DECODER::StartsPair(input + (read + count - 1) * sizeof(UNIT))) {
 			count--;
@@ -181,7 +181,7 @@ void DecodeEncodedBuffer(CSVEncoderBuffer &encoded_buffer, char *target_buffer, 
 		}
 		char utf8[4];
 		const auto rest = DecodeToUtf8(ENCODING, input + result.read, size - result.read, utf8,
-		                               MinValue<idx_t>(sizeof(utf8), fit + encoding_function->GetBytesPerIteration()));
+		                               std::min<idx_t>(sizeof(utf8), fit + encoding_function->GetBytesPerIteration()));
 		D_ASSERT(rest.written > fit);
 		memcpy(target_buffer + target_buffer_current_position, utf8, fit);
 		memcpy(remaining_bytes_buffer, utf8 + fit, rest.written - fit);

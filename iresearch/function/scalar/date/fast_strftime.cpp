@@ -84,7 +84,7 @@ bool FastStrftime::Compile(const std::string &format_string) {
 		}
 		flush_literal();
 		ops.push_back({field, 0, 0});
-		granularity = MinValue(granularity, unit);
+		granularity = std::min(granularity, unit);
 		has_field = true;
 	}
 	flush_literal();

@@ -181,7 +181,7 @@ SinkFinalizeType PostgresInsert::FinalizeCopy(Pipeline &pipeline, Event &event, 
 	// update the approx_num_pages - approximately 8 bytes per column per row
 	idx_t bytes_per_page = 8192;
 	idx_t bytes_per_row = gstate.table.GetColumns().LogicalColumnCount() * 8;
-	idx_t rows_per_page = MaxValue<idx_t>(1, bytes_per_page / bytes_per_row);
+	idx_t rows_per_page = std::max<idx_t>(1, bytes_per_page / bytes_per_row);
 	gstate.table.approx_num_pages.fetch_add(gstate.insert_count / rows_per_page, std::memory_order_acq_rel);
 	return SinkFinalizeType::READY;
 }

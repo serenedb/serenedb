@@ -33,7 +33,7 @@ void CheckEncodableField(const ArrowSchema &field, const char *column) {
 ArrowIpcBytes CopyBytes(Allocator &allocator, const std::string &bytes) {
 	ArrowIpcBytes result;
 	result.size = bytes.size();
-	result.data = allocator.Allocate(MaxValue<idx_t>(result.size, 1));
+	result.data = allocator.Allocate(std::max<idx_t>(result.size, 1));
 	memcpy(result.data.get(), bytes.data(), result.size);
 	return result;
 }
@@ -216,7 +216,7 @@ ArrowIpcBytes ColumnDataCollectionSerializer::GetHeader() {
 ArrowIpcBytes ColumnDataCollectionSerializer::GetMessage() {
 	ArrowIpcBytes message;
 	message.size = header.size + body_length;
-	message.data = allocator.Allocate(MaxValue<idx_t>(message.size, 1));
+	message.data = allocator.Allocate(std::max<idx_t>(message.size, 1));
 	memcpy(message.data.get(), header.data.get(), header.size);
 	auto target = message.data.get() + header.size;
 	for (const auto &piece : body_pieces) {

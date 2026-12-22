@@ -42,7 +42,7 @@ void StandardVectorBuffer::SetVectorType(VectorType new_vector_type) {
 
 void StandardVectorBuffer::ResetCapacity(idx_t capacity_p) {
 	if (allocated_data.IsSet() && type_size != 0) {
-		capacity_p = MaxValue<idx_t>(capacity_p, allocated_data.GetSize() / type_size);
+		capacity_p = std::max<idx_t>(capacity_p, allocated_data.GetSize() / type_size);
 	}
 	capacity = capacity_p;
 	validity.Reset(capacity);
@@ -201,7 +201,7 @@ buffer_ptr<VectorBuffer> StandardVectorBuffer::Flatten(const LogicalType &type) 
 buffer_ptr<VectorBuffer> StandardVectorBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
                                                                     idx_t count) const {
 	// allocate the new buffer
-	auto allocated_count = MaxValue<idx_t>(STANDARD_VECTOR_SIZE, count);
+	auto allocated_count = std::max<idx_t>(STANDARD_VECTOR_SIZE, count);
 	auto target_byte_count = allocated_count * type_size;
 	auto stored_allocator = GetAllocator();
 	auto &allocator = stored_allocator ? *stored_allocator : Allocator::DefaultAllocator();

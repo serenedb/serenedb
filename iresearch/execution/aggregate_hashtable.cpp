@@ -284,7 +284,7 @@ idx_t GroupedAggregateHashTable::InitialCapacity() {
 }
 
 idx_t GroupedAggregateHashTable::GetCapacityForCount(idx_t count) {
-	count = MaxValue<idx_t>(InitialCapacity(), count);
+	count = std::max<idx_t>(InitialCapacity(), count);
 	return NextPowerOfTwo(LossyNumericCast<uint64_t>(static_cast<double>(count) * LOAD_FACTOR));
 }
 
@@ -453,7 +453,7 @@ void GroupedAggregateHashTable::AppendRows(TupleDataChunkState &input, data_ptr_
 	auto &layout = *layout_ptr;
 	const auto sources = FlatVector::GetDataMutable<data_ptr_t>(input.row_locations);
 	for (idx_t offset = 0; offset < row_count; offset += STANDARD_VECTOR_SIZE) {
-		const auto chunk_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, row_count - offset);
+		const auto chunk_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, row_count - offset);
 		memcpy(sources, rows + offset, chunk_count * sizeof(data_ptr_t));
 		FlatVector::SetSize(input.row_locations, chunk_count);
 		if (!layout.AllConstant()) {
@@ -490,7 +490,7 @@ void GroupedAggregateHashTable::CopyRows(GroupedAggregateHashTable &source, data
 	Vector targets(LogicalType::POINTER);
 	const auto source_data = FlatVector::GetDataMutable<data_ptr_t>(sources);
 	for (idx_t offset = 0; offset < row_count; offset += STANDARD_VECTOR_SIZE) {
-		const auto chunk_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, row_count - offset);
+		const auto chunk_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, row_count - offset);
 		memcpy(source_data, rows + offset, chunk_count * sizeof(data_ptr_t));
 		FlatVector::SetSize(sources, chunk_count);
 		source.GatherGroups(lookup_state, sources, *FlatVector::IncrementalSelectionVector(), chunk_count, groups);
@@ -924,9 +924,9 @@ static void MarkRunStarts(const UnifiedVectorFormat &format, idx_t count, validi
 	auto previous = format.sel->get_index(0);
 	auto previous_valid = format.validity.RowIsValid(previous);
 	for (idx_t begin = 0; begin < count; begin += BITS) {
-		const auto end = MinValue(begin + BITS, count);
+		const auto end = std::min(begin + BITS, count);
 		validity_t bits = 0;
-		for (idx_t row = MaxValue<idx_t>(begin, 1); row < end; row++) {
+		for (idx_t row = std::max<idx_t>(begin, 1); row < end; row++) {
 			const auto current = format.sel->get_index(row);
 			const auto current_valid = format.validity.RowIsValid(current);
 			const auto differs =
@@ -1020,7 +1020,7 @@ idx_t GroupedAggregateHashTable::SelectRuns(DataChunk &groups) {
 		return runs;
 	}
 	state.run_skip = state.run_backoff;
-	state.run_backoff = MinValue(state.run_backoff * 2, MAX_RUN_SKIP);
+	state.run_backoff = std::min(state.run_backoff * 2, MAX_RUN_SKIP);
 	return runs;
 }
 
@@ -1241,7 +1241,7 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 	lookup_count += chunk_size;
 	if (Count() + chunk_size > capacity || Count() + chunk_size > ResizeThreshold()) {
 		Verify();
-		Resize(MaxValue(capacity * 2, MinimumCapacityForCount(Count() + chunk_size)));
+		Resize(std::max(capacity * 2, MinimumCapacityForCount(Count() + chunk_size)));
 	}
 	D_ASSERT(capacity - Count() >= chunk_size); // we need to be able to fit at least one vector of data
 
@@ -1732,7 +1732,7 @@ void GroupedAggregateHashTable::PartitionChunks::Slice(const idx_t slice_bits, c
 	ClearTable();
 	idx_t max_slice_count = 0;
 	for (auto &slice : slices->GetPartitions()) {
-		max_slice_count = MaxValue(max_slice_count, slice->Count());
+		max_slice_count = std::max(max_slice_count, slice->Count());
 	}
 	if (ht.ResizeThreshold() < max_slice_count) {
 		ht.Resize(GetCapacityForCount(max_slice_count));

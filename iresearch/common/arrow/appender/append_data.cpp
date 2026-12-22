@@ -32,7 +32,7 @@ void ArrowAppendData::AppendChild(const Vector &input, idx_t from, idx_t to, idx
 		// handing it to the (internal-typed) child appender. Size the internal vector to the
 		// actual input_size: container children can exceed STANDARD_VECTOR_SIZE (e.g. a 2048-row
 		// LIST whose elements average two entries), and duckdb_to_arrow writes input_size values.
-		Vector internal(extension_data->GetInternalType(), MaxValue<idx_t>(input_size, STANDARD_VECTOR_SIZE));
+		Vector internal(extension_data->GetInternalType(), std::max<idx_t>(input_size, STANDARD_VECTOR_SIZE));
 		extension_data->duckdb_to_arrow(*options.client_context, input, internal, input_size);
 		append_vector(*this, internal, from, to, input_size);
 	} else {

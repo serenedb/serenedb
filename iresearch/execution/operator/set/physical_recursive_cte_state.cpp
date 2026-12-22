@@ -84,7 +84,7 @@ void RecursiveCTEMetricDistribution::Add(idx_t value) {
 	D_ASSERT(bucket < buckets.size());
 	buckets[bucket]++;
 	count++;
-	maximum = MaxValue(maximum, value);
+	maximum = std::max(maximum, value);
 }
 
 idx_t RecursiveCTEMetricDistribution::MedianUpperBound() const {
@@ -116,9 +116,9 @@ void RecursiveCTEEpochMetrics::Record(idx_t frontier_rows_p, idx_t workers_p, id
 	tasks.Add(tasks_p);
 	elapsed_us.Add(elapsed_us_p);
 	frontier_storage_byte_epochs += frontier_storage_bytes;
-	peak_frontier_storage_bytes = MaxValue(peak_frontier_storage_bytes, frontier_storage_bytes);
+	peak_frontier_storage_bytes = std::max(peak_frontier_storage_bytes, frontier_storage_bytes);
 	frontier_allocation_byte_epochs += frontier_allocation_bytes;
-	peak_frontier_allocation_bytes = MaxValue(peak_frontier_allocation_bytes, frontier_allocation_bytes);
+	peak_frontier_allocation_bytes = std::max(peak_frontier_allocation_bytes, frontier_allocation_bytes);
 }
 
 void RecursiveCTEEpochMetrics::RecordDirectProbeLookup(idx_t elapsed_ns) {

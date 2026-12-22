@@ -223,7 +223,7 @@ struct DistinctFunctor {
 			auto entry = state.hist->begin();
 			const auto entry_end = current_offset + state.hist->size();
 			while (true) {
-				const auto block_end = MinValue<idx_t>(entry_end, current_offset + LIST_AGGREGATES_CHECK_ELEMENTS);
+				const auto block_end = std::min<idx_t>(entry_end, current_offset + LIST_AGGREGATES_CHECK_ELEMENTS);
 				for (; current_offset < block_end; ++entry, ++current_offset) {
 					OP::template HistogramFinalize<T>(entry->first, child_elements, current_offset);
 				}

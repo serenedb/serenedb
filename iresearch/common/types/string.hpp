@@ -108,7 +108,7 @@ public:
 	bool operator>(const String &other) const {
 		const auto this_size = size();
 		const auto other_size = other.size();
-		const auto min_size = MinValue<idx_t>(this_size, other_size);
+		const auto min_size = std::min<idx_t>(this_size, other_size);
 
 		auto memcmp_res = memcmp(data(), other.data(), min_size);
 		return memcmp_res > 0 || (memcmp_res == 0 && this_size > other_size);

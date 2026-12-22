@@ -97,7 +97,7 @@ public:
 
 	std::vector<InterruptState> TakeBlockedTasks(idx_t max_count) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
 		std::vector<InterruptState> result;
-		result.reserve(MinValue<idx_t>(max_count, blocked_tasks.size()));
+		result.reserve(std::min<idx_t>(max_count, blocked_tasks.size()));
 		while (result.size() < max_count && !blocked_tasks.empty()) {
 			result.push_back(std::move(blocked_tasks.back()));
 			blocked_tasks.pop_back();

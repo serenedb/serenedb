@@ -393,7 +393,7 @@ TopNWindowElimination::CreateAggregateOperator(LogicalWindow &window, std::vecto
 	// The global statistics map cannot be used here: its entries are narrowed by operators above the window.
 	auto &partitions_stats = window_expr.PartitionsStats();
 	aggregate->group_stats.resize(aggregate->groups.size());
-	for (idx_t i = 0; i < MinValue<idx_t>(aggregate->groups.size(), partitions_stats.size()); i++) {
+	for (idx_t i = 0; i < std::min<idx_t>(aggregate->groups.size(), partitions_stats.size()); i++) {
 		if (!partitions_stats[i]) {
 			continue;
 		}

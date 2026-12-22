@@ -30,7 +30,7 @@ void ArrayValueFunction(DataChunk &args, ExpressionState &state, Vector &result)
 	auto &child = ArrayVector::GetChildMutable(result);
 
 	const auto total = num_rows * num_columns;
-	Vector staged(child_type, MaxValue<idx_t>(total, 1));
+	Vector staged(child_type, std::max<idx_t>(total, 1));
 	for (auto &column : args.data) {
 		if (column.GetType() == child_type) {
 			staged.Append(column, num_rows, VectorAppendMode::ALLOW_RESIZE);
@@ -43,7 +43,7 @@ void ArrayValueFunction(DataChunk &args, ExpressionState &state, Vector &result)
 			staged.Append(cast, num_rows, VectorAppendMode::ALLOW_RESIZE);
 		}
 	}
-	SelectionVector interleave(MaxValue<idx_t>(total, 1));
+	SelectionVector interleave(std::max<idx_t>(total, 1));
 	for (idx_t i = 0; i < num_rows; i++) {
 		for (idx_t j = 0; j < num_columns; j++) {
 			interleave.set_index(i * num_columns + j, j * num_rows + i);

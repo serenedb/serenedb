@@ -114,7 +114,7 @@ bool Path::IsNormalized(std::string_view path) {
 		pos = authority_end == std::string_view::npos ? path.size() : authority_end + 1;
 	}
 	while (pos < path.size()) {
-		const auto end = MinValue(path.find('/', pos), path.size());
+		const auto end = std::min(path.find('/', pos), path.size());
 		const auto size = end - pos;
 		if (size == 0 || (path[pos] == '.' && (size == 1 || (size == 2 && path[pos + 1] == '.')))) {
 			return false;

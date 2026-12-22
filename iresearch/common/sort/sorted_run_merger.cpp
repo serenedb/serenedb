@@ -44,7 +44,7 @@ public:
 		run_boundaries.resize(merger.sorted_runs.size());
 		const auto maximum_end = (partition_idx + 1) * merger.partition_size;
 		for (idx_t run_idx = 0; run_idx < merger.sorted_runs.size(); run_idx++) {
-			const auto end = MinValue(merger.sorted_runs[run_idx]->Count(), maximum_end);
+			const auto end = std::min(merger.sorted_runs[run_idx]->Count(), maximum_end);
 			run_boundaries[run_idx] = {0, end};
 		}
 	}
@@ -280,9 +280,9 @@ private:
 		}
 		static constexpr idx_t BLOCKS_PER_RUN = 3;
 		const auto block_size = BufferManager::GetBufferManager(context).GetBlockAllocSize();
-		const auto partition_bytes = merger.partition_size * (run_bytes / MaxValue<idx_t>(merger.total_count, 1)) +
+		const auto partition_bytes = merger.partition_size * (run_bytes / std::max<idx_t>(merger.total_count, 1)) +
 		                             merger.sorted_runs.size() * BLOCKS_PER_RUN * block_size;
-		return merger.memory_budget / MaxValue<idx_t>(partition_bytes, 1);
+		return merger.memory_budget / std::max<idx_t>(partition_bytes, 1);
 	}
 
 public:
@@ -498,7 +498,7 @@ static idx_t ComputeBoundaryDelta(const idx_t &total_remaining, const idx_t &k,
                                   const SortedRunPartitionBoundary &run_boundary) {
 	D_ASSERT(run_boundary.begin < run_boundary.end);
 	const auto run_remaining = run_boundary.end - run_boundary.begin;
-	return MinValue(AlignValue(total_remaining, k) / k, run_remaining);
+	return std::min(AlignValue(total_remaining, k) / k, run_remaining);
 }
 
 template <class STATE, SortKeyType SORT_KEY_TYPE>
@@ -696,7 +696,7 @@ void SortedRunMergerLocalState::ScanPartition(SortedRunMergerGlobalState &gstate
 template <SortKeyType SORT_KEY_TYPE>
 void SortedRunMergerLocalState::TemplatedScanPartition(SortedRunMergerGlobalState &gstate, DataChunk &chunk) {
 	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
-	const auto count = MinValue<idx_t>(merged_partition_count - merged_partition_index, STANDARD_VECTOR_SIZE);
+	const auto count = std::min<idx_t>(merged_partition_count - merged_partition_index, STANDARD_VECTOR_SIZE);
 
 	// Grab pointers to sort keys
 	const auto merged_partition_keys = reinterpret_cast<SORT_KEY *>(merged_partition.get()) + merged_partition_index;
@@ -750,7 +750,7 @@ std::unique_ptr<SortedRun> SortedRunMergerLocalState::TemplatedMaterializePartit
 	auto sorted_run = gstate.merger.sorted_runs[0]->CreateRunForMaterialization();
 
 	while (merged_partition_index < merged_partition_count) {
-		const auto count = MinValue<idx_t>(merged_partition_count - merged_partition_index, STANDARD_VECTOR_SIZE);
+		const auto count = std::min<idx_t>(merged_partition_count - merged_partition_index, STANDARD_VECTOR_SIZE);
 		for (idx_t i = 0; i < count; i++) {
 			auto &key = merged_partition_keys[merged_partition_index + i];
 			key_locations[i] = data_ptr_cast(&key);
@@ -856,7 +856,7 @@ OperatorPartitionData SortedRunMerger::GetPartitionData(ExecutionContext &, Data
 ProgressData SortedRunMerger::GetProgress(ClientContext &, GlobalSourceState &gstate_p) const {
 	auto &gstate = gstate_p.Cast<SortedRunMergerGlobalState>();
 	ProgressData res;
-	res.done = static_cast<double>(MinValue<idx_t>(gstate.progress_scanned, total_count));
+	res.done = static_cast<double>(std::min<idx_t>(gstate.progress_scanned, total_count));
 	res.total = static_cast<double>(total_count);
 	res.invalid = false;
 	return res;

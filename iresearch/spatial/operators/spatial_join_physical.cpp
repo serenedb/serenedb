@@ -200,7 +200,7 @@ public:
 		// Then sort each vertical slice by y-axis
 		for (uint32_t slice_idx = 0; slice_idx < num_vertical_slices; slice_idx++) {
 			const auto slice_beg = slice_idx * slice_size;
-			const auto slice_end = MinValue<uint32_t>(slice_beg + slice_size, item_count);
+			const auto slice_end = std::min<uint32_t>(slice_beg + slice_size, item_count);
 			absl::c_sort(std::span {indexes}.subspan(slice_beg, slice_end - slice_beg),
 			             [&](uint32_t a, uint32_t b) { return box_array[a].Center().y < box_array[b].Center().y; });
 		}
@@ -1096,8 +1096,8 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(ExecutionContext &contex
 #ifdef DUCKDB_SPATIAL_DEBUG_JOIN
 			gstate.total_rtree_successfull_probes += 1;
 			gstate.total_rtree_candidates += lstate.scan.matches_count;
-			gstate.max_candidates = MaxValue(gstate.max_candidates.load(), lstate.scan.matches_count);
-			gstate.min_candidates = MinValue(gstate.min_candidates.load(), lstate.scan.matches_count);
+			gstate.max_candidates = std::max(gstate.max_candidates.load(), lstate.scan.matches_count);
+			gstate.min_candidates = std::min(gstate.min_candidates.load(), lstate.scan.matches_count);
 #endif
 
 			lstate.state = SpatialJoinState::SCAN;
@@ -1119,7 +1119,7 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(ExecutionContext &contex
 			}
 
 			const auto output_remaining = output_count - output_index;
-			const auto scan_count = MinValue(output_remaining, matches_remaining);
+			const auto scan_count = std::min(output_remaining, matches_remaining);
 
 			D_ASSERT(scan_count != 0);
 

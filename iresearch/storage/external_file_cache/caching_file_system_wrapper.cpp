@@ -192,7 +192,7 @@ void CachingFileSystemWrapper::ReadInPlace(FileHandle &handle, idx_t nr_bytes, i
 int64_t CachingFileSystemWrapper::Read(FileHandle &handle, void *buffer, int64_t nr_bytes) {
 	const idx_t current_position = SeekPosition(handle);
 	const idx_t max_read = NumericCast<idx_t>(GetFileSize(handle)) - current_position;
-	nr_bytes = MinValue<int64_t>(NumericCast<int64_t>(max_read), nr_bytes);
+	nr_bytes = std::min<int64_t>(NumericCast<int64_t>(max_read), nr_bytes);
 	auto *caching_handle = GetCachingHandleIfPossible(handle);
 	if (!caching_handle || nr_bytes <= 0 || !caching_handle->CacheAllowed()) {
 		Read(handle, buffer, nr_bytes, current_position);

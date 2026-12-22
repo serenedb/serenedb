@@ -171,7 +171,7 @@ void PostgresBindData::SetTablePages(idx_t approx_num_pages) {
 	if (!read_only || use_text_protocol) {
 		max_threads = 1;
 	} else {
-		max_threads = MaxValue<idx_t>(pages_approx / pages_per_task, 1);
+		max_threads = std::max<idx_t>(pages_approx / pages_per_task, 1);
 	}
 }
 
@@ -818,7 +818,7 @@ std::unique_ptr<NodeStatistics> PostgresScanCardinality(ClientContext &context, 
 	constexpr static idx_t ROW_META_DATA_SIZE = 23;
 	// for simplicity we assume every column is 8 bytes on average
 	auto row_size = ROW_META_DATA_SIZE + bind_data.types.size() * 8;
-	auto rows_per_page = MaxValue<idx_t>(1, POSTGRES_PAGE_SIZE / row_size);
+	auto rows_per_page = std::max<idx_t>(1, POSTGRES_PAGE_SIZE / row_size);
 	auto estimated_cardinality = bind_data.pages_approx * rows_per_page;
 	return std::make_unique<NodeStatistics>(estimated_cardinality);
 }
@@ -830,7 +830,7 @@ double PostgresScanProgress(ClientContext &context, const FunctionData *bind_dat
 
 	absl::MutexLock parallel_lock(gstate.lock);
 	double progress = 100 * double(gstate.page_idx) / double(bind_data.pages_approx);
-	return MinValue<double>(100, progress);
+	return std::min<double>(progress, 100);
 }
 
 static void PostgresScanSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data_p,

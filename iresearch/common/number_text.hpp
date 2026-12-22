@@ -717,7 +717,7 @@ struct NumberText {
 				}
 			}
 		}
-		const idx_t sample = MinValue<idx_t>(count, SHAPE_SAMPLE);
+		const idx_t sample = std::min<idx_t>(count, SHAPE_SAMPLE);
 		idx_t changes = 0;
 		uint32_t previous = 0;
 		for (idx_t i = 0; i < sample; i++) {
@@ -837,7 +837,7 @@ struct NumberText {
 		if (scale == 0) {
 			return negative + digits;
 		}
-		return negative + MaxValue<uint32_t>(digits, uint32_t(scale) + 1) + 1;
+		return negative + std::max<uint32_t>(digits, uint32_t(scale) + 1) + 1;
 	}
 
 	template <class ARCH>
@@ -866,7 +866,7 @@ struct NumberText {
 		StoreSixteen<ARCH>(pieces.top, text);
 		StoreSixteen<ARCH>(pieces.middle, text + 16);
 		StoreSixteen<ARCH>(pieces.low, text + 32);
-		const uint32_t digits = MaxValue<uint32_t>(Digits(magnitude), uint32_t(scale) + 1);
+		const uint32_t digits = std::max<uint32_t>(Digits(magnitude), uint32_t(scale) + 1);
 		const uint32_t integer = digits - scale;
 		const char *start = text + 48 - digits;
 		memcpy(out, start, integer);

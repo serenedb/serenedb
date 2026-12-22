@@ -573,7 +573,7 @@ void MarkdownCopyFunction::WriteSection(message::Writer &writer, int32_t level, 
 	}
 
 	if (!title.empty()) {
-		writer.Write(std::string_view("######", NumericCast<size_t>(MinValue(MaxValue(level, 1), 6))));
+		writer.Write(std::string_view("######", NumericCast<size_t>(std::min(std::max(level, 1), 6))));
 		writer.Write(" ");
 		writer.Write(title);
 		writer.Write("\n");

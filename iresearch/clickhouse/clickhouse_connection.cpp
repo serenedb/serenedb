@@ -562,7 +562,7 @@ bool ClickHouseResult::Next(DataChunk& out) {
       return false;
     }
   }
-  const auto count = MinValue<idx_t>(
+  const auto count = std::min<idx_t>(
     STANDARD_VECTOR_SIZE,
     static_cast<idx_t>(_state.chunk->arrow_array.length) - _state.chunk_offset);
   if (_cast) {

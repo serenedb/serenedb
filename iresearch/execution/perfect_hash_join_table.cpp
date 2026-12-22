@@ -47,7 +47,7 @@ void PerfectHashJoinTable::ConvertToDictionary(Allocator &allocator, idx_t point
 	for (idx_t word = 0; word < word_count; word++) {
 		uint64_t bits = 0;
 		words[2 * word + 1] = position;
-		for (idx_t slot = word * 64; slot < MinValue<idx_t>(directory.size(), (word + 1) * 64); slot++) {
+		for (idx_t slot = word * 64; slot < std::min<idx_t>(directory.size(), (word + 1) * 64); slot++) {
 			if (directory[slot]) {
 				D_ASSERT(Load<uint32_t>(cast_uint64_to_pointer(directory[slot]) + pointer_offset) == position);
 				dense = dense && slot == position;
@@ -93,7 +93,7 @@ public:
 		}
 		const auto values = keys.Values<T>();
 		const auto count =
-		    keys.GetVectorType() == VectorType::CONSTANT_VECTOR ? MinValue<idx_t>(keys.size(), 1) : keys.size();
+		    keys.GetVectorType() == VectorType::CONSTANT_VECTOR ? std::min<idx_t>(keys.size(), 1) : keys.size();
 		auto chunk_min = NumericLimits<T>::Maximum();
 		auto chunk_max = NumericLimits<T>::Minimum();
 		irs::Resolve(values.CanHaveNull(), [&]<bool HAS_NULL> {
@@ -103,8 +103,8 @@ public:
 					continue;
 				}
 				const auto value = entry.GetValueUnsafe();
-				chunk_min = MinValue(chunk_min, value);
-				chunk_max = MaxValue(chunk_max, value);
+				chunk_min = std::min(chunk_min, value);
+				chunk_max = std::max(chunk_max, value);
 			}
 		});
 		if (chunk_min <= chunk_max) {
@@ -130,8 +130,8 @@ public:
 		const auto slots = has_bounds ? KeyDistance(max, min).lower + 2 : 1;
 		const auto bytes = IsBitmap() ? ((slots + 63) / 64) * sizeof(uint64_t) : slots * sizeof(uint64_t);
 		const auto budget = IsBitmap() && !track_matches
-		                        ? MinValue<idx_t>(GetMaxBytes() / sizeof(uint64_t), build_count) * sizeof(uint64_t)
-		                        : MinValue<idx_t>(GetMaxBytes(), pointer_table_size);
+		                        ? std::min<idx_t>(GetMaxBytes() / sizeof(uint64_t), build_count) * sizeof(uint64_t)
+		                        : std::min<idx_t>(GetMaxBytes(), pointer_table_size);
 		if (bytes > budget / (track_matches ? 2 : 1)) {
 			return 0;
 		}
@@ -339,8 +339,8 @@ private:
 			}
 			sampled_words[sample_count++] = word;
 			word_variation |= word ^ sampled_words[0];
-			min_word = MinValue(min_word, word);
-			max_word = MaxValue(max_word, word);
+			min_word = std::min(min_word, word);
+			max_word = std::max(max_word, word);
 		}
 		if (sample_count < SAMPLE_COUNT / 2) {
 			return false;
@@ -352,8 +352,8 @@ private:
 	}
 
 	void WidenBounds(T new_min, T new_max) {
-		min = has_bounds ? MinValue(min, new_min) : new_min;
-		max = has_bounds ? MaxValue(max, new_max) : new_max;
+		min = has_bounds ? std::min(min, new_min) : new_min;
+		max = has_bounds ? std::max(max, new_max) : new_max;
 		has_bounds = true;
 	}
 

@@ -590,8 +590,8 @@ void UngroupedDistinctAggregateFinalizeEvent::Schedule() {
 		n_tasks += radix_table_p.MaxThreads(*gstate.distinct_state->radix_states[table_idx]);
 		global_source_states.push_back(radix_table_p.GetGlobalSourceState(context));
 	}
-	n_tasks = MaxValue<idx_t>(n_tasks, 1);
-	n_tasks = MinValue<idx_t>(n_tasks, TaskScheduler::QueryThreads(context));
+	n_tasks = std::max<idx_t>(n_tasks, 1);
+	n_tasks = std::min<idx_t>(n_tasks, TaskScheduler::QueryThreads(context));
 
 	std::vector<std::shared_ptr<Task>> tasks;
 	for (idx_t i = 0; i < n_tasks; i++) {

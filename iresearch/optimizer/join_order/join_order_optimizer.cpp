@@ -24,7 +24,7 @@ static std::optional<RelationStats> CombineReorderableStats(const std::vector<Co
 		if (!stats.stats_initialized) {
 			return {};
 		}
-		result.cardinality = MaxValue(result.cardinality, stats.cardinality);
+		result.cardinality = std::max(result.cardinality, stats.cardinality);
 		absl::StrAppend(&table_name, table_name.empty() ? "" : " joined with ", stats.table_name.GetIdentifierName());
 	}
 	result.table_name = Identifier(std::move(table_name));

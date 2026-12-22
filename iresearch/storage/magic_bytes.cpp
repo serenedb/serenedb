@@ -35,7 +35,7 @@ DataFileType MagicBytes::CheckMagicBytes(QueryContext context, FileSystem &fs, c
 
 	// Zero-initialized so a short read at EOF still yields a well-defined (non-matching) classification.
 	char buffer[MAGIC_BYTES_READ_SIZE] = {};
-	const idx_t to_read = MinValue<idx_t>(MAGIC_BYTES_READ_SIZE, handle->GetFileSize());
+	const idx_t to_read = std::min<idx_t>(MAGIC_BYTES_READ_SIZE, handle->GetFileSize());
 	if (to_read > 0) {
 		handle->Read(context, buffer, to_read, 0);
 	}

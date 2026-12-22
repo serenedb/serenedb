@@ -72,7 +72,6 @@
 
 using duckdb::idx_t;
 using duckdb::InternalException;
-using duckdb::MinValue;
 
 static char *gen_text(char *dest, seed_t *seed, distribution *s) {
 	long i = 0;
@@ -271,7 +270,7 @@ static void gen_text_pool_chunk(char *text_pool, idx_t chunk) {
 		D_ASSERT(length <= TEXT_POOL_MAX_SENTENCE_LEN);
 		// copy the part of the sentence that falls inside this chunk
 		idx_t copy_begin = pos < chunk_start ? chunk_start - pos : 0;
-		idx_t copy_end = MinValue<idx_t>(length, chunk_end - pos);
+		idx_t copy_end = std::min<idx_t>(length, chunk_end - pos);
 		if (copy_begin < copy_end) {
 			memcpy(text_pool + (pos + copy_begin), sentence + copy_begin, copy_end - copy_begin);
 		}

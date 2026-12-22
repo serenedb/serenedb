@@ -155,8 +155,8 @@ struct ICUZoneCasts {
 		    !IS_TIME<DST> && DST::PRECISION > SRC::PRECISION ? DST::PRECISION / SRC::PRECISION : 1;
 		const auto shift = FixedShift<SRC>(lut);
 		const auto limit = (NumericLimits<int64_t>::Maximum() - 1) / widening;
-		return NumericStats::GetMin<int64_t>(stats) >= -limit - MinValue<int64_t>(shift, 0) &&
-		       NumericStats::GetMax<int64_t>(stats) <= limit - MaxValue<int64_t>(shift, 0);
+		return NumericStats::GetMin<int64_t>(stats) >= -limit - std::min<int64_t>(shift, 0) &&
+		       NumericStats::GetMax<int64_t>(stats) <= limit - std::max<int64_t>(shift, 0);
 	}
 
 	template <class SRC, class DST>

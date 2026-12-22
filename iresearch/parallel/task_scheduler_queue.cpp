@@ -112,7 +112,7 @@ void TaskSchedulerQueue::Level::Remove(SchedulerAccount &account) {
 idx_t TaskSchedulerQueue::Level::FirstOccupied(idx_t from, idx_t to) const {
 	while (from < to) {
 		const auto word = from / 64;
-		const auto limit = MinValue<idx_t>(to, (word + 1) * 64);
+		const auto limit = std::min<idx_t>(to, (word + 1) * 64);
 		const auto bits = occupied[word] >> (from % 64);
 		if (bits) {
 			const auto position = from + static_cast<idx_t>(__builtin_ctzll(bits));
@@ -142,7 +142,7 @@ optional_ptr<SchedulerAccount> TaskSchedulerQueue::Level::Top() {
 	}
 	int64_t lowest = NumericLimits<int64_t>::Maximum();
 	for (auto account = buckets[OVERFLOW_BUCKET].head; account; account = account->bucket_next) {
-		lowest = MinValue(lowest, account->key);
+		lowest = std::min(lowest, account->key);
 	}
 	Advance(lowest);
 	return Top();
@@ -203,7 +203,7 @@ void TaskSchedulerQueue::Remove(SchedulerAccount &account) {
 
 int64_t TaskSchedulerQueue::Clamp(int64_t vruntime) const {
 	const auto lowest = floor.load(std::memory_order_relaxed);
-	return MinValue(MaxValue(vruntime, lowest), lowest + TURN_NANOS);
+	return std::min(std::max(vruntime, lowest), lowest + TURN_NANOS);
 }
 
 void TaskSchedulerQueue::List(std::shared_ptr<SchedulerAccount> account) {
@@ -416,7 +416,7 @@ void TaskSchedulerQueue::PublishTop() {
 	top_account.store(selected.get(), std::memory_order_relaxed);
 	if (selected) {
 		top_key.store(selected->key, std::memory_order_relaxed);
-		bound = MinValue<uint64_t>(selected->bound.load(std::memory_order_relaxed), NO_TOP - 1);
+		bound = std::min<uint64_t>(selected->bound.load(std::memory_order_relaxed), NO_TOP - 1);
 	}
 	top.store((uint64_t(generation) << 32) | bound, std::memory_order_release);
 }

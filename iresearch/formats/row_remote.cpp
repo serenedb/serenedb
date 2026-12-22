@@ -30,7 +30,7 @@ private:
 
 void ReadFileAt(FileHandle &handle, const FileRead &read, QueryContext context) {
 	for (idx_t done = 0; done < read.size; done += MAX_READ_BYTES) {
-		const auto size = MinValue<idx_t>(MAX_READ_BYTES, read.size - done);
+		const auto size = std::min<idx_t>(MAX_READ_BYTES, read.size - done);
 		handle.Read(context, read.target + done, size, read.location + done);
 	}
 }
@@ -59,7 +59,7 @@ RemoteRowSource::RemoteRowSource(FileHandle &handle_p, idx_t size_p, Allocator &
 }
 
 idx_t RemoteRowSource::Read(char *data, idx_t count, idx_t offset) const {
-	const idx_t available = offset < size ? MinValue(count, size - offset) : 0;
+	const idx_t available = offset < size ? std::min(count, size - offset) : 0;
 	if (available > 0) {
 		ReadFileAt(handle, FileRead {data_ptr_cast(data), available, offset}, context);
 	}
@@ -83,10 +83,10 @@ bool RemoteRowCursor::Contains(const Batch &batch, idx_t position) {
 }
 
 void RemoteRowCursor::Launch(Batch &batch, idx_t begin, idx_t wanted_end) {
-	const idx_t limit = begin < stop ? stop : MinValue(begin + RemoteRowSource::FIRST_BATCH_BYTES, source.size);
+	const idx_t limit = begin < stop ? stop : std::min(begin + RemoteRowSource::FIRST_BATCH_BYTES, source.size);
 	batch.begin = begin;
-	batch.end = MinValue(MaxValue(begin + MinValue<idx_t>(next_batch_size, limit - begin), wanted_end), source.size);
-	next_batch_size = MinValue<idx_t>(next_batch_size * 2, RemoteRowSource::MAX_BATCH_BYTES);
+	batch.end = std::min(std::max(begin + std::min<idx_t>(next_batch_size, limit - begin), wanted_end), source.size);
+	next_batch_size = std::min<idx_t>(next_batch_size * 2, RemoteRowSource::MAX_BATCH_BYTES);
 	if (source.cached && source.cached.get_mutable()->ReadAhead(batch.end - batch.begin, batch.begin)) {
 		batch.cached = true;
 		launched_batches++;
@@ -95,7 +95,7 @@ void RemoteRowCursor::Launch(Batch &batch, idx_t begin, idx_t wanted_end) {
 	batch.data = source.allocator.Allocate(batch.end - batch.begin);
 	std::vector<FileRead> chunks;
 	for (idx_t chunk = batch.begin; chunk < batch.end; chunk += RemoteRowSource::CHUNK_BYTES) {
-		const auto size = MinValue<idx_t>(RemoteRowSource::CHUNK_BYTES, batch.end - chunk);
+		const auto size = std::min<idx_t>(RemoteRowSource::CHUNK_BYTES, batch.end - chunk);
 		chunks.push_back(FileRead {batch.data.get() + (chunk - batch.begin), size, chunk});
 	}
 	batch.executor =
@@ -136,7 +136,7 @@ void RemoteRowCursor::Advance(idx_t position, idx_t wanted_end) {
 }
 
 void RemoteRowCursor::Expect(idx_t begin, idx_t end) {
-	stop = MinValue(MaxValue(end, begin), source.size);
+	stop = std::min(std::max(end, begin), source.size);
 	if (next.end > next.begin && (next.end <= begin || next.begin >= stop)) {
 		Discard(next);
 	}
@@ -149,14 +149,14 @@ idx_t RemoteRowCursor::Read(char *out, idx_t count, idx_t offset) {
 	if (offset >= source.size) {
 		return 0;
 	}
-	count = MinValue(count, source.size - offset);
+	count = std::min(count, source.size - offset);
 	idx_t done = 0;
 	while (done < count) {
 		const idx_t position = offset + done;
 		if (!Contains(current, position)) {
 			Advance(position, offset + count);
 		}
-		const idx_t available = MinValue(current.end - position, count - done);
+		const idx_t available = std::min(current.end - position, count - done);
 		if (current.cached) {
 			source.cached.get_mutable()->Read(available, position).CopyTo(data_ptr_cast(out + done), available);
 		} else {

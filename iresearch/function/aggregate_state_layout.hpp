@@ -286,7 +286,7 @@ struct AggregateStateField {
 		if (field_alignment != 0) {
 			return field_alignment;
 		}
-		return MinValue<idx_t>(field_size, 8);
+		return std::min<idx_t>(field_size, 8);
 	}
 
 	//! Shift this field's offsets to place it at `offset` within its parent.
@@ -351,7 +351,7 @@ struct AggregateStateField {
 		if (type.id() == LogicalTypeId::STRUCT) {
 			idx_t alignment = 1;
 			for (const auto &child : StructType::GetChildTypes(type)) {
-				alignment = MaxValue<idx_t>(alignment, GetPhysicalAlignment(child.second));
+				alignment = std::max<idx_t>(alignment, GetPhysicalAlignment(child.second));
 			}
 			return alignment;
 		}
@@ -373,7 +373,7 @@ struct AggregateStateField {
 			return alignof(list_entry_t);
 		default:
 			// the remaining primitive types are at most 4 bytes - their alignment equals their size
-			return MinValue<idx_t>(GetTypeIdSize(type.InternalType()), 8);
+			return std::min<idx_t>(GetTypeIdSize(type.InternalType()), 8);
 		}
 	}
 
@@ -489,7 +489,7 @@ AggregateStateField BuildStateField() {
 		T::AppendChildren(field, offset);
 		field.field_size = offset; // total physical size of all members
 		for (auto &child : field.children) {
-			field.field_alignment = MaxValue<idx_t>(field.field_alignment, child.GetAlignment());
+			field.field_alignment = std::max<idx_t>(field.field_alignment, child.GetAlignment());
 		}
 	} else if constexpr (HasStructStateType<T>::value) {
 		// T is a concrete C++ struct that declares STATE_TYPE = StructStateType<...>

@@ -96,7 +96,7 @@ public:
 			total_read_size += read_size;
 			total_tuple_count += read_count;
 
-			const auto next = MinValue<idx_t>(read_count, remaining);
+			const auto next = std::min<idx_t>(read_count, remaining);
 			for (idx_t i = 0; i < next; i++) {
 				const auto &val = values[i];
 				if (val) {
@@ -240,7 +240,7 @@ std::unique_ptr<JSONStructureNode> JSONScan::DetectStructure(ClientContext &cont
 	MutableDateFormatMap date_format_map(*json_data.date_format_map);
 	auto node = std::make_unique<JSONStructureNode>();
 	auto &options = json_data.options;
-	auto file_count = MinValue<idx_t>(options.maximum_sample_files, files.size());
+	auto file_count = std::min<idx_t>(options.maximum_sample_files, files.size());
 	sampled_sources.resize(files.empty() ? 0 : files.size());
 
 	AutoDetectState auto_detect_state(context, json_data, files, sampled_sources, date_format_map);
@@ -253,7 +253,7 @@ std::unique_ptr<JSONStructureNode> JSONScan::DetectStructure(ClientContext &cont
 	TaskExecutor executor(context);
 	for (idx_t task_idx = 0; task_idx < num_tasks; task_idx++) {
 		const auto file_idx_start = task_idx * files_per_task;
-		const auto file_idx_end = MinValue(file_idx_start + files_per_task, file_count);
+		const auto file_idx_end = std::min(file_idx_start + files_per_task, file_count);
 		auto task =
 		    std::make_unique<JSONSchemaTask>(executor, auto_detect_state, task_nodes[task_idx], file_idx_start, file_idx_end);
 		executor.ScheduleTask(std::move(task));
@@ -268,11 +268,11 @@ std::unique_ptr<JSONStructureNode> JSONScan::DetectStructure(ClientContext &cont
 	// set the max threads/estimated per-file cardinality
 	if (auto_detect_state.files_scanned > 0 && auto_detect_state.tuples_scanned > 0) {
 		auto average_tuple_size =
-		    MaxValue<idx_t>(auto_detect_state.bytes_scanned / auto_detect_state.tuples_scanned, 1);
+		    std::max<idx_t>(auto_detect_state.bytes_scanned / auto_detect_state.tuples_scanned, 1);
 		json_data.estimated_cardinality_per_file = auto_detect_state.total_file_size / average_tuple_size;
 		if (auto_detect_state.files_scanned == 1) {
 			json_data.max_threads =
-			    MaxValue<idx_t>(auto_detect_state.total_file_size / json_data.options.maximum_object_size, 1);
+			    std::max<idx_t>(auto_detect_state.total_file_size / json_data.options.maximum_object_size, 1);
 		}
 	}
 	return node;

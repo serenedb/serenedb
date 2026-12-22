@@ -266,7 +266,7 @@ static idx_t AnalyzeValueData(const UnifiedVariantVectorData &variant, idx_t row
 			offsets[offset_size + entry] = total_offset;
 
 			total_offset += AnalyzeValueData(variant, row, values_index, offsets, nullptr);
-			highest_keys_index = MaxValue(highest_keys_index, keys_index);
+			highest_keys_index = std::max(highest_keys_index, keys_index);
 		}
 		offsets[offset_size + num_elements] = total_offset;
 
@@ -646,7 +646,7 @@ static void WriteValueData(const UnifiedVariantVectorData &variant, idx_t row, u
 		uint32_t highest_keys_index = 0;
 		for (auto &i : child_indices) {
 			auto keys_index = variant.GetKeysIndex(row, i + nested_data.children_idx);
-			highest_keys_index = MaxValue(highest_keys_index, keys_index);
+			highest_keys_index = std::max(highest_keys_index, keys_index);
 		}
 		auto field_id_size = CalculateByteLength(highest_keys_index);
 

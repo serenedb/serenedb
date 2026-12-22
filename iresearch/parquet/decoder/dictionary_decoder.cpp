@@ -102,7 +102,7 @@ idx_t DictionaryDecoder::Read(uint8_t *defines, idx_t read_count, Vector &result
 		// we do still need to verify the offsets though
 		uint32_t max_index = 0;
 		for (idx_t idx = 0; idx < valid_count; idx++) {
-			max_index = MaxValue(max_index, dictionary_selection_vector[idx]);
+			max_index = std::max(max_index, dictionary_selection_vector[idx]);
 		}
 		if (max_index >= dictionary_size) {
 			throw std::runtime_error("Parquet file is likely corrupted, dictionary offset out of range");

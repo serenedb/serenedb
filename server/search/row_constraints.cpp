@@ -48,47 +48,30 @@ bool IsRowConstraint(const duckdb::Constraint& constraint) noexcept {
          constraint.type == duckdb::ConstraintType::NOT_NULL;
 }
 
-std::vector<duckdb::idx_t> RowConstraintOids(
-  const duckdb::TableCatalogEntry& table) {
-  std::vector<duckdb::idx_t> oids;
-  for (const auto& constraint : table.GetConstraints()) {
-    if (IsRowConstraint(*constraint)) {
-      oids.push_back(constraint->oid);
-    }
-  }
-  return oids;
-}
-
-std::vector<std::unique_ptr<duckdb::Constraint>> RowConstraintsAddedBy(
+std::unique_ptr<duckdb::Constraint> RowConstraintAddedBy(
   const duckdb::TableCatalogEntry& table, const duckdb::AlterTableInfo& info) {
-  std::vector<std::unique_ptr<duckdb::Constraint>> added;
-  const auto apply_not_null = [&](duckdb::LogicalIndex column) {
-    if (absl::c_none_of(
+  if (info.alter_table_type == duckdb::AlterTableType::SET_NOT_NULL) {
+    const auto& path = info.Cast<duckdb::SetNotNullInfo>().column_path;
+    if (path.size() != 1 || !table.ColumnExists(path[0]) ||
+        table.GetColumn(path[0]).Generated()) {
+      return nullptr;
+    }
+    const auto column = table.GetColumn(path[0]).Logical();
+    if (absl::c_any_of(
           table.GetConstraints(),
           [&](const std::unique_ptr<duckdb::Constraint>& constraint) {
             return constraint->type == duckdb::ConstraintType::NOT_NULL &&
                    constraint->Cast<duckdb::NotNullConstraint>().index ==
                      column;
           })) {
-      added.push_back(std::make_unique<duckdb::NotNullConstraint>(column));
+      return nullptr;
     }
-  };
-  if (info.alter_table_type == duckdb::AlterTableType::SET_NOT_NULL) {
-    const auto& path = info.Cast<duckdb::SetNotNullInfo>().column_path;
-    if (path.size() == 1 && table.ColumnExists(path[0]) &&
-        !table.GetColumn(path[0]).Generated()) {
-      apply_not_null(table.GetColumn(path[0]).Logical());
-    }
-    return added;
+    return std::make_unique<duckdb::NotNullConstraint>(column);
   }
-  if (info.alter_table_type != duckdb::AlterTableType::ADD_CONSTRAINT) {
-    return added;
-  }
+  SDB_ASSERT(info.alter_table_type == duckdb::AlterTableType::ADD_CONSTRAINT);
   const auto& constraint = *info.Cast<duckdb::AddConstraintInfo>().constraint;
-  if (constraint.type == duckdb::ConstraintType::CHECK) {
-    added.push_back(constraint.Copy());
-  }
-  return added;
+  SDB_ASSERT(constraint.type == duckdb::ConstraintType::CHECK);
+  return constraint.Copy();
 }
 
 RowConstraint::RowConstraint(const duckdb::TableCatalogEntry& table,

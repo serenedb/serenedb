@@ -1293,10 +1293,10 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::ChangeColumns(
   return altered;
 }
 
-std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AddVerifiedConstraints(
+std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AddVerifiedConstraint(
   duckdb::ClientContext& context, duckdb::AlterTableInfo& info) {
   auto definition = Definition();
-  for (auto& added : search::RowConstraintsAddedBy(*this, info)) {
+  if (auto added = search::RowConstraintAddedBy(*this, info)) {
     definition->constraints.push_back(std::move(added));
   }
   return Altered(context, info, std::move(definition));
@@ -1419,7 +1419,7 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterSetNotNull(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Unsupported constraint for generated column!"));
   }
-  return AddVerifiedConstraints(context, info);
+  return AddVerifiedConstraint(context, info);
 }
 
 std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterDropNotNull(
@@ -1456,7 +1456,7 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterAddConstraint(
   }
   switch (constraint.type) {
     case duckdb::ConstraintType::CHECK:
-      return AddVerifiedConstraints(context, info);
+      return AddVerifiedConstraint(context, info);
     case duckdb::ConstraintType::UNIQUE:
     case duckdb::ConstraintType::FOREIGN_KEY:
       return AddKeyConstraint(context, info);

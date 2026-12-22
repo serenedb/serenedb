@@ -639,8 +639,7 @@ statement ok
 DROP TABLE acip_dropped
 
 
-# A NOT NULL the column already has adds nothing to check, and the ALTER still
-# runs through the plan's ALTER operator, over an empty child.
+# A NOT NULL the column already has adds nothing, so the ALTER checks no rows.
 statement ok
 CREATE TABLE acip_nn (a int NOT NULL, b int)
 
@@ -653,10 +652,8 @@ query
 EXPLAIN ALTER TABLE acip_nn ALTER COLUMN a SET NOT NULL
 ----
 QUERY PLAN
-╭─ ALTER ────────╮
-╰────────┬───────╯
-╭─ EMPTY_RESULT ─╮
-╰────────────────╯
+╭─ ALTER ─╮
+╰─────────╯
 
 
 statement ok

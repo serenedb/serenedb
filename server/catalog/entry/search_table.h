@@ -216,7 +216,7 @@ class SearchTableEntry final : public duckdb::TableCatalogEntry {
     duckdb::ClientContext& context, const duckdb::AlterInfo& info,
     std::unique_ptr<SearchTableEntry> altered,
     absl::FunctionRef<void(SearchTableEntry&)> change_rows);
-  std::unique_ptr<duckdb::CatalogEntry> AddVerifiedConstraints(
+  std::unique_ptr<duckdb::CatalogEntry> AddVerifiedConstraint(
     duckdb::ClientContext& context, duckdb::AlterTableInfo& info);
 
   std::unique_ptr<duckdb::CatalogEntry> AlterColumnComment(

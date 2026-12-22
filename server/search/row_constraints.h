@@ -51,10 +51,7 @@ namespace sdb::search {
 
 bool IsRowConstraint(const duckdb::Constraint& constraint) noexcept;
 
-std::vector<duckdb::idx_t> RowConstraintOids(
-  const duckdb::TableCatalogEntry& table);
-
-std::vector<std::unique_ptr<duckdb::Constraint>> RowConstraintsAddedBy(
+std::unique_ptr<duckdb::Constraint> RowConstraintAddedBy(
   const duckdb::TableCatalogEntry& table, const duckdb::AlterTableInfo& info);
 
 class RowConstraint {

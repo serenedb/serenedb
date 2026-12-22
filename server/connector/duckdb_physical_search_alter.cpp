@@ -20,18 +20,11 @@
 
 #include "connector/duckdb_physical_search_alter.h"
 
-#include <absl/algorithm/container.h>
-
-#include <iresearch/main/table_description.hpp>
 #include <iresearch/parser/parsed_data/create_table_info.hpp>
-#include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/planner/operator/logical_alter.hpp>
-#include <iresearch/planner/operator/logical_empty_result.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <memory>
-#include <span>
-#include <vector>
 
 #include "catalog/entry/search_table.h"
 #include "connector/constraint_violations.h"
@@ -66,36 +59,28 @@ class AlterGlobalState final : public duckdb::GlobalSinkState {
   AlterGlobalState(duckdb::ClientContext& context,
                    const SearchTableEntry& table,
                    const duckdb::AlterTableInfo& info,
-                   std::span<const std::unique_ptr<duckdb::Constraint>> added)
-    : _declared_row_constraints{search::RowConstraintOids(table)}, _info{info} {
-    auto binder =
-      duckdb::Binder::CreateTableBinder(context, table.ParentSchema(context));
-    for (const auto& constraint : added) {
-      _added_constraints.emplace_back(
+                   const duckdb::Constraint& added)
+    : _info{info},
+      _added_constraint{
         table,
-        binder->BindConstraint(*constraint, table.name, table.GetColumns()));
-    }
+        duckdb::Binder::CreateTableBinder(context, table.ParentSchema(context))
+          ->BindConstraint(added, table.name, table.GetColumns())} {}
+
+  [[noreturn]] void ThrowViolation() const {
+    _added_constraint.ThrowViolation();
   }
 
-  [[noreturn]] void ThrowViolation(duckdb::DataChunk& violation) const {
-    _added_constraints[violation.GetValue(0, 0).GetValue<int32_t>()]
-      .ThrowViolation();
-  }
-
-  void AddPendingChecks(duckdb::ClientContext& context) {
-    const auto& table = TableToAlter(context, _info);
-    auto& writes = ConnectionContext::Get(context).Transaction().SearchTxn();
-    for (const auto oid : search::RowConstraintOids(table)) {
-      if (!absl::c_linear_search(_declared_row_constraints, oid)) {
-        writes.AddPendingCheck(table, oid);
-      }
-    }
+  void AddPendingCheck(duckdb::ClientContext& context) const {
+    const auto& altered = TableToAlter(context, _info);
+    const auto& added = *altered.GetConstraints().back();
+    SDB_ASSERT(added.type == _added_constraint.Bound().type);
+    ConnectionContext::Get(context).Transaction().SearchTxn().AddPendingCheck(
+      altered, added.oid);
   }
 
  private:
-  std::vector<duckdb::idx_t> _declared_row_constraints;
   const duckdb::AlterTableInfo& _info;
-  std::vector<search::RowConstraint> _added_constraints;
+  search::RowConstraint _added_constraint;
 };
 
 }  // namespace
@@ -103,27 +88,20 @@ class AlterGlobalState final : public duckdb::GlobalSinkState {
 std::unique_ptr<duckdb::LogicalOperator> BindConstraintAlter(
   duckdb::Binder& binder, const SearchTableEntry& table,
   std::unique_ptr<duckdb::AlterTableInfo> info) {
-  auto added = search::RowConstraintsAddedBy(table, *info);
-  for (const auto& constraint : added) {
-    binder.BindConstraint(*constraint, table.name, table.GetColumns());
+  const auto added = search::RowConstraintAddedBy(table, *info);
+  if (added) {
+    binder.BindConstraint(*added, table.name, table.GetColumns());
   }
   if (info->alter_table_type == duckdb::AlterTableType::ADD_CONSTRAINT) {
     auto& constraint = *info->Cast<duckdb::AddConstraintInfo>().constraint;
     SDB_ASSERT(constraint.type == duckdb::ConstraintType::CHECK);
     NameCheckConstraint(table, constraint);
   }
-  std::unique_ptr<duckdb::LogicalOperator> child;
-  if (added.empty()) {
-    duckdb::BaseTableRef ref{
-      duckdb::TableDescription{info->GetQualifiedName()}};
-    auto scan = binder.Bind(static_cast<duckdb::TableRef&>(ref));
-    child = std::make_unique<duckdb::LogicalEmptyResult>(std::move(scan.plan));
-  } else {
-    child = PlanViolations(binder, table, added, 0);
-  }
   auto alter = std::make_unique<duckdb::LogicalAlter>(
     std::unique_ptr<duckdb::AlterInfo>{std::move(info)});
-  alter->AddChild(std::move(child));
+  if (added) {
+    alter->AddChild(PlanViolations(binder, table, {&added, 1}, 0));
+  }
   return alter;
 }
 
@@ -142,14 +120,16 @@ SereneDBSearchAlter::GetGlobalSinkState(duckdb::ClientContext& context) const {
   const auto& table = TableToAlter(context, alter);
   table.Storage()->ClaimLayout(context, table.name.GetIdentifierName(),
                                search::TableChange::Layout);
-  const auto added = search::RowConstraintsAddedBy(table, alter);
-  return std::make_unique<AlterGlobalState>(context, table, alter, added);
+  const auto added = search::RowConstraintAddedBy(table, alter);
+  SDB_ENSURE(added, "table ", table.name.GetIdentifierName(),
+             ": the ALTER checks rows for a constraint it does not add");
+  return std::make_unique<AlterGlobalState>(context, table, alter, *added);
 }
 
 duckdb::SinkResultType SereneDBSearchAlter::Sink(
-  duckdb::ExecutionContext&, duckdb::DataChunk& chunk,
+  duckdb::ExecutionContext&, duckdb::DataChunk&,
   duckdb::OperatorSinkInput& input) const {
-  input.global_state.Cast<AlterGlobalState>().ThrowViolation(chunk);
+  input.global_state.Cast<AlterGlobalState>().ThrowViolation();
 }
 
 duckdb::SinkFinalizeType SereneDBSearchAlter::Finalize(
@@ -158,7 +138,7 @@ duckdb::SinkFinalizeType SereneDBSearchAlter::Finalize(
   _catalog.Alter(context, *_info);
   // Writers are not blocked: rows they commit after the scan's snapshot are
   // checked by the COMMIT.
-  input.global_state.Cast<AlterGlobalState>().AddPendingChecks(context);
+  input.global_state.Cast<AlterGlobalState>().AddPendingCheck(context);
   return duckdb::SinkFinalizeType::READY;
 }
 

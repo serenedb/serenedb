@@ -245,10 +245,12 @@ enum class IEJoinSourceStage : uint8_t {
 	FINALIZE_L2 = 6,
 	MATERIALIZE_L2 = 7,
 	EXTRACT_P = 8,
-	INNER = 9,
-	OUTER = 10,
-	ANTI = 11,
-	DONE = 12
+	FILL_B = 9,
+	MERGE_B = 10,
+	INNER = 11,
+	OUTER = 12,
+	ANTI = 13,
+	DONE = 14
 };
 
 struct IEJoinSourceTask {
@@ -347,6 +349,8 @@ public:
 	IEJoinColumn li;
 	//! P
 	IEJoinColumn p;
+	//! B at the start of every INNER task
+	std::vector<irs::DynamicBitset> b;
 
 	// Join queue state
 	idx_t l2_blocks = 0;
@@ -618,13 +622,16 @@ void IEJoinLocalSourceState::InitializeTask() {
 	case IEJoinSourceStage::FINALIZE_L2:
 	case IEJoinSourceStage::MATERIALIZE_L2:
 	case IEJoinSourceStage::EXTRACT_P:
+	case IEJoinSourceStage::FILL_B:
+	case IEJoinSourceStage::MERGE_B:
 		break;
 	case IEJoinSourceStage::INNER:
 		//	The join can hit any block on either side
 		left_base = 0;
 		right_base = 0;
 
-		joiner = std::make_unique<IEJoinUnion>(*gsource.l2, gsource.li, gsource.p, gsource.op.conditions, task->range);
+		joiner = std::make_unique<IEJoinUnion>(*gsource.l2, gsource.li, gsource.p, std::move(gsource.b[task->thread_idx]),
+		                                       gsource.op.conditions, task->range);
 		inner_begin = joiner->i;
 		break;
 	case IEJoinSourceStage::OUTER:
@@ -777,6 +784,15 @@ void IEJoinLocalSourceState::ExecuteTask(ExecutionContext &context, DataChunk &r
 		break;
 	case IEJoinSourceStage::EXTRACT_P:
 		IEJoinUnion::ExtractColumn(*gsource.l2, 0, task->range, gsource.p);
+		break;
+	case IEJoinSourceStage::FILL_B:
+		gsource.b[task->thread_idx] =
+		    IEJoinUnion::MarkRange(*gsource.l2, gsource.p, gsource.op.conditions, task->range);
+		break;
+	case IEJoinSourceStage::MERGE_B:
+		for (idx_t range = 1; range < gsource.b.size(); ++range) {
+			gsource.b[range].UnionWords(gsource.b[range - 1], task->range.first, task->range.second);
+		}
 		break;
 	case IEJoinSourceStage::INNER:
 		ResolveInnerJoin(context, result);
@@ -945,10 +961,15 @@ void IEJoinLocalSourceState::ResolveSimpleJoin(ExecutionContext &context) {
 	const auto &conditions = op.conditions;
 	D_ASSERT(conditions.size() >= 2);
 
-	auto &ie_sink = op.sink_state->Cast<IEJoinGlobalState>();
-	auto &left_table = *ie_sink.tables[0];
-
 	lpayload.Reset();
+
+	if (conditions.size() == 2 && !op.predicate) {
+		//	Fast track for only two predicates
+		if (joiner->MatchedRows(lsel) != 0) {
+			GatherLeft(lsel, lpayload);
+		}
+		return;
+	}
 
 	do {
 		auto result_count = joiner->JoinBlocks(lsel, rsel);
@@ -957,65 +978,47 @@ void IEJoinLocalSourceState::ResolveSimpleJoin(ExecutionContext &context) {
 			return;
 		}
 
-		// Apply any remaining filters
-		if (conditions.size() > 2 || op.predicate) {
-			//	Read all the LHS rows because we need to apply the filters to every possible match
-			GatherLeft(lsel, lpayload);
-			GatherRight(rsel, rpayload);
+		//	Read all the LHS rows because we need to apply the filters to every possible match
+		GatherLeft(lsel, lpayload);
+		GatherRight(rsel, rpayload);
 
-			//	Apply any tail conditions
-			if (conditions.size() > 2) {
-				auto sel = ApplyTailConditions();
-				if (op.predicate) {
-					result_count = lpayload.size();
-					for (idx_t i = 0; i < result_count; ++i) {
-						lsel[i] = lsel[sel->get_index(i)];
-					}
-					lsel.resize(result_count);
-				} else {
-					//	Strip out remaining left side duplicates
-					result_count = FilterSemiJoin(sel);
-				}
-
-				//	If we filtered out everything, go back for more
-				if (result_count == 0) {
-					continue;
-				}
-			}
-
-			//	Apply any arbitrary predicate
+		//	Apply any tail conditions
+		if (conditions.size() > 2) {
+			auto sel = ApplyTailConditions();
 			if (op.predicate) {
-				//	Arbitrary predicates require a merged chunk,
-				//	but we need to make sure no one is reusing SVs so we resplit.
-				auto &chunk = unprojected;
-				MergePayloads(chunk);
-
-				auto sel = ApplyArbitraryPredicate(chunk);
-				SplitPayloads(chunk);
-
+				result_count = lpayload.size();
+				for (idx_t i = 0; i < result_count; ++i) {
+					lsel[i] = lsel[sel->get_index(i)];
+				}
+				lsel.resize(result_count);
+			} else {
 				//	Strip out remaining left side duplicates
 				result_count = FilterSemiJoin(sel);
-
-				//	If we filtered out everything, go back for more
-				if (!result_count) {
-					continue;
-				}
 			}
-		} else {
-			//	Fast track for only two predicates
-			//	Strip out left side duplicates
-			idx_t unique_count = 1;
-			for (idx_t i = 1; i < result_count; ++i) {
-				if (lsel[i] == lsel[i - 1]) {
-					continue;
-				}
-				lsel[unique_count++] = lsel[i];
-			}
-			lsel.resize(unique_count);
-			result_count = unique_count;
 
-			// Read the remaining unique rows
-			GatherLeft(lsel, lpayload);
+			//	If we filtered out everything, go back for more
+			if (result_count == 0) {
+				continue;
+			}
+		}
+
+		//	Apply any arbitrary predicate
+		if (op.predicate) {
+			//	Arbitrary predicates require a merged chunk,
+			//	but we need to make sure no one is reusing SVs so we resplit.
+			auto &chunk = unprojected;
+			MergePayloads(chunk);
+
+			auto sel = ApplyArbitraryPredicate(chunk);
+			SplitPayloads(chunk);
+
+			//	Strip out remaining left side duplicates
+			result_count = FilterSemiJoin(sel);
+
+			//	If we filtered out everything, go back for more
+			if (!result_count) {
+				continue;
+			}
 		}
 
 		//	Handle chunk boundaries: If we found a match for the last value
@@ -1248,6 +1251,13 @@ void IEJoinGlobalSourceState::Initialize() {
 	//	EXTRACT_P
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::EXTRACT_P)] = std::max<idx_t>(l2_tasks, 1);
 
+	//	FILL_B
+	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::FILL_B)] = l2_tasks;
+	b.resize(l2_tasks);
+
+	//	MERGE_B
+	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MERGE_B)] = l2_tasks;
+
 	//	INNER
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::INNER)] = l2_tasks;
 
@@ -1379,6 +1389,16 @@ bool IEJoinGlobalSourceState::TryNextTask(Task &task) {
 	case IEJoinSourceStage::INNER:
 		task.range.first = std::min(task.thread_idx * per_thread, l2->BlockCount());
 		task.range.second = std::min(task.range.first + per_thread, l2->BlockCount());
+		break;
+	case IEJoinSourceStage::FILL_B:
+		//	The range before that of the INNER task
+		task.range.second = std::min(task.thread_idx * per_thread, l2->BlockCount());
+		task.range.first = task.range.second - std::min(task.range.second, per_thread);
+		break;
+	case IEJoinSourceStage::MERGE_B:
+		//	Every task takes its part of all the bit arrays
+		task.range.first = task.thread_idx * b[0].words() / b.size();
+		task.range.second = (task.thread_idx + 1) * b[0].words() / b.size();
 		break;
 	case IEJoinSourceStage::OUTER:
 		if (task.thread_idx < left_outers) {

@@ -9,6 +9,8 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/execution/operator/join/physical_range_join.hpp"
+#include "iresearch/utils/containers/bit_tree.hpp"
+#include "iresearch/utils/containers/bitset.hpp"
 
 namespace duckdb {
 
@@ -63,6 +65,10 @@ struct IEJoinUnion {
 
 	static void ExtractColumn(const SortedTable &table, idx_t col_idx, const ChunkRange &range, IEJoinColumn &column);
 
+	static idx_t FirstUnmatched(const SortedTable &l2, const std::vector<JoinCondition> &conditions, idx_t row);
+	static irs::DynamicBitset MarkRange(const SortedTable &l2, const IEJoinColumn &p,
+	                                    const std::vector<JoinCondition> &conditions, const ChunkRange &range);
+
 	class UnionIterator {
 	public:
 		explicit UnionIterator(SortedTable &table) : rows(*table.sorted) {
@@ -76,7 +82,7 @@ struct IEJoinUnion {
 		idx_t index = 0;
 	};
 
-	IEJoinUnion(SortedTable &l2, const IEJoinColumn &li, const IEJoinColumn &p,
+	IEJoinUnion(SortedTable &l2, const IEJoinColumn &li, const IEJoinColumn &p, irs::DynamicBitset marked,
 	            const std::vector<JoinCondition> &conditions, const ChunkRange &chunks);
 
 	static void InitializeTables(ClientContext &client, const PhysicalComparisonJoin &op,
@@ -96,15 +102,10 @@ struct IEJoinUnion {
 
 	//! Inverted loop
 	idx_t JoinBlocks(std::vector<idx_t> &lsel, std::vector<idx_t> &rsel);
+	idx_t MatchedRows(std::vector<idx_t> &lsel);
 
 	//! B
-	std::vector<validity_t> bit_array;
-	ValidityMask bit_mask;
-	//! Bloom Filter
-	static constexpr idx_t BLOOM_CHUNK_BITS = 1024;
-	idx_t bloom_count;
-	std::vector<validity_t> bloom_array;
-	ValidityMask bloom_filter;
+	irs::BitTree b;
 
 	//! Iteration state
 	idx_t n;

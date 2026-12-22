@@ -1,5 +1,4 @@
 #include "iresearch/execution/ie_join_union.hpp"
-#include "iresearch/common/bit_utils.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
@@ -74,26 +73,38 @@ void IEJoinUnion::ExtractColumn(const SortedTable &table, const idx_t col_idx, c
 	}
 }
 
-IEJoinUnion::IEJoinUnion(SortedTable &l2, const IEJoinColumn &li, const IEJoinColumn &p,
-                         const std::vector<JoinCondition> &conditions, const ChunkRange &chunks)
-    : n(0), i(0), keys(l2.sorted->KeyRows()), strict(IsStrictComparison(conditions[1].GetComparisonType())), op2(l2),
-      off2(l2), li(li), p(p) {
-	// 7. initialize bit-array B (|B| = n), and set all bits to 0
-	n_j = l2.count.load();
-	bit_array.resize(ValidityMask::EntryCount(n_j), 0);
-	bit_mask.Initialize(bit_array.data(), n_j);
+idx_t IEJoinUnion::FirstUnmatched(const SortedTable &l2, const std::vector<JoinCondition> &conditions,
+                                  const idx_t row) {
+	if (row == l2.Count() || !IsStrictComparison(conditions[1].GetComparisonType())) {
+		return row;
+	}
+	const irs::RowFormat::Plan::Keys keys(l2.sorted->KeyRows());
+	const auto less = keys.LessFrom(0);
+	irs::SortedRows::Reader rows(*l2.sorted);
+	const auto last = rows.At(row);
+	return rows.RowsBefore(0, row, [&](const irs::ordering::WordRow &other) { return less(other, last); });
+}
 
-	// Bloom filter
-	bloom_count = (n_j + (BLOOM_CHUNK_BITS - 1)) / BLOOM_CHUNK_BITS;
-	bloom_array.resize(ValidityMask::EntryCount(bloom_count), 0);
-	bloom_filter.Initialize(bloom_array.data(), bloom_count);
+irs::DynamicBitset IEJoinUnion::MarkRange(const SortedTable &l2, const IEJoinColumn &p,
+                                          const std::vector<JoinCondition> &conditions, const ChunkRange &range) {
+	irs::DynamicBitset marked {l2.Count()};
+	const auto end = FirstUnmatched(l2, conditions, l2.BlockStart(range.second));
+	for (auto row = FirstUnmatched(l2, conditions, l2.BlockStart(range.first)); row < end; ++row) {
+		if (const auto position = p[row]; position < 0) {
+			marked.set(UnsafeNumericCast<idx_t>(~position));
+		}
+	}
+	return marked;
+}
+
+IEJoinUnion::IEJoinUnion(SortedTable &l2, const IEJoinColumn &li, const IEJoinColumn &p, irs::DynamicBitset marked,
+                         const std::vector<JoinCondition> &conditions, const ChunkRange &chunks)
+    : b(std::move(marked)), n(l2.BlockStart(chunks.second)), i(l2.BlockStart(chunks.first)), n_j(l2.Count()), j(i),
+      keys(l2.sorted->KeyRows()), strict(IsStrictComparison(conditions[1].GetComparisonType())), op2(l2), off2(l2),
+      anti_i(i), li(li), p(p) {
+	off2.index = FirstUnmatched(l2, conditions, i);
 
 	// 11. for(i←1 to n) do
-	n = l2.BlockStart(chunks.second);
-	i = l2.BlockStart(chunks.first);
-	j = i;
-	anti_i = i;
-
 	NextRow();
 }
 
@@ -119,9 +130,7 @@ bool IEJoinUnion::NextRow() {
 			}
 			if (const auto p2 = p[off2.index]; p2 < 0) {
 				// Only mark rhs matches.
-				const auto marked = UnsafeNumericCast<idx_t>(~p2);
-				bit_mask.SetValidUnsafe(marked);
-				bloom_filter.SetValidUnsafe(marked / BLOOM_CHUNK_BITS);
+				b.Set(UnsafeNumericCast<idx_t>(~p2));
 			}
 		}
 
@@ -138,59 +147,18 @@ bool IEJoinUnion::NextRow() {
 	return false;
 }
 
-static idx_t NextValid(const ValidityMask &bits, idx_t j, const idx_t n) {
-	if (j >= n) {
-		return n;
+idx_t IEJoinUnion::MatchedRows(std::vector<idx_t> &lsel) {
+	op2.rows.Forget();
+	off2.rows.Forget();
+
+	idx_t result_count = 0;
+	lsel.resize(STANDARD_VECTOR_SIZE);
+	for (auto has_row = i < n; has_row && result_count < STANDARD_VECTOR_SIZE; has_row = FinishRow()) {
+		lsel[result_count] = static_cast<idx_t>(lrid - 1);
+		result_count += b.Next(j) < n_j;
 	}
-
-	// We can do a first approximation by checking entries one at a time
-	// which gives 64:1.
-	idx_t entry_idx, idx_in_entry;
-	bits.GetEntryIndex(j, entry_idx, idx_in_entry);
-
-	// Copy first entry to local and trim the bits before the start position
-	auto first_entry = bits.GetValidityEntryUnsafe(entry_idx++);
-	first_entry &= (ValidityMask::ValidityBuffer::MAX_ENTRY << idx_in_entry);
-
-	// If the first entry has a valid bit, we can return immediately
-	if (first_entry) {
-		return j + CountZeros<validity_t>::Trailing(first_entry) - idx_in_entry;
-	}
-
-	// The first entry did not have a valid bit
-	j += ValidityMask::BITS_PER_VALUE - idx_in_entry;
-
-	// Loop over non-ragged entries
-	const auto entry_count_minus_one = bits.EntryCount(n) - 1;
-	const auto entry_idx_before = entry_idx;
-
-	// The compiler has a hard time optimizing this loop for some reason
-	// Creating a static inner loop like this improves performance by almost 2x
-	static constexpr idx_t NEXT_VALID_UNROLL = 8;
-	for (; entry_idx + NEXT_VALID_UNROLL < entry_count_minus_one; entry_idx += NEXT_VALID_UNROLL) {
-		for (idx_t unroll_idx = 0; unroll_idx < NEXT_VALID_UNROLL; unroll_idx++) {
-			const auto unroll_entry_idx = entry_idx + unroll_idx;
-			const auto &entry = bits.GetValidityEntryUnsafe(unroll_entry_idx);
-			if (entry) {
-				return j + (unroll_entry_idx - entry_idx_before) * ValidityMask::BITS_PER_VALUE +
-				       CountZeros<validity_t>::Trailing(entry);
-			}
-		}
-	}
-
-	for (; entry_idx < entry_count_minus_one; ++entry_idx) {
-		const auto &entry = bits.GetValidityEntryUnsafe(entry_idx);
-		if (entry) {
-			return j + (entry_idx - entry_idx_before) * ValidityMask::BITS_PER_VALUE +
-			       CountZeros<validity_t>::Trailing(entry);
-		}
-	}
-
-	// Update j once after the loop so we don't have to update it in each iteration
-	j += (entry_idx - entry_idx_before) * ValidityMask::BITS_PER_VALUE;
-
-	// Check the final entry
-	return j >= n ? n : j + CountZeros<validity_t>::Trailing(bits.GetValidityEntryUnsafe(entry_idx));
+	lsel.resize(result_count);
+	return result_count;
 }
 
 idx_t IEJoinUnion::JoinBlocks(std::vector<idx_t> &lsel, std::vector<idx_t> &rsel) {
@@ -208,19 +176,7 @@ idx_t IEJoinUnion::JoinBlocks(std::vector<idx_t> &lsel, std::vector<idx_t> &rsel
 		// 13. for (j ← pos+eqOff to n) do
 		for (;;) {
 			// 14. if B[j] = 1 then
-
-			//	Use the Bloom filter to find candidate blocks
-			while (j < n_j) {
-				auto bloom_begin = NextValid(bloom_filter, j / BLOOM_CHUNK_BITS, bloom_count) * BLOOM_CHUNK_BITS;
-				auto bloom_end = std::min<idx_t>(n_j, bloom_begin + BLOOM_CHUNK_BITS);
-
-				j = std::max<idx_t>(j, bloom_begin);
-				j = NextValid(bit_mask, j, bloom_end);
-				if (j < bloom_end) {
-					break;
-				}
-			}
-
+			j = b.Next(j);
 			if (j >= n_j) {
 				break;
 			}

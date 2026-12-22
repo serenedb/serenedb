@@ -62,6 +62,7 @@ struct Config {
   std::string bearer;
   std::shared_ptr<cloud::TokenSource> tokens;
   http::Options options;
+  bool refreshed = false;
 
   bool SameAuth(const Config& other) const noexcept;
 };

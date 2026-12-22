@@ -1057,7 +1057,11 @@ constexpr size_t kGroupGaps = std::numeric_limits<uint8_t>::max() - kGroupBytes;
 constexpr size_t kRunCodes = 4096;
 constexpr size_t kRunSlack = sizeof(simd::U8x64);
 constexpr size_t kMinRunStrings = 16;
+#if defined(__aarch64__)
+constexpr size_t kLongCodes = 24;
+#else
 constexpr size_t kLongCodes = 40;
+#endif
 
 static_assert(kOutputSlack >= kGroupBytes);
 

@@ -1,0 +1,82 @@
+control substitution on
+
+statement ok
+SET sdb_ivf_search_nprobe = 100000;
+
+
+statement ok
+SET sdb_ann_rescore_width = 3;
+
+
+statement ok
+CREATE TABLE ivf_half_vectors (id INTEGER PRIMARY KEY, emb FLOAT[32]);
+
+
+statement ok
+INSERT INTO ivf_half_vectors
+SELECT i, list_transform(range(32), lambda j:
+    (hash((i % 40) * 32 + j) % 3401) / 1000.0 - 1.7
+  + (hash(1000000 + i * 32 + j) % 1601) / 1000.0 - 0.8)::FLOAT[32]
+FROM range(4000) t(i);
+
+
+statement ok
+CREATE INDEX ivf_half_idx ON ivf_half_vectors
+USING inverted (id, emb ivf (metric = 'l2', quant = 'bq', nb_bits = 1.5, query_bits = 4));
+
+
+statement ok
+CREATE TABLE ivf_half_found (q INTEGER, id INTEGER);
+
+
+statement ok
+CREATE TABLE ivf_half_exact (q INTEGER, id INTEGER);
+
+
+loop k 0 20
+
+statement ok
+SELECT set_config('app.ivf_half_q', list_transform(range(32), lambda j:
+    (hash((${k} % 40) * 32 + j) % 3401) / 1000.0 - 1.7
+  + (hash(2000000 + ${k} * 32 + j) % 1601) / 1000.0 - 0.8)::FLOAT[32]::TEXT, false);
+
+
+statement ok
+INSERT INTO ivf_half_found
+SELECT ${k}, id FROM ivf_half_idx ORDER BY emb <-> current_setting('app.ivf_half_q')::FLOAT[32] LIMIT 10;
+
+
+statement ok
+SET sdb_ann_force_exact = on;
+
+
+statement ok
+INSERT INTO ivf_half_exact
+SELECT ${k}, id FROM ivf_half_idx ORDER BY emb <-> current_setting('app.ivf_half_q')::FLOAT[32] LIMIT 10;
+
+
+statement ok
+RESET sdb_ann_force_exact;
+
+
+endloop
+
+query
+SELECT (SELECT count(*) FROM ivf_half_found) AS found,
+       (SELECT count(*) FROM ivf_half_exact) AS exact,
+       (SELECT count(*) FROM ivf_half_found JOIN ivf_half_exact USING (q, id)) >= 180 AS recall_at_least_0_9;
+----
+found	exact	recall_at_least_0_9
+200	200	t
+
+
+statement ok
+DROP TABLE ivf_half_vectors, ivf_half_found, ivf_half_exact;
+
+
+statement ok
+RESET sdb_ivf_search_nprobe;
+
+
+statement ok
+RESET sdb_ann_rescore_width;

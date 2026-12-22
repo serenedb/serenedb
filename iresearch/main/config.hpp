@@ -107,8 +107,6 @@ struct DBConfigOptions {
 	bool case_sensitive_database_names = false;
 	//! The set of disabled optimizers (default empty)
 	std::set<OptimizerType> disabled_optimizers;
-	//! Force a specific schema for VARIANT shredding
-	LogicalType force_variant_shredding = LogicalType::INVALID;
 	//! Database configuration variable default values;
 	case_insensitive_map_t<Value> set_variable_defaults;
 	//! Debug setting - how to initialize  blocks in the storage layer when allocating

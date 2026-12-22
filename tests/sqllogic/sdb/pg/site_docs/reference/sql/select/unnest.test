@@ -35,7 +35,8 @@ INSERT INTO orders VALUES
 
 query
 SELECT id, customer, product
-FROM orders, unnest(products) AS product
+FROM orders
+CROSS JOIN unnest(products) AS product
 ORDER BY id, product;
 ----
 id	customer	product
@@ -217,6 +218,68 @@ ORDER BY customer, product;
 customer	product	quantity
 Ada	pen	5
 Ben	pen	2
+
+query
+SELECT id, product
+FROM orders
+JOIN unnest(products) AS product ON true
+ORDER BY id, product;
+----
+id	product
+1	notebook
+1	pen
+2	lamp
+2	pen
+
+query
+SELECT id, product
+FROM orders
+INNER JOIN LATERAL unnest(products) AS product ON true
+ORDER BY id, product;
+----
+id	product
+1	notebook
+1	pen
+2	lamp
+2	pen
+
+query
+SELECT id, product
+FROM orders
+LEFT OUTER JOIN unnest(products) AS product ON true
+ORDER BY id, product;
+----
+id	product
+1	notebook
+1	pen
+2	lamp
+2	pen
+3	NULL
+
+query
+SELECT id, product
+FROM orders
+LEFT JOIN LATERAL unnest(products) AS product ON product <> 'pen'
+ORDER BY id, product;
+----
+id	product
+1	notebook
+2	lamp
+3	NULL
+
+statement error
+SELECT id, product
+FROM orders
+RIGHT JOIN LATERAL unnest(products) AS product ON true;
+----
+db error: ERROR: The combining JOIN type must be INNER or LEFT for a LATERAL reference
+
+statement error
+SELECT id, product
+FROM orders
+FULL JOIN unnest(products) AS product ON true;
+----
+db error: ERROR: The combining JOIN type must be INNER or LEFT for a LATERAL reference
 
 # DOCS_TEST: left_join
 

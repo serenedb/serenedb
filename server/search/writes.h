@@ -309,8 +309,6 @@ class Writes {
   const StoreVersion& PinnedVersion(duckdb::ClientContext& context,
                                     Store& store);
   void ResetPins(bool all) noexcept;
-  // A COMMIT's checks read it with the table closed to other commits, so a
-  // rebuild that met newer writes does not make it stale for them.
   StoreRead LatestView(duckdb::ClientContext& context, Store& store,
                        bool allow_rebuilt_newer = false);
 
@@ -355,8 +353,6 @@ class Writes {
   void PrepareCommit(duckdb::ClientContext& context);
   void CatchUpRows(duckdb::ClientContext& context);
   std::vector<LogSection> TakeLog(duckdb::ClientContext& context);
-  // The tables whose rows this transaction's commit changes, by store id: the
-  // order every transaction takes their commit gates in.
   std::vector<Store*> CommittingStores() const;
   bool CrossTable() const;
   std::vector<absl::Mutex*> CommitMutexes(

@@ -540,7 +540,6 @@ void CheckPatchedColumns(const StoreWrites& w) {
   }
 }
 
-// A segment changed in place keeps its id, but not its patches.
 std::unique_ptr<const StoreVersion> ChangedSince(const StoreVersion& now,
                                                  const StoreVersion& base) {
   irs::containers::FlatHashMap<uint64_t, const irs::SegmentPatches*>
@@ -1923,7 +1922,6 @@ void Writes::AddPendingCheck(const catalog::SearchTableEntry& table,
 
 std::unique_ptr<const StoreVersion> Writes::UncheckedPart(
   const Store& store, const StoreRead& read) const {
-  // The table's later checks saw every row its first one did.
   const auto first = absl::c_find_if(_pending_checks, [&](const auto& check) {
     return check.table->Storage().get() == &store;
   });
@@ -1974,8 +1972,6 @@ void Writes::CatchUpRows(duckdb::ClientContext& context, StoreWrites& w) {
   if (!latest) {
     return;
   }
-  // `latest` may come from a schema change, which refuses this writer: its rows
-  // lack the columns the new constraints read.
   w.table->RequireCurrentSchema();
   std::vector<irs::WrittenSegment> own_segments{w.own_segments.begin(),
                                                 w.own_segments.end()};
@@ -2184,7 +2180,6 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
     if (!HasChangesToCommit(w)) {
       continue;
     }
-    // The buffered rows may lack a column of a key added since.
     if (w.table && HasOwnRows(w)) {
       w.table->RequireCurrentSchema();
     }
@@ -2299,8 +2294,6 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
   for (auto& [store_id, w] : _writes) {
     if (w.prepared) {
       CatchUpKeys(context, w);
-      // The writer checked its rows once it passed the table's commit gate,
-      // and a constraint's COMMIT holds that gate closed until it commits.
       SDB_ASSERT(!UncheckedConstraintsEntry(w));
     }
     CheckVerifiedKeys(context, w, [&](const KeySpec& spec) {

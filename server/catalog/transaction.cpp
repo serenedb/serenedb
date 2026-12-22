@@ -1031,9 +1031,9 @@ void SessionTransaction::AcquireTableGatesForChecks(
   }
   for (const auto& [store_id, store] : gated_tables) {
     if (checked_tables.contains(store)) {
-      _table_gates.emplace_back(store->TableCommitGate().Close(context));
+      _table_gates.emplace_back(store->ConstraintCheckGate().Close(context));
     } else {
-      _table_gates.emplace_back(store->TableCommitGate().Enter(context));
+      _table_gates.emplace_back(store->ConstraintCheckGate().Enter(context));
     }
   }
   for (auto* store : checked_tables) {
@@ -1050,7 +1050,7 @@ void SessionTransaction::AcquireTableGatesForChecks(
 void SessionTransaction::AcquireTableGatesForWrites(
   duckdb::ClientContext& context) {
   for (auto* store : _search.CommittingStores()) {
-    _table_gates.emplace_back(store->TableCommitGate().Enter(context));
+    _table_gates.emplace_back(store->ConstraintCheckGate().Enter(context));
   }
 }
 

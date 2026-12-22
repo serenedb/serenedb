@@ -240,10 +240,9 @@ class Store final : public std::enable_shared_from_this<Store>,
     return _commit_mutex;
   }
 
-  // A writer passes it from its prepared commit until its transaction ends; a
-  // COMMIT that checks the table's rows closes it, so the version it reads
-  // stays the latest one until it ends.
-  utils::DrainGate& TableCommitGate() noexcept { return _table_commit_gate; }
+  utils::DrainGate& ConstraintCheckGate() noexcept {
+    return _constraint_check_gate;
+  }
 
   bool Unsettled() const;
 
@@ -439,7 +438,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::atomic<Tick> _last_write{0};
   std::atomic<Tick> _last_rewrite{0};
   mutable absl::Mutex _commit_mutex;
-  utils::DrainGate _table_commit_gate;
+  utils::DrainGate _constraint_check_gate;
   std::atomic<uint64_t> _piece_bytes{0};
   std::atomic<uint64_t> _dirty_bytes{0};
   std::atomic<bool> _merge_run{false};

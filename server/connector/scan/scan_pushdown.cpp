@@ -133,7 +133,9 @@ duckdb::TableFilterPushdown IResearchSupportsPushdownFilter(
   if (bind.relation.Stores(col_id)) {
     return duckdb::TableFilterPushdown::BeforeLimit;
   }
-  if (!bind.lookup.supports_filters) {
+  if (!bind.lookup.supports_filters ||
+      (bind.view &&
+       bind.view->fast_path->KindOf(col_idx) != ViewColumnKind::Plain)) {
     return duckdb::TableFilterPushdown::Reject;
   }
   return bind.score.vector ? duckdb::TableFilterPushdown::BeforeLimit

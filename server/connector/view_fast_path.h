@@ -124,6 +124,12 @@ inline const duckdb::LogicalType& FileIndexRowNumberStructType() {
   return kType;
 }
 
+enum class ViewColumnKind : uint8_t {
+  Plain,
+  Cast,
+  Computed,
+};
+
 struct ViewFastPath {
   std::vector<duckdb::Value> args;
   duckdb::named_parameter_map_t named_params;
@@ -131,6 +137,7 @@ struct ViewFastPath {
   std::vector<duckdb::Identifier> column_aliases;
   // Source-side names post CAST-peel. Empty = by position.
   std::vector<std::string> projection_columns;
+  std::vector<ViewColumnKind> column_kinds;
   std::string function_name;
   bool is_glob = false;
   // 0 = not pinned. Set at query time from the index's commit payload.
@@ -147,6 +154,11 @@ struct ViewFastPath {
   // all; WHERE re-applies when a pass binds the view narrowed to one file;
   // ORDER BY drops no rows). Everything else refreshes by rebuild.
   bool supports_delta = false;
+
+  ViewColumnKind KindOf(duckdb::idx_t view_column) const {
+    return column_kinds.empty() ? ViewColumnKind::Plain
+                                : column_kinds[view_column];
+  }
 
   // The stored pk column's type -- what the create sink stages and
   // generated_pk declares/projects: one case per pk spec. A new spec must

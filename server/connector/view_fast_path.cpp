@@ -170,6 +170,7 @@ duckdb::LogicalType ExternalKeyStructType(
 struct ViewBody {
   const duckdb::TableRef& source;
   std::vector<std::string> projection_columns;
+  std::vector<ViewColumnKind> column_kinds;
   bool all_columns = false;
   bool has_limit = false;
 };
@@ -200,6 +201,15 @@ const duckdb::Identifier* SourceColumn(const duckdb::ParsedExpression& item) {
   return column.IsQualified() ? nullptr : &column.GetColumnName();
 }
 
+ViewColumnKind KindOf(const duckdb::ParsedExpression& item) {
+  if (!SourceColumn(item)) {
+    return ViewColumnKind::Computed;
+  }
+  return item.GetExpressionClass() == duckdb::ExpressionClass::CAST
+           ? ViewColumnKind::Cast
+           : ViewColumnKind::Plain;
+}
+
 bool TwoColumnsNamed(const duckdb::Identifier& name,
                      std::span<const duckdb::Identifier> view_columns) {
   std::vector<duckdb::Identifier> names{name, name};
@@ -223,6 +233,7 @@ bool PickStarColumns(const duckdb::StarExpression& star,
     return body.all_columns && star.ReplaceList().empty();
   }
   body.projection_columns.reserve(view_columns.size());
+  body.column_kinds.reserve(view_columns.size());
   for (const auto& view_column : view_columns) {
     const auto rename = absl::c_find_if(
       star.RenameList(),
@@ -232,12 +243,14 @@ bool PickStarColumns(const duckdb::StarExpression& star,
     const auto replace = star.ReplaceList().find(name);
     if (replace == star.ReplaceList().end()) {
       body.projection_columns.push_back(name.GetIdentifierName());
+      body.column_kinds.push_back(ViewColumnKind::Plain);
       continue;
     }
     const auto* column = SourceColumn(*replace->second);
     body.all_columns = body.all_columns && column && *column == name;
     body.projection_columns.push_back(column ? column->GetIdentifierName()
                                              : replace->second->ToString());
+    body.column_kinds.push_back(KindOf(*replace->second));
   }
   return true;
 }
@@ -276,26 +289,28 @@ std::optional<ViewBody> GetViewBody(const duckdb::CreateViewInfo& view) {
     return body;
   }
   body.projection_columns.reserve(select_node.select_list.size());
+  body.column_kinds.reserve(select_node.select_list.size());
   for (const auto& item : select_node.select_list) {
     const auto* column = SourceColumn(*item);
     if (!column) {
       return std::nullopt;
     }
     body.projection_columns.push_back(column->GetIdentifierName());
+    body.column_kinds.push_back(KindOf(*item));
   }
   return body;
 }
 
 ViewFastPath CatalogFastPath(const duckdb::Catalog& catalog,
                              const duckdb::Identifier& schema,
-                             const duckdb::Identifier& table,
-                             std::vector<std::string> projection_columns) {
+                             const duckdb::Identifier& table, ViewBody& body) {
   ViewFastPath out;
   out.catalog_ref =
     CatalogTableRef{.catalog = catalog.GetName().GetIdentifierName(),
                     .schema = schema.GetIdentifierName(),
                     .table = table.GetIdentifierName()};
-  out.projection_columns = std::move(projection_columns);
+  out.projection_columns = std::move(body.projection_columns);
+  out.column_kinds = std::move(body.column_kinds);
   return out;
 }
 
@@ -365,9 +380,7 @@ std::optional<ViewFastPath> ResolveTableSource(
     auto catalog = duckdb::Catalog::GetCatalogEntry(retriever, name.Catalog());
     if (catalog && catalog->GetCatalogType() == "iceberg") {
       return IcebergFastPath(
-        CatalogFastPath(*catalog, name.Schema(), name.Name(),
-                        std::move(body.projection_columns)),
-        body);
+        CatalogFastPath(*catalog, name.Schema(), name.Name(), body), body);
     }
   }
   SDB_IF_FAILURE("view_index_source_lookup") {
@@ -386,7 +399,7 @@ std::optional<ViewFastPath> ResolveTableSource(
     return std::nullopt;
   }
   auto out = CatalogFastPath(catalog, table.ParentSchema(binder.context).name,
-                             table.name, std::move(body.projection_columns));
+                             table.name, body);
   const auto cat_type = catalog.GetCatalogType();
   if (cat_type == "iceberg") {
     return IcebergFastPath(std::move(out), body);
@@ -467,6 +480,7 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
   if (name != kIcebergScan || !body.all_columns) {
     out.projection_columns = std::move(body.projection_columns);
   }
+  out.column_kinds = std::move(body.column_kinds);
   out.column_aliases = body.source.column_name_alias;
   out.pk_spec =
     out.is_glob ? GlobPkSpec(row_ids.single_pk_spec) : row_ids.single_pk_spec;

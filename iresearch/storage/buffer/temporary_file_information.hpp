@@ -8,10 +8,14 @@
 
 #pragma once
 
+#include "iresearch/common/atomic.hpp"
+#include "iresearch/common/checked_integer.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/memory_tag.hpp"
 
 namespace duckdb {
+
+using EvictedData = std::atomic<CheckedInteger<idx_t, InternalException>>;
 
 struct MemoryInformation {
 	MemoryTag tag;

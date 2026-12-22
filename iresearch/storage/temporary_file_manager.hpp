@@ -16,7 +16,6 @@
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/time_point.hpp"
-#include "iresearch/common/checked_integer.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
@@ -285,6 +284,7 @@ private:
 class TemporaryFileManager {
 	friend struct BlockIndexManager;
 	friend class TemporaryFileHandle;
+	friend class TemporaryRunFile;
 
 public:
 	TemporaryFileManager(DatabaseInstance &db, const std::string &temp_directory_p, std::atomic<idx_t> &size_on_disk,
@@ -317,11 +317,7 @@ public:
 	                                           std::unique_ptr<FileBuffer> reusable_buffer, idx_t *eviction_size, bool keep);
 	idx_t DeleteTemporaryBuffer(block_id_t id);
 
-	std::unique_ptr<TemporaryRunFile>
-	CreateRunFile(std::atomic<CheckedInteger<idx_t, InternalException>> &evicted_data);
-	void AddRunFile(const TemporaryRunFile &file);
-	void RemoveRunFile(const TemporaryRunFile &file);
-	TemporaryFileCompressionAdaptivity &GetCompressionAdaptivity();
+	std::unique_ptr<TemporaryRunFile> CreateRunFile(EvictedData &evicted_data);
 
 	//! Get the list of temporary files and their sizes
 	std::vector<TemporaryFileInformation> GetTemporaryFiles();
@@ -397,8 +393,7 @@ public:
 		}
 	};
 
-	TemporaryRunFile(DatabaseInstance &db, TemporaryFileManager &manager, std::unique_ptr<FileHandle> handle,
-	                 std::atomic<CheckedInteger<idx_t, InternalException>> &evicted_data);
+	TemporaryRunFile(TemporaryFileManager &manager, std::unique_ptr<FileHandle> handle, EvictedData &evicted_data);
 	~TemporaryRunFile();
 
 	Range Append(QueryContext context, data_ptr_t bytes, idx_t size);
@@ -410,10 +405,9 @@ public:
 private:
 	static constexpr idx_t LEAST_SAVED = 8;
 
-	DatabaseInstance &db;
 	TemporaryFileManager &manager;
 	const std::unique_ptr<FileHandle> handle;
-	std::atomic<CheckedInteger<idx_t, InternalException>> &evicted_data;
+	EvictedData &evicted_data;
 	std::atomic<idx_t> size {0};
 	AllocatedData compressed;
 };

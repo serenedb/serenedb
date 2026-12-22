@@ -10,6 +10,7 @@
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/common/enum_util.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
@@ -255,6 +256,11 @@ std::pair<std::string, Value> PEGTransformerFactory::TransformDatabaseAllowConne
 	return {"allow_connections", Value::BOOLEAN(absl::EqualsIgnoreCase(value.keyword, "TRUE"))};
 }
 
+static std::string SettingName(const Identifier &name) {
+	const auto option = DBConfig::GetOptionByName(name);
+	return option && name == Identifier(option->name) ? std::string(option->name) : name.GetIdentifierName();
+}
+
 void PEGTransformerFactory::CollectConfigClause(PEGTransformer &transformer, ParseResult &config,
                                                 std::vector<std::string> &set_config, std::vector<std::string> &reset_config,
                                                 bool &reset_all_config) {
@@ -264,13 +270,13 @@ void PEGTransformerFactory::CollectConfigClause(PEGTransformer &transformer, Par
 		if (target.Name() == "AlterRoleResetAll") {
 			reset_all_config = true;
 		} else {
-			reset_config.push_back(transformer.Transform<Identifier>(target).GetIdentifierName());
+			reset_config.push_back(SettingName(transformer.Transform<Identifier>(target)));
 		}
 		return;
 	}
 	SettingInfo setting;
 	setting.name = transformer.Transform<Identifier>(clause.GetChild(1));
-	const auto &name = setting.name.GetIdentifierName();
+	const auto name = SettingName(setting.name);
 	auto &value = clause.Child<ListParseResult>(2).Child<ChoiceParseResult>(0).GetResult();
 	if (value.Name() == "AlterRoleSetFromCurrent") {
 		set_config.push_back(name);

@@ -1,49 +1,33 @@
-statement error
+statement error (invalid input syntax for type numeric: "- "|Could not convert string "- " to DECIMAL\(38,10\))
 SELECT '- '::numeric;
-----
-db error: ERROR: invalid input syntax for type numeric: "- "
 
 
-statement error
+statement error (invalid input syntax for type numeric: "\+ "|Could not convert string "\+ " to DECIMAL\(38,10\))
 SELECT '+ '::numeric;
-----
-db error: ERROR: invalid input syntax for type numeric: "+ "
 
 
-statement error
+statement error (invalid input syntax for type numeric: "1e "|Could not convert string "1e " to DECIMAL\(38,10\))
 SELECT '1e '::numeric;
-----
-db error: ERROR: invalid input syntax for type numeric: "1e "
 
 
-statement error
+statement error (invalid input syntax for type numeric: "1e\+ "|Could not convert string "1e\+ " to DECIMAL\(38,10\))
 SELECT '1e+ '::numeric;
-----
-db error: ERROR: invalid input syntax for type numeric: "1e+ "
 
 
-statement error
+statement error (invalid input syntax for type numeric: "1e- "|Could not convert string "1e- " to DECIMAL\(38,10\))
 SELECT '1e- '::numeric;
-----
-db error: ERROR: invalid input syntax for type numeric: "1e- "
 
 
-statement error
+statement error (invalid input syntax for type numeric: "2e3\."|Could not convert string "2e3\." to DECIMAL\(38,10\))
 SELECT '2e3.'::numeric;
-----
-db error: ERROR: invalid input syntax for type numeric: "2e3."
 
 
-statement error
+statement error (invalid input syntax for type numeric: "2e3\. "|Could not convert string "2e3\. " to DECIMAL\(38,10\))
 SELECT '2e3. '::numeric;
-----
-db error: ERROR: invalid input syntax for type numeric: "2e3. "
 
 
-statement error
+statement error (invalid input syntax for type numeric: "- "|Could not convert string "- " to DECIMAL\(10,2\))
 SELECT '- '::numeric(10, 2);
-----
-db error: ERROR: invalid input syntax for type numeric: "- "
 
 
 statement ok

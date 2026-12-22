@@ -488,7 +488,7 @@ private:
 		while (pos < len) {
 			if (!absl::ascii_isdigit(buf[pos])) {
 				if (buf[pos] == separator) {
-					if (!EXPONENT) {
+					if constexpr (!EXPONENT) {
 						return false;
 					}
 					const bool number_before_period = pos > start_pos;

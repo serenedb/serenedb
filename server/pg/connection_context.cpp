@@ -798,10 +798,18 @@ SystemConnection::SystemConnection(const SystemSession& session,
                          .backend_pid = session.backend_pid,
                          .temporary = session.temporary})},
     progress{ConnectionContext::Get(*conn->context).ProgressSource()},
-    notices{notices} {}
+    notices{notices} {
+  if (session.caller) {
+    conn->context->caller = session.caller.get();
+    conn->context->query_deadline = session.caller->query_deadline;
+  }
+}
 
 SystemConnection::~SystemConnection() {
   auto& context = ConnectionContext::Get(*conn->context);
+  context.caller = nullptr;
+  context.query_deadline.SetInvalid();
+  context.ClearInterrupt();
   if (context.transaction.HasActiveTransaction()) {
     try {
       context.transaction.Rollback(nullptr);

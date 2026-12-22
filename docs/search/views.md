@@ -193,7 +193,9 @@ A pass always compares against the source's **current committed state** — for 
 
 A pass reads the source in a transaction of its own, not the caller's. Inside an explicit transaction it still sees every commit made before it started, and it never sees the caller's own uncommitted writes to the source. The index itself must be committed: an index created in the same, still-open transaction cannot be refreshed yet.
 
-Only one pass runs per index at a time. A `REINDEX` that finds another pass running — manual or [automatic](#automatic-refresh) — waits for it to finish and then runs its own pass against the source as it is at that moment. While it waits, `pg_stat_progress_create_index` shows it with `command = 'REINDEX'` and phase `waiting for running reindex`; it can be cancelled during the wait. If the source changes while a pass is running, the pass is repeated automatically.
+Only one pass runs per index at a time. A `REINDEX` that finds another pass running — manual or [automatic](#automatic-refresh) — waits for it to finish and then runs its own pass against the source as it is at that moment. While it waits, `pg_stat_progress_create_index` shows it with `command = 'REINDEX'` and phase `waiting for running reindex`. If the source changes while a pass is running, the pass is repeated automatically.
+
+Canceling a `REINDEX`, its `statement_timeout` and the end of its session stop it while it waits as well as in the middle of a pass. The index keeps the state it had, and the next `REINDEX` starts from there.
 
 <SqlLogicTest id="search/views/reindex_setup" />
 

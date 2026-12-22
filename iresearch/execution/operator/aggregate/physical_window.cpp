@@ -317,8 +317,9 @@ WindowGlobalSinkState::WindowGlobalSinkState(const PhysicalWindow &op, ClientCon
 		executors.emplace_back(std::move(wexec));
 	}
 
-	sort_strategy = SortStrategy::Factory(client, wexpr.Partitions(), wexpr.OrderBy(), op.children[0].get().GetTypes(),
-	                                      wexpr.PartitionsStats(), op.partition_info, op.estimated_cardinality, true);
+	sort_strategy =
+	    SortStrategy::ForWindow(client, wexpr.Partitions(), wexpr.OrderBy(), op.children[0].get().GetTypes(),
+	                            wexpr.PartitionsStats(), op.partition_info, op.estimated_cardinality);
 	strategy_sink = sort_strategy->GetGlobalSinkState(client);
 
 	for (const auto &expr : WindowSharedExpressions::GetSortedExpressions(shared.coll_shared)) {

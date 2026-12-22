@@ -170,27 +170,6 @@ void ClusteredSort::HashRuns(ClientContext &client, const std::span<FullSort::Ru
 	hashed.Combine(context, combine);
 }
 
-class HashRunsTask : public BaseExecutorTask {
-public:
-	HashRunsTask(TaskExecutor &executor, ClientContext &client, const ClusteredSort &sort,
-	             const std::span<FullSort::Run> runs, GlobalSinkState &hashed_state)
-	    : BaseExecutorTask(executor), client(client), sort(sort), runs(runs), hashed_state(hashed_state) {
-	}
-
-	void ExecuteTask() final {
-		sort.HashRuns(client, runs, hashed_state);
-	}
-	std::string TaskType() const final {
-		return "HashRunsTask";
-	}
-
-private:
-	ClientContext &client;
-	const ClusteredSort &sort;
-	const std::span<FullSort::Run> runs;
-	GlobalSinkState &hashed_state;
-};
-
 SinkNextBatchType ClusteredSort::NextBatch(ExecutionContext &context, OperatorSinkNextBatchInput &batch) const {
 	auto &gstate = batch.global_state.Cast<ClusteredSortGlobalSinkState>();
 	auto &lstate = batch.local_state.Cast<ClusteredSortLocalSinkState>();
@@ -252,7 +231,7 @@ SinkFinalizeType ClusteredSort::Finalize(ClientContext &client, OperatorSinkFina
 	const auto &gstate = finalize.global_state.Cast<ClusteredSortGlobalSinkState>();
 	D_ASSERT(gstate.is_hashed || ordered.IsOrdered(*gstate.ordered));
 	if (gstate.is_hashed) {
-		auto runs = ordered.TakeRuns(*gstate.ordered);
+		auto runs = ordered.TakeRuns(*gstate.ordered, nullptr);
 		const auto row_count =
 		    absl::c_accumulate(runs, idx_t(0), [](const idx_t sum, const auto &run) { return sum + run.rows->Count(); });
 		const auto rows_per_task = row_count / TaskScheduler::QueryThreads(client);
@@ -264,8 +243,8 @@ SinkFinalizeType ClusteredSort::Finalize(ClientContext &client, OperatorSinkFina
 				rows += end->rows->Count();
 				++end;
 			} while (end != runs.end() && (rows < rows_per_task || end->batch == std::prev(end)->batch));
-			executor.ScheduleTask(
-			    std::make_unique<HashRunsTask>(executor, client, *this, std::span(begin, end), *gstate.hashed));
+			executor.ScheduleTask([&, part = std::span(begin, end)] { HashRuns(client, part, *gstate.hashed); },
+			                      "HashRunsTask");
 			begin = end;
 		}
 		executor.WorkOnTasks();

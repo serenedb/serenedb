@@ -53,9 +53,8 @@ public:
 	std::vector<idx_t> GetPartitionBegins(idx_t hash_bin, OperatorSourceInput &source) const final;
 	const ChunkRows &GetHashGroups(GlobalSourceState &gstate) const final;
 
-	void HashRuns(ClientContext &client, std::span<FullSort::Run> runs, GlobalSinkState &hashed_state) const;
-
 private:
+	void HashRuns(ClientContext &client, std::span<FullSort::Run> runs, GlobalSinkState &hashed_state) const;
 	void HashRuns(ExecutionContext &context, std::span<FullSort::Run> runs, OperatorSinkInput &hashed_sink) const;
 	std::unique_ptr<LocalSinkState> MoveToHashed(ExecutionContext &context, OperatorSinkInput &sink) const;
 

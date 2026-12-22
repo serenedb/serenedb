@@ -23,7 +23,7 @@ public:
 	};
 
 	FullSort(ClientContext &client, const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
-	         bool may_be_ordered = false, idx_t partition_key_count = 0);
+	         bool may_be_ordered, idx_t partition_key_count);
 
 public:
 	//===--------------------------------------------------------------------===//
@@ -42,7 +42,7 @@ public:
 	bool TryCollect(OperatorSinkInput &input) const;
 	bool IsOrdered(const GlobalSinkState &gstate) const;
 	idx_t GetCollectedSize(const LocalSinkState &lstate) const;
-	std::vector<Run> TakeRuns(GlobalSinkState &gstate, optional_ptr<LocalSinkState> owner = nullptr) const;
+	std::vector<Run> TakeRuns(GlobalSinkState &gstate, optional_ptr<LocalSinkState> owner) const;
 	bool HasOrder() const {
 		return orders.size() > partition_key_count;
 	}

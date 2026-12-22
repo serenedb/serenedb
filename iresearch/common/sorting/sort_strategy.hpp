@@ -39,8 +39,14 @@ public:
 	static std::unique_ptr<SortStrategy> Factory(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &partition_bys,
 	                                        const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
 	                                        const std::vector<std::unique_ptr<BaseStatistics>> &partitions_stats,
-	                                        const OperatorPartitionInfo &partition_info, idx_t estimated_cardinality,
-	                                        bool for_window = false);
+	                                        const OperatorPartitionInfo &partition_info, idx_t estimated_cardinality);
+	static std::unique_ptr<SortStrategy> ForWindow(ClientContext &context,
+	                                               const std::vector<std::unique_ptr<Expression>> &partition_bys,
+	                                               const std::vector<BoundOrderByNode> &order_bys,
+	                                               const Types &payload_types,
+	                                               const std::vector<std::unique_ptr<BaseStatistics>> &partitions_stats,
+	                                               const OperatorPartitionInfo &partition_info,
+	                                               idx_t estimated_cardinality);
 
 	explicit SortStrategy(const Types &input_types);
 	virtual ~SortStrategy() = default;

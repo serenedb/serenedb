@@ -25,7 +25,7 @@ public:
 	HashedSort(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &partition_bys,
 	           const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
 	           const std::vector<std::unique_ptr<BaseStatistics>> &partitions_stats, idx_t estimated_cardinality,
-	           bool group_partitions = false);
+	           bool group_partitions);
 
 public:
 	//===--------------------------------------------------------------------===//

@@ -170,6 +170,23 @@ SELECT ts_highlight('foo', ARRAY[0::INTEGER, 3::INTEGER],
 db error: ERROR: ts_highlight: option "maxword" not recognized, did you mean "maxwords"?
 
 
+# --- MaxWords far above the text's length ---
+
+query
+SELECT ts_highlight('the quick brown fox', ARRAY[4::INTEGER, 9::INTEGER], 'MaxWords=100000000') AS large_cap,
+       ts_highlight('the quick brown fox', ARRAY[4::INTEGER, 9::INTEGER], 'MaxWords=2147483647') AS max_cap
+----
+large_cap	max_cap
+the <b>quick</b> brown fox	the <b>quick</b> brown fox
+
+query
+SELECT ts_highlight('a b c d', ARRAY[0::INTEGER, 1::INTEGER, 4::INTEGER, 5::INTEGER],
+                    'MaxWords=2147483647, StartSel=<strong>, StopSel=</strong>') AS every_other
+----
+every_other
+<strong>a</strong> b <strong>c</strong> d
+
+
 # --- Bad options: non-numeric MaxWords (type-conversion fails) ---
 
 statement error

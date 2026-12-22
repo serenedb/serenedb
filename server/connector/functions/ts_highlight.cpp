@@ -410,8 +410,8 @@ duckdb::string_t RenderPassages(duckdb::Vector& result, std::string_view doc,
   const size_t wrap_size = opts.start_sel.size() + opts.stop_sel.size();
   size_t upper = (passages.size() - 1) * opts.fragment_delim.size();
   for (const auto& passage : passages) {
-    upper += (passage.range.byte_end - passage.range.byte_start) +
-             opts.max_words * wrap_size;
+    const size_t bytes = passage.range.byte_end - passage.range.byte_start;
+    upper += bytes + std::min<size_t>(opts.max_words, bytes) * wrap_size;
   }
 
   auto target = duckdb::StringVector::EmptyString(result, upper);

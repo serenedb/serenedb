@@ -30,14 +30,11 @@
 #include "iresearch/utils/ordering/sort_keys.hpp"
 
 namespace irs {
-namespace {
 
 using duckdb::data_ptr_t;
 using duckdb::FlatVector;
 using duckdb::PhysicalType;
 using duckdb::TupleDataCollection;
-
-}  // namespace
 
 data_ptr_t RowHeap::Take(duckdb::Allocator& allocator, size_t size) {
   constexpr size_t kLeastBlock = size_t{1} << 12;

@@ -381,7 +381,7 @@ inline bool IsBinaryWireFormat(CopyFormat format) {
 // bind, so synthesize `SELECT [cols|*] FROM [catalog.][schema.]table` exactly
 // as Binder::Bind(CopyStatement) does. Consumes the CopyStatement's nodes.
 inline std::unique_ptr<duckdb::SQLStatement> ExtractCopyToQuery(
-  duckdb::CopyStatement& copy) {
+  ConnectionContext& conn, duckdb::CopyStatement& copy) {
   auto select = std::make_unique<duckdb::SelectStatement>();
   if (copy.info->select_statement) {
     select->node = std::move(copy.info->select_statement);
@@ -393,6 +393,11 @@ inline std::unique_ptr<duckdb::SQLStatement> ExtractCopyToQuery(
                         qualified.Name());
   auto node = std::make_unique<duckdb::SelectNode>();
   node->from_table = std::move(ref);
+  if (copy.info->select_list.empty()) {
+    if (const auto table = FindCopyTable(conn, qualified)) {
+      copy.info->select_list = table->GetColumns().CopyColumns(false);
+    }
+  }
   if (copy.info->select_list.empty()) {
     node->select_list.push_back(std::make_unique<duckdb::StarExpression>());
   } else {
@@ -1352,7 +1357,11 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   if (copy_columns == 0) {
     auto table = FindCopyTable(*_connection_ctx, copy_info.GetQualifiedName());
     if (table) {
-      copy_columns = table->GetColumns().LogicalColumnCount();
+      const auto& columns = table->GetColumns();
+      copy_columns = columns.CopyColumns(true).size();
+      if (copy_columns == 0) {
+        copy_columns = columns.LogicalColumnCount();
+      }
     }
   }
   CheckCopyColumns(copy_columns);
@@ -1429,7 +1438,7 @@ yaclib::Task<> PgWireSession::RunCopyToStdout(
   const auto options = duckdb::ParseCopyFormatOptions(
     NativeCopyFormat(format), false, bound_info->options);
   duckdb::CheckCopyFormatOptions(options, false);
-  auto inner = ExtractCopyToQuery(copy);
+  auto inner = ExtractCopyToQuery(*_connection_ctx, copy);
   auto prepared = PrepareInternal(std::move(inner));
   ThrowIfError(*prepared);
   // The wire collector runs the extracted INNER query, so the generic COPY
@@ -1477,7 +1486,8 @@ yaclib::Task<> PgWireSession::RunCopyToStdoutViaFormat(
   auto probe = statement->Copy();
   auto prepared = PrepareInternal(std::move(statement));
   ThrowIfError(*prepared);
-  auto inner = ExtractCopyToQuery(probe->Cast<duckdb::CopyStatement>());
+  auto inner =
+    ExtractCopyToQuery(*_connection_ctx, probe->Cast<duckdb::CopyStatement>());
   auto inner_prepared = PrepareInternal(std::move(inner));
   ThrowIfError(*inner_prepared);
 

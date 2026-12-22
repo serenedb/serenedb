@@ -621,3 +621,29 @@ Copy:
       (no additional options)
     JSON:
       (no additional options)
+
+
+statement ok
+CREATE TABLE copy_generated (a INT, b INT GENERATED ALWAYS AS (a * 2) STORED, c INT);
+
+
+statement ok
+INSERT INTO copy_generated (a, c) VALUES (1, 10), (2, NULL);
+
+
+statement count 2
+COPY copy_generated TO '${__TEST_DIR__}/copy_generated.csv' (FORMAT csv, HEADER);
+
+
+statement count 2
+COPY copy_generated FROM '${__TEST_DIR__}/copy_generated.csv' (FORMAT csv, HEADER MATCH);
+
+
+query
+SELECT * FROM copy_generated ORDER BY a, b, c;
+----
+a	b	c
+1	2	10
+1	2	10
+2	4	NULL
+2	4	NULL

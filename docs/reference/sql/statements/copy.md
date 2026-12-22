@@ -69,6 +69,8 @@ A file `COPY ... TO` writes on the server gets the mode `0666` less the umask of
 
 If a list of columns is specified, `COPY` will only copy the data in the specified columns from the file. If there are any columns in the table that are not in the column list, `COPY ... FROM` will insert the default values for those columns.
 
+Without a list of columns, `COPY` leaves out stored generated columns in both directions: `COPY ... TO` doesn't write them, and `COPY ... FROM` computes them.
+
 A statement that names the format, as `FORMAT csv` or `CSV`, reads the CSV dialect of PostgreSQL: a comma between values, double quotes, a doubled quote inside a quoted value, no header, and an unquoted empty value read as `NULL` while a quoted one (`""`) is an empty string. The dialect is not detected from the file unless `AUTO_DETECT true` asks for it; only the line ending is. Without a format, a CSV file's delimiter, quoting and header are detected. Without a format, a file whose extension names no format, such as `.tbl`, `.tsv` or `.dat`, or that has no extension, is read and written in the `text` format.
 
 Copy the contents of a comma-separated file `test.csv` without a header into the table `test`:

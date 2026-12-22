@@ -179,6 +179,22 @@ std::unique_ptr<ParsedExpression> ColumnList::SharedGeneratedExpression(const Co
 	return std::move(invoke);
 }
 
+std::vector<Identifier> ColumnList::CopyColumns(bool is_from) const {
+	std::vector<Identifier> result;
+	bool has_stored = false;
+	for (auto &column : columns) {
+		if (column.Category() == TableColumnType::GENERATED_STORED) {
+			has_stored = true;
+		} else if (!is_from || !column.Generated()) {
+			result.push_back(column.Name());
+		}
+	}
+	if (!has_stored) {
+		result.clear();
+	}
+	return result;
+}
+
 PhysicalIndex ColumnList::LogicalToPhysical(LogicalIndex logical) const {
 	auto &column = GetColumn(logical);
 	if (column.Category() == TableColumnType::GENERATED_VIRTUAL) {

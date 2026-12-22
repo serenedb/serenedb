@@ -756,6 +756,9 @@ BoundStatement Binder::BindCopyFrom(CopyStatement &stmt, const CopyFunction &fun
 	std::vector<LogicalIndex> named_column_map;
 	std::vector<LogicalType> expected_types;
 	std::vector<Identifier> expected_names;
+	if (stmt.info->select_list.empty()) {
+		stmt.info->select_list = table.GetColumns().CopyColumns(true);
+	}
 	BindInsertColumnList(table, stmt.info->select_list, false, named_column_map, expected_types, column_index_map);
 	expected_names.reserve(named_column_map.size());
 	for (auto &column_index : named_column_map) {
@@ -968,6 +971,14 @@ BoundStatement Binder::Bind(CopyStatement &stmt, CopyToType copy_to_type) {
 
 		auto statement = std::make_unique<SelectNode>();
 		statement->from_table = std::move(ref);
+		if (stmt.info->select_list.empty()) {
+			auto entry = entry_retriever.GetEntry(
+			    AclMode::NoRights, EntryLookupInfo(CatalogType::TABLE_ENTRY, BindTableName(stmt.info->GetQualifiedName())),
+			    OnEntryNotFound::RETURN_NULL);
+			if (entry && entry->type == CatalogType::TABLE_ENTRY) {
+				stmt.info->select_list = entry->Cast<TableCatalogEntry>().GetColumns().CopyColumns(false);
+			}
+		}
 		if (!stmt.info->select_list.empty()) {
 			for (auto &name : stmt.info->select_list) {
 				statement->select_list.push_back(std::make_unique<ColumnRefExpression>(name));

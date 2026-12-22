@@ -43,6 +43,8 @@ public:
 	DUCKDB_API PhysicalIndex LogicalToPhysical(LogicalIndex index) const;
 	DUCKDB_API LogicalIndex PhysicalToLogical(PhysicalIndex index) const;
 
+	std::vector<Identifier> CopyColumns(bool is_from) const;
+
 	idx_t LogicalColumnCount() const {
 		return columns.size();
 	}

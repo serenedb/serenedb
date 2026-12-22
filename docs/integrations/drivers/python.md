@@ -10,7 +10,9 @@ split: page
 
 # Connect to SereneDB from Python (psycopg)
 
-SereneDB works with [psycopg](https://www.psycopg.org/), Python's most popular PostgreSQL adapter. Both psycopg 3 and psycopg2 are supported.
+SereneDB works with [psycopg](https://www.psycopg.org/), Python's most popular PostgreSQL adapter. Both psycopg 3 and psycopg2 are supported. psycopg speaks the PostgreSQL protocol through libpq, so it connects to SereneDB as it does to a PostgreSQL server, on SereneDB's port `7890`.
+
+The examples on this page run with psycopg 3.3.10 and psycopg2 2.9.13 on Python 3.13, against SereneDB 26.12.1.
 
 ## Install
 
@@ -25,6 +27,8 @@ import psycopg
 
 conn = psycopg.connect("host=localhost port=7890 dbname=postgres user=postgres")
 ```
+
+`connect` takes the keyword form, as above, or a URI: `postgresql://postgres@localhost:7890/postgres`. A server you reach from another machine needs a password, as `password=...` or after the user name in the URI. [Connect](../../get-started/connect.md#connection-strings) lists the other settings.
 
 ## Create a table and insert data
 
@@ -53,6 +57,12 @@ with conn.cursor() as cur:
         print(row)
 ```
 
+Output:
+
+```text
+('Introduction to Vector Search', 4200)
+```
+
 ## Using psycopg2
 
 psycopg2 is also supported:
@@ -69,9 +79,17 @@ conn = psycopg2.connect("host=localhost port=7890 dbname=postgres user=postgres"
 with conn.cursor() as cur:
     cur.execute(
         "INSERT INTO articles VALUES (%s, %s, %s)",
-        (1, "Introduction to Vector Search", 4200)
+        (2, "Hybrid Search in Practice", 3100)
     )
     conn.commit()
+    cur.execute("SELECT title, views FROM articles ORDER BY views DESC")
+    print(cur.fetchall())
+```
+
+Output, after the psycopg 3 example above:
+
+```text
+[('Introduction to Vector Search', 4200), ('Hybrid Search in Practice', 3100)]
 ```
 
 ## Cleanup

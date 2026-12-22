@@ -29,9 +29,7 @@
 #include <variant>
 
 #include "iresearch/analysis/text/term_view.hpp"
-#include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
@@ -100,14 +98,14 @@ constexpr uint32_t LowOf(uint64_t joined) noexcept {
 }
 
 template<typename T, typename Keys, typename Read, typename Write>
-void SortOccurrences(ScratchVector<T>& scratch, uint64_t begin, uint64_t end,
-                     Keys keys, Read read, Write write) {
+void SortOccurrences(ordering::SortBuffer<T>& buffer, uint64_t begin,
+                     uint64_t end, Keys keys, Read read, Write write) {
   const size_t n = end - begin;
-  T* const items = RoomFor(scratch, 2 * n);
+  T* const items = buffer.Start(n);
   for (size_t i = 0; i != n; ++i) {
     items[i] = read(begin + i);
   }
-  const T* const sorted = ordering::RadixSort(items, items + n, n, keys);
+  const auto sorted = buffer.Sort(n, keys);
   for (size_t i = 0; i != n; ++i) {
     write(begin + i, sorted[i]);
   }
@@ -233,7 +231,7 @@ void ScatteredField::BuildHistogram(const PostingLogBase& log, size_t vocab) {
 
 void ScatteredField::RankLiveTerms(std::span<const duckdb::string_t> entries) {
   auto& cursors = _s->cursors;
-  auto* const terms = RoomFor(_s->terms, 2 * entries.size());
+  auto* const terms = _s->terms.Start(entries.size());
   ResetSizes();
   size_t n = 0;
   for (size_t i = 0; i < entries.size(); ++i) {
@@ -243,18 +241,15 @@ void ScatteredField::RankLiveTerms(std::span<const duckdb::string_t> entries) {
     }
   }
   if (KeyWidth() == 0 || KeyWidth() > sizeof(uint64_t)) {
-    _ranked = {SortTexts(entries.data(), terms, n), n};
+    _ranked = SortTexts(entries.data(), _s->terms, n);
     return;
   }
   for (size_t i = 0; i < n; ++i) {
     terms[i].word = FirstBytes(entries[terms[i].row]);
   }
-  _ranked = {
-    ordering::RadixSort(terms, terms + n, n,
-                        ordering::OneWord{[](const ordering::WordRow& term) {
-                          return term.word;
-                        }}),
-    n};
+  _ranked = _s->terms.Sort(
+    n,
+    ordering::OneWord{[](const ordering::WordRow& term) { return term.word; }});
 }
 
 uint64_t ScatteredField::PrefixSums() {

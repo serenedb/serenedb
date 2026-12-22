@@ -45,7 +45,7 @@ using ScratchVector = std::vector<T, DefaultInitAllocator<T>>;
 template<typename T>
 T* RoomFor(ScratchVector<T>& scratch, size_t size) {
   if (scratch.size() < size) {
-    scratch.clear();
+    scratch = {};
     scratch.resize(size);
   }
   return scratch.data();

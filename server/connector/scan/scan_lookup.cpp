@@ -58,7 +58,7 @@ struct LookupLocalState final : duckdb::LocalTableFunctionState,
   duckdb::DataChunk tmp;
   duckdb::DataChunk fetched;
   std::unique_ptr<duckdb::Vector> pk;
-  irs::ScratchVector<irs::ordering::WordRow> rows;
+  irs::ordering::SortBuffer<irs::ordering::WordRow> rows;
   std::vector<irs::ScoreDoc> hits;
 };
 
@@ -80,16 +80,14 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
   auto& l = data.local_state->Cast<LookupLocalState>();
   const auto count = input.size();
   const auto addresses = input.data[0].Values<int64_t>();
-  auto* const rows = irs::RoomFor(l.rows, 2 * count);
+  auto* const rows = l.rows.Start(count);
   for (duckdb::idx_t r = 0; r < count; ++r) {
     rows[r] = {.word = static_cast<uint64_t>(addresses[r].GetValue()),
                .row = r};
   }
-  const std::span order{
-    irs::ordering::RadixSort(
-      rows, rows + count, count,
-      irs::ordering::OneWord{[](const auto& row) { return row.word; }}),
-    count};
+  const auto order = l.rows.Sort(
+    count, irs::ordering::OneWord{
+             [](const irs::ordering::WordRow& row) { return row.word; }});
   l.hits.resize(count);
   for (duckdb::idx_t r = 0; r < count; ++r) {
     l.hits[r] = {.doc = RowPositionDoc(order[r].word),

@@ -34,6 +34,7 @@
 #include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -178,7 +179,7 @@ class SortedPostings : public TermPostings {
   ScratchVector<Block> _blocks;
   ScratchVector<doc_id_t> _heads;
   ScratchVector<doc_id_t> _lasts;
-  ScratchVector<uint64_t> _items;
+  ordering::SortBuffer<uint64_t> _items;
   std::span<const uint64_t> _ready;
   ProgressTracker _progress;
   size_t _drained = kNone;
@@ -220,7 +221,7 @@ class ReorderedPostings : public TermPostings {
   void Clear() noexcept {
     _iterators.clear();
     _entries = {};
-    _sorting = ScratchVector<Entry>{};
+    _sorting = {};
     _pos = ScratchVector<uint32_t>{};
     _offs_start = ScratchVector<uint32_t>{};
     _offs_len = ScratchVector<uint32_t>{};
@@ -244,7 +245,7 @@ class ReorderedPostings : public TermPostings {
   void ReadPositions(TermPostings& it, uint64_t n);
 
   std::vector<MergedPostingsInput> _iterators;
-  ScratchVector<Entry> _sorting;
+  ordering::SortBuffer<Entry> _sorting;
   std::span<const Entry> _entries;
   ScratchVector<uint32_t> _pos;
   ScratchVector<uint32_t> _offs_start;

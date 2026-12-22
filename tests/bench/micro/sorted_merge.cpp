@@ -666,7 +666,7 @@ void BM_DuckDBSortPhases(benchmark::State& state) {
     for (size_t s = 0; s != kSegments; ++s) {
       duckdb::ThreadContext thread{context};
       duckdb::ExecutionContext execution{context, thread, nullptr};
-      auto local = sort->GetLocalSinkState(execution, *global);
+      auto local = sort->GetLocalSinkState(execution);
       for (size_t first = 0; first < kRowsPerSegment;
            first += STANDARD_VECTOR_SIZE) {
         const auto n =

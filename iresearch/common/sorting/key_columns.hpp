@@ -44,6 +44,7 @@
 #include "iresearch/utils/ordering/key_bits.hpp"
 #include "iresearch/utils/ordering/key_plan.hpp"
 #include "iresearch/utils/ordering/position_sort.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/ordering/text_words.hpp"
 
@@ -68,10 +69,12 @@ class KeyArrays {
   }
 };
 
-ordering::WordRow* SortRows(const ordering::KeyPlan<KeyArrays>& plan,
-                            ordering::WordRow* items, size_t n);
-ordering::WordRow* SortTexts(const duckdb::string_t* texts,
-                             ordering::WordRow* items, size_t n);
+using RowBuffer = ordering::SortBuffer<ordering::WordRow>;
+
+std::span<const ordering::WordRow> SortRows(
+  const ordering::KeyPlan<KeyArrays>& plan, RowBuffer& rows, size_t n);
+std::span<const ordering::WordRow> SortTexts(const duckdb::string_t* texts,
+                                             RowBuffer& rows, size_t n);
 void SortTextsInPlace(std::span<duckdb::string_t> texts);
 
 void OrderedWords(const duckdb::Vector& values, size_t count, uint64_t* to);
@@ -192,13 +195,13 @@ class KeyColumns {
     bool Sort(size_t begin, size_t end, Position* order) {
       const size_t n = end - begin;
       if (_words) {
-        return _words->Sort(begin, end, order, RoomFor(_keys._scratch, 2 * n));
+        return _words->Sort(begin, end, order, _keys._words);
       }
-      ordering::WordRow* const items = RoomFor(_keys._items, 2 * n);
+      ordering::WordRow* const items = _keys._items.Start(n);
       for (size_t i = 0; i < n; ++i) {
         items[i].row = begin + i;
       }
-      const ordering::WordRow* const sorted = SortRows(*_plan, items, n);
+      const auto sorted = SortRows(*_plan, _keys._items, n);
       bool in_order = true;
       for (size_t i = 0; i < n; ++i) {
         const size_t at = sorted[i].row - begin;
@@ -252,8 +255,8 @@ class KeyColumns {
 
   std::vector<Column> _columns;
   duckdb::DataChunk _encoded;
-  ScratchVector<uint64_t> _scratch;
-  ScratchVector<ordering::WordRow> _items;
+  ordering::SortBuffer<uint64_t> _words;
+  RowBuffer _items;
   duckdb::ArenaAllocator _heap;
   size_t _rows = 0;
   size_t _capacity = 0;

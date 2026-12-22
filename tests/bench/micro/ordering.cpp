@@ -100,10 +100,10 @@ void SortPositions(benchmark::State& state, Values values) {
   const std::array column{words.data()};
   const std::array ranges{irs::ordering::WordRange::Of(words.data(), n)};
   std::vector<uint32_t> order(n);
-  std::vector<uint64_t> scratch(2 * n);
+  irs::ordering::SortBuffer<uint64_t> buffer;
   irs::ordering::PositionSorter sorter{column, ranges};
   for (auto _ : state) {
-    sorter.Sort(0, n, order.data(), scratch.data());
+    sorter.Sort(0, n, order.data(), buffer);
     benchmark::DoNotOptimize(order.data());
   }
   Count(state, n);
@@ -112,14 +112,14 @@ void SortPositions(benchmark::State& state, Values values) {
 void SortRows(benchmark::State& state) {
   const auto n = static_cast<size_t>(state.range(0));
   const auto words = Make(Values::Random, n);
-  std::vector<WordRow> rows(2 * n);
+  irs::ordering::SortBuffer<WordRow> buffer;
   for (auto _ : state) {
+    WordRow* const rows = buffer.Start(n);
     for (size_t i = 0; i < n; ++i) {
       rows[i] = {words[i], i};
     }
-    benchmark::DoNotOptimize(irs::ordering::RadixSort(
-      rows.data(), rows.data() + n, n,
-      irs::ordering::OneWord{[](const WordRow& row) { return row.word; }}));
+    benchmark::DoNotOptimize(buffer.Sort(
+      n, irs::ordering::OneWord{[](const WordRow& row) { return row.word; }}));
   }
   Count(state, n);
 }
@@ -238,7 +238,7 @@ void ReplayLosers(benchmark::State& state) {
     std::sort(rows.begin(), rows.end(), kLess);
   });
   over("SortCompared/ours", [](std::span<WordRow> rows) {
-    irs::ordering::UnstableSort(rows.data(), rows.size(), kLess);
+    irs::ordering::UnstableSort(std::span{rows}, kLess);
   });
   over("Median/std", [](std::span<WordRow> rows) {
     std::nth_element(rows.begin(),

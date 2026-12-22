@@ -37,44 +37,53 @@
 #include "iresearch/utils/ordering/select.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/ordering/tuning.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::ordering {
 
+template<typename T, typename Better>
+void ReplaceWorst(std::span<T> worst_first, const T& item, Better better) {
+  const size_t k = worst_first.size();
+  size_t at = 0;
+  for (size_t child = 1; child < k; child = 2 * at + 1) {
+    child +=
+      child + 1 < k && better(worst_first[child], worst_first[child + 1]);
+    if (!better(item, worst_first[child])) {
+      break;
+    }
+    worst_first[at] = worst_first[child];
+    at = child;
+  }
+  worst_first[at] = item;
+}
+
 template<typename T, typename Better = std::greater<>>
 class TopValues {
  public:
-  explicit TopValues(size_t k, Better better = {})
-    : _k{k}, _better{better}, _tree{WorstFirst{better}} {
+  explicit TopValues(size_t k, Better better = {}) : _k{k}, _better{better} {
     SDB_ASSERT(k != 0);
   }
 
-  bool Full() const { return _full; }
-  size_t Size() const { return _full ? _k : _values.size(); }
+  bool Full() const { return _values.size() == _k; }
+  size_t Size() const { return _values.size(); }
   const T& Worst() const {
-    SDB_ASSERT(_full);
-    return _tree.Winner().value;
+    SDB_ASSERT(Full());
+    return _values.front();
   }
 
   bool Admits(const T& value) const {
-    return !_full || _better(value, _tree.Winner().value);
-  }
-
-  size_t NextSlot() const {
-    return _full ? _tree.Winner().slot : _values.size();
+    return !Full() || _better(value, Worst());
   }
 
   void Take(const T& value) {
-    const Node node{value, static_cast<uint32_t>(NextSlot())};
-    if (_full) {
-      _tree.Replay(node.slot, node);
+    if (Full()) {
+      ReplaceWorst(std::span{_values}, value, _better);
       return;
     }
-    _values.push_back(node);
-    if (_values.size() == _k) {
-      _tree.Build(_k, [&](size_t leaf) { return _values[leaf]; });
-      _values.clear();
-      _full = true;
+    _values.push_back(value);
+    if (Full()) {
+      absl::c_make_heap(_values, _better);
     }
   }
 
@@ -86,32 +95,15 @@ class TopValues {
     return true;
   }
 
-  template<typename Visit>
-  void VisitValues(Visit visit) const {
-    for (const Node& node : _full ? _tree.Nodes() : std::span{_values}) {
-      visit(node.value);
-    }
+  std::vector<T> TakeSorted() {
+    UnstableSort(std::span{_values}, _better);
+    return std::exchange(_values, {});
   }
 
  private:
-  struct Node {
-    T value;
-    uint32_t slot;
-  };
-
-  struct WorstFirst {
-    [[no_unique_address]] Better better;
-
-    bool operator()(const Node& other, const Node& current) const {
-      return better(current.value, other.value);
-    }
-  };
-
   size_t _k;
   [[no_unique_address]] Better _better;
-  LoserTree<Node, WorstFirst> _tree;
-  std::vector<Node> _values;
-  bool _full = false;
+  std::vector<T> _values;
 };
 
 struct TopNode {

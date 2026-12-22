@@ -25,6 +25,7 @@
 #include <memory>
 #include <span>
 
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/ordering/merge_ranges.hpp"
 #include "iresearch/utils/ordering/merge_two.hpp"
 #include "iresearch/utils/ordering/moves.hpp"
@@ -60,6 +61,23 @@ T* RadixSort(T* items, T* spare, size_t n, Keys keys, size_t depth = 0) {
       MergeRanges(ranges, to, keys, depth);
     });
 }
+
+template<typename T>
+class SortBuffer {
+ public:
+  T* Start(size_t most) { return RoomFor(_items, 2 * most); }
+  size_t Bytes() const { return _items.capacity() * sizeof(T); }
+
+  template<typename Keys>
+  std::span<T> Sort(size_t n, Keys keys) {
+    T* const items = _items.data();
+    keys.Load(items, n, 0);
+    return {RadixSort(items, items + n, n, keys), n};
+  }
+
+ private:
+  ScratchVector<T> _items;
+};
 
 template<typename T, typename Keys>
 void RadixSortInPlace(std::span<T> items, Keys keys, size_t depth = 0) {

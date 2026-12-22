@@ -486,7 +486,7 @@ class SortTest : public ::testing::Test {
     sorted.sink = sort.GetGlobalSinkState(context);
     OnThreads(threads, [&](size_t worker, duckdb::ExecutionContext& execution) {
       duckdb::InterruptState interrupt;
-      auto local = sort.GetLocalSinkState(execution, *sorted.sink);
+      auto local = sort.GetLocalSinkState(execution);
       for (size_t i = worker; i < table.chunks.size(); i += threads) {
         duckdb::DataChunk chunk;
         chunk.InitializeEmpty(table.types);
@@ -593,7 +593,7 @@ class SortTest : public ::testing::Test {
     const auto sink = sort->GetGlobalSinkState(context);
     duckdb::ThreadContext thread{context};
     duckdb::ExecutionContext execution{context, thread, nullptr};
-    const auto local = sort->GetLocalSinkState(execution, *sink);
+    const auto local = sort->GetLocalSinkState(execution);
     duckdb::InterruptState interrupt;
     duckdb::OperatorSinkInput input{*sink, *local, interrupt};
     sort->Sink(execution, *known.chunks[0], input);

@@ -160,12 +160,12 @@ void SortRowsWithWords(WordColumns words, std::span<const WordRange> ranges,
                        size_t n, Position* order) {
   const KeyBits bits{ranges, 64};
   const ColumnRows rows{bits, words};
-  const auto entries = std::make_unique_for_overwrite<WordRow[]>(2 * n);
+  SortBuffer<WordRow> buffer;
+  WordRow* const entries = buffer.Start(n);
   for (size_t i = 0; i < n; ++i) {
-    entries[i] = {rows.Word(i, 0), i};
+    entries[i].row = i;
   }
-  const WordRow* const sorted =
-    RadixSort(entries.get(), entries.get() + n, n, CachedWord{rows});
+  const auto sorted = buffer.Sort(n, CachedWord{rows});
   for (size_t i = 0; i < n; ++i) {
     order[i] = static_cast<Position>(sorted[i].row);
   }
@@ -366,7 +366,8 @@ class PositionSorter {
         ranges, [](const WordRange& range) { return range.varying == 0; })} {}
 
   template<typename Position>
-  bool Sort(size_t begin, size_t end, Position* order, uint64_t* scratch) {
+  bool Sort(size_t begin, size_t end, Position* order,
+            SortBuffer<uint64_t>& buffer) {
     if (_is_constant || end - begin < 2) {
       std::iota(order, order + (end - begin), Position{0});
       return true;
@@ -374,6 +375,7 @@ class PositionSorter {
     for (size_t i = 0; i < _words.size(); ++i) {
       _shifted[i] = _words[i] + begin;
     }
+    uint64_t* const scratch = buffer.Start(end - begin);
     const WordColumns words{_shifted};
     if (words.size() == 1) {
       return SortBy(

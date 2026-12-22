@@ -236,11 +236,7 @@ void Merge(ScanGlobalState& g, AnnLocalState& l) {
   if (!g.has_lookup_filter) {
     {
       absl::MutexLock lock{&a.best_mutex};
-      t.answer.clear();
-      if (a.best) {
-        a.best->VisitValues(
-          [&](const irs::ScoreDoc& hit) { t.answer.push_back(hit); });
-      }
+      t.answer = a.best ? a.best->TakeSorted() : std::vector<irs::ScoreDoc>{};
     }
     PlanFetch(g, l);
     return;

@@ -355,8 +355,7 @@ void BuildAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
                           better);
     l.answer_order.resize(want);
   }
-  irs::ordering::UnstableSort(l.answer_order.data(), l.answer_order.size(),
-                              better);
+  irs::ordering::UnstableSort(std::span{l.answer_order}, better);
   if (t.offset != 0) {
     l.answer_order.erase(l.answer_order.begin(),
                          l.answer_order.begin() +

@@ -637,14 +637,9 @@ void Model::Predict(std::string_view text, int32_t k, float threshold,
     }
   }
   predictions.reserve(best.Size());
-  best.VisitValues([&](const Scored& each) {
-    predictions.push_back(
-      {.probability = std::exp(each.score), .label = each.id});
-  });
-  absl::c_sort(predictions, [](const Prediction& lhs, const Prediction& rhs) {
-    return BetterScored{}({lhs.probability, lhs.label},
-                          {rhs.probability, rhs.label});
-  });
+  for (const auto& [score, label] : best.TakeSorted()) {
+    predictions.push_back({.probability = std::exp(score), .label = label});
+  }
 }
 
 void Model::Nearest(std::string_view word, int32_t k, Scratch& scratch,
@@ -683,13 +678,9 @@ void Model::Nearest(std::string_view word, int32_t k, Scratch& scratch,
     }
   }
   neighbors.reserve(best.Size());
-  best.VisitValues([&](const Scored& each) {
-    neighbors.push_back({.similarity = each.score, .word = each.id});
-  });
-  absl::c_sort(neighbors, [](const Neighbor& lhs, const Neighbor& rhs) {
-    return BetterScored{}({lhs.similarity, lhs.word},
-                          {rhs.similarity, rhs.word});
-  });
+  for (const auto& [similarity, neighbor] : best.TakeSorted()) {
+    neighbors.push_back({.similarity = similarity, .word = neighbor});
+  }
 }
 
 std::shared_ptr<const Model> GetOrBuildModel(duckdb::SharedObjectCache& cache,

@@ -37,6 +37,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
 #include "iresearch/formats/column/codecs/text/dedup_scratch.hpp"
@@ -45,7 +46,6 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::codecs::text {
@@ -65,7 +65,7 @@ struct SegmentEntries {
 };
 
 struct SortScratch {
-  ScratchVector<ordering::WordRow> rows;
+  RowBuffer rows;
   std::span<const ordering::WordRow> order;
   std::vector<uint32_t> remap;
   std::vector<duckdb::string_t> sorted;

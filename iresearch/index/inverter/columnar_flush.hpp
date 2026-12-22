@@ -24,9 +24,10 @@
 #include <limits>
 #include <span>
 
+#include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/index/flush_order.hpp"
 #include "iresearch/index/inverter/fields_inverter.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 
 namespace irs {
@@ -41,10 +42,10 @@ struct ScatterScratch {
     uint64_t offsets;
   };
 
-  ScratchVector<uint32_t> sorted_docs;
-  ScratchVector<uint64_t> sorted_positions;
-  ScratchVector<Occurrence> sorted_occurrences;
-  ScratchVector<ordering::WordRow> terms;
+  ordering::SortBuffer<uint32_t> sorted_docs;
+  ordering::SortBuffer<uint64_t> sorted_positions;
+  ordering::SortBuffer<Occurrence> sorted_occurrences;
+  RowBuffer terms;
   std::vector<duckdb::AllocatedData> blocks;
   std::vector<uint32_t> cursors;
   std::vector<uint32_t> bounds;

@@ -25,8 +25,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/ordering/radix_sort.hpp"
-
 namespace irs {
 namespace {
 
@@ -133,8 +131,7 @@ void SortedPostings::Gather() {
   for (const auto last : _lasts) {
     limit = std::min(limit, last);
   }
-  uint64_t* const items =
-    RoomFor(_items, 2 * inputs * size_t{doc_limits::kBlockSize});
+  uint64_t* const items = _items.Start(inputs * size_t{doc_limits::kBlockSize});
   size_t size = 0;
   for (size_t input = 0; input != inputs; ++input) {
     if (_heads[input] > limit || doc_limits::eof(_heads[input])) {
@@ -155,11 +152,9 @@ void SortedPostings::Gather() {
       _drained = input;
     }
   }
-  _ready = {ordering::RadixSort(items, items + size, size,
-                                ordering::OneWord{[](uint64_t item) {
-                                  return static_cast<uint32_t>(item >> 32);
-                                }}),
-            size};
+  _ready = _items.Sort(size, ordering::OneWord{[](uint64_t item) {
+                         return static_cast<uint32_t>(item >> 32);
+                       }});
   _given = 0;
 }
 
@@ -254,9 +249,7 @@ uint64_t ReorderedPostings::BufferBytes(uint64_t docs, uint64_t positions,
 }
 
 void ReorderedPostings::Load(uint64_t term_docs, uint64_t term_freq) {
-  Fit(_sorting, 2 * term_docs);
-  _sorting.resize(2 * term_docs);
-  Entry* const entries = _sorting.data();
+  Entry* const entries = _sorting.Start(term_docs);
   size_t size = 0;
   Fit(_pos, _has_pos ? term_freq : 0);
   Fit(_offs_start, _has_offs ? term_freq : 0);
@@ -301,11 +294,9 @@ void ReorderedPostings::Load(uint64_t term_docs, uint64_t term_freq) {
       }
     }
   }
-  _entries = {ordering::RadixSort(entries, entries + size, size,
-                                  ordering::OneWord{[](const Entry& entry) {
-                                    return static_cast<uint32_t>(entry.doc);
-                                  }}),
-              size};
+  _entries = _sorting.Sort(size, ordering::OneWord{[](const Entry& entry) {
+                             return static_cast<uint32_t>(entry.doc);
+                           }});
 }
 
 uint32_t ReorderedPostings::NextDocs(doc_id_t* docs, uint32_t* freqs) {

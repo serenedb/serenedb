@@ -118,7 +118,7 @@ class SortedMerge {
       _tree.Replay(_run, Head(_run));
     }
     if (!_in_rounds && _watch.stretches >= tuning::kStretchesWatched) {
-      if (StretchesPay(_watch.rows, _watch.stretches)) {
+      if (StretchesAreCheaper(_watch.rows, _watch.stretches)) {
         _watch = {};
       } else {
         EnterRounds();
@@ -448,7 +448,7 @@ class SortedMerge {
       _next_border += has_border;
       if (size != 0) {
         const std::span<const Item> sorted = SortTaken(size);
-        _in_rounds = !StretchesPay(size, StretchesOf(sorted));
+        _in_rounds = !StretchesAreCheaper(size, StretchesOf(sorted));
         _has_tree = false;
         _watch = {};
         return sorted;
@@ -465,7 +465,7 @@ class SortedMerge {
     return std::min(stretches, 2 * (sorted.size() - _largest_share) + 1);
   }
 
-  bool StretchesPay(size_t rows, size_t stretches) const {
+  bool StretchesAreCheaper(size_t rows, size_t stretches) const {
     return static_cast<double>(stretches) * tuning::kStretchCost <
            static_cast<double>(rows) * _row_cost;
   }

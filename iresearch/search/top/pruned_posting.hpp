@@ -145,13 +145,12 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
     uint64_t docs = 0;
     std::vector<uint32_t> chosen;
     chosen.reserve(best.Size());
-    best.VisitValues([&](const std::pair<score_t, uint32_t>& block) {
-      const auto b = block.second;
+    for (const auto& [score, b] : best.TakeSorted()) {
       chosen.push_back(b);
       docs += b + 1 != blocks
                 ? doc_limits::kBlockSize
                 : this->Cost() - (blocks - 1) * doc_limits::kBlockSize;
-    });
+    }
     if (docs < k) {
       return kNone;
     }

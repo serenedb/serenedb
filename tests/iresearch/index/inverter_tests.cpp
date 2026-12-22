@@ -870,14 +870,9 @@ TEST(InverterScatterTest, RemapFoldedDuplicateKeys) {
   AssertRemappedKeys(vals, Shuffled(vals.size(), 5));
 }
 
-template<typename... T>
-size_t CapacityBytes(const ScratchVector<T>&... scratch) {
-  return ((scratch.capacity() * sizeof(T)) + ...);
-}
-
 size_t ReorderBytes(const ScatterScratch& scratch) {
-  return CapacityBytes(scratch.sorted_docs, scratch.sorted_positions,
-                       scratch.sorted_occurrences);
+  return scratch.sorted_docs.Bytes() + scratch.sorted_positions.Bytes() +
+         scratch.sorted_occurrences.Bytes();
 }
 
 TEST(InverterScatterTest, RemapScratchStaysWithinItsBound) {

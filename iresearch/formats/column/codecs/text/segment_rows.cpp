@@ -101,11 +101,11 @@ uint64_t DictionaryRows::Estimate() const noexcept {
 
 void SortEntries(std::span<const string_t> entries, SortScratch& scratch) {
   const auto n = static_cast<uint32_t>(entries.size());
-  auto* const items = RoomFor(scratch.rows, 2 * size_t{n});
+  auto* const items = scratch.rows.Start(n);
   for (uint32_t i = 0; i < n; ++i) {
     items[i].row = i;
   }
-  scratch.order = {SortTexts(entries.data(), items, n), n};
+  scratch.order = SortTexts(entries.data(), scratch.rows, n);
   const auto order = scratch.order;
   auto& remap = scratch.remap;
   auto& sorted = scratch.sorted;

@@ -145,19 +145,19 @@ class TopTermsSelector : private util::Noncopyable {
   }
 
   bool Visit(const key_type& key) {
-    const Candidate candidate{key, *_state.term};
-    if (!_best.Admits(candidate)) {
+    const bytes_view term = *_state.term;
+    if (!_best.Admits({key, term})) {
       return true;
     }
-    state_type state{candidate.term, key};
+    state_type state{term, key};
     state.emplace(_state);
-    const size_t slot = _best.NextSlot();
+    const size_t slot = _best.Full() ? _best.Worst().slot : _states.size();
     if (slot == _states.size()) {
       _states.push_back(std::move(state));
     } else {
       _states[slot] = std::move(state);
     }
-    _best.Take({_states[slot].key, _states[slot].term});
+    _best.Take({_states[slot].key, _states[slot].term, slot});
     return true;
   }
 
@@ -172,6 +172,7 @@ class TopTermsSelector : private util::Noncopyable {
   struct Candidate {
     key_type key;
     bytes_view term;
+    size_t slot = 0;
   };
 
   struct BetterCandidate {

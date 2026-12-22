@@ -335,7 +335,7 @@ void MergeSortTree<E, O, CMP, F, C>::BuildRun(const idx_t level_idx, const idx_t
 	if constexpr (std::is_trivially_copyable_v<ElementType> && F <= C) {
 		if (child_run_length == 1) {
 			std::copy_n(child_level.first.data() + child_base, run_end - child_base, elements.data() + child_base);
-			irs::ordering::UnstableSort(elements.data() + child_base, run_end - child_base, cmp.cmp);
+			irs::ordering::UnstableSort(std::span(elements).subspan(child_base, run_end - child_base), cmp.cmp);
 			return;
 		}
 	}

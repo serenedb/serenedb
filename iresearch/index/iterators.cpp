@@ -65,7 +65,7 @@ void LoserScoreCollector::SortHits() {
   for (uint32_t i = 0; i != _size; ++i) {
     keys[i] = MakeNode(_hits[i].score, i);
   }
-  ordering::UnstableSort(keys.data(), keys.size(), std::greater<>{});
+  ordering::UnstableSort(keys, std::greater<>{});
   for (size_t i = 0; i != _size; ++i) {
     if (Leaf(keys[i]) == kNone) {
       continue;

@@ -38,11 +38,10 @@ struct Sample {
 
 template<typename Item, typename Less>
 size_t RankSamples(std::span<Sample<Item>> samples, Less less) {
-  UnstableSort(samples.data(), samples.size(),
-               [before = BorderOrder(less)](const Sample<Item>& lhs,
-                                            const Sample<Item>& rhs) {
-                 return before(lhs.border, rhs.border);
-               });
+  UnstableSort(samples, [before = BorderOrder(less)](const Sample<Item>& lhs,
+                                                     const Sample<Item>& rhs) {
+    return before(lhs.border, rhs.border);
+  });
   size_t rows = 0;
   for (Sample<Item>& sample : samples) {
     sample.before = rows;

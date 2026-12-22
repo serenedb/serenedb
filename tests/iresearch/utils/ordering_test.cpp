@@ -215,7 +215,7 @@ void CheckSort(const std::vector<T>& items, Less less, Sort sort) {
 template<typename T, typename Keys, typename Less>
 void CheckSorts(const std::vector<T>& items, Keys keys, Less less) {
   CheckSort(items, less, [&](T* data, size_t n) {
-    irs::ordering::UnstableSort(data, n, less);
+    irs::ordering::UnstableSort(std::span{data, n}, less);
   });
   CheckSort(items, less, [&](T* data, size_t n) {
     Guarded<T> spare{items};
@@ -424,7 +424,7 @@ TEST(OrderingTest, ABrokenComparisonStaysInsideTheItems) {
     };
     Guarded<uint64_t> work{words};
     if (rng() % 2 == 0) {
-      irs::ordering::UnstableSort(work.Data(), n, less);
+      irs::ordering::UnstableSort(std::span{work.Data(), n}, less);
     } else if (n != 0) {
       irs::ordering::Select(work.Data(), n, rng() % n, less);
     }
@@ -553,9 +553,8 @@ TEST(OrderingTest, PackedBitsOfSomeRowsGiveTheirBitsAmongAllRows) {
 void CheckPositions(const KeyTable& table, size_t begin, size_t end,
                     irs::ordering::PositionSorter& sorter) {
   std::vector<uint32_t> order(end - begin);
-  std::vector<uint64_t> scratch(2 * (end - begin));
-  const bool was_in_order =
-    sorter.Sort(begin, end, order.data(), scratch.data());
+  irs::ordering::SortBuffer<uint64_t> buffer;
+  const bool was_in_order = sorter.Sort(begin, end, order.data(), buffer);
   ASSERT_TRUE(absl::c_is_sorted(order, [&](uint32_t lhs, uint32_t rhs) {
     return table.Of(begin + lhs) < table.Of(begin + rhs);
   }));
@@ -615,9 +614,9 @@ TEST(OrderingTest, PositionsOfEqualRowsStayAsTheyAre) {
       const std::vector<WordRange> ranges(parts,
                                           WordRange::Of(words.data(), n));
       std::vector<uint32_t> order(n);
-      std::vector<uint64_t> scratch(2 * n);
+      irs::ordering::SortBuffer<uint64_t> buffer;
       ASSERT_TRUE(irs::ordering::PositionSorter(columns, ranges)
-                    .Sort(0, n, order.data(), scratch.data()));
+                    .Sort(0, n, order.data(), buffer));
       for (size_t i = 0; i < n; ++i) {
         ASSERT_EQ(order[i], i);
       }
@@ -666,9 +665,9 @@ TEST(OrderingTest, PositionsOfRowsWithFewValuesAreSorted) {
       ranges.push_back(WordRange::Of(columns[part].data(), n));
     }
     std::vector<uint16_t> order(n);
-    std::vector<uint64_t> scratch(2 * n);
+    irs::ordering::SortBuffer<uint64_t> buffer;
     irs::ordering::PositionSorter{pointers, ranges}.Sort(0, n, order.data(),
-                                                         scratch.data());
+                                                         buffer);
     const auto key_at = [&](uint16_t at) {
       return std::pair{columns[0][at], parts == 1 ? 0 : columns[1][at]};
     };
@@ -695,9 +694,9 @@ TEST(OrderingTest, PositionsOfSortedRunsWithEqualKeysAreSorted) {
       const uint64_t* const columns[] = {words.data()};
       const WordRange range = WordRange::Of(words.data(), kRows);
       std::vector<uint32_t> order(kRows);
-      std::vector<uint64_t> scratch(2 * kRows);
+      irs::ordering::SortBuffer<uint64_t> buffer;
       irs::ordering::PositionSorter{columns, std::span{&range, 1}}.Sort(
-        0, kRows, order.data(), scratch.data());
+        0, kRows, order.data(), buffer);
       ASSERT_TRUE(absl::c_is_sorted(order, [&](uint32_t lhs, uint32_t rhs) {
         return words[lhs] < words[rhs];
       }));
@@ -854,27 +853,18 @@ TEST(OrderingTest, TopRowsSkipTheWordsThatAllKeptRowsShare) {
   }
 }
 
-TEST(OrderingTest, TopValuesKeepTheirSlotsUntilSomethingBetterComes) {
+TEST(OrderingTest, TopValuesKnowTheWorstKeptValueAfterEveryValue) {
   Rng rng{10};
   for (size_t round = 0; round != 300; ++round) {
     SCOPED_TRACE(round);
     const size_t k = 1 + rng() % (round % 10 == 0 ? 500 : 20);
     const auto words = RandomWords(rng, rng() % 3000);
     irs::ordering::TopValues<uint64_t> top{k};
-    std::vector<uint64_t> slots;
     std::vector<uint64_t> best;
     for (const uint64_t word : words) {
       const bool enters = best.size() < k || word > best.back();
       ASSERT_EQ(top.Admits(word), enters);
       if (enters) {
-        const size_t slot = top.NextSlot();
-        ASSERT_LE(slot, slots.size());
-        if (slot == slots.size()) {
-          slots.push_back(word);
-        } else {
-          ASSERT_EQ(slots[slot], best.back());
-          slots[slot] = word;
-        }
         best.push_back(word);
         absl::c_sort(best, std::greater<>{});
         best.resize(std::min(best.size(), k));
@@ -886,10 +876,8 @@ TEST(OrderingTest, TopValuesKeepTheirSlotsUntilSomethingBetterComes) {
         ASSERT_EQ(top.Worst(), best.back());
       }
     }
-    std::vector<uint64_t> kept;
-    top.VisitValues([&](uint64_t word) { kept.push_back(word); });
-    ASSERT_EQ(Sorted(kept), Sorted(best));
-    ASSERT_EQ(Sorted(slots), Sorted(best));
+    ASSERT_EQ(top.TakeSorted(), best);
+    ASSERT_EQ(top.Size(), 0);
   }
 }
 

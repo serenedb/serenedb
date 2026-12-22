@@ -16,12 +16,12 @@
 #include "iresearch/function/aggregate/arena_value.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/utils/ordering/loser_tree.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
 #include "iresearch/utils/ordering/unstable_sort.hpp"
 
-#include <absl/container/fixed_array.h>
-
-#include <array>
+#include <algorithm>
+#include <memory>
+#include <span>
 #include <type_traits>
 
 namespace duckdb {
@@ -29,54 +29,21 @@ namespace duckdb {
 //! The min/max/arg_min/arg_max "n" aggregates require the requested n to be strictly smaller than this value
 static constexpr int64_t MIN_MAX_N_MAX_VALUE = 1000000;
 
-struct NoKeys {};
-
-struct NoValue {};
-
-template <typename K, typename COMPARATOR>
-struct BestNKeys {
-	struct Node {
-		K key;
-		uint32_t slot;
-	};
-
-	struct WorstFirst {
-		bool operator()(const Node &other, const Node &current) const {
-			return COMPARATOR::Operation(current.key, other.key);
-		}
-	};
-
-	static void BuildTree(Node *nodes, const idx_t count) {
-		absl::FixedArray<Node, 64> winners(count);
-		irs::ordering::BuildLosers(nodes, count, winners.data(), WorstFirst());
-	}
-
-	static void Sort(Node *nodes, const idx_t count) {
-		irs::ordering::UnstableSort(nodes, count, [](const Node &lhs, const Node &rhs) {
-			return COMPARATOR::Operation(lhs.key, rhs.key);
-		});
+struct NoValue {
+	void Assign(ArenaAllocator &, const NoValue &) {
 	}
 };
 
 template <typename K, typename V, typename COMPARATOR>
 class BestNValues {
-	using Keys = BestNKeys<K, COMPARATOR>;
-	using Node = typename Keys::Node;
-
-	static constexpr bool OWNS_KEYS = std::is_same_v<K, string_t>;
-	static constexpr bool HAS_VALUES = !std::is_same_v<V, NoValue>;
-
-	using OwnedKeys = std::conditional_t<OWNS_KEYS, ArenaValue<K> *, NoKeys>;
-	using Values = std::conditional_t<HAS_VALUES, ArenaValue<V> *, NoValue>;
-
 public:
-	void Initialize(const idx_t capacity_p) {
+	void Initialize(const idx_t n_p) {
 		D_ASSERT(!IsInitialized());
-		capacity = UnsafeNumericCast<uint32_t>(capacity_p);
+		n = UnsafeNumericCast<uint32_t>(n_p);
 	}
 
 	bool IsInitialized() const {
-		return capacity != 0;
+		return n != 0;
 	}
 	bool IsEmpty() const {
 		return size == 0;
@@ -85,172 +52,95 @@ public:
 		return size;
 	}
 	idx_t Capacity() const {
-		return capacity;
+		return n;
 	}
 
 	bool Rejects(const K &key) const {
-		return size == capacity && !COMPARATOR::Operation(key, worst);
+		return size == n && !COMPARATOR::Operation(key, worst);
 	}
 
 	void Insert(ArenaAllocator &allocator, const K &key, const V &value = V()) {
 		D_ASSERT(IsInitialized() && !Rejects(key));
-		if (IsFlat()) {
-			if (size == capacity) {
-				Store(allocator, worst_slot, key, value);
-			} else {
-				if (size == allocated) {
-					Grow(allocator);
-				}
-				Store(allocator, size, key, value);
-				if (++size != capacity) {
-					return;
-				}
+		if (size == n) {
+			auto entry = entries[0];
+			entry.Assign(allocator, key, value);
+			irs::ordering::ReplaceWorst(std::span(entries, n), entry, Better());
+		} else {
+			if (size == allocated) {
+				Grow(allocator);
 			}
-			FindWorst();
-			return;
+			entries[size].Assign(allocator, key, value);
+			if (++size != n) {
+				return;
+			}
+			std::make_heap(entries, entries + n, Better());
 		}
-		if (size == capacity) {
-			const auto slot = nodes[0].slot;
-			irs::ordering::ReplayLosers(nodes, capacity, slot, Store(allocator, slot, key, value),
-			                            typename Keys::WorstFirst());
-			worst = nodes[0].key;
-			return;
-		}
-		if (size == allocated) {
-			Grow(allocator);
-		}
-		nodes[size] = Store(allocator, size, key, value);
-		if (++size == capacity) {
-			Keys::BuildTree(nodes, capacity);
-			worst = nodes[0].key;
-		}
+		worst = entries[0].key.value;
 	}
 
 	void Insert(ArenaAllocator &allocator, const BestNValues &other) {
-		const auto add = [&](const K &key, const uint32_t slot) {
-			if (Rejects(key)) {
-				return;
+		for (const auto &entry : std::span(other.entries, other.size)) {
+			if (Rejects(entry.key.value)) {
+				continue;
 			}
 			if constexpr (HAS_VALUES) {
-				Insert(allocator, key, other.values[slot].value);
+				Insert(allocator, entry.key.value, entry.value.value);
 			} else {
-				Insert(allocator, key);
+				Insert(allocator, entry.key.value);
 			}
-		};
-		if (other.IsFlat()) {
-			for (uint32_t slot = 0; slot < other.size; slot++) {
-				add(other.KeyOf(slot), slot);
-			}
-			return;
-		}
-		for (idx_t i = 0; i < other.size; i++) {
-			add(other.nodes[i].key, other.nodes[i].slot);
 		}
 	}
 
 	template <typename OP>
 	void VisitSorted(OP &&operation) {
-		if (!IsFlat()) {
-			Visit(nodes, operation);
-			return;
+		irs::ordering::UnstableSort(std::span(entries, size), [](const Entry &lhs, const Entry &rhs) {
+			return Better()(rhs, lhs);
+		});
+		for (auto i = size; i-- > 0;) {
+			if constexpr (HAS_VALUES) {
+				operation(entries[i].value.value);
+			} else {
+				operation(entries[i].key.value);
+			}
 		}
-		std::array<Node, FLAT_CAPACITY> flat;
-		for (uint32_t slot = 0; slot < size; slot++) {
-			flat[slot] = {KeyOf(slot), slot};
-		}
-		Visit(flat.data(), operation);
 	}
 
 private:
-	static constexpr uint32_t FLAT_CAPACITY = 16;
+	static constexpr uint32_t FIRST_ENTRIES = 16;
+	static constexpr bool HAS_VALUES = !std::is_same_v<V, NoValue>;
 
-	bool IsFlat() const {
-		return capacity <= FLAT_CAPACITY;
-	}
+	struct Entry {
+		void Assign(ArenaAllocator &allocator, const K &new_key, const V &new_value) {
+			key.Assign(allocator, new_key);
+			value.Assign(allocator, new_value);
+		}
 
-	const K &KeyOf(const uint32_t slot) const {
-		if constexpr (OWNS_KEYS) {
-			return keys[slot].value;
-		} else {
-			return slot_keys[slot];
-		}
-	}
+		ArenaValue<K> key;
+		[[no_unique_address]] std::conditional_t<HAS_VALUES, ArenaValue<V>, NoValue> value;
+	};
 
-	void FindWorst() {
-		uint32_t at = 0;
-		for (uint32_t slot = 1; slot < size; slot++) {
-			at = COMPARATOR::Operation(KeyOf(at), KeyOf(slot)) ? slot : at;
+	struct Better {
+		bool operator()(const Entry &lhs, const Entry &rhs) const {
+			return COMPARATOR::Operation(lhs.key.value, rhs.key.value);
 		}
-		worst_slot = at;
-		worst = KeyOf(at);
-	}
-
-	template <typename OP>
-	void Visit(Node *sorted, OP &operation) {
-		Keys::Sort(sorted, size);
-		for (idx_t i = 0; i < size; i++) {
-			if constexpr (HAS_VALUES) {
-				operation(values[sorted[i].slot].value);
-			} else {
-				operation(sorted[i].key);
-			}
-		}
-	}
-
-	Node Store(ArenaAllocator &allocator, const uint32_t slot, const K &key, const V &value) {
-		if constexpr (HAS_VALUES) {
-			values[slot].Assign(allocator, value);
-		}
-		if constexpr (OWNS_KEYS) {
-			keys[slot].Assign(allocator, key);
-			return {keys[slot].value, slot};
-		} else {
-			if (IsFlat()) {
-				slot_keys[slot] = key;
-			}
-			return {key, slot};
-		}
-	}
+	};
 
 	void Grow(ArenaAllocator &allocator) {
-		const auto grown = HAS_VALUES ? MinValue(capacity, MaxValue(2 * allocated, uint32_t {1})) : capacity;
-		if (!IsFlat()) {
-			GrowArray(allocator, nodes, grown);
-		} else if constexpr (!OWNS_KEYS) {
-			GrowArray(allocator, slot_keys, grown);
-		}
-		if constexpr (OWNS_KEYS) {
-			GrowArray(allocator, keys, grown);
-		}
-		if constexpr (HAS_VALUES) {
-			GrowArray(allocator, values, grown);
-		}
+		const auto grown = MinValue(n, MaxValue(4 * allocated, FIRST_ENTRIES));
+		const auto old_bytes = allocated * sizeof(Entry);
+		const auto bytes = grown * sizeof(Entry);
+		entries = reinterpret_cast<Entry *>(
+		    entries ? allocator.ReallocateAligned(reinterpret_cast<data_ptr_t>(entries), old_bytes, bytes)
+		            : allocator.AllocateAligned(bytes));
+		std::uninitialized_value_construct(entries + allocated, entries + grown);
 		allocated = grown;
 	}
 
-	template <typename T>
-	void GrowArray(ArenaAllocator &allocator, T *&items, const idx_t grown) {
-		const auto old_size = allocated * sizeof(T);
-		const auto new_size = grown * sizeof(T);
-		auto ptr = items ? allocator.ReallocateAligned(reinterpret_cast<data_ptr_t>(items), old_size, new_size)
-		                 : allocator.AllocateAligned(new_size);
-		if constexpr (std::is_same_v<T, ArenaValue<string_t>>) {
-			memset(ptr + old_size, 0, new_size - old_size);
-		}
-		items = reinterpret_cast<T *>(ptr);
-	}
-
-	union {
-		Node *nodes = nullptr;
-		K *slot_keys;
-	};
-	[[no_unique_address]] OwnedKeys keys {};
-	[[no_unique_address]] Values values {};
+	Entry *entries = nullptr;
 	K worst;
-	uint32_t capacity = 0;
+	uint32_t n = 0;
 	uint32_t allocated = 0;
 	uint32_t size = 0;
-	uint32_t worst_slot = 0;
 };
 
 enum class ArgMinMaxNullHandling { IGNORE_ANY_NULL, HANDLE_ARG_NULL, HANDLE_ANY_NULL };

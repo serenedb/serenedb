@@ -32,7 +32,6 @@
 #include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
 
 namespace irs {
 namespace {
@@ -63,20 +62,18 @@ void FillWords(const duckdb::UnifiedVectorFormat& format, size_t count,
 
 }  // namespace
 
-ordering::WordRow* SortRows(const ordering::KeyPlan<KeyArrays>& plan,
-                            ordering::WordRow* items, size_t n) {
-  const auto keys = plan.SortKeys();
-  keys.Load(items, n, 0);
-  return ordering::RadixSort(items, items + n, n, keys);
+std::span<const ordering::WordRow> SortRows(
+  const ordering::KeyPlan<KeyArrays>& plan, RowBuffer& rows, size_t n) {
+  return rows.Sort(n, plan.SortKeys());
 }
 
-ordering::WordRow* SortTexts(const duckdb::string_t* texts,
-                             ordering::WordRow* items, size_t n) {
+std::span<const ordering::WordRow> SortTexts(const duckdb::string_t* texts,
+                                             RowBuffer& rows, size_t n) {
   const ordering::KeyPart<KeyArrays::Source> text{
     .source = {.texts = texts},
     .is_text = true,
   };
-  return SortRows({KeyArrays{}, {&text, 1}}, items, n);
+  return SortRows({KeyArrays{}, {&text, 1}}, rows, n);
 }
 
 void SortTextsInPlace(std::span<duckdb::string_t> texts) {
@@ -84,12 +81,12 @@ void SortTextsInPlace(std::span<duckdb::string_t> texts) {
   if (n < 2) {
     return;
   }
-  const auto items = std::make_unique_for_overwrite<ordering::WordRow[]>(2 * n);
+  RowBuffer rows;
+  ordering::WordRow* const items = rows.Start(n);
   for (size_t i = 0; i < n; ++i) {
     items[i].row = i;
   }
-  const ordering::WordRow* const sorted =
-    SortTexts(texts.data(), items.get(), n);
+  const auto sorted = SortTexts(texts.data(), rows, n);
   const std::vector<duckdb::string_t> unsorted{texts.begin(), texts.end()};
   for (size_t i = 0; i < n; ++i) {
     texts[i] = unsorted[sorted[i].row];
@@ -419,7 +416,7 @@ std::unique_ptr<uint64_t[]> KeyColumns::StartWords(const uint32_t* order) {
   const auto parts = KeyParts();
   const ordering::KeyPlan<KeyArrays> plan{KeyArrays{}, parts};
   const auto keys = plan.SortKeys();
-  uint64_t* const words = RoomFor(_scratch, _rows);
+  uint64_t* const words = _words.Start(_rows);
   constexpr size_t kAtOnce = 512;
   std::array<ordering::WordRow, kAtOnce> items;
   for (size_t begin = 0; begin < _rows; begin += kAtOnce) {

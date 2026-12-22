@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <span>
 #include <type_traits>
@@ -33,9 +34,11 @@
 
 namespace irs::ordering {
 
-template<typename T, typename Less>
-void UnstableSort(T* items, size_t n, Less less) {
+template<typename T, typename Less = std::less<>>
+void UnstableSort(std::span<T> sorted, Less less = {}) {
   static_assert(std::is_trivially_copyable_v<T>);
+  T* const items = sorted.data();
+  const size_t n = sorted.size();
   if (n < 2) {
     return;
   }
@@ -51,7 +54,7 @@ void UnstableSort(T* items, size_t n, Less less) {
     return;
   }
   const auto spare = std::make_unique_for_overwrite<T[]>(n);
-  T* const sorted = SortFoundOrder(
+  T* const placed = SortFoundOrder(
     order, items, spare.get(), n, less,
     [&](T* rest, T*, size_t size) {
       detail::SortByComparing(rest, size, less);
@@ -59,8 +62,8 @@ void UnstableSort(T* items, size_t n, Less less) {
     [&](std::span<const SortedRange<T>> ranges, T* to) {
       MergeRanges(ranges, to, ComparedKeys<Less>{less}, 0);
     });
-  if (sorted != items) {
-    detail::CopyItems(items, sorted, n);
+  if (placed != items) {
+    detail::CopyItems(items, placed, n);
   }
 }
 

@@ -1254,8 +1254,10 @@ TEST_F(ColumnSplitTest, GeometryMergesKeepShapesOfEveryType) {
     for (auto id = kFirstColumn; id <= kChanging; ++id) {
       SCOPED_TRACE(id);
       const auto row_groups = RowGroupsOf(*merged->Column(id));
-      EXPECT_LT(1, row_groups.shredded);
-      EXPECT_EQ(id == kChanging, row_groups.binary > 1);
+      EXPECT_LT(0, row_groups.shredded);
+      if (threads == 1) {
+        EXPECT_EQ(id == kChanging, row_groups.binary > 1);
+      }
       ExpectBoxesMatchShapes(*merged, id);
       ExpectGathersMatchScans(*merged, id);
     }

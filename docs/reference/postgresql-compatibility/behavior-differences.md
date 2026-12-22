@@ -78,7 +78,7 @@ This query returns the rows with an odd `x`:
 
 <SqlLogicTest id="reference/postgresql-compatibility/behavior-differences/odd_rows" />
 
-The row `(1, 'a')` comes before `(3, 'c')`, which is the order the table stores them in. A table doesn't promise that order, whatever the setting says: see [Insertion order](#insertion-order).
+The row `(1, 'a')` comes before `(3, 'c')`, which is the order the table stores them in. Only with `preserve_insertion_order` on does the query promise that order: see [Insertion order](#insertion-order).
 
 ### Clauses
 
@@ -121,7 +121,16 @@ With `preserve_insertion_order` on, these file readers return rows in the order 
 - The [Arrow reader](../../data/formats/arrow.md) (`read_arrow`)
 - [`read_text` and `read_blob`](../../data/index.md#read-many-files), which return one row per file in the order of the file list
 
-Tables don't follow `preserve_insertion_order`, also when it is on. A table returns its rows in the order it stores them. Once a write such as `INSERT ... SELECT` or `COPY` runs on several threads, that is not the order of the inserts. Use `ORDER BY` when the order of a table's rows matters.
+Tables follow it too:
+
+- `INSERT ... SELECT`, `CREATE TABLE ... AS` and `COPY ... FROM` store the rows in the order of their source. Rows of later statements lie behind them, in the order the transactions commit. [`MERGE`](../sql/statements/merge-into.md) and `INSERT ... ON CONFLICT DO UPDATE` add their rows in any order.
+- A query that uses only the [clauses](#clauses) above returns the rows of a table in the order the table stores them, and so does a search through an [inverted index](../../search/index.md) on the table. The [`rowid`](../sql/select/index.md#row-ids) rises with that order.
+
+<SqlLogicTest id="reference/postgresql-compatibility/behavior-differences/insertion_order_of_a_table" />
+
+The first rows a statement writes to a table with the setting on settle it for that table: it keeps the order of its rows from then on, in every session. Deletes, [compaction](../../search/visibility-and-maintenance.md#background-compaction), [`VACUUM`](../sql/statements/vacuum.md) and a restart don't change it, also while the setting is off. Rows written while the setting is off go behind the rows that are there, in any order among themselves. An `UPDATE` can move the rows it changes to the end of the table.
+
+A table with a [sort key](../sql/statements/create-table.md#sort-keys) stores its rows in the order of the key, whatever the setting says. While the setting is off, use `ORDER BY` when the order of a table's rows matters.
 
 `preserve_insertion_order` is listed with the [query execution settings](../settings.md#query-execution-and-the-optimizer) and is off by default. Turn it on or off with `SET`:
 

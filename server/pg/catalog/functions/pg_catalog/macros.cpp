@@ -253,9 +253,6 @@ constexpr SystemMacro kMacros[] = {
   {"pg_catalog","array_remove",
    R"((arr, elem) AS list_filter(arr, lambda x: x IS DISTINCT FROM elem))"},
 
-  {"pg_catalog","trim_array",
-   R"((arr, n) AS arr[:len(arr) - n])"},
-
   {"pg_catalog","array_positions",
    R"((arr, elem) AS list_filter(list_transform(arr, lambda x, i: CASE WHEN x IS NOT DISTINCT FROM elem THEN i ELSE NULL END), lambda x: x IS NOT NULL))"},
 

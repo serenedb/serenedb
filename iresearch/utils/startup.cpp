@@ -77,7 +77,9 @@ void Append(Message& message, const char* part) {
   __builtin_unreachable();
 }
 
-const long* Environment(const long* stack) { return stack + 1 + stack[0] + 1; }
+const char* const* Environment(const long* stack) {
+  return reinterpret_cast<const char* const*>(stack + 1 + stack[0] + 1);
+}
 
 bool Equal(const char* lhs, const char* rhs) {
   while (*lhs != '\0' && *lhs == *rhs) {
@@ -115,11 +117,12 @@ bool Supported(const RequiredCpuFeature& feature, const long*) {
 }
 #else
 uint64_t Auxiliary(const long* stack, long type) {
-  const long* entry = Environment(stack);
-  while (*entry != 0) {
-    ++entry;
+  auto variable = Environment(stack);
+  while (*variable) {
+    ++variable;
   }
-  for (++entry; entry[0] != AT_NULL; entry += 2) {
+  for (const auto* entry = reinterpret_cast<const long*>(variable + 1);
+       entry[0] != AT_NULL; entry += 2) {
     if (entry[0] == type) {
       return static_cast<uint64_t>(entry[1]);
     }
@@ -136,10 +139,8 @@ bool Supported(const RequiredCpuFeature& feature, const long* stack) {
 
 CpuFeatures DetectCpuFeatures(const long* startup_stack) noexcept {
   CpuFeatures features;
-  for (const long* variable = Environment(startup_stack); *variable != 0;
-       ++variable) {
-    if (Equal(reinterpret_cast<const char*>(*variable),
-              "IRS_SIMD_LEVEL=baseline")) {
+  for (auto variable = Environment(startup_stack); *variable; ++variable) {
+    if (Equal(*variable, "IRS_SIMD_LEVEL=baseline")) {
       return features;
     }
   }

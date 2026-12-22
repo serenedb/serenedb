@@ -374,14 +374,14 @@ struct ParserContext {
 
   void AddPhrasePrefix(std::string_view word) {
     word.remove_suffix(1);
-    Emplace<irs::ByPrefixOptions>().term = Analyze(word);
+    Emplace<irs::ByPrefixOptions>().term = Normalize(word);
   }
 
   void AddPhraseWildcard(std::string_view word) {
     const auto wildcard = FindPattern(word);
     auto& part = Emplace<irs::ByWildcardOptions>();
     part.term =
-      Pattern(Analyze(word.substr(0, wildcard)), word.substr(wildcard));
+      Pattern(Normalize(word.substr(0, wildcard)), word.substr(wildcard));
     part.bytes = Bytes();
   }
 
@@ -399,7 +399,7 @@ struct ParserContext {
   irs::ByEditDistanceOptions& AddPhraseFuzzy(std::string_view word,
                                              bool has_value, float similarity) {
     auto& part = Emplace<irs::ByEditDistanceOptions>();
-    part.term = Analyze(word);
+    part.term = Normalize(word);
     part.max_distance =
       static_cast<uint8_t>(FuzzyDistance(part.term, has_value, similarity));
     part.max_terms = fuzzy_max_terms;

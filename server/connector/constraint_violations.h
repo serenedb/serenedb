@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <cstdint>
 #include <iresearch/parser/constraint.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/logical_operator.hpp>
@@ -32,11 +31,6 @@
 
 namespace sdb::connector {
 
-// Who checks the rows: the statement, the whole table as its snapshot holds
-// it, or the COMMIT, the part left unchecked, as its scans start with the
-// table closed to other commits.
-enum class CheckPhase : uint8_t { Statement, Commit };
-
 // The query that looks for a row of `table` violating one of the
 // `row_constraints`: it yields at most one row, the number of the first
 // constraint the row violates, counted from `first_constraint_number` in the
@@ -44,7 +38,7 @@ enum class CheckPhase : uint8_t { Statement, Commit };
 std::unique_ptr<duckdb::LogicalOperator> PlanViolations(
   duckdb::Binder& binder, const catalog::SearchTableEntry& table,
   std::span<const std::unique_ptr<duckdb::Constraint>> row_constraints,
-  duckdb::idx_t first_constraint_number, CheckPhase phase);
+  duckdb::idx_t first_constraint_number);
 
 // Gives `commit` the plan that checks the rows other transactions committed
 // since the constraints this one added were checked; the commit fails with

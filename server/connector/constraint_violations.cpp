@@ -42,7 +42,6 @@
 #include <iresearch/planner/expression_binder/where_binder.hpp>
 #include <iresearch/planner/operator/logical_extension_operator.hpp>
 #include <iresearch/planner/operator/logical_filter.hpp>
-#include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/operator/logical_limit.hpp>
 #include <iresearch/planner/operator/logical_order.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
@@ -54,7 +53,6 @@
 #include <vector>
 
 #include "catalog/base_catalog.h"
-#include "connector/scan/scan_bind.h"
 #include "pg/connection_context.h"
 #include "search/row_constraints.h"
 #include "search/writes.h"
@@ -87,15 +85,6 @@ std::unique_ptr<duckdb::ParsedExpression> ViolationPredicate(
     std::make_unique<duckdb::CastExpression>(duckdb::LogicalType::INTEGER,
                                              std::move(check)),
     std::make_unique<duckdb::ConstantExpression>(duckdb::Literal::Integer(0)));
-}
-
-duckdb::LogicalGet& DescendToScan(duckdb::LogicalOperator& plan) {
-  auto* op = &plan;
-  while (op->type != duckdb::LogicalOperatorType::LOGICAL_GET) {
-    SDB_ASSERT(op->children.size() == 1);
-    op = op->children.front().get();
-  }
-  return op->Cast<duckdb::LogicalGet>();
 }
 
 std::unique_ptr<duckdb::LogicalOperator> LimitOne(
@@ -189,16 +178,12 @@ class LogicalCommitChecks final : public duckdb::LogicalExtensionOperator {
 std::unique_ptr<duckdb::LogicalOperator> PlanViolations(
   duckdb::Binder& binder, const catalog::SearchTableEntry& table,
   std::span<const std::unique_ptr<duckdb::Constraint>> row_constraints,
-  duckdb::idx_t first_constraint_number, CheckPhase phase) {
+  duckdb::idx_t first_constraint_number) {
   SDB_ASSERT(!row_constraints.empty());
   auto scan_binder = duckdb::Binder::CreateBinder(binder.context, &binder);
   duckdb::BaseTableRef ref{
     duckdb::TableDescription{table.GetQualifiedName(table.name)}};
   auto scan = scan_binder->Bind(static_cast<duckdb::TableRef&>(ref));
-  if (phase == CheckPhase::Commit) {
-    DescendToScan(*scan.plan).bind_data->Cast<ScanBindData>().commit_check =
-      true;
-  }
 
   std::vector<std::unique_ptr<duckdb::ParsedExpression>> predicates;
   for (const auto& constraint : row_constraints) {
@@ -262,7 +247,7 @@ void AttachCommitChecks(duckdb::Binder& binder,
     tables_by_oid.try_emplace(check.table->oid, check.table);
   });
   std::vector<search::RowConstraint> constraints_by_number;
-  std::vector<std::shared_ptr<search::Store>> tables_to_close;
+  std::vector<std::shared_ptr<search::Store>> stores_to_check;
   std::vector<std::pair<const catalog::SearchTableEntry*,
                         std::vector<std::unique_ptr<duckdb::Constraint>>>>
     checked_tables;
@@ -282,15 +267,15 @@ void AttachCommitChecks(duckdb::Binder& binder,
       }
     }
     if (!row_constraints.empty()) {
-      tables_to_close.push_back(table->Storage());
+      stores_to_check.push_back(table->Storage());
       checked_tables.emplace_back(table, std::move(row_constraints));
     }
   }
   if (checked_tables.empty()) {
     return;
   }
-  // Before the scans are bound: they take the latest version's config.
-  transaction->SetTablesToClose(std::move(tables_to_close));
+  // Before the scans are bound: they read the rows it takes.
+  transaction->AcquireTableGatesForChecks(context, stores_to_check);
   std::vector<std::unique_ptr<duckdb::LogicalOperator>> violations;
   for (const auto& [table, row_constraints] : checked_tables) {
     const auto first_constraint_number = constraints_by_number.size();
@@ -303,9 +288,8 @@ void AttachCommitChecks(duckdb::Binder& binder,
                                      table->GetColumns()),
         constraint->oid);
     }
-    violations.push_back(PlanViolations(binder, *table, row_constraints,
-                                        first_constraint_number,
-                                        CheckPhase::Commit));
+    violations.push_back(
+      PlanViolations(binder, *table, row_constraints, first_constraint_number));
   }
   auto checks =
     std::make_unique<LogicalCommitChecks>(std::move(constraints_by_number));

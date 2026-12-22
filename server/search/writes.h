@@ -363,7 +363,8 @@ class Writes {
   // only once it passes.
   void CatchUpRows(duckdb::ClientContext& context);
   std::vector<LogSection> TakeLog(duckdb::ClientContext& context);
-  // The tables whose rows this transaction's commit changes.
+  // The tables whose rows this transaction's commit changes, by store id: the
+  // order every transaction takes their commit gates in.
   std::vector<Store*> CommittingStores() const;
   bool CrossTable() const;
   std::vector<absl::Mutex*> CommitMutexes(

@@ -2390,6 +2390,9 @@ std::vector<Store*> Writes::CommittingStores() const {
       stores.push_back(w.store.get());
     }
   }
+  absl::c_sort(stores, [](const Store* lhs, const Store* rhs) {
+    return lhs->GetId() < rhs->GetId();
+  });
   return stores;
 }
 

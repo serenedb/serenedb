@@ -978,30 +978,27 @@ void SessionTransaction::ClaimSearchLayout(std::shared_ptr<search::Store> table,
   }
 }
 
+search::ReadView SessionTransaction::ResolveReadVersion(
+  duckdb::ClientContext& context, search::Store& store) {
+  if (const auto read = _commit_check_reads.find(store.GetId());
+      read != _commit_check_reads.end()) {
+    return search::ReadViewOf(read->second);
+  }
+  return _search.Read(context, store);
+}
+
 std::shared_ptr<const InvertedIndexConfig> SessionTransaction::ScanConfig(
   duckdb::ClientContext& context, search::Store& store) {
-  // The COMMIT's checks read the latest version of the tables they close,
-  // whatever version the snapshot pins.
-  std::shared_ptr<const search::StoreVersion> latest;
-  {
-    absl::MutexLock lock{&_commit_check_reads_mutex};
-    if (absl::c_any_of(_tables_to_close, [&](const auto& closed) {
-          return closed.get() == &store;
-        })) {
-      latest = store.State();
-    }
-  }
-  const auto* state =
-    latest ? latest.get() : _search.Read(context, store).state;
+  const auto view = ResolveReadVersion(context, store);
   if (absl::c_any_of(
         _layout_claims,
         [&](const auto& claimed) { return claimed.get() == &store; }) &&
-      state->tick >= store.LastRewrite()) {
+      view.state->tick >= store.LastRewrite()) {
     if (auto own = store.OwnScanConfig(_id)) {
       return own;
     }
   }
-  return state->config;
+  return view.state->config;
 }
 
 void SessionTransaction::ReleaseVersions(
@@ -1015,69 +1012,50 @@ void SessionTransaction::ReleaseVersions(
   _released_versions = true;
 }
 
-void SessionTransaction::SetTablesToClose(
-  std::vector<std::shared_ptr<search::Store>> tables) {
-  absl::MutexLock lock{&_commit_check_reads_mutex};
-  _tables_to_close = std::move(tables);
-}
-
-search::ReadView SessionTransaction::CommitCheckRead(
-  duckdb::ClientContext& context, search::Store& store) {
-  absl::MutexLock lock{&_commit_check_reads_mutex};
-  if (const auto cached = _commit_check_reads.find(store.GetId());
-      cached != _commit_check_reads.end()) {
-    return search::ReadViewOf(cached->second);
-  }
-  PassTableGates(context, _tables_to_close);
-  SDB_ASSERT(_table_gates.contains(store.GetId()) &&
-             std::holds_alternative<utils::DrainGate::Closed>(
-               _table_gates.at(store.GetId())));
-  const auto latest = _search.LatestView(context, store, true);
-  const auto read = _commit_check_reads
-                      .emplace(store.GetId(),
-                               search::StoreRead{
-                                 .state = latest.state,
-                                 .own = _search.UncheckedPart(store, latest),
-                               })
-                      .first;
-  return search::ReadViewOf(read->second);
-}
-
-void SessionTransaction::PassTableGates(
+void SessionTransaction::AcquireTableGatesForChecks(
   duckdb::ClientContext& context,
-  std::span<const std::shared_ptr<search::Store>> to_close) {
-  struct Gate {
-    search::Store* store;
-    bool close;
-  };
-  absl::btree_map<duckdb::idx_t, Gate> gates_by_store_id;
+  std::span<const std::shared_ptr<search::Store>> checked_tables) {
+  SDB_ASSERT(_table_gates.empty());
+  SDB_ASSERT(_commit_check_reads.empty());
+  absl::btree_map<duckdb::idx_t, search::Store*> gated_tables;
   for (auto* store : _search.CommittingStores()) {
-    gates_by_store_id.try_emplace(store->GetId(), store, false);
+    gated_tables.emplace(store->GetId(), store);
   }
-  for (const auto& store : to_close) {
-    gates_by_store_id.insert_or_assign(store->GetId(), Gate{store.get(), true});
+  for (const auto& store : checked_tables) {
+    gated_tables.emplace(store->GetId(), store.get());
   }
-  for (const auto& [store_id, gate] : gates_by_store_id) {
-    if (const auto held = _table_gates.find(store_id);
-        held != _table_gates.end()) {
-      SDB_ASSERT(
-        !gate.close ||
-        std::holds_alternative<utils::DrainGate::Closed>(held->second));
-      continue;
-    }
-    if (gate.close) {
-      _table_gates.emplace(store_id,
-                           gate.store->TableCommitGate().Close(context));
+  for (const auto& [store_id, store] : gated_tables) {
+    if (absl::c_any_of(checked_tables, [&](const auto& checked) {
+          return checked.get() == store;
+        })) {
+      _table_gates.emplace_back(store->TableCommitGate().Close(context));
     } else {
-      _table_gates.emplace(store_id,
-                           gate.store->TableCommitGate().Enter(context));
+      _table_gates.emplace_back(store->TableCommitGate().Enter(context));
     }
+  }
+  for (const auto& store : checked_tables) {
+    auto latest = _search.LatestView(context, *store, true);
+    auto unchecked = _search.UncheckedPart(*store, latest);
+    _commit_check_reads.emplace(store->GetId(),
+                                search::StoreRead{
+                                  .state = std::move(latest.state),
+                                  .own = std::move(unchecked),
+                                });
+  }
+}
+
+void SessionTransaction::AcquireTableGatesForWrites(
+  duckdb::ClientContext& context) {
+  for (auto* store : _search.CommittingStores()) {
+    _table_gates.emplace_back(store->TableCommitGate().Enter(context));
   }
 }
 
 void SessionTransaction::PrepareCommit(duckdb::ClientContext& context) {
   _search.PrepareCommit(context);
-  PassTableGates(context, {});
+  if (_table_gates.empty()) {
+    AcquireTableGatesForWrites(context);
+  }
   _search.CatchUpRows(context);
 }
 
@@ -1089,11 +1067,7 @@ void SessionTransaction::Release() noexcept {
     table->ReleaseLayout(_id, _state == SessionState::Committed);
   }
   _layout_claims.clear();
-  {
-    absl::MutexLock lock{&_commit_check_reads_mutex};
-    _commit_check_reads.clear();
-    _tables_to_close.clear();
-  }
+  _commit_check_reads.clear();
   _table_gates.clear();
   _search.Abort();
   _held.reset();

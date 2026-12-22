@@ -512,8 +512,7 @@ bool ScanBindData::Equals(const duckdb::FunctionData& other) const {
     return false;
   }
   if (columns.ids != o.columns.ids ||
-      partitions_to_scan != o.partitions_to_scan ||
-      commit_check != o.commit_check) {
+      partitions_to_scan != o.partitions_to_scan) {
     return false;
   }
   if (view) {
@@ -545,11 +544,8 @@ search::Store& ScanBindData::Storage() const {
 }
 
 search::ReadView ScanBindData::Read(duckdb::ClientContext& context) const {
-  auto& transaction = ConnectionContext::Get(context).Transaction();
-  if (commit_check) {
-    return transaction.CommitCheckRead(context, Storage());
-  }
-  return transaction.SearchTxn().Read(context, Storage());
+  return ConnectionContext::Get(context).Transaction().ResolveReadVersion(
+    context, Storage());
 }
 
 duckdb::idx_t ScanColumnOfStorage(const ScanBindData& bind,
@@ -648,9 +644,6 @@ bool ScanBindData::IsPointRead() const {
 
 std::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
   duckdb::ClientContext& context) const {
-  if (commit_check) {
-    return nullptr;
-  }
   if (ts_dict.Active()) {
     return TsDictEstimation(context, *this);
   }

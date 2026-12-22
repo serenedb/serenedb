@@ -739,7 +739,6 @@ void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
       break;
     }
     case duckdb::LogicalOperatorType::LOGICAL_TRANSACTION:
-      // A prepared COMMIT is bound again when it runs.
       if (plan.type != duckdb::LogicalOperatorType::LOGICAL_PREPARE) {
         connector::AttachCommitChecks(binder,
                                       root->Cast<duckdb::LogicalTransaction>());

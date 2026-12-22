@@ -27,6 +27,7 @@
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/planner/operator/logical_alter.hpp>
 #include <iresearch/planner/operator/logical_empty_result.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <span>
@@ -76,8 +77,6 @@ class AlterGlobalState final : public duckdb::GlobalSinkState {
     }
   }
 
-  // `violation` holds the number PlanViolations gives the violated
-  // constraint.
   [[noreturn]] void ThrowViolation(duckdb::DataChunk& violation) const {
     _added_constraints[violation.GetValue(0, 0).GetValue<int32_t>()]
       .ThrowViolation();
@@ -110,9 +109,8 @@ std::unique_ptr<duckdb::LogicalOperator> BindConstraintAlter(
   }
   if (info->alter_table_type == duckdb::AlterTableType::ADD_CONSTRAINT) {
     auto& constraint = *info->Cast<duckdb::AddConstraintInfo>().constraint;
-    if (constraint.type == duckdb::ConstraintType::CHECK) {
-      NameCheckConstraint(table, constraint);
-    }
+    SDB_ASSERT(constraint.type == duckdb::ConstraintType::CHECK);
+    NameCheckConstraint(table, constraint);
   }
   std::unique_ptr<duckdb::LogicalOperator> child;
   if (added.empty()) {
@@ -121,7 +119,7 @@ std::unique_ptr<duckdb::LogicalOperator> BindConstraintAlter(
     auto scan = binder.Bind(static_cast<duckdb::TableRef&>(ref));
     child = std::make_unique<duckdb::LogicalEmptyResult>(std::move(scan.plan));
   } else {
-    child = PlanViolations(binder, table, added, 0, CheckPhase::Statement);
+    child = PlanViolations(binder, table, added, 0);
   }
   auto alter = std::make_unique<duckdb::LogicalAlter>(
     std::unique_ptr<duckdb::AlterInfo>{std::move(info)});

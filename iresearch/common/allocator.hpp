@@ -8,8 +8,6 @@
 
 #pragma once
 
-#include <absl/cleanup/cleanup.h>
-
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/helper.hpp"
 #include <memory>
@@ -127,22 +125,6 @@ T *AllocateArray(idx_t size) {
 template <class T>
 void DeleteArray(T *ptr, idx_t size) {
 	Allocator::DefaultAllocator().FreeData(data_ptr_cast(ptr), size * sizeof(T));
-}
-
-template <typename T, typename... ARGS>
-T *AllocateObject(ARGS &&... args) {
-	auto &allocator = Allocator::DefaultAllocator();
-	auto data = allocator.AllocateData(sizeof(T));
-	absl::Cleanup release = [&] { allocator.FreeData(data, sizeof(T)); };
-	auto *object = new (data) T(std::forward<ARGS>(args)...);
-	std::move(release).Cancel();
-	return object;
-}
-
-template <typename T>
-void DestroyObject(T *ptr) {
-	ptr->~T();
-	Allocator::DefaultAllocator().FreeData(data_ptr_cast(ptr), sizeof(T));
 }
 
 //! The BufferAllocator charges its allocations to the buffer pool. This makes the pool aware of the memory usage,

@@ -2634,10 +2634,9 @@ TEST_F(ColCodecsTest, MergeReadsCacheInTheMergesOwnCache) {
 }
 
 TEST_F(ColCodecsTest, MergeCachesAfterQueriesFilledTheCache) {
+  static constexpr duckdb::idx_t kFillerBytes = 1024;
   struct Filler final : duckdb::ObjectCacheEntry {
-    explicit Filler(duckdb::idx_t bytes) : bytes{bytes} {}
-    duckdb::idx_t GetEstimatedCacheMemory() const final { return bytes; }
-    duckdb::idx_t bytes;
+    duckdb::idx_t GetEstimatedCacheMemory() const final { return kFillerBytes; }
   };
   const auto& value = kLowCardinalityWithNulls;
   constexpr uint64_t kRows = 20000;
@@ -2645,15 +2644,16 @@ TEST_F(ColCodecsTest, MergeCachesAfterQueriesFilledTheCache) {
   Write(dir, COMPRESSION_DICT_LZ4, {}, kRows, 8192, value);
   auto& global = duckdb::GlobalObjectCache::Get();
   const absl::Cleanup restore = [&global, limit = global.ExplicitMaxMemory()] {
+    global.EvictToReduceMemory(global.GetMaxMemory());
     global.SetMaxMemory(limit);
   };
-  global.SetMaxMemory(duckdb::idx_t{64} << 20);
+  global.SetMaxMemory(duckdb::idx_t{4} << 20);
   const duckdb::GlobalObjectCache::Handle queries{Db()};
-  ASSERT_LT(global.GetCurrentMemory(), global.GetMaxMemory());
-  global.Put(queries, "filler",
-             std::make_shared<Filler>(global.GetMaxMemory() -
-                                      global.GetCurrentMemory()));
-  ASSERT_TRUE(global.Get<Filler>(queries, "filler"));
+  for (size_t i = 0;
+       global.GetCurrentMemory() + kFillerBytes <= global.GetMaxMemory(); ++i) {
+    global.Put(queries, absl::StrCat("filler", i), std::make_shared<Filler>());
+  }
+  const auto filled = global.GetEntryCount(queries);
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
@@ -2678,7 +2678,8 @@ TEST_F(ColCodecsTest, MergeCachesAfterQueriesFilledTheCache) {
       duckdb::GlobalObjectCache::Handle{merge}, key))
       << key;
   }
-  EXPECT_FALSE(global.Get<Filler>(queries, "filler"));
+  EXPECT_LT(global.GetEntryCount(queries), filled);
+  EXPECT_GT(global.GetEntryCount(queries), filled / 2);
   EXPECT_LE(global.GetCurrentMemory(), global.GetMaxMemory());
 }
 

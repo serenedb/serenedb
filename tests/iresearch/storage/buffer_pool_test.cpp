@@ -822,6 +822,36 @@ TEST_F(BufferPoolTest, CacheInsertEvictsTheLocalLruFirst) {
   EXPECT_EQ(0, cache.GetCurrentMemory());
 }
 
+TEST_F(BufferPoolTest, CacheInsertTakesRoomFromTheFullestCache) {
+  auto first = Open("first");
+  auto second = Open("second");
+  auto third = Open("third");
+  EvictEverything();
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const absl::Cleanup restore = [&cache, old = cache.ExplicitMaxMemory()] {
+    cache.SetMaxMemory(old);
+  };
+  cache.SetMaxMemory(7 * kMiB);
+  const duckdb::GlobalObjectCache::Handle small{*first.instance};
+  const duckdb::GlobalObjectCache::Handle full{*second.instance};
+  const duckdb::GlobalObjectCache::Handle growing{*third.instance};
+  cache.Put(small, "small", std::make_shared<CachedObject>(kMiB));
+  for (int i = 0; i != 6; ++i) {
+    cache.Put(full, absl::StrCat(i), std::make_shared<CachedObject>(kMiB));
+  }
+  for (int i = 0; i != 6; ++i) {
+    cache.Put(growing, absl::StrCat(i), std::make_shared<CachedObject>(kMiB));
+    EXPECT_EQ(7 * kMiB, cache.GetCurrentMemory());
+  }
+  EXPECT_TRUE(cache.Get<CachedObject>(small, "small"));
+  EXPECT_EQ(3, cache.GetEntryCount(full));
+  EXPECT_EQ(3, cache.GetEntryCount(growing));
+  EXPECT_FALSE(cache.Get<CachedObject>(full, "2"));
+  EXPECT_TRUE(cache.Get<CachedObject>(full, "3"));
+  EXPECT_FALSE(cache.Get<CachedObject>(growing, "2"));
+  EXPECT_TRUE(cache.Get<CachedObject>(growing, "5"));
+}
+
 TEST_F(BufferPoolTest, CacheAdmissionEvictsUnpinnedBlocks) {
   auto db = Open("db");
   const MemoryLimit limit{4 * kMiB};

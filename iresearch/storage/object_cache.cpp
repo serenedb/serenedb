@@ -12,6 +12,7 @@
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
 
 #include <algorithm>
@@ -108,13 +109,12 @@ public:
 		return occupancy.load(std::memory_order_relaxed);
 	}
 	void Clear();
-	bool Evict(std::optional<idx_t> target_bytes, bool wait, idx_t &freed);
+	bool Evict(std::optional<idx_t> target_bytes, bool wait, idx_t &freed, size_t keep = 0);
 
 private:
 	using Lru = SharedLruCache<Key, ObjectCacheEntry, KeyView>;
 
 	void Resize(idx_t bytes);
-	idx_t EvictOldest(idx_t bytes, Lru::Entries &removed, size_t keep = 0, bool skip_used = false);
 
 	mutable absl::Mutex mutex;
 	std::once_flag init;
@@ -167,19 +167,11 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value, const Gl
 		}
 		const auto replaced = lru.Put(pending);
 		Resize(Occupancy() - replaced + bytes);
-		const auto excess = cache.Excess();
-		if (!excess) {
-			return;
-		}
-		const size_t keep = bytes <= cache.GetMaxMemory() ? 1 : 0;
-		if (EvictOldest(excess, pending, keep) >= excess) {
-			return;
-		}
 	}
-	cache.Evict(this, std::nullopt);
+	cache.Evict(bytes <= cache.GetMaxMemory() ? this : nullptr, std::nullopt);
 }
 
-bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait, idx_t &freed) {
+bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait, idx_t &freed, size_t keep) {
 	Lru::Entries removed;
 	std::unique_lock<absl::Mutex> lock(mutex, std::defer_lock);
 	if (wait) {
@@ -189,8 +181,9 @@ bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait, idx_t &fre
 	}
 	D_ASSERT(!target_bytes || *target_bytes > freed);
 	const auto bytes = target_bytes ? *target_bytes - freed : GlobalObjectCache::Get().Excess();
-	freed += EvictOldest(bytes, removed, 0, static_cast<bool>(target_bytes));
-	if (!removed.empty()) {
+	if (const auto evicted = lru.EvictOldest(bytes, removed, keep, static_cast<bool>(target_bytes))) {
+		Resize(Occupancy() - evicted);
+		freed += evicted;
 		++evicting;
 		lock.unlock();
 		SDB_PARK_ONCE_ON_FAILURE("object_cache_before_destroy");
@@ -199,14 +192,6 @@ bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait, idx_t &fre
 		--evicting;
 	}
 	return true;
-}
-
-idx_t ObjectCache::EvictOldest(idx_t bytes, Lru::Entries &removed, size_t keep, bool skip_used) {
-	const auto freed = lru.EvictOldest(bytes, removed, keep, skip_used);
-	if (freed) {
-		Resize(Occupancy() - freed);
-	}
-	return freed;
 }
 
 void ObjectCache::Delete(KeyView key) {
@@ -413,9 +398,16 @@ idx_t GlobalObjectCache::Evict(ObjectCache *requester, std::optional<idx_t> targ
 		candidates = snapshot;
 		start = next++;
 	}
+	if (!target_bytes) {
+		const auto fullest = absl::c_max_element(
+		    *candidates, [](const auto &lhs, const auto &rhs) { return lhs->Occupancy() < rhs->Occupancy(); });
+		start = fullest - candidates->begin();
+	}
 	for (size_t i = 0; i < candidates->size() && needed(); ++i) {
 		auto *cache = (*candidates)[(start + i) % candidates->size()].get();
-		if (cache != requester && !cache->Evict(target_bytes, false, freed)) {
+		if (!target_bytes) {
+			cache->Evict(target_bytes, true, freed, cache == requester ? 1 : 0);
+		} else if (cache != requester && !cache->Evict(target_bytes, false, freed)) {
 			retry.push_back(cache);
 		}
 	}

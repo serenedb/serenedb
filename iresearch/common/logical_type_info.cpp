@@ -131,12 +131,6 @@ void LogicalTypeInfo::CopyBaseInfo(LogicalTypeInfo &target) const {
 	}
 }
 
-//! Infos that carry no parameters that affect equality - collations do not affect equality
-static bool HasNoEqualityParameters(LogicalTypeInfoType type) {
-	return type == LogicalTypeInfoType::INVALID_TYPE_INFO || type == LogicalTypeInfoType::STRING_TYPE_INFO ||
-	       type == LogicalTypeInfoType::GENERIC_TYPE_INFO;
-}
-
 bool LogicalTypeInfo::Equals(const LogicalTypeInfo &other) const {
 	if (alias != other.alias) {
 		return false;
@@ -144,7 +138,7 @@ bool LogicalTypeInfo::Equals(const LogicalTypeInfo &other) const {
 	if (!ExtensionTypeInfo::Equals(extension_info, other.extension_info)) {
 		return false;
 	}
-	if (HasNoEqualityParameters(type) && HasNoEqualityParameters(other.type)) {
+	if (!HasEqualityParameters() && !other.HasEqualityParameters()) {
 		return true;
 	}
 	if (type != other.type) {

@@ -222,6 +222,20 @@ TEST(ParsedExpressionMap, KeysCompareTheirHashFirst) {
   EXPECT_FALSE(key == duckdb::ExpressionKey(*swapped, key.Hash()));
 }
 
+TEST_F(ExpressionMap, KeysHashOnceAndOnlyWhenNeeded) {
+  const auto expr = Reference(1);
+  const auto copy = Reference(1);
+  const auto other = Reference(2);
+  const duckdb::ExpressionKey key{*expr};
+  EXPECT_TRUE(key == duckdb::ExpressionKey{*copy});
+  EXPECT_FALSE(key == duckdb::ExpressionKey{*other});
+  EXPECT_EQ(counts.hashed, 0);
+  const auto hash = key.Hash();
+  EXPECT_EQ(key.ForCopy(*copy).Hash(), hash);
+  EXPECT_EQ(key.Hash(), hash);
+  EXPECT_EQ(counts.hashed, 1);
+}
+
 TEST_F(ExpressionMap, ConjunctionsAreMultisetsOfTheirTerms) {
   constexpr size_t kTerms = 4;
   constexpr size_t kValues = 3;

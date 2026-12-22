@@ -469,4 +469,9 @@ TEST(Hash, TypesHashLikeTheyCompare) {
     duckdb::LogicalType::STRUCT({{"NAME", duckdb::LogicalType::INTEGER}});
   ASSERT_TRUE(lower == upper);
   EXPECT_EQ(absl::HashOf(lower), absl::HashOf(upper));
+
+  const duckdb::LogicalType text{duckdb::LogicalType::VARCHAR};
+  const auto collated = duckdb::LogicalType::VARCHAR_COLLATION("nocase");
+  ASSERT_TRUE(text == collated);
+  EXPECT_EQ(absl::HashOf(text), absl::HashOf(collated));
 }

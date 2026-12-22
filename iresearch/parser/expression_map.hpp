@@ -15,6 +15,7 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 #include <functional>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -24,35 +25,42 @@ namespace duckdb {
 template <class T>
 class ExpressionKey {
 public:
-	explicit ExpressionKey(const std::type_identity_t<T> &expr) : ExpressionKey(expr, expr.Hash()) {
-	}
-	ExpressionKey(const std::type_identity_t<T> &expr, hash_t hash) : expr(expr), hash(hash) {
+	explicit ExpressionKey(const std::type_identity_t<T> &expr, std::optional<hash_t> hash = std::nullopt)
+	    : expr(expr), hash(hash) {
 	}
 
 	const T &Get() const {
 		return expr;
 	}
 	hash_t Hash() const {
-		return hash;
+		if (!hash) {
+			hash = Get().Hash();
+		}
+		return *hash;
+	}
+	ExpressionKey ForCopy(const T &copy) const {
+		return ExpressionKey(copy, hash);
 	}
 
 	friend bool operator==(const ExpressionKey &lhs, const ExpressionKey &rhs) {
-		return &lhs.Get() == &rhs.Get() || (lhs.hash == rhs.hash && lhs.Get().Equals(rhs.Get()));
+		if (&lhs.Get() == &rhs.Get()) {
+			return true;
+		}
+		const bool hashes_differ = lhs.hash && rhs.hash && *lhs.hash != *rhs.hash;
+		return !hashes_differ && lhs.Get().Equals(rhs.Get());
 	}
 	template <typename H>
 	friend H AbslHashValue(H state, const ExpressionKey &key) {
-		return H::combine(std::move(state), key.hash);
+		return H::combine(std::move(state), key.Hash());
 	}
 
 private:
 	std::reference_wrapper<const T> expr;
-	hash_t hash;
+	mutable std::optional<hash_t> hash;
 };
 
-ExpressionKey(const Expression &) -> ExpressionKey<Expression>;
-ExpressionKey(const Expression &, hash_t) -> ExpressionKey<Expression>;
-ExpressionKey(const ParsedExpression &) -> ExpressionKey<ParsedExpression>;
-ExpressionKey(const ParsedExpression &, hash_t) -> ExpressionKey<ParsedExpression>;
+ExpressionKey(const Expression &, std::optional<hash_t> = std::nullopt) -> ExpressionKey<Expression>;
+ExpressionKey(const ParsedExpression &, std::optional<hash_t> = std::nullopt) -> ExpressionKey<ParsedExpression>;
 
 template <typename T>
 using expression_map_t = irs::containers::NodeHashMap<ExpressionKey<Expression>, T>;

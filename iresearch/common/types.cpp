@@ -256,9 +256,9 @@ LogicalType LogicalType::CreateImmortal(LogicalTypeId id, std::unique_ptr<Logica
 	return LogicalType(id, std::move(type_info));
 }
 
-void LogicalType::HashTo(absl::HashState state) const {
+void LogicalType::HashParametersTo(absl::HashState state) const {
 	const auto &info = type_info_.get();
-	state = absl::HashState::combine(std::move(state), id(), std::string_view {info.alias});
+	state = absl::HashState::combine(std::move(state), std::string_view {info.alias});
 	switch (info.type) {
 	case LogicalTypeInfoType::DECIMAL_TYPE_INFO: {
 		const auto &decimal = info.Cast<DecimalTypeInfo>();

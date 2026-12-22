@@ -60,7 +60,7 @@ FilterCombiner::StoredExpression &FilterCombiner::GetNode(const Expression &expr
 	// expression does not exist yet: create a copy and store it
 	auto copy = expr.Copy();
 	D_ASSERT(copy->Hash() == key.Hash());
-	auto &node = stored_expressions[ExpressionKey(*copy, key.Hash())];
+	auto &node = stored_expressions[key.ForCopy(*copy)];
 	node.expr = std::move(copy);
 	return node;
 }

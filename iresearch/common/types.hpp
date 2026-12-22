@@ -331,6 +331,11 @@ public:
 		}
 	}
 
+	//! Whether the info carries parameters that affect equality - collations do not affect equality
+	bool HasEqualityParameters() const {
+		return type != LogicalTypeInfoType::INVALID_TYPE_INFO && type != LogicalTypeInfoType::STRING_TYPE_INFO &&
+		       type != LogicalTypeInfoType::GENERIC_TYPE_INFO;
+	}
 	bool Equals(const LogicalTypeInfo &other) const;
 
 	virtual void Serialize(Serializer &serializer) const;
@@ -446,10 +451,14 @@ struct LogicalType {
 	DUCKDB_API bool IsTemporal() const;
 	template <typename H>
 	friend H AbslHashValue(H state, const LogicalType &type) {
-		type.HashTo(absl::HashState::Create(&state));
+		const auto &info = type.GetTypeInfo();
+		state = H::combine(std::move(state), type.id());
+		if (info.HasEqualityParameters() || !info.alias.empty()) {
+			type.HashParametersTo(absl::HashState::Create(&state));
+		}
 		return state;
 	}
-	DUCKDB_API void HashTo(absl::HashState state) const;
+	DUCKDB_API void HashParametersTo(absl::HashState state) const;
 	//! Returns a copy of this type with "alias" as its alias - never modifies types that share our type info
 	DUCKDB_API LogicalType WithAlias(std::string alias) const;
 	DUCKDB_API bool HasAlias() const;

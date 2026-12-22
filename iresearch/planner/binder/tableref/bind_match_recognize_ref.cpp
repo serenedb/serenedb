@@ -333,7 +333,7 @@ static idx_t AddMatcherInput(const std::unique_ptr<Expression> &column, std::vec
 	}
 	const auto index = children.size();
 	children.push_back(column->Copy());
-	child_index.emplace(ExpressionKey(*children.back(), key.Hash()), index);
+	child_index.emplace(key.ForCopy(*children.back()), index);
 	return index;
 }
 

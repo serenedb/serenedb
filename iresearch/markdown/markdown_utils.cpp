@@ -14,7 +14,7 @@
 #include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include <algorithm>
 #include <cctype>
 #include <memory>
@@ -1078,7 +1078,7 @@ std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str, int3
 				} else {
 					// Truncate at max_length with indicator
 					auto cut = effective_max_length;
-					while (cut > 0 && Utf8Proc::IsContinuation(content_text[cut])) {
+					while (cut > 0 && irs::utf8_utils::IsContinuation(content_text[cut])) {
 						cut--;
 					}
 					auto truncated = content_text.substr(0, cut);

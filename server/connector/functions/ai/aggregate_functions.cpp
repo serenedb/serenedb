@@ -37,12 +37,12 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
 
 #include "connector/functions/ai/chat.h"
 #include "connector/functions/ai/common.h"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace sdb::connector::ai {
 namespace {
@@ -206,7 +206,7 @@ using Part = std::vector<std::string_view>;
 
 size_t Utf8Cut(std::string_view text, size_t limit) {
   auto continues = [&](size_t i) {
-    return duckdb::Utf8Proc::IsContinuation(text[i]);
+    return irs::utf8_utils::IsContinuation(text[i]);
   };
   auto end = limit;
   while (end > 0 && continues(end)) {

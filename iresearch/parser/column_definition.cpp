@@ -173,7 +173,9 @@ std::string ColumnDefinition::ToSQLString() const {
 	const bool has_level = has_compression && compression_level != 0;
 	return absl::StrCat(
 	    SQLIdentifier::ToString(Name()), " ", column_type.id() != LogicalTypeId::ANY ? column_type.ToString() : "",
-	    collation.empty() ? "" : " COLLATE ", collation, generated ? " GENERATED ALWAYS AS(" : "", generated_sql,
+	    collation.empty() ? "" : " COLLATE ",
+	    collation.empty() ? std::string() : SQLIdentifier::ToString(collation),
+	    generated ? " GENERATED ALWAYS AS(" : "", generated_sql,
 	    generated ? ")" : "", generated && category == TableColumnType::GENERATED_STORED ? " STORED" : "",
 	    has_default ? " DEFAULT(" : "", has_default ? DefaultValue().ToString() : std::string(), has_default ? ")" : "",
 	    has_compression ? " USING COMPRESSION " : "",

@@ -185,7 +185,7 @@ BoundStatement Binder::BindNearestJoin(JoinRef &ref) {
 	lateral_join->query_location = ref.query_location;
 	auto result = Bind(*lateral_join);
 	if (result.plan->type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
-		result.plan->Cast<LogicalDependentJoin>().exact_nearest = !ref.nearest_approx && !ref.nearest_default;
+		result.plan->Cast<LogicalDependentJoin>().exact_nearest = !ref.nearest_approx;
 	}
 	return result;
 }

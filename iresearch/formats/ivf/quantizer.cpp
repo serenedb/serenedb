@@ -127,11 +127,10 @@ void QuantizerReader::ComputeGathered(const byte_type* base,
 void QuantizerReader::ComputeBlocks(std::span<QuantizerReader* const> readers,
                                     std::span<const byte_type> block,
                                     std::span<const score_t> thresholds,
-                                    score_t* out) {
+                                    score_t* out, size_t stride) {
   SDB_ASSERT(readers.size() == thresholds.size());
-  const auto records = block.size() / BlockSetting().record_size;
   for (size_t i = 0; i < readers.size(); ++i) {
-    readers[i]->ComputeBlock(block, thresholds[i], out + i * records);
+    readers[i]->ComputeBlock(block, thresholds[i], out + i * stride);
   }
 }
 

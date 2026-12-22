@@ -168,12 +168,6 @@
         "name": "nearest_approx",
         "type": "bool",
         "default": "false"
-      },
-      {
-        "id": 16597,
-        "name": "nearest_default",
-        "type": "bool",
-        "default": "false"
       }
     ]
   },

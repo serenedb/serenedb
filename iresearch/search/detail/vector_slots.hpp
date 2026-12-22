@@ -38,7 +38,6 @@
 #include "iresearch/formats/ann_entries.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
-#include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/segment_reader.hpp"
@@ -66,25 +65,26 @@ class VectorBlockReader {
  public:
   VectorBlockReader(const duckdb::InputFile& file,
                     const PayloadBlockSetting& setting) noexcept
-    : _in{file}, _setting{setting} {
-    SDB_ASSERT(std::has_single_bit(_setting.alignment));
-    SDB_ASSERT(_setting.alignment <= __STDCPP_DEFAULT_NEW_ALIGNMENT__);
+    : _in{file},
+      _record_size{setting.record_size},
+      _alignment{setting.alignment} {
+    SDB_ASSERT(std::has_single_bit(_alignment));
+    SDB_ASSERT(_alignment <= __STDCPP_DEFAULT_NEW_ALIGNMENT__);
   }
 
   void Reset(uint64_t base_offset) noexcept { _base = base_offset; }
 
   void ReadAheadUntil(uint64_t records) {
-    _in.ReadAheadUntil(_base + records * _setting.record_size);
+    _in.ReadAheadUntil(_base + records * _record_size);
   }
 
   std::span<const byte_type> Read(size_t index, size_t count, size_t group) {
-    const uint64_t offset =
-      _base + static_cast<uint64_t>(index) * _setting.record_size;
-    size_t bytes = count * size_t{_setting.record_size};
+    const uint64_t offset = _base + static_cast<uint64_t>(index) * _record_size;
+    size_t bytes = count * size_t{_record_size};
     _in.Seek(offset);
     const auto* view = _in.Peek(bytes);
     if (!view) {
-      bytes = std::min(count, group) * size_t{_setting.record_size};
+      bytes = std::min(count, group) * size_t{_record_size};
       view = _in.Peek(bytes);
       if (view) {
         bytes = _in.Available() / bytes * bytes;
@@ -93,60 +93,20 @@ class VectorBlockReader {
         view = _pin.Ptr();
       }
     }
-    SDB_ASSERT(reinterpret_cast<uintptr_t>(view) % _setting.alignment == 0);
+    SDB_ASSERT(reinterpret_cast<uintptr_t>(view) % _alignment == 0);
     return {view, bytes};
   }
 
   uint32_t Records(std::span<const byte_type> block) const noexcept {
-    return static_cast<uint32_t>(block.size() / _setting.record_size);
+    return static_cast<uint32_t>(block.size() / _record_size);
   }
 
  private:
   duckdb::InputFileReader _in;
   duckdb::FilePin _pin;
   uint64_t _base = 0;
-  PayloadBlockSetting _setting;
-};
-
-class ClusterExtents {
- public:
-  explicit ClusterExtents(const PayloadBlockSetting& setting) noexcept
-    : _setting{setting} {}
-
-  uint64_t Add(const PostingRecord& record) {
-    const auto& [meta, pos] = record;
-    if (const auto extent = DocExtent(meta); extent != 0) {
-      _docs.push_back({.offset = meta.doc_start, .size = extent});
-    }
-    const uint64_t records =
-      _setting.RecordCount(size_t{pos.pos_offset} + meta.docs_count);
-    const uint64_t bytes = records * _setting.record_size;
-    _pays.push_back({.offset = pos.pay_start, .size = bytes});
-    return bytes;
-  }
-
-  void Hint(const duckdb::InputFile* doc_in, const duckdb::InputFile& payload) {
-    if (doc_in) {
-      Hint(*doc_in, _docs);
-    } else {
-      SDB_ASSERT(_docs.empty());
-    }
-    Hint(payload, _pays);
-  }
-
- private:
-  static void Hint(const duckdb::InputFile& in, FileRanges& extents) {
-    absl::c_sort(extents,
-                 [](const duckdb::FileRange& l, const duckdb::FileRange& r) {
-                   return l.offset < r.offset;
-                 });
-    in.Hint(extents);
-    extents.clear();
-  }
-
-  PayloadBlockSetting _setting;
-  FileRanges _docs;
-  FileRanges _pays;
+  uint32_t _record_size;
+  uint32_t _alignment;
 };
 
 inline bool MayHaveNullRows(const ColumnReader& column) {
@@ -441,110 +401,117 @@ struct RadiusGate {
   }
 };
 
-struct ClusterLayout {
-  PayloadBlockSetting setting;
-  uint32_t lane = 0;
-  uint32_t end = 0;
-  uint32_t records = 0;
-
-  ClusterLayout(const PayloadBlockSetting& block, uint32_t first,
-                uint32_t docs) noexcept
-    : setting{block},
-      lane{first},
-      end{first + docs},
-      records{static_cast<uint32_t>(block.RecordCount(first + docs))} {
-    SDB_ASSERT(setting.group_size != 0);
-    SDB_ASSERT(lane < setting.group_size);
-  }
-
-  uint32_t GroupRecords(uint32_t first) const noexcept {
-    return std::min(first + setting.group_size, records) - first;
-  }
-};
-
 class ClusterScorer {
  public:
-  explicit ClusterScorer(QuantizerReader& reader) noexcept : _reader{&reader} {}
+  static constexpr uint32_t kRun = doc_limits::kBlockSize;
 
-  void Start(const ClusterLayout& layout) {
-    _layout = &layout;
-    _cache.resize(2 * size_t{layout.setting.group_size});
+  void Start(const PayloadBlockSetting& setting, uint32_t lane, uint32_t docs,
+             std::span<QuantizerReader* const> readers) {
+    SDB_ASSERT(setting.group_size != 0);
+    SDB_ASSERT(lane < setting.group_size);
+    SDB_ASSERT(!readers.empty());
+    _readers = readers;
+    _group = setting.group_size;
+    _lane = lane;
+    _end = lane + docs;
+    _records = static_cast<uint32_t>(setting.RecordCount(_end));
     _cached_first = 0;
     _cached_end = 0;
+    if (const auto size = 2 * readers.size() * _group; _cache.size() < size) {
+      _cache.resize(size);
+    }
+    if (readers.size() > 1) {
+      readers.front()->StartBlocks(readers);
+    }
   }
 
-  void SetLimit(score_t threshold) noexcept { _threshold = threshold; }
+  uint32_t Records() const noexcept { return _records; }
 
   void TrackErrors() noexcept { _errors = true; }
 
-  void Score(VectorBlockReader& pay, uint32_t base, uint32_t len, score_t* out,
-             score_t* err) {
-    SDB_ASSERT(_layout);
-    const auto& layout = *_layout;
-    SDB_ASSERT(layout.lane + base + len <= layout.end);
-    uint32_t lane = layout.lane + base;
-    const uint32_t gs = layout.setting.group_size;
-    if (lane % gs != 0) {
-      const uint32_t take = ServeGroup(pay, lane, len, out, err);
-      lane += take;
-      out += take;
-      err += take;
-      len -= take;
-    }
-    for (uint32_t full = len / gs * gs; full != 0;) {
-      const auto block = pay.Read(lane, full, gs);
-      const uint32_t records = pay.Records(block);
-      ScoreBlock(block, records, out, err);
+  void Score(VectorBlockReader& pay, uint32_t base, uint32_t len,
+             std::span<const score_t> floors, score_t* out, score_t* err) {
+    SDB_ASSERT(len <= kRun);
+    SDB_ASSERT(floors.size() == _readers.size());
+    uint32_t lane = _lane + base;
+    SDB_ASSERT(lane + len <= _end);
+    const auto advance = [&](uint32_t records) {
       lane += records;
       out += records;
       err += records;
       len -= records;
+    };
+    if (lane % _group != 0) {
+      advance(ServeGroup(pay, lane, len, floors, out, err));
+    }
+    for (uint32_t full = len / _group * _group; full != 0;) {
+      const auto block = pay.Read(lane, full, _group);
+      const uint32_t records = pay.Records(block);
+      ScoreBlock(block, records, floors, out, err, kRun);
+      advance(records);
       full -= records;
     }
     if (len == 0) {
       return;
     }
-    if (const uint32_t records = layout.GroupRecords(lane); records == len) {
-      ScoreBlock(pay.Read(lane, records, gs), records, out, err);
+    if (GroupRecords(lane) == len) {
+      ScoreBlock(pay.Read(lane, len, _group), len, floors, out, err, kRun);
       return;
     }
-    ServeGroup(pay, lane, len, out, err);
+    ServeGroup(pay, lane, len, floors, out, err);
   }
 
  private:
+  uint32_t GroupRecords(uint32_t first) const noexcept {
+    return std::min(first + _group, _records) - first;
+  }
+
   void ScoreBlock(std::span<const byte_type> block, uint32_t records,
-                  score_t* out, score_t* err) {
-    _reader->ComputeBlock(block, _threshold, out);
+                  std::span<const score_t> floors, score_t* out, score_t* err,
+                  size_t stride) {
+    if (_readers.size() == 1) {
+      _readers.front()->ComputeBlock(block, floors.front(), out);
+    } else {
+      _readers.front()->ComputeBlocks(_readers, block, floors, out, stride);
+    }
     if (_errors) {
-      _reader->BlockErrors(block, {out, records}, err);
+      for (size_t i = 0; i < _readers.size(); ++i) {
+        _readers[i]->BlockErrors(block, {out + i * stride, records},
+                                 err + i * stride);
+      }
     }
   }
 
   uint32_t ServeGroup(VectorBlockReader& pay, uint32_t lane, uint32_t len,
-                      score_t* out, score_t* err) {
-    const auto& layout = *_layout;
-    const uint32_t gs = layout.setting.group_size;
+                      std::span<const score_t> floors, score_t* out,
+                      score_t* err) {
+    score_t* scores = _cache.data();
+    score_t* errors = scores + _readers.size() * _group;
     if (lane < _cached_first || lane >= _cached_end) {
-      const uint32_t first = lane / gs * gs;
-      const uint32_t records = layout.GroupRecords(first);
-      ScoreBlock(pay.Read(first, records, gs), records, _cache.data(),
-                 _cache.data() + gs);
+      const uint32_t first = lane / _group * _group;
+      const uint32_t records = GroupRecords(first);
+      ScoreBlock(pay.Read(first, records, _group), records, floors, scores,
+                 errors, _group);
       _cached_first = first;
-      _cached_end = first + std::min<uint32_t>(records, layout.end - first);
+      _cached_end = first + std::min(records, _end - first);
     }
     const uint32_t take = std::min(len, _cached_end - lane);
     const uint32_t from = lane - _cached_first;
-    std::copy_n(_cache.begin() + from, take, out);
-    if (_errors) {
-      std::copy_n(_cache.begin() + gs + from, take, err);
+    for (size_t i = 0; i < _readers.size(); ++i) {
+      std::copy_n(scores + i * _group + from, take, out + i * kRun);
+      if (_errors) {
+        std::copy_n(errors + i * _group + from, take, err + i * kRun);
+      }
     }
     return take;
   }
 
-  QuantizerReader* _reader;
-  const ClusterLayout* _layout = nullptr;
+  std::span<QuantizerReader* const> _readers;
   std::vector<score_t> _cache;
-  score_t _threshold = std::numeric_limits<score_t>::lowest();
+  uint32_t _group = 0;
+  uint32_t _lane = 0;
+  uint32_t _end = 0;
+  uint32_t _records = 0;
   uint32_t _cached_first = 0;
   uint32_t _cached_end = 0;
   bool _errors = false;
@@ -553,28 +520,24 @@ class ClusterScorer {
 template<typename InputType, typename Gate>
 class VectorCluster {
  public:
-  static constexpr uint32_t kRun = doc_limits::kBlockSize;
+  static constexpr uint32_t kRun = ClusterScorer::kRun;
 
   VectorCluster(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                 std::unique_ptr<QuantizerReader>&& quantizer,
                 VectorBlockReader&& payload, uint32_t lane)
     : _quantizer{std::move(quantizer)},
-      _scorer{*_quantizer},
+      _reader{_quantizer.get()},
       _pay{std::move(payload)},
-      _layout{_quantizer->BlockSetting(), lane, meta.docs_count},
       _total{meta.docs_count} {
-    _scorer.Start(_layout);
-    _pay.ReadAheadUntil(_layout.records);
+    _scorer.Start(_reader->BlockSetting(), lane, _total, {&_reader, 1});
+    _pay.ReadAheadUntil(_scorer.Records());
     _list.Prepare(meta, doc_in, IndexFeatures::None, false);
   }
 
   VectorCluster(VectorCluster&&) = delete;
   VectorCluster& operator=(VectorCluster&&) = delete;
 
-  void SetThreshold(score_t threshold) noexcept {
-    _threshold = threshold;
-    _scorer.SetLimit(threshold);
-  }
+  void SetThreshold(score_t threshold) noexcept { _threshold = threshold; }
 
   void EnableErrors() noexcept {
     _errors = true;
@@ -639,7 +602,8 @@ class VectorCluster {
       const auto leaf = _list.Leaf();
       const auto len = static_cast<uint32_t>(leaf.size());
       absl::c_copy(leaf, _docs.begin());
-      _scorer.Score(_pay, _base, len, _dist.data(), _err.data());
+      _scorer.Score(_pay, _base, len, {&_threshold, 1}, _dist.data(),
+                    _err.data());
       _base += len;
       if constexpr (Gate::kAll) {
         _len = len;
@@ -667,9 +631,9 @@ class VectorCluster {
   }
 
   std::unique_ptr<QuantizerReader> _quantizer;
+  QuantizerReader* _reader;
   ClusterScorer _scorer;
   VectorBlockReader _pay;
-  ClusterLayout _layout;
   detail::PostingLead<InputType> _list;
   std::array<doc_id_t, kRun> _docs;
   std::array<score_t, kRun> _dist;

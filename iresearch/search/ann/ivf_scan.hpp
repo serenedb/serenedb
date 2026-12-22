@@ -64,28 +64,20 @@ class IvfQueryScan {
 
   QuantizerReader& Reader() noexcept { return *_reader; }
 
-  void StartCluster(const float* centroid,
-                    const irs::detail::ClusterLayout& layout);
+  bool TracksErrors() const noexcept { return _width > 0.f; }
 
-  void Collect(irs::detail::VectorBlockReader& pay, Collector& collector,
-               std::span<const doc_id_t> docs, const uint64_t* admitted,
-               uint32_t base);
+  void StartCluster(const float* centroid);
 
-  void CollectScored(std::span<const byte_type> window, Collector& collector,
-                     std::span<const doc_id_t> docs, const uint64_t* admitted,
-                     std::span<score_t> scores, uint32_t offset, score_t floor);
+  void Collect(Collector& collector, std::span<const doc_id_t> docs,
+               const uint64_t* admitted, const score_t* scores,
+               const score_t* errors, score_t floor);
 
  private:
-  static constexpr uint32_t kRun = doc_limits::kBlockSize;
-
-  void Keep(Collector& collector, std::span<const doc_id_t> docs,
-            const uint64_t* admitted, const score_t* scores,
-            const score_t* errors, score_t floor);
+  static constexpr uint32_t kRun = irs::detail::ClusterScorer::kRun;
 
   uint32_t Narrow(uint32_t n);
 
   std::unique_ptr<QuantizerReader> _reader;
-  irs::detail::ClusterScorer _scorer;
   const TokenRows* _tokens;
   irs::detail::ScaleProvider _provider;
   ScoreFunction _score;
@@ -94,19 +86,15 @@ class IvfQueryScan {
   score_t _boost;
   float _width;
   bool _started = false;
-  ABSL_CACHELINE_ALIGNED std::array<score_t, kRun> _raw;
-  ABSL_CACHELINE_ALIGNED std::array<score_t, kRun> _err;
   ABSL_CACHELINE_ALIGNED std::array<doc_id_t, kRun> _docs;
   ABSL_CACHELINE_ALIGNED std::array<score_t, kRun> _kept;
   ABSL_CACHELINE_ALIGNED std::array<score_t, kRun> _spreads;
   ABSL_CACHELINE_ALIGNED std::array<score_t, kRun> _scores;
   ABSL_CACHELINE_ALIGNED std::array<doc_id_t, kRun> _all;
-  std::vector<score_t> _window_err;
 };
 
 void ScanIvfClusters(const duckdb::InputFile* doc_in,
                      const duckdb::InputFile& payload,
-                     const PayloadBlockSetting& setting,
                      std::span<const IvfCluster> clusters,
                      std::span<const IvfProbe> probes,
                      std::span<IvfQueryScan> scans,

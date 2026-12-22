@@ -398,40 +398,22 @@ class ProductQuantizerReader final : public QuantizerReader {
   }
 
   void StartBlocks(std::span<QuantizerReader* const> readers) final {
-    JoinLuts(
-      readers, _nsq,
-      [](const QuantizerReader& reader) {
-        return static_cast<const ProductQuantizerReader&>(reader)
-          ._cb->Lut()
-          .Packed();
-      },
-      _joint);
+    _joint.Start(
+      readers, _nsq, [](const QuantizerReader& reader) -> const FastScanLut& {
+        return static_cast<const ProductQuantizerReader&>(reader)._cb->Lut();
+      });
   }
 
   void ComputeBlocks(std::span<QuantizerReader* const> readers,
                      std::span<const byte_type> block,
-                     std::span<const score_t> /*thresholds*/,
-                     score_t* out) final {
-    SDB_ASSERT(block.size() % _group_bytes == 0);
-    const size_t groups = block.size() / _group_bytes;
-    const size_t records = groups * kFastScanBbs;
-    const size_t lut_bytes = _nsq * kFastScanKsub;
-    for (size_t first = 0; first < readers.size(); first += kFastScanQueries) {
-      const size_t nq = std::min(kFastScanQueries, readers.size() - first);
-      const uint8_t* joint = _joint.data() + first * lut_bytes;
-      for (size_t g = 0; g < groups; ++g) {
-        const byte_type* codes = block.data() + g * _group_bytes;
-        faiss::accumulate_to_mem(static_cast<int>(nq), kFastScanBbs,
-                                 static_cast<int>(_nsq), codes, joint,
-                                 _accu_multi.data());
-        for (size_t q = 0; q < nq; ++q) {
-          const auto& peer =
-            static_cast<const ProductQuantizerReader&>(*readers[first + q]);
-          peer.DecodeGroup(_accu_multi.data() + q * kFastScanBbs, codes,
-                           out + (first + q) * records + g * kFastScanBbs);
-        }
-      }
-    }
+                     std::span<const score_t> /*thresholds*/, score_t* out,
+                     size_t stride) final {
+    _joint.Score(readers.size(), block, _group_bytes,
+                 [&](size_t q, const byte_type* codes, const uint16_t* accu,
+                     size_t first) {
+                   static_cast<const ProductQuantizerReader&>(*readers[q])
+                     .DecodeGroup(accu, codes, out + q * stride + first);
+                 });
   }
 
   void ScoreErrors(const byte_type* /*base*/, uint32_t /*record_size*/,
@@ -468,8 +450,7 @@ class ProductQuantizerReader final : public QuantizerReader {
   size_t _code_bytes;
   size_t _group_bytes;
   std::array<uint16_t, kFastScanBbs> _accu;
-  std::array<uint16_t, kFastScanQueries * kFastScanBbs> _accu_multi;
-  faiss::AlignedTable<uint8_t> _joint;
+  JointFastScan _joint;
   float _qc = 0.f;
 };
 

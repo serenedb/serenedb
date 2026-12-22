@@ -45,7 +45,6 @@ public:
 	//! ASCENDING for BY DISTANCE, DESCENDING for BY SIMILARITY (NEAREST only)
 	OrderType nearest_order_type = OrderType::ASCENDING;
 	bool nearest_approx = false;
-	bool nearest_default = false;
 	//! The set of USING columns (if any)
 	std::vector<Identifier> using_columns;
 	//! Duplicate eliminated columns (if any)

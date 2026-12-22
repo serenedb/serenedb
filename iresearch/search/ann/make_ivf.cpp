@@ -114,8 +114,7 @@ class IvfScanRoot : public Root {
 
   void Run(Collector& collector) final {
     ScanIvfClusters(irs::detail::DocOf(*_state.reader), *_state.payload,
-                    _scan.Reader().BlockSetting(), _clusters, _probes,
-                    {&_scan, 1}, {&collector, 1}, nullptr);
+                    _clusters, _probes, {&_scan, 1}, {&collector, 1}, nullptr);
   }
 
  private:

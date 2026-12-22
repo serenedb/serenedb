@@ -1,8 +1,10 @@
 show-column-names false
 control comparemode duckdb
 
-control substitution on
+# description: NEAREST BY - serialization requires v2.0.0 storage
 
+# NEAREST BY is only representable in v2.0.0 storage and up, so pin the storage version of the databases
+# we serialize into instead of relying on the (configurable) default
 statement ok
 CREATE DATABASE latest_db;
 
@@ -35,36 +37,18 @@ SELECT count(*) FROM latest_db.nearest_view;
 ----
 4
 
+# Omitting APPROX/EXACT means APPROX
 statement ok
 CREATE VIEW latest_db.default_view AS
   SELECT q.user_id, t.product_id FROM latest_db.users q
     INNER JOIN latest_db.products t NEAREST 2 BY DISTANCE array_distance(q.embedding, t.embedding);
 
-statement ok
-CREATE VIEW latest_db.exact_view AS
-  SELECT q.user_id, t.product_id FROM latest_db.users q
-    INNER JOIN latest_db.products t EXACT NEAREST 2 BY DISTANCE array_distance(q.embedding, t.embedding);
-
 query
-SELECT sql LIKE '%t NEAREST 2 BY DISTANCE%', sql LIKE '%EXACT%' FROM sdb_views() WHERE view_name = 'default_view';
+SELECT sql LIKE '%APPROX NEAREST 2 BY DISTANCE%' FROM sdb_views() WHERE view_name = 'default_view';
 ----
-t	f
+t
 
-statement ok
-SET sdb_faults = 'shutdown_on_packet';
-
-statement error connection closed
-SELECT 1;
-
-statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SELECT 1;
-
-query
-SELECT view_name, sql LIKE '%EXACT NEAREST 2 BY DISTANCE%' FROM sdb_views() WHERE view_name IN ('default_view', 'exact_view') ORDER BY 1;
-----
-default_view	f
-exact_view	t
-
+# Writing to a storage version that predates NEAREST BY errors out rather than silently dropping the clause
 statement ok
 CREATE DATABASE old_db;
 

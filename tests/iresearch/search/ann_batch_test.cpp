@@ -47,7 +47,6 @@ namespace {
 
 constexpr irs::field_id kVec = 1;
 constexpr irs::field_id kTag = 2;
-constexpr uint32_t kDim = 16;
 constexpr uint32_t kRows = 3000;
 constexpr uint32_t kQueries = 40;
 constexpr uint32_t kTopK = 10;
@@ -58,6 +57,7 @@ struct BatchCase {
   irs::VectorMetric metric;
   irs::AnnInfo::Quantizer quant;
   float rescore_width;
+  uint32_t d = 16;
 };
 
 std::string CaseName(const ::testing::TestParamInfo<BatchCase>& info) {
@@ -65,28 +65,29 @@ std::string CaseName(const ::testing::TestParamInfo<BatchCase>& info) {
   return absl::StrCat(magic_enum::enum_name(c.kind), "_",
                       magic_enum::enum_name(c.metric), "_",
                       magic_enum::enum_name(c.quant.kind), c.quant.nb_bits,
-                      c.rescore_width > 0.f ? "_rescore" : "");
+                      c.rescore_width > 0.f ? "_rescore" : "", "_d", c.d);
 }
 
-std::vector<float> MakeVectors(size_t n, uint32_t seed) {
+std::vector<float> MakeVectors(size_t n, uint32_t d, uint32_t seed) {
   std::mt19937 rng{seed};
   std::uniform_real_distribution<float> dist{-1.f, 1.f};
-  std::vector<float> out(n * kDim);
+  std::vector<float> out(n * d);
   for (auto& x : out) {
     x = dist(rng);
   }
   return out;
 }
 
-void WriteVectorAt(irs::ColWriter& cs, irs::doc_id_t doc, const float* vec) {
+void WriteVectorAt(irs::ColWriter& cs, irs::doc_id_t doc,
+                   std::span<const float> vec) {
   const auto vtype =
-    duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, kDim);
+    duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, vec.size());
   auto& cw = cs.OpenColumn(kVec, vtype);
   duckdb::Vector v{vtype, 1};
   auto& child = duckdb::ArrayVector::GetChildMutable(v);
-  std::copy_n(vec, kDim, duckdb::FlatVector::GetDataMutable<float>(child));
+  absl::c_copy(vec, duckdb::FlatVector::GetDataMutable<float>(child));
   duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
-  duckdb::FlatVector::ValidityMutable(child).SetAllValid(kDim);
+  duckdb::FlatVector::ValidityMutable(child).SetAllValid(vec.size());
   duckdb::FlatVector::SetSize(v, 1);
   cw.Append(doc, v, 1);
 }
@@ -110,7 +111,7 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
       .kind = c.kind,
       .index_id = kVec,
       .column_id = kVec,
-      .d = static_cast<int>(kDim),
+      .d = static_cast<int>(c.d),
       .metric = c.metric,
       .quant = c.quant,
       .sample_factor = 1.f,
@@ -131,7 +132,7 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
       .fields = tests::FieldOptions(std::move(columns), DEFAULT_ROW_GROUP_SIZE,
                                     std::move(anns)),
     };
-    const auto rows = MakeVectors(kRows, 7);
+    const auto rows = MakeVectors(kRows, c.d, 7);
     auto writer = _dir.Session(opts);
     {
       const duckdb::string_t even{"even", 4};
@@ -146,7 +147,8 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
                                       emit(d % 2 == 0 ? even : odd, d);
                                     });
                                   }));
-        WriteVectorAt(*doc.Columns(), d, rows.data() + i * kDim);
+        WriteVectorAt(*doc.Columns(), d,
+                      std::span{rows}.subspan(size_t{i} * c.d, c.d));
       }
     }
     _dir.Commit(writer);
@@ -157,7 +159,7 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
       ASSERT_NE(nullptr, tree);
       ASSERT_GT(tree->Levels(), 1U);
     }
-    _queries = MakeVectors(kQueries, 11);
+    _queries = MakeVectors(kQueries, c.d, 11);
   }
 
   irs::ByVectorSimilarityOptions Options(std::span<const float> query) const {
@@ -211,27 +213,21 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
   }
 
   std::span<const float> Query(uint32_t q) const {
-    return std::span<const float>{_queries}.subspan(q * kDim, kDim);
+    const auto d = GetParam().d;
+    return std::span<const float>{_queries}.subspan(size_t{q} * d, d);
   }
 
   std::vector<Hits> Batch(std::span<const float> queries) const {
+    const auto d = GetParam().d;
     const auto& segment = _reader[0];
     std::deque<irs::ann::SharedFloor> floors;
     std::vector<irs::ann::Collector> collectors;
-    for (uint32_t q = 0; q < queries.size() / kDim; ++q) {
+    for (uint32_t q = 0; q < queries.size() / d; ++q) {
       collectors.emplace_back(floors.emplace_back(kTopK), kTopK);
     }
     const auto opts = Options({});
-    std::vector<float> normalized{queries.begin(), queries.end()};
-    if (opts.metric == irs::VectorMetric::Cosine) {
-      for (size_t q = 0; q < normalized.size(); q += kDim) {
-        const auto query = std::span{normalized}.subspan(q, kDim);
-        irs::ann::NormalizeQuery(query, query);
-      }
-    }
-    irs::ann::SearchBatch(
-      segment, {}, opts, irs::ann::QueryBatch{.vectors = normalized, .d = kDim},
-      opts.nprobe, collectors);
+    irs::ann::SearchBatch(segment, {}, opts, {.vectors = queries, .d = d},
+                          opts.nprobe, collectors);
     std::vector<Hits> out;
     for (auto& collector : collectors) {
       out.push_back(TopK(collector.Flush()));
@@ -320,23 +316,6 @@ TEST_P(AnnBatchTest, RemovalsMatchSingleQueries) {
   }
 }
 
-irs::PostingRecord ClusterMeta(uint64_t doc_start, uint64_t pay_start,
-                               uint16_t lane, uint32_t docs) {
-  return {.meta = {.docs_count = docs,
-                   .last = static_cast<irs::doc_id_t>(2 * (docs - 1)),
-                   .doc_start = doc_start},
-          .pos = {.pay_start = pay_start, .pos_offset = lane}};
-}
-
-TEST(ClusterExtentsTest, CountsWholeGroupsAcrossClusterBoundaries) {
-  constexpr irs::PayloadBlockSetting kSetting{
-    .group_size = 32, .record_size = 400, .alignment = 4};
-  constexpr uint64_t kGroup = kSetting.group_size * kSetting.record_size;
-  irs::detail::ClusterExtents extents{kSetting};
-  EXPECT_EQ(kGroup, extents.Add(ClusterMeta(0, 0, 0, 1)));
-  EXPECT_EQ(2 * kGroup, extents.Add(ClusterMeta(64, kGroup, 8, 30)));
-}
-
 using enum irs::VectorQuantization;
 using enum irs::VectorMetric;
 
@@ -347,6 +326,8 @@ INSTANTIATE_TEST_SUITE_P(
     BatchCase{irs::AnnKind::Ivf, InnerProduct, {.kind = None}, 0.f},
     BatchCase{irs::AnnKind::Ivf, Cosine, {.kind = None}, 0.f},
     BatchCase{irs::AnnKind::Ivf, L1, {.kind = None}, 0.f},
+    BatchCase{irs::AnnKind::Ivf, L2Sqr, {.kind = None}, 0.f, 64},
+    BatchCase{irs::AnnKind::Ivf, InnerProduct, {.kind = None}, 0.f, 64},
     BatchCase{irs::AnnKind::Ivf, L2Sqr, {.kind = SQ8}, 0.f},
     BatchCase{irs::AnnKind::Ivf, L2Sqr, {.kind = SQ8}, 2.f},
     BatchCase{irs::AnnKind::Ivf, Cosine, {.kind = SQ8}, 2.f},

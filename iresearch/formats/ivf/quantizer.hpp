@@ -119,7 +119,8 @@ class QuantizerReader {
 
   virtual void ComputeBlocks(std::span<QuantizerReader* const> readers,
                              std::span<const byte_type> block,
-                             std::span<const score_t> thresholds, score_t* out);
+                             std::span<const score_t> thresholds, score_t* out,
+                             size_t stride);
 
   virtual bool ComputeGatheredBounded(const byte_type* /*base*/,
                                       uint32_t /*record_size*/,

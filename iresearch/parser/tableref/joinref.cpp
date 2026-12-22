@@ -53,8 +53,7 @@ std::string JoinRef::ToString() const {
 	}();
 	if (ref_type == JoinRefType::NEAREST) {
 		return absl::StrCat(is_implicit ? "" : "(", left->ToString(), " ", join_prefix, join_type, join_suffix,
-		                    right->ToString(), nearest_default ? "" : nearest_approx ? " APPROX" : " EXACT",
-		                    " NEAREST ", nearest_count,
+		                    right->ToString(), nearest_approx ? " APPROX" : " EXACT", " NEAREST ", nearest_count,
 		                    nearest_order_type == OrderType::DESCENDING ? " BY SIMILARITY " : " BY DISTANCE ",
 		                    ranking_expression->ToString(), is_implicit ? "" : ")");
 	}
@@ -84,7 +83,7 @@ bool JoinRef::Equals(const TableRef &other_p) const {
 		}
 	}
 	if (nearest_count != other.nearest_count || nearest_order_type != other.nearest_order_type ||
-	    nearest_approx != other.nearest_approx || nearest_default != other.nearest_default) {
+	    nearest_approx != other.nearest_approx) {
 		return false;
 	}
 	return left->Equals(*other.left) && right->Equals(*other.right) &&
@@ -116,7 +115,6 @@ std::unique_ptr<TableRef> JoinRef::Copy() {
 	copy->nearest_count = nearest_count;
 	copy->nearest_order_type = nearest_order_type;
 	copy->nearest_approx = nearest_approx;
-	copy->nearest_default = nearest_default;
 	return std::move(copy);
 }
 

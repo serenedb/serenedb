@@ -415,7 +415,7 @@ void BuildPanorama(PanoramaIndex& index, uint32_t d, VectorMetric metric,
   ASSERT_FALSE(index.blob.empty())
     << "the rotation must have been trained for d=" << d;
   EXPECT_EQ(index.blob.size(),
-            3 * sizeof(uint32_t) + size_t{d} * d * sizeof(float));
+            2 * sizeof(uint32_t) + size_t{d} * d * sizeof(float));
 
   auto& out = index.file;
   index.pay_start = out.Position();
@@ -592,28 +592,6 @@ INSTANTIATE_TEST_SUITE_P(metrics, panorama_quantizer_test,
                          ::testing::Values(VectorMetric::L2Sqr,
                                            VectorMetric::InnerProduct,
                                            VectorMetric::Cosine));
-
-TEST(panorama_writer_test, batch_size_comes_from_the_segment) {
-  constexpr uint32_t kDim = 64;
-  constexpr auto kMetric = VectorMetric::L2Sqr;
-  PanoramaIndex index;
-  BuildPanorama(index, kDim, kMetric, MakePanoramaData(kDim, 600, 13));
-  ASSERT_FALSE(::testing::Test::HasFatalFailure());
-  const auto query = MakePanoramaData(kDim, 1, 21);
-  const auto batch_size = [&] {
-    return OpenPanorama(index, kDim, kMetric, query).Setting().group_size;
-  };
-  EXPECT_EQ(index.writer->BlockSetting().group_size, batch_size());
-  constexpr size_t kBatchOffset = 2 * sizeof(uint32_t);
-  constexpr uint32_t kOtherBatch = 47;
-  auto* batch = index.blob.data() + kBatchOffset;
-  std::memcpy(batch, &kOtherBatch, sizeof(kOtherBatch));
-  EXPECT_EQ(kOtherBatch, batch_size());
-  std::memset(batch, 0, sizeof(kOtherBatch));
-  EXPECT_THROW(batch_size(), irs::SqlException);
-  index.blob.erase(kBatchOffset, sizeof(kOtherBatch));
-  EXPECT_THROW(batch_size(), irs::SqlException);
-}
 
 TEST(panorama_writer_test, l1_and_small_dims_decline_the_rotation) {
   constexpr uint32_t d = 64;
@@ -3514,7 +3492,8 @@ TEST(scalar_quantizer_test, every_path_scores_the_decoded_rows) {
   constexpr size_t n = 37;
   constexpr size_t nq = 6;
   for (const auto quant :
-       {VectorQuantization::SQ4, VectorQuantization::USQ4,
+       {VectorQuantization::SQ8, VectorQuantization::USQ8,
+        VectorQuantization::SQ4, VectorQuantization::USQ4,
         VectorQuantization::FP16, VectorQuantization::BF16}) {
     for (const VectorMetric metric :
          {VectorMetric::L2Sqr, VectorMetric::InnerProduct}) {
@@ -3571,7 +3550,7 @@ TEST(scalar_quantizer_test, every_path_scores_the_decoded_rows) {
           some.front()->StartBlocks(some);
           const std::vector<score_t> floors(group, kNoPrune);
           std::vector<score_t> joint(group * n);
-          some.front()->ComputeBlocks(some, f.codes, floors, joint.data());
+          some.front()->ComputeBlocks(some, f.codes, floors, joint.data(), n);
           for (size_t i = 0; i < group * n; ++i) {
             ASSERT_EQ(joint[i], single[i])
               << static_cast<int>(quant) << " d " << d << " group " << group

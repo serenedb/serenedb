@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/synchronization/mutex.h>
-
 #include <cstdint>
 #include <deque>
 #include <iresearch/common/file_system.hpp>
@@ -42,7 +40,6 @@
 #include "iresearch/formats/index/term_dict_reader.hpp"
 #include "iresearch/formats/index/term_dict_single.hpp"
 #include "iresearch/formats/index/term_dict_store.hpp"
-#include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/piece_fields.hpp"
 #include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/formats/term_reader.hpp"
@@ -103,9 +100,6 @@ class SegmentReader final {
   const CentroidsTree* Centroids(field_id field) const noexcept;
 #ifndef IRESEARCH_NO_VECTOR
   const AnnEntries* Entries(field_id ann, const ColumnReader& list) const;
-  std::shared_ptr<const QuantizerStats> QuantStats(field_id ann,
-                                                   VectorQuantization quant,
-                                                   VectorMetric metric) const;
 #endif
   const PostingsReader& Postings() const noexcept { return _postings; }
   const SegmentNorms& Norms() const noexcept { return _norms; }
@@ -127,20 +121,6 @@ class SegmentReader final {
     uint32_t first = 0;
     uint32_t count = 0;
   };
-
-#ifndef IRESEARCH_NO_VECTOR
-  struct AnnCache {
-    Lazy<std::unique_ptr<const AnnEntries>> entries;
-    mutable absl::Mutex stats_mutex;
-    mutable std::shared_ptr<const QuantizerStats> stats
-      ABSL_GUARDED_BY(stats_mutex);
-    mutable VectorQuantization stats_quant ABSL_GUARDED_BY(stats_mutex) =
-      VectorQuantization::None;
-    mutable VectorMetric stats_metric ABSL_GUARDED_BY(stats_mutex) =
-      VectorMetric::L2Sqr;
-  };
-  const AnnCache* Cache(field_id ann) const noexcept;
-#endif
 
   void AddColumn(std::unique_ptr<const ColumnReader> column);
   void MakeReaders();
@@ -167,7 +147,8 @@ class SegmentReader final {
 #ifndef IRESEARCH_NO_VECTOR
   containers::FlatHashMap<field_id, std::unique_ptr<HnswIndex>> _hnsw;
   containers::FlatHashMap<field_id, std::unique_ptr<CentroidsTree>> _centroids;
-  containers::NodeHashMap<field_id, AnnCache> _ann;
+  containers::NodeHashMap<field_id, Lazy<std::unique_ptr<const AnnEntries>>>
+    _entries;
 #endif
 };
 

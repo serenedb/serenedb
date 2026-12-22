@@ -632,8 +632,7 @@ static std::unique_ptr<TableRef> BuildNearestJoin(const std::optional<JoinType> 
 		result->nearest_count = NumericCast<idx_t>(count);
 	}
 	result->nearest_order_type = distance_or_similarity;
-	result->nearest_approx = approx_or_exact.value_or(false);
-	result->nearest_default = !approx_or_exact;
+	result->nearest_approx = approx_or_exact.value_or(true);
 	result->ranking_expression = std::move(expression);
 	result->right = std::move(table_ref);
 	return std::move(result);

@@ -30,12 +30,25 @@
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/queries/hnsw_query.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
+namespace {
+
+std::vector<float> NormalizedQuery(std::span<const float> query,
+                                   VectorMetric metric, uint32_t d) {
+  std::vector<float> q{query.begin(), query.end()};
+  if (metric == VectorMetric::Cosine) {
+    std::vector<float> normalized(q.size());
+    duckdb::L2NormalizeOp::Operation(q.data(), normalized.data(), d);
+    q = std::move(normalized);
+  }
+  return q;
+}
+
+}  // namespace
 
 const HnswData& HnswIndex::Load(Parallel parallel) const {
   return _data.Get([&] {
@@ -151,8 +164,8 @@ QueryBuilder::ptr HnswIndex::PrepareSearch(const SegmentView& segment,
     SDB_ASSERT(prepared);
   }
   auto built = std::make_unique<HnswQuery>(
-    segment, data, opts, _meta.header, limits, ctx.boost, std::move(inner),
-    std::move(index_part), cache, opts.query);
+    segment, data, opts, _meta.header.record_size, limits, ctx.boost,
+    std::move(inner), std::move(index_part), cache);
   built->SetStats(ctx.Record());
   return built;
 }
@@ -169,17 +182,13 @@ AnnExactCodes HnswIndex::PrepareExact(const PrepareContext& ctx,
   if (!data.stats || data.codes.empty()) {
     return {};
   }
-  std::vector<float> normalized;
-  if (metric == VectorMetric::Cosine) {
-    normalized.resize(query.size());
-    ann::NormalizeQuery(query, normalized);
-    query = normalized;
-  }
-  const auto panorama = data.rotation ? RotateQuery(nullptr, data.rotation,
-                                                    data.byte_rotation, query)
-                                      : nullptr;
-  auto bound =
-    data.stats->MakeCodeBound(panorama ? panorama->rotated : query, metric);
+  const auto normalized = NormalizedQuery(query, metric, _meta.header.d);
+  const auto panorama =
+    data.rotation
+      ? RotateQuery(nullptr, data.rotation, data.byte_rotation, normalized)
+      : nullptr;
+  auto bound = data.stats->MakeCodeBound(
+    panorama ? panorama->rotated : normalized, metric);
   if (!bound) {
     return {};
   }

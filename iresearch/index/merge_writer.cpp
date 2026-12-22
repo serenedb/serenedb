@@ -114,9 +114,6 @@ void WriteFields(FieldSink& field_writer, const FlushState& flush_state,
       }
       continue;
     }
-    if (IsSubsetOf(IndexFeatures::Vec, meta.index_features)) {
-      continue;
-    }
     fields.SetProperties(
       MergedFieldProperties(meta.id, meta.index_features, merged_norm_ids));
     field_writer.write(meta.dict, fields);

@@ -107,7 +107,8 @@ void ScoreBlocks(benchmark::State& state, const irs::AnnInfo::Quantizer& quant,
   }
   for (auto _ : state) {
     if (joint) {
-      c.peers.front()->ComputeBlocks(c.peers, block, floors, out.data());
+      c.peers.front()->ComputeBlocks(c.peers, block, floors, out.data(),
+                                     records);
     } else {
       for (size_t q = 0; q < queries; ++q) {
         c.peers[q]->ComputeBlock(block, floors[q], out.data() + q * records);
@@ -127,6 +128,18 @@ void BM_Sq8Single(benchmark::State& state) {
 }
 void BM_Sq8Joint(benchmark::State& state) {
   ScoreBlocks(state, {.kind = SQ8}, true);
+}
+void BM_Sq8IpSingle(benchmark::State& state) {
+  ScoreBlocks(state, {.kind = SQ8}, false, irs::VectorMetric::InnerProduct);
+}
+void BM_Sq8IpJoint(benchmark::State& state) {
+  ScoreBlocks(state, {.kind = SQ8}, true, irs::VectorMetric::InnerProduct);
+}
+void BM_Usq8Single(benchmark::State& state) {
+  ScoreBlocks(state, {.kind = USQ8}, false);
+}
+void BM_Usq8Joint(benchmark::State& state) {
+  ScoreBlocks(state, {.kind = USQ8}, true);
 }
 void BM_PqSingle(benchmark::State& state) {
   ScoreBlocks(state, {.kind = PQ, .pq_m = 32}, false);
@@ -187,6 +200,10 @@ void BlockArgs(benchmark::internal::Benchmark* b) {
 
 BENCHMARK(BM_Sq8Single)->Apply(BlockArgs);
 BENCHMARK(BM_Sq8Joint)->Apply(BlockArgs);
+BENCHMARK(BM_Sq8IpSingle)->Apply(BlockArgs);
+BENCHMARK(BM_Sq8IpJoint)->Apply(BlockArgs);
+BENCHMARK(BM_Usq8Single)->Apply(BlockArgs);
+BENCHMARK(BM_Usq8Joint)->Apply(BlockArgs);
 BENCHMARK(BM_PqSingle)->Apply(BlockArgs);
 BENCHMARK(BM_PqJoint)->Apply(BlockArgs);
 BENCHMARK(BM_RaBitQSingle)->Apply(BlockArgs);

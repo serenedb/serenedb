@@ -108,11 +108,9 @@ static void PrepareDependentJoins(ClientContext &context, Binder &binder, std::u
 		dep_join->children.push_back(std::move(trig.children[1]));
 		op.children[i] = std::move(dep_join);
 	}
-#ifndef IRESEARCH_BENCH
 	if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
-		PlanSearchJoin(context, plan);
+		RunSearchJoin(context, plan);
 	}
-#endif
 }
 
 #ifdef D_ASSERT_IS_ENABLED

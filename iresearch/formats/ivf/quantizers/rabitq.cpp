@@ -581,47 +581,27 @@ class RaBitQuantizerReader final : public QuantizerReader {
   }
 
   void StartBlocks(std::span<QuantizerReader* const> readers) final {
-    if (_lay.row_major) {
-      return;
-    }
-    JoinLuts(
+    SDB_ASSERT(!_lay.row_major);
+    _joint.Start(
       readers, _lay.nsq,
-      [](const QuantizerReader& reader) {
-        return static_cast<const RaBitQuantizerReader&>(reader)
-          ._cur->Lut()
-          .Packed();
-      },
-      _joint);
+      [](const QuantizerReader& reader) -> const FastScanLut& {
+        return static_cast<const RaBitQuantizerReader&>(reader)._cur->Lut();
+      });
   }
 
   void ComputeBlocks(std::span<QuantizerReader* const> readers,
                      std::span<const byte_type> block,
-                     std::span<const score_t> thresholds, score_t* out) final {
-    if (_lay.row_major) {
-      QuantizerReader::ComputeBlocks(readers, block, thresholds, out);
-      return;
-    }
-    const size_t group_bytes = _lay.GroupBytes();
-    SDB_ASSERT(block.size() % group_bytes == 0);
-    const size_t groups = block.size() / group_bytes;
-    const size_t records = groups * kFastScanBbs;
-    const size_t lut_bytes = _lay.nsq * kFastScanKsub;
-    for (size_t first = 0; first < readers.size(); first += kFastScanQueries) {
-      const size_t nq = std::min(kFastScanQueries, readers.size() - first);
-      const uint8_t* joint = _joint.data() + first * lut_bytes;
-      for (size_t g = 0; g < groups; ++g) {
-        const byte_type* codes = block.data() + g * group_bytes;
-        faiss::accumulate_to_mem(static_cast<int>(nq), kFastScanBbs,
-                                 static_cast<int>(_lay.nsq), codes, joint,
-                                 _accu_multi.data());
-        for (size_t q = 0; q < nq; ++q) {
-          auto& peer = static_cast<RaBitQuantizerReader&>(*readers[first + q]);
-          peer.FinishGroup(codes, _accu_multi.data() + q * kFastScanBbs,
-                           peer.MetricThreshold(thresholds[first + q]),
-                           out + (first + q) * records + g * kFastScanBbs);
-        }
-      }
-    }
+                     std::span<const score_t> thresholds, score_t* out,
+                     size_t stride) final {
+    SDB_ASSERT(!_lay.row_major);
+    _joint.Score(readers.size(), block, _lay.GroupBytes(),
+                 [&](size_t q, const byte_type* codes, const uint16_t* accu,
+                     size_t first) {
+                   auto& peer = static_cast<RaBitQuantizerReader&>(*readers[q]);
+                   peer.FinishGroup(codes, accu,
+                                    peer.MetricThreshold(thresholds[q]),
+                                    out + q * stride + first);
+                 });
   }
 
  private:
@@ -766,8 +746,7 @@ class RaBitQuantizerReader final : public QuantizerReader {
   mutable std::vector<float> _fwht_scratch;
   std::array<float, kFastScanBbs> _rm_cs{};
   std::array<uint16_t, kFastScanBbs> _accu;
-  std::array<uint16_t, kFastScanQueries * kFastScanBbs> _accu_multi;
-  faiss::AlignedTable<uint8_t> _joint;
+  JointFastScan _joint;
 };
 
 template<VectorMetric M>

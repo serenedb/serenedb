@@ -89,7 +89,6 @@ struct AnnJoinLocalState final : VectorScanLocalState {
   irs::ann::BatchCollectors top;
   std::vector<std::vector<irs::ScoreDoc>> pools;
   std::vector<Candidate> candidates;
-  std::vector<Candidate> ahead;
   std::vector<irs::doc_id_t> hinted;
   std::vector<size_t> cursors;
   std::vector<std::vector<irs::score_t>> best;
@@ -206,9 +205,6 @@ void PrepareQueries(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
     count += row->length;
     if (vs.maxsim) {
       l.ends.push_back(count);
-    } else if (vs.metric == irs::VectorMetric::Cosine && !vs.exact) {
-      const auto query = std::span{l.vectors}.last(vs.dims);
-      irs::ann::NormalizeQuery(query, query);
     }
     l.rows.push_back(static_cast<uint32_t>(l.next_row));
   }
@@ -303,8 +299,8 @@ bool ByAddress(const Candidate& a, const Candidate& b) noexcept {
   return std::tie(a.segment, a.doc) < std::tie(b.segment, b.doc);
 }
 
-void HintRows(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
-              std::span<const Candidate> rows) {
+void HintRows(const AnnJoinGlobalState& g, AnnJoinLocalState& l) {
+  const auto& rows = l.candidates;
   for (size_t i = 0; i < rows.size();) {
     const auto segment = rows[i].segment;
     l.hinted.clear();
@@ -330,36 +326,25 @@ void Rescore(const AnnJoinGlobalState& g, AnnJoinLocalState& l) {
   const auto& vs = *g.scan.vector_scorer;
   const auto dist = irs::ResolveScoringDistance(vs.metric);
   const size_t d = vs.dims;
-  for (bool initial = true;; initial = false) {
-    const size_t take = initial ? g.k : kRescoreRound;
+  for (size_t take = g.k;; take = kRescoreRound) {
     l.candidates.clear();
-    l.ahead.clear();
     for (uint32_t q = 0; q < count; ++q) {
       const auto& pool = l.pools[q];
       const auto bar = RescoreBar(g, l, q);
-      const auto next = l.cursors[q] + take;
-      const auto end = std::min(pool.size(), next + kRescoreRound);
-      for (auto slot = l.cursors[q]; slot < end && pool[slot].score >= bar;
-           ++slot) {
-        auto& round = slot < next ? l.candidates : l.ahead;
-        round.push_back({.segment = pool[slot].segment_idx,
-                         .doc = pool[slot].doc,
-                         .slot = slot,
-                         .query = q});
-        if (slot < next) {
-          ++l.cursors[q];
-        }
+      auto& slot = l.cursors[q];
+      const auto end = std::min(pool.size(), slot + take);
+      for (; slot < end && pool[slot].score >= bar; ++slot) {
+        l.candidates.push_back({.segment = pool[slot].segment_idx,
+                                .doc = pool[slot].doc,
+                                .slot = slot,
+                                .query = q});
       }
     }
     if (l.candidates.empty()) {
       break;
     }
     absl::c_sort(l.candidates, ByAddress);
-    if (initial) {
-      HintRows(g, l, l.candidates);
-    }
-    absl::c_sort(l.ahead, ByAddress);
-    HintRows(g, l, l.ahead);
+    HintRows(g, l);
     for (size_t i = 0; i < l.candidates.size();) {
       const auto& first = l.candidates[i];
       auto* reader = l.Rescorer(g.scan, first.segment);

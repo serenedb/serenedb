@@ -181,13 +181,13 @@ void SegmentReader::Adopt(IndexInputs inputs, HnswBases& hnsw,
     missing();
     _hnsw.emplace(id, std::make_unique<HnswIndex>(std::move(entry), id, hnsw,
                                                   *_index_file));
-    _ann.try_emplace(id);
+    _entries.try_emplace(id);
   }
   for (const auto& [id, ivf] : meta.ivf) {
     missing();
     _centroids.emplace(id,
                        std::make_unique<CentroidsTree>(ivf, id, *_index_file));
-    _ann.try_emplace(id);
+    _entries.try_emplace(id);
   }
 #else
   SDB_ASSERT(meta.hnsw.empty() && meta.ivf.empty());
@@ -272,52 +272,18 @@ const CentroidsTree* SegmentReader::Centroids(
 }
 
 #ifndef IRESEARCH_NO_VECTOR
-const SegmentReader::AnnCache* SegmentReader::Cache(
-  field_id ann) const noexcept {
-  const auto it = _ann.find(ann);
-  return it == _ann.end() ? nullptr : &it->second;
-}
-
 const AnnEntries* SegmentReader::Entries(field_id ann,
                                          const ColumnReader& list) const {
-  if (list.Type().id() != duckdb::LogicalTypeId::LIST) {
+  const auto it = _entries.find(ann);
+  if (it == _entries.end() || list.Type().id() != duckdb::LogicalTypeId::LIST) {
     return nullptr;
   }
-  const auto* cache = Cache(ann);
-  if (!cache) {
-    return nullptr;
-  }
-  return cache->entries
+  return it->second
     .Get([&] {
       ReadContext ctx{*this};
       return std::make_unique<const AnnEntries>(list, ctx);
     })
     .get();
-}
-
-std::shared_ptr<const QuantizerStats> SegmentReader::QuantStats(
-  field_id ann, VectorQuantization quant, VectorMetric metric) const {
-  const auto* cache = Cache(ann);
-  const auto* tree = Centroids(ann);
-  if (!cache || !tree) {
-    return nullptr;
-  }
-  {
-    absl::ReaderMutexLock lock{&cache->stats_mutex};
-    if (cache->stats && cache->stats_quant == quant &&
-        cache->stats_metric == metric) {
-      return cache->stats;
-    }
-  }
-  duckdb::InputFileReader in{tree->File()};
-  in.Seek(tree->QuantStatsOffset());
-  auto stats =
-    ReadQuantizerStats(in, quant, static_cast<uint32_t>(tree->Dim()), metric);
-  absl::MutexLock lock{&cache->stats_mutex};
-  cache->stats = stats;
-  cache->stats_quant = quant;
-  cache->stats_metric = metric;
-  return stats;
 }
 #endif
 

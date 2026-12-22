@@ -57,6 +57,7 @@ std::unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, Replacemen
 std::unique_ptr<TableRef> ScanSearchIndex(ClientContext &context, ReplacementScanInput &input);
 std::unique_ptr<TableRef> ScanDocsTable(ClientContext &context, ReplacementScanInput &input);
 
+void RunSearchJoin(ClientContext &context, std::unique_ptr<LogicalOperator> &plan);
 void RunSearchConstantFolding(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 void RunSearchCallRewrite(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 void RunSearchScanFinish(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
@@ -65,11 +66,11 @@ void RunSpatialJoin(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> 
 void RunClickHousePushdown(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 bool RebindAfterPlanningError(ClientContext &context, const ErrorData &error);
 
+void PlanSearchJoin(ClientContext &context, std::unique_ptr<LogicalOperator> &plan);
 void FoldSearchConstants(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 void RewriteSearchCalls(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 void FinishSearchScans(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 
-void PlanSearchJoin(ClientContext &context, std::unique_ptr<LogicalOperator> &plan);
 void RunBuiltinPostBind(PlannerPassInput &input, BoundStatement &statement);
 GetSQLValueFunctionReturnType BindBuiltinSQLValue(PlannerPassInput &input, const std::string &column_name,
                                                   std::unique_ptr<ParsedExpression> &result);

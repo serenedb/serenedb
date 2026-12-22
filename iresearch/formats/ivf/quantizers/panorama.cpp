@@ -22,7 +22,6 @@
 #include <faiss/impl/Panorama.h>
 #include <faiss/utils/ordered_key_value.h>
 
-#include <iresearch/common/fault_points.hpp>
 #include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <optional>
@@ -31,13 +30,11 @@
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::quantizers {
 namespace {
 
 constexpr uint32_t kPanoramaLevelWidth = 32;
-constexpr uint32_t kPanoramaBatch = 32;
 
 constexpr size_t kPcaMinRows = 1024;
 constexpr size_t kPcaTrainRows = 4096;
@@ -45,7 +42,6 @@ constexpr size_t kPcaTrainRows = 4096;
 struct PanoramaStatsHeader {
   uint32_t n_levels;
   uint32_t d;
-  uint32_t batch_size;
 };
 
 constexpr uint32_t PanoramaLevels(uint32_t d) noexcept {
@@ -81,9 +77,7 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     }
     _rotation = TrainPcaRotation(vecs, n, _d);
     SDB_ASSERT(!_rotation.A.empty());
-    auto batch = kPanoramaBatch;
-    SDB_IF_FAILURE("irs::PanoramaOddBatch") { batch = 47; }
-    _pano = MakePanorama(_d, batch);
+    _pano = MakePanorama(_d, faiss::Panorama::kDefaultBatchSize);
     SDB_ASSERT(_pano->n_levels == PanoramaLevels(_d));
   }
 
@@ -143,11 +137,7 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     }
     const auto a = FloatSpan(_rotation.A);
     out.Write<uint64_t>(sizeof(PanoramaStatsHeader) + a.size());
-    out.Write(PanoramaStatsHeader{
-      .n_levels = PanoramaLevels(_d),
-      .d = _d,
-      .batch_size = static_cast<uint32_t>(_pano->batch_size),
-    });
+    out.Write(PanoramaStatsHeader{PanoramaLevels(_d), _d});
     out.WriteData(a.data(), a.size());
   }
 
@@ -184,24 +174,16 @@ template<VectorMetric M>
 class PanoramaQuantizerStats final : public QuantizerStats {
  public:
   PanoramaQuantizerStats(uint32_t d, std::span<const byte_type> stats) : _d{d} {
-    if (stats.empty()) {
+    const size_t want = size_t{d} * d * sizeof(float);
+    if (stats.size() < sizeof(PanoramaStatsHeader) + want) {
       return;
     }
     const auto header = ReadPodHeader<PanoramaStatsHeader>(stats);
-    if (stats.size() != sizeof(header) + size_t{d} * d * sizeof(float) ||
-        header.n_levels != PanoramaLevels(d) || header.d != d) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-                      ERR_MSG("Invalid Panorama statistics"));
+    if (header.n_levels != PanoramaLevels(d) || header.d != d) {
+      return;
     }
-    _rotation = stats.data() + sizeof(header);
+    _rotation = stats.data() + sizeof(PanoramaStatsHeader);
     _levels = header.n_levels;
-    _batch_size = header.batch_size;
-    if (_batch_size == 0 ||
-        uint64_t{_batch_size} * PanoramaRecordSize(d, _levels) >
-          std::numeric_limits<uint32_t>::max()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-                      ERR_MSG("Invalid Panorama batch size ", _batch_size));
-    }
   }
 
   VectorQuantization Kind() const noexcept final {
@@ -213,13 +195,11 @@ class PanoramaQuantizerStats final : public QuantizerStats {
 
   uint32_t Dim() const noexcept { return _d; }
   uint32_t Levels() const noexcept { return _levels; }
-  uint32_t BatchSize() const noexcept { return _batch_size; }
   const byte_type* Rotation() const noexcept { return _rotation; }
 
  private:
   uint32_t _d;
   uint32_t _levels = 0;
-  uint32_t _batch_size = 1;
   const byte_type* _rotation = nullptr;
 };
 
@@ -239,7 +219,7 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
     _query.resize(d);
     RotateVector(reinterpret_cast<const float*>(_stats->Rotation()),
                  query.data(), _query.data(), d);
-    _pano = MakePanorama(d, _stats->BatchSize());
+    _pano = MakePanorama(d, faiss::Panorama::kDefaultBatchSize);
     _cums.resize(_levels + 1);
     _pano->compute_query_cum_sums(_query.data(), _cums.data());
   }

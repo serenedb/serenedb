@@ -59,7 +59,7 @@ inline int16_t Attnum(const duckdb::ColumnDefinition& column) {
 
 template<typename Keys>
 auto Attnums(const duckdb::ColumnList& columns, const Keys& keys) {
-  return keys | std::views::transform([&columns](auto key) {
+  return keys | std::views::transform([&columns](const auto& key) {
            return Attnum(columns.GetColumn(key));
          });
 }

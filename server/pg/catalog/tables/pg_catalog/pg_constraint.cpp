@@ -70,7 +70,7 @@ struct ForeignKeyRow : ConstraintRow {
 
   auto Referenced(const SystemScan& scan) const {
     return Attnums(Target(scan).GetColumns(),
-                   As<duckdb::ForeignKeyConstraint>().info.pk_keys);
+                   As<duckdb::ForeignKeyConstraint>().pk_columns);
   }
 };
 
@@ -166,7 +166,7 @@ class PgConstraint final : public SystemTableScan<kPgConstraintSql> {
     }),
     Col<"conkey">([](const ForeignKeyRow& row) {
       return Attnums(row.table.GetColumns(),
-                     row.As<duckdb::ForeignKeyConstraint>().info.fk_keys);
+                     row.As<duckdb::ForeignKeyConstraint>().fk_columns);
     }));
 
   static constexpr auto kDomainCheck = Shape<kSql, const DomainConstraintRow>(

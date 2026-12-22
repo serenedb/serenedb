@@ -101,7 +101,8 @@ std::string RelationName(const Session& session,
 }
 
 template<typename Index>
-std::string ColumnName(const duckdb::TableCatalogEntry& table, Index index) {
+std::string ColumnName(const duckdb::TableCatalogEntry& table,
+                       const Index& index) {
   return QuoteIdentifier(
     table.GetColumns().GetColumn(index).Name().GetIdentifierName());
 }
@@ -241,15 +242,15 @@ std::string ForeignKeyDefinition(const Session& session,
                                  const duckdb::ForeignKeyConstraint& fk) {
   const auto& target = ReferencedTable(*session.transaction, table, fk);
   const auto columns = [](const duckdb::TableCatalogEntry& owner,
-                          std::span<const duckdb::PhysicalIndex> keys) {
+                          std::span<const duckdb::Identifier> keys) {
     return absl::StrJoin(keys, ", ",
-                         [&](std::string* out, duckdb::PhysicalIndex key) {
+                         [&](std::string* out, const duckdb::Identifier& key) {
                            out->append(ColumnName(owner, key));
                          });
   };
-  return absl::StrCat("FOREIGN KEY (", columns(table, fk.info.fk_keys),
+  return absl::StrCat("FOREIGN KEY (", columns(table, fk.fk_columns),
                       ") REFERENCES ", RelationName(session, target, false),
-                      "(", columns(target, fk.info.pk_keys), ")");
+                      "(", columns(target, fk.pk_columns), ")");
 }
 
 Definition ConstraintDefinition(const Session& session, int64_t oid) {

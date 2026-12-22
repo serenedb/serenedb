@@ -576,7 +576,7 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
   void ForeignKey(const duckdb::TableCatalogEntry& table,
                   const duckdb::ForeignKeyConstraint& fk) {
     if (Allows<"deptype">('a')) {
-      Columns(fk.oid, table, Attnums(table.GetColumns(), fk.info.fk_keys), 'a');
+      Columns(fk.oid, table, Attnums(table.GetColumns(), fk.fk_columns), 'a');
     }
     if (!Allows<"deptype">('n')) {
       return;
@@ -585,7 +585,7 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
     if (!Shows(target)) {
       return;
     }
-    const auto referenced = Attnums(target.GetColumns(), fk.info.pk_keys);
+    const auto referenced = Attnums(target.GetColumns(), fk.pk_columns);
     if (const auto* key = ReferencedKey(target, referenced)) {
       Depend(kPgConstraintTable, fk.oid, 0, kPgClassTable, key->index_oid, 0,
              'n');

@@ -2007,12 +2007,14 @@ std::string Linenoise::GetTemporaryDirectory() {
 bool Linenoise::EditBufferWithEditor(const char *editor) {
 	auto tmpdir = GetTemporaryDirectory();
 #ifndef WIN32
-	const auto temporary_file_name = absl::StrCat(tmpdir, "/serenedb.edit.", getpid(), ".sql");
+	auto temporary_file_name = absl::StrCat(tmpdir, "/serenedb.edit.XXXXXX.sql");
+	const int fd = mkstemps(temporary_file_name.data(), 4);
+	FILE *f = fd == -1 ? nullptr : fdopen(fd, "w");
 #else
 	const auto temporary_file_name = absl::StrCat(tmpdir, "serenedb.edit.", getpid(), ".sql");
-#endif
 
 	FILE *f = fopen(temporary_file_name.c_str(), "w+");
+#endif
 	if (!f) {
 		Log("could not open temporary file \"%s\": %s\n", temporary_file_name, strerror(errno));
 		Terminal::Beep();
@@ -2047,6 +2049,7 @@ bool Linenoise::EditBufferWithEditor(const char *editor) {
 
 	/* call editor */
 	if (!EditFileWithEditor(temporary_file_name, editor)) {
+		remove(temporary_file_name.c_str());
 		Terminal::Beep();
 		return false;
 	}

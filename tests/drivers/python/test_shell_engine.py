@@ -189,6 +189,43 @@ def test_safe_mode_starts_no_editor(tmp_path: Path) -> None:
     assert "\\e cannot be used in -safe mode" in output, output
 
 
+def test_only_the_user_reads_the_statement_in_the_editor(tmp_path: Path) -> None:
+    rights = tmp_path / "rights"
+    output = _interactive(
+        ["CREATE OR REPLACE SECRET (TYPE s3, SECRET 'x');", ".edit", ""],
+        env={"SDB_EDITOR": f"stat -c %a > {rights}", "TMPDIR": str(tmp_path)},
+    )
+    assert rights.read_text() == "600\n", output
+    assert list(tmp_path.iterdir()) == [rights], output
+
+
+def test_a_failed_editor_leaves_no_statement_behind(tmp_path: Path) -> None:
+    output = _interactive(
+        ["SELECT 1;", ".edit", ""],
+        env={"SDB_EDITOR": "false", "TMPDIR": str(tmp_path)},
+    )
+    assert list(tmp_path.iterdir()) == [], output
+
+
+def test_only_the_user_reads_the_files_that_the_shell_opens(tmp_path: Path) -> None:
+    rights = tmp_path / "rights"
+    opener = tmp_path / "bin" / "xdg-open"
+    opener.parent.mkdir()
+    opener.write_text(f'#!/bin/sh\nstat -c %a "$1" >> {rights}\nexit 1\n')
+    opener.chmod(0o755)
+    output = _interactive(
+        [
+            ".excel",
+            "SELECT 42;",
+            ".once -e",
+            "SELECT 42;",
+            "EXPLAIN ANALYZE (FORMAT WEB) SELECT 42;",
+        ],
+        env={"PATH": f"{opener.parent}:{os.environ['PATH']}", "TMP": str(tmp_path)},
+    )
+    assert rights.read_text() == "600\n600\n600\n", output
+
+
 @pytest.mark.parametrize("highlight", ["on", "off"])
 @pytest.mark.parametrize("shape", ["server", "cli"])
 def test_only_a_plan_taller_than_the_terminal_goes_through_the_pager(

@@ -1902,16 +1902,12 @@ void ShellState::ClearTempFile() {
 }
 
 /*
-** Create a new temp file name with the given suffix.
+** Create a new temp file with the given suffix.
 */
 void ShellState::NewTempFile(const char *zSuffix) {
 	ClearTempFile();
 	zTempFile.clear();
-	/* If db is an in-memory database then the TEMPFILENAME file-control
-	** will not work and we will need to fallback to guessing */
 	const char *zTemp;
-	uint64_t r;
-	GenerateRandomBytes(sizeof(r), &r);
 	zTemp = getenv("TEMP");
 	if (zTemp == 0)
 		zTemp = getenv("TMP");
@@ -1922,7 +1918,17 @@ void ShellState::NewTempFile(const char *zSuffix) {
 		zTemp = "/tmp";
 #endif
 	}
+#ifdef _WIN32
+	uint64_t r;
+	GenerateRandomBytes(sizeof(r), &r);
 	zTempFile = absl::StrCat(zTemp, "/temp", absl::Hex(r), ".", zSuffix);
+#else
+	zTempFile = absl::StrCat(zTemp, "/tempXXXXXX.", zSuffix);
+	const int fd = mkstemps(zTempFile.data(), strlen(zSuffix) + 1);
+	if (fd != -1) {
+		close(fd);
+	}
+#endif
 	if (zTempFile.empty()) {
 		Print(PrintOutput::STDERR, "out of memory\n");
 		ShellState::Exit(1);

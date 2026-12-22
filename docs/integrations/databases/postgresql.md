@@ -99,7 +99,7 @@ When you write a date before AD 1 to an attached table, the binary and text prot
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/write" />
 
-`DESCRIBE` and `sdb_columns()` show the default expressions reported by PostgreSQL. Those expressions may include PostgreSQL casts and functions.
+`DESCRIBE` and `sdb_columns()` show the default expressions reported by PostgreSQL. Those expressions may include PostgreSQL casts and functions. A table you copy with `COPY FROM DATABASE` keeps its rows but not these defaults.
 
 When an `INSERT` omits a column with a default reported by PostgreSQL, PostgreSQL evaluates the default for each row. An explicit `NULL` stays `NULL` in a nullable column.
 

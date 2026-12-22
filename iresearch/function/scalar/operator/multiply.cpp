@@ -42,16 +42,16 @@ static inline double PGTimestampRound(const double &j) {
 	return (std::nearbyint(((double)(j)) * Interval::MICROS_PER_SEC) / Interval::MICROS_PER_SEC);
 }
 
-// Taken from Postgres src.backend/utils/adt/timestamp.c:interval_mul
-template <>
-bool TryMultiplyOperator::Operation(interval_t left, double right, interval_t &result) {
-	double d = left.months * right;
+// Taken from Postgres src.backend/utils/adt/timestamp.c:interval_mul and interval_div
+template <typename Scale>
+static bool TryScaleInterval(interval_t left, Scale scale, interval_t &result) {
+	double d = scale(left.months);
 	if (std::isnan(d) || d < NumericLimits<int32_t>::Minimum() || d > NumericLimits<int32_t>::Maximum()) {
 		return false;
 	}
 	result.months = LossyNumericCast<int32_t>(d);
 
-	d = left.days * right;
+	d = scale(left.days);
 	if (std::isnan(d) || d < NumericLimits<int32_t>::Minimum() || d > NumericLimits<int32_t>::Maximum()) {
 		return false;
 	}
@@ -75,11 +75,11 @@ bool TryMultiplyOperator::Operation(interval_t left, double right, interval_t &r
 	 * TSROUND() is needed to more accurately produce whole numbers where
 	 * appropriate.
 	 */
-	double month_remainder = (left.months * right - result.months) * Interval::DAYS_PER_MONTH;
+	double month_remainder = (scale(left.months) - result.months) * Interval::DAYS_PER_MONTH;
 	month_remainder = PGTimestampRound(month_remainder);
 	auto day_remainder = LossyNumericCast<int32_t>(month_remainder);
 
-	double sec_remainder = (left.days * right - result.days + month_remainder - day_remainder) * Interval::SECS_PER_DAY;
+	double sec_remainder = (scale(left.days) - result.days + month_remainder - day_remainder) * Interval::SECS_PER_DAY;
 	sec_remainder = PGTimestampRound(sec_remainder);
 
 	/*
@@ -102,12 +102,21 @@ bool TryMultiplyOperator::Operation(interval_t left, double right, interval_t &r
 	if (!TryCast::Operation<int64_t, double>(left.micros, d)) {
 		return false;
 	}
-	d = std::nearbyint(d * right + sec_remainder * Interval::MICROS_PER_SEC);
+	d = std::nearbyint(scale(d) + sec_remainder * Interval::MICROS_PER_SEC);
 	if (std::isnan(d) || !TryCast::Operation<double, int64_t>(d, result.micros)) {
 		return false;
 	}
 
 	return true;
+}
+
+template <>
+bool TryMultiplyOperator::Operation(interval_t left, double right, interval_t &result) {
+	return TryScaleInterval(left, [right](double field) { return field * right; }, result);
+}
+
+bool TryDivideInterval(interval_t left, double right, interval_t &result) {
+	return TryScaleInterval(left, [right](double field) { return field / right; }, result);
 }
 
 template <>

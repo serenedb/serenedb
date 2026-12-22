@@ -22,7 +22,7 @@ namespace duckdb {
 //! Each wrapper's Operation method takes: (FUN, ValidityMask&, idx_t, ARGS...)
 struct VariadicLambdaWrapper {
 	template <class FUN, class RESULT_TYPE, class... ARGS>
-	static inline RESULT_TYPE Operation(FUN &fun, ValidityMask &mask, idx_t idx, ARGS... args) {
+	static inline RESULT_TYPE Operation(FUN &fun, ValidityMask &mask, idx_t idx, const ARGS &...args) {
 		if constexpr (std::is_same<decltype(fun(args...)), std::optional<RESULT_TYPE>>::value) {
 			auto result = fun(args...);
 			if (!result.has_value()) {
@@ -39,7 +39,7 @@ struct VariadicLambdaWrapper {
 template <class OP>
 struct VariadicStandardOperatorWrapper {
 	template <class FUN, class RESULT_TYPE, class... ARGS>
-	static inline RESULT_TYPE Operation(FUN &fun, ValidityMask &mask, idx_t idx, ARGS... args) {
+	static inline RESULT_TYPE Operation(FUN &fun, ValidityMask &mask, idx_t idx, const ARGS &...args) {
 		return OP::template Operation<ARGS..., RESULT_TYPE>(args...);
 	}
 };
@@ -47,12 +47,12 @@ struct VariadicStandardOperatorWrapper {
 template <class RESULT_TYPE, class FUN, class... ARGS>
 struct VariadicLambdaAdapter {
 	static constexpr bool ADDS_NULLS =
-	    std::is_same<std::invoke_result_t<FUN &, ARGS &...>, std::optional<RESULT_TYPE>>::value;
+	    std::is_same<std::invoke_result_t<FUN &, const ARGS &...>, std::optional<RESULT_TYPE>>::value;
 
 	explicit VariadicLambdaAdapter(FUN &fun_p) : fun(fun_p) {
 	}
 
-	inline RESULT_TYPE Operation(ValidityMask &mask, idx_t idx, ARGS... args) {
+	inline RESULT_TYPE Operation(ValidityMask &mask, idx_t idx, const ARGS &...args) {
 		return VariadicLambdaWrapper::template Operation<FUN, RESULT_TYPE, ARGS...>(fun, mask, idx, args...);
 	}
 
@@ -63,18 +63,18 @@ template <class RESULT_TYPE, class OP, class... ARGS>
 struct VariadicStandardAdapter {
 	static constexpr bool ADDS_NULLS = false;
 
-	inline RESULT_TYPE Operation(ValidityMask &, idx_t, ARGS... args) {
+	inline RESULT_TYPE Operation(ValidityMask &, idx_t, const ARGS &...args) {
 		return OP::template Operation<ARGS..., RESULT_TYPE>(args...);
 	}
 };
 
 template <class OP, class... ARGS>
 struct VariadicSelectAdapter {
-	inline bool Operation(ARGS... args) {
+	inline bool Operation(const ARGS &...args) {
 		return OP::Operation(args...);
 	}
 
-	inline bool OperationNoNull(ARGS... args) {
+	inline bool OperationNoNull(const ARGS &...args) {
 		return Operation(args...);
 	}
 };

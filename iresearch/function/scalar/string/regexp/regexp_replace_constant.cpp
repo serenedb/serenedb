@@ -33,7 +33,7 @@ void RegexpReplaceConstant::Execute(const Vector &strings, string_t replace, Reg
 	StringVector::AddHeapReference(result, strings);
 	std::string buffer;
 	duckdb_re2::StringPiece vec[10];
-	UnaryExecutor::Execute<string_t, string_t>(strings, result, [&](string_t input) {
+	UnaryExecutor::Execute<string_t, string_t>(strings, result, [&](const string_t &input) {
 		if (!rewrite_checked) {
 			std::string rewrite_error;
 			if (!re.CheckRewriteString(rewrite, &rewrite_error)) {

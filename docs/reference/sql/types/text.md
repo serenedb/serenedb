@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/data_types/text
-title: Text
+title: "Text type: VARCHAR, TEXT and strings"
+sidebar_label: Text
 description: "Store strings in VARCHAR columns, also called TEXT or STRING. Limit length with a CHECK constraint, pick a compression codec, and write special characters."
 split: headings
 sidebar_position: 2

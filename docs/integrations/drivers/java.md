@@ -1,13 +1,14 @@
 ---
 redirect_from:
     - /docs/clients/java
-title: Java
+title: "Connect to SereneDB from Java (JDBC)"
+sidebar_label: Java
 description: "Connect to SereneDB from Java with the PostgreSQL JDBC driver. Add the Maven dependency, run queries and bulk-load CSV files with CopyManager."
 sidebar_position: 2
 split: page
 ---
 
-# Java
+# Connect to SereneDB from Java (JDBC)
 
 SereneDB works with the standard [PostgreSQL JDBC driver](https://jdbc.postgresql.org/).
 

@@ -1,11 +1,12 @@
 ---
-title: PHP
+title: "Connect to SereneDB from PHP (PDO)"
+sidebar_label: PHP
 description: "Connect to SereneDB from PHP with PDO and its PostgreSQL driver. Install the extension, insert rows with prepared statements and read results."
 sidebar_position: 8
 split: page
 ---
 
-# PHP
+# Connect to SereneDB from PHP (PDO)
 
 SereneDB works with PHP's [PDO](https://www.php.net/manual/en/book.pdo.php) and its PostgreSQL driver, [PDO_PGSQL](https://www.php.net/manual/en/ref.pdo-pgsql.php).
 

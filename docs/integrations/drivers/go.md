@@ -1,11 +1,12 @@
 ---
-title: Go
+title: "Connect to SereneDB from Go (pgx, database/sql)"
+sidebar_label: Go
 description: "Connect to SereneDB from Go with pgx or with lib/pq through database/sql. Insert rows with parameters and read query results."
 sidebar_position: 4
 split: page
 ---
 
-# Go
+# Connect to SereneDB from Go (pgx, database/sql)
 
 SereneDB works with [pgx](https://pkg.go.dev/github.com/jackc/pgx/v5), a PostgreSQL driver for Go, and with [lib/pq](https://pkg.go.dev/github.com/lib/pq) through Go's `database/sql` package.
 

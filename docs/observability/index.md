@@ -1,5 +1,6 @@
 ---
-title: Observability
+title: "Observability: store and query telemetry"
+sidebar_label: Observability
 description: "Store OpenTelemetry logs, traces and metrics in SereneDB, search and query them with SQL, and move older telemetry to S3."
 split: page
 ---

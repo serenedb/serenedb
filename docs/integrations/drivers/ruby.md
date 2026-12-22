@@ -1,11 +1,12 @@
 ---
-title: Ruby
+title: "Connect to SereneDB from Ruby (pg gem)"
+sidebar_label: Ruby
 description: "Connect to SereneDB from Ruby with the pg gem. Install the gem, insert rows with bind parameters and read query results."
 sidebar_position: 9
 split: page
 ---
 
-# Ruby
+# Connect to SereneDB from Ruby (pg gem)
 
 SereneDB works with [pg](https://github.com/ged/ruby-pg), the Ruby interface to PostgreSQL.
 

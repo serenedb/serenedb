@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/security/privileges
-title: Privileges
+title: "Privileges: grant and revoke access"
+sidebar_label: Privileges
 description: "Grant and revoke privileges on tables, schemas and functions in SereneDB. Restrict access by column, transfer ownership and use predefined roles."
 sidebar_position: 4
 split: headings

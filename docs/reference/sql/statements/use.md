@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/use
-title: USE
+title: "USE: set the default database and schema"
+sidebar_label: USE
 description: "Set the default database and schema of a session with USE, and see how it changes search_path, current_database() and current_schema()."
 split: headings
 sidebar_position: 44

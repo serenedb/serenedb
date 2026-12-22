@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/functions/pattern_matching
     - /docs/sql/functions/regular_expressions
-title: Pattern matching
+title: "Pattern matching: LIKE and regex in SQL"
+sidebar_label: Pattern matching
 description: "Test text against a pattern with LIKE, SIMILAR TO, GLOB or a regex, and extract, replace or split text with regular expression functions."
 sidebar_position: 4
 split: headings

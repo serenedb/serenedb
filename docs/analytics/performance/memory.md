@@ -6,7 +6,8 @@ redirect_from:
     - /docs/preview/guides/performance/environment
     - /docs/stable/guides/performance/environment
     - /oom
-title: Memory
+title: "Server sizing: memory, CPU, disks and Linux"
+sidebar_label: Memory
 description: "Size the memory, CPU and disks of a SereneDB server, prepare its Linux system, and fix queries that run out of memory."
 sidebar_position: 3
 split: headings

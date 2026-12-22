@@ -216,13 +216,13 @@ SELECT 'function' AS kind, name, signature, summary, aliases, origin.path, page,
        origin.breadcrumb
 FROM fn_merged
 UNION ALL
-SELECT 'statement', title, title, summary, NULL, path, page, NULL, breadcrumb
+SELECT 'statement', split_part(title, ': ', 1), split_part(title, ': ', 1), summary, NULL, path, page, NULL, breadcrumb
 FROM d WHERE (starts_with(page, 'reference/sql/statements/')
               OR page IN ('reference/sql/select/index.md', 'analytics/performance/query-plans.md'))
    AND is_title_row
    AND NOT starts_with(page, 'reference/sql/statements/create-text-search-dictionary/')
 UNION ALL
-SELECT 'tokenizer', title, title, summary, NULL, path, page, NULL, breadcrumb
+SELECT 'tokenizer', split_part(title, ': ', 1), split_part(title, ': ', 1), summary, NULL, path, page, NULL, breadcrumb
 FROM d WHERE starts_with(page, 'reference/sql/statements/create-text-search-dictionary/') AND is_title_row
    AND page <> 'reference/sql/statements/create-text-search-dictionary/index.md'
 UNION ALL

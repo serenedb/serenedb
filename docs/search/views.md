@@ -4,7 +4,7 @@ redirect_from:
     - /docs/cookbook/search/indexing-views
 title: Inverted Index over Views
 sidebar_label: Index a view
-description: "Build an inverted index over a view of a table, a join or files, and search, rank and facet it. Learn how rows are identified, which columns are read live, and how REINDEX refreshes it."
+description: "Build an inverted index over a view of a table, a join or files, then search, rank and facet it. See how rows are identified and how REINDEX refreshes it."
 sidebar_position: 14
 split: headings
 ---

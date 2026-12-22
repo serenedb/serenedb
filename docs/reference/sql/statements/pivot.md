@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/pivot
-title: PIVOT
+title: "PIVOT: turn rows into columns"
+sidebar_label: PIVOT
 description: "Reshape rows into columns with PIVOT: one column per value of the ON column, filled by the USING aggregate and grouped by GROUP BY."
 split: headings
 sidebar_position: 34

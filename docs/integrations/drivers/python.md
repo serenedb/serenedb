@@ -1,13 +1,14 @@
 ---
 redirect_from:
     - /docs/clients/python
-title: Python
-description: "Connect to SereneDB from Python with psycopg 3, psycopg2 or SQLAlchemy. Install the driver, run queries and learn which PostgreSQL features behave differently."
+title: "Connect to SereneDB from Python (psycopg)"
+sidebar_label: Python
+description: "Connect to SereneDB from Python with psycopg 3, psycopg2 or SQLAlchemy: install the driver, run queries and see what differs from PostgreSQL."
 sidebar_position: 1
 split: page
 ---
 
-# Python
+# Connect to SereneDB from Python (psycopg)
 
 SereneDB works with [psycopg](https://www.psycopg.org/), Python's most popular PostgreSQL adapter. Both psycopg 3 and psycopg2 are supported.
 

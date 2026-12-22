@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/indexes/inverted/full-text-search
-title: Full-Text Search
+title: "Full-text search in SQL: phrases, fuzzy, prefix"
+sidebar_label: Full-Text Search
 description: "Search text columns of an inverted index with the @@ operator: phrases, prefix and fuzzy matches, and boolean queries. Highlight matches with ts_highlight."
 sidebar_position: 4
 split: headings

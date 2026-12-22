@@ -4,7 +4,7 @@ redirect_from:
     - /docs/cookbook/search/indexing-external-data
 title: Inverted Index over External Data
 sidebar_label: Search files and data lakes
-description: "Search Parquet, CSV, JSON or Iceberg data on local disk or S3 through an inverted index over a view, and refresh it with REINDEX. Attached PostgreSQL and ClickHouse tables work the same way."
+description: "Search Parquet, CSV, JSON or Iceberg files on disk or S3, and attached PostgreSQL or ClickHouse tables, through an inverted index over a view."
 sidebar_position: 15
 split: headings
 ---

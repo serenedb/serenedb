@@ -2,8 +2,9 @@
 redirect_from:
     - /docs/sql/expressions/cast
     - /docs/sql/data_types/typecasting
-title: "Casting: CAST, ::, TRY_CAST and implicit casts"
-description: "Convert a value to another data type with CAST(value AS type) or value::type, and use TRY_CAST to get NULL when a value doesn't convert. Lists the casts SereneDB applies on its own and the errors of failed casts."
+title: "SQL type casting: CAST, ::, TRY_CAST"
+sidebar_label: Casting
+description: "Convert a value to another type with CAST(value AS type) or value::type; TRY_CAST returns NULL instead of an error. Implicit casts listed."
 sidebar_position: 3
 split: headings
 ---

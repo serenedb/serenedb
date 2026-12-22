@@ -1,5 +1,6 @@
 ---
-title: Connect
+title: "Connect to SereneDB: psql, drivers, TLS"
+sidebar_label: Connect
 description: "Connect to SereneDB with psql or a PostgreSQL driver, write a connection string, and set up TLS and connection pools."
 sidebar_position: 3
 split: headings

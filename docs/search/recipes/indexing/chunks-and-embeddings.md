@@ -1,7 +1,7 @@
 ---
 redirect_from:
     - /docs/cookbook/search/chunks-and-embeddings
-title: "RAG Chunking Strategies: Split and Embed Text in SQL"
+title: "RAG chunking strategies in SQL"
 sidebar_label: Chunks and Embeddings
 sidebar_position: 4
 description: "Compare chunking strategies for RAG on 2,114 questions. Split documents by paragraph, sentence or word count in SQL, embed the chunks and search them."
@@ -10,7 +10,7 @@ split: page
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# RAG Chunking Strategies: Split and Embed Text in SQL
+# RAG chunking strategies in SQL
 
 Chunking splits long documents into passages and gives each passage its own embedding. A search then returns the passage that answers a question.
 

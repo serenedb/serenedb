@@ -2,7 +2,7 @@
 redirect_from:
     - /docs/cookbook/search/reciprocal-rank-fusion
 title: Reciprocal Rank Fusion
-description: "Combine BM25, fuzzy or vector rankings into one result list with Reciprocal Rank Fusion in SQL. Covers a query template, tuning and normalized-score fusion."
+description: "Combine BM25, fuzzy or vector rankings into one list with Reciprocal Rank Fusion in SQL: a query template, tuning and normalized-score fusion."
 sidebar_position: 4
 split: page
 ---

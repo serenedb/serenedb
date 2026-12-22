@@ -1346,13 +1346,12 @@ Decompressed DecompressStrings(const Decoder& decoder,
     return {};
   }
   sizes = sizes.first(strings);
-  const size_t written =
-    codes > in.size() ? kCorrupt
-    : in.size() - codes < kRunSlack
-      ? DecompressLastRun(decoder, in.data(), codes, sizes, gaps, run, out,
-                          capacity, ends)
-      : DecompressRun(decoder, in.data(), codes, sizes, gaps, run, out,
-                      capacity, ends);
+  const size_t written = codes > in.size() ? kCorrupt
+                         : in.size() - codes < kRunSlack
+                           ? DecompressLastRun(decoder, in.data(), codes, sizes,
+                                               gaps, run, out, capacity, ends)
+                           : DecompressRun(decoder, in.data(), codes, sizes,
+                                           gaps, run, out, capacity, ends);
   return {.strings = strings, .read = codes, .written = written};
 }
 

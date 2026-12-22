@@ -213,10 +213,9 @@ struct Scan : EntryScan {
       }
       fsst::CopyChunks(out + off, heap.data() + prefix_begins[id[i]], shared);
       const auto room = m.raw_len - off - shared;
-      const auto dec =
-        enc == 0
-          ? 0
-          : decoder.Decode(data.data() + enc_off, enc, out + off + shared, room);
+      const auto dec = enc == 0 ? 0
+                                : decoder.Decode(data.data() + enc_off, enc,
+                                                 out + off + shared, room);
       if (dec > room) [[unlikely]] {
         ThrowCorrupted("text", "entry is inconsistent");
       }
@@ -239,9 +238,8 @@ struct Scan : EntryScan {
       const auto done = decoder.DecodeBatch<false>(
         data.substr(enc_off), enc_end - enc_off, batch, strings, out + off,
         m.raw_len - off,
-        [&](uint32_t i) IRS_FORCE_INLINE {
-          return heap.data() + prefix_begins[id[i]];
-        },
+        [&](uint32_t i)
+          IRS_FORCE_INLINE { return heap.data() + prefix_begins[id[i]]; },
         [&](uint32_t i, std::string_view value)
           IRS_FORCE_INLINE { visit(e + i, value); });
       if (done.strings == 0) {

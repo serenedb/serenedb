@@ -256,8 +256,8 @@ class Decoder {
       if constexpr (!kChained) {
         head = simd::Load<Chunk>(prefix(i));
       }
-      head = Merge(head, simd::Load<Chunk>(out + begin),
-                   std::min(gaps[i], kChunk));
+      head =
+        Merge(head, simd::Load<Chunk>(out + begin), std::min(gaps[i], kChunk));
       heads[i] = head;
       begin = ends[i];
     }

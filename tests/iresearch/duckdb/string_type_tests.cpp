@@ -39,9 +39,9 @@ void ExpectHolds(const duckdb::string_t& value, std::string_view want) {
   ASSERT_EQ(want, value.AsView());
   ASSERT_EQ(want.size() <= kInlined, value.IsInlined());
   ASSERT_EQ(want.substr(0, duckdb::string_t::PREFIX_LENGTH),
-            std::string_view(value.GetPrefix(),
-                             std::min<size_t>(
-                               want.size(), duckdb::string_t::PREFIX_LENGTH)));
+            std::string_view(
+              value.GetPrefix(),
+              std::min<size_t>(want.size(), duckdb::string_t::PREFIX_LENGTH)));
   if (value.IsInlined()) {
     char padded[kInlined]{};
     std::memcpy(padded, want.data(), want.size());

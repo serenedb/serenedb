@@ -12,7 +12,7 @@
 #include "iresearch/common/serializer/encoding_util.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/checked_integer.hpp"
+#include "iresearch/common/operator/add.hpp"
 
 namespace duckdb {
 namespace variant {
@@ -35,9 +35,7 @@ public:
 	}
 	//! Adds len to offset, throwing if the running total would exceed what a uint32_t blob offset can represent.
 	static void AddBlobOffset(uint32_t &offset, uint32_t len) {
-		try {
-			offset = uinteger_t(offset) += len;
-		} catch (OutOfRangeException &) {
+		if (!TryAddOperator::Operation(offset, len, offset)) {
 			throw InvalidInputException(
 			    "Cannot convert value to VARIANT: encoded row size exceeds the maximum supported %u bytes",
 			    NumericLimits<uint32_t>::Maximum());

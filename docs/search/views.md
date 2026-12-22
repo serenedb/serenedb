@@ -216,7 +216,7 @@ Two caveats:
 - If an Iceberg table's indexed snapshot has left the table's history (rollback, snapshot expiration), the pass falls back to a full rebuild — no sequence comparison can see deletes that were undone.
 - An index that cannot re-derive row identity takes the rebuild road regardless of source: one built `WITH (store_pk = 'none')`, or over a view whose body caps rows with `LIMIT`.
 
-`sdb_reindex_runs()` returns the most recent passes over indexes on views, in the order they finished: up to [`sdb_reindex_history_size`](../reference/settings.md#logging-metrics-and-profiling) of them for all indexes together, 1024 by default. `trigger` is `job` for a `REINDEX` a job runs, such as the index's reindex job, and `manual` for any other. `action` is `rebuild`, `delta` or `up_to_date`; `files_added`, `files_changed` and `files_removed` count the source files the pass found added, changed and removed, and `files_rescanned` how many of the changed files it read again. The passes are kept in memory, so a restart empties the list. A second `REINDEX` right after the first finds nothing to do:
+`sdb_reindex_runs()` returns the most recent passes over indexes on views, in the order they finished: up to [`sdb_reindex_history_size`](../reference/settings.md#logging-metrics-and-profiling) of them for all indexes together, 1024 by default. `trigger` is `job` for a `REINDEX` a job runs, such as the index's reindex job, and `manual` for any other. `action` is `rebuild`, `delta` or `up_to_date`; `files_added`, `files_changed` and `files_removed` count the source files the pass found added, changed and removed, and `files_rescanned` how many of the changed files it read again. A pass that failed or was canceled has its `error` instead of these. The passes are kept in memory, so a restart empties the list. A second `REINDEX` right after the first finds nothing to do:
 
 <SqlLogicTest id="search/views/reindex_up_to_date" />
 
@@ -230,7 +230,7 @@ The job appears in `sdb_jobs()` with its run counters and last error, and the us
 
 <SqlLogicTest id="search/views/reindex_interval_job" />
 
-The job is persisted with the index, so the refresh survives server restarts. A failed pass (source unreachable, empty glob) leaves the index serving its last published state and is recorded as the job's last error; the next pass retries. The pass runs in its own session and reads **global** settings — apply options the source needs with `SET GLOBAL`; a manual `REINDEX` uses the calling session's settings. The job's [owner](../reference/sql/statements/create-job.md#security) is the owner of the indexed view, who has the `MAINTAIN` privilege `REINDEX` needs: `ALTER VIEW ... OWNER TO` passes the job to the new owner together with the index.
+The job is persisted with the index, so the refresh survives server restarts. A failed pass (source unreachable, empty glob) leaves the index serving its last published state and is recorded in `sdb_reindex_runs()` and as the job's last error; the next pass retries. The pass runs in its own session and reads **global** settings — apply options the source needs with `SET GLOBAL`; a manual `REINDEX` uses the calling session's settings. The job's [owner](../reference/sql/statements/create-job.md#security) is the owner of the indexed view, who has the `MAINTAIN` privilege `REINDEX` needs: `ALTER VIEW ... OWNER TO` passes the job to the new owner together with the index.
 
 ## Snapshot and isolation
 

@@ -82,8 +82,10 @@
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <optional>
 
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
@@ -150,7 +152,8 @@ struct ReindexRun {
   bool manual = false;
   duckdb::timestamp_t start;
   duckdb::timestamp_t finish;
-  ReindexOutcome outcome;
+  std::optional<ReindexOutcome> outcome;
+  std::string error;
 };
 
 utils::RunHistory<ReindexRun>& ReindexHistory() {
@@ -959,27 +962,6 @@ ReindexOutcome RunPass(duckdb::ClientContext& context,
   return RunRefresh(context, conn_ctx, target, *src, *manifest, observe);
 }
 
-ReindexOutcome RunClaimed(duckdb::ClientContext& context,
-                          ConnectionContext& conn_ctx,
-                          const ReindexTarget& target,
-                          const std::shared_ptr<search::Store>& storage,
-                          bool manual) {
-  const auto start = duckdb::Timestamp::GetCurrentTimestamp();
-  const auto outcome = RunPass(context, conn_ctx, target, storage);
-  const auto& index = *target.index;
-  ReindexHistory().Add({.database_oid = index.catalog.GetOid(),
-                        .index_oid = index.oid,
-                        .catalog = index.catalog.GetName(),
-                        .schema = index.ParentSchemaName(),
-                        .name = index.name,
-                        .manual = manual,
-                        .start = start,
-                        .finish = duckdb::Timestamp::GetCurrentTimestamp(),
-                        .outcome = outcome},
-                       ReindexHistorySize(context));
-  return outcome;
-}
-
 class ReindexSession {
  public:
   ReindexSession(std::string_view user, duckdb::idx_t role_id,
@@ -1000,50 +982,74 @@ class ReindexSession {
   SystemConnection _system;
 };
 
-ReindexOutcome RunReindex(duckdb::ClientContext& context,
-                          const std::string& name,
-                          std::vector<duckdb::Identifier> schema_path,
-                          const std::string& catalog_p) {
+ReindexOutcome RunAttempt(duckdb::ClientContext& context,
+                          ConnectionContext& conn_ctx,
+                          const ReindexTarget& target,
+                          const std::shared_ptr<search::Store>& storage) {
+  context.InterruptCheck();
+  ReindexSession session{conn_ctx.user(),          target.relation_owner,
+                         target.database,          target.database_id,
+                         conn_ctx.GetBackendPid(), conn_ctx};
+  session.Context().config.user_settings = context.config.user_settings;
+  session.Begin();
+  const auto current = ResolveTarget(session.Context(), target.name,
+                                     target.schema_path, target.database);
+  if (current.index->Storage() != storage) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                    ERR_MSG("index \"", target.name, "\" does not exist"));
+  }
+  return RunPass(session.Context(), session.Conn(), current, storage);
+}
+
+bool SourceMoved(const std::exception& error) {
+  const auto* sql = dynamic_cast<const irs::SqlException*>(&error);
+  return sql &&
+         sql->error().errcode == ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE;
+}
+
+void RunReindex(duckdb::ClientContext& context, const std::string& name,
+                std::vector<duckdb::Identifier> schema_path,
+                const std::string& catalog_p) {
   auto& conn_ctx = ConnectionContext::Get(context);
   const auto target =
     ResolveTarget(context, name, std::move(schema_path), catalog_p);
-  const auto storage = target.index->Storage();
+  const auto& index = *target.index;
+  const auto storage = index.Storage();
   if (!storage) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                     ERR_MSG("index \"", name, "\" does not exist"));
   }
-  catalog::ThrowIfReadOnly(target.index->catalog, "REINDEX");
+  catalog::ThrowIfReadOnly(index.catalog, "REINDEX");
   auto& progress = conn_ctx.Progress();
   progress.SetCommand(pg::ProgressCommand::Reindex);
   progress.SetPhase(pg::progress_phase::Reindex::WaitingForReindex);
   pg::ProgressMetrics::Set(progress.relid,
                            static_cast<int64_t>(target.relation_id));
   pg::ProgressMetrics::Set(progress.current_relid,
-                           static_cast<int64_t>(target.index->oid));
+                           static_cast<int64_t>(index.oid));
   const auto claim = storage->ClaimReindex(context);
   progress.SetPhase(pg::progress_phase::Reindex::Refreshing);
-  for (uint64_t attempt = 1;; ++attempt) {
-    context.InterruptCheck();
-    ReindexSession session{conn_ctx.user(),          target.relation_owner,
-                           target.database,          target.database_id,
-                           conn_ctx.GetBackendPid(), conn_ctx};
-    session.Context().config.user_settings = context.config.user_settings;
-    session.Begin();
-    const auto current = ResolveTarget(session.Context(), target.name,
-                                       target.schema_path, target.database);
-    if (current.index->Storage() != storage) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                      ERR_MSG("index \"", name, "\" does not exist"));
-    }
+  ReindexRun run{.database_oid = index.catalog.GetOid(),
+                 .index_oid = index.oid,
+                 .catalog = index.catalog.GetName(),
+                 .schema = index.ParentSchemaName(),
+                 .name = index.name,
+                 .manual = conn_ctx.job_depth == 0,
+                 .start = duckdb::Timestamp::GetCurrentTimestamp()};
+  absl::Cleanup record = [&] {
+    run.finish = duckdb::Timestamp::GetCurrentTimestamp();
+    ReindexHistory().Add(std::move(run), ReindexHistorySize(context));
+  };
+  for (uint64_t attempt = 1; !run.outcome; ++attempt) {
     try {
-      return RunClaimed(session.Context(), session.Conn(), current, storage,
-                        conn_ctx.job_depth == 0);
-    } catch (const irs::SqlException& ex) {
-      if (ex.error().errcode != ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
+      run.outcome = RunAttempt(context, conn_ctx, target, storage);
+    } catch (const std::exception& ex) {
+      if (!SourceMoved(ex)) {
+        run.error = irs::pg::ToSqlError(ex).errmsg;
         throw;
       }
       SDB_DEBUG(SEARCH, "reindex \"", name, "\" attempt ", attempt,
-                " retried: ", ex.message());
+                " retried: ", ex.what());
     }
   }
 }
@@ -1072,6 +1078,7 @@ std::unique_ptr<duckdb::FunctionData> ReindexRunsBind(
   add("files_changed", duckdb::LogicalType::BIGINT);
   add("files_removed", duckdb::LogicalType::BIGINT);
   add("files_rescanned", duckdb::LogicalType::BIGINT);
+  add("error", duckdb::LogicalType::VARCHAR);
   return nullptr;
 }
 
@@ -1126,16 +1133,19 @@ void ReindexRunsExecute(duckdb::ClientContext& context,
       count, duckdb::Value::TIMESTAMPTZ(duckdb::timestamp_tz_t{run.start}));
     output.data[col++].SetValue(
       count, duckdb::Value::TIMESTAMPTZ(duckdb::timestamp_tz_t{run.finish}));
-    output.data[col++].SetValue(count,
-                                duckdb::Value{ActionName(run.outcome.action)});
-    output.data[col++].SetValue(count,
-                                duckdb::Value::BIGINT(run.outcome.files_added));
+    const auto files = [&](int64_t ReindexOutcome::* number) {
+      return run.outcome ? duckdb::Value::BIGINT((*run.outcome).*number)
+                         : duckdb::Value{duckdb::LogicalType::BIGINT};
+    };
     output.data[col++].SetValue(
-      count, duckdb::Value::BIGINT(run.outcome.files_changed));
+      count, run.outcome ? duckdb::Value{ActionName(run.outcome->action)}
+                         : duckdb::Value{});
+    output.data[col++].SetValue(count, files(&ReindexOutcome::files_added));
+    output.data[col++].SetValue(count, files(&ReindexOutcome::files_changed));
+    output.data[col++].SetValue(count, files(&ReindexOutcome::files_removed));
+    output.data[col++].SetValue(count, files(&ReindexOutcome::files_rescanned));
     output.data[col++].SetValue(
-      count, duckdb::Value::BIGINT(run.outcome.files_removed));
-    output.data[col++].SetValue(
-      count, duckdb::Value::BIGINT(run.outcome.files_rescanned));
+      count, run.outcome ? duckdb::Value{} : duckdb::Value{run.error});
     ++count;
   }
   output.SetCardinalityUnsafe(count);

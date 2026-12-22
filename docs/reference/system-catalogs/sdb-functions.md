@@ -402,7 +402,7 @@ The `sdb_profiling_settings()` macro returns the current profiling-related setti
 
 ## `sdb_reindex_runs`
 
-The `sdb_reindex_runs()` function returns the most recent passes over [indexes on views](../../search/views.md), in the order they finished: up to [`sdb_reindex_history_size`](../../reference/settings.md#logging-metrics-and-profiling) passes for all indexes together, 1024 by default. The passes are kept in memory, so a restart empties the list.
+The `sdb_reindex_runs()` function returns the most recent passes over [indexes on views](../../search/views.md), in the order they finished: up to [`sdb_reindex_history_size`](../../reference/settings.md#logging-metrics-and-profiling) passes for all indexes together, 1024 by default. A pass that failed or was canceled is in the list too, with its `error`. The passes are kept in memory, so a restart empties the list.
 
 | Column            | Description                                                                          | Type          |
 | :---------------- | :----------------------------------------------------------------------------------- | :------------ |
@@ -412,11 +412,12 @@ The `sdb_reindex_runs()` function returns the most recent passes over [indexes o
 | `trigger`         | `job` for a `REINDEX` a job runs, such as the index's reindex job, else `manual`.    | `VARCHAR`     |
 | `start_time`      | When the pass started.                                                               | `TIMESTAMPTZ` |
 | `finish_time`     | When the pass finished.                                                              | `TIMESTAMPTZ` |
-| `action`          | `rebuild`, `delta` or `up_to_date`.                                                  | `VARCHAR`     |
-| `files_added`     | The source files the pass found added.                                               | `BIGINT`      |
-| `files_changed`   | The source files the pass found changed.                                             | `BIGINT`      |
-| `files_removed`   | The source files the pass found removed.                                             | `BIGINT`      |
-| `files_rescanned` | The changed files the pass read again.                                               | `BIGINT`      |
+| `action`          | `rebuild`, `delta` or `up_to_date`, `NULL` for a failed pass.                        | `VARCHAR`     |
+| `files_added`     | The source files the pass found added, `NULL` for a failed pass.                     | `BIGINT`      |
+| `files_changed`   | The source files the pass found changed, `NULL` for a failed pass.                   | `BIGINT`      |
+| `files_removed`   | The source files the pass found removed, `NULL` for a failed pass.                   | `BIGINT`      |
+| `files_rescanned` | The changed files the pass read again, `NULL` for a failed pass.                     | `BIGINT`      |
+| `error`           | The error of a failed pass, `NULL` for a successful one.                             | `VARCHAR`     |
 
 ## `sdb_schemas`
 

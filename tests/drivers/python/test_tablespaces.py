@@ -1304,6 +1304,39 @@ def test_a_view_index_its_store_refuses_fails_and_can_be_created_again(
             server.stop()
 
 
+def test_a_reindex_its_store_refuses_names_the_index_and_keeps_its_rows(
+        tmp_path: Path) -> None:
+    location = f"s3://bucket/reindex-{tmp_path.name}"
+    source = tmp_path / "notes.parquet"
+    with FakeS3() as fake:
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
+                           location)
+            with server.connect() as conn:
+                _create_view_index(conn, source)
+                conn.execute("COPY (SELECT 3 AS id, 'red fox' AS body) "
+                             f"TO '{source}' (FORMAT PARQUET)")
+                fake.put_error = "AccessDenied"
+                with pytest.raises(psycopg.Error,
+                                   match="failed to flush index 'notes'"):
+                    conn.execute("REINDEX INDEX notes")
+                fake.put_error = None
+                assert conn.execute(
+                    "SELECT id, body FROM notes ORDER BY id").fetchall() == [
+                        (1, "quick brown fox"), (2, "lazy dog")]
+                conn.execute("REINDEX INDEX notes")
+                assert conn.execute("SELECT id, body FROM notes").fetchall() == [
+                    (3, "red fox")]
+                assert conn.execute(
+                    "SELECT action, error LIKE 'failed to flush index ''notes''%' "
+                    "FROM sdb_reindex_runs() ORDER BY finish_time").fetchall() == [
+                        (None, True), ("delta", None)]
+        finally:
+            server.stop()
+
+
 def test_a_failed_copy_to_s3_leaves_no_object(tmp_path: Path) -> None:
     with FakeS3() as fake:
         server = _Server(tmp_path / "data")

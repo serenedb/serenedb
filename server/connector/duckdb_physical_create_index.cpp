@@ -240,6 +240,7 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
                               "\" vanished mid-refresh"));
     }
     created_id = created->oid;
+    state->index_name = created->name.GetIdentifierName();
   } else {
     const auto transaction =
       _schema_entry.ParentCatalog().GetCatalogTransaction(context);

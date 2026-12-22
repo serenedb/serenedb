@@ -91,8 +91,9 @@ public:
 	                          idx_t chunk_idx, bool init_heap);
 	static void RecomputeHeapPointers(Vector &old_heap_ptrs, const SelectionVector &old_heap_sel,
 	                                  const data_ptr_t row_locations[], Vector &new_heap_ptrs, const idx_t offset,
-	                                  const idx_t count, const TupleDataLayout &layout, const idx_t base_col_offset,
-	                                  const bool new_heap_is_readable = true);
+	                                  const idx_t count, const TupleDataLayout &layout, const idx_t base_col_offset);
+	static void VerifyStrings(const TupleDataLayout &layout, const data_ptr_t row_locations[], const idx_t offset,
+	                          const idx_t count, const idx_t base_col_offset);
 	static void FindHeapPointers(TupleDataChunkState &chunk_state, SelectionVector &not_found, idx_t &not_found_count,
 	                             const TupleDataLayout &layout, const idx_t base_col_offset);
 	//! Releases or stores any handles in the management state that are no longer required

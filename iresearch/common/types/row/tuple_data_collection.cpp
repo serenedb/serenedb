@@ -540,6 +540,7 @@ void TupleDataCollection::CopyRows(TupleDataChunkState &chunk_state, TupleDataCh
 		// Recompute pointers after copying the data
 		TupleDataAllocator::RecomputeHeapPointers(input.heap_locations, append_sel, target_locations,
 		                                          chunk_state.heap_locations, 0, append_count, layout, 0);
+		TupleDataAllocator::VerifyStrings(layout, target_locations, 0, append_count, 0);
 	}
 }
 

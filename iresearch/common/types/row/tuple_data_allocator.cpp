@@ -323,6 +323,7 @@ void TupleDataAllocator::InitializeChunkStateInternal(TupleDataPinState &pin_sta
 					                     count_t(next));
 					RecomputeHeapPointers(old_heap_ptrs, *ConstantVector::ZeroSelectionVector(), row_locations,
 					                      new_heap_ptrs, offset, next, layout, 0);
+					VerifyStrings(layout, row_locations, offset, next, 0);
 					base_heap_ptr.store(new_base_heap_ptr, std::memory_order_release);
 				}
 			}
@@ -342,25 +343,31 @@ void TupleDataAllocator::InitializeChunkStateInternal(TupleDataPinState &pin_sta
 	D_ASSERT(offset <= STANDARD_VECTOR_SIZE);
 }
 
-static inline void VerifyStrings(const TupleDataLayout &layout, const LogicalTypeId type_id,
-                                 const data_ptr_t row_locations[], const idx_t col_idx, const idx_t base_col_offset,
-                                 const idx_t col_offset, const idx_t offset, const idx_t count) {
+void TupleDataAllocator::VerifyStrings(const TupleDataLayout &layout, const data_ptr_t row_locations[],
+                                       const idx_t offset, const idx_t count, const idx_t base_col_offset) {
 #ifdef D_ASSERT_IS_ENABLED
-	if (type_id != LogicalTypeId::VARCHAR) {
-		return;
-	}
-	idx_t entry_idx;
-	idx_t idx_in_entry;
-	ValidityBytes::GetEntryIndex(col_idx, entry_idx, idx_in_entry);
-	for (idx_t i = 0; i < count; i++) {
-		const auto &row_location = row_locations[offset + i] + base_col_offset;
-		const auto valid =
-		    layout.CannotHaveNull() ||
-		    ValidityBytes::RowIsValid(
-		        ValidityBytes(row_location, layout.ColumnCount()).GetValidityEntryUnsafe(entry_idx), idx_in_entry);
-		if (valid) {
-			auto recomputed_string = Load<string_t>(row_location + col_offset);
-			recomputed_string.Verify();
+	for (const auto &col_idx : layout.GetVariableColumns()) {
+		const auto &type = layout.GetTypes()[col_idx];
+		const auto col_offset = layout.GetOffsets()[col_idx];
+		if (type.InternalType() == PhysicalType::STRUCT) {
+			VerifyStrings(layout.GetStructLayout(col_idx), row_locations, offset, count, base_col_offset + col_offset);
+			continue;
+		}
+		if (type.id() != LogicalTypeId::VARCHAR) {
+			continue;
+		}
+		idx_t entry_idx;
+		idx_t idx_in_entry;
+		ValidityBytes::GetEntryIndex(col_idx, entry_idx, idx_in_entry);
+		for (idx_t i = 0; i < count; i++) {
+			const auto &row_location = row_locations[offset + i] + base_col_offset;
+			const auto valid =
+			    layout.CannotHaveNull() ||
+			    ValidityBytes::RowIsValid(
+			        ValidityBytes(row_location, layout.ColumnCount()).GetValidityEntryUnsafe(entry_idx), idx_in_entry);
+			if (valid) {
+				Load<string_t>(row_location + col_offset).Verify();
+			}
 		}
 	}
 #endif
@@ -376,7 +383,7 @@ static inline void MoveHeapPointer(const data_ptr_t location, const data_ptr_t o
 void TupleDataAllocator::RecomputeHeapPointers(Vector &old_heap_ptrs, const SelectionVector &old_heap_sel,
                                                const data_ptr_t row_locations[], Vector &new_heap_ptrs,
                                                const idx_t offset, const idx_t count, const TupleDataLayout &layout,
-                                               const idx_t base_col_offset, const bool new_heap_is_readable) {
+                                               const idx_t base_col_offset) {
 	const auto old_heap_locations = FlatVector::GetData<data_ptr_t>(old_heap_ptrs);
 
 	UnifiedVectorFormat new_heap_data;
@@ -417,9 +424,6 @@ void TupleDataAllocator::RecomputeHeapPointers(Vector &old_heap_ptrs, const Sele
 					MoveHeapPointer(string_location + string_t::HEADER_SIZE, old_heap_ptr, new_heap_ptr);
 				}
 			}
-			if (new_heap_is_readable) {
-				VerifyStrings(layout, type.id(), row_locations, col_idx, base_col_offset, col_offset, offset, count);
-			}
 			break;
 		}
 		case PhysicalType::LIST:
@@ -446,7 +450,7 @@ void TupleDataAllocator::RecomputeHeapPointers(Vector &old_heap_ptrs, const Sele
 			const auto &struct_layout = layout.GetStructLayout(col_idx);
 			if (!struct_layout.AllConstant()) {
 				RecomputeHeapPointers(old_heap_ptrs, old_heap_sel, row_locations, new_heap_ptrs, offset, count,
-				                      struct_layout, base_col_offset + col_offset, new_heap_is_readable);
+				                      struct_layout, base_col_offset + col_offset);
 			}
 			break;
 		}

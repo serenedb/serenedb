@@ -106,6 +106,7 @@ These operations may change the order of rows:
 - `JOIN`
 - `UNION`
 - `USING SAMPLE`
+- `WHERE` with a subquery such as `IN (SELECT ...)` or `EXISTS`, with `= ANY` over an array, or with a long `IN` list
 - Aggregation over the whole table: [order-sensitive aggregate functions](../sql/functions/aggregates.md#order-by-clause-in-aggregate-functions) receive their rows in any order, unless the function call has its own `ORDER BY`
 - `GROUP BY`, for its input and its output
 - `ORDER BY`, because rows with equal sort keys can come back in any order (the sort is not [stable](https://en.wikipedia.org/wiki/Stable_algorithm))

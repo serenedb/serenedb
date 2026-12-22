@@ -1,6 +1,7 @@
 #include "iresearch/parallel/pipeline_executor.hpp"
 
 #include "iresearch/common/limits.hpp"
+#include "iresearch/common/numeric_utils.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/main/client_context.hpp"
 
@@ -65,7 +66,7 @@ PipelineExecutor::PipelineExecutor(ClientContext &context_p, Pipeline &pipeline_
 		if (current_operator.IsSink() && current_operator.sink_state->state == SinkFinalizeType::NO_OUTPUT_POSSIBLE) {
 			// one of the operators has already figured out no output is possible
 			// we can skip executing the pipeline
-			FinishProcessing(NumericCastUnsafe<int32_t>(i + 1));
+			FinishProcessing(UnsafeNumericCast<int32_t>(i + 1));
 		}
 	}
 	InitializeChunk(final_chunk);
@@ -156,7 +157,7 @@ void PipelineExecutor::Reset() {
 		}
 
 		if (current_operator.IsSink() && current_operator.sink_state->state == SinkFinalizeType::NO_OUTPUT_POSSIBLE) {
-			FinishProcessing(NumericCastUnsafe<int32_t>(i + 1));
+			FinishProcessing(UnsafeNumericCast<int32_t>(i + 1));
 		}
 	}
 

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: This test triggers the http prefetch mechanism.
@@ -48,6 +45,7 @@ CREATE TABLE test as SELECT * from 's3://test-bucket/${__DATABASE__}/skip_delay.
 query
 SELECT COUNT(*) FROM test;
 ----
+count
 0
 
 # The filter returns no rows. Require actual requests carrying SereneDB's advertised User-Agent.
@@ -58,4 +56,5 @@ SELECT count(*) > 0, count(*) FILTER (
 )
 FROM sdb_logs_parsed('HTTP')
 ----
+?column?	count
 t	0

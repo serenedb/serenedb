@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Copy small csv/parquet files from and to S3.
@@ -39,6 +36,7 @@ CREATE TABLE web_page as (SELECT * FROM "${TEST_RESOURCES}/duckdb/data/csv/real/
 query rowsort
 SELECT * FROM web_page LIMIT 10;
 ----
+column00	column01	column02	column03	column04	column05	column06	column07	column08	column09	column10	column11	column12	column13
 1	AAAAAAAABAAAAAAA	1997-09-03	NULL	2450810	2452620	Y	98539	http://www.foo.com	welcome	2531	8	3	4
 10	AAAAAAAAKAAAAAAA	1997-09-03	1999-09-03	NULL	2452623	N	NULL	http://www.foo.com	NULL	NULL	NULL	NULL	NULL
 2	AAAAAAAACAAAAAAA	1997-09-03	2000-09-02	2450814	2452580	N	NULL	http://www.foo.com	protected	1564	4	3	1
@@ -57,6 +55,7 @@ COPY web_page TO 's3://test-bucket/${__DATABASE__}/multipart/web_page.parquet' (
 query rowsort
 SELECT * FROM "s3://test-bucket/${__DATABASE__}/multipart/web_page.parquet" LIMIT 10;
 ----
+column00	column01	column02	column03	column04	column05	column06	column07	column08	column09	column10	column11	column12	column13
 1	AAAAAAAABAAAAAAA	1997-09-03	NULL	2450810	2452620	Y	98539	http://www.foo.com	welcome	2531	8	3	4
 10	AAAAAAAAKAAAAAAA	1997-09-03	1999-09-03	NULL	2452623	N	NULL	http://www.foo.com	NULL	NULL	NULL	NULL	NULL
 2	AAAAAAAACAAAAAAA	1997-09-03	2000-09-02	2450814	2452580	N	NULL	http://www.foo.com	protected	1564	4	3	1
@@ -80,11 +79,13 @@ SELECT count(*) > 0, count(*) FILTER (
 )
 FROM sdb_logs_parsed('HTTP')
 ----
+?column?	count
 t	0
 
 query rowsort
 SELECT * FROM "s3://test-bucket/${__DATABASE__}/multipart/web_page.csv" LIMIT 10;
 ----
+column00	column01	column02	column03	column04	column05	column06	column07	column08	column09	column10	column11	column12	column13
 1	AAAAAAAABAAAAAAA	1997-09-03	NULL	2450810	2452620	Y	98539	http://www.foo.com	welcome	2531	8	3	4
 10	AAAAAAAAKAAAAAAA	1997-09-03	1999-09-03	NULL	2452623	N	NULL	http://www.foo.com	NULL	NULL	NULL	NULL	NULL
 2	AAAAAAAACAAAAAAA	1997-09-03	2000-09-02	2450814	2452580	N	NULL	http://www.foo.com	protected	1564	4	3	1

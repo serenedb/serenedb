@@ -56,9 +56,9 @@ onlyif plain=TRUE
 statement error
 INSERT INTO dates VALUES (DATE '4714-11-23 (BC)');
 ----
-db error: ERROR: Failed to execute query "INSERT INTO "public"."dates"  VALUES ('4714-11-23 (BC)')": ERROR:  date out of range: "4714-11-23 (BC)"
-LINE 1: INSERT INTO "public"."dates"  VALUES ('4714-11-23 (BC)')
-                                              ^
+db error: ERROR: Failed to execute query "INSERT INTO "public"."dates" VALUES ('4714-11-23 (BC)')": ERROR:  date out of range: "4714-11-23 (BC)"
+LINE 1: INSERT INTO "public"."dates" VALUES ('4714-11-23 (BC)')
+                                             ^
 
 
 statement count 1
@@ -83,9 +83,9 @@ onlyif plain=TRUE
 statement error
 INSERT INTO dates VALUES (DATE '5877642-06-25 (BC)');
 ----
-db error: ERROR: Failed to execute query "INSERT INTO "public"."dates"  VALUES ('5877642-06-25 (BC)')": ERROR:  date out of range: "5877642-06-25 (BC)"
-LINE 1: INSERT INTO "public"."dates"  VALUES ('5877642-06-25 (BC)')
-                                              ^
+db error: ERROR: Failed to execute query "INSERT INTO "public"."dates" VALUES ('5877642-06-25 (BC)')": ERROR:  date out of range: "5877642-06-25 (BC)"
+LINE 1: INSERT INTO "public"."dates" VALUES ('5877642-06-25 (BC)')
+                                             ^
 
 
 statement error date out of range

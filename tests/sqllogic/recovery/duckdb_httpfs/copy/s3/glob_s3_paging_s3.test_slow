@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test globbing of a large number of parquet files to test the paging mechanism
@@ -75,6 +72,7 @@ foreach format parquet csv
 query
 select sum(column0) from 's3://test-bucket/${__DATABASE__}/parquet_glob_s3_paging/paging/t*.${format}'
 ----
+sum
 500500
 
 endloop
@@ -99,6 +97,7 @@ loop i 0 2
 query
 select sum(column0) from 's3://test-bucket/${__DATABASE__}/parquet_glob_s3_paging/paging/t*.${format}'
 ----
+sum
 500500
 
 endloop
@@ -120,11 +119,13 @@ SET s3_allow_recursive_globbing = ${s3_allow_recursive_globs}
 query
 SELECT count(*) FROM glob('s3://test-bucket/${__DATABASE__}/parquet_glob*/some-non-existent-folder/*');
 ----
+count
 0
 
 query
 SELECT count(*) FROM glob('s3://test-bucket/${__DATABASE__}/parquet_glob*/paging/*');
 ----
+count
 2002
 
 endloop
@@ -137,6 +138,7 @@ SELECT count(*) > 0, count(*) FILTER (
 )
 FROM sdb_logs_parsed('HTTP')
 ----
+?column?	count
 t	0
 
 # Recursive listing probes the dense prefix and two directory levels, then
@@ -145,6 +147,7 @@ t	0
 query
 FROM (FROM sdb_logs_parsed('HTTP') SELECT count(*), sum(request.type == 'HEAD') head, sum(request.type == 'GET') get, sum(request.type == 'POST') post, sum(request.type == 'PUT') put GROUP BY context_id ORDER BY context_id) WHERE post == 0;
 ----
+count	head	get	post	put
 3	0	3	0	0
 6	0	6	0	0
 3	0	3	0	0

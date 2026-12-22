@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 # description: Test lateral join
 
 statement ok
@@ -16,6 +13,7 @@ INSERT INTO integers VALUES (1), (2), (3), (NULL);
 query
 SELECT * FROM integers, (SELECT [i + 1]) t(k), (SELECT UNNEST(k)) t2(l) ORDER BY i;
 ----
+i	k	l
 NULL	{NULL}	NULL
 1	{2}	2
 2	{3}	3
@@ -25,6 +23,7 @@ NULL	{NULL}	NULL
 query
 SELECT * FROM integers, LATERAL (SELECT [i + 1]) t(k), LATERAL (SELECT UNNEST(k)) t2(l) ORDER BY i;
 ----
+i	k	l
 NULL	{NULL}	NULL
 1	{2}	2
 2	{3}	3
@@ -34,6 +33,7 @@ NULL	{NULL}	NULL
 query
 SELECT * FROM integers CROSS JOIN LATERAL (SELECT [i + 1]) t(k) CROSS JOIN LATERAL (SELECT UNNEST(k)) t2(l) ORDER BY i;
 ----
+i	k	l
 NULL	{NULL}	NULL
 1	{2}	2
 2	{3}	3
@@ -43,6 +43,7 @@ NULL	{NULL}	NULL
 query
 SELECT * FROM integers, (SELECT integers) ORDER BY i
 ----
+i	integers
 NULL	()
 1	(1)
 2	(2)
@@ -52,6 +53,7 @@ NULL	()
 query
 SELECT * FROM integers, LATERAL (SELECT integers.*) t2(k) ORDER BY i;
 ----
+i	k
 NULL	NULL
 1	1
 2	2

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -62,6 +59,7 @@ SET enable_external_file_cache = true;
 query
 SELECT pg_backup_start('tpch') IS NOT NULL;
 ----
+?column?
 t
 
 system ok
@@ -83,7 +81,10 @@ USE db;
 query
 SELECT database_name, readonly FROM sdb_databases() WHERE database_name = current_database();
 ----
+database_name	readonly
 db	t
+
+control comparemode duckdb
 
 # The loop bound is exclusive, so 10 includes query 9.
 loop i 1 10
@@ -103,6 +104,8 @@ PRAGMA tpch(${i})
 <FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q${i}.csv
 
 endloop
+
+control comparemode exact
 
 statement ok
 USE ${__DATABASE__};
@@ -126,9 +129,11 @@ SELECT count(DISTINCT split_part(request.url, '?', 1)) FILTER (WHERE request.typ
        )
 FROM sdb_logs_parsed('HTTP')
 ----
+count	count
 8	0
 
 query
 SELECT count(DISTINCT COLUMNS(*)) FROM lineitem;
 ----
+l_orderkey	l_partkey	l_suppkey	l_linenumber	l_quantity	l_extendedprice	l_discount	l_tax	l_returnflag	l_linestatus	l_shipdate	l_commitdate	l_receiptdate	l_shipinstruct	l_shipmode	l_comment
 1500000	200000	10000	7	50	933900	11	9	3	2	2526	2466	2554	4	7	4580667

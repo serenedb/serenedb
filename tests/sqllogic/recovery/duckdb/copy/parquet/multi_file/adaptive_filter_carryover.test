@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Learned AdaptiveFilter order carries across parquet files with matching filter shape
@@ -38,18 +35,21 @@ query
 SELECT info['source'] FROM sdb_logs_parsed('AdaptiveFilter')
 WHERE event = 'INIT' AND file_path LIKE '%af_cross_1.parquet' ORDER BY timestamp LIMIT 1
 ----
+info
 INITIAL
 
 query
 SELECT info['source'] FROM sdb_logs_parsed('AdaptiveFilter')
 WHERE event = 'INIT' AND file_path LIKE '%af_cross_2.parquet' ORDER BY timestamp LIMIT 1
 ----
+info
 SEEDED
 
 query
 SELECT info['source'] FROM sdb_logs_parsed('AdaptiveFilter')
 WHERE event = 'INIT' AND file_path LIKE '%af_cross_3.parquet' ORDER BY timestamp LIMIT 1
 ----
+info
 SEEDED
 
 # union_by_name
@@ -62,18 +62,21 @@ CALL truncate_sdb_logs()
 query
 SELECT count(*) FROM read_parquet(['${__TEST_DIR__}/af_cross_1.parquet', '${__TEST_DIR__}/af_cross_2.parquet', '${__TEST_DIR__}/af_cross_3.parquet', '${__TEST_DIR__}/af_cross_4.parquet'], union_by_name=true) WHERE a > 100 AND b > 3
 ----
+count
 239760
 
 query
 SELECT count(*) FROM sdb_logs_parsed('AdaptiveFilter')
 WHERE event = 'INIT' AND file_path LIKE '%af_cross_%.parquet'
 ----
+count
 4
 
 query
 SELECT count(*) > 0 FROM sdb_logs_parsed('AdaptiveFilter')
 WHERE event = 'INIT' AND info['source'] = 'SEEDED' AND file_path LIKE '%af_cross_4.parquet'
 ----
+?column?
 t
 
 # No pushed-down filters
@@ -86,6 +89,7 @@ SELECT count(*) FROM read_parquet(['${__TEST_DIR__}/af_cross_1.parquet', '${__TE
 query
 SELECT count(*) FROM sdb_logs_parsed('AdaptiveFilter')
 ----
+count
 0
 
 # Check filter-count mismatch
@@ -105,6 +109,7 @@ query
 SELECT info['source'] FROM sdb_logs_parsed('AdaptiveFilter')
 WHERE event = 'INIT' AND file_path LIKE '%af_mismatch_2.parquet' ORDER BY timestamp LIMIT 1
 ----
+info
 INITIAL
 
 # Confirm the size check — compare column counts, not heuristic-dependent ordering
@@ -115,6 +120,7 @@ SELECT
     (SELECT len(info['columns']::INTEGER[]) FROM sdb_logs_parsed('AdaptiveFilter')
      WHERE event = 'INIT' AND file_path LIKE '%af_mismatch_2.parquet' LIMIT 1)
 ----
+len	len
 3	2
 
 # Check columns on different order
@@ -130,18 +136,21 @@ COPY (SELECT i%100 AS c, i AS a, i%10 AS b FROM range(100000) t(i)) TO '${__TEST
 query
 SELECT count(*) FROM read_parquet(['${__TEST_DIR__}/ord_abc.parquet', '${__TEST_DIR__}/ord_cab.parquet']) WHERE a > 100 AND b > 3 AND c < 50
 ----
+count
 59940
 
 query
 SELECT info['source'] FROM sdb_logs_parsed('AdaptiveFilter')
 WHERE event = 'INIT' AND file_path LIKE '%ord_abc.parquet' ORDER BY timestamp LIMIT 1
 ----
+info
 INITIAL
 
 query
 SELECT info['source'] FROM sdb_logs_parsed('AdaptiveFilter')
 WHERE event = 'INIT' AND file_path LIKE '%ord_cab.parquet' ORDER BY timestamp LIMIT 1
 ----
+info
 SEEDED
 
 # INIT only shows a file's starting order. A timed trial can still be active
@@ -155,6 +164,7 @@ SELECT first.columns = second.columns FROM
      WHERE event = 'INIT' AND file_path LIKE '%ord_cab.parquet' AND info['source'] = 'SEEDED'
      ORDER BY timestamp LIMIT 1) AS second
 ----
+?column?
 t
 
 # Now lets do a parallel test
@@ -167,6 +177,7 @@ SET threads=2
 query
 SELECT count(*) FROM read_parquet(['${__TEST_DIR__}/af_cross_1.parquet', '${__TEST_DIR__}/af_cross_2.parquet', '${__TEST_DIR__}/af_cross_3.parquet']) WHERE a > 100 AND b > 3 AND c < 50
 ----
+count
 89910
 
 # At most two workers start with a fresh order. At least one reuses it.
@@ -177,6 +188,7 @@ SELECT
     (SELECT count(*) FROM sdb_logs_parsed('AdaptiveFilter')
      WHERE event = 'INIT' AND file_path LIKE '%af_cross_%.parquet' AND info['source'] = 'SEEDED') >= 1
 ----
+?column?	?column?
 t	t
 
 # Each seeded order must come from an earlier file. A comparison against
@@ -190,4 +202,5 @@ SELECT count(*) = 0 FROM (
     WHERE event = 'CARRY' AND file_path LIKE '%af_cross_%.parquet'
 );
 ----
+?column?
 t

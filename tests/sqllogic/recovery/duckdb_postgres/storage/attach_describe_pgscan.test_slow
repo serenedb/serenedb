@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test DESCRIBE
@@ -23,6 +20,7 @@ CREATE OR REPLACE TABLE s1.test(i BIGINT PRIMARY KEY, j BIGINT DEFAULT 42);
 query rowsort
 DESCRIBE s1.test
 ----
+column_name	column_type	null	key	default	extra
 i	BIGINT	NO	PRI	NULL	NULL
 j	BIGINT	YES	NULL	42	NULL
 
@@ -33,6 +31,7 @@ CREATE OR REPLACE TABLE s1.test2(s VARCHAR DEFAULT 'hello, '||'world');
 query
 DESCRIBE s1.test2
 ----
+column_name	column_type	null	key	default	extra
 s	VARCHAR	YES	NULL	('hello, ' || 'world')	NULL
 
 # DEFAULT in INSERT
@@ -42,6 +41,7 @@ INSERT INTO s1.test2 VALUES (DEFAULT);
 query
 SELECT * FROM s1.test2
 ----
+s
 hello, world
 
 # clear cache and reload from Postgres itself
@@ -52,6 +52,7 @@ CALL pg_clear_cache()
 query rowsort
 DESCRIBE s1.test
 ----
+column_name	column_type	null	key	default	extra
 i	BIGINT	NO	PRI	NULL	NULL
 j	BIGINT	YES	NULL	42	NULL
 
@@ -68,6 +69,7 @@ CALL pg_clear_cache();
 query
 DESCRIBE s1.test2
 ----
+column_name	column_type	null	key	default	extra
 s	VARCHAR	YES	NULL	('hello, '::text || 'world'::text)	NULL
 
 query
@@ -76,6 +78,7 @@ FROM sdb_columns()
 WHERE database_name = 's1' AND schema_name = 'public' AND table_name IN ('test', 'test2')
 ORDER BY table_name, column_name;
 ----
+table_name	column_name	column_default
 test	i	NULL
 test	j	42
 test2	s	('hello, '::text || 'world'::text)
@@ -89,4 +92,5 @@ CALL postgres_execute('s1', 'INSERT INTO test(i) VALUES (1)');
 query
 SELECT i, j FROM s1.test;
 ----
+i	j
 1	42

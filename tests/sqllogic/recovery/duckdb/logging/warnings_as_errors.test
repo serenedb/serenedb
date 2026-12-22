@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 # description: Test warnings as errors setting
 
 # SereneDB starts with a logger. Explicitly disable it for the missing-logger check.
@@ -45,6 +42,7 @@ SELECT write_log('test warning', level := 'warning');
 query
 SELECT log_level, message FROM sdb_logs WHERE message = 'test warning';
 ----
+log_level	message
 WARNING	test warning
 
 statement ok

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: A CTE read under both LIMIT and ORDER BY must not deadlock (issue 27925)
@@ -21,6 +18,7 @@ SELECT *
 FROM (SELECT * FROM dude LIMIT 1) a,
      (SELECT count(*) FROM (SELECT k FROM dude ORDER BY k)) b;
 ----
+k	count
 0	1000000
 
 # The dbt-shaped original: a grouped CTE read by a LIMIT-OFFSET consumer and a window-function
@@ -59,6 +57,7 @@ WITH OwnSum AS (
 )
 SELECT count(*) FROM Summary WHERE (report_date IS NOT NULL) OR (pct_missing >= 0.5);
 ----
+count
 1
 
 statement ok

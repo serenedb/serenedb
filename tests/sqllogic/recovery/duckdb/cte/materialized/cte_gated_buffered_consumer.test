@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Buffered consumers of an exchange that cannot drain must fall back to CTE storage
@@ -25,6 +22,7 @@ WITH c2 AS MATERIALIZED (SELECT range a FROM range(2000000)),
      d AS MATERIALIZED (SELECT a FROM c2 WHERE a % 100000 = 0)
 SELECT count(*) FROM (SELECT c2.a FROM c2 JOIN d ON c2.a = d.a LIMIT 3) q;
 ----
+count
 3
 
 # Two-hop gate: the middle hop is itself a buffered consumer whose EOF wait hides the channel.
@@ -34,6 +32,7 @@ WITH c2 AS MATERIALIZED (SELECT range a FROM range(2000000)),
      e  AS MATERIALIZED (SELECT a FROM d LIMIT 100000000)
 SELECT count(*) FROM (SELECT c2.a FROM c2 JOIN e ON c2.a = e.a LIMIT 3) q;
 ----
+count
 3
 
 statement ok
@@ -52,6 +51,7 @@ FROM (
     LIMIT 4
 ) q;
 ----
+count
 4
 
 # Two ordered buffered consumers where the first needs more than the exchange high watermark before it
@@ -72,6 +72,7 @@ FROM (
     LIMIT 100001
 ) q;
 ----
+count
 100001
 
 statement ok
@@ -90,6 +91,7 @@ FROM (
     LIMIT 1000001
 ) q;
 ----
+sum
 500000500000
 
 # The optimizer setting intentionally stays on for the rest of the file: the chained-CTE shapes below
@@ -115,6 +117,7 @@ FROM (
     LIMIT 6
 ) q;
 ----
+count
 6
 
 # A buffered consumer blocked pushing into another gated exchange.
@@ -128,6 +131,7 @@ WITH a AS MATERIALIZED (
 )
 SELECT count(*) FROM (SELECT b.i FROM b JOIN d ON b.i = d.i LIMIT 3) q;
 ----
+count
 3
 
 # An ordered branch reading through a nested CTE is demoted conservatively: whether the nested producer's
@@ -146,6 +150,7 @@ FROM (
     LIMIT 2
 ) q;
 ----
+count
 2
 
 # The same chain with a non-stopping middle CTE: b can only finish once a finishes, so discharging the second
@@ -166,6 +171,7 @@ FROM (
     LIMIT 100000001
 ) q;
 ----
+count
 11
 
 statement ok
@@ -187,4 +193,5 @@ FROM (
     (SELECT b.i FROM b JOIN a ON b.i = a.i LIMIT 3)
 ) q;
 ----
+count
 6

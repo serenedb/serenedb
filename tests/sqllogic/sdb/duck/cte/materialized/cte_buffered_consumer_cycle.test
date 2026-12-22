@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: A direct CTE consumer must not wait on a buffered consumer fed by another direct consumer
@@ -28,6 +25,7 @@ SET threads=4;
 query
 SELECT count(nullif((SELECT min(1) FROM t t2 WHERE t2.a >= u.a), 1)) AS c1, count(CASE WHEN NOT EXISTS ((SELECT 1, 1, 1, 1 FROM (SELECT 1 WHERE false) WHERE NOT EXISTS (SELECT t.b)) EXCEPT ALL (SELECT 1, 1, t.a, 1)) THEN 1 END) AS c2 FROM u, t;
 ----
+c1	c2
 0	2000
 
 # The hang path requires decorrelation to produce a CTE with a buffered consumer. Pin that topology so a
@@ -38,6 +36,7 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN ANALYZE SELECT count(nullif((SELECT min(1) FROM t t2 WHERE t2.a >= u.a), 1)) AS c1, count(CASE WHEN NOT EXISTS ((SELECT 1, 1, 1, 1 FROM (SELECT 1 WHERE false) WHERE NOT EXISTS (SELECT t.b)) EXCEPT ALL (SELECT 1, 1, t.a, 1)) THEN 1 END) AS c2 FROM u, t;
 ----
+explain_key	explain_value
 analyzed_plan	<REGEX>:.*Fanout Mode: BUFFERED.*
 
 statement ok
@@ -46,4 +45,5 @@ SET threads=1;
 query
 SELECT count(nullif((SELECT min(1) FROM t t2 WHERE t2.a >= u.a), 1)) AS c1, count(CASE WHEN NOT EXISTS ((SELECT 1, 1, 1, 1 FROM (SELECT 1 WHERE false) WHERE NOT EXISTS (SELECT t.b)) EXCEPT ALL (SELECT 1, 1, t.a, 1)) THEN 1 END) AS c2 FROM u, t;
 ----
+c1	c2
 0	2000

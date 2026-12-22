@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Empty hash builds skip probe execution and still complete their output
@@ -20,6 +17,7 @@ query
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/empty_build_probe.csv', columns={'i':'INTEGER'}, header=true, auto_detect=false) p
 INNER JOIN range(0) b(i) USING (i);
 ----
+count
 0
 
 statement error
@@ -36,4 +34,5 @@ COPY (
 query
 SELECT rtrim(content, chr(10)) FROM read_text('${__TEST_DIR__}/empty_build_output.csv');
 ----
+rtrim
 i

@@ -207,13 +207,12 @@ def test_a_stop_waits_out_a_stalled_read_and_exits_cleanly(own_server,
                     "URL_STYLE 'path', USE_SSL false)")
                 conn.execute("SET http_timeout = 2")
                 conn.execute("SET http_retries = 1")
-                conn.execute("SET GLOBAL external_file_cache_remote_max_block_size = 262144")
                 local = tmp_path / "data.parquet"
                 conn.execute(
                     "COPY (SELECT hash(i) AS x FROM range(2000000) t(i)) "
-                    f"TO '{local}' (FORMAT parquet)")
+                    f"TO '{local}' (FORMAT parquet, ROW_GROUP_SIZE 2000000)")
                 fake.replace("bucket", "data.parquet", local.read_bytes())
-                fake.hold_read("data.parquet", 64 * 1024, every=True)
+                fake.hold_read("data.parquet", 1 << 20, every=True)
                 canceller = threading.Thread(
                     target=lambda: fake.read_held.wait(30) and conn.cancel())
                 canceller.start()

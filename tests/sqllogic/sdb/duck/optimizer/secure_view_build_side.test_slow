@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: The build side choice does not depend on the rows a secure view hides
@@ -32,6 +29,7 @@ query nosort hidden_rows_plan
 EXPLAIN SELECT count(*) FROM gv JOIN d ON gv.k = d.k WHERE gv.c = 1 AND d.f = 1 AND gv.id IN (SELECT id FROM x1)
 AND gv.id IN (SELECT id FROM x2) AND gv.id IN (SELECT id FROM x3) AND gv.id IN (SELECT id FROM x4)
 ----
+explain_key	explain_value
 
 # serened, as PostgreSQL, doesn't replace a table a view depends on, so the view goes first and comes back after
 statement ok
@@ -48,3 +46,4 @@ query nosort hidden_rows_plan
 EXPLAIN SELECT count(*) FROM gv JOIN d ON gv.k = d.k WHERE gv.c = 1 AND d.f = 1 AND gv.id IN (SELECT id FROM x1)
 AND gv.id IN (SELECT id FROM x2) AND gv.id IN (SELECT id FROM x3) AND gv.id IN (SELECT id FROM x4)
 ----
+explain_key	explain_value

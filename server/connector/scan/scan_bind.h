@@ -273,6 +273,7 @@ struct ScanBindData final : duckdb::FunctionData {
   LookupSpec lookup;
   std::optional<ViewSpec> view;
   bool share_payloads = false;
+  bool insertion_order = false;
 
   std::unique_ptr<duckdb::FunctionData> Copy() const final {
     return std::make_unique<ScanBindData>(*this);

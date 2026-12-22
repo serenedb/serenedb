@@ -86,6 +86,10 @@ enum class ScanShape : uint8_t {
   Stream,
 };
 
+constexpr bool EmitsUnits(ScanShape shape) noexcept {
+  return shape == ScanShape::ColScan || shape == ScanShape::Stream;
+}
+
 struct ScanUnit {
   uint32_t seg = 0;
   uint32_t rg_begin = 0;
@@ -177,8 +181,9 @@ class ScanUnits {
            (span.whole ? 0 : static_cast<uint32_t>(last - _run_groups[run]));
   }
   uint32_t Claimed() const noexcept {
-    return _slices[std::min<size_t>(_next.load(std::memory_order_relaxed),
-                                    _slices.size() - 1)];
+    const auto next = _next.load(std::memory_order_relaxed);
+    return _slices.empty() ? std::min(next, _size)
+                           : _slices[std::min<size_t>(next, _slices.size() - 1)];
   }
   Range SliceOf(uint32_t slice) const noexcept {
     return slice + 1 < _slices.size()
@@ -191,6 +196,17 @@ class ScanUnits {
 
   bool Claim(Slot& own, Range& range, uint32_t& run,
              uint32_t& finished) noexcept;
+  bool ClaimNext(Range& range, uint32_t& run) noexcept {
+    const auto unit = _next.fetch_add(1, std::memory_order_relaxed);
+    if (unit >= _size) {
+      return false;
+    }
+    while (RunEnd(run) <= unit) {
+      ++run;
+    }
+    range = {unit, unit + 1};
+    return true;
+  }
   template<typename KeysOf, typename Unknown, typename Pruned>
   bool ClaimOrdered(Range& range, uint32_t& run, KeysOf&& keys_of,
                     Unknown&& unknown, Pruned&& pruned) {
@@ -515,12 +531,14 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::unique_ptr<ScanSegment[]> segments;
   ScanUnits units;
   bool ordered = false;
+  bool batched = false;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t ahead_unit{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t counted{0};
   duckdb::LogicalType order_type;
   bool order_strict = false;
 
   bool Ordered() const noexcept { return ordered; }
+  bool ClaimsSingleUnits() const noexcept { return ordered || batched; }
 
   struct TsDictCounts {
     std::unique_ptr<std::atomic_uint64_t[]> slots;

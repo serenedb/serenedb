@@ -29,6 +29,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/execution/operator/scan/physical_table_scan.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parser/constraints/not_null_constraint.hpp>
 #include <iresearch/parser/parsed_data/create_view_info.hpp>
 #include <iresearch/planner/binder.hpp>
@@ -455,6 +456,15 @@ std::unique_ptr<ScanBindData> BindSearchTable(
   return data;
 }
 
+void KeepInsertionOrder(duckdb::ClientContext& context, ScanBindData& data,
+                        duckdb::OrderPreservationType& order) {
+  if (data.relation.IsSearchTable() &&
+      duckdb::Settings::Get<duckdb::PreserveInsertionOrderSetting>(context)) {
+    data.insertion_order = true;
+    order = duckdb::OrderPreservationType::INSERTION_ORDER;
+  }
+}
+
 }  // namespace
 
 double SegmentBeamShare(double k, size_t segments) noexcept {
@@ -703,6 +713,8 @@ std::unique_ptr<duckdb::FunctionData> ScanBind(
   }
   auto data = BindIndexScan(
     context, irs::utils::downCast<catalog::InvertedIndexEntry>(index));
+  KeepInsertionOrder(context, *data,
+                     input.table_function.order_preservation_type);
   data->IterateColumns([&](ColumnId id, const duckdb::LogicalType& type) {
     return_types.emplace_back(type);
     names.emplace_back(data->ColumnNameById(id));
@@ -734,8 +746,11 @@ duckdb::TableFunction BindSearchTableScan(
   SDB_IF_FAILURE("connector::ScanBind") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  bind_data = BindSearchTable(context, entry);
-  return CreateIResearchScanFunction();
+  auto data = BindSearchTable(context, entry);
+  auto function = CreateIResearchScanFunction();
+  KeepInsertionOrder(context, *data, function.order_preservation_type);
+  bind_data = std::move(data);
+  return function;
 }
 
 bool LooksUpByPk(const ScanBindData& bind) {

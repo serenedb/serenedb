@@ -76,8 +76,9 @@ irs::DocRange ScanGlobalState::RangeOf(const ScanUnit& unit) const noexcept {
 
 irs::doc_id_t ScanGlobalState::UnitSpan(const ScanUnit& unit) const noexcept {
   const auto& segment = segments[unit.seg];
-  if (unit.whole || (unit.rg_begin == 0 && !ordered && !segment.skips &&
-                     segment.groups.Count() <= fold_rgs)) {
+  if (unit.whole ||
+      (unit.rg_begin == 0 && !ClaimsSingleUnits() && !segment.skips &&
+       segment.groups.Count() <= fold_rgs)) {
     return 0;
   }
   return static_cast<irs::doc_id_t>(rg_size);
@@ -444,9 +445,9 @@ bool EveryRowQualifies(const ScanGlobalState& g) {
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   const auto& bind = g.Bind();
-  bool ordered = bind.scan_order && (g.shape == ScanShape::Stream ||
-                                     g.shape == ScanShape::ColScan);
-  if (ordered) {
+  const bool keyed = bind.scan_order && EmitsUnits(g.shape);
+  const bool ordered = keyed && !g.batched;
+  if (keyed) {
     g.order_type = bind.ColumnTypeById(bind.scan_order->column);
   }
 
@@ -463,9 +464,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     row_groups += segment.groups.Count();
   }
   const bool limit_prunes =
-    ordered && bind.scan_order->row_limit.IsValid() && EveryRowQualifies(g);
-  const bool order_prunes =
-    ordered && (bind.scan_order->Skips() || limit_prunes);
+    keyed && bind.scan_order->row_limit.IsValid() && EveryRowQualifies(g);
+  const bool order_prunes = keyed && (bind.scan_order->Skips() || limit_prunes);
   std::vector<uint32_t> live;
   std::vector<std::span<const uint32_t>> live_rgs;
   if (order_prunes || bind.partitions_to_scan) {
@@ -508,7 +508,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   std::erase_if(g.segment_order,
                 [&](uint32_t seg) { return live_count(seg) == 0; });
 
-  if (!ordered) {
+  if (!ordered && !bind.insertion_order) {
     const auto& reader = g.reader;
     absl::c_sort(g.segment_order, [&](uint32_t l, uint32_t r) {
       return reader[l].LiveDocs() > reader[r].LiveDocs();
@@ -583,7 +583,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   g.units.Seal(g.total_segments, g.workers);
   if (ordered) {
     OrderUnits(g, std::move(keys));
-  } else {
+  } else if (!g.batched) {
     g.units.Slice();
   }
   constexpr uint64_t kFoldSharers = 4;
@@ -618,6 +618,9 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
         [&](const duckdb::RowGroupOrderKey& key) {
           return OrderPruned(g, bound, key);
         });
+    } else if (g.batched) {
+      g.units.Finished(std::exchange(l.finished, 0));
+      more = g.units.ClaimNext(claimed, l.claimed_run);
     } else {
       if (!l.slot) {
         l.slot = g.units.SlotOf(l.worker);

@@ -171,9 +171,10 @@ void DeclareNext(ScanGlobalState& g, const AheadScratch& scratch) {
 }
 
 void DeclareStarts(ScanGlobalState& g, const AheadScratch& scratch) {
-  if (g.Ordered()) {
+  if (g.ClaimsSingleUnits()) {
     const auto end = AheadUnits(g, 0, g.units.Size(), g.ahead_rgs);
     DeclareUnits(g, scratch, 0, end, g.ahead_rgs);
+    g.ahead_unit.store(end, std::memory_order_relaxed);
     return;
   }
   const auto rgs = std::max<uint64_t>(1, g.ahead_rgs / g.workers);
@@ -188,7 +189,7 @@ uint32_t AheadEnd(const ScanGlobalState& g, const ScanLocalState& l) {
   if (unit.whole) {
     return g.segments[unit.seg].groups.Count();
   }
-  if (g.Ordered()) {
+  if (g.ClaimsSingleUnits()) {
     return unit.rg_end;
   }
   const auto own = ScanUnits::Unpack(l.slot->load(std::memory_order_relaxed));
@@ -259,9 +260,9 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
     }
   }
   g.ahead_projected =
-    !g.Ordered() && absl::c_none_of(g.col_filters, [](const auto& filter) {
-      return filter.is_dynamic;
-    });
+    !g.ClaimsSingleUnits() &&
+    absl::c_none_of(g.col_filters,
+                    [](const auto& filter) { return filter.is_dynamic; });
   g.ahead_bytes =
     std::clamp(kScanAhead / g.workers, kMinWorkerAhead, kMaxWorkerAhead);
   if (g.ahead_fields.empty()) {

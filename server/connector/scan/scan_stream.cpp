@@ -252,7 +252,8 @@ void RunStreamScan(duckdb::ClientContext& ctx,
         }
         StartUnit(g, l);
       }
-      if (const auto added = EmitChunk(ctx, g, l, output, false); added != 0) {
+      if (const auto added = EmitChunk(ctx, g, l, output, g.batched);
+          added != 0) {
         if (Deliver(ctx, g, l, output, added)) {
           return;
         }

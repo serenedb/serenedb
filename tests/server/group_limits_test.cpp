@@ -240,9 +240,8 @@ Kept KeptGroups(const std::vector<int64_t>& keys, size_t limit, size_t threads,
   } else {
     OnThreads(tables, fill_table);
   }
-  Kept result{.groups = Joined(kept), .bound = {}};
-  bound.boundary.Get(result.bound);
-  return result;
+  const auto last = bound.boundary.Get().value;
+  return {.groups = Joined(kept), .bound = last ? *last : std::string{}};
 }
 
 TEST(BoundedGroupsTest, ThreadsKeepTheFirstGroupsAndFewMore) {

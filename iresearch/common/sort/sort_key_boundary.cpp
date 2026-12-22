@@ -5,7 +5,6 @@
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/utils/string.hpp"
 
 #include <algorithm>
 
@@ -16,50 +15,46 @@ SortKeyBoundary::SortKeyBoundary(const LogicalType &first_type, OrderModifiers f
     : dynamic_filter(std::move(dynamic_filter_p)), first_modifiers(first_modifiers_p), first_value(first_type, 1) {
 }
 
-bool SortKeyBoundary::Get(std::string &result) const {
-	const absl::ReaderMutexLock guard {lock};
-	if (is_set) {
-		result = key;
-	}
-	return is_set;
-}
-
-void SortKeyBoundary::Update(string_t new_key) {
-	const auto prefix = irs::HeadAt(irs::ViewCast<irs::byte_type>(new_key.AsView()), 0);
-	if (prefix > key_prefix.load(std::memory_order_relaxed)) {
+void SortKeyBoundary::Update(string_t key) {
+	constexpr idx_t UPDATES_PER_HELD_BACK = 64;
+	const auto known = Get().value;
+	if (known && !(key < string_t(*known))) {
 		return;
 	}
-	Value value;
-	{
-		const absl::MutexLock guard {lock};
-		if (is_set && !(new_key < string_t(key))) {
-			return;
-		}
-		key = new_key.GetString();
-		is_set = true;
-		key_prefix.store(prefix, std::memory_order_relaxed);
-		version.store(version.load(std::memory_order_relaxed) + 1, std::memory_order_release);
-		if (!dynamic_filter) {
-			return;
-		}
-		FlatVector::ValidityMutable(first_value).SetAllValid(1);
-		CreateSortKeyHelpers::DecodeSortKey(new_key, first_value, 0, first_modifiers);
-		value = first_value.GetValue(0);
-		if (value.IsNull() || (!dynamic_value.IsNull() && ValueOperations::NotDistinctFrom(value, dynamic_value))) {
-			return;
-		}
-		dynamic_value = value;
+	const absl::MutexLock guard {lock};
+	if (updates != 0 && !(key < string_t(tightest))) {
+		return;
 	}
+	tightest.assign(key.GetData(), key.GetSize());
+	++updates;
+	++held_back;
+	if (held_back < updates / UPDATES_PER_HELD_BACK) {
+		return;
+	}
+	held_back = 0;
+	published.Add(tightest);
+	if (dynamic_filter) {
+		UpdateFilter();
+	}
+}
+
+void SortKeyBoundary::UpdateFilter() {
+	FlatVector::ValidityMutable(first_value).SetAllValid(1);
+	CreateSortKeyHelpers::DecodeSortKey(string_t(tightest), first_value, 0, first_modifiers);
+	auto value = first_value.GetValue(0);
+	if (value.IsNull() || (!dynamic_value.IsNull() && ValueOperations::NotDistinctFrom(value, dynamic_value))) {
+		return;
+	}
+	dynamic_value = value;
 	dynamic_filter->SetValue(std::move(value));
 }
 
 void SortKeyBoundary::Reset() {
 	const absl::MutexLock guard {lock};
-	key.clear();
-	is_set = false;
-	key_prefix.store(~uint64_t(0), std::memory_order_relaxed);
+	published.Reset();
+	updates = 0;
+	held_back = 0;
 	dynamic_value = Value();
-	version.store(version.load(std::memory_order_relaxed) + 1, std::memory_order_release);
 	if (dynamic_filter) {
 		dynamic_filter->Reset();
 	}
@@ -75,15 +70,15 @@ SortKeyBoundaryFilter::SortKeyBoundaryFilter(Allocator &allocator, const std::ve
 }
 
 bool SortKeyBoundaryFilter::Refresh(const SortKeyBoundary &boundary) {
-	const auto current = boundary.Version();
-	if (current == version) {
+	const auto [newest, key] = boundary.Get();
+	if (newest == version) {
 		return is_set;
 	}
-	version = current;
-	is_set = boundary.Get(key);
+	version = newest;
+	is_set = key;
 	if (is_set) {
 		boundary_values.Reset();
-		CreateSortKeyHelpers::DecodeSortKey(string_t(key), boundary_values, 0, modifiers);
+		CreateSortKeyHelpers::DecodeSortKey(string_t(*key), boundary_values, 0, modifiers);
 		for (auto &column : boundary_values.data) {
 			column.SetVectorType(VectorType::CONSTANT_VECTOR);
 		}

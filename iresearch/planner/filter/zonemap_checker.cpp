@@ -469,16 +469,15 @@ public:
 	}
 
 	FilterPropagateResult Check(const BaseStatistics &stats, optional_ptr<ClientContext> context) const final {
-		const auto version = filter_data->version.load(std::memory_order_acquire);
-		if (version == 0) {
+		const auto [version, constant] = filter_data->Get();
+		if (!constant) {
 			return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 		}
 		if (version != cached_version) {
-			absl::ReaderMutexLock lock(filter_data->lock);
-			cached_version = filter_data->version.load(std::memory_order_relaxed);
-			cached_constant = filter_data->constant;
+			cached_version = version;
+			cached_constant = *constant;
 			compiled.reset();
-			if (cached_version != 0 && cached_constant.type() == column_type) {
+			if (cached_constant.type() == column_type) {
 				compiled = CompileComparison(filter_data->comparison_type, cached_constant);
 			}
 		}

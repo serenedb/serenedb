@@ -3213,9 +3213,7 @@ TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
         irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
         const auto* col = r.Column(kField);
         ASSERT_NE(col, nullptr);
-        auto bound = std::make_shared<duckdb::DynamicFilterData>(
-          cmp, shape == Shape::IntegerBound ? duckdb::Value::INTEGER(0)
-                                            : duckdb::Value{""});
+        auto bound = std::make_shared<duckdb::DynamicFilterData>(cmp);
         auto dynamic = shape == Shape::OverAConstant
                          ? duckdb::CreateDynamicFilterExpression(
                              bound, duckdb::LogicalType::VARCHAR,
@@ -3248,9 +3246,10 @@ TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
                 ? duckdb::Value::INTEGER(static_cast<int32_t>(next.size()))
                 : duckdb::Value{next});
           }
-          const auto key = shape == Shape::IntegerBound
+          const auto newest = bound->Get().value;
+          const auto key = shape == Shape::IntegerBound || !newest
                              ? std::string{}
-                             : duckdb::StringValue::Get(bound->constant);
+                             : duckdb::StringValue::Get(*newest);
           const auto span =
             std::min<uint64_t>(kRows - anchor, STANDARD_VECTOR_SIZE);
           duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
@@ -3333,8 +3332,7 @@ TEST_F(ColCodecsTest, SortedLeafDictionariesFollowAMovingTopNBound) {
       if (cmp == Cmp::COMPARE_GREATERTHAN) {
         absl::c_reverse(bounds);
       }
-      auto bound =
-        std::make_shared<duckdb::DynamicFilterData>(cmp, duckdb::Value{""});
+      auto bound = std::make_shared<duckdb::DynamicFilterData>(cmp);
       const duckdb::ExpressionFilter filter{
         std::make_unique<duckdb::BoundConjunctionExpression>(
           Cmp::CONJUNCTION_AND,
@@ -3356,7 +3354,9 @@ TEST_F(ColCodecsTest, SortedLeafDictionariesFollowAMovingTopNBound) {
         if (vector != 0) {
           bound->SetValue(duckdb::Value{bounds[(vector - 1) % bounds.size()]});
         }
-        const auto key = duckdb::StringValue::Get(bound->constant);
+        const auto newest = bound->Get().value;
+        const auto key =
+          newest ? duckdb::StringValue::Get(*newest) : std::string{};
         const auto span =
           std::min<uint64_t>(kRows - anchor, STANDARD_VECTOR_SIZE);
         duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};

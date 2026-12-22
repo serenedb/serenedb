@@ -320,8 +320,7 @@ std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(const std::v
 		}
 	}
 	// found pushdown targets! generate dynamic filters
-	Value minimum_value = type.InternalType() == PhysicalType::VARCHAR ? Value("") : Value::MinimumValue(type);
-	auto filter_data = std::make_shared<DynamicFilterData>(comparison_type, std::move(minimum_value));
+	auto filter_data = std::make_shared<DynamicFilterData>(comparison_type);
 
 	for (auto &target : scans) {
 		auto &get = target.get;

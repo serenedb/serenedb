@@ -6261,7 +6261,7 @@ TEST_F(ColNumericCodecTest, ATopNBoundFiltersAWholeWideValueDictionary) {
   for (const auto cmp :
        {Cmp::COMPARE_LESSTHANOREQUALTO, Cmp::COMPARE_GREATERTHAN}) {
     SCOPED_TRACE(magic_enum::enum_name(cmp));
-    auto bound = std::make_shared<duckdb::DynamicFilterData>(cmp, key);
+    auto bound = std::make_shared<duckdb::DynamicFilterData>(cmp);
     bound->SetValue(key);
     const duckdb::ExpressionFilter filter{
       duckdb::CreateDynamicFilterExpression(bound, type)};

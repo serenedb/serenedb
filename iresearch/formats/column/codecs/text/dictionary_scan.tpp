@@ -669,20 +669,14 @@ struct DictionaryScan final : SegmentScanState {
           *fn.GetChildren()[0])) {
       return false;
     }
-    duckdb::Value constant;
-    duckdb::idx_t version = 0;
-    {
-      const absl::ReaderMutexLock lock{data->lock};
-      version = data->version.load(std::memory_order_relaxed);
-      constant = data->constant;
-    }
-    if (version == 0) {
+    const auto [version, constant] = data->Get();
+    if (!constant) {
       out = Normalize({{0, entries.header.entry_count}});
-    } else if (constant.type().id() != duckdb::LogicalTypeId::VARCHAR) {
+    } else if (constant->type().id() != duckdb::LogicalTypeId::VARCHAR) {
       return false;
     } else {
       [[maybe_unused]] const bool resolved =
-        ResolveConstant(data->comparison_type, constant, out);
+        ResolveConstant(data->comparison_type, *constant, out);
       SDB_ASSERT(resolved);
     }
     bound = std::move(data);
@@ -691,8 +685,7 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   bool BoundMoved() const noexcept {
-    return bound &&
-           bound->version.load(std::memory_order_acquire) != bound_version;
+    return bound && bound->Get().version != bound_version;
   }
 
   bool ResolveConstant(duckdb::ExpressionType comparison,

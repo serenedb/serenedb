@@ -18,8 +18,7 @@
 
 namespace duckdb {
 
-DynamicFilterData::DynamicFilterData(ExpressionType comparison_type_p, Value constant_p)
-    : comparison_type(comparison_type_p), constant(std::move(constant_p)) {
+DynamicFilterData::DynamicFilterData(ExpressionType comparison_type_p) : comparison_type(comparison_type_p) {
 }
 
 void DynamicFilterData::SetValue(Value val) {
@@ -27,13 +26,12 @@ void DynamicFilterData::SetValue(Value val) {
 		return;
 	}
 	absl::MutexLock l(lock);
-	constant = std::move(val);
-	version.store(version.load(std::memory_order_relaxed) + 1, std::memory_order_release);
+	constants.Add(std::move(val));
 }
 
 void DynamicFilterData::Reset() {
 	absl::MutexLock l(lock);
-	version.store(0, std::memory_order_release);
+	constants.Reset();
 }
 
 DynamicFilterFunctionData::DynamicFilterFunctionData(std::shared_ptr<DynamicFilterData> filter_data_p)
@@ -94,16 +92,11 @@ static idx_t DynamicFilterSelect(DataChunk &args, ExpressionState &state, option
 	DynamicFilterLocalState call_state;
 	auto local_state_ptr = ExecuteFunctionState::GetFunctionState(state);
 	auto &local = local_state_ptr ? local_state_ptr->Cast<DynamicFilterLocalState>() : call_state;
-	if (filter_data.version.load(std::memory_order_acquire) != local.version) {
-		Value constant;
-		{
-			absl::ReaderMutexLock lock(filter_data.lock);
-			constant = filter_data.constant;
-			local.version = filter_data.version.load(std::memory_order_relaxed);
-		}
+	if (const auto [version, constant] = filter_data.Get(); version != local.version) {
+		local.version = version;
 		local.constant.reset();
-		if (local.version != 0 && constant.type() == input.GetType()) {
-			local.constant = std::make_unique<Vector>(constant, count_t(count));
+		if (constant && constant->type() == input.GetType()) {
+			local.constant = std::make_unique<Vector>(*constant, count_t(count));
 		}
 	}
 	if (!local.constant) {
@@ -138,15 +131,15 @@ FilterPropagateResult DynamicFilterScalarFun::FilterPrune(const FunctionStatisti
 	if (!data.filter_data) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
-	absl::ReaderMutexLock lock(data.filter_data->lock);
-	if (data.filter_data->version.load(std::memory_order_relaxed) == 0) {
+	const auto constant = data.filter_data->Get().value;
+	if (!constant) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
 	auto column_stats = input.ChildStats(0);
-	if (!column_stats || column_stats->GetType() != data.filter_data->constant.type()) {
+	if (!column_stats || column_stats->GetType() != constant->type()) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
-	return ZonemapChecker::CompileComparison(data.filter_data->comparison_type, data.filter_data->constant)
+	return ZonemapChecker::CompileComparison(data.filter_data->comparison_type, *constant)
 	    ->Check(*column_stats, nullptr);
 }
 

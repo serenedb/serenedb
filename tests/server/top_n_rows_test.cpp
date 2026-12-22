@@ -231,17 +231,52 @@ void CheckTopN(const Table& table, const std::vector<Order>& orders,
   EXPECT_EQ(distinct.end(), std::ranges::unique(distinct).begin());
 }
 
+duckdb::SortKeyBoundary AscendingBoundary() {
+  return {LogicalType::BIGINT,
+          {duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST},
+          nullptr};
+}
+
+TEST(SortKeyBoundaryTest, ThreadsSeeTighterBoundsAndFewOfThem) {
+  constexpr size_t kThreads = 4;
+  constexpr size_t kKeys = 100000;
+  const auto key_of = [](size_t i) {
+    return absl::StrCat(absl::Dec(i, absl::kZeroPad8));
+  };
+  auto boundary = AscendingBoundary();
+  EXPECT_EQ(nullptr, boundary.Get().value);
+  OnThreads(kThreads, [&](size_t worker) {
+    uint64_t version = 0;
+    std::string last = "~";
+    for (size_t i = worker; i < kKeys; i += kThreads) {
+      const auto key = key_of(kKeys - i);
+      boundary.Update(duckdb::string_t{key});
+      const auto newest = boundary.Get();
+      ASSERT_LE(version, newest.version);
+      ASSERT_LE(*newest.value, last);
+      version = newest.version;
+      last = *newest.value;
+    }
+  });
+  const auto newest = boundary.Get();
+  EXPECT_LT(newest.version, 1000);
+  EXPECT_LT(*newest.value, key_of(kKeys / 32));
+  boundary.Reset();
+  EXPECT_EQ(nullptr, boundary.Get().value);
+  const auto widest = key_of(kKeys);
+  boundary.Update(duckdb::string_t{widest});
+  EXPECT_EQ(widest, *boundary.Get().value);
+  EXPECT_LT(newest.version, boundary.Get().version);
+}
+
 TEST(KnownRowsTest, TheBoundIsTheFirstKeyWithEnoughRows) {
-  duckdb::SortKeyBoundary boundary{
-    LogicalType::BIGINT,
-    {duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST},
-    nullptr};
+  auto boundary = AscendingBoundary();
   irs::KnownRows known{16, boundary};
   const auto bound_after = [&](std::vector<irs::KnownRows::Point> points) {
     known.Add(points);
     EXPECT_TRUE(points.empty());
-    std::string bound;
-    return boundary.Get(bound) ? bound : "none";
+    const auto bound = boundary.Get().value;
+    return bound ? *bound : "none";
   };
   EXPECT_EQ("none", bound_after({{"m", 9}, {"x", 6}}));
   EXPECT_EQ("x", bound_after({{"z", 5}, {"p", 2}}));

@@ -398,7 +398,7 @@ Replaces `count` characters of `string`, starting from character `start`, with `
 
 Number of bytes in `string`, the same as `strlen`.
 
-<SqlLogicTest id="sql/functions/text/octet_length" />
+<SqlLogicTest id="reference/sql/functions/text/octet_length" />
 
 #### `parse_dirname(path[, separator])`
 

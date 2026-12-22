@@ -67,7 +67,6 @@ public:
 		ColumnFunction function;
 		ExpressionType comparison;
 		int64_t constant;
-		bool measured;
 
 		bool IsEmptiness() const {
 			return constant == 0 &&

@@ -530,6 +530,7 @@ bool ParquetScanFunction::ProjectionExpressionPushdown(ClientContext &context,
 		return false;
 	}
 	const idx_t idx = column_id.GetPrimaryIndex();
+	// Don't do pushdown of strlen to hive and filename columns
 	for (const auto &partition : bind_data.reader_bind.hive_partitioning_indexes) {
 		if (partition.index == idx) {
 			return false;

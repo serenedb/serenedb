@@ -110,7 +110,6 @@ void Optimizer::AddExpressionRules(ExpressionRewriter &rewriter) {
 	rewriter.rules.push_back(std::make_unique<LikeOptimizationRule>(rewriter));
 	rewriter.rules.push_back(std::make_unique<StringPrefixRule>(rewriter));
 	rewriter.rules.push_back(std::make_unique<InstrPrefixRule>(rewriter));
-	rewriter.rules.push_back(std::make_unique<EmptinessRule>(rewriter));
 	rewriter.rules.push_back(std::make_unique<OrderedAggregateOptimizer>(rewriter));
 	rewriter.rules.push_back(std::make_unique<DistinctAggregateOptimizer>(rewriter));
 	rewriter.rules.push_back(std::make_unique<DistinctWindowedOptimizer>(rewriter));

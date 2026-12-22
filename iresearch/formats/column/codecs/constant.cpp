@@ -30,7 +30,6 @@
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/storage/statistics/stats_writer.hpp>
-#include <iresearch/storage/statistics/string_stats.hpp>
 #include <span>
 #include <type_traits>
 
@@ -53,8 +52,7 @@ struct Scanned final : SegmentScanState {
   bool accepted = false;
 };
 
-std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment,
-                                           const ColumnScanState&) {
+std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
   auto scanned = std::make_unique<Scanned>();
   if (segment.size != 0) {
     scanned->bytes = segment.Pin();
@@ -62,8 +60,7 @@ std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment,
   return scanned;
 }
 
-std::unique_ptr<SegmentScanState> InitValidityScan(const ColumnSegment&,
-                                                   const ColumnScanState&) {
+std::unique_ptr<SegmentScanState> InitValidityScan(const ColumnSegment&) {
   return nullptr;
 }
 
@@ -126,42 +123,39 @@ constexpr DecompressionFunction kValidityDecompression{
   .fetch_rows = FetchRowsValidity,
 };
 
-template<typename T, ColumnOutput O, typename Write>
-void WithValue(const ColumnSegment& segment, const duckdb::BufferHandle* bytes,
-               duckdb::Vector& result, OutputArgs args, Write&& write) {
-  if constexpr (kStored<T>) {
-    const auto value = ScanColumn::Derive<O>(
-      bytes ? T{duckdb::const_char_ptr_cast(bytes->Ptr()),
-                static_cast<uint32_t>(segment.size)}
-            : T{},
-      args,
-      O == ColumnOutput::Substring &&
-        !duckdb::StringStats::CanContainUnicode(segment.stats));
-    if constexpr (std::is_same_v<std::remove_const_t<decltype(value)>, T>) {
-      write(value.IsInlined()
-              ? value
-              : duckdb::StringVector::AddStringOrBlob(result, value));
-    } else {
-      write(value);
+duckdb::string_t StoredValue(const ColumnSegment& segment,
+                             const duckdb::BufferHandle* bytes) {
+  if (!bytes) {
+    return {};
+  }
+  return {duckdb::const_char_ptr_cast(bytes->Ptr()),
+          static_cast<uint32_t>(segment.size)};
+}
+
+template<typename V>
+V Owned(V value, duckdb::Vector& result) {
+  if constexpr (kStored<V>) {
+    if (!value.IsInlined()) {
+      return duckdb::StringVector::AddStringOrBlob(result, value);
     }
-  } else {
-    write(duckdb::NumericStats::GetMinUnsafe<T>(segment.stats));
   }
+  return value;
 }
 
-template<typename T, typename F>
-IRS_FORCE_INLINE void ResolveStored(ColumnOutput output, F&& f) {
+template<typename T>
+T ValueOf(const ColumnSegment& segment, const duckdb::BufferHandle* bytes,
+          duckdb::Vector& result) {
   if constexpr (kStored<T>) {
-    Resolve(output, f);
+    return Owned(StoredValue(segment, bytes), result);
   } else {
-    f.template operator()<ColumnOutput::Values>();
+    return duckdb::NumericStats::GetMinUnsafe<T>(segment.stats);
   }
 }
 
-template<typename T, ColumnOutput O>
-void ScanAs(const ColumnSegment& segment, ColumnScanState& state,
-            idx_t scan_count, duckdb::Vector& result, idx_t result_offset,
-            duckdb::ScanVectorType scan_type) {
+template<typename T>
+void Scan(const ColumnSegment& segment, ColumnScanState& state,
+          idx_t scan_count, duckdb::Vector& result, idx_t result_offset,
+          duckdb::ScanVectorType scan_type) {
   if constexpr (kStored<T>) {
     if (!segment.stats.CanHaveNoNull()) {
       if (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
@@ -172,28 +166,27 @@ void ScanAs(const ColumnSegment& segment, ColumnScanState& state,
       return;
     }
   }
-  WithValue<T, O>(
-    segment, Bytes(state), result, state.output.Args(), [&](auto value) {
-      auto* data = duckdb::FlatVector::GetDataMutable<decltype(value)>(result);
-      if (scan_type != duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
-        std::fill_n(data + result_offset, scan_count, value);
-        return;
-      }
-      data[0] = value;
-      result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
-      duckdb::FlatVector::SetSize(result, duckdb::count_t(scan_count));
-    });
-}
-
-template<typename T>
-void Scan(const ColumnSegment& segment, ColumnScanState& state,
-          idx_t scan_count, duckdb::Vector& result, idx_t result_offset,
-          duckdb::ScanVectorType scan_type) {
-  ResolveStored<T>(state.column.Output(),
-                   [&]<ColumnOutput O>() IRS_FORCE_INLINE {
-                     ScanAs<T, O>(segment, state, scan_count, result,
-                                  result_offset, scan_type);
-                   });
+  const auto fill = [&](auto value) IRS_FORCE_INLINE {
+    auto* data = duckdb::FlatVector::GetDataMutable<decltype(value)>(result);
+    if (scan_type != duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
+      std::fill_n(data + result_offset, scan_count, value);
+      return;
+    }
+    data[0] = value;
+    result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
+    duckdb::FlatVector::SetSize(result, duckdb::count_t(scan_count));
+  };
+  if constexpr (kStored<T>) {
+    if (state.column.Derived()) {
+      Resolve(state.column.Output(), [&]<ColumnOutput O>() {
+        fill(Owned(OutputOf<O>(StoredValue(segment, Bytes(state)),
+                               state.column.Args()),
+                   result));
+      });
+      return;
+    }
+  }
+  fill(ValueOf<T>(segment, Bytes(state), result));
 }
 
 template<typename T>
@@ -218,54 +211,12 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
       return;
     }
   }
-  auto* bytes = segment.size == 0 ? nullptr : &state.GetOrInsertHandle(segment);
-  ResolveStored<T>(
-    state.column.Output(), [&]<ColumnOutput O>() IRS_FORCE_INLINE {
-      WithValue<T, O>(
-        segment, bytes, result, state.column.Args(), [&](auto value) {
-          auto* data =
-            duckdb::FlatVector::GetDataMutable<decltype(value)>(result);
-          for (idx_t i = 0; i < count; ++i) {
-            data[result_offset + result_sel.get_index(i)] = value;
-          }
-        });
-    });
-}
-
-template<typename T, ColumnOutput O>
-void FilterAs(const ColumnSegment& segment, ColumnScanState& state,
-              idx_t vector_count, duckdb::Vector& result, idx_t& sel_count,
-              duckdb::TableFilterState& filter_state) {
-  constexpr auto kEntire = duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR;
-  auto& scanned = state.scan_state->Cast<Scanned>();
-  if (!scanned.filtered) {
-    const auto& filtered = state.filtered;
-    const auto input = kStored<T> && filtered.Derived() ? filtered.Output()
-                                                        : ColumnOutput::Values;
-    const bool into_result = input == O;
-    auto& values = into_result
-                     ? result
-                     : Scratch(state.values, input == ColumnOutput::Values
-                                               ? segment.type
-                                               : filtered.Type());
-    ResolveStored<T>(input, [&]<ColumnOutput I>() IRS_FORCE_INLINE {
-      ScanAs<T, I>(segment, state, vector_count, values, 0, kEntire);
-    });
-    duckdb::SelectionVector accepted;
-    idx_t accepted_count = 1;
-    FilterSelection(accepted, values, filter_state, 1, accepted_count);
-    scanned.filtered = true;
-    scanned.accepted = accepted_count != 0;
-    if (scanned.accepted && into_result) {
-      return;
-    }
-  }
-  if (!scanned.accepted) {
-    sel_count = 0;
-    return;
-  }
-  if constexpr (O != ColumnOutput::FilterOnly) {
-    ScanAs<T, O>(segment, state, vector_count, result, 0, kEntire);
+  const auto value = ValueOf<T>(
+    segment, segment.size == 0 ? nullptr : &state.GetOrInsertHandle(segment),
+    result);
+  auto* data = duckdb::FlatVector::GetDataMutable<T>(result);
+  for (idx_t i = 0; i < count; ++i) {
+    data[result_offset + result_sel.get_index(i)] = value;
   }
 }
 
@@ -275,14 +226,28 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
             duckdb::SelectionVector&, idx_t& sel_count,
             const duckdb::TableFilter&,
             duckdb::TableFilterState& filter_state) {
-  ResolveStored<T>(state.output.Output(),
-                   [&]<ColumnOutput O>() IRS_FORCE_INLINE {
-                     FilterAs<T, O>(segment, state, vector_count, result,
-                                    sel_count, filter_state);
-                   });
+  auto& scanned = state.scan_state->Cast<Scanned>();
+  if (scanned.filtered && !scanned.accepted) {
+    sel_count = 0;
+    return;
+  }
+  Scan<T>(segment, state, vector_count, result, 0,
+          duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR);
+  if (!scanned.filtered) {
+    duckdb::SelectionVector accepted;
+    idx_t accepted_count = 1;
+    FilterSelection(accepted, result, filter_state, 1, accepted_count);
+    scanned.filtered = true;
+    scanned.accepted = accepted_count != 0;
+  }
+  if (!scanned.accepted) {
+    sel_count = 0;
+  }
 }
 
-constexpr bool ProducesAll(ColumnOutput) noexcept { return true; }
+constexpr bool Computes(ColumnOutput, RowAccess access) noexcept {
+  return access != RowAccess::Fetch;
+}
 
 template<typename T>
 constexpr DecompressionFunction kDecompression{
@@ -291,8 +256,7 @@ constexpr DecompressionFunction kDecompression{
   .select = Select<T>,
   .filter = Filter<T>,
   .fetch_rows = FetchRows<T>,
-  .produces = ProducesAll,
-  .fetches = ProducesAll,
+  .computes = Computes,
   .validity = kStored<T> ? CompressionValidity::NoValidityRequired
                          : CompressionValidity::RequiresValidity,
 };

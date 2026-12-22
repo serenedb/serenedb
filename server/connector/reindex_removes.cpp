@@ -206,7 +206,7 @@ class KeyHalf {
  private:
   const irs::ColumnReader& _column;
   irs::ColumnReader::ScanState _state;
-  irs::codecs::VectorScratch _scratch;
+  irs::ColumnReader::VectorScratch _scratch;
   uint64_t _cursor = 0;
 };
 

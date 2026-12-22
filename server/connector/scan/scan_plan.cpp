@@ -226,7 +226,7 @@ void BindExpressionFilter(ScanGlobalState::ColFilter& cf,
   cf.null_check = DetectNullCheck(expr);
   cf.not_null = MakeNotNullReplacement(filter, cf.type);
   cf.split =
-    cf.extract_path.empty() ? irs::ScanFilter::Of(expr) : irs::ScanFilter{};
+    cf.extract_path.empty() ? irs::ScanFilter::Of(expr) : std::nullopt;
 }
 
 void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
@@ -393,6 +393,18 @@ void NullMissingDistances(duckdb::Vector& distances, duckdb::idx_t count) {
 const irs::Filter& MatchAllFilter() {
   static const irs::All kInstance;
   return kInstance;
+}
+
+bool AnswersFilter(const irs::ScanColumn& output,
+                   const duckdb::TableFilter& filter) {
+  const auto& expr =
+    *duckdb::ExpressionFilter::GetExpressionFilter(filter, "AnswersFilter")
+       .expr;
+  if (DetectNullCheck(expr) != irs::NullCheckKind::None) {
+    return true;
+  }
+  const auto split = irs::ScanFilter::Of(expr);
+  return split && split->AnsweredBy(output);
 }
 
 float StaticScoreFloor(const duckdb::Expression& expr, bool& exact) {

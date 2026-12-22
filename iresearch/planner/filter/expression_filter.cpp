@@ -179,33 +179,19 @@ std::optional<ExpressionFilter::LengthComparison> ExpressionFilter::GetLengthCom
 	}
 	auto &type = sides.input->GetReturnType();
 	auto &value = sides.constant->Cast<BoundConstantExpression>().GetValue();
-	if ((type == LogicalType::VARCHAR || type == LogicalType::BLOB) && !value.IsNull() && value.type() == type) {
-		if (!StringValue::Get(value).empty()) {
-			return std::nullopt;
-		}
-		switch (sides.comparison) {
-		case ExpressionType::COMPARE_EQUAL:
-		case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-			return LengthComparison {
-			    {ColumnFunction::Kind::BYTE_LENGTH, sides.input}, ExpressionType::COMPARE_EQUAL, 0, false};
-		case ExpressionType::COMPARE_NOTEQUAL:
-		case ExpressionType::COMPARE_GREATERTHAN:
-			return LengthComparison {
-			    {ColumnFunction::Kind::BYTE_LENGTH, sides.input}, ExpressionType::COMPARE_GREATERTHAN, 0, false};
-		default:
-			return std::nullopt;
-		}
+	std::optional<ColumnFunction> function;
+	int64_t constant = 0;
+	if ((type == LogicalType::VARCHAR || type == LogicalType::BLOB) && !value.IsNull() && value.type() == type &&
+	    StringValue::Get(value).empty()) {
+		function = ColumnFunction {ColumnFunction::Kind::BYTE_LENGTH, sides.input};
+	} else if (const auto length = GetBigintConstant(*sides.constant)) {
+		function = GetColumnFunction(*sides.input);
+		constant = length->GetValue<int64_t>();
 	}
-	const auto bigint = GetBigintConstant(*sides.constant);
-	if (!bigint) {
-		return std::nullopt;
-	}
-	const auto function = GetColumnFunction(*sides.input);
 	if (!function || function->kind == ColumnFunction::Kind::SUBSTRING) {
 		return std::nullopt;
 	}
 	auto comparison = sides.comparison;
-	auto constant = bigint->GetValue<int64_t>();
 	if ((comparison == ExpressionType::COMPARE_LESSTHAN && constant == 1) ||
 	    (comparison == ExpressionType::COMPARE_LESSTHANOREQUALTO && constant == 0)) {
 		comparison = ExpressionType::COMPARE_EQUAL;
@@ -215,7 +201,7 @@ std::optional<ExpressionFilter::LengthComparison> ExpressionFilter::GetLengthCom
 		comparison = ExpressionType::COMPARE_GREATERTHAN;
 		constant = 0;
 	}
-	return LengthComparison {*function, comparison, constant, true};
+	return LengthComparison {*function, comparison, constant};
 }
 
 bool ExpressionFilter::IsSimpleFilterColumnRef(const Expression &expr) {

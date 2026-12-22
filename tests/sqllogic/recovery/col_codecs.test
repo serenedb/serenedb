@@ -235,6 +235,63 @@ statement ok
 DROP ROLE cc_cache_role;
 
 
+statement ok
+CREATE TABLE cc_slices (a INTEGER PRIMARY KEY, k TEXT USING COMPRESSION dict_fsst)
+  WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO cc_slices SELECT a, 'key-' || ((a::BIGINT * 7919) % 100003) || repeat('z', a % 17) FROM range(120000) t(a);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) cc_slices;
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TEMP TABLE cc_cache AS SELECT memory_usage_bytes AS bytes FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+
+
+query
+SELECT count(DISTINCT left(k, 8)) AS slices FROM cc_slices WHERE a % 10 = 0;
+----
+slices
+9030
+
+
+query
+SELECT memory_usage_bytes > (SELECT bytes FROM cc_cache) AS cached FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+cached
+f
+
+
+query
+SELECT count(DISTINCT left(k, 8)) AS slices FROM cc_slices WHERE a % 10 = 0;
+----
+slices
+9030
+
+
+query
+SELECT memory_usage_bytes > (SELECT bytes FROM cc_cache) AS cached FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+cached
+t
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+DROP TABLE cc_slices;
+
+
 query
 SELECT string_agg(DISTINCT compression, ',') AS compression FROM pragma_storage_info('cc_forced') WHERE column_name = 'v' AND segment_type <> 'VALIDITY';
 ----

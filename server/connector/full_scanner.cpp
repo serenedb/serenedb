@@ -80,7 +80,10 @@ FullScanner::FullScanner(
     // A projected column that is also a filter column materializes as part of
     // its filter step (decode once into this slot, then Slice) -- record the
     // slot on the filter and don't scan it again below.
-    if (_filters.AttachOutputSlot(projection)) {
+    if (!projection.IsExtract() &&
+        _filters.AttachOutputSlot(
+          static_cast<irs::field_id>(projection.column_id),
+          projection.output_slot, projection.output)) {
       continue;
     }
     auto& b = _bound.emplace_back();
@@ -98,7 +101,7 @@ FullScanner::FullScanner(
     b.state = std::make_unique<irs::ColumnReader::ScanState>(
       share_payloads ? column_reader->InitScan(_ctx)
                      : column_reader->InitScan(*_ctx));
-    column_reader->SetOutput(*b.state, projection.output);
+    b.state->st.column = projection.output;
   }
 
   _filters.FinishBind();

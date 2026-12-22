@@ -26,38 +26,40 @@
 namespace irs {
 namespace {
 
-ScanColumn ProducedBy(const duckdb::ExpressionFilter::ColumnFunction& function,
-                      const duckdb::LogicalType& type) {
+ColumnOutput LengthOutput(
+  duckdb::ExpressionFilter::ColumnFunction::Kind kind) noexcept {
   using Kind = duckdb::ExpressionFilter::ColumnFunction::Kind;
-  switch (function.kind) {
-    case Kind::BYTE_LENGTH:
-      return {ColumnOutput::ByteLength, type};
-    case Kind::CHAR_LENGTH:
-      return {ColumnOutput::CharLength, type};
-    case Kind::SUBSTRING:
-      break;
-  }
-  constexpr int64_t kMax = std::numeric_limits<uint32_t>::max();
-  const auto first = function.first;
-  const auto count = function.count;
-  if (type.id() != duckdb::LogicalTypeId::VARCHAR || first < 1 ||
-      first > kMax || count < 0 || first - 1 > kMax - count) {
-    return {};
-  }
-  return {ColumnOutput::Substring,
-          type,
-          {.skip = static_cast<uint32_t>(first - 1),
-           .take = static_cast<uint32_t>(count)}};
+  SDB_ASSERT(kind != Kind::SUBSTRING);
+  return kind == Kind::BYTE_LENGTH ? ColumnOutput::ByteLength
+                                   : ColumnOutput::CharLength;
 }
 
 }  // namespace
 
-ScanColumn ScanColumn::Of(const duckdb::Expression& expr) {
+std::optional<ScanColumn> ScanColumn::Of(const duckdb::Expression& expr) {
   const auto function = duckdb::ExpressionFilter::GetColumnFunction(expr);
-  return function ? ProducedBy(*function, expr.GetReturnType()) : ScanColumn{};
+  if (!function) {
+    return std::nullopt;
+  }
+  const auto& type = expr.GetReturnType();
+  using Kind = duckdb::ExpressionFilter::ColumnFunction::Kind;
+  if (function->kind != Kind::SUBSTRING) {
+    return ScanColumn{LengthOutput(function->kind), type};
+  }
+  constexpr int64_t kMax = std::numeric_limits<uint32_t>::max();
+  const auto first = function->first;
+  const auto count = function->count;
+  if (type.id() != duckdb::LogicalTypeId::VARCHAR || first < 1 ||
+      first > kMax || count < 0 || first - 1 > kMax - count) {
+    return std::nullopt;
+  }
+  return ScanColumn{ColumnOutput::Substring,
+                    type,
+                    {.skip = static_cast<uint32_t>(first - 1),
+                     .take = static_cast<uint32_t>(count)}};
 }
 
-ScanFilter ScanFilter::Of(const duckdb::Expression& expr) {
+std::optional<ScanFilter> ScanFilter::Of(const duckdb::Expression& expr) {
   const auto* filter = &expr;
   if (const auto child =
         duckdb::ExpressionFilter::GetOptionalFilterChild(expr)) {
@@ -66,16 +68,25 @@ ScanFilter ScanFilter::Of(const duckdb::Expression& expr) {
   const auto length = duckdb::ExpressionFilter::GetLengthComparison(*filter);
   if (!length || !duckdb::ExpressionFilter::IsSimpleFilterColumnRef(
                    *length->function.input)) {
-    return {};
+    return std::nullopt;
   }
-  return {
-    .input =
-      length->IsEmptiness()
-        ? ScanColumn{ColumnOutput::NonZeroLength, duckdb::LogicalType::BIGINT}
-        : ProducedBy(length->function, duckdb::LogicalType::BIGINT),
+  return ScanFilter{
+    .input = {length->IsEmptiness() ? ColumnOutput::NonZeroLength
+                                    : LengthOutput(length->function.kind),
+              duckdb::LogicalType::BIGINT},
     .filter = duckdb::ExpressionFilter::CreateComparisonFilter(
       length->comparison, duckdb::Value::BIGINT(length->constant)),
   };
+}
+
+bool ScanFilter::AnsweredBy(const ScanColumn& column) const noexcept {
+  const auto output = column.Output();
+  if (input.Output() != ColumnOutput::NonZeroLength) {
+    return output == input.Output();
+  }
+  return ScanColumn::Measures(output) ||
+         (output == ColumnOutput::Substring && column.Args().skip == 0 &&
+          column.Args().take != 0);
 }
 
 }  // namespace irs

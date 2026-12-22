@@ -24,6 +24,11 @@ struct ScalarFnCollect final : LogicalOperatorVisitor {
 	std::unique_ptr<Expression> VisitReplace(BoundOperatorExpression &expr, std::unique_ptr<Expression> *ptr) override;
 };
 
+/*
+ * For "col" in columns collected by ScalarFnCollect, replace fn(col) to "col"
+ * if "col" doesn't have conflicting usage. Update return types for bound
+ * columns and logical projections referencing this column.
+ */
 struct ScalarFnReplace final : LogicalOperatorVisitor {
 	Analyses &analyses;
 	const Projections &projections;

@@ -21,7 +21,6 @@
 #pragma once
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <iresearch/common/types.hpp>
@@ -33,6 +32,7 @@
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/planner/table_filter.hpp>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -43,36 +43,12 @@
 namespace irs {
 
 enum class ColumnOutput : uint8_t {
-  Invalid,
   Values,
   ByteLength,
   CharLength,
   Substring,
   NonZeroLength,
-  FilterOnly,
 };
-
-inline constexpr std::array kScanOutputs{
-  ColumnOutput::Values,        ColumnOutput::ByteLength,
-  ColumnOutput::CharLength,    ColumnOutput::Substring,
-  ColumnOutput::NonZeroLength, ColumnOutput::FilterOnly};
-
-template<>
-struct AxisFor<ColumnOutput> {
-  using Type = ArrayAxis<kScanOutputs>;
-};
-
-inline constexpr std::array kScannedColumns{
-  ColumnOutput::Values, ColumnOutput::ByteLength, ColumnOutput::CharLength,
-  ColumnOutput::Substring, ColumnOutput::NonZeroLength};
-
-using ScannedAxis = ArrayAxis<kScannedColumns>;
-
-inline constexpr std::array kMeasuredColumns{ColumnOutput::ByteLength,
-                                             ColumnOutput::CharLength,
-                                             ColumnOutput::NonZeroLength};
-
-using MeasuredAxis = ArrayAxis<kMeasuredColumns>;
 
 struct OutputArgs {
   uint32_t skip = 0;
@@ -81,52 +57,39 @@ struct OutputArgs {
   bool operator==(const OutputArgs&) const noexcept = default;
 };
 
+inline std::string_view SliceOf(std::string_view value, OutputArgs args,
+                                bool ascii) noexcept {
+  return ascii ? value.substr(std::min<size_t>(args.skip, value.size()),
+                              args.take)
+               : duckdb::SubstringCodePoints(value, args.skip, args.take);
+}
+
 template<ColumnOutput O>
-struct Output;
-
-template<>
-struct Output<ColumnOutput::ByteLength> {
-  IRS_FORCE_INLINE static int64_t Of(duckdb::string_t value) noexcept {
-    return static_cast<int64_t>(value.GetSize());
-  }
-};
-
-template<>
-struct Output<ColumnOutput::CharLength> {
-  IRS_FORCE_INLINE static int64_t Of(std::string_view value) noexcept {
+IRS_FORCE_INLINE auto OutputOf(std::string_view value,
+                               [[maybe_unused]] OutputArgs args = {},
+                               [[maybe_unused]] bool ascii = false) noexcept {
+  if constexpr (O == ColumnOutput::ByteLength) {
+    return static_cast<int64_t>(value.size());
+  } else if constexpr (O == ColumnOutput::CharLength) {
     return static_cast<int64_t>(
       duckdb::Utf8CharacterCount(value.data(), value.size()));
+  } else if constexpr (O == ColumnOutput::Substring) {
+    return duckdb::string_t{SliceOf(value, args, ascii)};
+  } else {
+    static_assert(O == ColumnOutput::NonZeroLength);
+    return int64_t{!value.empty()};
   }
+}
 
-  IRS_FORCE_INLINE static int64_t Of(duckdb::string_t value) noexcept {
-    return Of(value.AsView());
+template<ColumnOutput O>
+IRS_FORCE_INLINE auto OutputOf(duckdb::string_t value, OutputArgs args = {},
+                               bool ascii = false) noexcept {
+  if constexpr (O == ColumnOutput::Values) {
+    return value;
+  } else {
+    return OutputOf<O>(value.AsView(), args, ascii);
   }
-};
-
-template<>
-struct Output<ColumnOutput::NonZeroLength> {
-  IRS_FORCE_INLINE static int64_t Of(duckdb::string_t value) noexcept {
-    return value.GetSize() != 0;
-  }
-};
-
-template<>
-struct Output<ColumnOutput::Substring> {
-  static std::string_view Of(std::string_view value, OutputArgs args,
-                             bool ascii) noexcept {
-    return ascii ? value.substr(std::min<size_t>(args.skip, value.size()),
-                                args.take)
-                 : duckdb::SubstringCodePoints(value, args.skip, args.take);
-  }
-
-  IRS_FORCE_INLINE static duckdb::string_t Of(duckdb::string_t value,
-                                              OutputArgs args,
-                                              bool ascii) noexcept {
-    return duckdb::string_t{Of(value.AsView(), args, ascii)};
-  }
-};
-
-using Slices = Output<ColumnOutput::Substring>;
+}
 
 class ScanColumn {
  public:
@@ -135,26 +98,16 @@ class ScanColumn {
              OutputArgs args = {})
     : _type{std::move(type)}, _args{args}, _output{output} {}
 
-  static ScanColumn Values(duckdb::LogicalType type = {}) {
+  static ScanColumn Values(duckdb::LogicalType type) {
     return {ColumnOutput::Values, std::move(type)};
   }
 
-  static ScanColumn FilterOnly() { return {ColumnOutput::FilterOnly, {}}; }
+  static std::optional<ScanColumn> Of(const duckdb::Expression& expr);
 
-  static ScanColumn Of(const duckdb::Expression& expr);
-
-  static constexpr bool IsLength(ColumnOutput output) noexcept {
+  static constexpr bool Measures(ColumnOutput output) noexcept {
     return output == ColumnOutput::ByteLength ||
-           output == ColumnOutput::CharLength;
-  }
-
-  static constexpr bool IsDerived(ColumnOutput output) noexcept {
-    return IsLength(output) || output == ColumnOutput::Substring ||
+           output == ColumnOutput::CharLength ||
            output == ColumnOutput::NonZeroLength;
-  }
-
-  static constexpr bool Borrows(ColumnOutput output) noexcept {
-    return output == ColumnOutput::Values || output == ColumnOutput::Substring;
   }
 
   static constexpr ColumnOutput ForSegment(ColumnOutput output,
@@ -167,35 +120,23 @@ class ScanColumn {
   ColumnOutput Output() const noexcept { return _output; }
   const duckdb::LogicalType& Type() const noexcept { return _type; }
   OutputArgs Args() const noexcept { return _args; }
-  bool Derived() const noexcept { return IsDerived(_output); }
+  bool Derived() const noexcept { return _output != ColumnOutput::Values; }
 
   template<typename From, typename To>
-  void Apply(const duckdb::Vector& values, duckdb::idx_t count, From from,
-             To to, duckdb::Vector& out, bool ascii) const {
-    SDB_ASSERT(IsDerived(_output));
-    if (Borrows(_output) && &out != &values) {
+  void Derive(const duckdb::Vector& values, duckdb::idx_t count, From from,
+              To to, duckdb::Vector& out, bool ascii) const {
+    SDB_ASSERT(Derived());
+    if (_output == ColumnOutput::Substring && &out != &values) {
       duckdb::StringVector::AddHeapReference(out, values);
     }
-    irs::Resolve<ScannedAxis>(
-      ForSegment(_output, ascii), [&]<ColumnOutput O>() IRS_FORCE_INLINE {
-        if constexpr (IsDerived(O)) {
-          Map(values, count, from, to, out,
-              [args = _args, ascii](duckdb::string_t value)
-                IRS_FORCE_INLINE { return Derive<O>(value, args, ascii); });
-        }
-      });
-  }
-
-  template<ColumnOutput O>
-  IRS_FORCE_INLINE static auto Derive(duckdb::string_t value, OutputArgs args,
-                                      bool ascii) noexcept {
-    if constexpr (O == ColumnOutput::Substring) {
-      return Slices::Of(value, args, ascii);
-    } else if constexpr (IsDerived(O)) {
-      return irs::Output<O>::Of(value);
-    } else {
-      return value;
-    }
+    Resolve(ForSegment(_output, ascii),
+            [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+              if constexpr (O != ColumnOutput::Values) {
+                Map(values, count, from, to, out,
+                    [args = _args, ascii](duckdb::string_t value)
+                      IRS_FORCE_INLINE { return OutputOf<O>(value, args, ascii); });
+              }
+            });
   }
 
   void Copy(const duckdb::Vector& source, duckdb::idx_t from,
@@ -205,7 +146,7 @@ class ScanColumn {
                from + count, from, at, count);
       return;
     }
-    Apply(
+    Derive(
       source, count, [from](duckdb::idx_t i) { return from + i; },
       [at](duckdb::idx_t i) { return at + i; }, out, false);
   }
@@ -247,17 +188,13 @@ class ScanColumn {
 
   duckdb::LogicalType _type;
   OutputArgs _args;
-  ColumnOutput _output = ColumnOutput::Invalid;
+  ColumnOutput _output = ColumnOutput::Values;
 };
 
-template<typename A = AxisOf<ColumnOutput>, typename F>
-IRS_FORCE_INLINE decltype(auto) ResolveFor(ColumnOutput output, bool ascii,
-                                           F&& f) {
-  return Resolve<A>(ScanColumn::ForSegment(output, ascii), std::forward<F>(f));
-}
-
 struct ScanFilter {
-  static ScanFilter Of(const duckdb::Expression& expr);
+  static std::optional<ScanFilter> Of(const duckdb::Expression& expr);
+
+  bool AnsweredBy(const ScanColumn& column) const noexcept;
 
   ScanColumn input;
   std::unique_ptr<duckdb::TableFilter> filter;

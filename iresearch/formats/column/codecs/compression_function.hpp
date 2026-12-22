@@ -22,16 +22,13 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <algorithm>
 #include <array>
 #include <cstdint>
-#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/enums/scan_vector_type.hpp>
 #include <iresearch/common/insertion_order_preserving_map.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/types/vector_cache.hpp>
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
@@ -67,6 +64,12 @@ enum class CompressionValidity : uint8_t {
   NoValidityRequired,
 };
 
+enum class RowAccess : uint8_t {
+  Scan,
+  Select,
+  Fetch,
+};
+
 struct SegmentScanState {
   virtual ~SegmentScanState() = default;
 
@@ -82,35 +85,6 @@ struct SharedScanState {
   uint64_t size = 0;
   std::shared_ptr<const SegmentScanState> decoded;
 };
-
-struct VectorScratch {
-  explicit VectorScratch(const duckdb::LogicalType& type,
-                         duckdb::idx_t capacity = STANDARD_VECTOR_SIZE)
-    : cache{duckdb::Allocator::DefaultAllocator(), type, capacity},
-      vector{cache} {}
-  VectorScratch(const VectorScratch&) = delete;
-  VectorScratch(VectorScratch&&) = delete;
-
-  duckdb::Vector& Reset() {
-    cache.ResetFromCache(vector);
-    return vector;
-  }
-
-  duckdb::VectorCache cache;
-  duckdb::Vector vector;
-};
-
-inline duckdb::Vector& Scratch(std::unique_ptr<VectorScratch>& scratch,
-                               const duckdb::LogicalType& type,
-                               duckdb::idx_t capacity = STANDARD_VECTOR_SIZE) {
-  if (!scratch || scratch->vector.GetType() != type ||
-      scratch->cache.GetCapacity().GetIndex() < capacity) {
-    scratch = std::make_unique<VectorScratch>(
-      type, std::max<duckdb::idx_t>(capacity, STANDARD_VECTOR_SIZE));
-    return scratch->vector;
-  }
-  return scratch->Reset();
-}
 
 struct ColumnSegment {
   duckdb::BufferHandle Pin() const;
@@ -139,11 +113,8 @@ struct ColumnScanState {
   uint64_t internal_index = 0;
   uint64_t last_offset = 0;
   bool dynamic_filter = false;
-  ScanColumn column = ScanColumn::Values();
-  ScanColumn output = ScanColumn::Values();
-  ScanColumn filtered = ScanColumn::Values();
-  bool derives = false;
-  std::unique_ptr<VectorScratch> values;
+  bool filter_only = false;
+  ScanColumn column;
 };
 
 struct ColumnFetchState {
@@ -159,8 +130,7 @@ struct ColumnFetchState {
 
   duckdb::BufferHandle handle;
   std::unique_ptr<SegmentScanState> segment_state;
-  ScanColumn column = ScanColumn::Values();
-  std::unique_ptr<VectorScratch> values;
+  ColumnOutput output = ColumnOutput::Values;
 };
 
 using FlushSegmentFn = absl::FunctionRef<void(
@@ -303,8 +273,8 @@ class CompressedSegment {
 };
 
 struct DecompressionFunction {
-  std::unique_ptr<SegmentScanState> (*init_scan)(
-    const ColumnSegment& segment, const ColumnScanState& state) = nullptr;
+  std::unique_ptr<SegmentScanState> (*init_scan)(const ColumnSegment& segment) =
+    nullptr;
   void (*scan)(const ColumnSegment& segment, ColumnScanState& state,
                duckdb::idx_t scan_count, duckdb::Vector& result,
                duckdb::idx_t result_offset,
@@ -328,12 +298,11 @@ struct DecompressionFunction {
                duckdb::idx_t skip_count) = nullptr;
   duckdb::InsertionOrderPreservingMap<std::string> (*get_segment_info)(
     const ColumnSegment& segment) = nullptr;
+  bool (*computes)(ColumnOutput output, RowAccess access) noexcept = nullptr;
   bool (*reads_prefix)(const duckdb::BaseStatistics& stats,
-                       ColumnOutput reads) noexcept = nullptr;
+                       ColumnOutput output) noexcept = nullptr;
   uint64_t (*prefix_bytes)(duckdb::const_data_ptr_t base,
                            uint64_t size) noexcept = nullptr;
-  bool (*produces)(ColumnOutput output) noexcept = nullptr;
-  bool (*fetches)(ColumnOutput output) noexcept = nullptr;
   CompressionValidity validity = CompressionValidity::RequiresValidity;
 };
 
@@ -372,20 +341,5 @@ void Compress(duckdb::CompressionType method, ColumnDataCheckpointData& data);
 duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
                          duckdb::TableFilterState& filter_state,
                          duckdb::idx_t count, duckdb::idx_t& sel_count);
-
-template<typename Visit>
-IRS_FORCE_INLINE void ForEachSpan(const duckdb::SelectionVector& rows,
-                                  duckdb::idx_t begin, duckdb::idx_t end,
-                                  Visit&& visit) {
-  for (duckdb::idx_t i = begin; i < end;) {
-    const auto first = rows.get_index(i);
-    auto j = i + 1;
-    while (j < end && rows.get_index(j) == first + (j - i)) {
-      ++j;
-    }
-    visit(i, j, first, first + (j - i));
-    i = j;
-  }
-}
 
 }  // namespace irs::codecs

@@ -682,6 +682,7 @@ ScalarFunctionSet RegexpExtractFun::GetFunctions() {
 	                                              {"options", LogicalType::VARCHAR}},
 	                                             LogicalType::VARCHAR, RegexExtractStructFunction, RegexExtractBind,
 	                                             RegexInitLocalState));
+	// throws when \C splits a character
 	regexp_extract.SetFallible();
 	return (regexp_extract);
 }

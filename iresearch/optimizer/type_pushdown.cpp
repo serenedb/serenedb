@@ -41,7 +41,7 @@ namespace duckdb {
 // "SELECT col".
 static bool IsPassthrough(const LogicalProjection &projection) {
 	if (projection.expressions.empty()) {
-		return false;
+		return false; // don't register empty projections in Projections
 	}
 	for (const auto &e : projection.expressions) {
 		if (e->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
@@ -311,7 +311,7 @@ static void ColumnsToReferences(std::unique_ptr<Expression> &expr, const std::ve
 
 static void EmptinessAsLength(ClientContext &context, std::unique_ptr<Expression> &expr) {
 	const auto emptiness = ExpressionFilter::GetLengthComparison(*expr);
-	if (!emptiness || emptiness->measured ||
+	if (!emptiness || !emptiness->IsEmptiness() ||
 	    emptiness->function.input->GetExpressionClass() != ExpressionClass::BOUND_REF) {
 		return;
 	}

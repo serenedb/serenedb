@@ -202,7 +202,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM slk WHERE octet_length(l) > 0;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=4000) Table: slk; Output: row-count only; Column Filter: (l != '')
+  IRESEARCH_SCAN (est=4000) Table: slk; Output: row-count only; Column Filter: (octet_length(l) > 0)
 
 
 query
@@ -641,6 +641,29 @@ SELECT (SELECT sum(length(p)) FROM slk_codes WHERE p <> '') = (SELECT sum(length
 p	t	u	n	pl	pz	onpair_chars	uncompressed_chars
 t	t	t	t	t	t	t	t
 
+# An uncompressed segment keeps strings of 4096 bytes and more in overflow blocks: lengths, emptiness and slices,
+# of every row and of selections dense and sparse, read them from there.
+statement ok
+CREATE TABLE slk_long (i INT, un TEXT USING COMPRESSION uncompressed) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO slk_long SELECT i, CASE WHEN i % 3 = 0 THEN repeat('ж', 2048 + i % 7) WHEN i % 3 = 1 THEN '' ELSE 'короткая ' || i::TEXT END FROM range(3000) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) slk_long;
+
+query
+SELECT (SELECT sum(octet_length(un)) FROM slk_long) = (SELECT sum(octet_length(un || '')) FROM slk_long) AS bytes,
+       (SELECT count(*) FROM slk_long WHERE un <> '') = (SELECT count(*) FROM slk_long WHERE un || '' <> '') AS nonempty,
+       (SELECT sum(length(un)) FROM slk_long WHERE i % 5 = 0) = (SELECT sum(length(un || '')) FROM slk_long WHERE i % 5 = 0) AS dense_chars,
+       (SELECT sum(octet_length(un)) FROM slk_long WHERE i % 5 = 0) = (SELECT sum(octet_length(un || '')) FROM slk_long WHERE i % 5 = 0) AS dense_bytes,
+       (SELECT md5(string_agg(substr(un, 2040, 12), ',' ORDER BY i)) FROM slk_long WHERE i % 4 <> 1) = (SELECT md5(string_agg(substr(un || '', 2040, 12), ',' ORDER BY i)) FROM slk_long WHERE i % 4 <> 1) AS dense_slices,
+       (SELECT sum(length(un)) FROM slk_long WHERE i % 97 = 0) = (SELECT sum(length(un || '')) FROM slk_long WHERE i % 97 = 0) AS sparse_chars,
+       (SELECT count(*) FROM slk_long WHERE octet_length(un) >= 4096) AS overflowed;
+----
+bytes	nonempty	dense_chars	dense_bytes	dense_slices	sparse_chars	overflowed
+t	t	t	t	t	t	1000
+
 
 query
 SELECT (SELECT sum(octet_length(d)) + sum(length(f)) + sum(octet_length(q)) + sum(length(o)) FROM slk_codes WHERE i % 8 < 3)
@@ -800,7 +823,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM slk_bytea WHERE length(b) > 0;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=1000) Table: slk_bytea; Output: row-count only; Column Filter: (b != ''::BLOB)
+  IRESEARCH_SCAN (est=1000) Table: slk_bytea; Output: row-count only; Column Filter: (octet_length(b) > 0)
 
 
 query

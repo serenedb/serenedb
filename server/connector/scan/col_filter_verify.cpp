@@ -127,7 +127,7 @@ void ClassifySegmentColFilters(
       .row_fields = cf.row_fields,
       .row_types = cf.row_types,
       .row_leaves = cf.row_leaves,
-      .split = cf.split.filter ? &cf.split : nullptr,
+      .split = cf.split ? &*cf.split : nullptr,
     };
     if (spec.is_score || !spec.row_fields.empty()) {
       out.active.push_back(spec);

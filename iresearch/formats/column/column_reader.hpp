@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/enums/scan_vector_type.hpp>
 #include <iresearch/common/types/vector.hpp>
@@ -116,6 +117,23 @@ struct ListScanState;
 
 class ColumnReader {
  public:
+  struct VectorScratch {
+    explicit VectorScratch(const duckdb::LogicalType& type,
+                           duckdb::idx_t capacity = STANDARD_VECTOR_SIZE)
+      : cache{duckdb::Allocator::DefaultAllocator(), type, capacity},
+        vector{cache} {}
+    VectorScratch(const VectorScratch&) = delete;
+    VectorScratch(VectorScratch&&) = delete;
+
+    duckdb::Vector& Reset() {
+      cache.ResetFromCache(vector);
+      return vector;
+    }
+
+    duckdb::VectorCache cache;
+    duckdb::Vector vector;
+  };
+
   struct ScanState {
     ScanState();
     ScanState(ScanState&&);
@@ -135,9 +153,9 @@ class ColumnReader {
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
     duckdb::ValidityMask validity_spare;
-    std::unique_ptr<codecs::VectorScratch> scanned;
-    std::unique_ptr<codecs::VectorScratch> produced;
-    std::unique_ptr<codecs::VectorScratch> filtered;
+    std::unique_ptr<VectorScratch> scanned;
+    std::unique_ptr<VectorScratch> values;
+    duckdb::TableFilterState* values_filter = nullptr;
     std::unique_ptr<ListScanState> list;
     struct Fetch {
       std::unique_ptr<codecs::ColumnSegment> segment;
@@ -241,9 +259,6 @@ class ColumnReader {
   }
   virtual ScanState InitScan(std::shared_ptr<ReadContext> ctx) const;
 
-  void SetOutput(ScanState& s, ScanColumn output,
-                 ScanColumn filtered = {}) const;
-
   virtual uint64_t GatherCursor(const ScanState& s) const noexcept {
     return s.window.begin + s.st.offset_in_column;
   }
@@ -284,8 +299,7 @@ class ColumnReader {
   class PointReader {
    public:
     PointReader(const SegmentReader& col_reader, const ColumnReader& col,
-                bool random_access = false,
-                ScanColumn column = ScanColumn::Values());
+                bool random_access = false);
 
     PointReader(const PointReader&) = delete;
     PointReader& operator=(const PointReader&) = delete;
@@ -314,8 +328,6 @@ class ColumnReader {
 
     bool ValidStored(uint64_t row, duckdb::Vector& scratch);
 
-    const ScanColumn& Column() const noexcept { return _data.column; }
-
    protected:
     struct OpenBlock {
       std::unique_ptr<codecs::ColumnSegment> segment;
@@ -325,16 +337,12 @@ class ColumnReader {
     };
 
     struct Blocks {
-      explicit Blocks(const ColumnReader* reader,
-                      ScanColumn column = ScanColumn::Values())
-        : reader{reader},
-          open(reader ? reader->DataBlocks().size() : 0),
-          column{std::move(column)} {}
+      explicit Blocks(const ColumnReader* reader)
+        : reader{reader}, open(reader ? reader->DataBlocks().size() : 0) {}
 
       const ColumnReader* reader;
       std::vector<OpenBlock> open;
       BlockWindow window{};
-      ScanColumn column;
     };
 
     OpenBlock& Block(Blocks& blocks, uint64_t row);
@@ -387,9 +395,10 @@ class ColumnReader {
 
     void FetchDocs(std::span<const doc_id_t> docs) {
       SDB_ASSERT(docs.size() <= STANDARD_VECTOR_SIZE);
-      PointReader::FetchRows(docs, doc_limits::min(),
-                             codecs::Scratch(_batch, duckdb::LogicalType::BLOB),
-                             0);
+      if (!_batch) {
+        _batch = std::make_unique<VectorScratch>(duckdb::LogicalType::BLOB);
+      }
+      PointReader::FetchRows(docs, doc_limits::min(), _batch->Reset(), 0);
     }
     bytes_view Fetched(size_t i) const {
       if (!duckdb::FlatVector::Validity(_batch->vector).RowIsValid(i)) {
@@ -404,8 +413,8 @@ class ColumnReader {
       return {reinterpret_cast<const byte_type*>(s.GetData()), s.GetSize()};
     }
 
-    codecs::VectorScratch _buf{duckdb::LogicalType::BLOB, 1};
-    std::unique_ptr<codecs::VectorScratch> _batch;
+    VectorScratch _buf{duckdb::LogicalType::BLOB, 1};
+    std::unique_ptr<VectorScratch> _batch;
   };
 
  protected:
@@ -413,43 +422,6 @@ class ColumnReader {
                std::span<const ColumnBlockMeta> segments,
                std::unique_ptr<ColumnReader> validity,
                std::vector<std::unique_ptr<ColumnReader>> children);
-
-  static duckdb::Vector& Produced(ScanState& s, duckdb::Vector& result) {
-    return s.st.derives && s.st.output.Derived()
-             ? codecs::Scratch(s.produced, s.st.column.Type())
-             : result;
-  }
-
-  static duckdb::Vector& Filtered(ScanState& s, duckdb::Vector& column,
-                                  duckdb::idx_t span, bool ascii) {
-    if (!s.st.derives || !s.st.filtered.Derived()) {
-      return column;
-    }
-    auto& filtered = codecs::Scratch(s.filtered, s.st.filtered.Type());
-    const auto row = [](duckdb::idx_t i) { return i; };
-    s.st.filtered.Apply(column, span, row, row, filtered, ascii);
-    return filtered;
-  }
-
-  template<typename Fill>
-  IRS_FORCE_INLINE static duckdb::idx_t FilterProduced(
-    ScanState& s, duckdb::idx_t span, duckdb::SelectionVector& sel,
-    duckdb::idx_t sel_count, duckdb::TableFilterState& filter_state,
-    duckdb::Vector& out, bool ascii, Fill&& fill) {
-    auto& column = Produced(s, out);
-    fill(column);
-    const auto kept = codecs::FilterRows(sel, Filtered(s, column, span, ascii),
-                                         filter_state, span, sel_count);
-    if (&column != &out) {
-      const duckdb::SelectionVector every_row;
-      const auto& listed = kept == span ? every_row : sel;
-      const auto survivor = [&listed](duckdb::idx_t i) {
-        return listed.get_index(i);
-      };
-      s.st.output.Apply(column, kept, survivor, survivor, out, ascii);
-    }
-    return kept;
-  }
 
   void FinishStats(duckdb::BaseStatistics stats);
 
@@ -476,15 +448,27 @@ class ColumnReader {
   const ColumnReader* _patch_base = nullptr;
 
  private:
+  enum class Derivation : uint8_t {
+    None,
+    Ascii,
+    Unicode,
+  };
+
   void SkipRows(ScanState& s, duckdb::idx_t count) const;
   duckdb::idx_t ScanValues(ScanState& s, duckdb::Vector& result,
                            duckdb::idx_t count,
                            duckdb::ScanVectorType scan_type,
                            duckdb::idx_t result_offset) const;
+  Derivation DerivationOf(const ScanState& s, uint64_t first, uint64_t last,
+                          codecs::RowAccess access) const noexcept;
+  template<typename Read, typename Row = std::identity>
+  duckdb::idx_t DeriveRows(ScanState& s, Derivation from, bool flat,
+                           duckdb::Vector& out, duckdb::idx_t at, Read&& read,
+                           Row row = {}) const;
   void Readahead(size_t block, ReadContext& ctx, ScanState* s) const noexcept;
   void PrefetchPrefix(size_t block, ScanState& s) const noexcept;
   uint64_t MeasurePrefix(const duckdb::InputFile& file, size_t block,
-                         ScanState& s) const noexcept;
+                         const ScanState& s) const noexcept;
   uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;
   bool ReadsPrefix(size_t block, const ScanState& s) const noexcept;
   bool ReadsShared(size_t block, const ScanState& s) const noexcept {
@@ -547,5 +531,15 @@ class ColumnReader {
   uint8_t _compression_level = 0;
   bool _frame_point_reads = false;
 };
+
+inline duckdb::Vector& ResetScratch(
+  std::unique_ptr<ColumnReader::VectorScratch>& slot, const auto& type,
+  duckdb::idx_t capacity = STANDARD_VECTOR_SIZE) {
+  if (!slot || slot->cache.GetCapacity().GetIndex() < capacity) {
+    slot = std::make_unique<ColumnReader::VectorScratch>(
+      type, std::max<duckdb::idx_t>(capacity, STANDARD_VECTOR_SIZE));
+  }
+  return slot->Reset();
+}
 
 }  // namespace irs

@@ -165,6 +165,7 @@ class ChainGroups {
     _base[frame_count] = groups;
     _offsets.resize(groups);
     _known.assign(frame_count, 0);
+    _last_entry = 0;
   }
 
   template<typename Frames>
@@ -213,10 +214,17 @@ class ChainGroups {
   uint64_t EntryOffset(PackedReader& lengths, const FrameMeta& m, uint32_t f,
                        uint32_t e) {
     const auto g = (e - m.first_entry) / kChainRestart;
+    auto k = m.first_entry + g * kChainRestart;
     auto offset = Offset(lengths, m, f, g);
-    for (auto k = m.first_entry + g * kChainRestart; k < e; ++k) {
+    if (k < _last_entry && _last_entry <= e) {
+      k = _last_entry;
+      offset = _last_offset;
+    }
+    for (; k < e; ++k) {
       offset += lengths.At(k);
     }
+    _last_entry = e;
+    _last_offset = offset;
     return offset;
   }
 
@@ -224,47 +232,19 @@ class ChainGroups {
   std::vector<uint32_t> _base;
   std::vector<uint32_t> _known;
   ScratchVector<uint64_t> _offsets;
-};
-
-class RunCursor {
- public:
-  IRS_FORCE_INLINE uint64_t Start(PackedReader& lengths, ChainGroups& groups,
-                                  const FrameMeta& m, uint32_t f,
-                                  uint32_t from) {
-    if (from == m.first_entry) {
-      return m.comp_off;
-    }
-    const auto group_start =
-      m.first_entry + (from - m.first_entry) / kChainRestart * kChainRestart;
-    if (_frame == f && _entry >= group_start && _entry <= from) {
-      return _off + lengths.Sum(_entry, from);
-    }
-    return groups.EntryOffset(lengths, m, f, from);
-  }
-
-  IRS_FORCE_INLINE void End(uint32_t f, uint32_t to, uint64_t off) noexcept {
-    _frame = f;
-    _entry = to;
-    _off = off;
-  }
-
- private:
-  uint32_t _frame = kNoFrame;
-  uint32_t _entry = 0;
-  uint64_t _off = 0;
+  uint32_t _last_entry = 0;
+  uint64_t _last_offset = 0;
 };
 
 struct EntryScan {
   template<typename Frames>
-  explicit EntryScan(const Frames& s) {
+  explicit EntryScan(const Frames& s) : entry_decoded(s.header.entry_count, 0) {
     groups.Reset(s);
   }
 
   template<typename Self, typename Frames>
   void EnsureEntry(this Self& self, Frames& s, uint32_t e, uint32_t f) {
-    if (self.entry_decoded.empty()) {
-      self.entry_decoded.assign(s.header.entry_count, 0);
-    } else if (self.entry_decoded[e]) {
+    if (self.entry_decoded[e]) {
       return;
     }
     const auto v = self.Decode(
@@ -295,8 +275,7 @@ struct EntryScan {
       s.frames[0].first_entry, s.header.entry_count, [&](size_t i) {
         const auto e = static_cast<uint32_t>(i);
         const auto f = s.FrameOf(e);
-        if (s.decoded[f] ||
-            (!self.entry_decoded.empty() && self.entry_decoded[e])) {
+        if (s.decoded[f] || self.entry_decoded[e]) {
           return before(s.values[e].AsView());
         }
         return before(self.Decode(s, e, f, self.probe));
@@ -304,7 +283,6 @@ struct EntryScan {
   }
 
   ChainGroups groups;
-  RunCursor runs;
   std::vector<uint8_t> entry_decoded;
   uint64_t entry_heap_bytes = 0;
   std::string probe;
@@ -313,8 +291,6 @@ struct EntryScan {
 
 std::shared_ptr<DecodedDictionary> CachedDictionary(
   const ReadContext::CacheSlot& slot);
-
-inline constexpr uint64_t kSizedEntriesShare = 4;
 
 bool HasRoom(const ReadContext::CacheSlot& slot, uint64_t bytes);
 
@@ -365,68 +341,42 @@ inline void Release(duckdb::ArenaAllocator& arena, uint64_t bytes) {
 }
 
 template<typename Keep>
-class PrefixSlices {
+class SliceHeads {
  public:
-  PrefixSlices(OutputArgs args, bool ascii, uint64_t want, Keep keep) noexcept
+  SliceHeads(OutputArgs args, bool ascii, Keep keep) noexcept
     : _args{args},
       _ascii{ascii},
-      _end{uint64_t{args.skip} + args.take},
-      _bound{ascii ? _end : 4 * _end},
-      _want{std::clamp(want, _end, _bound)},
+      _least{uint64_t{args.skip} + args.take + (ascii ? 0 : 1)},
+      _want{_least},
       _keep{std::move(keep)} {}
 
-  uint64_t Bound() const noexcept { return _bound; }
   uint64_t Want() const noexcept { return _want; }
 
-  template<typename Decode>
-  IRS_FORCE_INLINE uint64_t Entry(uint32_t e, std::string_view& value,
-                                  bool& whole, uint64_t limit,
-                                  Decode&& decode) {
-    if (const auto want = std::min(_want, limit);
-        !whole && value.size() < want) {
-      decode(want);
-    }
-    auto need = Value(e, value, whole);
-    if (need > value.size() && !whole) {
-      decode(std::min(need, limit));
-      need = Value(e, value, whole);
-      SDB_ASSERT(need <= value.size() || whole);
-    }
-    return need;
-  }
-
-  IRS_FORCE_INLINE uint64_t Value(uint32_t e, std::string_view prefix,
-                                  bool whole) {
-    std::string_view slice;
-    uint64_t need = 0;
-    if (_args.take != 0) {
-      const uint64_t size = prefix.size();
-      const auto needed = std::min(size, _end);
-      if (_ascii ||
-          duckdb::Utf8Proc::AsciiPrefix(prefix.data(), needed) == needed) {
-        slice = prefix.substr(std::min(uint64_t{_args.skip}, size), _args.take);
-        need = size >= _end ? _end : size + 1;
-        _want = _end;
-      } else {
-        slice = duckdb::SubstringCodePoints(prefix, _args.skip, _args.take);
-        const uint64_t end = slice.empty()
-                               ? size
-                               : static_cast<uint64_t>(
-                                   slice.data() + slice.size() - prefix.data());
-        if (end < size) {
-          need = end;
-          _want = std::min(end + 1, _bound);
-        } else if (whole) {
-          need = size + 1;
-        } else if (size < _bound) {
-          return _bound;
-        } else {
-          need = size;
-        }
+  IRS_FORCE_INLINE bool Cut(uint32_t e, std::string_view head, uint64_t want) {
+    const auto slice = SliceOf(head, _args, _ascii);
+    if (!_ascii) {
+      const uint64_t end = slice.empty()
+                             ? head.size()
+                             : slice.data() + slice.size() - head.data();
+      if (end == head.size() && head.size() >= want) [[unlikely]] {
+        _want = 2 * want;
+        return false;
       }
+      _want = end < _least ? _least : _want;
     }
     _keep(e, slice, false);
-    return need;
+    return true;
+  }
+
+  template<typename Read>
+  IRS_FORCE_INLINE void Cut(uint32_t e, uint64_t limit, Read&& read) {
+    for (;;) {
+      const auto want = _want;
+      const std::string_view head = read(std::min(want, limit));
+      if (Cut(e, head, want)) {
+        return;
+      }
+    }
   }
 
   IRS_FORCE_INLINE void Same(uint32_t e) { _keep(e, std::string_view{}, true); }
@@ -434,8 +384,7 @@ class PrefixSlices {
  private:
   OutputArgs _args;
   bool _ascii;
-  uint64_t _end;
-  uint64_t _bound;
+  uint64_t _least;
   uint64_t _want;
   Keep _keep;
 };

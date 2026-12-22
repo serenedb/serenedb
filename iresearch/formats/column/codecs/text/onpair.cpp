@@ -108,9 +108,9 @@ struct Tokens {
   uint64_t count;
 };
 
-IRS_FORCE_INLINE Tokens LocateTokens(const Table& table, ChainGroups& groups,
-                                     PackedReader& counts, const FrameMeta& m,
-                                     uint32_t f, uint32_t e, const char* data) {
+IRS_FORCE_INLINE Tokens EntryTokens(const Table& table, ChainGroups& groups,
+                                    PackedReader& counts, const FrameMeta& m,
+                                    uint32_t f, uint32_t e, const char* data) {
   const auto tokens = TokenFrame(m, table.Bits());
   const auto first = groups.EntryOffset(counts, tokens, f, e);
   const uint64_t count = counts.At(e);
@@ -124,11 +124,11 @@ template<typename Out>
 IRS_FORCE_INLINE std::string_view DecodeEntry(
   const Table& table, ChainGroups& groups, PackedReader& counts,
   const FrameMeta& m, uint32_t f, uint32_t e, const char* data, Out& out) {
-  const auto at_tokens = LocateTokens(table, groups, counts, m, f, e, data);
-  const auto capacity = table.Capacity(at_tokens.count);
+  const auto [stream, first, count] =
+    EntryTokens(table, groups, counts, m, f, e, data);
+  const auto capacity = table.Capacity(count);
   auto* at = Reserve(out, capacity);
-  const auto n = table.Decode(at_tokens.stream, at_tokens.first,
-                              at_tokens.count, at, capacity);
+  const auto n = table.Decode(stream, first, count, at, capacity);
   Release(out, capacity - n);
   return {at, n};
 }
@@ -138,8 +138,8 @@ struct Fetch;
 struct Scan : EntryScan {
   static constexpr ByteCodec kCodec = ByteCodec::OnPair;
   static constexpr bool kStoredSizes = false;
-  static constexpr bool kWalksGroups = false;
   static constexpr bool kPrefixedEntries = false;
+  static constexpr bool kChained = false;
   using Fetch = onpair::Fetch;
 
   template<typename Frames>
@@ -150,38 +150,27 @@ struct Scan : EntryScan {
   }
 
   template<typename Frames, typename Visit>
-  IRS_FORCE_INLINE uint64_t WalkTokensFrom(Frames& s, const FrameMeta& m,
-                                           const FrameMeta& tokens,
-                                           uint64_t token, uint32_t from,
-                                           uint32_t to, Visit&& visit) {
+  IRS_FORCE_INLINE void WalkTokens(Frames& s, uint32_t f, uint32_t from,
+                                   uint32_t to, Visit&& visit) {
+    const auto& m = s.frames[f];
+    const auto tokens = TokenFrame(m, table.Bits());
     const auto* stream =
       reinterpret_cast<const uint8_t*>(s.Data()) + m.comp_off;
+    auto token = groups.EntryOffset(s.length_reader, tokens, f, from);
     for (auto e = from; e < to; ++e) {
       const uint64_t count = s.length_reader.At(e);
       CheckTokens(token, count, tokens.comp_len);
       visit(e, stream, token, count);
       token += count;
     }
-    return token;
-  }
-
-  template<typename Frames, typename Visit>
-  IRS_FORCE_INLINE void WalkTokens(Frames& s, uint32_t f, const FrameMeta& m,
-                                   uint32_t from, uint32_t to, Visit&& visit) {
-    const auto tokens = TokenFrame(m, table.Bits());
-    runs.End(
-      f, to,
-      WalkTokensFrom(s, m, tokens,
-                     runs.Start(s.length_reader, groups, tokens, f, from), from,
-                     to, visit));
   }
 
   template<typename Frames>
   void DecodeFrame(Frames& s, uint32_t f, char* out) {
     const auto& m = s.frames[f];
     uint64_t off = 0;
-    WalkTokensFrom(
-      s, m, TokenFrame(m, table.Bits()), 0, m.first_entry, s.FrameEnd(f),
+    WalkTokens(
+      s, f, m.first_entry, s.FrameEnd(f),
       [&](uint32_t e, const uint8_t* stream, uint64_t token, uint64_t count)
         IRS_FORCE_INLINE {
           const auto n =
@@ -201,39 +190,35 @@ struct Scan : EntryScan {
   }
 
   template<ColumnOutput O, typename Frames, typename Visit>
-  void FrameLengths(Frames& s, uint32_t f, const FrameMeta& m, uint32_t from,
-                    uint32_t to, Visit&& visit) {
-    [[maybe_unused]] const auto* leads =
-      O == ColumnOutput::CharLength ? table.LeadCounts() : nullptr;
-    WalkTokens(s, f, m, from, to,
+  void FrameLengths(Frames& s, uint32_t f, uint32_t from, uint32_t to,
+                    Visit&& visit) {
+    if constexpr (O == ColumnOutput::CharLength) {
+      table.CountChars();
+    }
+    WalkTokens(s, f, from, to,
                [&](uint32_t e, const uint8_t* stream, uint64_t token,
                    uint64_t count) IRS_FORCE_INLINE {
                  if constexpr (O == ColumnOutput::CharLength) {
-                   visit(e, table.Chars(leads, stream, token, count));
+                   visit(e, table.DecodedChars(stream, token, count));
                  } else {
-                   visit(e, table.Size(stream, token, count));
+                   visit(e, table.DecodedSize(stream, token, count));
                  }
                });
   }
 
   template<typename Frames, typename Visit>
-  void FramePrefixes(Frames& s, uint32_t f, const FrameMeta& m, uint32_t first,
-                     uint32_t to, Visit& visit) {
-    const uint64_t limit = m.raw_len;
-    auto* out = Reserve(heads, std::min(visit.Bound(), limit) + kMaxToken);
-    WalkTokens(s, f, m, first, to,
-               [&](uint32_t e, const uint8_t* stream, uint64_t token,
-                   uint64_t count) IRS_FORCE_INLINE {
-                 std::string_view value;
-                 bool whole = false;
-                 visit.Entry(
-                   e, value, whole, limit, [&](uint64_t want) IRS_FORCE_INLINE {
-                     const auto decoded =
-                       table.DecodePrefix(stream, token, count, out, want);
-                     value = {out, decoded.size};
-                     whole = decoded.whole || decoded.size >= limit;
-                   });
-               });
+  void FrameHeads(Frames& s, uint32_t f, uint32_t from, uint32_t to,
+                  Visit& visit) {
+    WalkTokens(
+      s, f, from, to,
+      [&](uint32_t e, const uint8_t* stream, uint64_t token, uint64_t count)
+        IRS_FORCE_INLINE {
+          visit.Cut(e, s.frames[f].raw_len, [&](uint64_t bytes) IRS_FORCE_INLINE {
+            auto* out = Reserve(heads, bytes + table.Capacity(kHeadTokens));
+            return std::string_view{
+              out, table.DecodeHead(stream, token, count, out, bytes)};
+          });
+        });
   }
 
   uint64_t HeapBytes() const noexcept {
@@ -253,6 +238,18 @@ struct Fetch {
 
   uint64_t DecodedBytes() const noexcept { return 0; }
 
+  uint64_t ByteLength(const ColumnSegment&, const Header& h,
+                      duckdb::data_ptr_t base, PackedReader& counts,
+                      uint32_t lo, const FrameMeta& f, uint32_t entry) {
+    if (groups.Empty()) {
+      Open(h, base);
+    }
+    const auto [stream, first, count] =
+      EntryTokens(table, groups, counts, f, lo, entry,
+                  reinterpret_cast<const char*>(base + h.off_data));
+    return table.DecodedSize(stream, first, count);
+  }
+
   void Emit(const ColumnSegment&, const Header& h, duckdb::data_ptr_t base,
             PackedReader& counts, uint32_t lo, const FrameMeta& f,
             uint32_t entry, duckdb::Vector& result, duckdb::idx_t result_idx,
@@ -267,29 +264,6 @@ struct Fetch {
     auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
     out[result_idx] =
       duckdb::StringVector::AddStringOrBlob(result, value.data(), value.size());
-  }
-
-  Tokens Locate(const Header& h, duckdb::data_ptr_t base, PackedReader& counts,
-                uint32_t lo, const FrameMeta& f, uint32_t entry) {
-    if (groups.Empty()) {
-      Open(h, base);
-    }
-    return LocateTokens(table, groups, counts, f, lo, entry,
-                        reinterpret_cast<const char*>(base + h.off_data));
-  }
-
-  uint64_t ByteLength(const ColumnSegment&, const Header& h,
-                      duckdb::data_ptr_t base, PackedReader& counts,
-                      uint32_t lo, const FrameMeta& f, uint32_t entry) {
-    const auto at = Locate(h, base, counts, lo, f, entry);
-    return table.Size(at.stream, at.first, at.count);
-  }
-
-  uint64_t CharLength(const ColumnSegment&, const Header& h,
-                      duckdb::data_ptr_t base, PackedReader& counts,
-                      uint32_t lo, const FrameMeta& f, uint32_t entry, bool) {
-    const auto at = Locate(h, base, counts, lo, f, entry);
-    return table.Chars(table.LeadCounts(), at.stream, at.first, at.count);
   }
 
   void Open(const Header& h, duckdb::const_data_ptr_t base) {
@@ -413,30 +387,24 @@ bool Table::Open(std::string_view table) {
                                 std::memset(out + bytes.size(), 0, kMaxToken);
                                 return size;
                               });
+  _token_chars.clear();
   _count = count;
   _mask = static_cast<uint32_t>((uint64_t{1} << _bits) - 1);
-  _leads.clear();
   return true;
 }
 
+void Table::CountChars() {
+  if (!_token_chars.empty()) {
+    return;
+  }
+  _token_chars.resize(_count);
+  for (uint32_t t = 0; t < _count; ++t) {
+    _token_chars[t] = static_cast<uint8_t>(duckdb::Utf8CharacterCount(
+      _bytes.data() + (_tokens[t] & 0xFFFFFF), _tokens[t] >> 24));
+  }
+}
+
 void Table::Corrupted() { ThrowCorrupted("text", "entry is inconsistent"); }
-
-void Table::CopyExact(char* to, const char* from, uint32_t len) noexcept {
-  std::memcpy(to, from, len);
-}
-
-const uint8_t* Table::LeadCounts() {
-  if (!_leads.empty()) {
-    return _leads.data();
-  }
-  _leads.resize(_count);
-  for (uint32_t code = 0; code < _count; ++code) {
-    const auto token = _tokens[code];
-    _leads[code] = static_cast<uint8_t>(duckdb::Utf8CharacterCount(
-      _bytes.data() + (token & 0xFFFFFF), token >> 24));
-  }
-  return _leads.data();
-}
 
 Codec::Codec() : _lengths{std::make_unique<std::array<uint16_t, 65536>>()} {}
 

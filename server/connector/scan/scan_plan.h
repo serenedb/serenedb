@@ -21,8 +21,10 @@
 #pragma once
 
 #include <iresearch/common/column_index.hpp>
+#include <iresearch/formats/column/column_output.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/planner/expression.hpp>
+#include <iresearch/planner/table_filter.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -37,6 +39,9 @@ struct ScanBindData;
 enum class ScanShape : uint8_t;
 
 const irs::Filter& MatchAllFilter();
+
+bool AnswersFilter(const irs::ScanColumn& output,
+                   const duckdb::TableFilter& filter);
 
 float StaticScoreFloor(const duckdb::Expression& expr, bool& exact);
 

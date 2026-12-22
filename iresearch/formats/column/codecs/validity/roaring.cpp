@@ -1776,8 +1776,7 @@ constexpr CompressionFunction kFunction{
     },
 };
 
-std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment,
-                                           const ColumnScanState&) {
+std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
   return std::make_unique<RoaringScanState>(segment);
 }
 

@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -28,7 +29,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
@@ -40,6 +40,7 @@
 namespace irs::codecs::text::onpair {
 
 inline constexpr size_t kMaxToken = 16;
+inline constexpr size_t kHeadTokens = 4;
 inline constexpr size_t kSymbolTableHeader = 8;
 inline constexpr size_t kPadding = 2;
 inline constexpr uint8_t kDictionaryBits = 12;
@@ -60,67 +61,47 @@ class Table {
       });
   }
 
-  struct Decoded {
-    uint64_t size;
-    bool whole;
-  };
-
-  Decoded DecodePrefix(const uint8_t* stream, uint64_t first, uint64_t count,
-                       char* out, uint64_t bytes) const {
-    const auto* tokens = _tokens.data();
-    const auto* data = _bytes.data();
+  uint64_t DecodeHead(const uint8_t* stream, uint64_t first, uint64_t count,
+                      char* out, uint64_t bytes) const {
     uint64_t off = 0;
-    const bool whole =
-      bytes != 0 &&
-      Codes<false>(stream, first, count, [&](uint32_t code) IRS_FORCE_INLINE {
-        const auto token = tokens[code];
-        std::memcpy(out + off, data + (token & 0xFFFFFF), kMaxToken);
-        off += token >> 24;
-        return off < bytes;
-      });
-    return {.size = off, .whole = whole || count == 0};
+    for (uint64_t i = 0; i < count && off < bytes; i += kHeadTokens) {
+      const auto n = std::min<uint64_t>(count - i, kHeadTokens);
+      off += Copy<false>(stream, first + i, n, out + off, Capacity(n));
+    }
+    return off;
   }
 
-  uint64_t Size(const uint8_t* stream, uint64_t first, uint64_t count) const {
-    const auto* tokens = _tokens.data();
+  uint64_t DecodedSize(const uint8_t* stream, uint64_t first,
+                       uint64_t count) const {
     uint64_t size = 0;
-    Codes<false>(stream, first, count, [&](uint32_t code) IRS_FORCE_INLINE {
-      size += tokens[code] >> 24;
-    });
+    ForEachCode<false>(
+      stream, first, count,
+      [&, tokens = _tokens.data()](uint32_t code)
+        IRS_FORCE_INLINE { size += tokens[code] >> 24; });
     return size;
   }
 
-  const uint8_t* LeadCounts();
+  void CountChars();
 
-  uint64_t Chars(const uint8_t* leads, const uint8_t* stream, uint64_t first,
-                 uint64_t count) const {
+  uint64_t DecodedChars(const uint8_t* stream, uint64_t first,
+                        uint64_t count) const {
     uint64_t chars = 0;
-    Codes<false>(stream, first, count,
-                 [&](uint32_t code) IRS_FORCE_INLINE { chars += leads[code]; });
+    ForEachCode<false>(
+      stream, first, count,
+      [&, token_chars = _token_chars.data()](uint32_t code)
+        IRS_FORCE_INLINE { chars += token_chars[code]; });
     return chars;
   }
 
  private:
   template<bool kTail, typename Visit>
-  IRS_FORCE_INLINE bool Codes(const uint8_t* stream, uint64_t first,
-                              uint64_t count, Visit&& visit) const {
-    constexpr bool kStops = std::is_same_v<decltype(visit(0u)), bool>;
+  IRS_FORCE_INLINE void ForEachCode(const uint8_t* stream, uint64_t first,
+                                    uint64_t count, Visit visit) const {
     const uint64_t bits = _bits;
     const auto mask = _mask;
     const auto limit = _count;
     auto bit = first * bits;
     const auto end = (first + count) * bits;
-    const auto next = [&](uint32_t code) IRS_FORCE_INLINE {
-      if (code >= limit) [[unlikely]] {
-        Corrupted();
-      }
-      if constexpr (kStops) {
-        return visit(code);
-      } else {
-        visit(code);
-        return true;
-      }
-    };
     if constexpr (!kTail) {
       const uint64_t batch = (64 - 7) / bits;
       const auto readable = (end + 7) / 8 + kPadding;
@@ -132,9 +113,10 @@ class Table {
         for (uint64_t k = 0; k < batch; ++k) {
           const auto code = static_cast<uint32_t>(word) & mask;
           word >>= bits;
-          if (!next(code)) {
-            return bit + (k + 1) * bits == end;
+          if (code >= limit) [[unlikely]] {
+            Corrupted();
           }
+          visit(code);
         }
         bit += batch * bits;
       }
@@ -142,11 +124,12 @@ class Table {
     for (; bit != end; bit += bits) {
       uint32_t word = 0;
       std::memcpy(&word, stream + bit / 8, 3);
-      if (!next((word >> (bit % 8)) & mask)) {
-        return bit + bits == end;
+      const auto code = (word >> (bit % 8)) & mask;
+      if (code >= limit) [[unlikely]] {
+        Corrupted();
       }
+      visit(code);
     }
-    return true;
   }
 
   template<bool kTail>
@@ -155,34 +138,32 @@ class Table {
     const auto* tokens = _tokens.data();
     const auto* bytes = _bytes.data();
     uint64_t off = 0;
-    Codes<kTail>(stream, first, count, [&](uint32_t code) IRS_FORCE_INLINE {
-      const auto token = tokens[code];
-      const auto len = token >> 24;
-      const auto* from = bytes + (token & 0xFFFFFF);
-      if constexpr (kTail) {
-        if (off + len > capacity) [[unlikely]] {
-          Corrupted();
+    ForEachCode<kTail>(
+      stream, first, count, [&](uint32_t code) IRS_FORCE_INLINE {
+        const auto token = tokens[code];
+        const auto len = token >> 24;
+        const auto* from = bytes + (token & 0xFFFFFF);
+        if constexpr (kTail) {
+          if (off + len > capacity) [[unlikely]] {
+            Corrupted();
+          }
+          if (off + kMaxToken > capacity) {
+            std::memcpy(out + off, from, len);
+            off += len;
+            return;
+          }
         }
-        if (off + kMaxToken > capacity) [[unlikely]] {
-          CopyExact(out + off, from, len);
-          off += len;
-          return;
-        }
-      }
-      std::memcpy(out + off, from, kMaxToken);
-      off += len;
-    });
+        std::memcpy(out + off, from, kMaxToken);
+        off += len;
+      });
     return off;
   }
-
-  IRS_NO_INLINE static void CopyExact(char* to, const char* from,
-                                      uint32_t len) noexcept;
 
   [[noreturn]] static void Corrupted();
 
   std::string _bytes;
   ScratchVector<uint32_t> _tokens;
-  std::vector<uint8_t> _leads;
+  ScratchVector<uint8_t> _token_chars;
   uint32_t _count = 0;
   uint32_t _mask = 0;
   uint8_t _bits = 0;

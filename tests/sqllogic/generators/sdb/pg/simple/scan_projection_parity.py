@@ -94,7 +94,10 @@ FILTERS = [
     ("i", "{} <> ''"),
     ("i", "octet_length({}) > 20"),
     ("i, length({})", "length({}) > 20"),
+    ("i, length({})", "octet_length({}) > 20"),
     ("i, octet_length({})", "{} <> ''"),
+    ("i, {}", "length({}) > 20"),
+    ("i, left({}, 3)", "octet_length({}) > 20"),
 ]
 
 def mismatches(pushed, computed):

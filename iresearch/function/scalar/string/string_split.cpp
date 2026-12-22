@@ -40,6 +40,7 @@ struct RegularStringSplit {
 };
 
 struct RegexpStringSplit {
+	//! \C can split a multi-byte character
 	static constexpr bool VERIFY_UTF8 = true;
 	static constexpr bool IS_REGEX = true;
 

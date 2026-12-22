@@ -24,7 +24,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <iresearch/common/helper.hpp>
@@ -39,7 +38,13 @@
 #include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/shared.hpp"
+
+#if defined(__x86_64__)
+#include <immintrin.h>
+#endif
 
 namespace irs::codecs::text::fsst {
 
@@ -48,17 +53,9 @@ inline constexpr size_t kPrefixSlack = 31;
 inline constexpr uint64_t kEncodeExpansion = 2;
 inline constexpr uint64_t kEncodeSlack = 8;
 
-inline uint8_t LeadMask(uint64_t symbol, uint32_t len) noexcept {
-  return static_cast<uint8_t>(
-    duckdb::SwarWord::PackFlags(~duckdb::Utf8ContinuationBytes(symbol) &
-                                duckdb::SwarWord::MSB) &
-    ((1u << len) - 1));
-}
-
 struct Fsst8 {
   static constexpr ByteCodec kCodec = ByteCodec::Fsst;
   static constexpr bool kSharedTable = false;
-  static constexpr size_t kCodes = 256;
 
   using Encoding = duckdb_fsst_encoder_t;
   using Table = duckdb_fsst_decoder_t;
@@ -114,58 +111,66 @@ struct Fsst8 {
                                          in, bytes, out);
   }
 
-  static const uint8_t* Lengths(const Imported& imported) noexcept {
-    return imported.len;
-  }
-
-  static const uint8_t* LeadMasks(const Imported& imported,
-                                  std::vector<uint8_t>& masks) {
-    if (masks.empty()) {
-      masks.resize(kCodes);
-      for (size_t code = 0; code < FSST_ESC; ++code) {
-        masks[code] = LeadMask(imported.symbol[code], imported.len[code]);
-      }
-      masks[FSST_ESC] = 0;
+  static size_t DecodedSize(const Imported& imported, const unsigned char* in,
+                            size_t size) noexcept {
+#if defined(__x86_64__)
+    if (HasAvx512Vbmi2()) {
+      return DecodedSize512(imported.len, in, size);
     }
-    return masks.data();
+#endif
+    return DecodedSize(imported.len, in, size);
   }
 
-  template<typename Code, typename Literal>
-  IRS_FORCE_INLINE static bool Codes(const unsigned char* in, size_t size,
-                                     Code&& code, Literal&& literal) noexcept {
+ private:
+  static size_t DecodedSize(const unsigned char* sizes, const unsigned char* in,
+                            size_t size) noexcept {
+    size_t bytes = 0;
     size_t i = 0;
-    while (i + duckdb::SwarWord::SIZE <= size) {
-      const auto block = duckdb::Load<uint64_t>(in + i);
-      const auto escapes = duckdb::SwarWord::ZeroBytes(~block);
-      if (escapes == 0) [[likely]] {
-        for (size_t k = 0; k < duckdb::SwarWord::SIZE; ++k) {
-          code(in[i + k]);
+    while (i < size) {
+      if (i + duckdb::SwarWord::SIZE <= size &&
+          duckdb::SwarWord::ZeroBytes(~duckdb::Load<uint64_t>(in + i)) == 0)
+        [[likely]] {
+        for (const auto end = i + duckdb::SwarWord::SIZE; i < end; ++i) {
+          bytes += sizes[in[i]];
         }
-        i += duckdb::SwarWord::SIZE;
-        continue;
-      }
-      const auto stop = i + duckdb::SwarWord::FirstFlagged(escapes);
-      for (; i < stop; ++i) {
-        code(in[i]);
-      }
-      i += 2;
-      if (i > size) [[unlikely]] {
-        return false;
-      }
-      literal(in[i - 1]);
-    }
-    for (; i < size; ++i) {
-      if (in[i] == FSST_ESC) [[unlikely]] {
-        if (++i == size) [[unlikely]] {
-          return false;
-        }
-        literal(in[i]);
+      } else if (in[i] != FSST_ESC) {
+        bytes += sizes[in[i++]];
       } else {
-        code(in[i]);
+        ++bytes;
+        i += 2;
       }
     }
-    return true;
+    return i == size ? bytes : DUCKDB_FSST_DECOMPRESS_INVALID_INPUT;
   }
+
+#if defined(__x86_64__)
+  IRS_NO_INLINE IRS_TARGET_AVX512_VBMI2 static size_t DecodedSize512(
+    const unsigned char* sizes, const unsigned char* in, size_t size) noexcept {
+    const auto sizes_a = _mm512_loadu_si512(sizes);
+    const auto sizes_b = _mm512_loadu_si512(sizes + 64);
+    const auto sizes_c = _mm512_loadu_si512(sizes + 128);
+    const auto sizes_d =
+      _mm512_maskz_loadu_epi8(~__mmask64{0} >> 1, sizes + 192);
+    const auto escape = _mm512_set1_epi8(static_cast<char>(FSST_ESC));
+    const auto zero = _mm512_setzero_si512();
+    auto bytes = zero;
+    for (size_t i = 0; i < size; i += 64) {
+      const __mmask64 mask = _bzhi_u64(
+        ~uint64_t{0}, static_cast<uint32_t>(std::min<size_t>(size - i, 64)));
+      const auto codes = _mm512_maskz_loadu_epi8(mask, in + i);
+      if (_mm512_mask_cmpeq_epi8_mask(mask, codes, escape) != 0) [[unlikely]] {
+        return DecodedSize(sizes, in, size);
+      }
+      const auto of_codes = _mm512_mask_blend_epi8(
+        _mm512_movepi8_mask(codes),
+        _mm512_permutex2var_epi8(sizes_a, codes, sizes_b),
+        _mm512_permutex2var_epi8(sizes_c, codes, sizes_d));
+      bytes = _mm512_add_epi64(
+        bytes, _mm512_sad_epu8(_mm512_maskz_mov_epi8(mask, of_codes), zero));
+    }
+    return static_cast<size_t>(_mm512_reduce_add_epi64(bytes));
+  }
+#endif
 };
 
 struct Encoded {
@@ -252,8 +257,6 @@ class Decoder {
     return Impl::Import(_imported, table, segment, shared);
   }
 
-  const uint8_t* Lengths() const noexcept { return Impl::Lengths(_imported); }
-
   size_t Decode(const char* in, size_t in_length, char* out,
                 size_t capacity) const noexcept {
     return Impl::Decompress(
@@ -278,52 +281,16 @@ class Decoder {
   }
 
   IRS_FORCE_INLINE size_t DecodedSize(const char* in, size_t in_length) const {
-    const auto* len = Lengths();
-    size_t bytes = 0;
-    if (!len ||
-        !Impl::Codes(
-          reinterpret_cast<const unsigned char*>(in), in_length,
-          [&](uint32_t code) IRS_FORCE_INLINE { bytes += len[code]; },
-          [&](uint32_t) IRS_FORCE_INLINE { ++bytes; }) ||
-        bytes > in_length * kMaxExpansion) [[unlikely]] {
+    const auto bytes = Impl::DecodedSize(
+      _imported, reinterpret_cast<const unsigned char*>(in), in_length);
+    if (bytes > in_length * kMaxExpansion) [[unlikely]] {
       ThrowCorrupted("text", "entry is inconsistent");
     }
     return bytes;
   }
 
-  const uint8_t* LeadMasks() { return Impl::LeadMasks(_imported, _masks); }
-
-  template<typename Visit>
-  IRS_FORCE_INLINE bool Symbols(const char* in, size_t in_length,
-                                const uint8_t* masks,
-                                Visit&& visit) const noexcept {
-    const auto* len = Lengths();
-    return in_length == 0 ||
-           (len && Impl::Codes(
-                     reinterpret_cast<const unsigned char*>(in), in_length,
-                     [&](uint32_t code) IRS_FORCE_INLINE {
-                       visit(uint32_t{len[code]}, uint32_t{masks[code]});
-                     },
-                     [&](uint32_t literal) IRS_FORCE_INLINE {
-                       visit(1u, uint32_t{!duckdb::Utf8Proc::IsContinuation(
-                                   static_cast<uint8_t>(literal))});
-                     }));
-  }
-
-  uint64_t Chars(const char* in, size_t in_length, const uint8_t* masks) const {
-    uint64_t chars = 0;
-    if (!Symbols(in, in_length, masks,
-                 [&](uint32_t, uint32_t mask) IRS_FORCE_INLINE {
-                   chars += std::popcount(mask);
-                 })) [[unlikely]] {
-      ThrowCorrupted("text", "entry is inconsistent");
-    }
-    return chars;
-  }
-
  private:
   typename Impl::Imported _imported{};
-  std::vector<uint8_t> _masks;
 };
 
 }  // namespace irs::codecs::text::fsst

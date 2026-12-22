@@ -1133,7 +1133,7 @@ void AlpFilter(const ColumnSegment& segment, ColumnScanState& state,
     return;
   }
   if (verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE &&
-      state.output.Output() == ColumnOutput::FilterOnly) {
+      state.filter_only) {
     alp::SkipValues(scan_state, vector_count);
     return;
   }

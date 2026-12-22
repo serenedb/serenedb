@@ -173,7 +173,12 @@ bool IResearchPushdownProjectionExpression(
   }
   auto output = irs::ScanColumn::Of(input.expr);
   const auto& column = input.get.GetColumnIds()[input.column_index];
-  if (output.Output() == irs::ColumnOutput::Invalid || column.HasChildren()) {
+  if (!output || column.HasChildren()) {
+    return false;
+  }
+  const auto filter =
+    input.get.table_filters.TryGetFilterByColumnIndex(input.column_index);
+  if (filter && !AnswersFilter(*output, *filter)) {
     return false;
   }
   const auto bind_column = column.GetPrimaryIndex();
@@ -183,7 +188,7 @@ bool IResearchPushdownProjectionExpression(
       !bind.relation.Reads(columns.ids[bind_column])) {
     return false;
   }
-  columns.outputs[bind_column] = std::move(output);
+  columns.outputs[bind_column] = std::move(*output);
   columns.expressions[bind_column] = input.expr.ToString();
   return true;
 }

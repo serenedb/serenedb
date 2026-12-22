@@ -36,7 +36,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -54,15 +53,10 @@
 #include "iresearch/formats/column/codecs/text/text_function.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
-
-#if defined(__x86_64__)
-#include <immintrin.h>
-#endif
 
 namespace irs::codecs::text::fsst {
 namespace {
@@ -99,10 +93,9 @@ struct Fsst12 {
 
   struct ImportedTable final : SegmentScanState {
     duckdb_fsst12_decoder_t decoder;
-    mutable std::vector<uint8_t> masks;
   };
 
-  using Imported = std::shared_ptr<const ImportedTable>;
+  using Imported = std::shared_ptr<const duckdb_fsst12_decoder_t>;
 
   static bool Import(Imported& imported, std::string_view table,
                      const ColumnSegment& segment, bool shared) {
@@ -111,7 +104,8 @@ struct Fsst12 {
         slot->cache_id == segment.cache_slot.cache_id &&
         slot->offset == segment.shared_offset &&
         slot->size == segment.shared_size) {
-      imported = std::static_pointer_cast<const ImportedTable>(slot->decoded);
+      const auto& held = utils::downCast<const ImportedTable>(*slot->decoded);
+      imported = Imported{slot->decoded, &held.decoder};
       return true;
     }
     auto fresh = std::make_shared<ImportedTable>();
@@ -120,7 +114,7 @@ struct Fsst12 {
           table.size()) != table.size()) {
       return false;
     }
-    imported = fresh;
+    imported = Imported{fresh, &fresh->decoder};
     if (slot) {
       *slot = {
         .cache_id = segment.cache_slot.cache_id,
@@ -135,66 +129,38 @@ struct Fsst12 {
   static size_t Decompress(const Imported& imported, const unsigned char* in,
                            size_t size, unsigned char* out,
                            size_t capacity) noexcept {
-    return imported ? duckdb_fsst12_decompress(&imported->decoder, size, in,
-                                               capacity, out)
-                    : DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
+    return imported
+             ? duckdb_fsst12_decompress(imported.get(), size, in, capacity, out)
+             : DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
   }
 
   static size_t DecompressPrefix(const Imported& imported,
                                  const unsigned char* in, size_t size,
                                  unsigned char* out, size_t bytes) noexcept {
-    return imported ? duckdb_fsst12_decompress_prefix(&imported->decoder, size,
-                                                      in, bytes, out)
+    return imported ? duckdb_fsst12_decompress_prefix(imported.get(), size, in,
+                                                      bytes, out)
                     : DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
   }
 
-  static const uint8_t* Lengths(const Imported& imported) noexcept {
-    return imported ? imported->decoder.len : nullptr;
-  }
-
-  static constexpr size_t kCodes = 4096;
-
-  static const uint8_t* LeadMasks(const Imported& imported,
-                                  std::vector<uint8_t>&) {
-    if (!imported) {
-      return nullptr;
+  static size_t DecodedSize(const Imported& imported, const unsigned char* in,
+                            size_t size) noexcept {
+    if (size == 0) {
+      return 0;
     }
-    auto& masks = imported->masks;
-    if (masks.empty()) {
-      masks.resize(kCodes);
-      const auto& table = imported->decoder;
-      for (size_t code = 0; code < kCodes; ++code) {
-        masks[code] = LeadMask(table.symbol[code], table.len[code]);
-      }
+    if (!imported || size % 3 == 1) {
+      return DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
     }
-    return masks.data();
-  }
-
-  template<typename Code, typename Literal>
-  IRS_FORCE_INLINE static bool Codes(const unsigned char* in, size_t size,
-                                     Code&& code, Literal&&) noexcept {
+    const auto* sizes = imported->len;
+    size_t bytes = 0;
     size_t i = 0;
     for (; i + sizeof(uint32_t) <= size; i += 3) {
-      const auto block = duckdb::Load<uint32_t>(in + i);
-      code(block & 4095);
-      code(block >> 12 & 4095);
+      const auto codes = duckdb::Load<uint32_t>(in + i);
+      bytes += sizes[codes & 4095] + sizes[codes >> 12 & 4095];
     }
-    uint32_t block = 0;
-    switch (size - i) {
-      case 0:
-        return true;
-      case 2:
-        std::memcpy(&block, in + i, 2);
-        code(block & 4095);
-        return true;
-      case 3:
-        std::memcpy(&block, in + i, 3);
-        code(block & 4095);
-        code(block >> 12 & 4095);
-        return true;
-      default:
-        return false;
-    }
+    uint32_t codes = 0;
+    std::memcpy(&codes, in + i, size - i);
+    return bytes + sizes[codes & 4095] +
+           (size - i == 3 ? sizes[codes >> 12 & 4095] : 0);
   }
 };
 
@@ -337,308 +303,36 @@ uint32_t WalkInPlace(const fsst::Decoder<Impl>& fsst, const char* in,
   return end;
 }
 
-#if defined(__x86_64__)
-struct SizeLanes {
-  __m512i low_a;
-  __m512i low_b;
-  __m512i high_a;
-  __m512i high_b;
-
-  IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE __m512i
-  Of(__m512i codes) const noexcept {
-    return _mm512_mask_blend_epi8(
-      _mm512_movepi8_mask(codes), _mm512_permutex2var_epi8(low_a, codes, low_b),
-      _mm512_permutex2var_epi8(high_a, codes, high_b));
-  }
-};
-
-inline constexpr uint64_t kEscapedSize = std::numeric_limits<uint64_t>::max();
-
-IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE SizeLanes
-LoadSizeLanes(const uint8_t* sizes) noexcept {
-  return {_mm512_loadu_si512(sizes), _mm512_loadu_si512(sizes + 64),
-          _mm512_loadu_si512(sizes + 128),
-          _mm512_maskz_loadu_epi8(~__mmask64{0} >> 1, sizes + 192)};
-}
-
-IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE uint64_t CodesSize512(
-  const SizeLanes& lanes, const unsigned char* in, size_t size) noexcept {
-  const auto escape = _mm512_set1_epi8(static_cast<char>(FSST_ESC));
-  const auto zero = _mm512_setzero_si512();
-  auto sum = zero;
-  for (size_t i = 0; i < size; i += 64) {
-    const auto left = size - i;
-    const __mmask64 mask =
-      left >= 64 ? ~__mmask64{0} : _bzhi_u64(~uint64_t{0}, left);
-    const auto codes = _mm512_maskz_loadu_epi8(mask, in + i);
-    if (_mm512_mask_cmpeq_epi8_mask(mask, codes, escape) != 0) [[unlikely]] {
-      return kEscapedSize;
-    }
-    sum = _mm512_add_epi64(
-      sum, _mm512_sad_epu8(_mm512_maskz_mov_epi8(mask, lanes.Of(codes)), zero));
-  }
-  return static_cast<uint64_t>(_mm512_reduce_add_epi64(sum));
-}
-
-struct SizePlanes {
-  std::array<uint64_t, 4> bits;
-  uint64_t escapes;
-};
-
-IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE SizePlanes LoadSizePlanes(
-  const SizeLanes& lanes, const unsigned char* in, uint64_t count) noexcept {
-  const __mmask64 mask = _bzhi_u64(~uint64_t{0}, static_cast<uint32_t>(count));
-  const auto codes = _mm512_maskz_loadu_epi8(mask, in);
-  const auto sizes = lanes.Of(codes);
-  return {
-    .bits = {_mm512_test_epi8_mask(sizes, _mm512_set1_epi8(1)),
-             _mm512_test_epi8_mask(sizes, _mm512_set1_epi8(2)),
-             _mm512_test_epi8_mask(sizes, _mm512_set1_epi8(4)),
-             _mm512_test_epi8_mask(sizes, _mm512_set1_epi8(8))},
-    .escapes = _mm512_mask_cmpeq_epi8_mask(
-      mask, codes, _mm512_set1_epi8(static_cast<char>(FSST_ESC))),
-  };
-}
-
-IRS_FORCE_INLINE uint64_t PlanesSize(const SizePlanes& planes,
-                                     uint64_t range) noexcept {
-  return uint64_t{
-           static_cast<uint32_t>(std::popcount(planes.bits[0] & range))} +
-         (uint64_t{static_cast<uint32_t>(std::popcount(planes.bits[1] & range))}
-          << 1) +
-         (uint64_t{static_cast<uint32_t>(std::popcount(planes.bits[2] & range))}
-          << 2) +
-         (uint64_t{static_cast<uint32_t>(std::popcount(planes.bits[3] & range))}
-          << 3);
-}
-
-template<typename Visit>
-IRS_TARGET_AVX512_VBMI2 IRS_NO_INLINE uint64_t ChainSizes512(
-  const fsst::Decoder<fsst::Fsst8>& decoder, const char* in,
-  PackedReader& lengths, PackedReader& lcps, uint32_t first, uint32_t end,
-  uint64_t enc_off, uint64_t enc_end, uint64_t prev_len, Visit& visit) {
-  constexpr uint64_t kWindow = 64;
-  const auto lanes = LoadSizeLanes(decoder.Lengths());
-  const auto* codes = reinterpret_cast<const unsigned char*>(in);
-  SizePlanes planes{};
-  uint64_t base = 0;
-  uint64_t covered = 0;
-  for (uint64_t e = first; e < end;) {
-    const auto group = e / kGroup;
-    lcps.Load(group);
-    lengths.Load(group);
-    const auto stop = std::min<uint64_t>(end, (group + 1) * kGroup);
-    for (; e < stop; ++e) {
-      const uint64_t lcp = lcps.values[e % kGroup];
-      const uint64_t enc = lengths.values[e % kGroup];
-      CheckChain(lcp, prev_len, enc_off + enc, enc_end);
-      uint64_t size = 0;
-      if (enc > kWindow) [[unlikely]] {
-        size = CodesSize512(lanes, codes + enc_off, enc);
-        if (size == kEscapedSize) [[unlikely]] {
-          size = decoder.DecodedSize(in + enc_off, enc);
-        }
-      } else if (enc != 0) {
-        if (enc_off + enc > covered) {
-          base = enc_off;
-          covered = base + std::min(enc_end - base, kWindow);
-          planes = LoadSizePlanes(lanes, codes + base, covered - base);
-        }
-        const auto lo = enc_off - base;
-        const uint64_t range =
-          _bzhi_u64(~uint64_t{0}, static_cast<uint32_t>(lo + enc)) &
-          (~uint64_t{0} << lo);
-        size = (planes.escapes & range) == 0
-                 ? PlanesSize(planes, range)
-                 : decoder.DecodedSize(in + enc_off, enc);
-      }
-      prev_len = lcp + size;
-      visit(static_cast<uint32_t>(e), prev_len);
-      enc_off += enc;
-    }
-  }
-  return enc_off;
-}
-#endif
-
 template<typename Impl, typename Visit>
-uint64_t ChainSizes(const fsst::Decoder<Impl>& fsst, const char* in,
-                    PackedReader& lengths, PackedReader& lcps, uint32_t first,
-                    uint32_t end, uint64_t enc_off, uint64_t enc_end,
-                    uint64_t prev_len, Visit&& visit) {
-#if defined(__x86_64__)
-  if constexpr (std::is_same_v<Impl, fsst::Fsst8>) {
-    if (HasAvx512Vbmi2()) {
-      return ChainSizes512(fsst, in, lengths, lcps, first, end, enc_off,
-                           enc_end, prev_len, visit);
-    }
-  }
-#endif
-  for (uint64_t e = first; e < end;) {
-    const auto group = e / kGroup;
-    lcps.Load(group);
-    lengths.Load(group);
-    const auto stop = std::min<uint64_t>(end, (group + 1) * kGroup);
-    for (; e < stop; ++e) {
-      const uint64_t lcp = lcps.values[e % kGroup];
-      const uint64_t enc = lengths.values[e % kGroup];
-      CheckChain(lcp, prev_len, enc_off + enc, enc_end);
-      prev_len = lcp + fsst.DecodedSize(in + enc_off, enc);
-      visit(static_cast<uint32_t>(e), prev_len);
-      enc_off += enc;
-    }
-  }
-  return enc_off;
-}
-
-class LeadBits {
- public:
-  class Cursor {
-   public:
-    IRS_FORCE_INLINE Cursor(uint64_t* words, uint32_t* counts,
-                            uint64_t lcp) noexcept
-      : _words{words},
-        _counts{counts},
-        _word{static_cast<uint32_t>(lcp / 64)},
-        _shift{static_cast<uint32_t>(lcp % 64)},
-        _cur{_shift == 0 ? 0 : words[_word] & (~uint64_t{0} >> (64 - _shift))} {
-    }
-
-    IRS_FORCE_INLINE uint64_t Chars() const noexcept {
-      return _counts[_word] + std::popcount(_cur);
-    }
-
-    IRS_FORCE_INLINE uint64_t Size() const noexcept {
-      return uint64_t{_word} * 64 + _shift;
-    }
-
-    IRS_FORCE_INLINE void Append(uint32_t len, uint64_t mask) noexcept {
-      const auto shift = _shift;
-      _cur |= mask << shift;
-      const auto next = shift + len;
-      if (next < 64) [[likely]] {
-        _shift = next;
-        return;
-      }
-      _words[_word] = _cur;
-      _counts[_word + 1] = _counts[_word] + std::popcount(_cur);
-      ++_word;
-      _cur = next == 64 ? 0 : mask >> (64 - shift);
-      _shift = next - 64;
-    }
-
-    IRS_FORCE_INLINE void Finish() const noexcept { _words[_word] = _cur; }
-
-   private:
-    uint64_t* _words;
-    uint32_t* _counts;
-    uint32_t _word;
-    uint32_t _shift;
-    uint64_t _cur;
-  };
-
-  void Reserve(uint64_t bytes) {
-    const auto words = bytes / 64 + 2;
-    if (words > _words.size()) {
-      _words.resize(words);
-      _counts.resize(words + 1);
-    }
-  }
-
-  IRS_FORCE_INLINE Cursor Share(uint64_t lcp) noexcept {
-    return {_words.data(), _counts.data(), lcp};
-  }
-
- private:
-  ScratchVector<uint64_t> _words;
-  std::vector<uint32_t> _counts;
-};
-
-template<typename Impl, typename Visit>
-void ChainChars(const fsst::Decoder<Impl>& fsst, const uint8_t* masks,
-                const char* in, PackedReader& lengths, PackedReader& lcps,
-                uint32_t restart, uint32_t first, uint32_t end,
-                uint64_t enc_off, uint64_t enc_end, LeadBits& bits,
-                Visit&& visit) {
-  uint64_t prev_len = 0;
+bool ChainHeads(const fsst::Decoder<Impl>& fsst, const char* in,
+                PackedReader& lengths, PackedReader& lcps, uint32_t restart,
+                uint32_t first, uint32_t end, uint64_t& enc_off,
+                uint64_t enc_end, uint64_t limit, std::string& buf,
+                Visit& visit) {
+  const auto want = visit.Want();
+  const auto bytes = std::min(want, limit);
+  auto* out = Reserve(buf, bytes + fsst::kPrefixSlack);
+  auto off = enc_off;
+  uint64_t size = 0;
   for (auto e = restart; e < end; ++e) {
-    const uint64_t lcp = e == restart ? 0 : lcps.At(e);
+    const uint64_t lcp =
+      e == restart ? 0 : std::min<uint64_t>(lcps.At(e), bytes);
     const uint64_t enc = lengths.At(e);
-    CheckChain(lcp, prev_len, enc_off + enc, enc_end);
-    bits.Reserve(lcp + enc * fsst::kMaxExpansion);
-    auto cursor = bits.Share(lcp);
-    if (!fsst.Symbols(in + enc_off, enc, masks,
-                      [&](uint32_t n, uint32_t mask) IRS_FORCE_INLINE {
-                        cursor.Append(n, mask);
-                      })) [[unlikely]] {
-      ThrowCorrupted("text", "entry is inconsistent");
+    CheckChain(lcp, size, off + enc, enc_end);
+    if (lcp < bytes) {
+      const auto dec =
+        enc == 0 ? 0 : fsst.DecodeHead(in + off, enc, out + lcp, bytes - lcp);
+      size = std::min(lcp + dec, bytes);
     }
-    cursor.Finish();
-    if (e >= first) {
-      visit(e, cursor.Chars());
-    }
-    prev_len = cursor.Size();
-    enc_off += enc;
-  }
-}
-
-template<typename Impl, typename Visit>
-void ChainPrefixes(const fsst::Decoder<Impl>& fsst, const char* in,
-                   PackedReader& lengths, PackedReader& lcps, uint32_t restart,
-                   uint32_t first, uint32_t end, uint64_t enc_off,
-                   uint64_t enc_end, uint64_t limit, char* out, Visit& visit) {
-  constexpr auto kUnknown = std::numeric_limits<uint64_t>::max();
-  const auto bound = std::min(visit.Bound(), limit);
-  uint64_t prev_len = 0;
-  uint64_t valid = 0;
-  if (first != restart) {
-    std::array<uint64_t, kChainRestart> keep;
-    uint64_t shared = std::min<uint64_t>(lcps.At(first), bound);
-    for (auto e = first; e-- != restart;) {
-      keep[e - restart] = shared;
-      shared = e == restart ? 0 : std::min<uint64_t>(shared, lcps.At(e));
-    }
-    for (auto e = restart; e < first; ++e) {
-      const uint64_t lcp = e == restart ? 0 : lcps.At(e);
-      const uint64_t enc = lengths.At(e);
-      CheckChain(lcp, prev_len, enc_off + enc, enc_end);
-      const auto want = keep[e - restart];
-      prev_len = enc == 0 ? lcp : kUnknown;
-      if (want > lcp && enc != 0) {
-        const auto dec =
-          fsst.DecodeHead(in + enc_off, enc, out + lcp, want - lcp);
-        prev_len = dec < want - lcp ? lcp + dec : kUnknown;
-      }
-      enc_off += enc;
-    }
-    valid = keep[first - 1 - restart];
-  }
-  uint64_t need = kUnknown;
-  for (auto e = first; e < end; ++e) {
-    const uint64_t lcp = e == restart ? 0 : lcps.At(e);
-    const uint64_t enc = lengths.At(e);
-    CheckChain(lcp, prev_len, enc_off + enc, enc_end);
-    if (e != first && lcp >= need) {
+    off += enc;
+    if (e > first && lcp == bytes) {
       visit.Same(e);
-      valid = std::min(valid, lcp);
-      prev_len = kUnknown;
-      enc_off += enc;
-      continue;
+    } else if (e >= first && !visit.Cut(e, {out, size}, want)) {
+      return false;
     }
-    std::string_view value{out, std::min(lcp, valid)};
-    bool whole = (enc == 0 && value.size() == lcp) || value.size() >= limit;
-    need =
-      visit.Entry(e, value, whole, limit, [&](uint64_t want) IRS_FORCE_INLINE {
-        SDB_ASSERT(value.size() >= lcp);
-        const auto dec =
-          fsst.DecodeHead(in + enc_off, enc, out + lcp, want - lcp);
-        value = {out, lcp + dec};
-        whole = dec < want - lcp || value.size() >= limit;
-      });
-    valid = value.size();
-    prev_len = whole ? value.size() : kUnknown;
-    enc_off += enc;
   }
+  enc_off = off;
+  return true;
 }
 
 struct ChainTail {
@@ -717,8 +411,8 @@ template<typename Impl>
 struct Scan {
   static constexpr ByteCodec kCodec = Impl::kCodec;
   static constexpr bool kStoredSizes = false;
-  static constexpr bool kWalksGroups = true;
   static constexpr bool kPrefixedEntries = true;
+  static constexpr bool kChained = true;
   using Fetch = fsst_front::Fetch<Impl>;
 
   template<typename Frames>
@@ -877,29 +571,7 @@ struct Scan {
               uint32_t window_end) {
     auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(result, count,
                                                                result_offset);
-    if (SelectRows(s, count, entry_at, window_first, window_end,
-                   duckdb::StringVector::GetStringAllocator(result),
-                   [&](auto value)
-                     IRS_FORCE_INLINE { writer.WriteStringRef(value); })) {
-      s.ReferenceHeap(result);
-    }
-  }
-
-  template<typename Frames, typename Entry>
-  void SelectCharLengths(Frames& s, int64_t* out, duckdb::idx_t count,
-                         Entry entry_at, uint32_t window_first,
-                         uint32_t window_end) {
-    SelectRows(s, count, entry_at, window_first, window_end, counted,
-               [&](auto value) IRS_FORCE_INLINE {
-                 *out++ = Output<ColumnOutput::CharLength>::Of(value);
-               });
-  }
-
-  template<typename Frames, typename Entry, typename Out, typename Visit>
-  IRS_FORCE_INLINE bool SelectRows(Frames& s, duckdb::idx_t count,
-                                   Entry entry_at, uint32_t window_first,
-                                   uint32_t window_end, Out& buffer,
-                                   Visit&& visit) {
+    auto& arena = duckdb::StringVector::GetStringAllocator(result);
     bool referenced = false;
     auto f = group_frame;
     for (duckdb::idx_t i = 0; i < count;) {
@@ -952,9 +624,9 @@ struct Scan {
               }
               rows |= uint32_t{1} << at % kChainRestart;
             }
-            DecodeRows(s, f, group, rows, 0, buffer,
-                       [&](uint32_t, std::string_view v)
-                         IRS_FORCE_INLINE { visit(v); });
+            DecodeRows(
+              s, f, group, rows, 0, arena,
+              [&](uint32_t, std::string_view v) { writer.WriteStringRef(v); });
           }
           continue;
         }
@@ -962,11 +634,13 @@ struct Scan {
       }
       referenced = true;
       for (; i < j; ++i) {
-        visit(s.values[entry_at(i)]);
+        writer.WriteStringRef(s.values[entry_at(i)]);
       }
     }
     group_frame = f;
-    return referenced;
+    if (referenced) {
+      s.ReferenceHeap(result);
+    }
   }
 
   template<typename Frames>
@@ -993,9 +667,10 @@ struct Scan {
     group_rows[index] = static_cast<uint16_t>(kept | rows);
   }
 
-  template<typename Frames, typename Out, typename Visit>
+  template<typename Frames, typename Visit>
   IRS_FORCE_INLINE void DecodeRows(Frames& s, uint32_t f, uint32_t g,
-                                   uint32_t rows, uint32_t kept, Out& buffer,
+                                   uint32_t rows, uint32_t kept,
+                                   duckdb::ArenaAllocator& arena,
                                    Visit&& visit) {
     const auto restart = s.frames[f].first_entry + g * kChainRestart;
     const uint32_t n = std::bit_width(rows);
@@ -1039,7 +714,7 @@ struct Scan {
       capacity +=
         (decode & row) * (lcp[i] + uint64_t{enc[i]} * fsst::kMaxExpansion);
     }
-    auto* out = Reserve(buffer, capacity + kCopyChunk);
+    auto* out = duckdb::char_ptr_cast(arena.Allocate(capacity + kCopyChunk));
     uint64_t written = 0;
     const char* prev = nullptr;
     uint64_t prev_len = 0;
@@ -1096,7 +771,7 @@ struct Scan {
       written += prev_len;
       visit(i, std::string_view{at, prev_len});
     }
-    Release(buffer, capacity + kCopyChunk - written);
+    arena.ShrinkHead(capacity + kCopyChunk - written);
   }
 
   template<typename Frames>
@@ -1154,57 +829,56 @@ struct Scan {
   }
 
   template<ColumnOutput O, typename Frames, typename Visit>
-  void FrameLengths(Frames& s, uint32_t f, const FrameMeta& m, uint32_t from,
-                    uint32_t to, Visit&& visit) {
+  void FrameLengths(Frames& s, uint32_t f, uint32_t from, uint32_t to,
+                    Visit&& visit) {
+    const auto& m = s.frames[f];
     if constexpr (O == ColumnOutput::ByteLength) {
-      runs.End(
-        f, to,
-        ChainSizes(
-          decoder, s.Data(), s.length_reader, s.prefix_reader, from, to,
-          runs.Start(s.length_reader, groups, m, f, from), CompEnd(m),
-          from == m.first_entry ? 0 : std::numeric_limits<uint64_t>::max(),
-          visit));
+      const auto enc_end = CompEnd(m);
+      auto enc_off = groups.EntryOffset(s.length_reader, m, f, from);
+      auto len =
+        from == m.first_entry ? 0 : std::numeric_limits<uint64_t>::max();
+      s.length_reader.ForEach(
+        from, to, [&](duckdb::idx_t e, uint64_t enc) IRS_FORCE_INLINE {
+          const uint64_t lcp = s.prefix_reader.At(e);
+          CheckChain(lcp, len, enc_off + enc, enc_end);
+          len = lcp + decoder.DecodedSize(s.Data() + enc_off, enc);
+          visit(static_cast<uint32_t>(e), len);
+          enc_off += enc;
+        });
     } else {
       const auto g = (from - m.first_entry) / kChainRestart;
-      const auto restart = m.first_entry + g * kChainRestart;
-      const auto enc_off = groups.Offset(s.length_reader, m, f, g);
-      if constexpr (Frames::kDedup) {
-        ChainChars(decoder, decoder.LeadMasks(), s.Data(), s.length_reader,
-                   s.prefix_reader, restart, from, to, enc_off, CompEnd(m),
-                   bits, visit);
-      } else {
-        WalkInPlace(decoder, s.Data(), s.length_reader, s.prefix_reader,
-                    restart, to, enc_off, CompEnd(m), chain,
-                    [&](uint32_t e, std::string_view v) IRS_FORCE_INLINE {
-                      if (e >= from) {
-                        visit(e,
-                              duckdb::Utf8CharacterCount(v.data(), v.size()));
-                      }
-                      return true;
-                    });
-      }
+      WalkInPlace(decoder, s.Data(), s.length_reader, s.prefix_reader,
+                  m.first_entry + g * kChainRestart, to,
+                  groups.Offset(s.length_reader, m, f, g), CompEnd(m), chain,
+                  [&](uint32_t e, std::string_view v) IRS_FORCE_INLINE {
+                    if (e >= from) {
+                      visit(e, OutputOf<O>(v));
+                    }
+                    return true;
+                  });
     }
   }
 
   template<typename Frames, typename Visit>
-  void FramePrefixes(Frames& s, uint32_t f, const FrameMeta& m, uint32_t first,
-                     uint32_t to, Visit& visit) {
-    const auto g = (first - m.first_entry) / kChainRestart;
-    ChainPrefixes(decoder, s.Data(), s.length_reader, s.prefix_reader,
-                  m.first_entry + g * kChainRestart, first, to,
-                  groups.Offset(s.length_reader, m, f, g), CompEnd(m),
-                  m.raw_len,
-                  Reserve(chain, std::min<uint64_t>(visit.Bound(), m.raw_len) +
-                                   fsst::kPrefixSlack),
-                  visit);
+  void FrameHeads(Frames& s, uint32_t f, uint32_t from, uint32_t to,
+                  Visit& visit) {
+    const auto& m = s.frames[f];
+    const auto g = (from - m.first_entry) / kChainRestart;
+    auto enc_off = groups.Offset(s.length_reader, m, f, g);
+    for (auto restart = m.first_entry + g * kChainRestart; restart < to;
+         restart += kChainRestart) {
+      while (!ChainHeads(decoder, s.Data(), s.length_reader, s.prefix_reader,
+                         restart, std::max(from, restart),
+                         std::min<uint32_t>(to, restart + kChainRestart),
+                         enc_off, CompEnd(m), m.raw_len, chain, visit)) {
+      }
+    }
   }
 
   uint64_t HeapBytes() const noexcept { return group_heap_bytes; }
 
   fsst::Decoder<Impl> decoder;
-  LeadBits bits;
   ChainGroups groups;
-  RunCursor runs;
   std::vector<uint8_t> group_decoded;
   std::vector<uint16_t> group_rows;
   std::vector<ChainEnd> prefixes;
@@ -1213,7 +887,6 @@ struct Scan {
   uint32_t group_frame = kNoFrame;
   std::string probe;
   std::string chain;
-  std::string counted;
 };
 
 template<typename Impl>
@@ -1230,24 +903,19 @@ struct Fetch {
 
   uint64_t DecodedBytes() const noexcept { return 0; }
 
-  ChainTail Tail(const ColumnSegment& segment, const Header& h,
-                 duckdb::data_ptr_t base, PackedReader& lengths, uint32_t lo,
-                 const FrameMeta& f, uint32_t entry) {
-    if (groups.Empty()) {
-      Open(segment, h, base);
-    }
-    const uint32_t group = (entry - f.first_entry) / kChainRestart;
-    return DecodeChainHeads(
-      *decoder, reinterpret_cast<const char*>(base + h.off_data), lengths, lcps,
-      f.first_entry + group * kChainRestart, entry,
-      groups.Offset(offsets, f, lo, group), h.data_size, chain, walked);
-  }
-
   void Emit(const ColumnSegment& segment, const Header& h,
             duckdb::data_ptr_t base, PackedReader& lengths, uint32_t lo,
             const FrameMeta& f, uint32_t entry, duckdb::Vector& result,
             duckdb::idx_t result_idx, bool) {
-    const auto tail = Tail(segment, h, base, lengths, lo, f, entry);
+    if (groups.Empty()) {
+      Open(segment, h, base);
+    }
+    const auto* in = reinterpret_cast<const char*>(base + h.off_data);
+    const uint32_t group = (entry - f.first_entry) / kChainRestart;
+    const uint32_t restart = f.first_entry + group * kChainRestart;
+    const auto tail = DecodeChainHeads(
+      *decoder, in, lengths, lcps, restart, entry,
+      groups.Offset(offsets, f, lo, group), h.data_size, chain, walked);
     auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
     if (tail.lcp + tail.enc == 0) {
       out[result_idx] = duckdb::string_t{};
@@ -1269,21 +937,14 @@ struct Fetch {
     if (groups.Empty()) {
       Open(segment, h, base);
     }
-    uint64_t size = 0;
-    ChainSizes(*decoder, reinterpret_cast<const char*>(base + h.off_data),
-               lengths, lcps, entry, entry + 1,
-               groups.EntryOffset(offsets, f, lo, entry), CompEnd(f),
-               std::numeric_limits<uint64_t>::max(),
-               [&](uint32_t, uint64_t n) IRS_FORCE_INLINE { size = n; });
-    return size;
-  }
-
-  uint64_t CharLength(const ColumnSegment& segment, const Header& h,
-                      duckdb::data_ptr_t base, PackedReader& lengths,
-                      uint32_t lo, const FrameMeta& f, uint32_t entry, bool) {
-    const auto tail = Tail(segment, h, base, lengths, lo, f, entry);
-    return decoder->Chars(tail.in, tail.enc, decoder->LeadMasks()) +
-           duckdb::Utf8CharacterCount(chain.data(), tail.lcp);
+    const auto enc_off = groups.EntryOffset(offsets, f, lo, entry);
+    const uint64_t enc = lengths.At(entry);
+    const uint64_t lcp = lcps.At(entry);
+    CheckChain(lcp, std::numeric_limits<uint64_t>::max(), enc_off + enc,
+               CompEnd(f));
+    return lcp + decoder->DecodedSize(
+                   reinterpret_cast<const char*>(base + h.off_data) + enc_off,
+                   enc);
   }
 
   void Open(const ColumnSegment& segment, const Header& h,

@@ -8,6 +8,7 @@
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/json_document.hpp"
+#include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/formats/csv_encoder.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include <absl/strings/str_cat.h>
@@ -1296,6 +1297,8 @@ public:
 	}
 };
 
+static const duckdb::EntityEscaper HTML_ESCAPER("&<>\"'", "&#39;");
+
 class ModeHtmlRenderer : public RowRenderer {
 public:
 	explicit ModeHtmlRenderer(ShellState &state) : RowRenderer(state) {
@@ -1309,7 +1312,7 @@ public:
 		out.Print("<tr>");
 		for (idx_t i = 0; i < col_names.size(); i++) {
 			out.Print("<th>");
-			OutputHTMLString(out, col_names[i]);
+			out.Print(HTML_ESCAPER.Escaped(col_names[i]));
 			out.Print("</th>\n");
 		}
 		out.Print("</tr>\n");
@@ -1320,40 +1323,10 @@ public:
 		out.Print("<tr>");
 		for (idx_t i = 0; i < data.size(); i++) {
 			out.Print("<td>");
-			OutputHTMLString(out, data[i].AsView());
+			out.Print(HTML_ESCAPER.Escaped(data[i].AsView()));
 			out.Print("</td>\n");
 		}
 		out.Print("</tr>\n");
-	}
-
-	/*
-	** Output the given string with characters that are special to
-	** HTML escaped.
-	*/
-	void OutputHTMLString(PrintStream &out, std::string_view z) {
-		std::string escaped;
-		for (auto c : z) {
-			switch (c) {
-			case '<':
-				escaped += "&lt;";
-				break;
-			case '&':
-				escaped += "&amp;";
-				break;
-			case '>':
-				escaped += "&gt;";
-				break;
-			case '\"':
-				escaped += "&quot;";
-				break;
-			case '\'':
-				escaped += "&#39;";
-				break;
-			default:
-				escaped += c;
-			}
-		}
-		out.Print(escaped);
 	}
 
 	bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) override {

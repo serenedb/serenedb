@@ -33,7 +33,7 @@ std::unique_ptr<LogicalOperator> RegexRangeFilter::Rewrite(std::unique_ptr<Logic
 				continue;
 			}
 			auto &info = func.BindInfo()->Cast<RegexpMatchesBindData>();
-			if (!info.range_success) {
+			if (!info.range_success || func.GetChildren()[0]->IsVolatile()) {
 				continue;
 			}
 			auto filter_left = BoundComparisonExpression::Create(

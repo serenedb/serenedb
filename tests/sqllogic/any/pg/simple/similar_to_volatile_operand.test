@@ -1,0 +1,34 @@
+statement ok
+CREATE SEQUENCE stvo_seq;
+
+
+query
+SELECT count(*) AS n FROM generate_series(1, 1) t(i) WHERE nextval('stvo_seq')::text SIMILAR TO '1%';
+----
+n
+1
+
+
+query
+SELECT currval('stvo_seq') AS calls;
+----
+calls
+1
+
+
+query
+SELECT count(*) AS n FROM generate_series(1, 1) t(i) WHERE nextval('stvo_seq')::text ~ '^2';
+----
+n
+1
+
+
+query
+SELECT currval('stvo_seq') AS calls;
+----
+calls
+2
+
+
+statement ok
+DROP SEQUENCE stvo_seq;

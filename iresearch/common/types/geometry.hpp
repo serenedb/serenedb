@@ -13,6 +13,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/geometry_type.hpp"
+#include <algorithm>
 #include <utility>
 #include "iresearch/common/query_location.hpp"
 #include <limits>
@@ -142,40 +143,20 @@ public:
 		return std::isfinite(m_min) && std::isfinite(m_max);
 	}
 
-	void Extend(const VertexXY &vertex) {
-		x_min = MinValue(x_min, vertex.x);
-		x_max = MaxValue(x_max, vertex.x);
-		y_min = MinValue(y_min, vertex.y);
-		y_max = MaxValue(y_max, vertex.y);
-	}
-
-	void Extend(const VertexXYZ &vertex) {
-		x_min = MinValue(x_min, vertex.x);
-		x_max = MaxValue(x_max, vertex.x);
-		y_min = MinValue(y_min, vertex.y);
-		y_max = MaxValue(y_max, vertex.y);
-		z_min = MinValue(z_min, vertex.z);
-		z_max = MaxValue(z_max, vertex.z);
-	}
-
-	void Extend(const VertexXYM &vertex) {
-		x_min = MinValue(x_min, vertex.x);
-		x_max = MaxValue(x_max, vertex.x);
-		y_min = MinValue(y_min, vertex.y);
-		y_max = MaxValue(y_max, vertex.y);
-		m_min = MinValue(m_min, vertex.m);
-		m_max = MaxValue(m_max, vertex.m);
-	}
-
-	void Extend(const VertexXYZM &vertex) {
-		x_min = MinValue(x_min, vertex.x);
-		x_max = MaxValue(x_max, vertex.x);
-		y_min = MinValue(y_min, vertex.y);
-		y_max = MaxValue(y_max, vertex.y);
-		z_min = MinValue(z_min, vertex.z);
-		z_max = MaxValue(z_max, vertex.z);
-		m_min = MinValue(m_min, vertex.m);
-		m_max = MaxValue(m_max, vertex.m);
+	template <typename V>
+	void Extend(const V &vertex) {
+		x_min = std::min(x_min, vertex.x);
+		x_max = std::max(x_max, vertex.x);
+		y_min = std::min(y_min, vertex.y);
+		y_max = std::max(y_max, vertex.y);
+		if constexpr (V::HAS_Z) {
+			z_min = std::min(z_min, vertex.z);
+			z_max = std::max(z_max, vertex.z);
+		}
+		if constexpr (V::HAS_M) {
+			m_min = std::min(m_min, vertex.m);
+			m_max = std::max(m_max, vertex.m);
+		}
 	}
 
 	void Merge(const GeometryExtent &other) {

@@ -1,0 +1,31 @@
+# A NaN coordinate leaves the bounding box of the shapes around it alone, so a
+# filter still finds them.
+
+statement ok
+CREATE TABLE geo_nan (id INT, g GEOMETRY) WITH (compaction_interval = 0)
+
+
+statement ok
+INSERT INTO geo_nan VALUES
+  (1, 'POINT (5 5)'),
+  (2, ST_GeomFromWKB(unhex('0101000000000000000000F87F0000000000001C40'))),
+  (3, 'POINT (10 10)'),
+  (4, ST_GeomFromWKB(unhex('0102000000020000000000000000000840000000000000F87F000000000000F87F0000000000000840')))
+
+
+query
+SELECT id FROM geo_nan WHERE g && 'POLYGON ((4 4, 6 4, 6 6, 4 6, 4 4))'::GEOMETRY ORDER BY id
+----
+id
+1
+
+
+statement ok
+VACUUM (FLUSH_TABLE) geo_nan
+
+
+query
+SELECT id FROM geo_nan WHERE g && 'POLYGON ((4 4, 6 4, 6 6, 4 6, 4 4))'::GEOMETRY ORDER BY id
+----
+id
+1

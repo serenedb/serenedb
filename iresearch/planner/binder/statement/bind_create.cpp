@@ -511,7 +511,7 @@ private:
 		}
 		auto sequence = QualifiedName::Parse(literal.text, IdentifierCaseMode::LOWERCASE);
 		if (Qualify(sequence, NameKind::SEQUENCE, QueryLocation())) {
-			*argument = ConstantExpression::String(sequence.ToString());
+			*argument = ConstantExpression::String(Binder::SequenceText(sequence));
 		}
 	}
 
@@ -1270,7 +1270,7 @@ std::unique_ptr<CreateTypeInfo> Binder::BindCreateTypeInfo(std::unique_ptr<Creat
 	});
 
 	auto type_binder = Binder::CreateBinder(context, *this);
-	type_binder->SetSearchPath(catalog, schema.name);
+	type_binder->SetSearchPath(schema);
 	type_binder->BindLogicalType(info.type);
 	RequireStoredTypes(info, catalog);
 	if (!info.domain_info && TypeCatalogEntry::IsDomain(info.type)) {

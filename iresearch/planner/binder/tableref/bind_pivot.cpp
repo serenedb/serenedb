@@ -9,6 +9,7 @@
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/parser/expression/positional_reference_expression.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/common/types/value_map.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
@@ -960,7 +961,7 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &
 
 	// construct the final UNNEST calls which generate the final unpivot result
 	for (idx_t i = 0; i < column_count; i++) {
-		auto select_col = std::make_unique<ColumnRefExpression>(std::move(select_names[i]));
+		auto select_col = std::make_unique<PositionalReferenceExpression>(i + 1);
 		result_node->select_list.push_back(std::move(select_col));
 	}
 

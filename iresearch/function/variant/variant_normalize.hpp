@@ -1,7 +1,7 @@
 #pragma once
 
 #include "iresearch/function/scalar/variant_utils.hpp"
-#include "iresearch/common/serializer/varint.hpp"
+#include "iresearch/common/serializer/encoding_util.hpp"
 
 namespace duckdb {
 
@@ -70,8 +70,8 @@ struct VariantNormalizer {
 
 	template <typename T>
 	static void VisitDecimal(T val, uint32_t width, uint32_t scale, VariantNormalizerState &state) {
-		state.blob_size += VarintEncode(width, state.GetDestination());
-		state.blob_size += VarintEncode(scale, state.GetDestination());
+		state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), width);
+		state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), scale);
 		Store<T>(val, state.GetDestination());
 		state.blob_size += sizeof(T);
 	}

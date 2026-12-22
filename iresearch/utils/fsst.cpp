@@ -20,6 +20,8 @@
 
 #include "iresearch/utils/fsst.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -1239,15 +1241,14 @@ size_t DecompressRun(const Decoder& decoder, const uint8_t* in, size_t codes,
 }
 
 IRS_NO_INLINE size_t DecompressLastRun(const Decoder& decoder,
-                                       const uint8_t* in, size_t codes,
+                                       std::span<const uint8_t> in,
                                        std::span<const uint32_t> sizes,
                                        const uint32_t* gaps, Run& run,
                                        uint8_t* out, size_t capacity,
                                        uint32_t* ends) noexcept {
   std::array<uint8_t, kRunCodes + kRunSlack> padded;
-  std::memcpy(padded.data(), in, codes);
-  std::memset(padded.data() + codes, 0, kRunSlack);
-  return DecompressRun(decoder, padded.data(), codes, sizes, gaps, run, out,
+  std::memset(absl::c_copy(in, padded.data()), 0, kRunSlack);
+  return DecompressRun(decoder, padded.data(), in.size(), sizes, gaps, run, out,
                        capacity, ends);
 }
 
@@ -1352,7 +1353,7 @@ Decompressed DecompressStrings(const Decoder& decoder,
   sizes = sizes.first(strings);
   const size_t written = codes > in.size() ? kCorrupt
                          : in.size() - codes < kRunSlack
-                           ? DecompressLastRun(decoder, in.data(), codes, sizes,
+                           ? DecompressLastRun(decoder, in.first(codes), sizes,
                                                gaps, run, out, capacity, ends)
                            : DecompressRun(decoder, in.data(), codes, sizes,
                                            gaps, run, out, capacity, ends);

@@ -1,0 +1,104 @@
+# The schema and database scopes of VACUUM reach the inverted indexes on views, like those of tables.
+
+control substitution on
+
+
+statement ok
+CREATE SCHEMA vvi;
+
+
+statement ok
+COPY (SELECT i AS id, 'doc ' || i AS body FROM range(0, 10) t(i)) TO '${__TEST_DIR__}/vvi_1.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW vvi.v AS SELECT * FROM read_parquet('${__TEST_DIR__}/vvi_*.parquet');
+
+
+statement ok
+CREATE VIEW vvi.plain AS SELECT 1 AS one;
+
+
+statement ok
+CREATE INDEX vvi_idx ON vvi.v USING inverted(id, body) WITH (reindex_interval = 0, compaction_interval = 0);
+
+
+statement ok
+COPY (SELECT i AS id, 'doc ' || i AS body FROM range(20, 25) t(i)) TO '${__TEST_DIR__}/vvi_2.parquet' (FORMAT parquet);
+
+
+statement ok
+REINDEX INDEX vvi.vvi_idx;
+
+
+query
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vvi_idx' ORDER BY finish_time DESC LIMIT 1;
+----
+action
+delta
+
+
+query
+SELECT value AS segments FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'vvi_idx') AND metric = 'num_segments';
+----
+segments
+2
+
+
+statement ok
+VACUUM (COMPACT_SCHEMA) vvi;
+
+
+query
+SELECT value AS segments FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'vvi_idx') AND metric = 'num_segments';
+----
+segments
+1
+
+
+statement ok
+COPY (SELECT i AS id, 'doc ' || i AS body FROM range(30, 35) t(i)) TO '${__TEST_DIR__}/vvi_3.parquet' (FORMAT parquet);
+
+
+statement ok
+REINDEX INDEX vvi.vvi_idx;
+
+
+query
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vvi_idx' ORDER BY finish_time DESC LIMIT 1;
+----
+action
+delta
+
+
+query
+SELECT value AS segments FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'vvi_idx') AND metric = 'num_segments';
+----
+segments
+2
+
+
+statement ok
+VACUUM (COMPACT_DATABASE) ${__DATABASE__};
+
+
+query
+SELECT value AS segments FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'vvi_idx') AND metric = 'num_segments';
+----
+segments
+1
+
+
+query
+SELECT count(*) AS n FROM vvi.vvi_idx;
+----
+n
+20
+
+
+statement ok
+DROP SCHEMA vvi CASCADE;

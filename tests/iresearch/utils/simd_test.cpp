@@ -25,6 +25,7 @@
 #endif
 
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <cstdlib>
 #include <initializer_list>
@@ -429,6 +430,45 @@ TEST(simd_test, reduce_add_sums_every_lane) {
   ASSERT_EQ(255.f, simd::ReduceAdd(v));
   const simd::F32x8 order{1e8f, 1.f, -1e8f, 1.f, 0.f, 0.f, 0.f, 0.f};
   ASSERT_EQ((1e8f + -1e8f) + (1.f + 1.f), simd::ReduceAdd(order));
+}
+
+template<typename T, size_t Bytes>
+void CheckCountTrue(std::mt19937_64& gen) {
+  using V = simd::Vec<T, Bytes / sizeof(T)>;
+  constexpr size_t kN = simd::kLanes<V>;
+  constexpr uint64_t kAll = ~uint64_t{0} >> (64 - kN);
+  const auto check = [](uint64_t hits) {
+    V v{};
+    for (size_t i = 0; i != kN; ++i) {
+      v[i] = static_cast<T>(hits >> i & 1);
+    }
+    ASSERT_EQ(std::popcount(hits), simd::CountTrue(v == T{1}))
+      << sizeof(T) << "-byte lanes in " << Bytes << " bytes, " << hits;
+  };
+  check(0);
+  check(kAll);
+  for (size_t i = 0; i != kN; ++i) {
+    check(uint64_t{1} << i);
+  }
+  for (int rep = 0; rep != 100; ++rep) {
+    check(gen() & kAll);
+  }
+}
+
+TEST(simd_test, count_true_counts_lanes_of_every_width) {
+  std::mt19937_64 gen{9};
+  const auto check = [&]<typename T>(T) {
+    CheckCountTrue<T, 8>(gen);
+    CheckCountTrue<T, 16>(gen);
+    CheckCountTrue<T, 32>(gen);
+    CheckCountTrue<T, 64>(gen);
+  };
+  check(uint8_t{});
+  check(int8_t{});
+  check(uint16_t{});
+  check(uint32_t{});
+  check(uint64_t{});
+  check(float{});
 }
 
 TEST(simd_test, gather_reads_every_index) {

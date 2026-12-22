@@ -70,35 +70,6 @@
 namespace sdb::connector {
 namespace {
 
-// PostgreSQL initcap: capitalize first letter of each word, lowercase the rest.
-// Word boundaries are any non-alphanumeric character.
-void InitcapFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                     duckdb::Vector& result) {
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    args.data[0], result, args.size(),
-    [&](const duckdb::string_t& input) -> duckdb::string_t {
-      auto len = input.GetSize();
-      auto data = input.GetData();
-      auto target = duckdb::StringVector::EmptyString(result, len);
-      auto output = target.GetDataWriteable();
-
-      bool new_word = true;
-      for (duckdb::idx_t i = 0; i < len; i++) {
-        auto c = static_cast<unsigned char>(data[i]);
-        if (std::isalpha(c)) {
-          output[i] =
-            static_cast<char>(new_word ? std::toupper(c) : std::tolower(c));
-          new_word = false;
-        } else {
-          output[i] = data[i];
-          new_word = true;
-        }
-      }
-      target.Finalize();
-      return target;
-    });
-}
-
 template<typename T, int DigitBits>
 void ToDigitsFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                       duckdb::Vector& result) {
@@ -1535,14 +1506,6 @@ bool LikePatternEndsWithEscape(std::string_view pattern) {
 
 void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
   duckdb::BuiltinFunctions loader{db};
-
-  duckdb::ScalarFunction initcap{
-    "initcap",
-    {duckdb::LogicalType::VARCHAR},
-    duckdb::LogicalType::VARCHAR,
-    InitcapFunction,
-  };
-  loader.AddFunction(initcap);
 
   // format(text, ...) -> text
   {

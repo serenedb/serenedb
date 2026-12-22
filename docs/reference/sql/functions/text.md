@@ -288,7 +288,7 @@ Returns `true` if the `string` matches the `like_specifier` (see [Pattern Matchi
 
 #### `initcap(string)`
 
-Converts the first letter of each word in `string` to upper case and the other letters to lower case: `initcap('hello WORLD')` is `Hello World`.
+Converts the first letter of each word in `string` to upper case and the other letters to lower case: `initcap('hello WORLD')` is `Hello World`. A word is a run of letters and digits, so `initcap('4th of july')` is `4th Of July`.
 
 #### `instr(string, search_string)`
 

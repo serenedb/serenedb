@@ -20,6 +20,14 @@
         "aliases": ["lcase"]
     },
     {
+        "name": "initcap",
+        "parameters": "string",
+        "description": "Converts the first letter of each word in `string` to upper case and the other letters to lower case. A word is a run of letters and digits.",
+        "example": "initcap('hello WORLD')",
+        "categories": ["string"],
+        "type": "scalar_function"
+    },
+    {
         "name": "concat_ws",
         "parameters": "separator,std::string,...",
         "description": "Concatenates many strings, separated by `separator`. `NULL` inputs are skipped.",

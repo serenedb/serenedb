@@ -70,6 +70,24 @@ initcap
 Hello World
 
 
+query
+SELECT s, initcap(s) FROM (VALUES (1, '4th of july, h2o and 3d'), (2, '123abc'), (3, 'ábc DÉF'), (4, 'it''s snake_CASE-kebab.dot'), (5, 'ПРИВЕТ, мир 2nd'), (6, 'ΑΣΣ ΟΔΟΣ'), (7, 'ß straße'),
+                                 (8, 'x²y ½a'), (9, '日本语abc'), (10, 'ÿ and ı change their length'), (11, NULL)) t(i, s) ORDER BY i;
+----
+s	initcap
+4th of july, h2o and 3d	4th Of July, H2o And 3d
+123abc	123abc
+ábc DÉF	Ábc Déf
+it's snake_CASE-kebab.dot	It'S Snake_Case-Kebab.Dot
+ПРИВЕТ, мир 2nd	Привет, Мир 2nd
+ΑΣΣ ΟΔΟΣ	Ασσ Οδοσ
+ß straße	ß Straße
+x²y ½a	X²Y ½A
+日本语abc	日本语abc
+ÿ and ı change their length	Ÿ And I Change Their Length
+NULL	NULL
+
+
 # repeat
 
 query

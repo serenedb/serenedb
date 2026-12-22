@@ -1,5 +1,6 @@
 #include "iresearch/common/sorting/sort.hpp"
 
+#include "iresearch/common/sorting/parts_ahead.hpp"
 #include "iresearch/common/sorting/row_merge.hpp"
 #include "iresearch/common/sorting/row_sorter.hpp"
 #include "iresearch/common/types/batched_data_collection.hpp"
@@ -7,16 +8,15 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/ordering/tuning.hpp"
 
-#include <array>
 #include <optional>
 
 namespace duckdb {
 
-Sort::Sort(ClientContext &client_context_p, const std::vector<BoundOrderByNode> &orders,
+Sort::Sort(ClientContext &context, const std::vector<BoundOrderByNode> &orders,
            const std::vector<LogicalType> &input_types, const std::vector<idx_t> &projection_map)
-    : client_context(client_context_p),
-      rows(orders, input_types, projection_map, irs::KeyedRows::Texts::Packed), format(client_context, rows) {
+    : rows(orders, input_types, projection_map, irs::KeyedRows::Texts::Packed), format(context, rows) {
 	order_expressions.reserve(orders.size());
 	for (auto &order : orders) {
 		order_expressions.push_back(order.expression->Copy());
@@ -39,8 +39,8 @@ public:
 class SortLocalSinkState : public LocalSinkState {
 public:
 	SortLocalSinkState(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &order_expressions,
-	                   const irs::KeyedRows &columns, irs::RowSorter &sorter)
-	    : executor(context, order_expressions), sorter_local(sorter) {
+	                   const irs::KeyedRows &columns)
+	    : executor(context, order_expressions) {
 		order_values.Initialize(context, columns.OrderTypes());
 		columns.Initialize(BufferAllocator::Get(context), rows);
 	}
@@ -48,16 +48,15 @@ public:
 	ExpressionExecutor executor;
 	DataChunk order_values;
 	DataChunk rows;
-	irs::RowSorter::Local sorter_local;
+	std::optional<irs::RowSorter::Local> sorted;
 };
 
 std::unique_ptr<GlobalSinkState> Sort::GetGlobalSinkState(ClientContext &context) const {
 	return std::make_unique<SortGlobalSinkState>(context, format);
 }
 
-std::unique_ptr<LocalSinkState> Sort::GetLocalSinkState(ExecutionContext &context, GlobalSinkState &gstate) const {
-	return std::make_unique<SortLocalSinkState>(context.client, order_expressions, rows,
-	                                            gstate.Cast<SortGlobalSinkState>().sorter);
+std::unique_ptr<LocalSinkState> Sort::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<SortLocalSinkState>(context.client, order_expressions, rows);
 }
 
 SinkResultType Sort::Sink(ExecutionContext &, DataChunk &chunk, OperatorSinkInput &input) const {
@@ -66,16 +65,21 @@ SinkResultType Sort::Sink(ExecutionContext &, DataChunk &chunk, OperatorSinkInpu
 	if (chunk.size() == 0) {
 		return SinkResultType::NEED_MORE_INPUT;
 	}
+	if (!lstate.sorted) {
+		lstate.sorted.emplace(gstate.sorter);
+	}
 	lstate.order_values.Reset();
 	lstate.executor.Execute(chunk, lstate.order_values);
 	rows.Reference(chunk, lstate.order_values, lstate.rows);
-	gstate.sorter.Append(lstate.sorter_local, lstate.rows);
+	gstate.sorter.Append(*lstate.sorted, lstate.rows);
 	return SinkResultType::NEED_MORE_INPUT;
 }
 
 SinkCombineResultType Sort::Combine(ExecutionContext &, OperatorSinkCombineInput &input) const {
-	auto &gstate = input.global_state.Cast<SortGlobalSinkState>();
-	gstate.sorter.Finish(input.local_state.Cast<SortLocalSinkState>().sorter_local);
+	auto &lstate = input.local_state.Cast<SortLocalSinkState>();
+	if (lstate.sorted) {
+		input.global_state.Cast<SortGlobalSinkState>().sorter.Finish(*lstate.sorted);
+	}
 	return SinkCombineResultType::FINISHED;
 }
 
@@ -126,7 +130,7 @@ class SortGlobalSourceState : public GlobalSourceState {
 public:
 	SortGlobalSourceState(irs::RowSorter &sorter, idx_t exact_rows)
 	    : total_rows(sorter.Rows()),
-	      merging(total_rows == 0 ? irs::RowSorter::Merging {} : sorter.StartMerge(exact_rows, 0)),
+	      merging(total_rows == 0 ? irs::RowSorter::Merging {} : sorter.StartMerge(exact_rows)),
 	      parts(merging.merge ? merging.merge->Parts() : 0), unfinished_parts(parts) {
 	}
 
@@ -140,9 +144,13 @@ public:
 
 	void FinishPart() {
 		if (unfinished_parts.fetch_sub(1, std::memory_order_acq_rel) == 1) {
-			merging.merge.reset();
-			merging.memory.reset();
+			FreeRows();
 		}
+	}
+
+	void FreeRows() {
+		merging.merge.reset();
+		merging.memory.reset();
 	}
 
 	const idx_t total_rows;
@@ -158,13 +166,13 @@ public:
 
 class SortLocalSourceState : public LocalSourceState {
 public:
-	SortLocalSourceState(const irs::RowFormat &format, const std::vector<column_t> &columns) : gatherer(format, columns) {
+	explicit SortLocalSourceState(const irs::RowFormat &format) : gatherer(format) {
 	}
 
+	irs::RowGatherer gatherer;
 	idx_t part = 0;
 	std::optional<irs::RowMerge::Scan> scan;
-	std::array<irs::ordering::WordRow, STANDARD_VECTOR_SIZE> rows;
-	irs::RowGatherer gatherer;
+	std::unique_ptr<irs::PartsAhead> ahead;
 };
 
 std::unique_ptr<GlobalSourceState> Sort::GetGlobalSourceState(ClientContext &context, GlobalSinkState &sink,
@@ -180,34 +188,61 @@ std::unique_ptr<GlobalSourceState> Sort::GetGlobalSourceState(ClientContext &con
 }
 
 std::unique_ptr<LocalSourceState> Sort::GetLocalSourceState(ExecutionContext &, GlobalSourceState &) const {
-	return std::make_unique<SortLocalSourceState>(format, rows.Output());
+	return std::make_unique<SortLocalSourceState>(format);
+}
+
+void Sort::ReadAhead(ClientContext &context, GlobalSourceState &gstate_p, LocalSourceState &lstate) const {
+	auto &gstate = gstate_p.Cast<SortGlobalSourceState>();
+	const auto &merging = gstate.merging;
+	if (gstate.parts < 2 || merging.threads < 2) {
+		return;
+	}
+	const auto wanted = MinValue(merging.threads * irs::ordering::tuning::kPartsAhead, gstate.parts);
+	const auto window = merging.RoomFor(context, wanted * merging.part_bytes) / merging.part_bytes;
+	if (window < 2) {
+		return;
+	}
+	lstate.Cast<SortLocalSourceState>().ahead = std::make_unique<irs::PartsAhead>(
+	    context, gstate, *merging.merge, format, MinValue(merging.threads, window) - 1, window);
+}
+
+static bool NextRows(SortGlobalSourceState &gstate, SortLocalSourceState &lstate, DataChunk &chunk) {
+	while (true) {
+		if (!lstate.scan) {
+			if (gstate.enough_rows.load(std::memory_order_relaxed)) {
+				return false;
+			}
+			lstate.part = gstate.next_part.fetch_add(1, std::memory_order_relaxed);
+			if (lstate.part >= gstate.parts) {
+				return false;
+			}
+			lstate.scan.emplace(*gstate.merging.merge, lstate.part);
+		}
+		lstate.scan->Forget();
+		if (lstate.scan->Next(lstate.gatherer, chunk) != 0) {
+			return true;
+		}
+		lstate.scan.reset();
+		gstate.FinishPart();
+	}
 }
 
 SourceResultType Sort::GetData(ExecutionContext &, DataChunk &chunk, OperatorSourceInput &input) const {
 	auto &gstate = input.global_state.Cast<SortGlobalSourceState>();
 	auto &lstate = input.local_state.Cast<SortLocalSourceState>();
-	idx_t count = 0;
-	while (count == 0) {
-		if (!lstate.scan) {
-			lstate.part = gstate.next_part.fetch_add(1, std::memory_order_relaxed);
-			if (lstate.part >= gstate.parts) {
-				return SourceResultType::FINISHED;
-			}
-			lstate.scan.emplace(*gstate.merging.merge, lstate.part);
+	auto result = SourceResultType::HAVE_MORE_OUTPUT;
+	if (lstate.ahead) {
+		result = lstate.ahead->Next(chunk, input.interrupt_state);
+		lstate.part = lstate.ahead->Part();
+		if (result == SourceResultType::FINISHED) {
+			lstate.ahead.reset();
+			gstate.FreeRows();
 		}
-		count = lstate.scan->Next(lstate.rows);
-		if (count == 0) {
-			lstate.scan.reset();
-			gstate.FinishPart();
-		}
+	} else if (!NextRows(gstate, lstate, chunk)) {
+		result = SourceResultType::FINISHED;
 	}
-	const auto locations = lstate.gatherer.Rows();
-	for (idx_t i = 0; i < count; i++) {
-		locations[i] = irs::RowAt(lstate.rows[i].row);
-	}
-	lstate.gatherer.Gather(count, chunk);
-	gstate.scanned_rows.fetch_add(count, std::memory_order_relaxed);
-	return SourceResultType::HAVE_MORE_OUTPUT;
+	gstate.scanned_rows.fetch_add(chunk.size(), std::memory_order_relaxed);
+	return result;
 }
 
 ProgressData Sort::GetProgress(ClientContext &, GlobalSourceState &gstate_p) const {

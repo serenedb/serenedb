@@ -229,7 +229,7 @@ void FullSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Operat
 		}
 		const auto &task = gsink.sort_tasks[next];
 		if (!sort_local) {
-			sort_local = sort->GetLocalSinkState(context, sort_global);
+			sort_local = sort->GetLocalSinkState(context);
 			task.rows->InitializeScanChunk(rows);
 		}
 		OperatorSinkInput sink {sort_global, *sort_local, finalize.interrupt_state};
@@ -844,7 +844,7 @@ SinkResultType FullSort::Sink(ExecutionContext &context, DataChunk &input_chunk,
 
 	auto &sort_local = lstate.sort_local;
 	if (!sort_local) {
-		sort_local = sort->GetLocalSinkState(context, *gstate.sort_global);
+		sort_local = sort->GetLocalSinkState(context);
 	}
 	OperatorSinkInput input {*gstate.sort_global, *sort_local, sink.interrupt_state};
 	sort->Sink(context, payload, input);

@@ -47,14 +47,11 @@ class RowSorter {
 
   struct Local {
     explicit Local(RowSorter& sorter)
-      : unit{std::in_place, sorter._format, sorter._allocator},
-        copier{sorter._format} {
+      : unit{std::in_place, sorter._format, sorter._allocator} {
       sorter._collecting.fetch_add(1, std::memory_order_relaxed);
     }
 
     std::optional<RowUnit> unit;
-    RowCopier copier;
-    std::vector<std::vector<std::weak_ptr<SortedPiece>>> levels;
     std::shared_ptr<duckdb::TemporaryRunFile> file;
   };
 
@@ -71,12 +68,16 @@ class RowSorter {
   struct Merging {
     std::unique_ptr<RowMerge> merge;
     std::unique_ptr<duckdb::TemporaryMemoryState> memory;
-    size_t threads = 0;
+    size_t needed_bytes = 0;
+    size_t part_bytes = 0;
     size_t page_bytes = 0;
-    size_t room = 0;
+    size_t threads = 0;
+
+    size_t RoomFor(duckdb::ClientContext& context, size_t bytes) const;
   };
 
-  Merging StartMerge(size_t exact_rows, size_t held_bytes);
+  Merging StartMerge(size_t exact_rows);
+  bool CanSpill() const { return _can_spill; }
 
  private:
   struct SpillJob {
@@ -100,14 +101,11 @@ class RowSorter {
   size_t MergingBytes(size_t runs) const
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t PartRowsOf(size_t runs) const;
+  size_t RowBytes() const;
   MergeParts PartsOf(size_t exact_rows) const
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   void AddPiece(Local& local, SortedPiece piece);
-  void JoinLevels(Local& local);
-  SortedPieces TakeJoined(std::vector<std::weak_ptr<SortedPiece>>& level,
-                          size_t& bytes);
-  void AskFor(size_t bytes) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void AskForMemory() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t RoomForPieces() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t SpillStep(size_t runs) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
@@ -130,6 +128,7 @@ class RowSorter {
   std::unique_ptr<duckdb::TemporaryMemoryState> _memory;
   std::atomic<size_t> _rows{0};
   std::atomic<size_t> _sorted_rows{0};
+  std::atomic<size_t> _sorted_bytes{0};
   std::atomic<size_t> _collecting{0};
 
   mutable absl::Mutex _mutex;

@@ -23,8 +23,8 @@ class ColumnDataCollection;
 //! Class that sorts the data, follows the PhysicalOperator interface
 class Sort {
 public:
-	Sort(ClientContext &client_context, const std::vector<BoundOrderByNode> &orders, const std::vector<LogicalType> &input_types,
-	     const std::vector<idx_t> &projection_map);
+	Sort(ClientContext &context, const std::vector<BoundOrderByNode> &orders,
+	     const std::vector<LogicalType> &input_types, const std::vector<idx_t> &projection_map);
 
 	Sort(const Sort &) = delete;
 	Sort &operator=(const Sort &) = delete;
@@ -33,7 +33,7 @@ public:
 	//===--------------------------------------------------------------------===//
 	// Sink Interface
 	//===--------------------------------------------------------------------===//
-	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context, GlobalSinkState &gstate) const;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const;
 	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const;
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const;
@@ -53,6 +53,7 @@ public:
 	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context, GlobalSourceState &gstate) const;
 	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context, GlobalSinkState &sink,
 	                                                        optional_idx batch_size = optional_idx()) const;
+	void ReadAhead(ClientContext &context, GlobalSourceState &gstate, LocalSourceState &lstate) const;
 	SourceResultType GetData(ExecutionContext &context, DataChunk &chunk, OperatorSourceInput &input) const;
 	OperatorPartitionData GetPartitionData(ExecutionContext &context, DataChunk &chunk, GlobalSourceState &gstate,
 	                                       LocalSourceState &lstate, const OperatorPartitionInfo &partition_info) const;
@@ -76,7 +77,6 @@ public:
 	}
 
 private:
-	ClientContext &client_context;
 	std::vector<std::unique_ptr<Expression>> order_expressions;
 	const irs::KeyedRows rows;
 	const irs::RowFormat format;

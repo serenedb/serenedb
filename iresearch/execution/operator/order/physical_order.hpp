@@ -15,8 +15,6 @@
 
 namespace duckdb {
 
-class OrderGlobalSinkState;
-
 //! PhysicalOrder sorts the input data
 class PhysicalOrder : public PhysicalOperator {
 public:

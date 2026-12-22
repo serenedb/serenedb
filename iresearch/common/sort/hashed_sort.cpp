@@ -709,7 +709,7 @@ void HashedSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Oper
 			break;
 		}
 		if (!sort_local) {
-			sort_local = sort->GetLocalSinkState(context, sort_global);
+			sort_local = sort->GetLocalSinkState(context);
 			partition.InitializeScan(scan, partition_ids);
 			partition.InitializeScanChunk(scan, chunk);
 			if (in_scan_order) {

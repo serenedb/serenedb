@@ -179,7 +179,7 @@ RunReader::Rows RunReader::RowsFrom(size_t row) const {
   return {page->rows + skipped * _format.Width(), page->size - skipped};
 }
 
-void RunReader::Recycle() {
+void RunReader::Forget() {
   absl::c_move(_retired, std::back_inserter(_free));
   _retired.clear();
 }

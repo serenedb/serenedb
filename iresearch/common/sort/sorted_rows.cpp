@@ -39,11 +39,14 @@ SortedRows::SortedRows(duckdb::ClientContext& context, const RowFormat& format,
     _plan{format.PlanFor(ranges)},
     _size{sorter.Rows()},
     _merging{_size == 0 ? RowSorter::Merging{}
-                        : sorter.StartMerge(0, _size * sizeof(Item))},
+                        : sorter.StartMerge(0)},
     _parts{_merging.merge ? _merging.merge->Parts() : 0},
     _parts_left{_parts},
-    _on_disk{_merging.merge && (_merging.merge->HasRuns() ||
-                                _size * sizeof(Item) > _merging.room)} {
+    _on_disk{_merging.merge &&
+             (_merging.merge->HasRuns() ||
+              (sorter.CanSpill() &&
+               _merging.RoomFor(context, _size * sizeof(Item)) <
+                 _size * sizeof(Item)))} {
   if (_on_disk) {
     _pages.resize(_parts);
   } else if (_size != 0) {
@@ -97,6 +100,7 @@ void SortedRows::MergePart(size_t part,
   while (const size_t count = scan.Next(items)) {
     _context.InterruptCheck();
     writer.Add(std::span{items}.first(count));
+    scan.Forget();
   }
   _pages[part] = writer.Finish();
 }

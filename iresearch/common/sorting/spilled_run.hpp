@@ -146,7 +146,7 @@ class RunReader {
     _pages.push_back(std::move(page));
   }
 
-  void Recycle();
+  void Forget();
 
  private:
   struct Page {

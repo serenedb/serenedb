@@ -75,7 +75,7 @@ WindowIndexSort::WindowIndexSort(ClientContext &client, const std::vector<BoundO
 }
 
 LocalSinkState &WindowIndexSort::AddSink(ExecutionContext &context) {
-	auto sink = sort->GetLocalSinkState(context, *global_sink);
+	auto sink = sort->GetLocalSinkState(context);
 	absl::MutexLock guard(lock);
 	return *sinks.emplace_back(std::move(sink));
 }

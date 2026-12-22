@@ -42,10 +42,11 @@
 
 namespace irs::ordering {
 
-inline size_t RoundRows(size_t inputs, size_t least = tuning::kRoundRows) {
-  const size_t per_input =
-    inputs <= tuning::kRoundCursors ? 1 : tuning::kRoundRowsPerInput;
-  return std::max(least, inputs * per_input);
+inline size_t RoundRows(size_t inputs, size_t row_bytes = 0) {
+  const size_t cached = tuning::kRoundBytes / (row_bytes + 2 * sizeof(WordRow));
+  return std::max({tuning::kRoundRows,
+                   std::min(inputs * tuning::kRoundRowsPerInput, cached),
+                   inputs * tuning::kLeastRoundRowsPerInput});
 }
 
 template<typename Item>

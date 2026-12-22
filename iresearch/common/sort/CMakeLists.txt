@@ -13,6 +13,7 @@ add_library_unity(
   natural_sort.cpp
   partition_key_tracker.cpp
   partitioned_sort.cpp
+  parts_ahead.cpp
   presorted_merge.cpp
   row_format.cpp
   row_merge.cpp

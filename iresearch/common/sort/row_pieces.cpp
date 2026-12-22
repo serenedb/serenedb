@@ -135,7 +135,7 @@ size_t RowUnit::MostBytes(const RowFormat& format, size_t unit_bytes,
     return filled(wide_bytes, wide_bytes / least_wide);
   }
   const size_t moved = filled(
-    unit_bytes, std::min(unit_bytes / width, ordering::tuning::kUnitRows));
+    unit_bytes, unit_bytes / std::max(width, ordering::tuning::kUnitRowBytes));
   return format.Layout().AllConstant()
            ? moved
            : std::max(moved, filled(wide_bytes, wide_bytes / least_wide));
@@ -148,7 +148,8 @@ bool RowUnit::IsWide() const {
 bool RowUnit::Full(size_t unit_bytes, size_t wide_bytes) const {
   const size_t bytes = _size * _format.Width() + _heap.Used();
   return IsWide() ? bytes >= wide_bytes
-                  : _size >= ordering::tuning::kUnitRows || bytes >= unit_bytes;
+                  : std::max(bytes, _size * ordering::tuning::kUnitRowBytes) >=
+                      unit_bytes;
 }
 
 void RowUnit::MakeRoom(size_t rows) {

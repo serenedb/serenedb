@@ -42,12 +42,14 @@
 
 namespace irs {
 
-using SortedPieces = std::vector<std::shared_ptr<SortedPiece>>;
-using SpilledRuns = std::vector<std::shared_ptr<const SpilledRun>>;
+using SortedPieces = std::vector<SortedPiece>;
+using SpilledRuns = std::vector<SpilledRun>;
 
 std::vector<KeyRange> RangesOf(size_t keys, const SortedPieces& pieces,
                                const SpilledRuns& runs);
-size_t RoundLeast(const SortedPieces& pieces);
+bool ReadsInPlace(const SortedPieces& pieces);
+size_t RoundRowsOf(const RowFormat& format, const SortedPieces& pieces,
+                   size_t inputs);
 
 struct MergeParts {
   size_t count = 1;
@@ -64,7 +66,6 @@ class RowMerge {
 
   size_t Parts() const { return _parts; }
   bool HasRuns() const { return !_runs.empty(); }
-  SortedPiece Join(RowCopier& copier);
   const std::vector<KeyRange>& Ranges() const { return _ranges; }
 
   class Scan;
@@ -118,7 +119,7 @@ class RowMerge {
     Item Least(size_t input) const;
     void Expect(size_t input, size_t begin, size_t count) const;
     void Prefetch(size_t input, const Item* items, size_t count) const;
-    void Recycle();
+    void Forget();
 
     size_t RowsFrom(size_t input, size_t begin, size_t count, Item* to) const;
     Item At(size_t input, size_t row) const;
@@ -133,10 +134,8 @@ class RowMerge {
     struct Input {
       size_t number;
       size_t size;
-      SortedPiece* piece = nullptr;
+      const SortedPiece* piece = nullptr;
       size_t begin = 0;
-      size_t kept = 0;
-      size_t released = 0;
       const SpilledRun* run = nullptr;
       size_t first_page = 0;
       size_t end_page = 0;
@@ -144,7 +143,6 @@ class RowMerge {
     };
 
     RunReader::Cut CutPage(const Input& from, size_t page, uint64_t rows) const;
-    static void Release(Input& from);
 
     const RowMerge& _merge;
     const Edge* _from;
@@ -188,15 +186,12 @@ class RowMerge {
   std::vector<KeyRange> _ranges;
   RowFormat::Plan _plan;
   size_t _exact_rows;
-  size_t _round_least;
   size_t _rows = 0;
   size_t _parts = 1;
   size_t _rank_error = 0;
   std::vector<Sample> _samples;
-  std::vector<duckdb::AllocatedData> _kept_samples;
   std::vector<Border> _borders;
   std::unique_ptr<SharedEdge[]> _edges;
-  bool _consumes = false;
 };
 
 class RowMerge::Scan {
@@ -205,6 +200,8 @@ class RowMerge::Scan {
 
   size_t First() const { return _source.First(); }
   size_t Next(std::span<ordering::WordRow> rows);
+  size_t Next(RowGatherer& gatherer, duckdb::DataChunk& to);
+  void Forget() { _source.Forget(); }
 
  private:
   bool Fetch();

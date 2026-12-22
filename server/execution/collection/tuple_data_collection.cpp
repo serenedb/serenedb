@@ -1,26 +1,26 @@
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/common/vector/array_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/types/row/tuple_data_collection.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/execution/collection/tuple_data_collection.hpp"
 
-#include "iresearch/common/printer.hpp"
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/row_operations/row_operations.hpp"
-#include "iresearch/common/type_visitor.hpp"
-#include "iresearch/common/types/row/tuple_data_allocator.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/parallel/parallel_destroy_task.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "server/execution/collection/row_operations.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "server/execution/collection/tuple_data_allocator.hpp"
+#include "server/database/database.hpp"
+#include "iresearch/parallel/destroy_task.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <span>
 
-#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 namespace duckdb {
 

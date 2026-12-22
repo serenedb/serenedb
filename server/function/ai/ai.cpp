@@ -18,20 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ai/ai.h"
+#include "server/function/ai/ai.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/common/string_util.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/main/secret/secret.hpp>
+#include "iresearch/utils/string/util.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/catalog/secret/secret.hpp"
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "connector/functions/ai/common.h"
+#include "server/function/ai/common.hpp"
 
 namespace sdb::connector {
 namespace {

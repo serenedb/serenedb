@@ -1,4 +1,4 @@
-#include "iresearch/iceberg/core/metadata/schema/iceberg_field_mapping.hpp"
+#include "server/remote/iceberg/metadata/field_mapping.hpp"
 
 namespace duckdb {
 

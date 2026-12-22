@@ -7,13 +7,13 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include <vector>
-#include "iresearch/optimizer/join_order/join_relation_set.hpp"
-#include "iresearch/planner/column_binding.hpp"
-#include "iresearch/planner/joinside.hpp"
+#include "server/optimizer/join_order/join_relation_set.hpp"
+#include "server/planner/column_binding.hpp"
+#include "server/planner/joinside.hpp"
 
 namespace duckdb {
 

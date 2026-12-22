@@ -18,33 +18,33 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/types/register.h"
+#include "server/function/types/register.hpp"
 
-#include <iresearch/main/config.hpp>
-#include <iresearch/pg/hooks.hpp>
-#include <iresearch/pg/types/bytea.hpp>
-#include <iresearch/pg/types/char.hpp>
-#include <iresearch/pg/types/float.hpp>
-#include <iresearch/pg/types/function.hpp>
-#include <iresearch/pg/types/geometric.hpp>
-#include <iresearch/pg/types/mac.hpp>
-#include <iresearch/pg/types/money.hpp>
-#include <iresearch/pg/types/pg_lsn.hpp>
-#include <iresearch/pg/types/range.hpp>
-#include <iresearch/pg/types/tid.hpp>
-#include <iresearch/pg/types/time_zone.hpp>
-#include <iresearch/pg/types/vector.hpp>
-#include <iresearch/pg/types/xml.hpp>
-#include <iresearch/utils/down_cast.hpp>
+#include "server/database/config.hpp"
+#include "server/catalog/types/hooks.hpp"
+#include "server/function/types/bytea.hpp"
+#include "server/function/types/char.hpp"
+#include "server/function/types/float.hpp"
+#include "server/function/types/function.hpp"
+#include "server/function/types/geometric.hpp"
+#include "server/function/types/mac.hpp"
+#include "server/function/types/money.hpp"
+#include "server/function/types/pg_lsn.hpp"
+#include "server/function/types/range.hpp"
+#include "server/function/types/tid.hpp"
+#include "server/function/types/time_zone.hpp"
+#include "server/function/types/vector.hpp"
+#include "server/function/types/xml.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include <string>
 
-#include "connector/functions/ts_query_codec.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/utils/session.h"
-#include "pg/types/aclitem.h"
-#include "pg/types/domain.h"
-#include "pg/types/reg.h"
+#include "server/function/search/ts_query_codec.hpp"
+#include "server/catalog/system/builtin.hpp"
+#include "server/catalog/pg_catalog/functions/regproc.hpp"
+#include "server/catalog/system/session.hpp"
+#include "server/function/types/aclitem.hpp"
+#include "server/function/types/domain.hpp"
+#include "server/function/types/reg.hpp"
 
 namespace sdb::pg {
 namespace {

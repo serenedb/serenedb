@@ -1,18 +1,18 @@
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
 
 #include <absl/strings/ascii.h>
 #include <fast_float/fast_float.h>
 
-#include "iresearch/common/exception/parser_exception.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/parser/expression_depth_check.hpp"
-#include "iresearch/parser/peg/compiled_grammar.hpp"
-#include "iresearch/parser/statement/multi_statement.hpp"
-#include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/parser/expression/cast_expression.hpp"
-#include "iresearch/parser/expression/operator_expression.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/types/limits.hpp"
+#include "server/parser/expression_depth_check.hpp"
+#include "server/parser/peg/compiled_grammar.hpp"
+#include "server/parser/statement/multi.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/operator.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

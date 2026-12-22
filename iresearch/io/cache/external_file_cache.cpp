@@ -1,16 +1,16 @@
-#include "iresearch/storage/external_file_cache/external_file_cache.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 
-#include "iresearch/common/enums/destroy_buffer_upon.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/memory_file_system.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/path.hpp"
+#include "iresearch/io/buffer/destroy_buffer_upon.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/io/files/path.hpp"
 #include "iresearch/parallel/task.hpp"
 #include "iresearch/parallel/task_executor.hpp"
-#include "iresearch/storage/buffer/block_handle.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/utils/crypto_hash.hpp"
+#include "iresearch/io/buffer/block_handle.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>

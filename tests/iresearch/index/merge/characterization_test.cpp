@@ -22,27 +22,27 @@
 
 #include <algorithm>
 #include <atomic>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/merge/plan.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
 #include <memory>
 #include <random>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index/doc_generator.hpp"
-#include "index/merge/support/parallel_merge.hpp"
-#include "index/merge/support/segment_dump.hpp"
-#include "index/merge/support/segment_gen.hpp"
-#include "insert_field.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/index/merge/support/parallel_merge.hpp"
+#include "tests/iresearch/index/merge/support/segment_dump.hpp"
+#include "tests/iresearch/index/merge/support/segment_gen.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

@@ -1,11 +1,11 @@
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/catalog/permissions.hpp"
-#include "iresearch/function/function_binder.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/catalog/permissions.hpp"
+#include "server/function/binder.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

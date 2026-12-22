@@ -18,26 +18,26 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/table_keys.h"
+#include "server/storage/table_keys.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <bitset>
-#include <iresearch/common/vector_size.hpp>
-#include <iresearch/formats/posting/reader.hpp>
-#include <iresearch/index/docs_mask/docs_mask.hpp>
-#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
-#include <iresearch/parser/constraints/unique_constraint.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/vector/size.hpp"
+#include "iresearch/formats/posting/reader.hpp"
+#include "iresearch/index/docs_mask/docs_mask.hpp"
+#include "server/parser/constraints/foreign_key.hpp"
+#include "server/parser/constraints/unique.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <numeric>
 
-#include "catalog/base_catalog.h"
-#include "catalog/dependency.h"
-#include "catalog/entry/search_table.h"
-#include "connector/column_id.h"
-#include "connector/constraint_keys.h"
-#include "search/store.h"
+#include "server/catalog/store/base_catalog.hpp"
+#include "server/catalog/store/dependency.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/storage/constraint_keys.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::search {
 namespace {

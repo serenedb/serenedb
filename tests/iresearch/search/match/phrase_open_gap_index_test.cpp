@@ -23,16 +23,16 @@
 #include <absl/strings/str_split.h>
 
 #include <atomic>
-#include <iresearch/analysis/text/term_view.hpp>
-#include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/analysis/typed_tokenizer_impl.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/search/filters/phrase_filter.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/utils/string/term_view.hpp"
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <limits>
 #include <random>
 #include <span>
@@ -40,12 +40,12 @@
 #include <string_view>
 #include <vector>
 
-#include "filter_test_case_base.hpp"
-#include "formats/column/test_cs_helpers.hpp"
-#include "insert_field.hpp"
-#include "phrase_families.hpp"
-#include "phrase_reference.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/search/match/phrase_families.hpp"
+#include "tests/iresearch/search/match/phrase_reference.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

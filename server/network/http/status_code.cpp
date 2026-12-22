@@ -1,4 +1,4 @@
-#include "iresearch/common/enums/http_status_code.hpp"
+#include "server/network/http/status_code.hpp"
 
 namespace duckdb {
 

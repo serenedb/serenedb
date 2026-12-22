@@ -23,21 +23,21 @@
 #include <absl/functional/function_ref.h>
 
 #include <functional>
-#include <iresearch/common/case_insensitive_map.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/index/index_source.hpp>
-#include <iresearch/planner/table_filter_set.hpp>
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/index_scan/source/index_source.hpp"
+#include "server/planner/filter/set.hpp"
 #include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "catalog/entry/search_table.h"
-#include "connector/column_id.h"
-#include "connector/view_fast_path.h"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/planner/index/view_fast_path.hpp"
 
 namespace sdb::connector {
 

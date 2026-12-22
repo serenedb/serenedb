@@ -1,11 +1,11 @@
-#include "iresearch/iceberg/function/iceberg_functions.hpp"
+#include "server/remote/iceberg/function/functions.hpp"
 
-#include "iresearch/execution/execution_context.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/iceberg/function/scan_planning/iceberg_scan_task_codec.hpp"
-#include "iresearch/iceberg/execution/scan/iceberg_task_executor.hpp"
-#include "iresearch/iceberg/function/scan_planning/iceberg_row_filter.hpp"
+#include "server/execution/context.hpp"
+#include "server/session/client_context.hpp"
+#include "server/execution/thread_context.hpp"
+#include "server/remote/iceberg/function/scan_task_codec.hpp"
+#include "server/remote/iceberg/execution/task_executor.hpp"
+#include "server/remote/iceberg/function/row_filter.hpp"
 
 namespace duckdb {
 

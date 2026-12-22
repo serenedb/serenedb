@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/enums/file_glob_options.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/common/table_column.hpp"
-#include "iresearch/execution/partition_info.hpp"
-#include "iresearch/common/multi_file/multi_file_options.hpp"
-#include "iresearch/common/multi_file/multi_file_list.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/multi_file/base_file_reader.hpp"
-#include "iresearch/common/multi_file/multi_file_states.hpp"
+#include "server/formats/multi_file/glob_options.hpp"
+#include "server/function/table_function.hpp"
+#include "server/catalog/table_column.hpp"
+#include "server/execution/partition_info.hpp"
+#include "server/formats/multi_file/options.hpp"
+#include "server/formats/multi_file/list.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/formats/multi_file/base_file_reader.hpp"
+#include "server/formats/multi_file/states.hpp"
 
 namespace duckdb {
 class TableFunction;

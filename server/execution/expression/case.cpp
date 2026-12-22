@@ -1,13 +1,13 @@
-#include "iresearch/common/vector/array_vector.hpp"
-#include "iresearch/common/vector/dictionary_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_case_expression.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/case.hpp"
 
 namespace duckdb {
 

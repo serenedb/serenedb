@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/otel/handlers.h"
+#include "server/network/http/otel/handlers.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/escaping.h>
@@ -28,15 +28,15 @@
 
 #include <algorithm>
 #include <array>
-#include <iresearch/formats/protobuf.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/prepared_statement.hpp>
-#include <iresearch/main/prepared_statement_data.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "server/formats/protobuf.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/prepared_statement.hpp"
+#include "server/session/prepared_statement_data.hpp"
+#include "server/session/result/query_result.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include <memory>
 #include <optional>
 #include <span>
@@ -45,18 +45,18 @@
 #include <type_traits>
 #include <variant>
 
-#include "connector/functions/otel.h"
-#include "network/http/common.h"
-#include "network/http/handler.h"
-#include "network/http/otel/schema.h"
-#include "network/http/prepared_source.h"
-#include "network/pg/wire_frames.h"
-#include "otel/model.h"
-#include "otel/protobuf.h"
-#include "otel/protojson.h"
-#include "pg/connection_context.h"
-#include "pg/sql_utils.h"
-#include "utils/json_builder.h"
+#include "server/function/table/otel.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/handler.hpp"
+#include "server/network/http/otel/schema.hpp"
+#include "server/network/http/prepared_source.hpp"
+#include "server/network/pg/wire_frames.hpp"
+#include "server/formats/otlp/model.hpp"
+#include "server/formats/otlp/protobuf.hpp"
+#include "server/formats/otlp/protojson.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/parser/sql_utils.hpp"
+#include "iresearch/utils/json/builder.hpp"
 
 // Endpoint paths, response shapes and status codes follow the OTLP/HTTP spec:
 // https://opentelemetry.io/docs/specs/otlp/#otlphttp

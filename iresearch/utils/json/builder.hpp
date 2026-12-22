@@ -22,8 +22,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/json_document.hpp>
-#include <iresearch/common/number_text.hpp>
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/types/number_text.hpp"
 #include <string>
 #include <string_view>
 #include <type_traits>

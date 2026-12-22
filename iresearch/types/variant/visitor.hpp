@@ -1,14 +1,14 @@
 #pragma once
 
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/types/variant.hpp"
-#include "iresearch/common/types/variant_iterator.hpp"
-#include "iresearch/function/scalar/variant_utils.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/types/variant/utils.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <vector>
-#include "iresearch/common/types/decimal.hpp"
+#include "iresearch/types/decimal.hpp"
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 #include <absl/algorithm/container.h>
 

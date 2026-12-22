@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/function_entry.hpp"
-#include "iresearch/function/macro_function.hpp"
-#include "iresearch/parser/parsed_data/create_macro_info.hpp"
-#include "iresearch/function/function_set.hpp"
+#include "server/catalog/entry/function.hpp"
+#include "server/function/macro_function.hpp"
+#include "server/parser/parsed_data/create_macro_info.hpp"
+#include "server/function/set.hpp"
 
 namespace duckdb {
 

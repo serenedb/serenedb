@@ -20,13 +20,13 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/utils/regexp_acceptor.hpp>
-#include <iresearch/utils/wildcard_utils.hpp>
+#include "iresearch/utils/automaton/regexp_acceptor.hpp"
+#include "iresearch/utils/automaton/wildcard_utils.hpp"
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 class WildcardUtilsTest : public TestBase {
  protected:

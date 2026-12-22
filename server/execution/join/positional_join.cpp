@@ -1,8 +1,8 @@
-#include "iresearch/execution/operator/join/physical_positional_join.hpp"
+#include "server/execution/join/positional_join.hpp"
 
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/operator/join/physical_join.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/join/join.hpp"
 
 namespace duckdb {
 

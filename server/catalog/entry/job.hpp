@@ -21,14 +21,14 @@
 #pragma once
 
 #include <functional>
-#include <iresearch/catalog/job_schedule.hpp>
-#include <iresearch/catalog/standard_entry.hpp>
-#include <iresearch/parser/parsed_data/create_job_info.hpp>
-#include <iresearch/parser/sql_statement.hpp>
+#include "server/catalog/job_schedule.hpp"
+#include "server/catalog/standard_entry.hpp"
+#include "server/parser/parsed_data/create_job_info.hpp"
+#include "server/parser/sql_statement.hpp"
 #include <memory>
 #include <string>
 
-#include "catalog/base_catalog.h"
+#include "server/catalog/store/base_catalog.hpp"
 
 namespace sdb {
 

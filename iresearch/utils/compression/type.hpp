@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
+#include "iresearch/utils/constants.hpp"
 #include <vector>
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/storage/versions/storage_version.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/serializer/storage_version.hpp"
 
 #include <magic_enum/magic_enum.hpp>
 

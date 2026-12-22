@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/crypto_hash.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 
 #include <absl/algorithm/container.h>
 #include <openssl/crypto.h>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/multi_buffer_hash.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
+#include "iresearch/utils/hash/multi_buffer.hpp"
 
 namespace irs {
 namespace {

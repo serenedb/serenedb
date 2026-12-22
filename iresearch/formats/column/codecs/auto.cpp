@@ -23,14 +23,14 @@
 
 #include <algorithm>
 #include <array>
-#include <iresearch/common/types.hpp>
+#include "iresearch/types/logical_type.hpp"
 #include <span>
 #include <utility>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::codecs {
 namespace {

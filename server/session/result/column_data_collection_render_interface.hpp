@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 
 namespace duckdb {
 class ColumnDataCollection;

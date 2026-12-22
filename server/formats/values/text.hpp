@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/number_text.hpp"
-#include "iresearch/common/text_form.hpp"
-#include "iresearch/common/types/timestamp_tz_text.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/formats/text_rows.hpp"
+#include "iresearch/types/number_text.hpp"
+#include "iresearch/types/text_form.hpp"
+#include "iresearch/types/timestamp_tz_text.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/formats/rows/writer.hpp"
 
 #include <charconv>
 #include <cmath>

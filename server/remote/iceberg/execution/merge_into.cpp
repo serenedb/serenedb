@@ -1,8 +1,8 @@
-#include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_merge_into.hpp"
+#include "server/remote/iceberg/catalog/catalog.hpp"
+#include "server/remote/iceberg/catalog/table_schema_version.hpp"
+#include "server/remote/iceberg/transaction/transaction.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/merge_into.hpp"
 
 namespace duckdb {
 

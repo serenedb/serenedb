@@ -25,20 +25,20 @@
 #include <utility>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/search/detail/ngram_all_slots.hpp"
-#include "iresearch/search/detail/ngram_slots.hpp"
-#include "iresearch/search/detail/phrase_of.hpp"
-#include "iresearch/search/detail/phrase_slots.hpp"
-#include "iresearch/search/detail/posting_pos.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/search/match/ngram_all_slots.hpp"
+#include "iresearch/search/match/ngram_slots.hpp"
+#include "iresearch/search/match/phrase_of.hpp"
+#include "iresearch/search/match/phrase_slots.hpp"
+#include "iresearch/search/leaf/posting_pos.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/offsets/impl.hpp"
 #include "iresearch/search/offsets/make.hpp"
 #include "iresearch/search/offsets/ngram.hpp"
 #include "iresearch/search/offsets/phrase.hpp"
 #include "iresearch/search/offsets/posting.hpp"
 #include "iresearch/search/offsets/root.hpp"
-#include "iresearch/search/queries/ngram_similarity_query.hpp"
-#include "iresearch/search/queries/phrase_query.hpp"
+#include "iresearch/search/queries/ngram_similarity.hpp"
+#include "iresearch/search/queries/phrase.hpp"
 
 namespace irs::offsets {
 

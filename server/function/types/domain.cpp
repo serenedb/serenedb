@@ -18,31 +18,31 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/types/domain.h"
+#include "server/function/types/domain.hpp"
 
 #include <absl/strings/str_format.h>
 
 #include <algorithm>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/common/operator/cast_operators.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/function/cast/default_casts.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/constraints/bound_check_constraint.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry/type.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/constraints/check.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "catalog/base_catalog.h"
+#include "server/catalog/store/base_catalog.hpp"
 
 namespace sdb::pg {
 namespace {

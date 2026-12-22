@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/icu/icu-datefunc.hpp"
+#include "server/function/scalar/timestamptz/date_func.hpp"
 
 namespace duckdb {
 

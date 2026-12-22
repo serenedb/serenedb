@@ -1,10 +1,10 @@
-#include "iresearch/planner/expression_binder/qualify_binder.hpp"
+#include "server/planner/expression_binder/qualify.hpp"
 
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/planner/query_node/bound_select_node.hpp"
-#include "iresearch/parser/expression/window_expression.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/planner/binder.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/planner/query_node/select.hpp"
+#include "server/parser/expression/window.hpp"
 
 namespace duckdb {
 

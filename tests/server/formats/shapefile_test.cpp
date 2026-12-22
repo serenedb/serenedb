@@ -23,15 +23,15 @@
 
 #include <cstdint>
 #include <fstream>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/formats/shapefile.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "server/formats/shapefile.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

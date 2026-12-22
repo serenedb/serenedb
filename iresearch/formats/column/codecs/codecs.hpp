@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/validity_mask.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 
-#include "iresearch/formats/column/codecs/codec_type.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 
 namespace irs::codecs {

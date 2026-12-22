@@ -1,8 +1,8 @@
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/vector_size.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/vector/size.hpp"
 
 namespace duckdb {
 

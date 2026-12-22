@@ -28,15 +28,15 @@
 #include <utility>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/exclude_block.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/exclude_block.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/fill/leaves.hpp"
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/types.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/system_compiler.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

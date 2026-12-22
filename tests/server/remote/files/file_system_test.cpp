@@ -28,10 +28,10 @@
 #include <atomic>
 #include <condition_variable>
 #include <fstream>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/runtime.hpp"
 #include <iterator>
 #include <map>
 #include <mutex>
@@ -39,8 +39,8 @@
 #include <thread>
 #include <vector>
 
-#include "network/http/test_server.h"
-#include "remote/cloud/environment.h"
+#include "tests/server/network/http/test_server.hpp"
+#include "tests/server/remote/cloud/environment.hpp"
 
 namespace irs::httpfs {
 namespace {

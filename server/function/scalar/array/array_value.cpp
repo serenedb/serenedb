@@ -1,9 +1,9 @@
-#include "iresearch/common/vector/array_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/core_functions/scalar/array_functions.hpp"
-#include "iresearch/function/scalar/nested_functions.hpp"
-#include "iresearch/storage/statistics/array_stats.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "server/function/scalar/nested_functions.hpp"
+#include "iresearch/types/statistics/array.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

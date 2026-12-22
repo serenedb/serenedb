@@ -1,4 +1,4 @@
-#include "iresearch/parser/parsed_data/create_index_info.hpp"
+#include "server/parser/parsed_data/create_index_info.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -6,8 +6,8 @@
 
 #include <ranges>
 
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
 
 namespace duckdb {
 

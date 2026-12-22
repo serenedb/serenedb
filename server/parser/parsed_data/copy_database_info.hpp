@@ -10,10 +10,10 @@
 
 #include <memory>
 #include <vector>
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/parser/parsed_data/parse_info.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
+#include "server/parser/parsed_data/parse_info.hpp"
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 
 struct CopyDatabaseInfo : public ParseInfo {

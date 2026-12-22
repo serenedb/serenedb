@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/cloud/aws/credentials.hpp"
+#include "server/remote/cloud/aws/credentials.hpp"
 
 #include <absl/base/no_destructor.h>
 #include <absl/random/random.h>
@@ -31,16 +31,16 @@
 #include <absl/time/clock.h>
 #include <unistd.h>
 
-#include <iresearch/cloud/command.hpp>
-#include <iresearch/cloud/json.hpp>
-#include <iresearch/cloud/token.hpp>
-#include <iresearch/cloud/xml_reader.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/json_document.hpp>
-#include <iresearch/http/client.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/crypto_hash.hpp>
+#include "server/remote/cloud/command.hpp"
+#include "iresearch/utils/json/object.hpp"
+#include "server/remote/cloud/token.hpp"
+#include "server/remote/cloud/xml_reader.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "server/network/http/client.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 #include <vector>
 
 namespace irs::aws {

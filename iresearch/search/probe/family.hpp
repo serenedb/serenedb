@@ -24,8 +24,8 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/probe/constant_scored.hpp"
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/make.hpp"

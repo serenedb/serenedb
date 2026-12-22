@@ -1,11 +1,11 @@
-#include "iresearch/iceberg/core/deletes/iceberg_deletion_vector.hpp"
+#include "server/remote/iceberg/deletes/deletion_vector.hpp"
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/json_document.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/vector/executor/unary.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <zlib.h>

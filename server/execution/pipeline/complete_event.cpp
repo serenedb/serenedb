@@ -1,5 +1,5 @@
-#include "iresearch/parallel/pipeline_complete_event.hpp"
-#include "iresearch/execution/executor.hpp"
+#include "server/execution/pipeline/complete_event.hpp"
+#include "server/execution/pipeline/executor.hpp"
 
 namespace duckdb {
 

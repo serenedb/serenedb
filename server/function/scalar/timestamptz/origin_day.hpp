@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include "iresearch/common/operator/date_trunc_operators.hpp"
-#include "iresearch/icu/icu-zone-lut.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
 
 namespace duckdb {
 

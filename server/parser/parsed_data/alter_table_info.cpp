@@ -1,16 +1,16 @@
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/logical_type_info.hpp"
-#include "iresearch/function/macro_function.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/parser/constraint.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/types/logical_type_info.hpp"
+#include "server/function/macro_function.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/parser/constraint.hpp"
 
 namespace duckdb {
 

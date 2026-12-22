@@ -23,9 +23,9 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/serializer/buffered_file_writer.hpp>
-#include <iresearch/common/serializer/write_stream.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/buffered_file_writer.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
 #include <memory>
 #include <optional>
 #include <span>
@@ -38,15 +38,15 @@
 #include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/format_utils.hpp"
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/formats/index/index_meta.hpp"
-#include "iresearch/formats/index/term_dict_meta.hpp"
+#include "iresearch/formats/utils.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/formats/index/meta.hpp"
+#include "iresearch/formats/index/term_dict/meta.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/index/segment_meta.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 
 namespace irs {
 

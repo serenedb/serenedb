@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/planner/bound_statement.hpp>
-#include <iresearch/planner/planner_pass.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "server/planner/bound_statement.hpp"
+#include "server/planner/pass.hpp"
 
 namespace sdb::optimizer {
 

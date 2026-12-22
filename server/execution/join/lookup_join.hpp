@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/execution/operator/scan/physical_table_scan.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/function/table_function.hpp"
+#include "server/execution/scan/table_scan.hpp"
+#include "server/execution/operator.hpp"
+#include "server/function/table_function.hpp"
 
 namespace duckdb {
 

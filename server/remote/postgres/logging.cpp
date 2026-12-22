@@ -1,11 +1,11 @@
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/logging/file_system_logger.hpp"
-#include "iresearch/logging/log_type.hpp"
-#include "iresearch/common/file_opener.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/postgres/postgres_logging.hpp"
+#include "server/database/attached_database.hpp"
+#include "iresearch/io/files/logger.hpp"
+#include "server/database/logging/log_type.hpp"
+#include "iresearch/io/files/opener.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "server/execution/operator.hpp"
+#include "server/remote/postgres/logging.hpp"
 
 namespace duckdb {
 

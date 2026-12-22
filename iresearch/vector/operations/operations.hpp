@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 class CastFunctionSet;

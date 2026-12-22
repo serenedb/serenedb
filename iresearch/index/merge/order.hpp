@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 

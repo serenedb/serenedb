@@ -24,9 +24,9 @@
 
 #include <compare>
 #include <cstdint>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/planner/filter/zonemap_checker.hpp>
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/formats/column/zonemap_checker.hpp"
 #include <memory>
 #include <string_view>
 #include <vector>

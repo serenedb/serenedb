@@ -23,8 +23,8 @@
 #include <memory>
 #include <string>
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
 

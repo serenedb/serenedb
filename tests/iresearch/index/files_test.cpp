@@ -27,33 +27,33 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/index_utils.hpp>
-#include <iresearch/utils/misc.hpp>
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/formats/utils.hpp"
+#include "iresearch/formats/index/writer.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/index/compaction_policy.hpp"
+#include "iresearch/utils/misc.hpp"
 #include <limits>
 #include <random>
 #include <string>
 #include <thread>
 #include <vector>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "hook_file_system.hpp"
-#include "index/doc_generator.hpp"
-#include "index/index_tests.hpp"
-#include "index_dir.hpp"
-#include "search/filter_test_case_base.hpp"
-#include "tests_param.hpp"
-#include "tests_shared.hpp"
-#include "utils/write_helpers.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/hook_file_system.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/tests_param.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/utils/write_helpers.hpp"
 
 namespace {
 

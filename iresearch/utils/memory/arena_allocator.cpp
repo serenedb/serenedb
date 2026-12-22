@@ -1,7 +1,7 @@
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
 

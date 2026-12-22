@@ -22,14 +22,14 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/utils/string.hpp>
-#include <iresearch/utils/utf8_character_utils.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <iterator>
 #include <utility>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 TEST(utf8_utils_test, test) {
   // ascii sequence

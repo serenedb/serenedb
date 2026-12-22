@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/catalog/standard_entry.hpp"
+#include "server/catalog/standard_entry.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/parser/parsed_data/create_type_info.hpp"
-#include "iresearch/catalog/dependency_list.hpp"
-#include "iresearch/parser/parsed_data/domain_info.hpp"
+#include "server/parser/parsed_data/create_type_info.hpp"
+#include "server/catalog/dependency_list.hpp"
+#include "server/parser/parsed_data/domain_info.hpp"
 
 #include <functional>
 

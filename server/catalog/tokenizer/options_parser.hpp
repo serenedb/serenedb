@@ -27,16 +27,16 @@
 
 #include <algorithm>
 #include <functional>
-#include <iresearch/common/named_parameter_map.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/function/named_parameter_map.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <type_traits>
 
-#include "pg/option_help.h"
+#include "server/catalog/tokenizer/option_help.hpp"
 
 namespace sdb::pg {
 

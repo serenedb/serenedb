@@ -21,15 +21,15 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/ngram_tokenizer.hpp>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/icu/text/text_locale.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/analysis/ngram_tokenizer.hpp"
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/utils/icu/locale.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <sstream>
 
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 

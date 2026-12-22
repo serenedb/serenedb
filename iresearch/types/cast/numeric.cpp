@@ -1,11 +1,11 @@
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/function/cast/cast_statistics.hpp"
-#include "iresearch/function/cast/vector_cast_helpers.hpp"
-#include "iresearch/common/operator/string_cast.hpp"
-#include "iresearch/common/number_text.hpp"
-#include "iresearch/common/operator/numeric_cast.hpp"
-#include "iresearch/common/types/bignum.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/statistics.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/operator/string_cast.hpp"
+#include "iresearch/types/number_text.hpp"
+#include "iresearch/types/operator/numeric_cast.hpp"
+#include "iresearch/types/bignum.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 #include <type_traits>
 

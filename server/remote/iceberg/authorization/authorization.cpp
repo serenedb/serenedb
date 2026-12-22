@@ -1,10 +1,10 @@
 
-#include "iresearch/iceberg/catalog/rest/storage/iceberg_authorization.hpp"
+#include "server/remote/iceberg/authorization/authorization.hpp"
 
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/value.hpp"
 
-#include "iresearch/iceberg/catalog/rest/api/api_utils.hpp"
-#include "iresearch/iceberg/catalog/rest/storage/authorization/oauth2.hpp"
+#include "server/remote/iceberg/rest/api_utils.hpp"
+#include "server/remote/iceberg/authorization/oauth2.hpp"
 
 #include <absl/strings/str_join.h>
 

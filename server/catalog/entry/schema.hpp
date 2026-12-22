@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry.hpp"
-#include "iresearch/catalog/catalog_transaction.hpp"
-#include "iresearch/catalog/entry_lookup_info.hpp"
-#include "iresearch/catalog/schema_info.hpp"
-#include "iresearch/catalog/similar_catalog_entry.hpp"
+#include "server/catalog/entry.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/entry_lookup_info.hpp"
+#include "server/catalog/schema_info.hpp"
+#include "server/catalog/similar_entry.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/transaction/transaction.hpp"
+#include "server/session/transaction/transaction.hpp"
 
 namespace duckdb {
 class ClientContext;

@@ -1,14 +1,14 @@
-#include "iresearch/execution/operator/join/physical_lookup_join.hpp"
+#include "server/execution/join/lookup_join.hpp"
 
-#include "iresearch/common/sorting/row_sort.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/main/profiler/profiling_node.hpp"
-#include "iresearch/parallel/base_pipeline_event.hpp"
-#include "iresearch/parallel/executor_task.hpp"
-#include "iresearch/parallel/meta_pipeline.hpp"
-#include "iresearch/parallel/pipeline.hpp"
-#include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/sort/rows.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "server/session/profiler/profiling_node.hpp"
+#include "server/execution/pipeline/base_event.hpp"
+#include "server/execution/pipeline/executor_task.hpp"
+#include "server/execution/pipeline/meta_pipeline.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+#include "server/execution/thread_context.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_join.h>

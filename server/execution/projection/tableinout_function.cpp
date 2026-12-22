@@ -1,6 +1,6 @@
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/execution/operator/projection/physical_tableinout_function.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/execution/projection/tableinout_function.hpp"
 
 namespace duckdb {
 

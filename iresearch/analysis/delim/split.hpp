@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <iresearch/common/types/string_type.hpp>
+#include "iresearch/types/string_type.hpp"
 #include <memory>
 #include <type_traits>
 #include <utility>
 #include <variant>
 
-#include "iresearch/analysis/text/delim/finders.hpp"
+#include "iresearch/analysis/delim/finders.hpp"
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/shared.hpp"

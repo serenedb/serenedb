@@ -21,17 +21,17 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/function/table_function.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/function/table_function.hpp"
 #include <span>
 #include <string>
 #include <vector>
 
-#include "catalog/entry/search_table.h"
-#include "connector/column_id.h"
-#include "connector/index_source_view.h"
-#include "connector/view_fast_path.h"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/execution/index_scan/source/view.hpp"
+#include "server/planner/index/view_fast_path.hpp"
 
 namespace sdb::connector {
 

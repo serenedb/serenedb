@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/cloud/gcp/credentials.hpp"
+#include "server/remote/cloud/gcp/credentials.hpp"
 
 #include <absl/base/no_destructor.h>
 #include <absl/strings/escaping.h>
@@ -27,11 +27,11 @@
 #include <absl/synchronization/mutex.h>
 #include <sys/stat.h>
 
-#include <iresearch/cloud/command.hpp>
-#include <iresearch/cloud/json.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include "server/remote/cloud/command.hpp"
+#include "iresearch/utils/json/object.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include <tuple>
 
 namespace irs::gcp {

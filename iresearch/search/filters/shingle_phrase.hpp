@@ -22,7 +22,7 @@
 
 #include <optional>
 
-#include "iresearch/search/filters/phrase_filter.hpp"
+#include "iresearch/search/filters/phrase.hpp"
 
 namespace irs {
 namespace analysis {

@@ -1,9 +1,9 @@
-#include "iresearch/common/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
 
-#include "iresearch/common/stack_depth.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 
 #ifdef DEBUG
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

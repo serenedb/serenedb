@@ -21,16 +21,16 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/index/field_meta.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/index/field_meta.hpp"
 #include <span>
 #include <string>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "connector/column_id.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/column_id.hpp"
 
 namespace sdb::connector::primary_key {
 

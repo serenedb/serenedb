@@ -26,11 +26,11 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/open_file_info.hpp>
-#include <iresearch/common/optional_ptr.hpp>
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include <memory>
 #include <string>
 #include <string_view>

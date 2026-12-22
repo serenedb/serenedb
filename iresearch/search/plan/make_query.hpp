@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include "iresearch/search/detail/make.hpp"
-#include "iresearch/search/detail/plan.hpp"
+#include "iresearch/search/plan/make.hpp"
+#include "iresearch/search/plan/plan.hpp"
 #include "iresearch/search/filters/query_profile.hpp"
 
 namespace irs::detail {

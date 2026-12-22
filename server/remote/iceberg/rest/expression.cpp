@@ -1,12 +1,12 @@
-#include "iresearch/iceberg/catalog/rest/api/iceberg_expression.hpp"
+#include "server/remote/iceberg/rest/expression.hpp"
 
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/filter/table_filter_functions.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_type.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/filter/functions.hpp"
+#include "server/remote/iceberg/rest/type.hpp"
 
 namespace duckdb {
 

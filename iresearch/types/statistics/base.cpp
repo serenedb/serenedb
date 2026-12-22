@@ -1,15 +1,15 @@
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/function/variant/variant_shredding.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/storage/statistics/list_stats.hpp"
-#include "iresearch/storage/statistics/struct_stats.hpp"
-#include "iresearch/storage/statistics/array_stats.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/types/variant/shredding.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/list.hpp"
+#include "iresearch/types/statistics/struct.hpp"
+#include "iresearch/types/statistics/array.hpp"
 
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 namespace duckdb {
 

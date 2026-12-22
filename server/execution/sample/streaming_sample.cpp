@@ -1,10 +1,10 @@
-#include "iresearch/execution/operator/helper/physical_streaming_sample.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/random_engine.hpp"
+#include "server/execution/sample/streaming_sample.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
 

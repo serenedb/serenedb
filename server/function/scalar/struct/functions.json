@@ -1,24 +1,9 @@
 [
     {
-        "name": "struct_extract",
-        "parameters": "struct,entry",
-        "description": "Extract the named entry from the STRUCT.",
-        "example": "struct_extract({'i': 3, 'v2': 3, 'v3': 0}, 'i')",
-        "type": "scalar_function_set"
-    },
-    {
-        "name": "struct_extract_at",
-        "parameters": "struct,index",
-        "description": "Extract the entry from the STRUCT by position (starts at 1!).",
-        "example": "struct_extract_at({'i': 3, 'v2': 3, 'v3': 0}, 2)",
-        "type": "scalar_function",
-        "extra_functions": ["static std::unique_ptr<FunctionData> GetBindData(idx_t index);"]
-    },
-    {
-        "name": "struct_pack",
-        "parameters": "name:=any,...",
-        "description": "Create a STRUCT containing the argument values. The entry name will be the bound variable name.",
-        "example": "struct_pack(i := 4, s := 'string')",
+        "name": "remap_struct",
+        "parameters": "input,target_type,mapping,defaults",
+        "description": "Map a struct to another struct type, potentially re-ordering, renaming and casting members and filling in defaults for missing values",
+        "example": "remap_struct({'i': 1, 'j': 2}, NULL::ROW(v1 INT, v2 INT, v3 INT), {'v1': 'j', 'v3': 'i'}, {'v2': NULL::INTEGER})",
         "type": "scalar_function"
     },
     {
@@ -26,13 +11,6 @@
         "parameters": "any,...",
         "description": "Create an unnamed STRUCT (tuple) containing the argument values.",
         "example": "row(i, i % 4, i / 4)",
-        "type": "scalar_function"
-    },
-    {
-        "name": "remap_struct",
-        "parameters": "input,target_type,mapping,defaults",
-        "description": "Map a struct to another struct type, potentially re-ordering, renaming and casting members and filling in defaults for missing values",
-        "example": "remap_struct({'i': 1, 'j': 2}, NULL::ROW(v1 INT, v2 INT, v3 INT), {'v1': 'j', 'v3': 'i'}, {'v2': NULL::INTEGER})",
         "type": "scalar_function"
     },
     {
@@ -48,7 +26,47 @@
         "description": "Check if an unnamed STRUCT contains the value.",
         "example": "struct_contains(ROW(3, 3, 0), 3)",
         "type": "scalar_function",
-        "aliases": ["struct_has"]
+        "aliases": [
+            "struct_has"
+        ]
+    },
+    {
+        "name": "struct_extract",
+        "parameters": "struct,entry",
+        "description": "Extract the named entry from the STRUCT.",
+        "example": "struct_extract({'i': 3, 'v2': 3, 'v3': 0}, 'i')",
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "struct_extract_at",
+        "parameters": "struct,index",
+        "description": "Extract the entry from the STRUCT by position (starts at 1!).",
+        "example": "struct_extract_at({'i': 3, 'v2': 3, 'v3': 0}, 2)",
+        "type": "scalar_function",
+        "extra_functions": [
+            "static std::unique_ptr<FunctionData> GetBindData(idx_t index);"
+        ]
+    },
+    {
+        "name": "struct_insert",
+        "parameters": "struct,any",
+        "description": "Adds field(s)/value(s) to an existing STRUCT with the argument values. The entry name(s) will be the bound variable name(s)",
+        "example": "struct_insert({'a': 1}, b := 2)",
+        "type": "scalar_function"
+    },
+    {
+        "name": "struct_keys",
+        "parameters": "struct",
+        "description": "Returns the field names of a STRUCT as a list",
+        "example": "struct_keys({'a': 1, 'b': 2})",
+        "type": "scalar_function"
+    },
+    {
+        "name": "struct_pack",
+        "parameters": "name:=any,...",
+        "description": "Create a STRUCT containing the argument values. The entry name will be the bound variable name.",
+        "example": "struct_pack(i := 4, s := 'string')",
+        "type": "scalar_function"
     },
     {
         "name": "struct_position",
@@ -56,6 +74,22 @@
         "description": "Get the position of the entry in an unnamed STRUCT, starting at 1.",
         "example": "struct_position(ROW(3, 3, 0), 3)",
         "type": "scalar_function",
-        "aliases": ["struct_indexof"]
+        "aliases": [
+            "struct_indexof"
+        ]
+    },
+    {
+        "name": "struct_update",
+        "parameters": "struct,any",
+        "description": "Changes field(s)/value(s) to an existing STRUCT with the argument values. The entry name(s) will be the bound variable name(s)",
+        "example": "struct_update({'a': 1}, a := 2)",
+        "type": "scalar_function"
+    },
+    {
+        "name": "struct_values",
+        "parameters": "struct",
+        "description": "Returns the field values of a STRUCT as an UnnamedStruct",
+        "example": "struct_values({'a': 1, 'b': 'world'})",
+        "type": "scalar_function"
     }
 ]

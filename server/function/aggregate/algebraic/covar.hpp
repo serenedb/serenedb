@@ -9,9 +9,9 @@
 
 #pragma once
 
-#include "iresearch/core_functions/aggregate/algebraic/batch_moments.hpp"
+#include "server/function/aggregate/algebraic/batch_moments.hpp"
 
-#include "iresearch/function/aggregate_function.hpp"
+#include "server/function/aggregate_function.hpp"
 
 namespace duckdb {
 

@@ -1,18 +1,18 @@
-#include "iresearch/main/query_result.hpp"
+#include "server/session/result/query_result.hpp"
 
-#include "iresearch/common/box_renderer.hpp"
-#include "iresearch/common/column_data_collection_render_interface.hpp"
-#include "iresearch/common/printer.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "server/session/result/box_renderer.hpp"
+#include "server/session/result/column_data_collection_render_interface.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include <string>
-#include "iresearch/common/types/column/column_data_collection.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
 #include <vector>
-#include "iresearch/execution/executor.hpp"
-#include "iresearch/main/buffered_data/buffered_data.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/prepared_statement_data.hpp"
-#include "iresearch/main/retained_result_collection.hpp"
+#include "server/execution/pipeline/executor.hpp"
+#include "server/session/result/buffered_data.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "server/session/prepared_statement_data.hpp"
+#include "server/session/result/retained_result_collection.hpp"
 
 #include <absl/strings/str_cat.h>
 

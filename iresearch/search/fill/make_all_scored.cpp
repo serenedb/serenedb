@@ -21,11 +21,11 @@
 #include <memory>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/bitset_of.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/fill_posting_scored.hpp"
-#include "iresearch/search/detail/window_set.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/of.hpp"
+#include "iresearch/search/plan/collect.hpp"
+#include "iresearch/search/leaf/fill_posting_scored.hpp"
+#include "iresearch/search/bitset/window_set.hpp"
 #include "iresearch/search/fill/all_docs.hpp"
 #include "iresearch/search/fill/constant_scored.hpp"
 #include "iresearch/search/fill/impl.hpp"

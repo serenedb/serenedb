@@ -20,9 +20,9 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/pg/types/function.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "server/function/built_in_functions.hpp"
+#include "server/function/types/function.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::pg {
 namespace {

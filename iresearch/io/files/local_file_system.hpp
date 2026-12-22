@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/enums/file_sync_mode.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/windows_undefs.hpp"
+#include "iresearch/io/files/sync_mode.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/system/windows_undefs.hpp"
 
 #include <atomic>
 

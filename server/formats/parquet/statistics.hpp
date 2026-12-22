@@ -11,13 +11,13 @@
 #include <stdint.h>
 #include <string>
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "server/database/engine.hpp"
+#include "iresearch/types/statistics/base.hpp"
 #include "parquet_types.h"
-#include "iresearch/parquet/resizable_buffer.hpp"
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/value.hpp"
 #include <memory>
 #include <vector>
 

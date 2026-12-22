@@ -1,10 +1,10 @@
 #include "iresearch/function/scalar/generic_functions.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/session/transaction/meta.hpp"
 
 namespace duckdb {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry/inverted_index.h"
+#include "server/catalog/entry/inverted_index.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -27,45 +27,45 @@
 
 #include <algorithm>
 #include <array>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/common/types/interval.hpp>
-#include <iresearch/formats/column/codecs/codec_type.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/parsed_data/alter_job_info.hpp>
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
-#include <iresearch/parser/parsed_data/create_index_info.hpp>
-#include <iresearch/parser/parsed_data/create_job_info.hpp>
-#include <iresearch/parser/parsed_data/drop_info.hpp>
-#include <iresearch/parser/parsed_expression_iterator.hpp>
-#include <iresearch/parser/qualified_name.hpp>
-#include <iresearch/parser/statement/reindex_statement.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/storage/storage_info.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/analysis/keyword_tokenizer.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/io/files/query_context.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/parsed_data/alter_job_info.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
+#include "server/parser/parsed_data/create_index_info.hpp"
+#include "server/parser/parsed_data/create_job_info.hpp"
+#include "server/parser/parsed_data/drop_info.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "server/parser/statement/reindex.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <limits>
 #include <string>
 
-#include "catalog/catalog.h"
-#include "catalog/dependency.h"
-#include "catalog/entry/job.h"
-#include "catalog/entry/search_table.h"
-#include "catalog/persistence/blob.h"
-#include "catalog/transaction.h"
-#include "connector/column_id.h"
-#include "connector/primary_key.h"
-#include "connector/term_dict.h"
-#include "pg/connection_context.h"
-#include "query/config.h"
-#include "query/config_variable_names.h"
-#include "search/scorer_options.h"
-#include "search/store.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/dependency.hpp"
+#include "server/catalog/entry/job.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/store/blob.hpp"
+#include "server/catalog/store/transaction.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/storage/primary_key.hpp"
+#include "server/optimizer/search/term_dict.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/config.hpp"
+#include "server/session/settings/config_variable_names.hpp"
+#include "server/optimizer/search/scorer_options.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::catalog {
 namespace {

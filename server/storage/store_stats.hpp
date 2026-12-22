@@ -26,7 +26,7 @@
 #include <atomic>
 #include <cstdint>
 
-#include "search/maintenance.h"
+#include "server/storage/maintenance.hpp"
 
 namespace sdb::search {
 

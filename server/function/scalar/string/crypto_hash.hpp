@@ -13,14 +13,14 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/dictionary_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/vector/unified_vector_format.hpp"
-#include "iresearch/execution/expression_executor_state.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/utils/crypto_hash.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/scalar_function.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 
 namespace duckdb {
 namespace crypto_hash_scalar {

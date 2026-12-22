@@ -18,10 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/frame_stream.h"
+#include "server/storage/frame_stream.hpp"
 
 #include <algorithm>
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace sdb::message {
 

@@ -1,6 +1,6 @@
 #include "iresearch/core_functions/aggregate/algebraic_functions.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/core_functions/aggregate/algebraic/stddev.hpp"
+#include "server/function/set.hpp"
+#include "server/function/aggregate/algebraic/stddev.hpp"
 
 namespace duckdb {
 

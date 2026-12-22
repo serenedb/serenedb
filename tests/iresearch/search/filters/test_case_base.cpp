@@ -21,12 +21,12 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "filter_test_case_base.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
 
 #include <algorithm>
 #include <compare>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/search/detail/column_collector.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 
 namespace tests {
 

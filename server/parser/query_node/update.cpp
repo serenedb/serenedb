@@ -1,4 +1,4 @@
-#include "iresearch/parser/query_node/update_query_node.hpp"
+#include "server/parser/query_node/update.hpp"
 
 #include <absl/strings/str_cat.h>
 

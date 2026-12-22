@@ -21,13 +21,13 @@
 #include <absl/numeric/int128.h>
 
 #include <climits>
-#include <iresearch/inet/inet_ipaddress.hpp>
+#include "server/function/types/ip_address.hpp"
 #include <random>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "connector/inet_terms.h"
+#include "server/optimizer/search/inet_terms.hpp"
 #include "gtest/gtest.h"
 
 namespace sdb::connector {

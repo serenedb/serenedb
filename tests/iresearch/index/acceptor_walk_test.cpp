@@ -23,17 +23,17 @@
 #include <simdutf.h>
 
 #include <algorithm>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/formats/empty_term_reader.hpp>
-#include <iresearch/search/detail/pattern_cache.hpp>
-#include <iresearch/search/detail/term_acceptor.hpp>
-#include <iresearch/search/filters/wildcard_filter.hpp>
-#include <iresearch/utils/conjunction_acceptor.hpp>
-#include <iresearch/utils/containers/small_vector.hpp>
-#include <iresearch/utils/levenshtein_acceptor.hpp>
-#include <iresearch/utils/levenshtein_utils.hpp>
-#include <iresearch/utils/regexp_acceptor.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/analysis/token_attributes.hpp"
+#include "tests/iresearch/formats/empty_term_reader.hpp"
+#include "iresearch/search/terms/pattern_cache.hpp"
+#include "iresearch/search/terms/acceptor.hpp"
+#include "iresearch/search/filters/wildcard.hpp"
+#include "iresearch/utils/automaton/conjunction_acceptor.hpp"
+#include "iresearch/utils/containers/small_vector.hpp"
+#include "iresearch/utils/automaton/levenshtein_acceptor.hpp"
+#include "iresearch/utils/automaton/levenshtein_utils.hpp"
+#include "iresearch/utils/automaton/regexp_acceptor.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -43,8 +43,8 @@
 #include <utility>
 #include <vector>
 
-#include "index/index_tests.hpp"
-#include "utils/edit_distance.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/utils/automaton/edit_distance.hpp"
 
 using namespace std::literals;
 

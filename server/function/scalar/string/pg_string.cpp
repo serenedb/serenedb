@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/string.h"
+#include "server/function/scalar/string/pg_string.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/crc/crc32c.h>
@@ -35,34 +35,34 @@
 
 #include <algorithm>
 #include <array>
-#include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
-#include <iresearch/common/sql_identifier.hpp>
-#include <iresearch/common/string_util.hpp>
-#include <iresearch/common/types/blob.hpp>
-#include <iresearch/common/vector_operations/generic_executor.hpp>
-#include <iresearch/execution/expression_executor_state.hpp>
-#include <iresearch/formats/copy_fields.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/scalar/regexp.hpp>
-#include <iresearch/function/scalar/string_common.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
-#include <iresearch/pg/encoding.hpp>
-#include <iresearch/pg/serialize.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/utils/crypto_hash.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "server/catalog/entry/scalar_function.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/blob.hpp"
+#include "iresearch/vector/executor/generic.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/formats/csv/fields.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/scalar/string/regexp.hpp"
+#include "server/function/scalar/string/string_common.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/parser/parsed_data/create_scalar_function_info.hpp"
+#include "server/formats/values/encoding.hpp"
+#include "server/formats/values/serialize.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <limits>
 #include <optional>
 
-#include "connector/common.h"
-#include "iresearch/utils/utf8_utils.hpp"
-#include "pg/catalog/oids.h"
-#include "pg/sql_utils.h"
+#include "server/execution/dml/insert_limits.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "server/catalog/system/oids.hpp"
+#include "server/parser/sql_utils.hpp"
 
 namespace sdb::connector {
 namespace {

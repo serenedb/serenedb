@@ -1,21 +1,21 @@
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/vector/variant_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/types/variant.hpp"
-#include "iresearch/common/types/variant_visitor.hpp"
-#include "iresearch/function/variant/variant_shredding.hpp"
-#include "iresearch/function/variant/variant_normalize.hpp"
-#include "iresearch/common/serializer/encoding_util.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/variant.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/types/variant/visitor.hpp"
+#include "iresearch/types/variant/shredding.hpp"
+#include "iresearch/types/variant/normalize.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 #include <absl/algorithm/container.h>
 #ifdef D_ASSERT_IS_ENABLED
-#include "iresearch/common/value_operations/value_operations.hpp"
+#include "iresearch/types/value_operations.hpp"
 #endif
 
 namespace duckdb {

@@ -8,17 +8,17 @@
 
 #pragma once
 
-#include "iresearch/common/enums/date_part_specifier.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
 #include <optional>
-#include "iresearch/common/types/interval.hpp"
+#include "iresearch/types/interval.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/execution/expression_executor_state.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/icu/icu-helpers.hpp"
-#include "iresearch/icu/icu-zone-lut.hpp"
-#include "iresearch/icu/tz_calendar.hpp"
+#include "server/execution/expression/state.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "server/function/function.hpp"
+#include "server/function/scalar_function.hpp"
+#include "iresearch/utils/icu/datetime/helpers.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 
 namespace duckdb {
 

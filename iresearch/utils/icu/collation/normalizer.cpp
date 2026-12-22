@@ -1,7 +1,7 @@
-#include "iresearch/icu/collation/collation_normalizer.hpp"
+#include "iresearch/utils/icu/collation/normalizer.hpp"
 
-#include "iresearch/icu/collation/collation_data.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/collation/data.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace duckdb {
 namespace collation {

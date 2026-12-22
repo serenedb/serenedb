@@ -1,10 +1,10 @@
-#include "iresearch/planner/operator/logical_any_join.hpp"
+#include "server/planner/operator/any_join.hpp"
 
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/joinside.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_filter.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/joinside.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/filter.hpp"
 
 namespace duckdb {
 

@@ -18,33 +18,33 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/boot.h"
+#include "server/catalog/store/boot.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
 #include <filesystem>
-#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/path.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
-#include <iresearch/parser/parsed_data/attach_info.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/storage/temporary_file_manager.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/parallel_for.hpp>
+#include "server/catalog/entry/macro.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/config.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/database.hpp"
+#include "server/database/manager.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
+#include "server/parser/parsed_data/attach_info.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/io/buffer/temporary_file_manager.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include <memory>
 #include <optional>
 #include <span>
@@ -54,21 +54,21 @@
 #include <utility>
 #include <vector>
 
-#include "backup/pg_control.h"
-#include "backup/restore.h"
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/database_directory.h"
-#include "catalog/entry/foreign_server.h"
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "catalog/log.h"
-#include "catalog/pins.h"
-#include "catalog/record.h"
-#include "catalog/transaction.h"
-#include "pg/catalog/oids.h"
-#include "search/store.h"
-#include "search/wal_recovery.h"
+#include "server/storage/backup/pg_control.hpp"
+#include "server/storage/backup/restore.hpp"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/store/database_directory.hpp"
+#include "server/catalog/entry/foreign_server.hpp"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/store/log.hpp"
+#include "server/catalog/store/pins.hpp"
+#include "server/catalog/store/record.hpp"
+#include "server/catalog/store/transaction.hpp"
+#include "server/catalog/system/oids.hpp"
+#include "server/storage/store.hpp"
+#include "server/storage/wal_recovery.hpp"
 
 namespace sdb::catalog {
 namespace {

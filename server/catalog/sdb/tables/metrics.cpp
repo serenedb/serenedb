@@ -18,25 +18,25 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include <string_view>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "catalog/log.h"
-#include "catalog/transaction.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
-#include "search/store.h"
-#include "search/store_stats.h"
-#include "server/utils/metrics.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/store/log.hpp"
+#include "server/catalog/store/transaction.hpp"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/array_table.hpp"
+#include "server/storage/store.hpp"
+#include "server/storage/store_stats.hpp"
+#include "server/app/metrics.hpp"
 
 namespace sdb::pg {
 namespace {

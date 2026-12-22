@@ -20,11 +20,11 @@
 
 #include <memory>
 
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/docs/all.hpp"
 #include "iresearch/search/docs/family.hpp"
 #include "iresearch/search/docs/plan.hpp"
-#include "iresearch/search/filters/all_filter.hpp"
+#include "iresearch/search/filters/all.hpp"
 
 namespace irs::docs {
 

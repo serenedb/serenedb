@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <deque>
-#include "iresearch/common/enums/file_write_mode.hpp"
-#include "iresearch/common/error_data.hpp"
+#include "iresearch/io/files/write_mode.hpp"
+#include "iresearch/utils/error/data.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/serializer/async_memory_governor.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/formats/copy/async_memory_governor.hpp"
 
 #include <functional>
 

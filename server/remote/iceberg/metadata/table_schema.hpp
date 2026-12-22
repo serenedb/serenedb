@@ -1,11 +1,11 @@
 #pragma once
 
-#include "iresearch/common/column_index.hpp"
+#include "iresearch/types/column_index.hpp"
 #include <absl/synchronization/mutex.h>
 #include <optional>
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/value.hpp"
 
-#include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
+#include "server/remote/iceberg/metadata/column_definition.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/schema.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/add_schema_update.hpp"
 

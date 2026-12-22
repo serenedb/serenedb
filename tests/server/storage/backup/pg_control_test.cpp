@@ -27,11 +27,11 @@
 
 #include <filesystem>
 #include <fstream>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <iterator>
 #include <string>
 
-#include "backup/pg_control.h"
+#include "server/storage/backup/pg_control.hpp"
 
 namespace sdb::backup {
 namespace {

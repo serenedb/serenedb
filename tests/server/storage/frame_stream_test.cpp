@@ -24,10 +24,10 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/utils/string/string.hpp"
 #include <vector>
 
-#include "server/utils/frame_stream.h"
+#include "server/storage/frame_stream.hpp"
 
 namespace {
 

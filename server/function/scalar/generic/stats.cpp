@@ -1,5 +1,5 @@
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

@@ -38,23 +38,23 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/pg/deserialize.hpp>
-#include <iresearch/pg/serialize.hpp>
-#include <iresearch/pg/types/mapping.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/formats/values/deserialize.hpp"
+#include "server/formats/values/serialize.hpp"
+#include "server/catalog/types/mapping.hpp"
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "server/utils/message_buffer.h"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace {
 

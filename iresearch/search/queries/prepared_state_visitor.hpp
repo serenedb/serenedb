@@ -22,7 +22,7 @@
 
 #pragma once
 
-#include "iresearch/types.hpp"
+#include "iresearch/utils/basic_types.hpp"
 
 namespace irs {
 

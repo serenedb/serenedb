@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/explain_value.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/main/profiler/gathered_metrics.hpp"
+#include "server/execution/explain/value.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/session/profiler/gathered_metrics.hpp"
 
 namespace duckdb {
 

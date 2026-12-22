@@ -1,13 +1,13 @@
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/printer.hpp"
-#include "iresearch/optimizer/join_order/join_node.hpp"
-#include "iresearch/optimizer/join_order/query_graph_manager.hpp"
-#include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/planner/join_type.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "server/optimizer/join_order/join_node.hpp"
+#include "server/optimizer/join_order/query_graph_manager.hpp"
+#include "server/optimizer/relation_statistics/helper.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/expression/comparison.hpp"
 
 #include <absl/algorithm/container.h>
 #include <math.h>

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/markdown_render.h"
+#include "server/function/scalar/markdown/render.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -30,17 +30,17 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <iresearch/common/box_renderer.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector_operations/variadic_executor.hpp>
-#include <iresearch/formats/byte_escaper.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/markdown/markdown_utils.hpp>
-#include <iresearch/parser/parser.hpp>
-#include <iresearch/parser/simplified_token.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/session/result/box_renderer.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/executor/variadic.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/formats/markdown/utils.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/simplified_token.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -48,7 +48,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/utf8_grapheme.hpp"
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
 
 namespace sdb::connector {
 

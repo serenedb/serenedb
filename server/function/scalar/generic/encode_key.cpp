@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/encode_key.h"
+#include "server/function/scalar/generic/encode_key.hpp"
 
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/scalar_function.hpp>
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/scalar_function.hpp"
 
-#include "connector/constraint_keys.h"
+#include "server/storage/constraint_keys.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -21,12 +21,12 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/hugeint.hpp>
-#include <iresearch/common/types/uhugeint.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/uhugeint.hpp"
 #include <utility>
 
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::codecs {

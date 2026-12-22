@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/search/detail/pattern_cache.hpp"
+#include "iresearch/search/terms/pattern_cache.hpp"
 
 #include <utility>
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace irs {

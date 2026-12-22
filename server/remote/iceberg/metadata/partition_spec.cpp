@@ -1,6 +1,6 @@
-#include "iresearch/iceberg/core/metadata/partition/iceberg_partition_spec.hpp"
+#include "server/remote/iceberg/metadata/partition_spec.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
+#include "server/remote/iceberg/rest/catalog_utils.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

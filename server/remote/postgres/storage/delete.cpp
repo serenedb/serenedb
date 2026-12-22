@@ -1,18 +1,18 @@
-#include "iresearch/postgres/storage/postgres_delete.hpp"
+#include "server/remote/postgres/storage/delete.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/operator.hpp"
 
-#include "iresearch/postgres/storage/postgres_table_entry.hpp"
-#include "iresearch/planner/operator/logical_delete.hpp"
-#include "iresearch/postgres/storage/postgres_catalog.hpp"
-#include "iresearch/postgres/storage/postgres_transaction.hpp"
-#include "iresearch/postgres/postgres_connection.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "server/remote/postgres/storage/table_entry.hpp"
+#include "server/planner/operator/delete.hpp"
+#include "server/remote/postgres/storage/catalog.hpp"
+#include "server/remote/postgres/storage/transaction.hpp"
+#include "server/remote/postgres/connection.hpp"
+#include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
 

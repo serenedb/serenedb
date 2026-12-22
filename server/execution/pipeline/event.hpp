@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/execution/executor.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/common.hpp"
+#include "server/execution/pipeline/executor.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <vector>
 
 namespace duckdb {

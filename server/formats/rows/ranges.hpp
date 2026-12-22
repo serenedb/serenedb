@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/types/vector_buffer.hpp"
-#include "iresearch/formats/row_chain.hpp"
-#include "iresearch/formats/row_lexer.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/vector/buffer.hpp"
+#include "server/formats/rows/chain.hpp"
+#include "server/formats/rows/lexer.hpp"
 #include "iresearch/parallel/interrupt.hpp"
 
 #include <functional>

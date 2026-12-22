@@ -7,8 +7,8 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/value.hpp"
 #include <vector>
 #include <optional>
 #include <set>

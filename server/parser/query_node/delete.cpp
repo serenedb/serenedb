@@ -1,4 +1,4 @@
-#include "iresearch/parser/query_node/delete_query_node.hpp"
+#include "server/parser/query_node/delete.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

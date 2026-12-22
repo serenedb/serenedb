@@ -6,13 +6,13 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "iresearch/planner/filter/table_filter_functions.hpp"
-#include "iresearch/planner/filter/table_filter_function_helpers.hpp"
+#include "server/planner/filter/functions.hpp"
+#include "server/planner/filter/function_helpers.hpp"
 
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/execution/expression_executor_state.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 
 namespace duckdb {
 

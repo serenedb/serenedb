@@ -6,12 +6,12 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "iresearch/storage/external_file_cache/external_file_cache_util.hpp"
+#include "server/database/files/external_file_cache_util.hpp"
 
-#include "iresearch/common/enums/cache_validation_mode.hpp"
-#include "iresearch/common/open_file_info.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/io/cache/validation_mode.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
+#include "server/database/config.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

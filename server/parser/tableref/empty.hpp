@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/parser/tableref.hpp"
+#include "server/parser/tableref.hpp"
 
 namespace duckdb {
 

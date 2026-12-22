@@ -22,18 +22,18 @@
 
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/utils/cpu_features.hpp>
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 #include <random>
 #include <span>
 #include <string_view>
 #include <type_traits>
 #include <vector>
 
-#include "guarded_memory.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/guarded_memory.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

@@ -1,5 +1,5 @@
-#include "iresearch/common/arrow/arrow_appender.hpp"
-#include "iresearch/common/arrow/appender/bool_data.hpp"
+#include "server/formats/arrow/appender.hpp"
+#include "server/formats/arrow/appender/bool_data.hpp"
 
 namespace duckdb {
 

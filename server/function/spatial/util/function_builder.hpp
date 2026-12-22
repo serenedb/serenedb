@@ -1,11 +1,11 @@
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/parser/parsed_data/create_function_info.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/catalog/default/default_functions.hpp"
+#include "server/database/engine.hpp"
+#include "server/function/set.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/parser/parsed_data/create_function_info.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "server/catalog/system/default_functions.hpp"
 
 namespace duckdb {
 

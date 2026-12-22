@@ -26,15 +26,15 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/network/asio_ns.hpp>
-#include <iresearch/network/io_thread_pool.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/network/asio_ns.hpp"
+#include "server/network/io_thread_pool.hpp"
 #include <memory>
 #include <string_view>
 #include <thread>
 #include <yaclib/algo/wait_group.hpp>
 
-#include "network/acceptor.h"
+#include "server/network/acceptor.hpp"
 
 namespace sdb::test {
 namespace {

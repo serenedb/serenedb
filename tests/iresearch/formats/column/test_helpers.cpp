@@ -16,18 +16,18 @@
 /// limitations under the License.
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "formats/column/test_cs_helpers.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
 
 #include <gtest/gtest.h>
 
-#include <iresearch/common/serializer/binary_deserializer.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/formats/format_utils.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/formats/utils.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::tests {
 

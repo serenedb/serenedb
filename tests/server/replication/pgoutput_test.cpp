@@ -24,7 +24,7 @@
 #include <string>
 #include <vector>
 
-#include "replication/pgoutput.h"
+#include "server/replication/pgoutput.hpp"
 
 namespace sdb::replication {
 namespace {

@@ -1,5 +1,5 @@
-#include "iresearch/parser/statement/detach_statement.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "server/parser/statement/detach.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
 
 namespace duckdb {
 

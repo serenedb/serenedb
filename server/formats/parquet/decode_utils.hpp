@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/serializer/encoding_util.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
 
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/bitpacking.hpp"
-#include "iresearch/parquet/resizable_buffer.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
 
 namespace duckdb {
 

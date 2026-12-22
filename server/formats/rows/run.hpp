@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/formats/row_lexer.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "server/formats/rows/lexer.hpp"
 
 #include <bit>
 #include <cstring>

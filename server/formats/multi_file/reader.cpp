@@ -1,29 +1,29 @@
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/function/partition_stats.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "server/function/partition_stats.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/hive_partitioning.hpp"
-#include "iresearch/formats/copy_options.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/type_manager.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/common/multi_file/multi_file_column_mapper.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/multi_file/table_function_multi_file.hpp"
-#include "iresearch/common/multi_file/union_by_name.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/formats/multi_file/hive_partitioning.hpp"
+#include "server/formats/copy/options.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/planner/type_manager.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/function/set.hpp"
+#include "server/function/table_function.hpp"
+#include "server/database/config.hpp"
+#include "server/formats/multi_file/column_mapper.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/formats/multi_file/table_function.hpp"
+#include "server/formats/multi_file/union_by_name.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/btree_map.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

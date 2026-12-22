@@ -1,14 +1,14 @@
-#include "iresearch/optimizer/constant_or_null_simplification.hpp"
+#include "server/optimizer/constant_or_null_simplification.hpp"
 
-#include "iresearch/function/scalar/generic_common.hpp"
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/expression_nullability.hpp"
-#include "iresearch/planner/operator/logical_empty_result.hpp"
-#include "iresearch/planner/operator/logical_filter.hpp"
+#include "server/function/scalar/generic/common.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression_nullability.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/filter.hpp"
 
 namespace duckdb {
 

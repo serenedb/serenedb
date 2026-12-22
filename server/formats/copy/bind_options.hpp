@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/parsed_data/copy_info.hpp>
+#include "server/session/client_context.hpp"
+#include "server/parser/parsed_data/copy_info.hpp"
 
 namespace sdb::connector {
 

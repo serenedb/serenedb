@@ -1,5 +1,5 @@
-#include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/function/table/catalog_listing.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/function/table/catalog_listing.hpp"
 
 namespace duckdb {
 namespace {

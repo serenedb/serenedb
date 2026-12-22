@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/types/string_type.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/hash.hpp"
+#include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 

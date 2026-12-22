@@ -1,7 +1,7 @@
-#include "iresearch/execution/operator/join/outer_join_marker.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "server/execution/join/outer_join_marker.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 

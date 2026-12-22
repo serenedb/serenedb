@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/common/column_index.hpp"
+#include "iresearch/types/column_index.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <queue>

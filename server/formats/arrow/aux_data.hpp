@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/types/vector_buffer.hpp"
-#include "iresearch/common/arrow/arrow_wrapper.hpp"
+#include "iresearch/vector/buffer.hpp"
+#include "server/formats/arrow/wrapper.hpp"
 
 namespace duckdb {
 

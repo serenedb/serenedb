@@ -22,15 +22,15 @@
 
 #include <chrono>
 #include <future>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/optional_idx.hpp>
-#include <iresearch/common/time_point.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/system/time_point.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/runtime.hpp"
 #include <thread>
 #include <tuple>
 
-#include "utils/drain_gate.h"
+#include "server/session/drain_gate.hpp"
 
 namespace sdb::utils {
 namespace {

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "docs/docs_search.h"
+#include "server/app/docs/search.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -32,38 +32,38 @@
 
 #include <algorithm>
 #include <array>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/hnsw/hnsw_bases.hpp>
-#include <iresearch/index/docs_mask/docs_mask.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/iterators.hpp>
-#include <iresearch/index/segment_list.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/markdown/markdown_utils.hpp>
-#include <iresearch/parser/query_parser.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/search/detail/doc_collector.hpp>
-#include <iresearch/search/detail/lazy_bitset.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/search/filters/prefix_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/storage/object_cache.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/type_limits.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/analysis/keyword_tokenizer.hpp"
+#include "iresearch/analysis/text_tokenizer.hpp"
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/index/docs_mask/docs_mask.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment/list.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "server/database/database.hpp"
+#include "server/formats/markdown/utils.hpp"
+#include "iresearch/search/parser/query_parser.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/search/top/doc_collector.hpp"
+#include "iresearch/search/bitset/lazy.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <limits>
 #include <memory>
 #include <optional>
@@ -72,9 +72,9 @@
 #include <tuple>
 #include <utility>
 
-#include "connector/functions/markdown_render.h"
-#include "docs/docs_index_data.h"
-#include "search/store_version.h"
+#include "server/function/scalar/markdown/render.hpp"
+#include "server/app/docs/index_data.hpp"
+#include "server/storage/store_version.hpp"
 
 namespace sdb::docs {
 namespace {

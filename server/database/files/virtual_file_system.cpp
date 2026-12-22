@@ -1,16 +1,16 @@
-#include "iresearch/common/virtual_file_system.hpp"
+#include "server/database/files/virtual_file_system.hpp"
 
-#include "iresearch/common/compressed_file_system.hpp"
-#include "iresearch/common/file_opener.hpp"
-#include "iresearch/common/local_glob.hpp"
-#include "iresearch/common/memory_mapped_file.hpp"
-#include "iresearch/common/gzip_file_system.hpp"
-#include "iresearch/common/pipe_file_system.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
+#include "server/database/files/compressed_file_system.hpp"
+#include "iresearch/io/files/opener.hpp"
+#include "server/database/files/local_glob.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "server/database/files/gzip_file_system.hpp"
+#include "server/database/files/pipe_file_system.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/files/caching_file_system_wrapper.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/main/database.hpp"
+#include "server/database/database.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

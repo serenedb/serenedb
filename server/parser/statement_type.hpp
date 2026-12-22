@@ -8,17 +8,17 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/enums/result_eagerness.hpp"
-#include "iresearch/common/enums/role_capability.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/table_index.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "server/session/result_eagerness.hpp"
+#include "iresearch/io/files/role_capability.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "server/planner/table_index.hpp"
 #include <string>
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <vector>
-#include "iresearch/common/enums/database_modification_type.hpp"
-#include "iresearch/common/enums/trigger_type.hpp"
+#include "server/database/modification_type.hpp"
+#include "server/catalog/trigger_type.hpp"
 #include <optional>
 
 namespace duckdb {

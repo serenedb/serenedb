@@ -19,7 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <atomic>
-#include <iresearch/utils/lazy.hpp>
+#include "iresearch/utils/sync/lazy.hpp"
 #include <memory>
 #include <optional>
 #include <stdexcept>

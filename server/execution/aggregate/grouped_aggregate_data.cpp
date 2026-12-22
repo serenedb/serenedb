@@ -1,4 +1,4 @@
-#include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
+#include "server/execution/aggregate/grouped_aggregate_data.hpp"
 
 #include "iresearch/parallel/task_scheduler.hpp"
 

@@ -24,10 +24,10 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/search/detail/column_collector.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/hits/family.hpp"
 #include "iresearch/search/hits/make.hpp"
-#include "iresearch/search/queries/hnsw_query.hpp"
+#include "iresearch/search/queries/hnsw.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"

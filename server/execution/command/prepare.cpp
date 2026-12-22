@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/helper/physical_prepare.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
+#include "server/execution/command/prepare.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/client_data.hpp"
 
 namespace duckdb {
 

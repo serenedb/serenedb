@@ -4,8 +4,8 @@
 
 #include "linenoise.hpp"
 #include "terminal.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
-#include "iresearch/shell/shell_state.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "server/shell/state.hpp"
 #include <sys/stat.h>
 
 #if defined(_WIN32) || defined(WIN32)

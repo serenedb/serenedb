@@ -21,19 +21,19 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/common/serializer/binary_deserializer.hpp>
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
 #include <string>
 #include <vector>
 
-#include "bound_config.hpp"
-#include "tests_shared.hpp"
-#include "token_sink_utils.hpp"
-#include "tokenizer_fuzz_checks.hpp"
-#include "tokenizer_fuzz_corpus.hpp"
-#include "tokenizer_fuzz_specs.hpp"
+#include "tests/iresearch/bound_config.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_checks.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_corpus.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_specs.hpp"
 
 namespace {
 

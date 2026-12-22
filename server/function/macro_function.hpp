@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/catalog/acl.hpp"
-#include "iresearch/common/enums/sql_compatibility.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/query_node.hpp"
-#include "iresearch/planner/expression_binder.hpp"
+#include "server/catalog/acl.hpp"
+#include "server/session/settings/sql_compatibility.hpp"
+#include "server/function/function.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/query_node.hpp"
+#include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
 class Binder;

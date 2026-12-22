@@ -1,10 +1,10 @@
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/function/cast/vector_cast_helpers.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
 
-#include "iresearch/common/vector_operations/general_cast.hpp"
-#include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
+#include "iresearch/vector/operations/general_cast.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/types/cast_helpers.hpp"
 
 #include <absl/strings/str_cat.h>
 

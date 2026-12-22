@@ -25,7 +25,7 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/index/segment_writer.hpp"
+#include "iresearch/index/segment/writer.hpp"
 
 namespace irs {
 

@@ -22,26 +22,26 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/constraints/unique_constraint.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/macro.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/permissions.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/constraints/unique.hpp"
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "catalog/schema.h"
-#include "catalog/snapshot.h"
-#include "pg/catalog/engine/registry.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/oids.h"
-#include "pg/catalog/utils/session.h"
+#include "server/catalog/store/schema.hpp"
+#include "server/catalog/store/snapshot.hpp"
+#include "server/catalog/system/registry.hpp"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/oids.hpp"
+#include "server/catalog/system/session.hpp"
 
 namespace sdb::pg {
 

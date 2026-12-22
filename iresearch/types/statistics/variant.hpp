@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/types/variant.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/storage/storage_index.hpp"
-#include "iresearch/common/column_index.hpp"
+#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/types/storage_index.hpp"
+#include "iresearch/types/column_index.hpp"
 
 namespace duckdb {
 class BaseStatistics;

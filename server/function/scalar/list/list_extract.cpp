@@ -1,15 +1,15 @@
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
 #include <utility>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/vector_operations/binary_executor.hpp"
-#include "iresearch/function/scalar/nested_functions.hpp"
-#include "iresearch/function/scalar/string_common.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "server/function/scalar/nested_functions.hpp"
+#include "server/function/scalar/string/string_common.hpp"
 #include "iresearch/function/scalar/list_functions.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/storage/statistics/list_stats.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/statistics/list.hpp"
 
 namespace duckdb {
 

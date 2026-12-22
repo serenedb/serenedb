@@ -1,22 +1,22 @@
-#include "iresearch/postgres/storage/postgres_schema_set.hpp"
+#include "server/remote/postgres/storage/schema_set.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/catalog.hpp"
 
-#include "iresearch/parser/parsed_data/create_schema_info.hpp"
+#include "server/parser/parsed_data/create_schema_info.hpp"
 #include <memory>
 
-#include "iresearch/postgres/postgres_utils.hpp"
-#include "iresearch/postgres/storage/postgres_index_set.hpp"
-#include "iresearch/postgres/storage/postgres_table_set.hpp"
-#include "iresearch/postgres/storage/postgres_type_set.hpp"
-#include "iresearch/postgres/storage/postgres_transaction.hpp"
-#include "iresearch/postgres/storage/postgres_table_set.hpp"
-#include "iresearch/postgres/storage/postgres_catalog.hpp"
+#include "server/remote/postgres/utils.hpp"
+#include "server/remote/postgres/storage/index_set.hpp"
+#include "server/remote/postgres/storage/table_set.hpp"
+#include "server/remote/postgres/storage/type_set.hpp"
+#include "server/remote/postgres/storage/transaction.hpp"
+#include "server/remote/postgres/storage/table_set.hpp"
+#include "server/remote/postgres/storage/catalog.hpp"
 
 namespace duckdb {
 

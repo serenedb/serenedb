@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/planner/logical_plan_sql_exporter.hpp"
-#include "iresearch/parser/query_node/select_node.hpp"
+#include "server/planner/sql_export/plan_exporter.hpp"
+#include "server/parser/query_node/select.hpp"
 
 namespace duckdb {
 class Expression;

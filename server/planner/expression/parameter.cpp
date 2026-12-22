@@ -1,7 +1,7 @@
-#include "iresearch/planner/expression/bound_parameter_expression.hpp"
-#include "iresearch/common/types/hash.hpp"
+#include "server/planner/expression/parameter.hpp"
+#include "iresearch/types/hash.hpp"
 #include <string>
-#include "iresearch/planner/expression_iterator.hpp"
+#include "server/planner/expression/iterator.hpp"
 
 #include <absl/strings/str_cat.h>
 

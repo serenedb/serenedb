@@ -21,23 +21,23 @@
 #pragma once
 
 #include <algorithm>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/execution/expression_executor_state.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/function_set.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/parser/parsed_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/planner_pass.hpp>
+#include "server/catalog/permissions.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/set.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/function/table_function.hpp"
+#include "server/database/database.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/pass.hpp"
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "pg/catalog/utils/session.h"
+#include "server/catalog/system/session.hpp"
 
 namespace sdb::pg {
 

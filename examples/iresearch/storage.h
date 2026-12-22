@@ -21,14 +21,14 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/storage/block_allocator.hpp>
-#include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/object_cache.hpp>
-#include <iresearch/storage/shared_object_cache.hpp>
-#include <iresearch/storage/standard_buffer_manager.hpp>
-#include <iresearch/storage/storage_info.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/io/buffer/block_allocator.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
+#include "iresearch/io/buffer/standard_manager.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 #include <memory>
 
 namespace examples {

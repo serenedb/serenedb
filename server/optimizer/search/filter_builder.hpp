@@ -22,21 +22,21 @@
 
 #include <absl/status/status.h>
 
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/planner/expression.hpp>
-#include <iresearch/planner/expression/bound_columnref_expression.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "server/session/client_context.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/filter.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <optional>
 #include <span>
 
-#include "catalog/catalog.h"
-#include "catalog/entry/inverted_index.h"
-#include "connector/term_dict.h"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/optimizer/search/term_dict.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace sdb::connector {
 

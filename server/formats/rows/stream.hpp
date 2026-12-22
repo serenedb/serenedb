@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/formats/row_ranges.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_context_state.hpp"
+#include "server/formats/rows/ranges.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/client_context_state.hpp"
 
 #include <absl/strings/str_cat.h>
 

@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/read_within_page.hpp"
-#include "iresearch/common/types/string_type.hpp"
+#include "iresearch/utils/bits/read_within_page.hpp"
+#include "iresearch/types/string_type.hpp"
 
 #include <cstring>
 

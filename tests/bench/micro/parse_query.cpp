@@ -52,15 +52,15 @@
 
 #include <benchmark/benchmark.h>
 
-#include <iresearch/duckdb.hpp>
-#include <iresearch/parser/expression/constant_expression.hpp>
-#include <iresearch/parser/query_node/select_node.hpp>
-#include <iresearch/parser/statement/select_statement.hpp>
+#include "server/database/engine.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/statement/select.hpp"
 #include <memory>
 #include <string>
 #include <string_view>
 
-#include "app/embedded.h"
+#include "server/app/embedded.hpp"
 
 namespace {
 

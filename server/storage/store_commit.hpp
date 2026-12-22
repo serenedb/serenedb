@@ -24,24 +24,24 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <iresearch/common/types/column/column_data_collection.hpp>
-#include <iresearch/formats/column/column_patch.hpp>
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/segment.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/index/segment_writer.hpp>
-#include <iresearch/utils/compression.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/parallel_for.hpp>
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/formats/column/patch.hpp"
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/segment/segment.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/index/segment/writer.hpp"
+#include "iresearch/utils/compression/compression.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include <limits>
 #include <memory>
 #include <span>
 #include <vector>
 
-#include "connector/column_id.h"
-#include "connector/file_manifest.h"
-#include "search/store_version.h"
+#include "server/catalog/column_id.hpp"
+#include "server/storage/file_manifest.hpp"
+#include "server/storage/store_version.hpp"
 
 namespace sdb::search {
 

@@ -1,13 +1,13 @@
-#include "iresearch/markdown/markdown_types.hpp"
+#include "server/formats/markdown/types.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/markdown/markdown_utils.hpp"
-#include "iresearch/markdown/md_block_functions.hpp"
-#include "iresearch/markdown/md_block_vocabulary.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
+#include "server/formats/markdown/utils.hpp"
+#include "server/function/scalar/markdown/block_functions.hpp"
+#include "server/function/scalar/markdown/block_vocabulary.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/types/operator/cast.hpp"
 
 namespace duckdb {
 

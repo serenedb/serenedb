@@ -22,9 +22,9 @@
 
 #include <cstring>
 
-#include "iresearch/common/number_text.hpp"
-#include "iresearch/common/operator/decimal_cast_operators.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
+#include "iresearch/types/number_text.hpp"
+#include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/types/cast/default.hpp"
 
 namespace duckdb {
 

@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/cloud/refresh.hpp>
-#include <iresearch/http/client.hpp>
+#include "server/remote/cloud/refresh.hpp"
+#include "server/network/http/client.hpp"
 #include <optional>
 #include <span>
 #include <string>

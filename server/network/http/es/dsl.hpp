@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "network/http/response_writer.h"
+#include "server/network/http/response_writer.hpp"
 
 namespace sdb::network::http::es {
 

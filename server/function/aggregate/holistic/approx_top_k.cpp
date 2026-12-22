@@ -1,11 +1,11 @@
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/core_functions/aggregate/histogram_helpers.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/function/aggregate/histogram_helpers.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
-#include "iresearch/function/aggregate_function.hpp"
+#include "server/function/aggregate_function.hpp"
 
 #include <absl/algorithm/container.h>
 #include <span>

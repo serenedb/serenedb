@@ -1,15 +1,15 @@
-#include "iresearch/formats/value_text.hpp"
+#include "server/formats/values/text.hpp"
 
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/types/civil_date.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/types/json_decimal.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/types/uuid.hpp"
-#include "iresearch/formats/byte_escaper.hpp"
-#include "iresearch/formats/csv_encoder.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "iresearch/types/civil_date.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/json_decimal.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
+#include "server/formats/csv/encoder.hpp"
 
 #include <charconv>
 #include <cmath>

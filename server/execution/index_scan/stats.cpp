@@ -21,22 +21,22 @@
 #include <absl/algorithm/container.h>
 
 #include <cmath>
-#include <iresearch/common/types/variant.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/function/cast/cast_statistics.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
-#include <iresearch/storage/statistics/string_stats.hpp>
-#include <iresearch/storage/statistics/struct_stats.hpp>
-#include <iresearch/storage/statistics/variant_stats.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/types/cast/statistics.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/string.hpp"
+#include "iresearch/types/statistics/struct.hpp"
+#include "iresearch/types/statistics/variant.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <vector>
 
-#include "catalog/entry/search_table.h"
-#include "connector/constraint_keys.h"
-#include "connector/scan/scan_bind.h"
-#include "connector/scan/scan_function.h"
-#include "search/key_spec.h"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/storage/constraint_keys.hpp"
+#include "server/execution/index_scan/bind.hpp"
+#include "server/execution/index_scan/function.hpp"
+#include "server/storage/key_spec.hpp"
 
 namespace sdb::connector {
 namespace {

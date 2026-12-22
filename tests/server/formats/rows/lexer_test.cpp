@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/execution/operator/csv_scanner/csv_reader_options.hpp>
-#include <iresearch/execution/operator/csv_scanner/csv_state_machine.hpp>
-#include <iresearch/formats/csv_grammar.hpp>
-#include <iresearch/formats/csv_simd.hpp>
-#include <iresearch/formats/row_lexer.hpp>
+#include "server/formats/csv/reader/options.hpp"
+#include "server/formats/csv/reader/state_machine.hpp"
+#include "server/formats/csv/grammar.hpp"
+#include "iresearch/utils/bits/csv_simd.hpp"
+#include "server/formats/rows/lexer.hpp"
 #include <string>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

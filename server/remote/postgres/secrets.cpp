@@ -1,5 +1,5 @@
-#include "iresearch/postgres/postgres_secrets.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/remote/postgres/secrets.hpp"
+#include "server/session/client_context.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

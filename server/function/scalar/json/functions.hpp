@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/message_buffer.hpp"
-#include "iresearch/formats/value_text.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/function/replacement_scan.hpp"
-#include "iresearch/main/setting_info.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
-#include "iresearch/common/json_raw_reader.hpp"
-#include "iresearch/json/json_common.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "server/formats/values/text.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/replacement_scan.hpp"
+#include "server/session/settings/info.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/json/raw_reader.hpp"
+#include "iresearch/utils/json/common.hpp"
 
 namespace duckdb {
 

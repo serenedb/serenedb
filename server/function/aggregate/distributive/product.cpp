@@ -1,11 +1,11 @@
 #include "iresearch/core_functions/aggregate/distributive_functions.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/function/aggregate/distributive_function_utils.hpp"
-#include "iresearch/function/aggregate_state_layout.hpp"
-#include "iresearch/function/function_set.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/function/aggregate/distributive_function_utils.hpp"
+#include "server/function/aggregate_state_layout.hpp"
+#include "server/function/set.hpp"
 
 namespace duckdb {
 

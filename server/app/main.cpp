@@ -25,8 +25,8 @@
 #include <csignal>
 #include <cstddef>
 
-#include "app/command.h"
-#include "server/utils/init.h"
+#include "server/app/command.hpp"
+#include "server/app/init.hpp"
 
 namespace {
 

@@ -1,16 +1,16 @@
-#include "iresearch/formats/row_ranges.hpp"
+#include "server/formats/rows/ranges.hpp"
 
 #include "absl/cleanup/cleanup.h"
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/fault_points.hpp"
-#include "iresearch/formats/block_codecs.hpp"
-#include "iresearch/formats/byte_escaper.hpp"
-#include "iresearch/formats/csv_simd.hpp"
-#include "iresearch/function/table_function.hpp"
+#include "iresearch/utils/bits/count_zeros.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
+#include "iresearch/utils/bits/csv_simd.hpp"
+#include "server/function/table_function.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/storage/external_file_cache/read_ahead_window.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/io/cache/read_ahead_window.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <absl/algorithm/container.h>
 

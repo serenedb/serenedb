@@ -7,9 +7,9 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
 namespace duckdb {
 class Matcher;

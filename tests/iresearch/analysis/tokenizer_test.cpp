@@ -21,19 +21,19 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/analysis/numeric_terms.hpp>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/analysis/typed_tokenizer_impl.hpp>
-#include <iresearch/utils/numeric_utils.hpp>
+#include "iresearch/analysis/delimited_tokenizer.hpp"
+#include "iresearch/analysis/keyword_tokenizer.hpp"
+#include "iresearch/analysis/numeric_terms.hpp"
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/analysis/numeric_term_encoding.hpp"
 #include <span>
 
-#include "mock_tokenizer.hpp"
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/mock_tokenizer.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 using namespace irs;
 using namespace std::string_view_literals;

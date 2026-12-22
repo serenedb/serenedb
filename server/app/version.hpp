@@ -25,6 +25,6 @@
 
 namespace sdb::pg {
 
-#include "pg/catalog/generated/version.gen.inc"
+#include "server/catalog/system/generated/version.gen.inc"
 
 }  // namespace sdb::pg

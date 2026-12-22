@@ -1,5 +1,5 @@
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

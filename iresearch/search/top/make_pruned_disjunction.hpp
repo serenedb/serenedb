@@ -22,24 +22,24 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/common/fault_points.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
 #include <memory>
 #include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/exclusion_of.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/boolean/exclusion_of.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/bitset/with_mask.hpp"
 #include "iresearch/search/top/make.hpp"
 #include "iresearch/search/top/posting_pruned_disj.hpp"
 #include "iresearch/search/top/pruned_disjunction.hpp"
 #include "iresearch/search/top/union_member.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::top {
 

@@ -8,17 +8,17 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/enums/destroy_buffer_upon.hpp"
-#include "iresearch/common/enums/memory_tag.hpp"
-#include "iresearch/common/file_buffer.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/io/buffer/destroy_buffer_upon.hpp"
+#include "iresearch/io/buffer/memory_tag.hpp"
+#include "iresearch/io/files/file_buffer.hpp"
 #include <absl/synchronization/mutex.h>
 #include <mutex>
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
-#include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/io/buffer/pool_reservation.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 
 #include <absl/base/optimization.h>
 

@@ -1,6 +1,6 @@
-#include "iresearch/shell/shell_state.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "server/shell/state.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <thread>
 
 namespace duckdb_shell {

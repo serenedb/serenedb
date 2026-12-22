@@ -1,11 +1,11 @@
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/function/table/catalog_listing.hpp"
-#include "iresearch/parser/constraints/check_constraint.hpp"
-#include "iresearch/parser/constraints/foreign_key_constraint.hpp"
-#include "iresearch/parser/constraints/not_null_constraint.hpp"
-#include "iresearch/parser/constraints/unique_constraint.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/function/table/catalog_listing.hpp"
+#include "server/parser/constraints/check.hpp"
+#include "server/parser/constraints/foreign_key.hpp"
+#include "server/parser/constraints/not_null.hpp"
+#include "server/parser/constraints/unique.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

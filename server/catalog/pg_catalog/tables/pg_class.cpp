@@ -22,26 +22,26 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/parser/constraints/unique_constraint.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/shared.hpp>
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/sequence.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/type.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/parser/constraints/unique.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/shared.hpp"
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "catalog/entry/system_table.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
-#include "search/store.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/entry/system_table.hpp"
+#include "server/catalog/pg_catalog/functions/regproc.hpp"
+#include "server/catalog/system/array_table.hpp"
+#include "server/catalog/system/columns.hpp"
+#include "server/catalog/system/lookup.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::pg {
 namespace {

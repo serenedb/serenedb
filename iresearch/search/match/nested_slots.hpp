@@ -27,14 +27,14 @@
 #include <tuple>
 #include <utility>
 
-#include "iresearch/search/filters/nested_filter.hpp"
+#include "iresearch/search/filters/nested.hpp"
 #include "iresearch/search/lead/node.hpp"
 #include "iresearch/search/scorers/make_window.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

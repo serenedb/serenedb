@@ -21,16 +21,16 @@
 #pragma once
 
 #include <array>
-#include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/analysis/text_tokenizer.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <memory>
 #include <span>
 #include <string>
 
 #include "executor.h"
-#include "index_dir.hpp"
+#include "tests/iresearch/index_dir.hpp"
 #include "line_source.h"
-#include "test_resources.hpp"
+#include "tests/iresearch/test_resources.hpp"
 
 namespace bench {
 

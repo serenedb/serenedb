@@ -25,7 +25,7 @@
 #include <tuple>
 #include <utility>
 
-#include "iresearch/search/detail/boolean_planner.hpp"
+#include "iresearch/search/boolean/planner.hpp"
 
 namespace irs::detail::builder {
 

@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/main/secret/secret.hpp>
+#include "server/catalog/secret/secret.hpp"
 
 namespace duckdb {
 

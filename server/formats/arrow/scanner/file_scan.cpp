@@ -2,14 +2,14 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/function/table/arrow.hpp"
-#include "iresearch/main/query_result.hpp"
-#include "iresearch/parallel/callback_async_task.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/formats/arrow/scan.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/execution/callback_async_task.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
-#include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
-#include "iresearch/arrow/ipc/stream_reader/ipc_file_stream_reader.hpp"
+#include "server/formats/arrow/scanner/file_scan.hpp"
+#include "server/formats/arrow/ipc/file_stream_reader.hpp"
 
 namespace duckdb {
 namespace ext_arrow {

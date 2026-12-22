@@ -22,12 +22,12 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/storage/shared_object_cache.hpp>
+#include "iresearch/io/cache/shared_object_cache.hpp"
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/analysis/text/dict/string_table.hpp"
+#include "iresearch/analysis/dict/string_table.hpp"
 
 namespace irs::analysis {
 

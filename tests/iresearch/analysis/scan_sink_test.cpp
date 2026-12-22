@@ -19,18 +19,18 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <functional>
-#include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/analysis/icu_text_tokenizer.hpp>
-#include <iresearch/analysis/ngram_tokenizer.hpp>
-#include <iresearch/analysis/normalizing_tokenizer.hpp>
-#include <iresearch/analysis/pipeline_tokenizer.hpp>
-#include <iresearch/analysis/split_by_non_alpha_tokenizer.hpp>
-#include <iresearch/analysis/stemming_tokenizer.hpp>
-#include <iresearch/analysis/stopwords_tokenizer.hpp>
-#include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/analysis/typed_tokenizer_impl.hpp>
+#include "iresearch/analysis/delimited_tokenizer.hpp"
+#include "iresearch/analysis/icu_text_tokenizer.hpp"
+#include "iresearch/analysis/ngram_tokenizer.hpp"
+#include "iresearch/analysis/normalizing_tokenizer.hpp"
+#include "iresearch/analysis/pipeline_tokenizer.hpp"
+#include "iresearch/analysis/split_by_non_alpha_tokenizer.hpp"
+#include "iresearch/analysis/stemming_tokenizer.hpp"
+#include "iresearch/analysis/stopwords_tokenizer.hpp"
+#include "iresearch/analysis/text_tokenizer.hpp"
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include <limits>
 #include <optional>
 #include <random>
@@ -40,11 +40,11 @@
 #include <utility>
 #include <vector>
 
-#include "bound_config.hpp"
-#include "mock_tokenizer.hpp"
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/bound_config.hpp"
+#include "tests/iresearch/mock_tokenizer.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 

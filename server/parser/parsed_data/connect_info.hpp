@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/parser/parsed_data/parse_info.hpp"
-#include "iresearch/parser/parsed_data/external_resource_options.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
+#include "server/parser/parsed_data/parse_info.hpp"
+#include "server/parser/parsed_data/external_resource_options.hpp"
+#include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
 

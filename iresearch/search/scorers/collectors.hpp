@@ -31,13 +31,13 @@
 #include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/search/detail/stats_arena.hpp"
+#include "iresearch/search/scorers/stats_arena.hpp"
 #include "iresearch/search/explain/stats.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {

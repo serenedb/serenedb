@@ -1,8 +1,8 @@
-#include "iresearch/common/multi_file/multi_file_adaptive_filter_cache.hpp"
+#include "server/formats/multi_file/adaptive_filter_cache.hpp"
 
-#include "iresearch/common/multi_file/base_file_reader.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/planner/table_filter_set.hpp"
+#include "server/formats/multi_file/base_file_reader.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/filter/set.hpp"
 
 namespace duckdb {
 

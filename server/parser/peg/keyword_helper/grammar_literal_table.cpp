@@ -1,9 +1,9 @@
-#include "iresearch/parser/peg/grammar_literal_table.hpp"
+#include "server/parser/peg/keyword_helper/grammar_literal_table.hpp"
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/parser/peg/matcher_token.hpp"
-#include "iresearch/parser/peg/parsed_grammar.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/parser/peg/matcher/token.hpp"
+#include "server/parser/peg/parsed_grammar.hpp"
 
 #include <absl/strings/ascii.h>
 

@@ -1,6 +1,6 @@
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/value_operations/value_operations.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "iresearch/types/hash.hpp"
+#include "iresearch/types/value_operations.hpp"
 
 namespace duckdb {
 

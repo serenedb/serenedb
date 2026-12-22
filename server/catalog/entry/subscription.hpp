@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <iresearch/parser/parsed_data/create_subscription_info.hpp>
+#include "server/parser/parsed_data/create_subscription_info.hpp"
 #include <memory>
 #include <span>
 #include <vector>
 
-#include "catalog/entry/replication_lsn.h"
+#include "server/catalog/entry/replication_lsn.hpp"
 
 namespace sdb::catalog {
 

@@ -7,8 +7,8 @@
 #include <absl/base/thread_annotations.h>
 #include <vector>
 
-#include "iresearch/iceberg/catalog/rest/api/catalog_api.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
+#include "server/remote/iceberg/rest/catalog_api.hpp"
+#include "server/remote/iceberg/catalog/schema_entry.hpp"
 
 namespace duckdb {
 struct CreateSchemaInfo;

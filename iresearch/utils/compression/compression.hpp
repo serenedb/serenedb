@@ -24,18 +24,18 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <iresearch/common/serializer/binary_deserializer.hpp>
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
 #include <limits>
 #include <memory>
 #include <span>
 #include <vector>
 
-#include "iresearch/types.hpp"
-#include "iresearch/utils/parallel_for.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs::compression {
 

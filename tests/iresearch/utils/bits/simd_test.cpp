@@ -29,16 +29,16 @@
 #include <cstdint>
 #include <cstdlib>
 #include <initializer_list>
-#include <iresearch/utils/cpu_features.hpp>
-#include <iresearch/utils/simd.hpp>
+#include "iresearch/utils/system/cpu_features.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 #include <limits>
 #include <random>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
-#include "static_init_features.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/utils/static_init_features.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

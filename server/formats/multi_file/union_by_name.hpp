@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <vector>
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/multi_file/base_file_reader.hpp"
-#include "iresearch/common/multi_file/multi_file_options.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "server/formats/multi_file/base_file_reader.hpp"
+#include "server/formats/multi_file/options.hpp"
 
 namespace duckdb {
 struct MultiFileReader;

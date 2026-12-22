@@ -1,5 +1,5 @@
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_manager.hpp"
-#include "iresearch/main/attached_database.hpp"
+#include "server/remote/iceberg/transaction/manager.hpp"
+#include "server/database/attached_database.hpp"
 
 namespace duckdb {
 

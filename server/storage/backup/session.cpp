@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "backup/backup_session.h"
+#include "server/storage/backup/session.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -27,25 +27,25 @@
 #include <absl/strings/str_cat.h>
 #include <absl/time/clock.h>
 
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <optional>
 #include <span>
 #include <utility>
 
-#include "backup/backup_label.h"
-#include "backup/commit_gate.h"
-#include "backup/pg_control.h"
-#include "catalog/boot.h"
-#include "catalog/cluster.h"
-#include "catalog/database_directory.h"
-#include "catalog/log.h"
-#include "catalog/pins.h"
-#include "catalog/transaction.h"
+#include "server/storage/backup/label.hpp"
+#include "server/storage/backup/commit_gate.hpp"
+#include "server/storage/backup/pg_control.hpp"
+#include "server/catalog/store/boot.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/store/database_directory.hpp"
+#include "server/catalog/store/log.hpp"
+#include "server/catalog/store/pins.hpp"
+#include "server/catalog/store/transaction.hpp"
 
 namespace sdb::backup {
 namespace {

@@ -24,17 +24,17 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/catalog/catalog.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/database/engine.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/manager.hpp"
+#include "server/database/runtime.hpp"
 #include <optional>
 #include <thread>
 
-#include "app/embedded.h"
+#include "server/app/embedded.hpp"
 
 namespace {
 

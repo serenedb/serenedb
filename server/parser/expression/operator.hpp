@@ -11,7 +11,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/parser/parsed_expression.hpp"
+#include "server/parser/parsed_expression.hpp"
 #include <vector>
 
 namespace duckdb {

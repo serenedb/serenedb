@@ -1,4 +1,4 @@
-#include "iresearch/iceberg/planning/scan_plan/iceberg_scan_statistics.hpp"
+#include "server/remote/iceberg/planning/scan_statistics.hpp"
 
 namespace duckdb {
 

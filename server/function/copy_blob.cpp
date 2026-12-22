@@ -1,10 +1,10 @@
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/formats/copy_options.hpp"
-#include "iresearch/formats/copy_rows_writer.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/function/copy_function.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/formats/copy/options.hpp"
+#include "server/formats/copy/rows_writer.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/copy_function.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 

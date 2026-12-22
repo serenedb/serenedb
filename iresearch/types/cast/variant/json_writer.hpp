@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/json_document.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include <optional>
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/timestamp_tz_text.hpp"
-#include "iresearch/common/types/variant.hpp"
-#include "iresearch/common/types/variant_iterator.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/timestamp_tz_text.hpp"
+#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/types/variant/iterator.hpp"
 
 namespace duckdb {
 

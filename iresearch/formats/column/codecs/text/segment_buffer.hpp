@@ -21,12 +21,12 @@
 #pragma once
 
 #include <cstddef>
-#include <iresearch/storage/buffer_manager.hpp>
+#include "iresearch/io/buffer/manager.hpp"
 #include <memory>
 #include <string_view>
 #include <type_traits>
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::codecs::text {
 

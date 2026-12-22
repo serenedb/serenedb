@@ -1,9 +1,9 @@
-#include "iresearch/common/serializer/async_file_writer.hpp"
+#include "server/formats/copy/async_file_writer.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 #include <cstring>
 

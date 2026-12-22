@@ -22,18 +22,18 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/catalog/default/default_types.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/parser/parsed_data/create_macro_info.hpp>
-#include <iresearch/parser/parsed_data/create_view_info.hpp>
-#include <iresearch/parser/parser.hpp>
+#include "server/catalog/entry/view.hpp"
+#include "server/catalog/system/default_types.hpp"
+#include "server/catalog/permissions.hpp"
+#include "server/database/database.hpp"
+#include "server/parser/parsed_data/create_macro_info.hpp"
+#include "server/parser/parsed_data/create_view_info.hpp"
+#include "server/parser/parser.hpp"
 #include <span>
 #include <string_view>
 
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/oids.h"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/oids.hpp"
 
 namespace sdb::pg {
 

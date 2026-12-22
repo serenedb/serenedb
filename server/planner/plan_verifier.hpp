@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/execution/column_binding_resolver.hpp"
-#include "iresearch/planner/logical_plan_verification_result.hpp"
+#include "server/execution/column_binding_resolver.hpp"
+#include "server/planner/plan_verification_result.hpp"
 
 namespace duckdb {
 

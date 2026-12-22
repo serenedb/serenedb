@@ -28,7 +28,7 @@
 #include <string>
 #include <string_view>
 
-#include "server/utils/unique_id.h"
+#include "iresearch/utils/unique_id.hpp"
 
 namespace sdb::backup {
 

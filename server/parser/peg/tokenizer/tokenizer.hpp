@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/parser/peg/keyword_helper.hpp"
-#include "iresearch/parser/peg/token_type.hpp"
-#include "iresearch/parser/peg/matcher_token.hpp"
+#include "server/parser/peg/keyword_helper/keyword_helper.hpp"
+#include "server/parser/peg/token_type.hpp"
+#include "server/parser/peg/matcher/token.hpp"
 
 #include <absl/strings/ascii.h>
 

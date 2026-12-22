@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/utils/command.hpp>
+#include "server/app/command_registry.hpp"
 #include <string_view>
 
-#include "iresearch/host.hpp"
-#include "iresearch/tests_shared.hpp"
+#include "tests/iresearch/host.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace sdb::test {
 namespace {

@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/output_type.hpp"
-#include "iresearch/common/progress_bar/progress_bar.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/session/output_type.hpp"
+#include "server/session/progress/bar.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/enums/metric_type.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "server/session/profiler/metric_type.hpp"
 #include <set>
 #include "iresearch/main/profiler/metrics.hpp"
 

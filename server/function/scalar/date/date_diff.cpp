@@ -1,11 +1,11 @@
 #include "iresearch/core_functions/scalar/date_functions.hpp"
-#include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/operator/subtract.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/vector_operations/ternary_executor.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/vector/executor/ternary.hpp"
 
 #include <absl/strings/ascii.h>
 #include <magic_enum/magic_enum.hpp>

@@ -1,11 +1,11 @@
-#include "iresearch/parser/expression/columnref_expression.hpp"
+#include "server/parser/expression/columnref.hpp"
 
 #include <absl/strings/str_join.h>
 
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/planner/binding_alias.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/types/hash.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/planner/binding_alias.hpp"
+#include "server/parser/keyword_helper.hpp"
 
 namespace duckdb {
 

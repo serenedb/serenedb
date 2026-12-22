@@ -9,7 +9,7 @@
 #pragma once
 
 #include <bitset>
-#include "iresearch/formats/csv_scan.hpp"
+#include "server/formats/csv/scan.hpp"
 
 namespace duckdb {
 

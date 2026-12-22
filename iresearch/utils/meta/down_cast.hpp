@@ -21,7 +21,7 @@
 
 #pragma once
 
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/utils/debug/assert.hpp"
 #include <memory>
 #include <type_traits>
 #include <utility>

@@ -1,15 +1,15 @@
-#include "iresearch/json/json_scan.hpp"
-#include "iresearch/formats/copy_options.hpp"
-#include "iresearch/common/bind_helpers.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/query_result.hpp"
+#include "server/formats/json/scan.hpp"
+#include "server/formats/copy/options.hpp"
+#include "server/planner/bind_helpers.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/result/query_result.hpp"
 
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/json/json_structure.hpp"
-#include "iresearch/json/json_transform.hpp"
-#include "iresearch/common/multi_file/multi_file_list.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "server/formats/json/structure.hpp"
+#include "server/formats/json/transform.hpp"
+#include "server/formats/multi_file/list.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>

@@ -1,5 +1,5 @@
-#include "iresearch/function/pragma_function.hpp"
-#include "iresearch/common/sql_identifier.hpp"
+#include "server/function/pragma_function.hpp"
+#include "iresearch/types/sql_identifier.hpp"
 
 #include <absl/strings/str_cat.h>
 

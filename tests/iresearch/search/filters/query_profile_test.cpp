@@ -22,20 +22,20 @@
 
 #include <array>
 #include <bit>
-#include <iresearch/search/detail/table_filter.hpp>
-#include <iresearch/search/fill/node.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/query_profile.hpp>
-#include <iresearch/search/lead/node.hpp>
-#include <iresearch/search/probe/node.hpp>
-#include <iresearch/search/scorers/all_docs_score.hpp>
-#include <iresearch/search/scorers/score_provider.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/search/plan/table_filter.hpp"
+#include "iresearch/search/fill/node.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/query_profile.hpp"
+#include "iresearch/search/lead/node.hpp"
+#include "iresearch/search/probe/node.hpp"
+#include "iresearch/search/scorers/all_docs_score.hpp"
+#include "iresearch/search/scorers/score_provider.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <typeinfo>
 #include <utility>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 #include <absl/synchronization/mutex.h>
 #include <set>
-#include "iresearch/execution/physical_operator.hpp"
+#include "server/execution/operator.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/parallel/executor_task.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "server/execution/pipeline/executor_task.hpp"
 
 namespace duckdb {
 

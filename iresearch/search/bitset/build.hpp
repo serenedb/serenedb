@@ -35,12 +35,12 @@
 #include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/search/detail/bitset_storage.hpp"
-#include "iresearch/search/detail/enc_buf.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/bitset/storage.hpp"
+#include "iresearch/search/leaf/enc_buf.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

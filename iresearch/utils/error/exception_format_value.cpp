@@ -1,12 +1,12 @@
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/string_format.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/uhugeint.hpp"
-#include "iresearch/common/types/string.hpp"
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "iresearch/utils/error/string_format.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/types/string.hpp"
+#include "iresearch/types/identifier.hpp"
 
 #include <absl/strings/match.h>
 

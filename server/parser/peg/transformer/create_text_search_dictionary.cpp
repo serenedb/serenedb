@@ -1,10 +1,10 @@
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/parsed_data/create_tokenizer_info.hpp"
-#include "iresearch/parser/statement/create_statement.hpp"
-#include "iresearch/parser/statement/drop_statement.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/exception.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/parsed_data/create_tokenizer_info.hpp"
+#include "server/parser/statement/create.hpp"
+#include "server/parser/statement/drop.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

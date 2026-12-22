@@ -1,8 +1,8 @@
-#include "iresearch/function/scalar/variant_path_function.hpp"
+#include "server/function/scalar/variant/path_function.hpp"
 #include "iresearch/function/scalar/variant_functions.hpp"
-#include "iresearch/function/scalar/variant_utils.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/storage/statistics/variant_stats.hpp"
+#include "iresearch/types/variant/utils.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/statistics/variant.hpp"
 
 namespace duckdb {
 

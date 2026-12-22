@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include "iresearch/search/detail/make.hpp"
-#include "iresearch/search/detail/make_query.hpp"
-#include "iresearch/search/filters/all_filter.hpp"
+#include "iresearch/search/plan/make.hpp"
+#include "iresearch/search/plan/make_query.hpp"
+#include "iresearch/search/filters/all.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 
 namespace irs::detail {

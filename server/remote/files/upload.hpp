@@ -23,11 +23,11 @@
 #include <absl/crc/crc32c.h>
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/httpfs/store.hpp>
-#include <iresearch/parallel/task_executor.hpp>
-#include <iresearch/storage/buffer/buffer_handle.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/remote/files/store.hpp"
+#include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/io/buffer/handle.hpp"
 #include <memory>
 #include <string>
 #include <vector>

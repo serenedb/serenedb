@@ -1,11 +1,11 @@
-#include "iresearch/optimizer/rule/predicate_factoring.hpp"
+#include "server/optimizer/rule/predicate_factoring.hpp"
 
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/parser/expression_map.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/parser/expression_map.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/column_binding_map.hpp"
 
 #include <absl/algorithm/container.h>
 

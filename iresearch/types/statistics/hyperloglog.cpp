@@ -1,8 +1,8 @@
-#include "iresearch/common/types/hyperloglog.hpp"
+#include "iresearch/types/statistics/hyperloglog.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
 
 #include <math.h>
 

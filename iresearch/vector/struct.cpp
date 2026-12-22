@@ -1,11 +1,11 @@
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/enums/vector_type.hpp"
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/dictionary_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/union_vector.hpp"
-#include "iresearch/common/vector/variant_vector.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/type.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/union.hpp"
+#include "iresearch/vector/variant.hpp"
+#include "iresearch/vector/iterator.hpp"
 
 namespace duckdb {
 

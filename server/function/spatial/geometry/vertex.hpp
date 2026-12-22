@@ -1,8 +1,8 @@
 #pragma once
 
 #include <cmath>
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/assert.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 
 namespace duckdb {
 

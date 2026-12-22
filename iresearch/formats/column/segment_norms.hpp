@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <iresearch/common/serializer/binary_deserializer.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include <memory>
 #include <span>
 
@@ -29,7 +29,7 @@
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/lazy.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 
 namespace irs {
 

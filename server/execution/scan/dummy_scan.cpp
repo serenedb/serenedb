@@ -1,5 +1,5 @@
-#include "iresearch/execution/operator/scan/physical_dummy_scan.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
+#include "server/execution/scan/dummy_scan.hpp"
+#include "iresearch/vector/flat.hpp"
 
 namespace duckdb {
 

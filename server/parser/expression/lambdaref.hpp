@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
 

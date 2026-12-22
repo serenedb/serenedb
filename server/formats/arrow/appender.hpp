@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/arrow/arrow_converter.hpp"
-#include "iresearch/common/arrow/arrow.hpp"
+#include "server/formats/arrow/converter.hpp"
+#include "server/formats/arrow/arrow.hpp"
 
 namespace duckdb {
 

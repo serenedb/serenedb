@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-#include "tokenizer_fuzz_specs.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_specs.hpp"
 
 namespace tests::fuzz {
 

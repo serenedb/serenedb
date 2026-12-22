@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/main/connection.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/main/query_result.hpp"
-#include "iresearch/main/query_result_stream.hpp"
-#include "iresearch/main/appender.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/database.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
+#include "server/session/appender.hpp"

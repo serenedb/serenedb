@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/search/detail/compiled_phrase.hpp"
+#include "iresearch/search/match/compiled_phrase.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/overload.h>
@@ -28,7 +28,7 @@
 #include <span>
 #include <utility>
 
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 namespace {

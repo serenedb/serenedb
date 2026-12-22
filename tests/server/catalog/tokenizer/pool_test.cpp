@@ -20,16 +20,16 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/analysis/tokenizer_pool.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
-#include <iresearch/storage/object_cache.hpp>
-#include <iresearch/storage/shared_object_cache.hpp>
+#include "iresearch/analysis/keyword_tokenizer.hpp"
+#include "server/catalog/tokenizer/pool.hpp"
+#include "server/database/engine.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
 #include <vector>
 
-#include "app/embedded.h"
+#include "server/app/embedded.hpp"
 
 namespace sdb {
 namespace {

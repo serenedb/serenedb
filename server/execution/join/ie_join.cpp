@@ -1,23 +1,23 @@
-#include "iresearch/execution/ie_join_union.hpp"
-#include "iresearch/execution/operator/join/physical_iejoin.hpp"
+#include "server/execution/join/ie_join_union.hpp"
+#include "server/execution/join/ie_join.hpp"
 
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/common/row_operations/row_operations.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parallel/event.hpp"
-#include "iresearch/parallel/meta_pipeline.hpp"
-#include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/utils/bits/count_zeros.hpp"
+#include "server/execution/collection/row_operations.hpp"
+#include "iresearch/utils/sort/key.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/session/client_context.hpp"
+#include "server/execution/pipeline/event.hpp"
+#include "server/execution/pipeline/meta_pipeline.hpp"
+#include "server/execution/thread_context.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/reference.hpp"
 
 #include <utility>
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/column/column_data_scan_states.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/collection/column_data_scan_states.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 #include <absl/algorithm/container.h>
 

@@ -1,12 +1,12 @@
-#include "iresearch/catalog/job_schedule.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/parsed_data/create_job_info.hpp"
-#include "iresearch/parser/statement/execute_job_statement.hpp"
-#include "iresearch/parser/statement/explain_statement.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression_binder/constant_binder.hpp"
-#include "iresearch/planner/operator/logical_execute_job.hpp"
+#include "server/catalog/job_schedule.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/parsed_data/create_job_info.hpp"
+#include "server/parser/statement/execute_job.hpp"
+#include "server/parser/statement/explain.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression_binder/constant.hpp"
+#include "server/planner/operator/execute_job.hpp"
 
 namespace duckdb {
 

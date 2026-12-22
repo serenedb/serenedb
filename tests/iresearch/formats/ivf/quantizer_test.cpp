@@ -24,16 +24,16 @@
 #include <cstring>
 #include <functional>
 #include <iostream>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/core_functions/array_kernels.hpp>
-#include <iresearch/formats/hnsw/hnsw_bases.hpp>
-#include <iresearch/formats/ivf/clustering.hpp>
-#include <iresearch/formats/ivf/quantizer.hpp>
-#include <iresearch/formats/ivf/quantizers/common.hpp>
-#include <iresearch/index/vector_distance.hpp>
-#include <iresearch/search/scorers/score_function.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/formats/ivf/clustering.hpp"
+#include "iresearch/formats/ivf/quantizer.hpp"
+#include "iresearch/formats/ivf/quantizers/common.hpp"
+#include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -42,8 +42,8 @@
 #include <utility>
 #include <vector>
 
-#include "memory_output.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/memory_output.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 using namespace irs;
 

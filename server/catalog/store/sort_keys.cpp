@@ -18,20 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/sort_keys.h"
+#include "server/catalog/store/sort_keys.hpp"
 
-#include <iresearch/common/enums/order_type.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/planner/expression_binder.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/sort/order_type.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/database/config.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression_binder.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
-#include "connector/column_id.h"
+#include "server/catalog/column_id.hpp"
 
 namespace sdb::catalog {
 

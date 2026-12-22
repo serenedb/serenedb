@@ -1,10 +1,10 @@
-#include "iresearch/planner/logical_operator_visitor.hpp"
+#include "server/planner/operator/visitor.hpp"
 
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/planner/expression/list.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/list.hpp"
-#include "iresearch/planner/subquery/column_binding_layout.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "server/planner/expression/list.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/list.hpp"
+#include "server/planner/subquery/column_binding_layout.hpp"
 
 namespace duckdb {
 

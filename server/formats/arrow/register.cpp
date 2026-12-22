@@ -1,12 +1,12 @@
-#include "iresearch/duckdb.hpp"
+#include "server/database/engine.hpp"
 
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/arrow/table_function/arrow_kv_metadata.hpp"
-#include "iresearch/arrow/table_function/read_arrow.hpp"
-#include "iresearch/arrow/table_function/scan_arrow_ipc.hpp"
-#include "iresearch/arrow/write_arrow_stream.hpp"
-#include "iresearch/arrow/writer/to_arrow_ipc.hpp"
-#include "iresearch/main/builtins.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/formats/arrow/scanner/kv_metadata.hpp"
+#include "server/formats/arrow/scanner/read_arrow.hpp"
+#include "server/formats/arrow/scanner/scan_arrow_ipc.hpp"
+#include "server/formats/arrow/writer/write_arrow_stream.hpp"
+#include "server/formats/arrow/writer/to_arrow_ipc.hpp"
+#include "server/database/builtins.hpp"
 
 namespace duckdb {
 

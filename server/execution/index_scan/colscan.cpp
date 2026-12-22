@@ -19,12 +19,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <iresearch/index/docs_mask/docs_mask.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/index/docs_mask/docs_mask.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
-#include "connector/full_scanner.h"
-#include "connector/scan/scan_state.h"
+#include "server/storage/full_scanner.hpp"
+#include "server/execution/index_scan/state.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -29,8 +29,8 @@
 #include <string_view>
 #include <vector>
 
-#include "network/ada_re2_provider.h"
-#include "network/http/handler.h"
+#include "server/network/ada_re2_provider.hpp"
+#include "server/network/http/handler.hpp"
 
 namespace sdb::network {
 

@@ -22,15 +22,15 @@
 
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/types/hash.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/execution/aggregate_hashtable.hpp>
-#include <iresearch/main/client_context.hpp>
+#include "iresearch/types/hash.hpp"
+#include "server/database/engine.hpp"
+#include "server/execution/aggregate/hashtable.hpp"
+#include "server/session/client_context.hpp"
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "app/embedded.h"
+#include "server/app/embedded.hpp"
 
 namespace {
 

@@ -1,9 +1,9 @@
-#include "iresearch/formats/copy_fields.hpp"
+#include "server/formats/csv/fields.hpp"
 
-#include "iresearch/common/likely.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/types/blob.hpp"
-#include "iresearch/formats/byte_escaper.hpp"
+#include "iresearch/utils/likely.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/blob.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
 
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>

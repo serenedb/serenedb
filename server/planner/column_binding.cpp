@@ -1,5 +1,5 @@
-#include "iresearch/planner/column_binding.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "server/planner/column_binding.hpp"
+#include "server/planner/expression/expression.hpp"
 
 #include <absl/strings/str_cat.h>
 

@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include <utility>
 #include <set>
 #include <vector>
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/utils/error/parser_exception.hpp"
 
 #include <absl/base/attributes.h>
 #include <absl/hash/internal/hash.h>

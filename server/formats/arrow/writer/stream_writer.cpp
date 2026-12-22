@@ -1,12 +1,12 @@
-#include "iresearch/arrow/writer/arrow_stream_writer.hpp"
+#include "server/formats/arrow/writer/stream_writer.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/arrow/arrow_schema_util.hpp"
-#include "iresearch/arrow/ipc/file_format.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/formats/arrow/schema_util.hpp"
+#include "server/formats/arrow/ipc/file_format.hpp"
 
 #include <absl/strings/str_cat.h>
 

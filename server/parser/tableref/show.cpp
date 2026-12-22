@@ -1,5 +1,5 @@
-#include "iresearch/parser/tableref/showref.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include "server/parser/tableref/show.hpp"
+#include "server/parser/keyword_helper.hpp"
 
 #include <absl/strings/str_cat.h>
 

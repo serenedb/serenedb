@@ -19,9 +19,9 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cstdint>
-#include <iresearch/utils/huge_page_allocator.hpp>
+#include "iresearch/utils/memory/huge_page_allocator.hpp"
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

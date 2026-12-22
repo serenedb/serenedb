@@ -1,11 +1,11 @@
-#include "iresearch/main/appender.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/function/table/read_csv.hpp"
-#include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/parser/parsed_data/create_type_info.hpp"
+#include "server/session/appender.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
+#include "server/formats/csv/read_csv.hpp"
+#include "server/formats/csv/rejects_table.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/parser/parsed_data/create_type_info.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

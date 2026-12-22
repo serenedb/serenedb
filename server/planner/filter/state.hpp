@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/planner/table_filter.hpp"
-#include "iresearch/common/enums/filter_reorder.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "server/planner/filter/table_filter.hpp"
+#include "server/planner/filter/reorder.hpp"
+#include "server/execution/expression/executor.hpp"
 #include "iresearch/formats/column/filter_selection.hpp"
 #include <memory>
 #include <vector>

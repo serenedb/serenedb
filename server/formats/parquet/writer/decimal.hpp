@@ -10,11 +10,11 @@
 
 #include <string>
 
-#include "iresearch/parquet/writer/primitive_column_writer.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "server/formats/parquet/writer/primitive.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include <memory>
 #include <vector>
-#include "iresearch/parquet/writer/parquet_write_stats.hpp"
+#include "server/formats/parquet/writer/stats.hpp"
 
 namespace duckdb {
 class ColumnWriterPageState;

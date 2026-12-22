@@ -1,6 +1,6 @@
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_create_secret.hpp"
-#include "iresearch/execution/operator/helper/physical_create_secret.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/create_secret.hpp"
+#include "server/execution/command/create_secret.hpp"
 
 namespace duckdb {
 

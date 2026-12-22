@@ -13,8 +13,8 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <optional>
 #include <memory>
 

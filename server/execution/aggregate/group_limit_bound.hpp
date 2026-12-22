@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/sorting/sort_key_boundary.hpp"
-#include "iresearch/execution/aggregate_hashtable.hpp"
-#include "iresearch/planner/group_limit.hpp"
+#include "server/execution/sort/key_boundary.hpp"
+#include "server/execution/aggregate/hashtable.hpp"
+#include "server/planner/group_limit.hpp"
 
 namespace duckdb {
 

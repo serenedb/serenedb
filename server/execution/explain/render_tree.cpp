@@ -1,9 +1,9 @@
-#include "iresearch/common/render_tree.hpp"
-#include "iresearch/main/profiler/profiling_node.hpp"
-#include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
-#include "iresearch/execution/operator/join/physical_delim_join.hpp"
-#include "iresearch/execution/operator/scan/physical_positional_scan.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/execution/explain/render_tree.hpp"
+#include "server/session/profiler/profiling_node.hpp"
+#include "server/execution/aggregate/hash_aggregate.hpp"
+#include "server/execution/join/delim_join.hpp"
+#include "server/execution/scan/positional_scan.hpp"
+#include "server/planner/operator/operator.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

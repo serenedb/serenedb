@@ -20,15 +20,15 @@
 
 #pragma once
 
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include <span>
 #include <tuple>
 #include <type_traits>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/search/detail/conjunction_leaves.hpp"
-#include "iresearch/search/detail/ngram_matcher.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/leaf/conjunction.hpp"
+#include "iresearch/search/match/ngram_matcher.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

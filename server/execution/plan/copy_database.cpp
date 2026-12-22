@@ -1,6 +1,6 @@
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_copy_database.hpp"
-#include "iresearch/execution/operator/persistent/physical_copy_database.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/copy_database.hpp"
+#include "server/execution/copy/copy_database.hpp"
 
 namespace duckdb {
 

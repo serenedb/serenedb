@@ -1,7 +1,7 @@
 #pragma once
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/basics.hpp"
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 struct TableAlias {
 	Identifier name;

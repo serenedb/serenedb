@@ -1,11 +1,11 @@
-#include "iresearch/main/settings.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/catalog/permissions.hpp"
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/config.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/search_path.hpp"
+#include "server/catalog/permissions.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/config.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

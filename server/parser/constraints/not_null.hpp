@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/parser/constraint.hpp"
+#include "server/parser/constraint.hpp"
 
 namespace duckdb {
 

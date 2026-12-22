@@ -1,15 +1,15 @@
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/main/connection.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/parser/column_definition.hpp"
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/parser/constraints/not_null_constraint.hpp"
-#include "iresearch/catalog/catalog.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/types/date.hpp"
+#include "server/parser/column_definition.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
+#include "server/parser/constraints/not_null.hpp"
+#include "server/catalog/catalog.hpp"
 
 #include <memory>
 #include <cstdint>

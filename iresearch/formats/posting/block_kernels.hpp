@@ -28,10 +28,10 @@
 #include <cstring>
 #include <utility>
 
-#include "iresearch/types.hpp"
-#include "iresearch/utils/bitpack.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/compression/bitpack.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 namespace irs::block_codec {
 

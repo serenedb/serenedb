@@ -21,9 +21,9 @@
 #include <benchmark/benchmark.h>
 
 #include <cstring>
-#include <iresearch/main/database.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include "server/database/database.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include <vector>
 
 namespace {

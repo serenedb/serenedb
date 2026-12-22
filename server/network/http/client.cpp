@@ -29,20 +29,20 @@
 #include <unistd.h>
 
 #include <cmath>
-#include <iresearch/common/enum_util.hpp>
-#include <iresearch/common/enums/http_status_code.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/random_engine.hpp>
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/http/client.hpp>
-#include <iresearch/logging/log_type.hpp>
-#include <iresearch/logging/logger.hpp>
-#include <iresearch/network/stream.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "iresearch/utils/meta/enum_util.hpp"
+#include "server/network/http/status_code.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/network/http/client.hpp"
+#include "server/database/logging/log_type.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/network/stream.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <thread>
 
 namespace irs::http {

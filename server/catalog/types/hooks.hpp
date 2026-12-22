@@ -23,10 +23,10 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/pg/catalog/builtin_types.hpp>
-#include <iresearch/pg/types/logical.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/catalog/types/builtin.hpp"
+#include "server/catalog/types/logical.hpp"
 #include <memory>
 #include <string>
 #include <string_view>

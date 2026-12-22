@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/pg_replication_client.h"
+#include "server/replication/client.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -32,49 +32,49 @@
 
 #include <algorithm>
 #include <chrono>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/types/column/column_data_collection.hpp>
-#include <iresearch/execution/operator/helper/physical_set.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
-#include <iresearch/parser/constraints/unique_constraint.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/parsed_data/alter_sequence_info.hpp>
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
-#include <iresearch/parser/statement/alter_statement.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/pg/types/pg_lsn.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/trigger.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/command/set.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/manager.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/parser/constraints/foreign_key.hpp"
+#include "server/parser/constraints/unique.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/parsed_data/alter_sequence_info.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
+#include "server/parser/statement/alter.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "server/function/types/pg_lsn.hpp"
+#include "server/planner/binder.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <optional>
 #include <string_view>
 #include <utility>
 
-#include "catalog/catalog.h"
-#include "catalog/entry/subscription.h"
-#include "catalog/transaction.h"
-#include "iresearch/utils/down_cast.hpp"
-#include "pg/connection_context.h"
-#include "pg/sql_utils.h"
-#include "replication/repl_source.h"
-#include "replication/settings.h"
-#include "replication/worker_slots.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/entry/subscription.hpp"
+#include "server/catalog/store/transaction.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/parser/sql_utils.hpp"
+#include "server/replication/repl_source.hpp"
+#include "server/replication/settings.hpp"
+#include "server/replication/worker_slots.hpp"
 
 namespace sdb::replication {
 namespace {

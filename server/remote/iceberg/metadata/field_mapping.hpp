@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/json_document.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/json/document.hpp"
 
 namespace duckdb {
 

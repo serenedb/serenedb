@@ -21,7 +21,7 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "merge_writer.hpp"
+#include "iresearch/index/merge/writer.hpp"
 
 #include <absl/cleanup/cleanup.h>
 
@@ -36,17 +36,17 @@
 #include "iresearch/formats/piece_fields.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/index/index_features.hpp"
-#include "iresearch/index/merge/merge_plan.hpp"
-#include "iresearch/index/merge/merge_work.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/merge/plan.hpp"
+#include "iresearch/index/merge/work.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/index/merge/merged_terms.tpp"
 #include "iresearch/index/merge/norms_unit.hpp"
 #include "iresearch/index/merge/postings_unit.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/store/storage.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 namespace {

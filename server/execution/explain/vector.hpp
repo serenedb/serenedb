@@ -20,16 +20,16 @@
 
 #pragma once
 
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/detail/vector_slots.hpp>
-#include <iresearch/search/explain/explanation.hpp>
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/match/vector_slots.hpp"
+#include "iresearch/search/explain/explanation.hpp"
 #include <optional>
 #include <string>
 #include <string_view>
 
-#include "connector/score_emit.h"
+#include "server/optimizer/search/score_emit.hpp"
 
 namespace sdb::connector {
 

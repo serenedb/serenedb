@@ -24,30 +24,30 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 
-#include <iresearch/analysis/text/term_view.hpp>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/analysis/typed_tokenizer_impl.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/detail/phrase_slop_matcher.hpp>
-#include <iresearch/search/filters/phrase_filter.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/utils/string/term_view.hpp"
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/match/phrase_slop_matcher.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <random>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "filter_test_case_base.hpp"
-#include "formats/column/test_cs_helpers.hpp"
-#include "index_dir.hpp"
-#include "insert_field.hpp"
-#include "phrase_families.hpp"
-#include "phrase_slop_run.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/search/match/phrase_families.hpp"
+#include "tests/iresearch/search/match/phrase_slop_run.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

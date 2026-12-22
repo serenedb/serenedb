@@ -27,9 +27,9 @@
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/numeric_utils.hpp>
-#include <iresearch/common/query_context.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/io/files/query_context.hpp"
 #include <memory>
 #include <span>
 #include <string>

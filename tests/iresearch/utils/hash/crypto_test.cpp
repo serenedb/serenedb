@@ -23,8 +23,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/utils/crypto_hash.hpp>
-#include <iresearch/utils/multi_buffer_hash.hpp>
+#include "iresearch/utils/hash/crypto.hpp"
+#include "iresearch/utils/hash/multi_buffer.hpp"
 #include <random>
 #include <span>
 #include <string>

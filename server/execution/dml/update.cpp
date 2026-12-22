@@ -18,37 +18,37 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_physical_search_update.h"
+#include "server/execution/dml/update.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/types/column/column_data_collection.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/planner/constraints/bound_not_null_constraint.hpp>
-#include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/parallel_for.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/database/config.hpp"
+#include "server/planner/constraints/not_null.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "catalog/entry/search_table.h"
-#include "catalog/transaction.h"
-#include "connector/column_id.h"
-#include "connector/primary_key.h"
-#include "connector/row_position_deduplicator.h"
-#include "connector/search_sink_rows.h"
-#include "search/engine.h"
-#include "search/search_table_changes.h"
-#include "search/store.h"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/store/transaction.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/storage/primary_key.hpp"
+#include "server/storage/row_position_deduplicator.hpp"
+#include "server/execution/index/sink_rows.hpp"
+#include "server/storage/engine.hpp"
+#include "server/storage/table_changes.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::connector {
 namespace {

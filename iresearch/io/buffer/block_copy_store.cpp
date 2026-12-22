@@ -1,11 +1,11 @@
-#include "iresearch/storage/block_copy_store.hpp"
+#include "iresearch/io/buffer/block_copy_store.hpp"
 
-#include "iresearch/common/checksum.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/storage/temporary_file_manager.hpp"
+#include "iresearch/utils/hash/checksum.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/buffer/temporary_file_manager.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

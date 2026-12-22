@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/pg/serialize.hpp>
+#include "server/formats/values/serialize.hpp"
 #include <string_view>
 #include <vector>
 

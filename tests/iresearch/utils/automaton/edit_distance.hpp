@@ -24,11 +24,11 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/small_vector.hpp>
-#include <iresearch/utils/levenshtein_utils.hpp>
-#include <iresearch/utils/string.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/small_vector.hpp"
+#include "iresearch/utils/automaton/levenshtein_utils.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <iterator>
 #include <numeric>
 #include <vector>

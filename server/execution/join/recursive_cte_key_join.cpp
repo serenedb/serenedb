@@ -1,11 +1,11 @@
-#include "iresearch/execution/operator/join/physical_recursive_cte_key_join.hpp"
+#include "server/execution/join/recursive_cte_key_join.hpp"
 
 #include <chrono>
-#include "iresearch/common/row_operations/row_operations.hpp"
-#include "iresearch/execution/aggregate_hashtable.hpp"
-#include "iresearch/execution/operator/set/physical_recursive_cte.hpp"
-#include "iresearch/execution/operator/set/physical_recursive_cte_state.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "server/execution/collection/row_operations.hpp"
+#include "server/execution/aggregate/hashtable.hpp"
+#include "server/execution/set/recursive_cte.hpp"
+#include "server/execution/set/recursive_cte_state.hpp"
+#include "server/planner/operator/comparison_join.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

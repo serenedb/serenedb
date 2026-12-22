@@ -1,13 +1,13 @@
-#include "iresearch/markdown/markdown_scalar_functions.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/markdown/markdown_types.hpp"
-#include "iresearch/markdown/markdown_utils.hpp"
-#include "iresearch/markdown/markdown_vector_writer.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "server/function/scalar/markdown/scalar_functions.hpp"
+#include "server/session/client_context.hpp"
+#include "server/formats/markdown/types.hpp"
+#include "server/formats/markdown/utils.hpp"
+#include "server/formats/markdown/vector_writer.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/planner/expression/function.hpp"
 
-#include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
-#include "iresearch/common/error_data.hpp"
+#include "server/parser/parsed_data/create_scalar_function_info.hpp"
+#include "iresearch/utils/error/data.hpp"
 
 #include <absl/container/btree_map.h>
 

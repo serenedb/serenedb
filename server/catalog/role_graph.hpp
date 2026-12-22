@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/catalog/acl.hpp"
-#include "iresearch/catalog/catalog_transaction.hpp"
-#include "iresearch/common/enums/role_capability.hpp"
+#include "server/catalog/acl.hpp"
+#include "server/catalog/transaction.hpp"
+#include "iresearch/io/files/role_capability.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 #include <absl/algorithm/container.h>

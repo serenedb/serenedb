@@ -18,15 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/progress_registry.h"
+#include "server/session/progress/registry.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/valid_checker.hpp>
-#include <iresearch/transaction/meta_transaction.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/types/timestamp.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/valid_checker.hpp"
+#include "server/session/transaction/meta.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace sdb::pg {
 

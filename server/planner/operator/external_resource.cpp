@@ -1,4 +1,4 @@
-#include "iresearch/planner/operator/logical_external_resource.hpp"
+#include "server/planner/operator/external_resource.hpp"
 
 namespace duckdb {
 

@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/fault_points.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
 #include <memory>
 #include <utility>
 

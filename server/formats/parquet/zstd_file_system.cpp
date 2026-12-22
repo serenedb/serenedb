@@ -1,16 +1,16 @@
-#include "iresearch/parquet/zstd_file_system.hpp"
+#include "server/formats/parquet/zstd_file_system.hpp"
 
 #include <exception>
 #include <utility>
 
 #include "zstd.h"
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/enums/file_compression_type.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/formats/block_codecs.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/io/files/compression_type.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
 #include <memory>
 #include <string>
 

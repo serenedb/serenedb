@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include "iresearch/common/local_file_system.hpp"
-#include "iresearch/common/multi_file/multi_file_list.hpp"
+#include "iresearch/io/files/local_file_system.hpp"
+#include "server/formats/multi_file/list.hpp"
 
 namespace duckdb {
 

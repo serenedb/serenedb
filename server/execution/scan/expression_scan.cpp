@@ -1,8 +1,8 @@
-#include "iresearch/execution/operator/scan/physical_expression_scan.hpp"
+#include "server/execution/scan/expression_scan.hpp"
 
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/thread_context.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 

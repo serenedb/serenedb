@@ -18,24 +18,24 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/analysis/wildcard_tokenizer.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/filters/wildcard_ngram_filter.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/analysis/wildcard_tokenizer.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/filters/wildcard_ngram.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <map>
 #include <ranges>
 #include <span>
 
-#include "filter_test_case_base.hpp"
-#include "formats/column/test_cs_helpers.hpp"
-#include "index_dir.hpp"
-#include "insert_field.hpp"
-#include "phrase_families.hpp"
-#include "tests_param.hpp"
-#include "tests_shared.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/search/match/phrase_families.hpp"
+#include "tests/iresearch/tests_param.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 

@@ -18,47 +18,47 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/view_fast_path.h"
+#include "server/planner/index/view_fast_path.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/strip.h>
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp>
-#include <iresearch/common/enums/file_compression_type.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/multi_file/multi_file_reader.hpp>
-#include <iresearch/common/multi_file/multi_file_states.hpp>
-#include <iresearch/common/multi_file/table_function_multi_file.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/function/function_binder.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/constraints/unique_constraint.hpp>
-#include <iresearch/parser/expression/cast_expression.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/expression/comparison_expression.hpp>
-#include <iresearch/parser/expression/function_expression.hpp>
-#include <iresearch/parser/parsed_data/create_view_info.hpp>
-#include <iresearch/parser/query_node/select_node.hpp>
-#include <iresearch/parser/result_modifier.hpp>
-#include <iresearch/parser/statement/select_statement.hpp>
-#include <iresearch/parser/tableref/basetableref.hpp>
-#include <iresearch/parser/tableref/table_function_ref.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression_binder/table_function_binder.hpp>
-#include <iresearch/planner/tableref/bound_at_clause.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/table_function.hpp"
+#include "iresearch/io/files/compression_type.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "server/formats/multi_file/states.hpp"
+#include "server/formats/multi_file/table_function.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/function/binder.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/constraints/unique.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/comparison.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/parsed_data/create_view_info.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/result_modifier.hpp"
+#include "server/parser/statement/select.hpp"
+#include "server/parser/tableref/base_table.hpp"
+#include "server/parser/tableref/table_function.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression_binder/table_function.hpp"
+#include "server/planner/tableref/at_clause.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include <iterator>
 
-#include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
+#include "server/remote/iceberg/planning/multi_file_list.hpp"
 
 namespace sdb::connector {
 namespace {

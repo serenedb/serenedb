@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/hash.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 

@@ -18,33 +18,33 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry_set.h"
+#include "server/catalog/store/entry_set.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
 #include <array>
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/role_entry.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_versions.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/catalog/schema_info.hpp>
-#include <iresearch/catalog/standard_entry.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/role.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/catalog/versions.hpp"
+#include "server/catalog/permissions.hpp"
+#include "server/catalog/schema_info.hpp"
+#include "server/catalog/standard_entry.hpp"
+#include "server/database/manager.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <ranges>
 #include <vector>
 
-#include "catalog/base_catalog.h"
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/entry/search_table.h"
-#include "catalog/transaction.h"
+#include "server/catalog/store/base_catalog.hpp"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/store/transaction.hpp"
 
 namespace sdb::catalog {
 namespace {

@@ -1,5 +1,5 @@
-#include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
-#include "iresearch/formats/value_parsers.hpp"
+#include "server/formats/csv/reader/sniffer.hpp"
+#include "server/formats/values/parsers.hpp"
 
 namespace duckdb {
 bool CSVSniffer::TryCastVector(Vector &parse_chunk_col, idx_t size, const LogicalType &sql_type) const {

@@ -18,20 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry/role.h"
+#include "server/catalog/entry/role_helpers.hpp"
 
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/pg/scram.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/permissions.hpp"
+#include "server/network/pg/auth/scram.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/session/settings/read.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <string_view>
 
-#include "network/credentials.h"
-#include "pg/catalog/oids.h"
-#include "pg/connection_context.h"
-#include "query/config.h"
+#include "server/network/credentials.hpp"
+#include "server/catalog/system/oids.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/config.hpp"
 
 namespace sdb::catalog {
 namespace {

@@ -9,7 +9,7 @@
 #pragma once
 
 #include <map>
-#include "iresearch/common/types/column/column_data_collection.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
 
 namespace duckdb {
 

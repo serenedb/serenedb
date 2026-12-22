@@ -8,17 +8,17 @@
 
 #pragma once
 
-#include "iresearch/avro/avro_binary.hpp"
-#include "iresearch/avro/avro_type.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/open_file_info.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/formats/pushed_filters.hpp"
-#include "iresearch/formats/row_input.hpp"
-#include "iresearch/formats/utf8_validation.hpp"
-#include "iresearch/planner/table_filter.hpp"
-#include "iresearch/planner/table_filter_state.hpp"
+#include "server/formats/avro/binary.hpp"
+#include "server/formats/avro/type.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "server/formats/pushed_filters.hpp"
+#include "server/formats/rows/input.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
+#include "server/planner/filter/table_filter.hpp"
+#include "server/planner/filter/state.hpp"
 
 #include <span>
 

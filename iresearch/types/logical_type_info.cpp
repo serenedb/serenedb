@@ -1,9 +1,9 @@
-#include "iresearch/common/logical_type_info.hpp"
-#include "iresearch/common/logical_type_info/enum_type_info.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/string_map_set.hpp"
+#include "iresearch/types/logical_type_info.hpp"
+#include "iresearch/types/enum_type_info.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
 
 #include <absl/strings/str_cat.h>
 

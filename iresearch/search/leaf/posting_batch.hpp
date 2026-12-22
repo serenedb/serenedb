@@ -30,16 +30,16 @@
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/detail/enc_buf.hpp"
-#include "iresearch/search/detail/posting_leaf.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
+#include "iresearch/search/leaf/enc_buf.hpp"
+#include "iresearch/search/leaf/posting_leaf.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

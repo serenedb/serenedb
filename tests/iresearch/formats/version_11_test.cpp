@@ -21,14 +21,14 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/index/norm.hpp>
+#include "iresearch/index/norm.hpp"
 #include <unordered_set>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "formats_test_case_base.hpp"
-#include "index_dir.hpp"
-#include "insert_field.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/formats/test_case_base.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

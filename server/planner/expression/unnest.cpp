@@ -1,7 +1,7 @@
-#include "iresearch/planner/expression/bound_unnest_expression.hpp"
+#include "server/planner/expression/unnest.hpp"
 
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/types/hash.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 #include <absl/strings/str_cat.h>
 

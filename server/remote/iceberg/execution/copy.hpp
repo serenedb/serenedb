@@ -1,11 +1,11 @@
 #pragma once
 
-#include "iresearch/planner/operator/logical_extension_operator.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
+#include "server/planner/operator/extension_operator.hpp"
+#include "server/execution/plan_generator.hpp"
 
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/metadata/table_schema.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
 
 namespace duckdb {
 

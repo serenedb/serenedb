@@ -1,21 +1,21 @@
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/spatial/modules/osm/osm_module.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/map.hpp"
+#include "server/function/spatial/osm.hpp"
 
-#include "iresearch/function/replacement_scan.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "server/function/replacement_scan.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/formats/block_codecs.hpp"
-#include "iresearch/formats/protobuf.hpp"
-#include "iresearch/spatial/spatial_types.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/tableref/table_function.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
+#include "server/formats/protobuf.hpp"
+#include "server/function/spatial/types.hpp"
 
-#include <iresearch/spatial/util/function_builder.hpp>
+#include "server/function/spatial/util/function_builder.hpp"
 
 namespace duckdb {
 

@@ -1,12 +1,12 @@
-#include "iresearch/execution/operator/aggregate/physical_perfecthash_aggregate.hpp"
+#include "server/execution/aggregate/perfect_hash_aggregate.hpp"
 
-#include "iresearch/execution/perfect_aggregate_hashtable.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/execution/aggregate/perfect_hashtable.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "server/session/client_context.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

@@ -1,14 +1,14 @@
 #pragma once
 
-#include "iresearch/common/multi_file/multi_file_list.hpp"
-#include "iresearch/common/file_system.hpp"
+#include "server/formats/multi_file/list.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include <absl/synchronization/mutex.h>
 
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
-#include "iresearch/iceberg/iceberg_options.hpp"
-#include "iresearch/iceberg/planning/iceberg_manifest_read_state.hpp"
-#include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_scan_info.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
+#include "server/remote/iceberg/options.hpp"
+#include "server/remote/iceberg/planning/manifest_read_state.hpp"
+#include "server/remote/iceberg/planning/snapshot_scan_info.hpp"
 
 namespace duckdb {
 

@@ -23,23 +23,23 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/formats/column/col_writer.hpp>
-#include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/formats/column/norm_reader.hpp>
-#include <iresearch/formats/column/norm_writer.hpp>
-#include <iresearch/formats/column/norms_writer.hpp>
-#include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/formats/norm_reader_impl.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_reader.hpp>
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/formats/column/col_writer.hpp"
+#include "iresearch/formats/column/writer.hpp"
+#include "iresearch/formats/column/norm_reader.hpp"
+#include "iresearch/formats/column/norm_writer.hpp"
+#include "iresearch/formats/column/norms_writer.hpp"
+#include "iresearch/formats/index/writer.hpp"
+#include "iresearch/formats/column/norm_reader_impl.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment/reader.hpp"
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index/merge/support/live_bytes.hpp"
-#include "index_dir.hpp"
-#include "memory_output.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index/merge/support/live_bytes.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/memory_output.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

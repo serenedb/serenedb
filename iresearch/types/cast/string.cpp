@@ -1,18 +1,18 @@
-#include "iresearch/common/vector/array_vector.hpp"
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/function/cast/vector_cast_helpers.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include <utility>
 #include <vector>
-#include "iresearch/function/cast/bound_cast_data.hpp"
-#include "iresearch/common/types/bignum.hpp"
-#include "iresearch/common/text_parse.hpp"
+#include "iresearch/types/cast/bound_data.hpp"
+#include "iresearch/types/bignum.hpp"
+#include "iresearch/types/text_parse.hpp"
 
 #include <absl/strings/str_cat.h>
 

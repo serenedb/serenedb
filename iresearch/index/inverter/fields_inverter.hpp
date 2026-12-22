@@ -41,10 +41,10 @@
 #include "iresearch/index/inverter/posting_log.hpp"
 #include "iresearch/index/inverter/term_dictionary.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/noncopyable.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

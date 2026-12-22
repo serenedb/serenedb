@@ -19,32 +19,32 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "storage/storage.h"
+#include "server/storage/storage.hpp"
 
 #include <absl/flags/flag.h>
 
 #include <exception>
 #include <filesystem>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/path.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/log.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/database.hpp"
+#include "server/database/manager.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/log/log.hpp"
 #include <string>
 #include <system_error>
 #include <utility>
 
-#include "backup/pg_control.h"
-#include "catalog/boot.h"
-#include "catalog/database_directory.h"
-#include "catalog/transaction.h"
-#include "network/pg/hba.h"
-#include "network/pg/ident_map.h"
-#include "server/utils/lifecycle.h"
+#include "server/storage/backup/pg_control.hpp"
+#include "server/catalog/store/boot.hpp"
+#include "server/catalog/store/database_directory.hpp"
+#include "server/catalog/store/transaction.hpp"
+#include "server/network/pg/auth/hba.hpp"
+#include "server/network/pg/auth/ident_map.hpp"
+#include "server/app/lifecycle.hpp"
 
 ABSL_FLAG(std::string, server_directory, "serenedb-data",
           "Path to the server directory. A positional argument, if given, "

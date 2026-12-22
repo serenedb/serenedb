@@ -24,15 +24,15 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/function/cast/cast_function_set.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/pg/types/cast.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/pg/types/mac.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/function/types/cast.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/function/types/mac.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <optional>
 #include <string>
 

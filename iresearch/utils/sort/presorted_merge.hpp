@@ -20,15 +20,15 @@
 
 #pragma once
 
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/helper.hpp"
 #include <memory>
-#include "iresearch/common/sorting/loser_tree.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/string_type.hpp"
+#include "iresearch/utils/sort/loser_tree.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/types/string_type.hpp"
 #include <span>
 #include <vector>
-#include "iresearch/function/create_sort_key.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
 
 #include <absl/container/fixed_array.h>
 

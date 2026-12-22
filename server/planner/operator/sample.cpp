@@ -1,4 +1,4 @@
-#include "iresearch/planner/operator/logical_sample.hpp"
+#include "server/planner/operator/sample.hpp"
 
 namespace duckdb {
 

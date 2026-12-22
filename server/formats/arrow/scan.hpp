@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/common/arrow/arrow_wrapper.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "server/function/table_function.hpp"
+#include "server/formats/arrow/wrapper.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 #include <absl/synchronization/mutex.h>
 #include <utility>
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/formats/pushed_filters.hpp"
-#include "iresearch/formats/utf8_validation.hpp"
-#include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/formats/pushed_filters.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
+#include "server/formats/arrow/table_schema.hpp"
 
 namespace duckdb {
 

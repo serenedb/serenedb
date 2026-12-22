@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/serializer/encoding_util.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
 #include <string>
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/parquet/thrift_compact_reader.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "server/formats/parquet/thrift/compact_reader.hpp"
 
 #include <cstring>
 #include <string_view>

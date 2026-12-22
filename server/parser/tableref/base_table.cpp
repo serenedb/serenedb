@@ -1,10 +1,10 @@
-#include "iresearch/parser/tableref/basetableref.hpp"
+#include "server/parser/tableref/base_table.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "server/parser/keyword_helper.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 namespace duckdb {
 

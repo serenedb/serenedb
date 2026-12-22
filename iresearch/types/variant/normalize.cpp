@@ -1,9 +1,9 @@
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/vector/variant_vector.hpp"
-#include "iresearch/common/types/variant_visitor.hpp"
-#include "iresearch/function/variant/variant_normalize.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/variant.hpp"
+#include "iresearch/types/variant/visitor.hpp"
+#include "iresearch/types/variant/normalize.hpp"
 
 namespace duckdb {
 

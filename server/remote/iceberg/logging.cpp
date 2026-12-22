@@ -1,4 +1,4 @@
-#include "iresearch/iceberg/iceberg_logging.hpp"
+#include "server/remote/iceberg/logging.hpp"
 
 namespace duckdb {
 

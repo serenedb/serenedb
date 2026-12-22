@@ -26,31 +26,31 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/common/operator/cast_operators.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/parsed_data/alter_subscription_info.hpp>
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
-#include <iresearch/parser/parsed_data/drop_info.hpp>
-#include <iresearch/pg/conninfo.hpp>
-#include <iresearch/pg/types/pg_lsn.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/manager.hpp"
+#include "server/parser/parsed_data/alter_subscription_info.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
+#include "server/parser/parsed_data/drop_info.hpp"
+#include "server/network/pg/conninfo.hpp"
+#include "server/function/types/pg_lsn.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <utility>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/entry/subscription.h"
-#include "catalog/transaction.h"
-#include "iresearch/utils/down_cast.hpp"
-#include "pg/connection_context.h"
-#include "pg/sql_utils.h"
-#include "replication/publisher_session.h"
-#include "replication/subscription_engine.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/entry/subscription.hpp"
+#include "server/catalog/store/transaction.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/parser/sql_utils.hpp"
+#include "server/replication/publisher_session.hpp"
+#include "server/replication/subscription_engine.hpp"
 
 namespace sdb::catalog {
 namespace {

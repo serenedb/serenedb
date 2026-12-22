@@ -1,9 +1,9 @@
-#include "iresearch/iceberg/core/metadata/puffin/iceberg_puffin_metadata.hpp"
+#include "server/remote/iceberg/metadata/puffin_metadata.hpp"
 
-#include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
-#include "iresearch/common/allocator.hpp"
+#include "server/remote/iceberg/rest/catalog_utils.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 
-#include "iresearch/common/json_document.hpp"
+#include "iresearch/utils/json/document.hpp"
 
 #include <absl/strings/str_cat.h>
 

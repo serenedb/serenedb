@@ -9,10 +9,10 @@
 #pragma once
 
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/parser/constraints/check_constraint.hpp"
-#include "iresearch/planner/bound_constraint.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/common/index_map.hpp"
+#include "server/parser/constraints/check.hpp"
+#include "server/planner/bound_constraint.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "iresearch/utils/containers/index_map.hpp"
 
 namespace duckdb {
 

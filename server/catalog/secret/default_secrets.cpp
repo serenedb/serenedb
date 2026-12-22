@@ -1,5 +1,5 @@
-#include "iresearch/main/secret/default_secrets.hpp"
-#include "iresearch/main/secret/secret_manager.hpp"
+#include "server/catalog/secret/default_secrets.hpp"
+#include "server/catalog/secret/manager.hpp"
 
 #include <absl/strings/ascii.h>
 

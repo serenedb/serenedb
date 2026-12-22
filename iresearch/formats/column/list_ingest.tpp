@@ -26,8 +26,8 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/string_type.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
 #include <string_view>
 #include <utility>
 

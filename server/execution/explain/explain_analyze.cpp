@@ -1,10 +1,10 @@
-#include "iresearch/execution/operator/helper/physical_explain_analyze.hpp"
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/tree_renderer.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/column/column_data_scan_states.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/query_profiler.hpp"
+#include "server/execution/explain/explain_analyze.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "server/execution/explain/tree_renderer/tree_renderer.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/collection/column_data_scan_states.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/profiler/query_profiler.hpp"
 
 namespace duckdb {
 

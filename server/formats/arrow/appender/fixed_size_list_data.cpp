@@ -1,6 +1,6 @@
-#include "iresearch/common/vector/array_vector.hpp"
-#include "iresearch/common/arrow/arrow_appender.hpp"
-#include "iresearch/common/arrow/appender/fixed_size_list_data.hpp"
+#include "iresearch/vector/array.hpp"
+#include "server/formats/arrow/appender.hpp"
+#include "server/formats/arrow/appender/fixed_size_list_data.hpp"
 
 namespace duckdb {
 

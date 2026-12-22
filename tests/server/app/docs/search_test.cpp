@@ -28,19 +28,19 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <iresearch/markdown/markdown_utils.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/formats/markdown/utils.hpp"
+#include "server/database/runtime.hpp"
 #include <ranges>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <vector>
 
-#include "connector/functions/markdown_render.h"
-#include "docs/builder/docs_data.h"
-#include "docs/docs_index_data.h"
-#include "docs/docs_search.h"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "server/function/scalar/markdown/render.hpp"
+#include "server/app/docs/builder/data.hpp"
+#include "server/app/docs/index_data.hpp"
+#include "server/app/docs/search.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace sdb::docs {
 namespace {

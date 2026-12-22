@@ -1,11 +1,11 @@
-#include "iresearch/common/opener_file_system.hpp"
-#include "iresearch/common/multi_file/multi_file_list.hpp"
-#include "iresearch/common/file_opener.hpp"
-#include "iresearch/common/memory_mapped_file.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/settings.hpp"
+#include "server/database/files/opener_file_system.hpp"
+#include "server/formats/multi_file/list.hpp"
+#include "iresearch/io/files/opener.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "server/database/config.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

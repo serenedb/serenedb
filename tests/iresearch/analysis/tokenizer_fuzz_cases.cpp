@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "tokenizer_fuzz_cases.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_cases.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
@@ -29,9 +29,9 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "tokenizer_fuzz_checks.hpp"
-#include "tokenizer_fuzz_corpus.hpp"
-#include "tokenizer_fuzz_mutator.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_checks.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_corpus.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_mutator.hpp"
 
 namespace tests::fuzz {
 namespace {

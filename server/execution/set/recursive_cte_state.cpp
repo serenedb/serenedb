@@ -1,11 +1,11 @@
-#include "iresearch/execution/operator/set/physical_recursive_cte_state.hpp"
+#include "server/execution/set/recursive_cte_state.hpp"
 
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/logging/log_type.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parallel/pipeline.hpp"
-#include "iresearch/parallel/pipeline_executor.hpp"
+#include "iresearch/utils/bits/count_zeros.hpp"
+#include "server/database/logging/log_type.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/session/client_context.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+#include "server/execution/pipeline/pipeline_executor.hpp"
 
 #include <absl/strings/str_cat.h>
 

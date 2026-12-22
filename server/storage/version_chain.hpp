@@ -26,12 +26,12 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/constants.hpp>
+#include "iresearch/utils/constants.hpp"
 #include <memory>
 #include <span>
 #include <vector>
 
-#include "catalog/walk.h"
+#include "server/catalog/store/walk.hpp"
 
 namespace sdb::search {
 

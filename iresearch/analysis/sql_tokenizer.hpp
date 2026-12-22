@@ -24,17 +24,17 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/types/vector_cache.hpp>
-#include <iresearch/common/vector_size.hpp>
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "iresearch/vector/size.hpp"
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 
 #include "iresearch/utils/noncopyable.hpp"
-#include "iresearch/utils/serializer.hpp"
-#include "tokenizer.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
 
 namespace duckdb {
 

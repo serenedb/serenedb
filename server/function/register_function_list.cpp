@@ -1,13 +1,13 @@
-#include "iresearch/catalog/default/default_types.hpp"
-#include "iresearch/parser/parsed_data/create_function_info.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/function/function_list.hpp"
-#include "iresearch/function/register_function_list_helper.hpp"
-#include "iresearch/parser/parsed_data/create_aggregate_function_info.hpp"
-#include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
-#include "iresearch/parser/parsed_data/create_window_function_info.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/catalog/catalog.hpp"
+#include "server/catalog/system/default_types.hpp"
+#include "server/parser/parsed_data/create_function_info.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/function/list.hpp"
+#include "server/function/register_function_list_helper.hpp"
+#include "server/parser/parsed_data/create_aggregate_function_info.hpp"
+#include "server/parser/parsed_data/create_scalar_function_info.hpp"
+#include "server/parser/parsed_data/create_window_function_info.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/catalog/catalog.hpp"
 
 namespace duckdb {
 

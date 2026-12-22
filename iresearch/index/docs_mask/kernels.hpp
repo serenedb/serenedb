@@ -26,11 +26,11 @@
 #include <bit>
 #include <cstdint>
 
-#include "iresearch/search/detail/window.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::docs_mask {

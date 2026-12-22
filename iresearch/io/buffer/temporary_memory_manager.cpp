@@ -1,8 +1,8 @@
-#include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/io/buffer/temporary_memory_manager.hpp"
 
 #include <map>
 #include <set>
-#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 #include <absl/algorithm/container.h>
 

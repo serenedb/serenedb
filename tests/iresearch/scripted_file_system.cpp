@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "scripted_file_system.hpp"
+#include "tests/iresearch/scripted_file_system.hpp"
 
 #include <absl/base/call_once.h>
 #include <signal.h>

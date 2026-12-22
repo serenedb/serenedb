@@ -10,9 +10,9 @@
 
 #include <span>
 
-#include "iresearch/common/vector/unified_vector_format.hpp"
-#include "iresearch/common/types/vector_buffer.hpp"
-#include "iresearch/common/vector_size.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/buffer.hpp"
+#include "iresearch/vector/size.hpp"
 
 namespace duckdb {
 
@@ -223,4 +223,4 @@ protected:
 
 } // namespace duckdb
 
-#include "iresearch/common/vector/vector_iterator.hpp"
+#include "iresearch/vector/iterator.hpp"

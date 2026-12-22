@@ -1,9 +1,9 @@
-#include "iresearch/spatial/modules/wkb/wkb_module.hpp"
+#include "server/function/spatial/wkb.hpp"
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/common/types/geometry.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "iresearch/types/geometry.hpp"
 
 namespace duckdb {
 namespace {

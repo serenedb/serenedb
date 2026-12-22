@@ -27,7 +27,7 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/helper.hpp>
+#include "iresearch/utils/helper.hpp"
 #include <limits>
 #include <span>
 #include <string>
@@ -38,13 +38,13 @@
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/numeric/bitpacking_blocks.hpp"
 #include "iresearch/formats/column/codecs/numeric/leaves.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_layout.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_values.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
+#include "iresearch/formats/column/codecs/numeric/layout.hpp"
+#include "iresearch/formats/column/codecs/numeric/values.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::codecs::numeric {

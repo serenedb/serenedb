@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/arrow/ipc/stream_factory.hpp"
-#include "iresearch/arrow/ipc/stream_reader/ipc_file_stream_reader.hpp"
+#include "server/formats/arrow/ipc/stream_factory.hpp"
+#include "server/formats/arrow/ipc/file_stream_reader.hpp"
 
-#include "iresearch/common/multi_file/table_function_multi_file.hpp"
+#include "server/formats/multi_file/table_function.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/function/table/arrow.hpp"
-#include "iresearch/parallel/async_result.hpp"
+#include "server/formats/arrow/scan.hpp"
+#include "server/execution/async_result.hpp"
 
 namespace duckdb {
 namespace ext_arrow {

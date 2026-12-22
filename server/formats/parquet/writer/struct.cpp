@@ -3,18 +3,18 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/parquet/writer/struct_column_writer.hpp"
-#include "iresearch/parquet/column_writer.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/formats/parquet/writer/struct.hpp"
+#include "server/formats/parquet/column_writer.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/vector/vector.hpp"
 #include <memory>
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/parquet/parquet_column_schema.hpp"
-#include "iresearch/parquet/parquet_writer.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/formats/parquet/column_schema.hpp"
+#include "server/formats/parquet/writer.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {

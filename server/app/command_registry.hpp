@@ -22,7 +22,7 @@
 
 #include <string_view>
 
-#include "iresearch/utils/registry.hpp"
+#include "iresearch/utils/meta/registry.hpp"
 
 namespace irs {
 

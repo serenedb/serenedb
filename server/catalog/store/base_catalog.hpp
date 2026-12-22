@@ -23,14 +23,14 @@
 #include <absl/functional/function_ref.h>
 
 #include <functional>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/common/enums/database_modification_type.hpp>
-#include <iresearch/main/attached_database.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/database/modification_type.hpp"
+#include "server/database/attached_database.hpp"
 #include <span>
 #include <string>
 
-#include "catalog/entry_set.h"
-#include "catalog/schema.h"
+#include "server/catalog/store/entry_set.hpp"
+#include "server/catalog/store/schema.hpp"
 
 namespace sdb::catalog {
 

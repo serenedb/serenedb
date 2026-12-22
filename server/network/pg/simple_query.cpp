@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/simple_query.h"
+#include "server/network/pg/simple_query.hpp"
 
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/parse_iterator.hpp>
+#include "server/session/client_context.hpp"
+#include "server/session/parse_iterator.hpp"
 #include <utility>
 
-#include "network/pg/protocol_state.h"
-#include "pg/connection_context.h"
+#include "server/network/pg/protocol_state.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::network::pg {
 

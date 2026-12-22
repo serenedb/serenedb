@@ -20,7 +20,7 @@
 /// @author Alexey Bakharew
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/snowball_stemmer.hpp"
+#include "iresearch/analysis/snowball_stemmer.hpp"
 
 #include "libstemmer.h"
 

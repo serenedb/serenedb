@@ -1,15 +1,15 @@
-#include "iresearch/iceberg/maintenance/maintenance_table_loader.hpp"
+#include "server/remote/iceberg/maintenance/table_loader.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/enums/on_entry_not_found.hpp"
-#include "iresearch/common/exception.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/on_entry_not_found.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
-#include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_schema_set.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_table_set.hpp"
+#include "server/remote/iceberg/catalog/schema_entry.hpp"
+#include "server/remote/iceberg/catalog/table_schema_version.hpp"
+#include "server/remote/iceberg/catalog/table.hpp"
+#include "server/remote/iceberg/catalog/catalog.hpp"
+#include "server/remote/iceberg/catalog/schema_set.hpp"
+#include "server/remote/iceberg/catalog/table_set.hpp"
 
 namespace duckdb {
 

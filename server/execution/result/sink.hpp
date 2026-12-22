@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/enums/result_lifetime.hpp"
-#include "iresearch/common/enums/result_ordering.hpp"
-#include "iresearch/execution/operator/helper/physical_result_collector.hpp"
+#include "server/session/result/lifetime.hpp"
+#include "server/session/result/ordering.hpp"
+#include "server/execution/result/collector.hpp"
 
 namespace duckdb {
 

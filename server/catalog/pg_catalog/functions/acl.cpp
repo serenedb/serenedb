@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/utils/acl.h"
+#include "server/catalog/system/acl.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
@@ -28,23 +28,23 @@
 #include <absl/strings/str_split.h>
 
 #include <array>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/catalog/column_acls.hpp>
-#include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/common/vector_operations/variadic_executor.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/shared.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/macro.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/type.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/catalog/column_acls.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "iresearch/vector/executor/variadic.hpp"
+#include "server/function/table_function.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/shared.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <limits>
 #include <optional>
 #include <span>
@@ -54,18 +54,18 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "connector/common.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/engine/builtin_functions.h"
-#include "pg/catalog/engine/registry.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/oids.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/execution/dml/insert_limits.hpp"
+#include "server/catalog/system/builtin.hpp"
+#include "server/catalog/system/builtin_functions.hpp"
+#include "server/catalog/system/registry.hpp"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/function_registry.hpp"
+#include "server/catalog/pg_catalog/functions/regproc.hpp"
+#include "server/catalog/system/oids.hpp"
+#include "server/catalog/system/columns.hpp"
+#include "server/catalog/system/lookup.hpp"
 
 using irs::pg::ACLITEM;
 using irs::pg::FindSystemObject;
@@ -91,7 +91,7 @@ struct DefaultAcl {
   AclMode owner;
 };
 
-#include "pg/catalog/generated/acl_defaults.gen.inc"
+#include "server/catalog/system/generated/acl_defaults.gen.inc"
 
 const DefaultAcl* FindDefaultAcl(std::string_view type) {
   const auto it = absl::c_find_if(kDefaultAcls, [&](const DefaultAcl& acl) {
@@ -820,7 +820,7 @@ constexpr PrivilegeKind kRolePrivileges{
   .type = CatalogType::ROLE_ENTRY,
 };
 
-#include "pg/catalog/generated/object_classes.gen.inc"
+#include "server/catalog/system/generated/object_classes.gen.inc"
 
 class ObjectAcls final : public duckdb::FunctionLocalState {
  public:

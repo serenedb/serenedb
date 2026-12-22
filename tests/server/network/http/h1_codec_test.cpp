@@ -27,8 +27,8 @@
 #include <string_view>
 #include <utility>
 
-#include "network/http/h1_codec.h"
-#include "server/utils/message_buffer.h"
+#include "server/network/http/h1_codec.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 using namespace sdb::network;
 

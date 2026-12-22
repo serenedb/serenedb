@@ -26,21 +26,21 @@
 #include <tuple>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/probe_leaves.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
-#include "iresearch/search/detail/window_set.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/plan/collect.hpp"
+#include "iresearch/search/leaf/probe.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
+#include "iresearch/search/bitset/window_set.hpp"
+#include "iresearch/search/bitset/with_mask.hpp"
 #include "iresearch/search/probe/boolean_sparse.hpp"
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/leaves.hpp"
 #include "iresearch/search/probe/make.hpp"
 #include "iresearch/search/probe/plan.hpp"
 #include "iresearch/search/probe/posting_scored.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/search/queries/boolean.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::probe {
 

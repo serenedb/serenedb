@@ -21,10 +21,10 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/function/macro_function.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
+#include "iresearch/utils/constants.hpp"
+#include "server/function/macro_function.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include <string>
 #include <string_view>
 

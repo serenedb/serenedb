@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include <memory>
 
 namespace duckdb {

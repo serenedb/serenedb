@@ -24,10 +24,10 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/storage/temporary_memory_manager.hpp>
+#include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include <limits>
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 

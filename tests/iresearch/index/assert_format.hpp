@@ -23,13 +23,13 @@
 
 #pragma once
 
-#include <iresearch/formats/term_reader.hpp>
-#include <iresearch/index/field_meta.hpp>
-#include <iresearch/utils/regexp_acceptor.hpp>
+#include "iresearch/formats/term_reader.hpp"
+#include "iresearch/index/field_meta.hpp"
+#include "iresearch/utils/automaton/regexp_acceptor.hpp"
 #include <unordered_set>
 
-#include "doc_generator.hpp"
-#include "index_dir.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/index_dir.hpp"
 
 namespace tests {
 

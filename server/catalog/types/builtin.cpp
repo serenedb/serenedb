@@ -18,8 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/pg/catalog/builtin_types.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "server/catalog/types/builtin.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <utility>
 
 namespace irs::pg {

@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
+#include "server/formats/csv/reader/sniffer.hpp"
 
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
 
 namespace duckdb {
 void CSVSniffer::ReplaceTypes() {

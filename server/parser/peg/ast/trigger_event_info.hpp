@@ -1,8 +1,8 @@
 #pragma once
-#include "iresearch/common/enums/trigger_type.hpp"
+#include "server/catalog/trigger_type.hpp"
 #include <vector>
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 struct TriggerEventInfo {
 	TriggerEventType event_type;

@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/parser/peg/compiled_grammar.hpp"
+#include "server/parser/peg/compiled_grammar.hpp"
 
 namespace duckdb {
 

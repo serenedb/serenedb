@@ -1,4 +1,4 @@
-#include "iresearch/execution/operator/csv_scanner/set_columns.hpp"
+#include "server/formats/csv/reader/set_columns.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/common/enums/collation_type.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "server/planner/collation_type.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 struct MapCastInfo;

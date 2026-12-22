@@ -1,7 +1,7 @@
-#include "iresearch/execution/operator/csv_scanner/csv_schema_discovery.hpp"
+#include "server/formats/csv/reader/schema_discovery.hpp"
 
-#include "iresearch/execution/operator/csv_scanner/csv_buffer.hpp"
-#include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
+#include "server/formats/csv/reader/buffer.hpp"
+#include "server/formats/csv/reader/sniffer.hpp"
 
 namespace duckdb {
 

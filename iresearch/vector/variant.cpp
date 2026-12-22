@@ -1,8 +1,8 @@
-#include "iresearch/common/vector/variant_vector.hpp"
-#include "iresearch/common/vector/dictionary_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/vector/variant.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/types/variant/utils.hpp"
 
 namespace duckdb {
 

@@ -1,14 +1,14 @@
-#include "iresearch/execution/operator/order/physical_top_n.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "server/execution/order/top_n.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
-#include "iresearch/common/assert.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/arena_containers/arena_vector.hpp"
-#include "iresearch/common/sorting/sort_key_boundary.hpp"
-#include "iresearch/common/types/row/tuple_data_layout.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/planner/filter/table_filter_function_helpers.hpp"
+#include "iresearch/utils/containers/arena_vector.hpp"
+#include "server/execution/sort/key_boundary.hpp"
+#include "server/execution/collection/tuple_data_layout.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "server/planner/filter/function_helpers.hpp"
 #include "pdqsort.h"
 
 #include <absl/algorithm/container.h>

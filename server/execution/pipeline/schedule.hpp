@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/reference_map.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
 
 namespace duckdb {
 

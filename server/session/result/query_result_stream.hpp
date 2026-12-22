@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/enums/query_result_state.hpp"
-#include "iresearch/main/query_result.hpp"
-#include "iresearch/main/result_format.hpp"
-#include "iresearch/main/result_unit.hpp"
+#include "server/session/result/query_result_state.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/format.hpp"
+#include "server/session/result/unit.hpp"
 
 #include <functional>
 

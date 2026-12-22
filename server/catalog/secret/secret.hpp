@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/on_create_conflict.hpp"
-#include "iresearch/common/named_parameter_map.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/main/setting_info.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/catalog/on_create_conflict.hpp"
+#include "server/function/named_parameter_map.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "server/session/settings/info.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 class BaseSecret;

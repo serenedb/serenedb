@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/main/buffered_data/buffered_data.hpp"
+#include "server/session/result/buffered_data.hpp"
 #include <absl/base/thread_annotations.h>
 #include "iresearch/parallel/interrupt.hpp"
 #include <queue>
 #include <vector>
-#include "iresearch/common/vector_size.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/vector/size.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 
 namespace duckdb {
 

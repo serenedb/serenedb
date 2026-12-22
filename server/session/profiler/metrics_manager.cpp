@@ -1,9 +1,9 @@
-#include "iresearch/main/profiler/metrics_manager.hpp"
+#include "server/session/profiler/metrics_manager.hpp"
 #include "iresearch/main/profiler/metrics.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/common/enums/optimizer_type.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "server/database/database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/optimizer/type.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>

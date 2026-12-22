@@ -1,11 +1,11 @@
-#include "iresearch/function/cast/cast_statistics.hpp"
+#include "iresearch/types/cast/statistics.hpp"
 
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/storage/statistics/array_stats.hpp"
-#include "iresearch/storage/statistics/list_stats.hpp"
-#include "iresearch/storage/statistics/numeric_stats.hpp"
-#include "iresearch/storage/statistics/struct_stats.hpp"
-#include "iresearch/storage/statistics/variant_stats.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/array.hpp"
+#include "iresearch/types/statistics/list.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/statistics/struct.hpp"
+#include "iresearch/types/statistics/variant.hpp"
 
 namespace duckdb {
 

@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/windows_undefs.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/system/windows_undefs.hpp"
 
 namespace duckdb {
 

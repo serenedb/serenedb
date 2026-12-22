@@ -1,9 +1,9 @@
-#include "iresearch/optimizer/statistics_propagator.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
-#include "iresearch/planner/operator/logical_window.hpp"
-#include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/window.hpp"
+#include "server/planner/operator/window.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 namespace duckdb {
 

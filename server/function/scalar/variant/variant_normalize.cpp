@@ -1,5 +1,5 @@
 #include "iresearch/function/scalar/variant_functions.hpp"
-#include "iresearch/function/variant/variant_normalize.hpp"
+#include "iresearch/types/variant/normalize.hpp"
 
 namespace duckdb {
 

@@ -25,8 +25,8 @@
 #include <absl/strings/str_join.h>
 
 #include <cassert>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <ranges>

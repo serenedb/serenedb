@@ -18,30 +18,30 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/engine/system_table.h"
+#include "server/catalog/system/table.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
 #include <compare>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/catalog/privileges.hpp>
-#include <iresearch/catalog/schema_info.hpp>
-#include <iresearch/common/types/hash.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/planner/table_filter_set.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/permissions.hpp"
+#include "server/catalog/privileges.hpp"
+#include "server/catalog/schema_info.hpp"
+#include "iresearch/types/hash.hpp"
+#include "iresearch/vector/string.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "server/planner/filter/set.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
-#include "catalog/cluster.h"
-#include "connector/column_id.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/engine/registry.h"
-#include "pg/catalog/engine/scan_function.h"
-#include "pg/catalog/utils/acl.h"
-#include "pg/connection_context.h"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/catalog/system/builtin.hpp"
+#include "server/catalog/system/registry.hpp"
+#include "server/catalog/system/scan_function.hpp"
+#include "server/catalog/system/acl.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::pg {
 namespace {

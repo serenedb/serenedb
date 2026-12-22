@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/execution/physical_operator_states.hpp"
+#include "server/execution/operator_states.hpp"
 
 namespace duckdb {
 

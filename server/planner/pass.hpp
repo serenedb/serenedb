@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/planner/bound_statement.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/planner/bound_statement.hpp"
 
 namespace duckdb {
 class Binder;

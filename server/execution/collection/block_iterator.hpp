@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/types/row/tuple_data_collection.hpp"
-#include "iresearch/common/types/row/tuple_data_states.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "server/execution/collection/tuple_data_collection.hpp"
+#include "server/execution/collection/tuple_data_states.hpp"
 
 namespace duckdb {
 

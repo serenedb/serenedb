@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/parquet/writer/primitive_column_writer.hpp"
-#include "iresearch/parquet/writer/parquet_write_operators.hpp"
-#include "iresearch/parquet/parquet_bss_encoder.hpp"
-#include "iresearch/parquet/parquet_dbp_encoder.hpp"
-#include "iresearch/parquet/parquet_dlba_encoder.hpp"
-#include "iresearch/parquet/parquet_rle_bp_decoder.hpp"
-#include "iresearch/parquet/parquet_rle_bp_encoder.hpp"
-#include "iresearch/common/primitive_dictionary.hpp"
+#include "server/formats/parquet/writer/primitive.hpp"
+#include "server/formats/parquet/writer/operators.hpp"
+#include "server/formats/parquet/encoding/bss_encoder.hpp"
+#include "server/formats/parquet/encoding/dbp_encoder.hpp"
+#include "server/formats/parquet/encoding/dlba_encoder.hpp"
+#include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
+#include "server/formats/parquet/encoding/rle_bp_encoder.hpp"
+#include "iresearch/utils/containers/primitive_dictionary.hpp"
 
 namespace duckdb {
 

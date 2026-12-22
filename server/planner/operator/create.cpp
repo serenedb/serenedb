@@ -1,5 +1,5 @@
-#include "iresearch/planner/operator/logical_create.hpp"
-#include "iresearch/catalog/catalog.hpp"
+#include "server/planner/operator/create.hpp"
+#include "server/catalog/catalog.hpp"
 
 namespace duckdb {
 

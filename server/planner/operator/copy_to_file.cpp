@@ -1,11 +1,11 @@
-#include "iresearch/planner/operator/logical_copy_to_file.hpp"
+#include "server/planner/operator/copy_to_file.hpp"
 
-#include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/function/copy_function.hpp"
-#include "iresearch/function/function_serialization.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/catalog/entry/copy_function.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "server/function/copy_function.hpp"
+#include "server/function/serialization.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

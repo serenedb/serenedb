@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/storage/external_file_cache/caching_file_system.hpp"
-#include "iresearch/storage/external_file_cache/file_buffer_handle_group.hpp"
-#include "iresearch/common/file_system.hpp"
+#include "server/database/engine.hpp"
+#include "server/database/files/caching_file_system.hpp"
+#include "iresearch/io/cache/file_buffer_handle_group.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include "parquet_types.h"
-#include "iresearch/parquet/resizable_buffer.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
 
 #include <absl/strings/str_cat.h>
 

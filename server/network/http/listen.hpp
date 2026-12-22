@@ -23,8 +23,8 @@
 #include <string>
 #include <vector>
 
-#include "network/http/api.h"
-#include "network/listen_spec.h"
+#include "server/network/http/api.hpp"
+#include "server/network/listen_spec.hpp"
 
 namespace sdb::network {
 

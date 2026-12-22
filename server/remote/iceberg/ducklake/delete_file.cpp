@@ -1,5 +1,5 @@
-#include "iresearch/iceberg/function/ducklake/ducklake_delete_file.hpp"
-#include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
+#include "server/remote/iceberg/ducklake/delete_file.hpp"
+#include "server/remote/iceberg/ducklake/utils.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

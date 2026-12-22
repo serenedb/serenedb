@@ -7,10 +7,10 @@
 
 #pragma once
 
-#include "iresearch/common/operator/comparison_operators.hpp"
+#include "iresearch/types/operator/comparison.hpp"
 #include <optional>
-#include "iresearch/common/vector_operations/scalar_executor.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/vector/executor/scalar.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 #include <functional>
 #include <type_traits>

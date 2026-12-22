@@ -18,21 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/segment_reader.hpp"
+#include "iresearch/index/segment/reader.hpp"
 
 #include <atomic>
 #include <span>
 #include <string_view>
 #include <utility>
 
-#include "iresearch/formats/column/hot_column_reader.hpp"
-#include "iresearch/formats/format_utils.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/formats/column/hot_reader.hpp"
+#include "iresearch/formats/utils.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 #ifndef IRESEARCH_NO_VECTOR
-#include "iresearch/formats/hnsw/hnsw_reader.hpp"
+#include "iresearch/formats/hnsw/reader.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #endif
 

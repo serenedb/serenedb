@@ -1,9 +1,9 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <string.h>
 

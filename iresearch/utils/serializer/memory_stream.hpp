@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/serializer/write_stream.hpp"
-#include "iresearch/common/serializer/read_stream.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/utils/serializer/read_stream.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
 class Allocator;

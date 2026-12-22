@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/function/function.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/function/window_function.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/enums/order_type.hpp"
+#include "server/function/function.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "server/function/window_function.hpp"
+#include "server/function/set.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
 
 namespace duckdb {
 class AggregateFunctionCatalogEntry;

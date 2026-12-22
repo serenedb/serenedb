@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "docs/docs_functions.h"
+#include "server/catalog/sdb/functions/docs.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -26,31 +26,31 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/function_set.hpp>
-#include <iresearch/function/replacement_scan.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/main/builtins.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/markdown/markdown_utils.hpp>
-#include <iresearch/parser/expression/function_expression.hpp>
-#include <iresearch/parser/parsed_data/create_schema_info.hpp>
-#include <iresearch/parser/parsed_data/create_table_function_info.hpp>
-#include <iresearch/parser/tableref/table_function_ref.hpp>
-#include <iresearch/planner/expression/bound_columnref_expression.hpp>
-#include <iresearch/planner/expression/bound_comparison_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/expression/bound_operator_expression.hpp>
-#include <iresearch/planner/operator/logical_get.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "server/catalog/catalog.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/set.hpp"
+#include "server/function/replacement_scan.hpp"
+#include "server/function/table_function.hpp"
+#include "server/database/builtins.hpp"
+#include "server/database/config.hpp"
+#include "server/database/database.hpp"
+#include "server/formats/markdown/utils.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/parsed_data/create_schema_info.hpp"
+#include "server/parser/parsed_data/create_table_function_info.hpp"
+#include "server/parser/tableref/table_function.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/operator/get.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/static_strings.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -61,7 +61,7 @@
 #include <variant>
 #include <vector>
 
-#include "docs/docs_search.h"
+#include "server/app/docs/search.hpp"
 
 namespace sdb::docs {
 namespace {

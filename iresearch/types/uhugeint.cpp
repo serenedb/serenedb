@@ -1,13 +1,13 @@
-#include "iresearch/common/types/uhugeint.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/number_text.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/windows_undefs.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/types/number_text.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/system/windows_undefs.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/types/operator/cast.hpp"
 
 #include <cmath>
 #include <limits>

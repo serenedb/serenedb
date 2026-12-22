@@ -10,9 +10,9 @@
 
 #include <functional>
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include <list>
 #include <absl/synchronization/mutex.h>
 #include <memory>

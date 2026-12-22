@@ -1,7 +1,7 @@
-#include "iresearch/parser/constraint.hpp"
+#include "server/parser/constraint.hpp"
 
-#include "iresearch/common/printer.hpp"
-#include "iresearch/parser/constraints/foreign_key_constraint.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "server/parser/constraints/foreign_key.hpp"
 
 namespace duckdb {
 

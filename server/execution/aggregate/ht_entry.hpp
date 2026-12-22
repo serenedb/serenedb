@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace duckdb {

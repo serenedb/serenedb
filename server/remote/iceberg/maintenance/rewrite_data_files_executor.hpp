@@ -1,11 +1,11 @@
 #pragma once
 
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/value.hpp"
 #include <vector>
-#include "iresearch/main/client_context.hpp"
+#include "server/session/client_context.hpp"
 
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
-#include "iresearch/iceberg/maintenance/rewrite_data_files_planner.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
+#include "server/remote/iceberg/maintenance/rewrite_data_files_planner.hpp"
 
 namespace duckdb {
 

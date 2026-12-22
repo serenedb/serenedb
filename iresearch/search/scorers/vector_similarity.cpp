@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/search/scorers/vector_similarity_scorer.hpp"
+#include "iresearch/search/scorers/vector_similarity.hpp"
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 namespace {

@@ -21,8 +21,8 @@
 #pragma once
 
 #include <bit>
-#include <iresearch/common/serializer/serialization_traits.hpp>
-#include <iresearch/storage/versions/storage_version.hpp>
+#include "iresearch/utils/serializer/serialization_traits.hpp"
+#include "iresearch/utils/serializer/storage_version.hpp"
 #include <memory>
 #include <span>
 #include <string>
@@ -30,10 +30,10 @@
 #include <vector>
 
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/index/segment.hpp"
+#include "iresearch/index/segment/segment.hpp"
 #include "iresearch/index/storage_versions.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/words.hpp"
 
 namespace irs {
 

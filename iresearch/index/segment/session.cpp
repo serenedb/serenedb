@@ -18,15 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/segment_session.hpp"
+#include "iresearch/index/segment/session.hpp"
 
 #include <absl/cleanup/cleanup.h>
 
-#include <iresearch/common/fault_points.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
 #include <utility>
 
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
 

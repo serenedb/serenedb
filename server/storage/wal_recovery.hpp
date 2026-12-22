@@ -21,15 +21,15 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_context.hpp>
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
 #include <memory>
 #include <span>
 #include <vector>
 
-#include "catalog/transaction.h"
-#include "search/store.h"
-#include "search/store_commit.h"
+#include "server/catalog/store/transaction.hpp"
+#include "server/storage/store.hpp"
+#include "server/storage/store_commit.hpp"
 
 namespace sdb::search {
 

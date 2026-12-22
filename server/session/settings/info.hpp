@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/file_opener.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/enums/set_scope.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/io/files/opener.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/session/settings/set_scope.hpp"
 
 namespace duckdb {
 class ClientContext;

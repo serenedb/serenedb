@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/stack_trace.h"
+#include "server/app/thread_stacks.hpp"
 
 #ifdef __linux__
 
@@ -45,8 +45,8 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <optional>
 #include <span>
 #include <string>

@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/types/datetime.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/limits.hpp"
+#include "iresearch/types/datetime.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/limits.hpp"
 #include <cmath>
 
 namespace duckdb {

@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/common/enums/trigger_type.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/catalog/trigger_type.hpp"
 
 namespace duckdb {
 

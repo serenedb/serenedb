@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/httpfs/file_system.hpp"
+#include "server/remote/files/file_system.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
@@ -26,20 +26,20 @@
 
 #include <cstring>
 #include <exception>
-#include <iresearch/common/exception/http_exception.hpp>
-#include <iresearch/common/string_util.hpp>
-#include <iresearch/httpfs/settings.hpp>
-#include <iresearch/httpfs/upload.hpp>
-#include <iresearch/logging/file_system_logger.hpp>
-#include <iresearch/logging/log_manager.hpp>
-#include <iresearch/logging/logger.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/main/query_profiler.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache_util.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/utils/error/http_exception.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/remote/files/settings.hpp"
+#include "server/remote/files/upload.hpp"
+#include "iresearch/io/files/logger.hpp"
+#include "server/database/logging/log_manager.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "server/session/profiler/query_profiler.hpp"
+#include "server/session/settings/settings.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/database/files/external_file_cache_util.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::httpfs {
 namespace {

@@ -22,8 +22,8 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "iresearch/utils/constants.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <string_view>
 
 namespace irs::pg {
@@ -35,7 +35,7 @@ constexpr uint32_t WireOid(uint64_t oid) { return static_cast<uint32_t>(oid); }
 inline constexpr duckdb::idx_t kMinSystem = 16384;
 inline constexpr duckdb::idx_t kMaxSystem = 262144;
 
-#include <iresearch/pg/catalog/generated/type_catalog_oids.gen.inc>
+#include "server/catalog/types/generated/type_catalog_oids.gen.inc"
 
 struct SystemObject {
   duckdb::idx_t oid;

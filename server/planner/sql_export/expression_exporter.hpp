@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 #include <optional>
-#include "iresearch/common/types.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/planner/column_binding.hpp"
-#include "iresearch/planner/logical_plan_verification_result.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/planner/column_binding.hpp"
+#include "server/planner/plan_verification_result.hpp"
 
 #include <functional>
 

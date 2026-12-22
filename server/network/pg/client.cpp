@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/pg/client.hpp"
+#include "server/network/pg/client.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/random/random.h>
@@ -33,13 +33,13 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/network/stream.hpp>
-#include <iresearch/pg/protocol.hpp>
-#include <iresearch/pg/wire.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
-#include <iresearch/utils/posix.hpp>
+#include "server/network/stream.hpp"
+#include "server/network/pg/protocol.hpp"
+#include "server/network/pg/wire.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/system/posix.hpp"
 #include <limits>
 #include <span>
 

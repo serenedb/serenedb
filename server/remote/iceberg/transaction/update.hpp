@@ -2,10 +2,10 @@
 
 #include <variant>
 
-#include "iresearch/common/constants.hpp"
+#include "iresearch/utils/constants.hpp"
 #include <string>
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/remote/iceberg/catalog/table.hpp"
 
 namespace duckdb {
 

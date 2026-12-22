@@ -18,41 +18,41 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/sync_session.h"
+#include "server/replication/sync_session.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/message_buffer.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/statement/copy_statement.hpp>
-#include <iresearch/pg/copy_batch_builder.hpp>
-#include <iresearch/pg/copy_in_batches.hpp>
-#include <iresearch/pg/copy_in_stream.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/pg/types/pg_lsn.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/permissions.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/manager.hpp"
+#include "server/parser/statement/copy.hpp"
+#include "server/formats/copy/batch_builder.hpp"
+#include "server/formats/copy/in_batches.hpp"
+#include "server/formats/copy/in_stream.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "server/function/types/pg_lsn.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <optional>
 #include <utility>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/entry/subscription.h"
-#include "catalog/transaction.h"
-#include "pg/connection_context.h"
-#include "pg/sql_utils.h"
-#include "replication/repl_source.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/entry/subscription.hpp"
+#include "server/catalog/store/transaction.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/parser/sql_utils.hpp"
+#include "server/replication/repl_source.hpp"
 
 namespace sdb::replication {
 

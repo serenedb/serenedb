@@ -27,12 +27,12 @@
 #include <utility>
 
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/index/term_dict_format.hpp"
-#include "iresearch/index/merge/merge_item.hpp"
+#include "iresearch/formats/index/term_dict/format.hpp"
+#include "iresearch/index/merge/item.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/index/merge/merged_terms.tpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs {
 namespace {

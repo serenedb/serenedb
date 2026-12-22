@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry/foreign_data_wrapper.h"
+#include "server/catalog/entry/foreign_data_wrapper.hpp"
 
 namespace sdb::catalog {
 

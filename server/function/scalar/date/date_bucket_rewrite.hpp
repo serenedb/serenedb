@@ -22,10 +22,10 @@
 
 #include <string_view>
 
-#include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 

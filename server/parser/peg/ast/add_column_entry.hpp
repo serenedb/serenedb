@@ -1,11 +1,11 @@
 #pragma once
 
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/parser/column_definition.hpp"
-#include "iresearch/parser/constraint.hpp"
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/parser/column_definition.hpp"
+#include "server/parser/constraint.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 
 struct AddColumnEntry {

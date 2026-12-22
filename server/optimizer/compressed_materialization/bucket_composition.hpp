@@ -22,9 +22,9 @@
 
 #include <absl/algorithm/container.h>
 
-#include "iresearch/function/scalar/date_bucket_rewrite.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "server/function/scalar/date/date_bucket_rewrite.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression/expression.hpp"
 
 #include <initializer_list>
 #include <string_view>

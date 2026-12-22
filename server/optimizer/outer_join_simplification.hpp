@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/logical_operator_visitor.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/operator/visitor.hpp"
 
 namespace duckdb {
 

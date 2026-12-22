@@ -1,16 +1,16 @@
-#include "iresearch/iceberg/maintenance/rewrite_data_files_planner.hpp"
+#include "server/remote/iceberg/maintenance/rewrite_data_files_planner.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/value.hpp"
 
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/iceberg/iceberg_options.hpp"
-#include "iresearch/iceberg/maintenance/maintenance_table_loader.hpp"
+#include "server/remote/iceberg/catalog/table.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/options.hpp"
+#include "server/remote/iceberg/maintenance/table_loader.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/btree_map.h>

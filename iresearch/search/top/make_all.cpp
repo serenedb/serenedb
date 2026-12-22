@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/lead/all_docs.hpp"
 #include "iresearch/search/top/family.hpp"
 

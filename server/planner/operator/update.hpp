@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/bound_constraint.hpp"
-#include "iresearch/common/index_map.hpp"
-#include "iresearch/common/enums/row_id_handling.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/bound_constraint.hpp"
+#include "iresearch/utils/containers/index_map.hpp"
+#include "server/planner/row_id_handling.hpp"
 
 namespace duckdb {
 struct CreateInfo;

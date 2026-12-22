@@ -1,12 +1,12 @@
-#include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/types/variant/utils.hpp"
 #include "iresearch/function/scalar/variant_functions.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/unified_vector_format.hpp"
-#include "iresearch/execution/expression_executor_state.hpp"
-#include "iresearch/function/scalar_function.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/scalar_function.hpp"
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/algorithm.hpp"
+#include "iresearch/utils/algorithm.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

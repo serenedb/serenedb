@@ -1,5 +1,5 @@
-#include "iresearch/function/pragma/pragma_functions.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include "server/function/pragma/functions.hpp"
+#include "server/parser/keyword_helper.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

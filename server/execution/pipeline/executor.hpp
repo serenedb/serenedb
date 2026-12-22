@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/query_result_state.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/session/result/query_result_state.hpp"
 #include <absl/synchronization/mutex.h>
 #include <utility>
-#include "iresearch/common/reference_map.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
 #include <thread>
-#include "iresearch/main/query_result.hpp"
-#include "iresearch/execution/task_error_manager.hpp"
-#include "iresearch/execution/progress_data.hpp"
-#include "iresearch/parallel/pipeline.hpp"
+#include "server/session/result/query_result.hpp"
+#include "iresearch/parallel/task_error_manager.hpp"
+#include "server/execution/progress_data.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
 
 #include <absl/functional/function_ref.h>
 #include <functional>

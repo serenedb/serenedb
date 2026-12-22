@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/enums/optimizer_type.hpp"
-#include "iresearch/common/enums/output_type.hpp"
-#include "iresearch/common/progress_bar/progress_bar.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/enums/profiling_coverage.hpp"
-#include "iresearch/main/user_settings.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "server/optimizer/type.hpp"
+#include "server/session/output_type.hpp"
+#include "server/session/progress/bar.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/session/profiler/profiling_coverage.hpp"
+#include "server/session/settings/user.hpp"
 
 namespace duckdb {
 

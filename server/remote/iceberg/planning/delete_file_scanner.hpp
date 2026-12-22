@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/iceberg/core/deletes/iceberg_delete_data.hpp"
-#include "iresearch/iceberg/core/deletes/iceberg_equality_delete.hpp"
-#include "iresearch/iceberg/core/deletes/iceberg_delete_file.hpp"
+#include "server/remote/iceberg/deletes/data.hpp"
+#include "server/remote/iceberg/deletes/equality.hpp"
+#include "server/remote/iceberg/deletes/file.hpp"
 
 namespace duckdb {
 

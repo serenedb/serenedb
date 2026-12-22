@@ -1,13 +1,13 @@
-#include "iresearch/main/secret/secret.hpp"
+#include "server/catalog/secret/secret.hpp"
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/file_opener.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/io/files/opener.hpp"
 #include <utility>
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/secret/secret_manager.hpp"
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/database/database.hpp"
+#include "server/catalog/secret/manager.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/session/client_context.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

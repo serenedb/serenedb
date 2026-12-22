@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/parquet/decode_utils.hpp"
+#include "server/formats/parquet/decode_utils.hpp"
 
 namespace duckdb {
 

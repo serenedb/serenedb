@@ -1,7 +1,7 @@
-#include "iresearch/storage/external_file_cache/file_buffer_handle_group.hpp"
+#include "iresearch/io/cache/file_buffer_handle_group.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
 

@@ -1,17 +1,17 @@
-#include "iresearch/execution/operator/join/physical_asof_join.hpp"
+#include "server/execution/join/asof_join.hpp"
 
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/row_operations/row_operations.hpp"
-#include "iresearch/common/sorting/sort_strategy.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/common/sorting/sorted_run.hpp"
-#include "iresearch/common/types/row/block_iterator.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/execution/operator/join/outer_join_marker.hpp"
-#include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parallel/event.hpp"
-#include "iresearch/parallel/meta_pipeline.hpp"
+#include "server/execution/collection/row_operations.hpp"
+#include "server/execution/sort/strategy.hpp"
+#include "iresearch/utils/sort/key.hpp"
+#include "server/execution/sort/sorted_run.hpp"
+#include "server/execution/collection/block_iterator.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/execution/join/outer_join_marker.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "server/session/client_context.hpp"
+#include "server/execution/pipeline/event.hpp"
+#include "server/execution/pipeline/meta_pipeline.hpp"
 
 #include <absl/algorithm/container.h>
 

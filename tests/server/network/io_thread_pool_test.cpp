@@ -22,7 +22,7 @@
 
 #include <atomic>
 #include <chrono>
-#include <iresearch/network/io_thread_pool.hpp>
+#include "server/network/io_thread_pool.hpp"
 #include <thread>
 #include <tuple>
 #include <vector>

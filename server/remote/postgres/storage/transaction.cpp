@@ -1,16 +1,16 @@
-#include "iresearch/postgres/storage/postgres_transaction.hpp"
+#include "server/remote/postgres/storage/transaction.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/postgres/storage/postgres_catalog.hpp"
-#include "iresearch/postgres/storage/postgres_catalog_set.hpp"
-#include "iresearch/parser/parsed_data/create_view_info.hpp"
-#include "iresearch/catalog/catalog_entry/index_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/postgres/postgres_oauth.hpp"
-#include "iresearch/postgres/postgres_result.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/remote/postgres/storage/catalog.hpp"
+#include "server/remote/postgres/storage/catalog_set.hpp"
+#include "server/parser/parsed_data/create_view_info.hpp"
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/remote/postgres/oauth.hpp"
+#include "server/remote/postgres/result.hpp"
 
 namespace duckdb {
 

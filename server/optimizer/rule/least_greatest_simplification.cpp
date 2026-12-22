@@ -1,7 +1,7 @@
-#include "iresearch/optimizer/rule/least_greatest_simplification.hpp"
+#include "server/optimizer/rule/least_greatest_simplification.hpp"
 
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "server/optimizer/matcher/expression.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

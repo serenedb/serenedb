@@ -22,7 +22,7 @@
 
 #include <coroutine>
 #include <cstddef>
-#include <iresearch/network/asio_ns.hpp>
+#include "server/network/asio_ns.hpp"
 #include <type_traits>
 #include <utility>
 

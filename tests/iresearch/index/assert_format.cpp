@@ -21,37 +21,37 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "assert_format.hpp"
+#include "tests/iresearch/index/assert_format.hpp"
 
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <iostream>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/index/field_meta.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/norm.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/detail/term_iterator.hpp>
-#include <iresearch/search/detail/term_predicate.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/lead/make.hpp>
-#include <iresearch/search/queries/term_state.hpp>
-#include <iresearch/search/scorers/tfidf.hpp>
-#include <iresearch/utils/bit_utils.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/norm.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/terms/iterator.hpp"
+#include "iresearch/search/terms/predicate.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/lead/make.hpp"
+#include "iresearch/search/queries/term_state.hpp"
+#include "iresearch/search/scorers/tfidf.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <unordered_set>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index_dir.hpp"
-#include "postings_cursor.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/postings_cursor.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace tests {
 

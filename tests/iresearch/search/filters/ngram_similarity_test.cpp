@@ -21,23 +21,23 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <functional>
-#include <iresearch/index/field_meta.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/norm.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/ngram_similarity_filter.hpp>
-#include <iresearch/search/filters/phrase_filter.hpp>
-#include <iresearch/search/queries/ngram_similarity_query.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/search/scorers/score_function.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/search/scorers/tfidf.hpp>
+#include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/norm.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/ngram_similarity.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/queries/ngram_similarity.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
+#include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/search/scorers/tfidf.hpp"
 
-#include "filter_test_case_base.hpp"
-#include "formats/column/test_cs_helpers.hpp"
-#include "tests_shared.hpp"
-#include "utils/ngram_match_utils.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/search/match/ngram_match_utils.hpp"
 
 namespace tests {
 namespace {

@@ -1,9 +1,9 @@
-#include "iresearch/common/string_format.hpp"
+#include "iresearch/utils/error/string_format.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/limits.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/limits.hpp"
 #include "fmt/format.h"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <absl/base/attributes.h>
 #include <absl/container/inlined_vector.h>

@@ -10,15 +10,15 @@
 
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/optimizer/join_order/cardinality_estimator.hpp"
-#include "iresearch/optimizer/join_order/join_relation_set.hpp"
-#include "iresearch/optimizer/join_order/join_order_operator.hpp"
-#include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
-#include "iresearch/parser/expression_map.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/logical_operator_visitor.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "server/optimizer/join_order/cardinality_estimator.hpp"
+#include "server/optimizer/join_order/join_relation_set.hpp"
+#include "server/optimizer/join_order/operator.hpp"
+#include "server/optimizer/relation_statistics/helper.hpp"
+#include "server/parser/expression_map.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/operator/visitor.hpp"
 
 namespace duckdb {
 

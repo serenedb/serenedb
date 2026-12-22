@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/planner/bound_parameter_map.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/expression/list.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/list.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "server/planner/bound_parameter_map.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/expression/list.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/list.hpp"
 
 #include <absl/container/flat_hash_map.h>
 

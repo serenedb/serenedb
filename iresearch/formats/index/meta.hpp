@@ -21,15 +21,15 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/serializer/serialization_traits.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/serializer/serialization_traits.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include <string_view>
 
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/compression.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/compression/compression.hpp"
 
 namespace irs {
 

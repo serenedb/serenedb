@@ -18,35 +18,35 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/ivf/ivf_writer.hpp"
+#include "iresearch/formats/ivf/writer.hpp"
 
 #include <absl/random/internal/pcg_engine.h>
 #include <absl/random/random.h>
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/array.hpp"
 #include <span>
 #include <utility>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/index/index_writer.hpp"
+#include "iresearch/formats/index/writer.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
-#include "iresearch/formats/ivf/ivf_reader.hpp"
+#include "iresearch/formats/ivf/reader.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_extract.hpp"
-#include "iresearch/index/index_features.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 namespace {

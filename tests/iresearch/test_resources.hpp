@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/storage/shared_object_cache.hpp>
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
 
-#include "host.hpp"
+#include "tests/iresearch/host.hpp"
 
 namespace tests {
 

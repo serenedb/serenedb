@@ -1,14 +1,14 @@
-#include "iresearch/optimizer/rule/invoke_inlining.hpp"
+#include "server/optimizer/rule/invoke_inlining.hpp"
 
-#include "iresearch/function/builtin_function_lookup.hpp"
+#include "server/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_lambda_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
+#include "server/optimizer/matcher/expression.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/lambda.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/iterator.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

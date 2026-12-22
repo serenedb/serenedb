@@ -20,19 +20,19 @@
 
 #pragma once
 
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/parsed_expression.hpp>
-#include <iresearch/planner/expression.hpp>
-#include <iresearch/types.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <span>
 #include <string>
 #include <string_view>
 
-#include "catalog/entry/inverted_index.h"
-#include "connector/column_id.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/column_id.hpp"
 
 namespace sdb::connector {
 

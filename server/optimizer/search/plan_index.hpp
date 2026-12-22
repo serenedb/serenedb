@@ -21,19 +21,19 @@
 #pragma once
 
 #include <deque>
-#include <iresearch/planner/column_binding.hpp>
-#include <iresearch/planner/expression.hpp>
-#include <iresearch/planner/logical_operator.hpp>
-#include <iresearch/planner/operator/logical_get.hpp>
-#include <iresearch/planner/operator/logical_projection.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include "server/planner/column_binding.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include <span>
 #include <string_view>
 #include <vector>
 
-#include "connector/column_id.h"
-#include "connector/scan/scan_bind.h"
+#include "server/catalog/column_id.hpp"
+#include "server/execution/index_scan/bind.hpp"
 
 namespace sdb::optimizer {
 

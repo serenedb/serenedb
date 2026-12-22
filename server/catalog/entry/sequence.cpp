@@ -1,19 +1,19 @@
-#include "iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp"
+#include "server/catalog/entry/sequence.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/parser/parsed_data/create_sequence_info.hpp"
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/client_data.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/parser/parsed_data/create_sequence_info.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_data.hpp"
 
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include <mutex>
 
 namespace duckdb {

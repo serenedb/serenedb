@@ -1,18 +1,18 @@
-#include "iresearch/iceberg/catalog/rest/api/iceberg_add_snapshot.hpp"
+#include "server/remote/iceberg/rest/add_snapshot.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_manifest_merge.hpp"
+#include "server/remote/iceberg/rest/manifest_merge.hpp"
 
-#include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
-#include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/storage/external_file_cache/caching_file_system.hpp"
-#include "iresearch/common/types/uuid.hpp"
+#include "server/catalog/type.hpp"
+#include "server/catalog/entry/copy_function.hpp"
+#include "server/execution/thread_context.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/database/files/caching_file_system.hpp"
+#include "iresearch/types/uuid.hpp"
 
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_table_set.hpp"
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
+#include "server/remote/iceberg/catalog/table_set.hpp"
+#include "server/remote/iceberg/utils.hpp"
 
 #include <absl/strings/str_cat.h>
 

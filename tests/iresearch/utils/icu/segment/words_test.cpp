@@ -26,16 +26,16 @@
 
 #include <algorithm>
 #include <fstream>
-#include <iresearch/analysis/text/words/unicode.hpp>
-#include <iresearch/utils/utf8_case_tables.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/utils/icu/segment/words.hpp"
+#include "iresearch/utils/icu/utf8_case_tables.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <random>
 #include <sstream>
 #include <string>
 #include <vector>
 
-#include "break_test_utils.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/utils/icu/break_test_utils.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

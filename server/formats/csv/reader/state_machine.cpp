@@ -1,4 +1,4 @@
-#include "iresearch/execution/operator/csv_scanner/csv_state_machine.hpp"
+#include "server/formats/csv/reader/state_machine.hpp"
 
 namespace duckdb {
 

@@ -1,4 +1,4 @@
-#include "iresearch/common/enums/logical_operator_type.hpp"
+#include "server/planner/operator/type.hpp"
 
 namespace duckdb {
 

@@ -1,17 +1,17 @@
-#include "iresearch/iceberg/core/expression/iceberg_transform.hpp"
+#include "server/remote/iceberg/expression/transform.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/operator.hpp"
 
-#include "iresearch/utils/utf8_utils.hpp"
-#include "iresearch/iceberg/core/expression/iceberg_hash.hpp"
-#include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
-#include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "server/remote/iceberg/expression/hash.hpp"
+#include "server/remote/iceberg/metadata/table_schema.hpp"
+#include "server/remote/iceberg/metadata/column_definition.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

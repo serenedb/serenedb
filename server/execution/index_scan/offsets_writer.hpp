@@ -21,12 +21,12 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
 #include <span>
 
-#include "connector/highlight/highlight_types.h"
+#include "server/function/search/highlight/types.hpp"
 
 namespace sdb::connector {
 

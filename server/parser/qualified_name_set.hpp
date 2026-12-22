@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/parser/qualified_name.hpp"
+#include "server/parser/qualified_name.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {

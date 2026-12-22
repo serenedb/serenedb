@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/arrow/appender/append_data.hpp"
-#include "iresearch/common/arrow/arrow_appender.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
+#include "server/formats/arrow/appender/append_data.hpp"
+#include "server/formats/arrow/appender.hpp"
+#include "iresearch/vector/list.hpp"
 
 namespace duckdb {
 

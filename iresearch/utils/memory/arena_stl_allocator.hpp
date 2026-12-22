@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
 namespace duckdb {
 

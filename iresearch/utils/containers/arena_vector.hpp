@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/arena_stl_allocator.hpp"
+#include "iresearch/utils/memory/arena_stl_allocator.hpp"
 
 #include <vector>
 

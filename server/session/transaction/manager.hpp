@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <absl/synchronization/mutex.h>
 #include <vector>
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
 

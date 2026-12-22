@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/main/profiler/profiler_print_format.hpp"
+#include "server/execution/operator.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/session/profiler/print_format.hpp"
 
 namespace duckdb {
 

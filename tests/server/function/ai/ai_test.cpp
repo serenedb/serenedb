@@ -27,8 +27,8 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
+#include "server/database/engine.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -41,14 +41,14 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "../http_server_harness.h"
-#include "app/embedded.h"
-#include "connector/functions/ai/ai.h"
+#include "tests/server/network/http/server_harness.hpp"
+#include "server/app/embedded.hpp"
+#include "server/function/ai/ai.hpp"
 #include "gtest/gtest.h"
-#include "network/http/common.h"
-#include "network/http/handler.h"
-#include "query/config.h"
-#include "server/utils/simdjson_sink.h"
+#include "server/network/http/common.hpp"
+#include "server/network/http/handler.hpp"
+#include "server/session/settings/config.hpp"
+#include "iresearch/utils/json/simdjson_sink.hpp"
 
 using namespace sdb;
 

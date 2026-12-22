@@ -1,4 +1,4 @@
-#include "iresearch/parser/tableref/expressionlistref.hpp"
+#include "server/parser/tableref/expression_list.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

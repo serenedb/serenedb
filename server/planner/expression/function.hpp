@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "server/catalog/search_path.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 class ScalarFunctionCatalogEntry;

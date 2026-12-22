@@ -1,13 +1,13 @@
-#include "iresearch/parser/tableref/joinref.hpp"
+#include "server/parser/tableref/join.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <array>
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "server/parser/keyword_helper.hpp"
 
 namespace duckdb {
 

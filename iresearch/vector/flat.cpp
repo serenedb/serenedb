@@ -1,9 +1,9 @@
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/array_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/types/bignum.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/types/bignum.hpp"
 
 namespace duckdb {
 StandardVectorBuffer::StandardVectorBuffer(Allocator &allocator, capacity_t capacity_p, idx_t type_size_p)

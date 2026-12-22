@@ -1,6 +1,6 @@
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/constant.hpp"
 
 namespace duckdb {
 

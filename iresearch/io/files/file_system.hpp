@@ -8,21 +8,21 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/file_compression_type.hpp"
-#include "iresearch/common/enums/file_write_mode.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/file_buffer.hpp"
-#include "iresearch/common/file_open_flags.hpp"
-#include "iresearch/common/memory_mapped_file.hpp"
-#include "iresearch/common/open_file_info.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/io/files/compression_type.hpp"
+#include "iresearch/io/files/write_mode.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/io/files/file_buffer.hpp"
+#include "iresearch/io/files/open_flags.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
 #include <optional>
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include <string>
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/path.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/io/files/path.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include <vector>
 

@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/main/config.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/optimizer/optimizer_pass.hpp"
+#include "server/database/config.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/optimizer/pass.hpp"
 
 namespace duckdb {
 

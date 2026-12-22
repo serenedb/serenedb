@@ -14,9 +14,9 @@
 #include <string_view>
 #include <cstring>
 
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/assert.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 
 namespace duckdb {
 

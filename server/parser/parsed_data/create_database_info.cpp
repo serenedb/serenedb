@@ -1,11 +1,11 @@
-#include "iresearch/parser/parsed_data/create_database_info.hpp"
+#include "server/parser/parsed_data/create_database_info.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/types/sql_identifier.hpp"
 
 namespace duckdb {
 

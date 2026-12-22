@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/identifier_case_mode.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/parser/identifier_case_mode.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
 class ClientContext;

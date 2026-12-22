@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/formats/copy_from.hpp"
-#include "iresearch/formats/utf8_validation.hpp"
+#include "server/formats/copy/from.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
 
 #include <simdutf.h>
 #include <string_view>

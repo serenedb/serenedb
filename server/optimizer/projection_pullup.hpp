@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/optimizer/column_binding_replacer.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
+#include "server/planner/column_binding_map.hpp"
 
 namespace duckdb {
 

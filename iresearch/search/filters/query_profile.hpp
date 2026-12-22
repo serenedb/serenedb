@@ -24,7 +24,7 @@
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/time_point.hpp>
+#include "iresearch/utils/system/time_point.hpp"
 #include <list>
 #include <memory>
 #include <random>
@@ -32,7 +32,7 @@
 #include <typeinfo>
 #include <vector>
 
-#include "iresearch/search/detail/table_filter.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 

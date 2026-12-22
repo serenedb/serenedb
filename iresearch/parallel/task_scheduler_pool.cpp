@@ -1,9 +1,9 @@
 #include "iresearch/parallel/task_scheduler_pool.hpp"
 
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/storage/block_allocator.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/io/buffer/block_allocator.hpp"
 #include "lightweightsemaphore.h"
 
 #include <functional>

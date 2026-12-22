@@ -1,12 +1,12 @@
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector_operations/binary_executor.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/function/scalar/string_common.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "server/function/scalar/string/string_common.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/statistics/string.hpp"
 
 namespace duckdb {
 

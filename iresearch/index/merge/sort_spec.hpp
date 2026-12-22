@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <iresearch/common/enums/order_type.hpp>
+#include "iresearch/utils/sort/order_type.hpp"
 
-#include "iresearch/types.hpp"
+#include "iresearch/utils/basic_types.hpp"
 
 namespace irs {
 

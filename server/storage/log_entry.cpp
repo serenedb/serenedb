@@ -18,38 +18,38 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/log_entry.h"
+#include "server/storage/log_entry.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <array>
 #include <deque>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/formats/column/column_patch.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_list.hpp>
-#include <iresearch/index/storage_versions.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/storage/storage_info.hpp>
-#include <iresearch/storage/versions/storage_version.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/parallel_for.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/formats/column/patch.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment/list.hpp"
+#include "iresearch/index/storage_versions.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
+#include "iresearch/utils/serializer/storage_version.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <memory>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "connector/column_id.h"
-#include "connector/file_manifest.h"
-#include "search/engine.h"
-#include "server/utils/frame_stream.h"
+#include "server/catalog/column_id.hpp"
+#include "server/storage/file_manifest.hpp"
+#include "server/storage/engine.hpp"
+#include "server/storage/frame_stream.hpp"
 
 namespace sdb::search {
 namespace {

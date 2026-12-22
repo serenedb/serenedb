@@ -27,10 +27,10 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstddef>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/parallel_for.hpp>
+#include "server/session/client_context.hpp"
+#include "server/session/connection.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include <memory>
 #include <vector>
 #include <yaclib/algo/wait_group.hpp>

@@ -21,16 +21,16 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
-#include <iresearch/formats/empty_term_reader.hpp>
-#include <iresearch/formats/posting_meta.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/detail/window.hpp>
-#include <iresearch/search/fill/make.hpp>
-#include <iresearch/search/fill/single_posting_docs.hpp>
-#include <iresearch/search/queries/term_state.hpp>
+#include "tests/iresearch/formats/empty_term_reader.hpp"
+#include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/search/fill/make.hpp"
+#include "iresearch/search/fill/single_posting_docs.hpp"
+#include "iresearch/search/queries/term_state.hpp"
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

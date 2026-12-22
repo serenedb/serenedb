@@ -1,9 +1,9 @@
-#include "iresearch/iceberg/function/iceberg_functions.hpp"
+#include "server/remote/iceberg/function/functions.hpp"
 
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "server/parser/expression/function.hpp"
 
 class BuiltinFunctions;
 

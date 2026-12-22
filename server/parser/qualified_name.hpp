@@ -9,10 +9,10 @@
 #pragma once
 
 #include <string>
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/enums/identifier_case_mode.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/parser/identifier_case_mode.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/parser/keyword_helper.hpp"
 #include <vector>
 
 namespace duckdb {

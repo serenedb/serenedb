@@ -8,27 +8,27 @@
 
 #pragma once
 
-#include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/types/column/column_data_consumer.hpp"
-#include "iresearch/common/types/column/partitioned_column_data.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/row/partitioned_tuple_data.hpp"
-#include "iresearch/common/types/row/tuple_data_iterator.hpp"
-#include "iresearch/common/types/row/tuple_data_layout.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "server/planner/join_type.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/execution/collection/column_data_consumer.hpp"
+#include "server/execution/collection/partitioned_column_data.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/execution/collection/partitioned_tuple_data.hpp"
+#include "server/execution/collection/tuple_data_iterator.hpp"
+#include "server/execution/collection/tuple_data_layout.hpp"
+#include "iresearch/vector/vector.hpp"
 #include <memory>
 #include <optional>
-#include "iresearch/common/vector/dictionary_vector.hpp"
-#include "iresearch/execution/aggregate_hashtable.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/execution/ht_entry.hpp"
-#include "iresearch/execution/perfect_hash_join_table.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "server/execution/aggregate/hashtable.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/aggregate/ht_entry.hpp"
+#include "server/execution/join/perfect_hash_join_table.hpp"
 #include "iresearch/parallel/sharded_counter.hpp"
-#include "iresearch/planner/filter/table_filter_functions.hpp"
-#include "iresearch/planner/joinside.hpp"
+#include "server/planner/filter/functions.hpp"
+#include "server/planner/joinside.hpp"
 
 namespace duckdb {
 

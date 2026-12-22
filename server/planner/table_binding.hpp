@@ -8,18 +8,18 @@
 
 #pragma once
 
-#include "iresearch/catalog/role_graph.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/parser/column_definition.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/catalog/catalog_entry/table_column_type.hpp"
-#include "iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp"
-#include "iresearch/planner/binding_alias.hpp"
-#include "iresearch/common/column_index.hpp"
-#include "iresearch/common/table_column.hpp"
-#include "iresearch/planner/bound_statement.hpp"
+#include "server/catalog/role_graph.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/parser/column_definition.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/planner/expression_binder.hpp"
+#include "server/catalog/entry/table_column_type.hpp"
+#include "server/catalog/entry/trigger.hpp"
+#include "server/planner/binding_alias.hpp"
+#include "iresearch/types/column_index.hpp"
+#include "server/catalog/table_column.hpp"
+#include "server/planner/bound_statement.hpp"
 
 namespace duckdb {
 class BindContext;

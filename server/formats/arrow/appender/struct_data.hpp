@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/arrow/appender/append_data.hpp"
-#include "iresearch/common/arrow/appender/scalar_data.hpp"
+#include "server/formats/arrow/appender/append_data.hpp"
+#include "server/formats/arrow/appender/scalar_data.hpp"
 
 namespace duckdb {
 

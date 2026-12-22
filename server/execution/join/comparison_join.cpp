@@ -1,10 +1,10 @@
-#include "iresearch/execution/operator/join/physical_comparison_join.hpp"
+#include "server/execution/join/comparison_join.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
 
 namespace duckdb {
 

@@ -1,12 +1,12 @@
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/parser/peg/ast/unpivot_name_values.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/common/types/uuid.hpp"
-#include "iresearch/parser/expression/operator_expression.hpp"
+#include "server/parser/peg/ast/unpivot_name_values.hpp"
+#include "server/parser/expression/star.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/select.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "server/parser/expression/operator.hpp"
 
 namespace duckdb {
 

@@ -1,11 +1,11 @@
-#include "iresearch/parser/expression/function_expression.hpp"
+#include "server/parser/expression/function.hpp"
 
 #include <utility>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/hash.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -13,7 +13,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

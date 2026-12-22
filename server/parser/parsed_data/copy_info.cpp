@@ -1,10 +1,10 @@
-#include "iresearch/parser/parsed_data/copy_info.hpp"
+#include "server/parser/parsed_data/copy_info.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/parser/query_node.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "server/parser/query_node.hpp"
 
 namespace duckdb {
 

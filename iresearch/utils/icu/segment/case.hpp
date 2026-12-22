@@ -27,16 +27,16 @@
 #include <bit>
 #include <cstddef>
 #include <cstring>
-#include <iresearch/storage/arena_allocator.hpp>
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include <string_view>
 
-#include "iresearch/analysis/text/classify/block_masks.hpp"
-#include "iresearch/analysis/text/term_view.hpp"
-#include "iresearch/types.hpp"
+#include "iresearch/utils/icu/segment/block_masks.hpp"
+#include "iresearch/utils/string/term_view.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
-#include "iresearch/utils/utf8_character_utils.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs::analysis::casing {
 

@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/common/types/timestamp_tz_text.hpp"
+#include "iresearch/types/timestamp_tz_text.hpp"
 
 #include <atomic>
 #include <cstring>
 
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/types/civil_date.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/time.hpp"
-#include "iresearch/icu/icu-helpers.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "iresearch/types/civil_date.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/utils/icu/datetime/helpers.hpp"
 
 namespace duckdb {
 

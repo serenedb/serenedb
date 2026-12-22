@@ -1,10 +1,10 @@
-#include "iresearch/optimizer/rule/arithmetic_simplification.hpp"
+#include "server/optimizer/rule/arithmetic_simplification.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/function/function_binder.hpp"
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/function/binder.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

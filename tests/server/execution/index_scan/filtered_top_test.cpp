@@ -28,21 +28,21 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/index/table_filter_iterator.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/planner/expression/bound_comparison_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/search/detail/doc_collector.hpp>
-#include <iresearch/search/detail/table_filter.hpp>
-#include <iresearch/search/detail/window.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "server/execution/index_scan/table_filter_iterator.hpp"
+#include "server/session/connection.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/search/top/doc_collector.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
 #include <limits>
 #include <memory>
 #include <span>
@@ -51,7 +51,7 @@
 #include <utility>
 #include <vector>
 
-#include "search/support/score_prune.hpp"
+#include "tests/iresearch/search/support/score_prune.hpp"
 
 namespace sdb::test {
 namespace {

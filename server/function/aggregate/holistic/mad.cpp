@@ -1,11 +1,11 @@
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
-#include "iresearch/core_functions/aggregate/quantile_state.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/operator/abs.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/operator/subtract.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "server/function/aggregate/quantile_state.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "server/function/scalar/operator/abs.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 

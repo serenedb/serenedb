@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/common/string_map_set.hpp"
-#include "iresearch/planner/tableref/bound_pivotref.hpp"
+#include "server/execution/operator.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
+#include "server/planner/tableref/pivot.hpp"
 
 namespace duckdb {
 

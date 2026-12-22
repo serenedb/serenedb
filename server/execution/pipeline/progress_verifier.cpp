@@ -1,16 +1,16 @@
-#include "iresearch/parallel/progress_verifier.hpp"
+#include "server/execution/pipeline/progress_verifier.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_split.h>
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/execution/operator/scan/physical_table_scan.hpp"
-#include "iresearch/logging/log_type.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parallel/pipeline.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/execution/scan/table_scan.hpp"
+#include "server/database/logging/log_type.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/session/client_context.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
 
 #include <cmath>
 

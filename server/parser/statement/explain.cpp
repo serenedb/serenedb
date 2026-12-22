@@ -1,4 +1,4 @@
-#include "iresearch/parser/statement/explain_statement.hpp"
+#include "server/parser/statement/explain.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

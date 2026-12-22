@@ -32,15 +32,15 @@
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/index/field_writer.hpp"
 #include "iresearch/index/field_meta.hpp"
-#include "iresearch/index/index_features.hpp"
+#include "iresearch/index/features.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/index/merge/merge_item.hpp"
-#include "iresearch/index/merge/merge_progress.hpp"
+#include "iresearch/index/merge/item.hpp"
+#include "iresearch/index/merge/progress.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/index/merge/merged_terms.tpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs {
 namespace {

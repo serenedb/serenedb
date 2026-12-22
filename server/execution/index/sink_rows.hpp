@@ -23,19 +23,19 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/common/types/column/column_data_collection.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/main/client_context.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "server/session/client_context.hpp"
 #include <memory>
 #include <span>
 #include <vector>
 
-#include "connector/column_id.h"
-#include "connector/search_sink_writer.hpp"
-#include "search/store.h"
-#include "search/writes.h"
+#include "server/catalog/column_id.hpp"
+#include "server/execution/index/sink_writer.hpp"
+#include "server/storage/store.hpp"
+#include "server/storage/writes.hpp"
 
 namespace sdb::connector {
 

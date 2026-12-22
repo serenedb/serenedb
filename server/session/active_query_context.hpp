@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/progress_bar/progress_bar.hpp"
-#include "iresearch/execution/executor.hpp"
-#include "iresearch/main/prepared_statement_data.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/session/progress/bar.hpp"
+#include "server/execution/pipeline/executor.hpp"
+#include "server/session/prepared_statement_data.hpp"
 
 namespace duckdb {
 class BaseQueryResult;

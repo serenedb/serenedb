@@ -1,6 +1,6 @@
-#include "iresearch/optimizer/filter_pushdown.hpp"
-#include "iresearch/planner/operator/logical_empty_result.hpp"
-#include "iresearch/planner/operator/logical_filter.hpp"
+#include "server/optimizer/filter_pushdown.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/filter.hpp"
 
 namespace duckdb {
 

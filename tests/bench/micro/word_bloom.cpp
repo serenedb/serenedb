@@ -178,10 +178,10 @@
 #include <boost/unordered/unordered_flat_set.hpp>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/analysis/text/dict/string_table.hpp>
-#include <iresearch/analysis/text/term_view.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include "iresearch/analysis/dict/string_table.hpp"
+#include "iresearch/utils/string/term_view.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include <memory>
 #include <random>
 #include <string>

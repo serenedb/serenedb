@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
-#include "iresearch/optimizer/matcher/logical_operator_matcher.hpp"
+#include "server/optimizer/matcher/expression.hpp"
+#include "server/optimizer/matcher/logical_operator.hpp"
 
 namespace duckdb {
 class ExpressionRewriter;

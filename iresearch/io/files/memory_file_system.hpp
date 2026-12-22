@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/memory_mapped_file.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
 #include <absl/synchronization/mutex.h>
 #include <memory>
-#include "iresearch/storage/external_file_cache/external_file_cache.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 
 #include <absl/container/flat_hash_map.h>
 #include <string_view>

@@ -26,12 +26,12 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <iresearch/catalog/catalog_entry.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/catalog/default/default_generator.hpp>
-#include <iresearch/common/identifier.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "server/catalog/entry.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/system/default_generator.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/database/attached_database.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <memory>
 #include <span>
 #include <string>

@@ -18,36 +18,36 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_vacuum_function.h"
+#include "server/storage/vacuum.hpp"
 
 #include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/index/merge/merge_executor.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/parser/parsed_data/vacuum_info.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/index_utils.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry_retriever.hpp"
+#include "server/catalog/permissions.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/storage/merge_executor.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/parser/parsed_data/vacuum_info.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/index/compaction_policy.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/session/settings/read.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 
-#include "catalog/catalog.h"
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "pg/catalog/oids.h"
-#include "pg/connection_context.h"
-#include "query/config.h"
-#include "search/engine.h"
-#include "search/store.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/system/oids.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/config.hpp"
+#include "server/storage/engine.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::connector {
 namespace {

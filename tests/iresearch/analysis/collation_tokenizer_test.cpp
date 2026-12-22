@@ -20,18 +20,18 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/collation_tokenizer.hpp>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/icu/collation/collation_collator.hpp>
-#include <iresearch/icu/text/text_locale.hpp>
+#include "iresearch/analysis/collation_tokenizer.hpp"
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/utils/icu/collation/collator.hpp"
+#include "iresearch/utils/icu/locale.hpp"
 #include <span>
 #include <string>
 #include <vector>
 
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 

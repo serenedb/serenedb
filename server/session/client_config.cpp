@@ -1,6 +1,6 @@
-#include "iresearch/main/client_config.hpp"
+#include "server/session/client_config.hpp"
 
-#include "iresearch/common/file_system.hpp"
+#include "iresearch/io/files/file_system.hpp"
 
 namespace duckdb {
 

@@ -1,6 +1,6 @@
-#include "iresearch/common/progress_bar/progress_bar.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/common/progress_bar/display/terminal_progress_bar_display.hpp"
+#include "server/session/progress/bar.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/progress/terminal_bar_display.hpp"
 
 namespace duckdb {
 

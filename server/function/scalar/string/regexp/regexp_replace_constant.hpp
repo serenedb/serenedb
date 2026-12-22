@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include "iresearch/function/scalar/regexp.hpp"
+#include "server/function/scalar/string/regexp.hpp"
 
 namespace duckdb {
 

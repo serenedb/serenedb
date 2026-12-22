@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/parser/group_by_node.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/planner/group_limit.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "server/parser/group_by_node.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/group_limit.hpp"
 
 namespace duckdb {
 

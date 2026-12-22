@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/types/string_type.hpp"
+#include "iresearch/types/string_type.hpp"
 
 namespace duckdb {
 struct HeaderValue {

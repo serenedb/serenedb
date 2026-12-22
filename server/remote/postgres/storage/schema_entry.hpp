@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
-#include "iresearch/postgres/storage/postgres_table_set.hpp"
-#include "iresearch/postgres/storage/postgres_index_set.hpp"
-#include "iresearch/postgres/storage/postgres_type_set.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/planner/parsed_data/create_table_info.hpp"
+#include "server/remote/postgres/storage/table_set.hpp"
+#include "server/remote/postgres/storage/index_set.hpp"
+#include "server/remote/postgres/storage/type_set.hpp"
 
 namespace duckdb {
 class PostgresTransaction;

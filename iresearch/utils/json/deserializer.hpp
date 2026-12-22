@@ -1,6 +1,6 @@
 #pragma once
-#include "iresearch/json/json_common.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/utils/json/common.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 namespace duckdb {
 

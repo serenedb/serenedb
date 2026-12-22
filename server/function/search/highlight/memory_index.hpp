@@ -21,8 +21,8 @@
 #pragma once
 
 #include <atomic>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/index/segment_session.hpp>
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/index/segment/session.hpp"
 #include <memory>
 #include <string>
 

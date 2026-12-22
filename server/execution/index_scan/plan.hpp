@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <iresearch/common/column_index.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/planner/expression.hpp>
-#include <iresearch/search/filters/filter.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/types/column_index.hpp"
+#include "server/function/table_function.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "iresearch/search/filters/filter.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <optional>
 #include <string_view>
 #include <vector>

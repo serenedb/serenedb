@@ -11,11 +11,11 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include <optional>
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/parser/parsed_data/sample_options.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/parser/parsed_data/sample_options.hpp"
 
 namespace duckdb {
 

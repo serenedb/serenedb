@@ -1,12 +1,12 @@
-#include "iresearch/optimizer/cte_join_filter_pusher.hpp"
-#include "iresearch/optimizer/cte_join_filter_collector.hpp"
-#include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/optimizer/relation_statistics/relation_statistics_extractor.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_cteref.hpp"
-#include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "server/optimizer/cte_join_filter_pusher.hpp"
+#include "server/optimizer/cte_join_filter_collector.hpp"
+#include "server/optimizer/optimizer.hpp"
+#include "server/optimizer/relation_statistics/extractor.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/materialized_cte.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <cmath>

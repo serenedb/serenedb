@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -26,38 +26,38 @@
 #include <atomic>
 #include <bit>
 #include <functional>
-#include <iresearch/common/page_residency.hpp>
-#include <iresearch/common/type_visitor.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/common/vector/constant_vector.hpp>
-#include <iresearch/common/vector/dictionary_vector.hpp>
-#include <iresearch/common/vector/immutable_strings.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/common/vector/struct_vector.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/storage/buffer/buffer_handle.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/storage/statistics/array_stats.hpp>
-#include <iresearch/storage/statistics/list_stats.hpp>
-#include <iresearch/storage/statistics/struct_stats.hpp>
+#include "iresearch/io/files/page_residency.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/immutable_strings.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/io/buffer/handle.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/types/statistics/array.hpp"
+#include "iresearch/types/statistics/list.hpp"
+#include "iresearch/types/statistics/struct.hpp"
 #include <limits>
 #include <memory>
 #include <span>
 #include <utility>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
-#include "iresearch/formats/column/internal/column_reader_scan.hpp"
+#include "iresearch/formats/column/internal/reader_scan.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
-#include "iresearch/formats/column/variant_column_reader.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/formats/column/variant_reader.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {

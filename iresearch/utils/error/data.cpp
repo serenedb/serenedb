@@ -1,11 +1,11 @@
-#include "iresearch/common/error_data.hpp"
+#include "iresearch/utils/error/data.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/query_location.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include <string>
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/stacktrace.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/system/stacktrace.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>

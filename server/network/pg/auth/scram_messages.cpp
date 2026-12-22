@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/scram_messages.h"
+#include "server/network/pg/auth/scram_messages.hpp"
 
 #include <absl/base/internal/endian.h>
 

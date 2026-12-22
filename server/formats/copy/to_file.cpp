@@ -18,21 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/copy_to_file.h"
+#include "server/formats/copy/to_file.hpp"
 
 #include <cstdint>
-#include <iresearch/common/compressed_file_system.hpp>
-#include <iresearch/common/types/column/column_data_collection.hpp>
-#include <iresearch/formats/copy_encoding.hpp>
-#include <iresearch/formats/copy_file_writer.hpp>
-#include <iresearch/formats/copy_options.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "server/database/files/compressed_file_system.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/formats/copy/encoding.hpp"
+#include "server/formats/copy/file_writer.hpp"
+#include "server/formats/copy/options.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include <span>
 #include <string>
 #include <vector>
 
-#include "connector/optimizer/wrap_unsupported_types.h"
+#include "server/optimizer/search/wrap_unsupported_types.hpp"
 
 namespace sdb::connector {
 

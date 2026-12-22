@@ -24,10 +24,10 @@
 #include <bit>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/search/detail/posting_leaf.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/leaf/posting_leaf.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

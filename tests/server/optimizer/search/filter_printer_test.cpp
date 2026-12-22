@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/search/filters/filter.hpp>
-#include <iresearch/utils/type_id.hpp>
+#include "iresearch/search/filters/filter.hpp"
+#include "iresearch/utils/meta/type_id.hpp"
 #include <string_view>
 
-#include "connector/search_filter_printer.hpp"
+#include "server/optimizer/search/filter_printer.hpp"
 #include "gtest/gtest.h"
 
 namespace sdb::connector {

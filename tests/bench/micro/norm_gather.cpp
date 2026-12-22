@@ -22,9 +22,9 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/index/norm.hpp>
-#include <iresearch/search/scorers/score_function.hpp>
-#include <iresearch/utils/shared.hpp>
+#include "iresearch/index/norm.hpp"
+#include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/shared.hpp"
 #include <numeric>
 #include <random>
 #include <vector>

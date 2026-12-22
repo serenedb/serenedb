@@ -1,8 +1,8 @@
-#include "iresearch/optimizer/join_order/join_node.hpp"
+#include "server/optimizer/join_order/join_node.hpp"
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/planner/expression/list.hpp"
-#include "iresearch/planner/operator/list.hpp"
+#include "iresearch/types/limits.hpp"
+#include "server/planner/expression/list.hpp"
+#include "server/planner/operator/list.hpp"
 
 namespace duckdb {
 

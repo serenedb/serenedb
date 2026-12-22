@@ -1,8 +1,8 @@
-#include "iresearch/function/lambda_functions.hpp"
+#include "server/function/lambda_functions.hpp"
 #include "iresearch/core_functions/scalar/list_functions.hpp"
-#include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/common/string_map_set.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
 
 #include <absl/container/flat_hash_set.h>
 

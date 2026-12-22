@@ -25,13 +25,13 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
-#include <iresearch/common/bit_utils.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/vector/dictionary_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/storage/object_cache.hpp>
+#include "iresearch/utils/bits/count_zeros.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
 #include <optional>
 #include <span>
 #include <string>
@@ -49,13 +49,13 @@
 #include "iresearch/formats/column/codecs/text/string_scan.tpp"
 #include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace irs::codecs::text {

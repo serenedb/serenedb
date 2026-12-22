@@ -1,10 +1,10 @@
-#include "iresearch/function/window/window_naive_aggregator.hpp"
-#include "iresearch/function/window/window_collection.hpp"
-#include "iresearch/function/window/window_shared_expressions.hpp"
-#include "iresearch/function/window/window_token_tree.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
-#include "iresearch/function/window/window_aggregate_function.hpp"
-#include "iresearch/common/enums/window_aggregation_mode.hpp"
+#include "server/function/window/naive_aggregator.hpp"
+#include "server/function/window/collection.hpp"
+#include "server/function/window/shared_expressions.hpp"
+#include "server/function/window/token_tree.hpp"
+#include "server/planner/expression/window.hpp"
+#include "server/function/window/aggregate_function.hpp"
+#include "server/function/window/aggregation_mode.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_set.h>

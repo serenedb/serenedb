@@ -20,7 +20,7 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/search/detail/pattern_cache.hpp>
+#include "iresearch/search/terms/pattern_cache.hpp"
 #include <string_view>
 
 namespace {

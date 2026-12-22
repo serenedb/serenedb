@@ -1,8 +1,8 @@
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "iresearch/function/scalar/string_common.hpp"
-#include "iresearch/common/local_file_system.hpp"
+#include "server/function/scalar/string/string_common.hpp"
+#include "iresearch/io/files/local_file_system.hpp"
 #include <iostream>
 
 namespace duckdb {

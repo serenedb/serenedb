@@ -1,8 +1,8 @@
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/parser/statement/explain_statement.hpp"
-#include "iresearch/planner/operator/logical_explain.hpp"
-#include "iresearch/common/tree_renderer.hpp"
-#include "iresearch/main/settings.hpp"
+#include "server/planner/binder.hpp"
+#include "server/parser/statement/explain.hpp"
+#include "server/planner/operator/explain.hpp"
+#include "server/execution/explain/tree_renderer/tree_renderer.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include <bit>
 #include <type_traits>
 

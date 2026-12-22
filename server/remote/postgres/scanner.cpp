@@ -1,29 +1,29 @@
 #include <absl/base/internal/endian.h>
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/duckdb.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/database/engine.hpp"
+#include "server/session/client_context.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/function/built_in_functions.hpp"
+#include "server/function/built_in_functions.hpp"
 #include <memory>
-#include "iresearch/common/helper.hpp"
-#include "iresearch/parser/parsed_data/create_table_function_info.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "server/parser/parsed_data/create_table_function_info.hpp"
 
-#include "iresearch/common/vector/struct_vector.hpp"
+#include "iresearch/vector/struct.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
-#include "iresearch/postgres/postgres_oauth.hpp"
-#include "iresearch/postgres/postgres_filter_pushdown.hpp"
-#include "iresearch/postgres/postgres_scanner.hpp"
-#include "iresearch/postgres/postgres_result.hpp"
-#include "iresearch/postgres/postgres_binary_reader.hpp"
-#include "iresearch/postgres/postgres_type_oids.hpp"
-#include "iresearch/postgres/storage/postgres_catalog.hpp"
-#include "iresearch/postgres/storage/postgres_transaction.hpp"
-#include "iresearch/postgres/storage/postgres_table_set.hpp"
+#include "server/remote/postgres/oauth.hpp"
+#include "server/remote/postgres/filter_pushdown.hpp"
+#include "server/remote/postgres/scanner.hpp"
+#include "server/remote/postgres/result.hpp"
+#include "server/remote/postgres/binary_reader.hpp"
+#include "server/remote/postgres/type_oids.hpp"
+#include "server/remote/postgres/storage/catalog.hpp"
+#include "server/remote/postgres/storage/transaction.hpp"
+#include "server/remote/postgres/storage/table_set.hpp"
 
 namespace duckdb {
 

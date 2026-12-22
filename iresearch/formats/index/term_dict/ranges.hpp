@@ -25,7 +25,7 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/index/term_dict_format.hpp"
+#include "iresearch/formats/index/term_dict/format.hpp"
 #include "iresearch/formats/posting/writer.hpp"
 
 namespace irs::term_dict {

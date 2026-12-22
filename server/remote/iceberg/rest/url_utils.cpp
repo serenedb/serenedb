@@ -1,5 +1,5 @@
-#include "iresearch/iceberg/catalog/rest/api/url_utils.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "server/remote/iceberg/rest/url_utils.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

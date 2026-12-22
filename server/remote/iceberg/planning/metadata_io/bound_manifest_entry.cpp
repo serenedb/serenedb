@@ -1,4 +1,4 @@
-#include "iresearch/iceberg/planning/metadata_io/manifest/bound_iceberg_manifest_entry.hpp"
+#include "server/remote/iceberg/planning/metadata_io/bound_manifest_entry.hpp"
 
 namespace duckdb {
 

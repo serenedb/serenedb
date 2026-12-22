@@ -22,17 +22,17 @@
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "server/catalog/entry/schema.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include <limits>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/dependency.h"
-#include "pg/catalog/engine/registry.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/oids.h"
-#include "pg/catalog/utils/lookup.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/store/dependency.hpp"
+#include "server/catalog/system/registry.hpp"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/oids.hpp"
+#include "server/catalog/system/lookup.hpp"
 
 using irs::pg::kSystemNamespaces;
 

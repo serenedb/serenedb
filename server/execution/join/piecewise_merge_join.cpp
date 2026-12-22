@@ -1,16 +1,16 @@
-#include "iresearch/execution/operator/join/physical_piecewise_merge_join.hpp"
+#include "server/execution/join/piecewise_merge_join.hpp"
 
 #include <numeric>
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/row_operations/row_operations.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/common/types/row/block_iterator.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/execution/operator/join/outer_join_marker.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parallel/event.hpp"
-#include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "server/execution/collection/row_operations.hpp"
+#include "iresearch/utils/sort/key.hpp"
+#include "server/execution/collection/block_iterator.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/join/outer_join_marker.hpp"
+#include "server/session/client_context.hpp"
+#include "server/execution/pipeline/event.hpp"
+#include "server/execution/thread_context.hpp"
 
 namespace duckdb {
 

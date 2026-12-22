@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/common/uhugeint.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
 
 #include <stdint.h>
 

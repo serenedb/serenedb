@@ -10,8 +10,8 @@
 
 #include <absl/synchronization/mutex.h>
 #include <memory>
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
 

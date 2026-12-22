@@ -9,7 +9,7 @@
 #pragma once
 
 #include <string>
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include <vector>
 #include "iresearch/utils/containers/node_hash_map.hpp"
 

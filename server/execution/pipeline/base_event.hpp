@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/parallel/event.hpp"
-#include "iresearch/parallel/pipeline.hpp"
+#include "server/execution/pipeline/event.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
 
 namespace duckdb {
 

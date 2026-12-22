@@ -31,17 +31,17 @@
 #include <s2/util/coding/coder.h>
 
 #include <algorithm>
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/utils/debug/assert.hpp"
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/utils/geo/geo_params.hpp"
+#include "iresearch/utils/geo/params.hpp"
 #include "iresearch/utils/geo/s2/multi_point_region.hpp"
 #include "iresearch/utils/geo/s2/multi_polyline_region.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
-#include "iresearch/utils/log.hpp"
+#include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace irs::geo::json {

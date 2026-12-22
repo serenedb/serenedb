@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "stopwords_tokenizer.hpp"
+#include "iresearch/analysis/stopwords_tokenizer.hpp"
 
-#include "iresearch/analysis/text/dict/stopwords_loader.hpp"
+#include "iresearch/analysis/dict/stopwords_loader.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 

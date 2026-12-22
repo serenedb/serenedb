@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
 

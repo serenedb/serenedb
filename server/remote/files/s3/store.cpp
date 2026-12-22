@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/httpfs/s3/store.hpp"
+#include "server/remote/files/s3/store.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -28,17 +28,17 @@
 #include <absl/strings/str_cat.h>
 #include <absl/time/clock.h>
 
-#include <iresearch/cloud/xml_reader.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/exception/http_exception.hpp>
-#include <iresearch/common/string_util.hpp>
-#include <iresearch/common/types/uuid.hpp>
-#include <iresearch/formats/byte_escaper.hpp>
-#include <iresearch/httpfs/secrets.hpp>
-#include <iresearch/httpfs/upload.hpp>
-#include <iresearch/logging/logger.hpp>
-#include <iresearch/main/client_context_file_opener.hpp>
-#include <iresearch/main/database_file_opener.hpp>
+#include "server/remote/cloud/xml_reader.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/http_exception.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
+#include "server/remote/files/secrets.hpp"
+#include "server/remote/files/upload.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/session/client_context_file_opener.hpp"
+#include "server/database/files/opener.hpp"
 #include <iterator>
 #include <vector>
 

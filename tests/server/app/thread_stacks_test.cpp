@@ -45,10 +45,10 @@
 #include <cerrno>
 #include <chrono>
 #include <functional>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "iresearch/utils/error/exception.hpp"
+#include "server/database/engine.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <span>
 #include <string>
 #include <string_view>
@@ -56,8 +56,8 @@
 #include <tuple>
 #include <vector>
 
-#include "engine_context.h"
-#include "server/utils/stack_trace.h"
+#include "tests/server/engine_context.hpp"
+#include "server/app/thread_stacks.hpp"
 
 extern "C" void SdbBadCfiSpin(const std::atomic<bool>* stop);
 extern "C" void SdbHeldCfiSpin(const std::atomic<uint64_t>* hold,

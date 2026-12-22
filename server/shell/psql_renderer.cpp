@@ -1,8 +1,8 @@
-#include "iresearch/shell/shell_renderer.hpp"
+#include "server/shell/renderer.hpp"
 
-#include "iresearch/shell/shell_state.hpp"
-#include "iresearch/common/printer.hpp"
-#include "iresearch/formats/csv_encoder.hpp"
+#include "server/shell/state.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "server/formats/csv/encoder.hpp"
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

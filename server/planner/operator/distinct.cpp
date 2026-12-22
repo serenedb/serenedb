@@ -1,4 +1,4 @@
-#include "iresearch/planner/operator/logical_distinct.hpp"
+#include "server/planner/operator/distinct.hpp"
 
 #include <absl/strings/str_join.h>
 

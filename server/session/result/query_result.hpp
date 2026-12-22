@@ -8,18 +8,18 @@
 
 #pragma once
 
-#include "iresearch/common/enums/query_result_state.hpp"
-#include "iresearch/common/enums/statement_type.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/main/client_properties.hpp"
-#include "iresearch/main/result_format.hpp"
-#include "iresearch/main/result_unit.hpp"
-#include "iresearch/main/retained_result_collection.hpp"
+#include "server/session/result/query_result_state.hpp"
+#include "server/parser/statement_type.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/utils/system/winapi.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "server/session/client_properties.hpp"
+#include "server/session/result/format.hpp"
+#include "server/session/result/unit.hpp"
+#include "server/session/result/retained_result_collection.hpp"
 
 #include <absl/strings/str_cat.h>
 

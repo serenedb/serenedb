@@ -21,7 +21,7 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "doc_generator.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
 
 #include <absl/container/flat_hash_map.h>
 #include <simdjson.h>
@@ -29,17 +29,17 @@
 
 #include <cassert>
 #include <iomanip>
-#include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/analysis/numeric_terms.hpp>
-#include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/index/norm.hpp>
-#include <iresearch/utils/numeric_utils.hpp>
+#include "iresearch/analysis/delimited_tokenizer.hpp"
+#include "iresearch/analysis/numeric_terms.hpp"
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/index/norm.hpp"
+#include "iresearch/analysis/numeric_term_encoding.hpp"
 #include <numeric>
 #include <sstream>
 
-#include "iresearch/utils/utf8_utils.hpp"
-#include "typed_terms.hpp"
-#include "utils/write_helpers.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "tests/iresearch/typed_terms.hpp"
+#include "tests/iresearch/utils/write_helpers.hpp"
 
 namespace tests {
 

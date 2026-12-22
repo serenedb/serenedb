@@ -20,14 +20,14 @@
 
 #pragma once
 
-#include <iresearch/search/scorers/scorer_options.hpp>
+#include "iresearch/search/scorers/options.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 
-#include "query/config_variable_names.h"
+#include "server/session/settings/config_variable_names.hpp"
 
 namespace duckdb {
 

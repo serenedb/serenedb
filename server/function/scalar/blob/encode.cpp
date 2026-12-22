@@ -1,8 +1,8 @@
 #include "iresearch/core_functions/scalar/blob_functions.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/formats/utf8_validation.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
 
 #include <absl/strings/match.h>
 

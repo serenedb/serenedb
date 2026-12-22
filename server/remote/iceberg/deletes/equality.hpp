@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 
 namespace duckdb {
 

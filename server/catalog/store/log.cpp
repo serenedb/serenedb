@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/log.h"
+#include "server/catalog/store/log.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -30,17 +30,17 @@
 #include <array>
 #include <cstring>
 #include <filesystem>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/path.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/index/storage_versions.hpp>
-#include <iresearch/storage/storage_info.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/io/files/query_context.hpp"
+#include "iresearch/index/storage_versions.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <iterator>
 #include <limits>
 #include <optional>

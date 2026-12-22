@@ -22,7 +22,7 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/pg/scram.hpp>
+#include "server/network/pg/auth/scram.hpp"
 #include <optional>
 #include <span>
 #include <string>

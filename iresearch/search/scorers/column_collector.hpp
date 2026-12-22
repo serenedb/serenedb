@@ -24,9 +24,9 @@
 #include <span>
 
 #include "iresearch/formats/column/norm_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs {

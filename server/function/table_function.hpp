@@ -8,20 +8,20 @@
 
 #pragma once
 
-#include "iresearch/common/enums/operator_result_type.hpp"
-#include "iresearch/common/explain_value.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/execution/execution_context.hpp"
-#include "iresearch/execution/physical_operator_states.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/storage/statistics/node_statistics.hpp"
-#include "iresearch/common/column_index.hpp"
-#include "iresearch/common/projection_index.hpp"
-#include "iresearch/common/table_column.hpp"
-#include "iresearch/parallel/async_result.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/enums/order_preservation_type.hpp"
-#include "iresearch/common/enums/statement_type.hpp"
+#include "iresearch/parallel/operator_result_type.hpp"
+#include "server/execution/explain/value.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/execution/context.hpp"
+#include "server/execution/operator_states.hpp"
+#include "server/function/function.hpp"
+#include "server/planner/node_statistics.hpp"
+#include "iresearch/types/column_index.hpp"
+#include "server/planner/projection_index.hpp"
+#include "server/catalog/table_column.hpp"
+#include "server/execution/async_result.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "server/execution/order_preservation_type.hpp"
+#include "server/parser/statement_type.hpp"
 
 #include <span>
 

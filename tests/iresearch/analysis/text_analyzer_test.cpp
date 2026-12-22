@@ -21,22 +21,22 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/icu/text/text_locale.hpp>
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/utils/icu/locale.hpp"
 #include <limits>
 #include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "bound_config.hpp"
+#include "tests/iresearch/bound_config.hpp"
 #include "gtest/gtest.h"
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
-#include "token_sink_asserts.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/token_sink_asserts.hpp"
 
 namespace {
 

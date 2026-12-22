@@ -1,6 +1,6 @@
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_reset.hpp"
-#include "iresearch/execution/operator/helper/physical_reset.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/reset.hpp"
+#include "server/execution/command/reset.hpp"
 
 namespace duckdb {
 

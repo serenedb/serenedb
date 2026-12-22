@@ -1,9 +1,9 @@
-#include "iresearch/storage/table/row_group_reorderer.hpp"
+#include "server/execution/scan/row_group_reorderer.hpp"
 
-#include "iresearch/common/type_util.hpp"
-#include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/storage/statistics/numeric_stats.hpp"
-#include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/types/type_util.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/statistics/string.hpp"
 
 #include <absl/algorithm/container.h>
 

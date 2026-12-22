@@ -23,15 +23,15 @@
 #include <absl/status/status.h>
 
 #include <cstdint>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/planner/expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include "iresearch/types/value.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
 #include <optional>
 
-#include "connector/comparison_op.hpp"
-#include "connector/functions/ts_common.hpp"
-#include "connector/search_filter_builder.hpp"
+#include "server/optimizer/search/comparison_op.hpp"
+#include "server/function/search/ts_common.hpp"
+#include "server/optimizer/search/filter_builder.hpp"
 
 namespace sdb::connector {
 

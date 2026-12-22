@@ -18,35 +18,35 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/subscription_engine.h"
+#include "server/replication/subscription_engine.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/time/time.h>
 
 #include <algorithm>
 #include <chrono>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/manager.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <memory>
 #include <utility>
 
-#include "backup/restore.h"
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/entry/subscription.h"
-#include "iresearch/utils/down_cast.hpp"
-#include "pg/catalog/oids.h"
-#include "pg/connection_context.h"
-#include "replication/settings.h"
+#include "server/storage/backup/restore.hpp"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/entry/subscription.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/system/oids.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/replication/settings.hpp"
 
 namespace sdb::replication {
 namespace {

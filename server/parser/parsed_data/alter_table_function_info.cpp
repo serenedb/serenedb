@@ -1,4 +1,4 @@
-#include "iresearch/parser/parsed_data/alter_table_function_info.hpp"
+#include "server/parser/parsed_data/alter_table_function_info.hpp"
 
 namespace duckdb {
 

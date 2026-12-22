@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/function/aggregate_state.hpp"
-#include "iresearch/function/create_sort_key.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "server/function/aggregate_state.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
 
 namespace duckdb {
 

@@ -22,9 +22,9 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/function/cast/cast_function_set.hpp>
-#include <iresearch/pg/types/function.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
+#include "iresearch/types/cast/function_set.hpp"
+#include "server/function/types/function.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include <optional>
 #include <string_view>
 

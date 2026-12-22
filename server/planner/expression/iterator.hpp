@@ -8,17 +8,17 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/planner/expression/bound_case_expression.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/expression/bound_subquery_expression.hpp"
-#include "iresearch/planner/expression/bound_unnest_expression.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/case.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/subquery.hpp"
+#include "server/planner/expression/unnest.hpp"
+#include "server/planner/expression/window.hpp"
 
 #include <type_traits>
 

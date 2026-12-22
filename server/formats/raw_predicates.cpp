@@ -1,13 +1,13 @@
-#include "iresearch/formats/raw_predicates.hpp"
+#include "server/formats/raw_predicates.hpp"
 
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/function/scalar/like_matcher.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/function/scalar/string/like_matcher.hpp"
 #include "re2/literal_finder.h"
 
 #include <algorithm>

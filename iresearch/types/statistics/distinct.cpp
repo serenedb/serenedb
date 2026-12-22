@@ -1,7 +1,7 @@
-#include "iresearch/storage/statistics/distinct_statistics.hpp"
+#include "iresearch/types/statistics/distinct.hpp"
 
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
 

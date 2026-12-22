@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/types/vector_buffer.hpp>
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/buffer.hpp"
 
 namespace irs {
 

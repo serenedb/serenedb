@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/math.h"
+#include "server/function/scalar/math/pg_math.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/numeric/int128.h>
@@ -28,37 +28,37 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
-#include <iresearch/common/enums/date_part_specifier.hpp>
-#include <iresearch/common/operator/add.hpp>
-#include <iresearch/common/operator/comparison_operators.hpp>
-#include <iresearch/common/operator/multiply.hpp>
-#include <iresearch/common/operator/subtract.hpp>
-#include <iresearch/common/random_engine.hpp>
-#include <iresearch/common/types/date.hpp>
-#include <iresearch/common/types/decimal.hpp>
-#include <iresearch/common/types/hugeint.hpp>
-#include <iresearch/common/types/interval.hpp>
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/common/vector_operations/generic_executor.hpp>
-#include <iresearch/common/vector_operations/ternary_executor.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/execution/expression_executor_state.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/create_sort_key.hpp>
-#include <iresearch/function/function_binder.hpp>
-#include <iresearch/function/scalar/date_bucket_rewrite.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/icu/icu-datefunc.hpp>
-#include <iresearch/optimizer/expression_rewriter.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/expression_binder.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/shared.hpp>
+#include "server/catalog/entry/scalar_function.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "iresearch/vector/executor/generic.hpp"
+#include "iresearch/vector/executor/ternary.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "server/function/binder.hpp"
+#include "server/function/scalar/date/date_bucket_rewrite.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/function/scalar/timestamptz/date_func.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression_binder.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/shared.hpp"
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -66,7 +66,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "connector/functions/function_alias.h"
+#include "server/function/alias.hpp"
 
 namespace sdb::connector {
 namespace {

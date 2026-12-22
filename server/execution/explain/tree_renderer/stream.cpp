@@ -1,4 +1,4 @@
-#include "iresearch/common/tree_renderer.hpp"
+#include "server/execution/explain/tree_renderer/tree_renderer.hpp"
 
 namespace duckdb {
 

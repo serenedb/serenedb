@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/create_info.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
 
 namespace duckdb {
 

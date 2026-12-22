@@ -1,12 +1,12 @@
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
-#include "iresearch/main/query_result.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/parser/simplified_token.hpp"
-#include "iresearch/icu/text/text_normalizer.hpp"
-#include "iresearch/utils/utf8_character_utils.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "server/formats/csv/reader/sniffer.hpp"
+#include "server/formats/csv/reader/options.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/parser/keyword_helper.hpp"
+#include "server/parser/simplified_token.hpp"
+#include "iresearch/utils/icu/normalizer.hpp"
+#include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <absl/base/attributes.h>
 #include <absl/strings/ascii.h>

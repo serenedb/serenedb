@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/enums/destroy_buffer_upon.hpp"
-#include "iresearch/common/enums/memory_tag.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/storage/storage_info.hpp"
-#include "iresearch/storage/buffer/buffer_handle.hpp"
-#include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
-#include "iresearch/storage/buffer/temporary_file_information.hpp"
+#include "iresearch/io/buffer/destroy_buffer_upon.hpp"
+#include "iresearch/io/buffer/memory_tag.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
+#include "iresearch/io/buffer/handle.hpp"
+#include "iresearch/io/buffer/pool_reservation.hpp"
+#include "iresearch/io/buffer/temporary_file_information.hpp"
 
 namespace duckdb {
 class BlockMemory;

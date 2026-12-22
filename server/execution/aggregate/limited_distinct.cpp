@@ -1,9 +1,9 @@
-#include "iresearch/execution/operator/aggregate/physical_limited_distinct.hpp"
+#include "server/execution/aggregate/limited_distinct.hpp"
 
-#include "iresearch/execution/aggregate_hashtable.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "server/execution/aggregate/hashtable.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/aggregate/object.hpp"
+#include "server/planner/expression/aggregate.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

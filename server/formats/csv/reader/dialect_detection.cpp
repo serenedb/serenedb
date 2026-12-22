@@ -1,7 +1,7 @@
 #include <memory>
-#include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
+#include "server/formats/csv/reader/sniffer.hpp"
+#include "server/session/client_data.hpp"
+#include "server/formats/csv/reader/options.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 
 #include <absl/strings/str_cat.h>

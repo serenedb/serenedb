@@ -25,19 +25,19 @@
 #include <algorithm>
 #include <bit>
 #include <initializer_list>
-#include <iresearch/search/count/root.hpp>
-#include <iresearch/search/detail/bitset_of.hpp>
-#include <iresearch/search/detail/resolve.hpp>
-#include <iresearch/search/detail/table_filter.hpp>
-#include <iresearch/search/detail/window.hpp>
-#include <iresearch/search/docs/root.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/phrase_filter.hpp>
-#include <iresearch/search/filters/prefix_filter.hpp>
-#include <iresearch/search/lead/disjoint_disjunction.hpp>
-#include <iresearch/search/lead/posting_docs.hpp>
-#include <iresearch/search/queries/docs_mask_query.hpp>
-#include <iresearch/utils/dispatch.hpp>
+#include "iresearch/search/count/root.hpp"
+#include "iresearch/search/bitset/of.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/search/docs/root.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/lead/disjoint_disjunction.hpp"
+#include "iresearch/search/lead/posting_docs.hpp"
+#include "iresearch/search/queries/docs_mask.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include <iterator>
 #include <memory>
 #include <span>
@@ -45,8 +45,8 @@
 #include <string_view>
 #include <vector>
 
-#include "index/index_tests.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

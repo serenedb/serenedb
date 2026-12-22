@@ -1,9 +1,9 @@
-#include "iresearch/parser/peg/peg_parser.hpp"
-#include "iresearch/parser/peg/parsed_grammar.hpp"
+#include "server/parser/peg/parser.hpp"
+#include "server/parser/peg/parsed_grammar.hpp"
 #include "iresearch/parser/peg/inlined_grammar.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 
 #include <absl/strings/ascii.h>
 

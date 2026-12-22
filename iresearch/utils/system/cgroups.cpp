@@ -1,11 +1,11 @@
-#include "iresearch/common/cgroups.hpp"
+#include "iresearch/utils/system/cgroups.hpp"
 
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/printer.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/system/printer.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>

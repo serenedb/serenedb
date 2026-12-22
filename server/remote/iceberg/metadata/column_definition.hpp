@@ -1,12 +1,12 @@
 #pragma once
 
 #include <string>
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/multi_file/multi_file_data.hpp"
-#include "iresearch/parser/column_definition.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "server/formats/multi_file/data.hpp"
+#include "server/parser/column_definition.hpp"
+#include "server/parser/expression/constant.hpp"
 
 #include "iresearch/iceberg/rest_catalog/objects/struct_field.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/primitive_type.hpp"

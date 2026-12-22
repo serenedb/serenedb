@@ -1,12 +1,12 @@
 #include "iresearch/core_functions/aggregate/distributive_functions.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/null_value.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/null_value.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 namespace duckdb {
 

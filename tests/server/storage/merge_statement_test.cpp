@@ -23,28 +23,28 @@
 
 #include <algorithm>
 #include <atomic>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/merge/merge_memory.hpp>
-#include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/index/merge/merge_work.hpp>
-#include <iresearch/index/segment.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/storage/temporary_memory_manager.hpp>
-#include <iresearch/utils/index_utils.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/merge/memory.hpp"
+#include "iresearch/index/merge/plan.hpp"
+#include "iresearch/index/merge/work.hpp"
+#include "iresearch/index/segment/segment.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/io/buffer/temporary_memory_manager.hpp"
+#include "iresearch/index/compaction_policy.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <memory>
 #include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index/merge/support/parallel_merge.hpp"
-#include "index/merge/support/segment_dump.hpp"
-#include "index/merge/support/segment_gen.hpp"
-#include "search/compaction/merge_session.h"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index/merge/support/parallel_merge.hpp"
+#include "tests/iresearch/index/merge/support/segment_dump.hpp"
+#include "tests/iresearch/index/merge/support/segment_gen.hpp"
+#include "tests/server/storage/merge_session.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace sdb::test {
 namespace {

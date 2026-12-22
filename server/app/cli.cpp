@@ -20,18 +20,18 @@
 
 #include <absl/base/internal/endian.h>
 
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/pg/serialize.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "server/formats/values/serialize.hpp"
+#include "server/database/runtime.hpp"
 #include <string>
 
-#include "app/command.h"
-#include "app/embedded.h"
-#include "docs/docs_shell_backend.h"
-#include "iresearch/shell/duckdb_shell.hpp"
-#include "server/utils/message_buffer.h"
+#include "server/app/command.hpp"
+#include "server/app/embedded.hpp"
+#include "server/app/docs/shell_backend.hpp"
+#include "server/shell/api.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace sdb::app {
 namespace {

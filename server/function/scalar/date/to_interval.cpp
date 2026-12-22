@@ -1,8 +1,8 @@
 #include "iresearch/core_functions/scalar/date_functions.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/function/to_interval.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "server/function/scalar/date/to_interval.hpp"
 
 namespace duckdb {
 

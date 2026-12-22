@@ -1,8 +1,8 @@
-#include "iresearch/planner/logical_plan_verification_result.hpp"
+#include "server/planner/plan_verification_result.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/serializer/binary_serializer.hpp"
-#include "iresearch/common/serializer/memory_stream.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 
 #include <absl/algorithm/container.h>

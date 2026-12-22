@@ -1,10 +1,10 @@
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/union_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/function/cast/bound_cast_data.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/union.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/types/cast/bound_data.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
 
 namespace duckdb {
 

@@ -20,24 +20,24 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/index/column_info.hpp>
-#include <iresearch/index/merge/doc_map.hpp>
-#include <iresearch/index/merge/merge_progress.hpp>
-#include <iresearch/index/merge/merged_postings.hpp>
-#include <iresearch/index/merge/merged_terms.tpp>
+#include "iresearch/index/column_info.hpp"
+#include "iresearch/index/merge/doc_map.hpp"
+#include "iresearch/index/merge/progress.hpp"
+#include "iresearch/index/merge/merged_postings.hpp"
+#include "iresearch/index/merge/merged_terms.tpp"
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index/doc_generator.hpp"
-#include "index/merge/support/live_bytes.hpp"
-#include "index/merge/support/segment_dump.hpp"
-#include "index/merge/support/segment_gen.hpp"
-#include "insert_field.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/index/merge/support/live_bytes.hpp"
+#include "tests/iresearch/index/merge/support/segment_dump.hpp"
+#include "tests/iresearch/index/merge/support/segment_gen.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

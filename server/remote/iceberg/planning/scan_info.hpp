@@ -1,13 +1,13 @@
 #pragma once
 
 #include <string>
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
-#include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_data.hpp"
-#include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_scan_info.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/metadata/table_schema.hpp"
+#include "server/remote/iceberg/metadata/snapshot.hpp"
+#include "server/remote/iceberg/transaction/data.hpp"
+#include "server/remote/iceberg/planning/snapshot_scan_info.hpp"
 
 namespace duckdb {
 

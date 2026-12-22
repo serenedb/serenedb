@@ -22,7 +22,7 @@
 
 #pragma once
 
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/bits/words.hpp"
 
 namespace irs {
 

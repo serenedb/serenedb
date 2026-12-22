@@ -22,13 +22,13 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <iresearch/utils/wavelet_matrix.hpp>
+#include "iresearch/utils/containers/wavelet_matrix.hpp"
 #include <numeric>
 #include <random>
 #include <utility>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

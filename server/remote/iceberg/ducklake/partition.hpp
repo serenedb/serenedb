@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/iceberg/core/metadata/partition/iceberg_partition_spec.hpp"
-#include "iresearch/iceberg/function/ducklake/ducklake_snapshot.hpp"
-#include "iresearch/iceberg/function/ducklake/ducklake_metadata_serializer.hpp"
-#include "iresearch/iceberg/function/ducklake/ducklake_partition_column.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "server/remote/iceberg/metadata/partition_spec.hpp"
+#include "server/remote/iceberg/ducklake/snapshot.hpp"
+#include "server/remote/iceberg/ducklake/metadata_serializer.hpp"
+#include "server/remote/iceberg/ducklake/partition_column.hpp"
 
 namespace duckdb {
 

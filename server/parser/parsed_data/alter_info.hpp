@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/parser/parsed_data/parse_info.hpp"
-#include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/common/enums/on_entry_not_found.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/catalog/type.hpp"
+#include "server/parser/parsed_data/parse_info.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "server/catalog/on_entry_not_found.hpp"
 
 namespace duckdb {
 class LogicalDependencyList;

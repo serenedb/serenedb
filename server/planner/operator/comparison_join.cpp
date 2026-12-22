@@ -1,8 +1,8 @@
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/expression/comparison.hpp"
 #include <absl/strings/str_join.h>
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/type_visitor.hpp"
+#include "iresearch/types/type_visitor.hpp"
 
 namespace duckdb {
 

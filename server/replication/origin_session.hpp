@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/typedefs.hpp>
+#include "iresearch/utils/typedefs.hpp"
 #include <string>
 
 namespace sdb::replication {

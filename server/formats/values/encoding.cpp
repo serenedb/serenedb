@@ -21,7 +21,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
-#include <iresearch/pg/encoding.hpp>
+#include "server/formats/values/encoding.hpp"
 #include <iterator>
 
 namespace irs::pg {

@@ -1,10 +1,10 @@
-#include "iresearch/common/pipe_file_system.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/local_file_system.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/database/files/pipe_file_system.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/io/files/local_file_system.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 

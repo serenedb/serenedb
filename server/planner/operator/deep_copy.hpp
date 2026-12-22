@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/planner/bound_tokens.hpp"
-#include "iresearch/planner/logical_tokens.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/planner/bound_tokens.hpp"
+#include "server/planner/operator/tokens.hpp"
 
-#include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/bound_parameter_map.hpp"
+#include "server/planner/operator/visitor.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/bound_parameter_map.hpp"
 
 namespace duckdb {
 

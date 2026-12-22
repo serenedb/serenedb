@@ -18,19 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/index_source_factory.h"
+#include "server/execution/index_scan/source/factory.hpp"
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
-#include "connector/column_id.h"
-#include "connector/index_source_external_lookup.h"
-#include "connector/index_source_native.h"
-#include "connector/scan/scan_bind.h"
-#include "connector/view_fast_path.h"
-#include "pg/connection_context.h"
-#include "search/store.h"
+#include "server/catalog/column_id.hpp"
+#include "server/execution/index_scan/source/external_lookup.hpp"
+#include "server/execution/index_scan/source/native.hpp"
+#include "server/execution/index_scan/bind.hpp"
+#include "server/planner/index/view_fast_path.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::connector {
 

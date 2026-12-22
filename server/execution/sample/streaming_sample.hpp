@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/parser/parsed_data/sample_options.hpp"
+#include "server/execution/operator.hpp"
+#include "server/parser/parsed_data/sample_options.hpp"
 
 namespace duckdb {
 

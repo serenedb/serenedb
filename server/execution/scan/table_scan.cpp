@@ -1,15 +1,15 @@
-#include "iresearch/execution/operator/scan/physical_table_scan.hpp"
+#include "server/execution/scan/table_scan.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "server/catalog/entry/table.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/transaction/transaction.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/execution/physical_table_scan_enum.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/session/transaction/transaction.hpp"
+#include "server/database/database.hpp"
+#include "iresearch/parallel/scan_execution_strategy.hpp"
+#include "server/session/settings/settings.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/sparse_ngram_tokenizer.hpp>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/analysis/sparse_ngram_tokenizer.hpp"
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <set>
 #include <string>
 #include <vector>
 
-#include "iresearch/utils/utf8_utils.hpp"
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
-#include "token_sink_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 

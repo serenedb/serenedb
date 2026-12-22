@@ -10,8 +10,8 @@
 
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 class Expression;

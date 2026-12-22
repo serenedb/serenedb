@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/typed_index.hpp"
+#include "iresearch/utils/containers/typed_index.hpp"
 #include <functional>
 
 namespace duckdb {

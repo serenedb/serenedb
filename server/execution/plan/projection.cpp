@@ -1,9 +1,9 @@
-#include "iresearch/execution/operator/join/physical_lookup_join.hpp"
-#include "iresearch/execution/operator/projection/physical_projection.hpp"
-#include "iresearch/execution/operator/scan/physical_table_scan.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "server/execution/join/lookup_join.hpp"
+#include "server/execution/projection/projection.hpp"
+#include "server/execution/scan/table_scan.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
 

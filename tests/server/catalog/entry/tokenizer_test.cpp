@@ -20,18 +20,18 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/parser/parsed_data/create_tokenizer_info.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/serializer.hpp>
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "server/parser/parsed_data/create_tokenizer_info.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
 #include <memory>
 #include <string>
 #include <variant>
 
-#include "../../engine_context.h"
-#include "catalog/entry/tokenizer.h"
+#include "tests/server/engine_context.hpp"
+#include "server/catalog/entry/tokenizer.hpp"
 
 namespace sdb::catalog {
 namespace {

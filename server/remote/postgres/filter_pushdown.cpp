@@ -1,14 +1,14 @@
-#include "iresearch/postgres/postgres_filter_pushdown.hpp"
-#include "iresearch/postgres/postgres_scanner.hpp"
+#include "server/remote/postgres/filter_pushdown.hpp"
+#include "server/remote/postgres/scanner.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/pg/types/tid.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/filter/table_filter_functions.hpp"
+#include "server/function/types/tid.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/filter/functions.hpp"
 
-#include "iresearch/database_connector/table_scan/filter_pushdown.hpp"
-#include "iresearch/database_connector/table_scan/filter_util.hpp"
+#include "server/remote/common/table_scan/filter_pushdown.hpp"
+#include "server/remote/common/table_scan/filter_util.hpp"
 
 namespace duckdb {
 

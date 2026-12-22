@@ -34,9 +34,9 @@
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/levenshtein_acceptor.hpp"
-#include "iresearch/utils/regexp_acceptor.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/automaton/levenshtein_acceptor.hpp"
+#include "iresearch/utils/automaton/regexp_acceptor.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

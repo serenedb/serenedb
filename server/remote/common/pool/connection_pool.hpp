@@ -9,11 +9,11 @@
 #include <string>
 #include <thread>
 
-#include "iresearch/database_connector/pool/acquire_mode.hpp"
-#include "iresearch/database_connector/pool/cached_connection.hpp"
-#include "iresearch/database_connector/pool/connection_pool_config.hpp"
-#include "iresearch/database_connector/pool/pooled_connection.hpp"
-#include "iresearch/database_connector/pool/thread_local_connection_cache.hpp"
+#include "server/remote/common/pool/acquire_mode.hpp"
+#include "server/remote/common/pool/cached_connection.hpp"
+#include "server/remote/common/pool/connection_pool_config.hpp"
+#include "server/remote/common/pool/pooled_connection.hpp"
+#include "server/remote/common/pool/thread_local_connection_cache.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace dbconnector {

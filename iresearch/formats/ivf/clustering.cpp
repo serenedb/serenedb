@@ -28,14 +28,14 @@
 #include <cstring>
 #include <limits>
 
-#include "iresearch/formats/ivf/ivf_reader.hpp"
+#include "iresearch/formats/ivf/reader.hpp"
 #include "iresearch/formats/ivf/kmeans.hpp"
 #include "iresearch/formats/ivf/knn.hpp"
 #include "iresearch/formats/ivf/random.hpp"
-#include "iresearch/index/vector_kernels.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/blas.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/math/blas.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs {
 namespace {

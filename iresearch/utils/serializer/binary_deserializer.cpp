@@ -1,6 +1,6 @@
-#include "iresearch/common/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
 
-#include "iresearch/common/stack_depth.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {
 

@@ -21,13 +21,13 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/search/lead/concept.hpp>
-#include <iresearch/search/lead/disjoint_disjunction.hpp>
+#include "iresearch/search/lead/concept.hpp"
+#include "iresearch/search/lead/disjoint_disjunction.hpp"
 #include <random>
 #include <span>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

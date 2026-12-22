@@ -18,18 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/types/aclitem.h"
+#include "server/function/types/aclitem.hpp"
 
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/pg/types/cast.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/function/types/cast.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include <optional>
 #include <string>
 
-#include "catalog/cluster.h"
-#include "connector/common.h"
-#include "pg/catalog/utils/acl.h"
+#include "server/catalog/store/cluster.hpp"
+#include "server/execution/dml/insert_limits.hpp"
+#include "server/catalog/system/acl.hpp"
 
 namespace sdb::pg {
 namespace {

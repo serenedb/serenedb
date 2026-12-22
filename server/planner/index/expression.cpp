@@ -18,28 +18,28 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/index_expression.hpp"
+#include "server/planner/index/expression.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/common/serializer/binary_deserializer.hpp>
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/common/type_visitor.hpp>
-#include <iresearch/execution/column_binding_resolver.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/optimizer/optimizer.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/planner/bound_parameter_map.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/planner/expression/bound_columnref_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/expression/bound_lambda_expression.hpp>
-#include <iresearch/planner/expression_iterator.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "server/execution/column_binding_resolver.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/optimizer/optimizer.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/planner/bound_parameter_map.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/lambda.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include <utility>
 
-#include "connector/column_id.h"
+#include "server/catalog/column_id.hpp"
 
 namespace sdb::connector {
 namespace {

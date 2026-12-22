@@ -1,5 +1,5 @@
-#include "iresearch/main/profiler/profiling_utils.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "server/session/profiler/profiling_utils.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 

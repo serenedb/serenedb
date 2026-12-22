@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/hugeint.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/types/hugeint_t.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include <memory>
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
 

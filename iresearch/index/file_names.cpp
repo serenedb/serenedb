@@ -21,7 +21,7 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "file_names.hpp"
+#include "iresearch/index/file_names.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
@@ -31,10 +31,10 @@
 #include <system_error>
 
 #include "iresearch/formats/column/segment_norms.hpp"
-#include "iresearch/formats/index/index_meta.hpp"
+#include "iresearch/formats/index/meta.hpp"
 #include "iresearch/formats/posting/writer.hpp"
-#include "iresearch/index/segment_meta.hpp"
-#include "iresearch/index/segment_reader.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/index/segment/reader.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {

@@ -18,29 +18,29 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/clickhouse/storage/clickhouse_schema_entry.hpp"
+#include "server/remote/clickhouse/storage/schema_entry.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/clickhouse/clickhouse_scanner.hpp"
-#include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
-#include "iresearch/parser/column_definition.hpp"
-#include "iresearch/parser/constraints/not_null_constraint.hpp"
-#include "iresearch/parser/constraints/unique_constraint.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/subquery_expression.hpp"
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
-#include "iresearch/parser/parsed_data/create_schema_info.hpp"
-#include "iresearch/parser/parsed_data/create_view_info.hpp"
-#include "iresearch/parser/parsed_data/drop_info.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/query_node.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
-#include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
+#include "server/remote/clickhouse/scanner.hpp"
+#include "server/remote/clickhouse/storage/catalog.hpp"
+#include "server/parser/column_definition.hpp"
+#include "server/parser/constraints/not_null.hpp"
+#include "server/parser/constraints/unique.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/subquery.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
+#include "server/parser/parsed_data/create_schema_info.hpp"
+#include "server/parser/parsed_data/create_view_info.hpp"
+#include "server/parser/parsed_data/drop_info.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/query_node.hpp"
+#include "server/parser/statement/select.hpp"
+#include "server/parser/tableref/base_table.hpp"
+#include "server/planner/parsed_data/create_table_info.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {

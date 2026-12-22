@@ -22,7 +22,7 @@
 #include <absl/time/civil_time.h>
 #include <gtest/gtest.h>
 
-#include <iresearch/cloud/aws/sigv4.hpp>
+#include "server/remote/cloud/aws/sigv4.hpp"
 #include <string>
 
 namespace irs::aws {

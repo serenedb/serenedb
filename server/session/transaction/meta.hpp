@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/main/valid_checker.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/main/attached_database.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/database/valid_checker.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/database/attached_database.hpp"
 
 namespace duckdb {
 class AttachedDatabase;

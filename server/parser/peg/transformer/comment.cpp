@@ -1,6 +1,6 @@
-#include "iresearch/parser/parsed_data/comment_on_column_info.hpp"
-#include "iresearch/parser/statement/alter_statement.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "server/parser/parsed_data/comment_on_column_info.hpp"
+#include "server/parser/statement/alter.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
 
 namespace duckdb {
 

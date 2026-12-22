@@ -1,12 +1,12 @@
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/mark_join_row_comparison.hpp"
-#include "iresearch/execution/nested_loop_join.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/join/mark_join_row_comparison.hpp"
+#include "server/execution/join/nested_loop.hpp"
 
 namespace duckdb {
 

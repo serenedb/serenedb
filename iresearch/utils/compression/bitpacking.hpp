@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/utils/bitpack.hpp"
-#include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/compression/bitpack.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 #include <algorithm>
 #include <array>

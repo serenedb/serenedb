@@ -1,14 +1,14 @@
-#include "iresearch/parquet/decoder/delta_binary_packed_decoder.hpp"
+#include "server/formats/parquet/decoder/delta_binary_packed.hpp"
 
 #include <stdexcept>
 
-#include "iresearch/parquet/column_reader.hpp"
-#include "iresearch/parquet/parquet_reader.hpp"
-#include "iresearch/common/helper.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "server/formats/parquet/reader.hpp"
+#include "iresearch/utils/helper.hpp"
 #include <memory>
-#include "iresearch/parquet/parquet_column_schema.hpp"
+#include "server/formats/parquet/column_schema.hpp"
 #include "parquet_types.h"
-#include "iresearch/parquet/resizable_buffer.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
 
 namespace duckdb {
 class Vector;

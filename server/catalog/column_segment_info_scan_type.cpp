@@ -1,4 +1,4 @@
-#include "iresearch/common/enums/column_segment_info_scan_type.hpp"
+#include "server/catalog/column_segment_info_scan_type.hpp"
 
 namespace duckdb {
 

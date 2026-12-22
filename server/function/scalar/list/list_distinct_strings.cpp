@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/core_functions/scalar/list_distinct_strings.hpp"
+#include "server/function/scalar/list/list_distinct_strings.hpp"
 
-#include "iresearch/common/string_map_set.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/vector/vector_writer.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/writer.hpp"
 
 namespace duckdb {
 

@@ -1,12 +1,12 @@
-#include "iresearch/common/logical_type_info.hpp"
-#include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/parser/expression/type_expression.hpp"
-#include "iresearch/parser/expression_depth_check.hpp"
-#include "iresearch/parser/unbound_type.hpp"
+#include "iresearch/types/logical_type_info.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/limits.hpp"
+#include "server/parser/expression/type.hpp"
+#include "server/parser/expression_depth_check.hpp"
+#include "server/parser/unbound_type.hpp"
 
 namespace duckdb {
 

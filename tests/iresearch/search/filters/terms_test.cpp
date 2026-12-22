@@ -21,25 +21,25 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <iresearch/index/field_meta.hpp>
-#include <iresearch/search/detail/term_iterator.hpp>
-#include <iresearch/search/detail/term_predicate.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/automaton_filter.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/levenshtein_filter.hpp>
-#include <iresearch/search/filters/prefix_filter.hpp>
-#include <iresearch/search/filters/range_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/scorers/raw_boost.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/search/scorers/unscored.hpp>
-#include <iresearch/utils/regexp_utils.hpp>
+#include "iresearch/index/field_meta.hpp"
+#include "iresearch/search/terms/iterator.hpp"
+#include "iresearch/search/terms/predicate.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/automaton.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/levenshtein.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/range.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/scorers/raw_boost.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/search/scorers/unscored.hpp"
+#include "iresearch/utils/automaton/regexp_utils.hpp"
 #include <set>
 
-#include "filter_test_case_base.hpp"
-#include "index/doc_generator.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

@@ -1,9 +1,9 @@
-#include "iresearch/execution/operator/join/physical_cross_product.hpp"
+#include "server/execution/join/cross_product.hpp"
 
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/operator/join/physical_join.hpp"
-#include "iresearch/common/vector/constant_vector.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/join/join.hpp"
+#include "iresearch/vector/constant.hpp"
 
 namespace duckdb {
 

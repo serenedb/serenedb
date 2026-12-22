@@ -26,8 +26,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <iresearch/pg/copy_binary.hpp>
-#include <iresearch/pg/copy_in_batches.hpp>
+#include "server/formats/binary/header.hpp"
+#include "server/formats/copy/in_batches.hpp"
 #include <memory>
 #include <span>
 #include <string>

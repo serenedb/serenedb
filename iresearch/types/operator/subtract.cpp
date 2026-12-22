@@ -1,10 +1,10 @@
-#include "iresearch/common/operator/subtract.hpp"
+#include "iresearch/types/operator/subtract.hpp"
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/interval.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/interval.hpp"
 
 namespace duckdb {
 

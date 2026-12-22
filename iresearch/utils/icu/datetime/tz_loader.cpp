@@ -1,10 +1,10 @@
-#include "iresearch/icu/datetime/tz_data.hpp"
+#include "iresearch/utils/icu/datetime/tz_data.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
 #include <memory>
 #include <vector>
-#include "iresearch/formats/block_codecs.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
 
 namespace duckdb {
 namespace datetime {

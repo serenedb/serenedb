@@ -26,13 +26,13 @@
 #include <cmath>
 #include <limits>
 
-#include "iresearch/search/detail/estimate.hpp"
-#include "iresearch/search/detail/phrase_matcher.hpp"
+#include "iresearch/search/queries/estimate.hpp"
+#include "iresearch/search/match/phrase_matcher.hpp"
 #include "iresearch/search/queries/phrase_state.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
-#include "iresearch/search/queries/query_builder_impl.hpp"
+#include "iresearch/search/queries/builder_impl.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

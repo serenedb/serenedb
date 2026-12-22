@@ -29,8 +29,8 @@
 #include <utility>
 
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/log.hpp"
-#include "iresearch/utils/singleton.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/meta/singleton.hpp"
 
 namespace irs {
 

@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/index/table_filter_iterator.hpp>
-#include <iresearch/planner/table_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
-#include <iresearch/search/detail/table_filter.hpp>
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "server/execution/index_scan/table_filter_iterator.hpp"
+#include "server/planner/filter/table_filter.hpp"
+#include "server/planner/filter/state.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
 #include <memory>
 #include <span>
 

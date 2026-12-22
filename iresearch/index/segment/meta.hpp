@@ -21,19 +21,19 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include <string_view>
 #include <vector>
 
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/segment_norms.hpp"
-#include "iresearch/formats/format_utils.hpp"
-#include "iresearch/formats/index/index_meta.hpp"
-#include "iresearch/formats/index/term_dict_meta.hpp"
+#include "iresearch/formats/utils.hpp"
+#include "iresearch/formats/index/meta.hpp"
+#include "iresearch/formats/index/term_dict/meta.hpp"
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/store/storage.hpp"
+#include "iresearch/index/files.hpp"
 
 namespace irs {
 

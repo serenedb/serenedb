@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <cmath>
 
 namespace duckdb {

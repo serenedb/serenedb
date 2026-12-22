@@ -18,28 +18,28 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "index/merge/support/segment_dump.hpp"
+#include "tests/iresearch/index/merge/support/segment_dump.hpp"
 
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/norm_column_reader.hpp>
-#include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_norms.hpp>
-#include <iresearch/formats/posting/block_index.hpp>
-#include <iresearch/formats/term_reader.hpp>
-#include <iresearch/index/field_meta.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
-#include <iresearch/storage/statistics/distinct_statistics.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/norm_column_reader.hpp"
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/segment_norms.hpp"
+#include "iresearch/formats/posting/block_index.hpp"
+#include "iresearch/formats/term_reader.hpp"
+#include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
+#include "iresearch/types/statistics/distinct.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <map>
 #include <numeric>
 #include <set>
@@ -47,8 +47,8 @@
 #include <string_view>
 #include <vector>
 
-#include "index/merge/support/segment_gen.hpp"
-#include "postings_cursor.hpp"
+#include "tests/iresearch/index/merge/support/segment_gen.hpp"
+#include "tests/iresearch/postings_cursor.hpp"
 
 namespace tests::merge {
 namespace {

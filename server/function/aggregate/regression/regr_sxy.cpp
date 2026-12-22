@@ -1,10 +1,10 @@
 // REGR_SXY(y, x)
 // Returns REGR_COUNT(expr1, expr2) * COVAR_POP(expr1, expr2) for non-null pairs.
 
-#include "iresearch/core_functions/aggregate/regression/regr_count.hpp"
+#include "server/function/aggregate/regression/regr_count.hpp"
 #include "iresearch/core_functions/aggregate/algebraic_functions.hpp"
 #include "iresearch/core_functions/aggregate/regression_functions.hpp"
-#include "iresearch/function/function_set.hpp"
+#include "server/function/set.hpp"
 
 namespace duckdb {
 

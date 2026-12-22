@@ -1,4 +1,4 @@
-#include "iresearch/logging/logging.hpp"
+#include "iresearch/utils/log/logging.hpp"
 
 namespace duckdb {
 

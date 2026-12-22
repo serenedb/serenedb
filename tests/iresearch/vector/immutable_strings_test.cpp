@@ -18,22 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/types/vector_cache.hpp>
-#include <iresearch/common/vector/dictionary_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/immutable_strings.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/common/vector/struct_vector.hpp>
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/immutable_strings.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/struct.hpp"
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

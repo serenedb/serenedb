@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "jobs/scheduler.h"
+#include "server/app/job_scheduler.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/numeric/int128.h>
@@ -27,37 +27,37 @@
 #include <absl/time/time.h>
 
 #include <functional>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/database_entry.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_search_path.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/operator/date_trunc_operators.hpp>
-#include <iresearch/common/types/date.hpp>
-#include <iresearch/common/types/hash.hpp>
-#include <iresearch/common/types/interval.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_context_state.hpp>
-#include <iresearch/main/client_data.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/parsed_data/create_job_info.hpp>
-#include <iresearch/parser/parser.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/database.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/search_path.hpp"
+#include "server/catalog/permissions.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/hash.hpp"
+#include "iresearch/types/interval.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/client_context_state.hpp"
+#include "server/session/client_data.hpp"
+#include "server/database/config.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/manager.hpp"
+#include "server/parser/parsed_data/create_job_info.hpp"
+#include "server/parser/parser.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/session/settings/read.hpp"
 #include <utility>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/entry/job.h"
-#include "pg/connection_context.h"
-#include "query/config.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/entry/job.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/config.hpp"
 
 namespace sdb {
 namespace {

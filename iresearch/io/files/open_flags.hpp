@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/file_compression_type.hpp"
-#include "iresearch/storage/caching_mode.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/io/files/compression_type.hpp"
+#include "iresearch/io/cache/caching_mode.hpp"
 
 namespace duckdb {
 

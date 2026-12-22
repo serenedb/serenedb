@@ -1,19 +1,19 @@
-#include "iresearch/parser/expression/type_expression.hpp"
+#include "server/parser/expression/type.hpp"
 
 #include <absl/strings/str_cat.h>
-#include "iresearch/catalog/default/default_types.hpp"
-#include "iresearch/common/types/geometry_crs.hpp"
-#include "iresearch/common/extension_type_info.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/unbound_type.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/type_visitor.hpp"
+#include "server/catalog/system/default_types.hpp"
+#include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/types/extension_type_info.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/unbound_type.hpp"
+#include "iresearch/types/hash.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 namespace duckdb {
 
 bool TypeExpression::IsSQLType(LogicalTypeId id) {

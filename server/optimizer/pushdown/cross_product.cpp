@@ -1,8 +1,8 @@
-#include "iresearch/optimizer/filter_pushdown.hpp"
-#include "iresearch/optimizer/in_clause_rewriter.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_cross_product.hpp"
-#include "iresearch/planner/operator/logical_filter.hpp"
+#include "server/optimizer/filter_pushdown.hpp"
+#include "server/optimizer/in_clause_rewriter.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cross_product.hpp"
+#include "server/planner/operator/filter.hpp"
 
 namespace duckdb {
 

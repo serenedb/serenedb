@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/parquet/writer/struct_column_writer.hpp"
-#include "iresearch/parquet/parquet_shredding.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/common/types/variant.hpp"
-#include "iresearch/function/scalar/nested_functions.hpp"
-#include "iresearch/function/scalar/variant_utils.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/formats/parquet/writer/struct.hpp"
+#include "server/formats/parquet/shredding.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/variant/variant.hpp"
+#include "server/function/scalar/nested_functions.hpp"
+#include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/schema/physical_create_trigger.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "server/execution/command/create_trigger.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/table.hpp"
 
 namespace duckdb {
 

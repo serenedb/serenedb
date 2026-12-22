@@ -22,7 +22,7 @@
 
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/query_profile.hpp"
-#include "iresearch/types.hpp"
+#include "iresearch/utils/basic_types.hpp"
 
 namespace irs {
 

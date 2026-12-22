@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/operator/logical_cteref.hpp"
-#include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "server/planner/operator/visitor.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/execution/join/filter_pushdown.hpp"
 
 namespace duckdb {
 class Optimizer;

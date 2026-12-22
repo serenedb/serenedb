@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/storage/storage_extension.hpp"
+#include "server/catalog/storage_extension.hpp"
 
 namespace duckdb {
 

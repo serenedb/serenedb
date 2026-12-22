@@ -20,7 +20,7 @@
 
 #include <pthread.h>
 
-#include <iresearch/network/io_thread_pool.hpp>
+#include "server/network/io_thread_pool.hpp"
 #include <yaclib/async/contract.hpp>
 
 namespace irs::network {

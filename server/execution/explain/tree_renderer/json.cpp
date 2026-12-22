@@ -1,16 +1,16 @@
-#include "iresearch/common/tree_renderer/json_tree_renderer.hpp"
+#include "server/execution/explain/tree_renderer/json.hpp"
 
 #include <utility>
-#include "iresearch/main/query_profiler.hpp"
-#include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
-#include "iresearch/execution/operator/join/physical_delim_join.hpp"
-#include "iresearch/execution/operator/scan/physical_positional_scan.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/parallel/pipeline.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "server/session/profiler/query_profiler.hpp"
+#include "server/execution/aggregate/hash_aggregate.hpp"
+#include "server/execution/join/delim_join.hpp"
+#include "server/execution/scan/positional_scan.hpp"
+#include "server/execution/operator.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
-#include "iresearch/common/json_document.hpp"
+#include "iresearch/utils/json/document.hpp"
 
 #include <absl/strings/str_split.h>
 

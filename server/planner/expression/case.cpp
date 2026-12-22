@@ -1,5 +1,5 @@
-#include "iresearch/planner/expression/bound_case_expression.hpp"
-#include "iresearch/parser/expression/case_expression.hpp"
+#include "server/planner/expression/case.hpp"
+#include "server/parser/expression/case.hpp"
 
 namespace duckdb {
 

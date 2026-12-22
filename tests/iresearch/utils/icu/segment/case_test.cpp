@@ -21,8 +21,8 @@
 #include <gtest/gtest.h>
 #include <util/utf.h>
 
-#include <iresearch/analysis/text/case/case.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/utils/icu/segment/case.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <random>
 #include <string>
 #include <string_view>

@@ -25,15 +25,15 @@
 #include <absl/strings/substitute.h>
 #include <simdjson.h>
 
-#include <iresearch/catalog/role_graph.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/role_graph.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/scalar_function.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <iterator>
 #include <optional>
 #include <span>
@@ -43,9 +43,9 @@
 #include <utility>
 #include <vector>
 
-#include "connector/functions/ai/common.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "server/function/ai/common.hpp"
+#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/json/builder.hpp"
 
 namespace sdb::connector::ai {
 namespace {

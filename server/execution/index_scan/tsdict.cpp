@@ -21,21 +21,21 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/common/types/string_heap.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/count/term_counts.hpp>
-#include <iresearch/search/detail/lazy_bitset.hpp>
-#include <iresearch/search/detail/resolve.hpp>
-#include <iresearch/search/docs/family.hpp>
-#include <iresearch/search/fill/make.hpp>
-#include <iresearch/search/queries/term_state.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/types/string_heap.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/count/term_counts.hpp"
+#include "iresearch/search/bitset/lazy.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/docs/family.hpp"
+#include "iresearch/search/fill/make.hpp"
+#include "iresearch/search/queries/term_state.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
-#include "connector/term_dict.h"
+#include "server/execution/index_scan/plan.hpp"
+#include "server/execution/index_scan/state.hpp"
+#include "server/optimizer/search/term_dict.hpp"
 
 namespace sdb::connector {
 

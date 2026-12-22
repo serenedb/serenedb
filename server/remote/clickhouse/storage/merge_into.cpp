@@ -18,15 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
-#include "iresearch/execution/operator/persistent/physical_merge_into.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/operator/logical_delete.hpp"
-#include "iresearch/planner/operator/logical_insert.hpp"
-#include "iresearch/planner/operator/logical_merge_into.hpp"
-#include "iresearch/planner/operator/logical_update.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/remote/clickhouse/storage/catalog.hpp"
+#include "server/execution/dml/merge_into.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/operator/delete.hpp"
+#include "server/planner/operator/insert.hpp"
+#include "server/planner/operator/merge_into.hpp"
+#include "server/planner/operator/update.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {

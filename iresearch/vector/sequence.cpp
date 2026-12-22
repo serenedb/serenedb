@@ -1,7 +1,7 @@
-#include "iresearch/common/vector/sequence_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/vector/sequence.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

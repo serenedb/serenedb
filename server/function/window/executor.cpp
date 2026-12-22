@@ -1,8 +1,8 @@
-#include "iresearch/function/window/window_executor.hpp"
+#include "server/function/window/executor.hpp"
 
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/function/window/window_shared_expressions.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/function/window/shared_expressions.hpp"
+#include "server/planner/expression/window.hpp"
 
 namespace duckdb {
 

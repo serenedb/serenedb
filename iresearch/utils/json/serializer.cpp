@@ -1,6 +1,6 @@
-#include "iresearch/json/json_serializer.hpp"
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/common/types/blob.hpp"
+#include "iresearch/utils/json/serializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "iresearch/types/blob.hpp"
 
 namespace duckdb {
 

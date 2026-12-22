@@ -6,25 +6,25 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "iresearch/planner/subquery/delim_join_cte_rewriter.hpp"
+#include "server/planner/subquery/delim_join_cte_rewriter.hpp"
 
-#include "iresearch/common/enums/optimizer_type.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/query_profiler.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/optimizer/column_binding_replacer.hpp"
-#include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/expression/expression_barrier.hpp"
-#include "iresearch/planner/expression_nullability.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/planner/operator/list.hpp"
+#include "server/optimizer/type.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/config.hpp"
+#include "server/session/profiler/query_profiler.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
+#include "server/optimizer/optimizer.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/barrier.hpp"
+#include "server/planner/expression_nullability.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/operator/visitor.hpp"
+#include "server/planner/operator/list.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

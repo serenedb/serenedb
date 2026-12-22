@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/common/enums/file_compression_type.hpp"
-#include "iresearch/catalog/catalog_entry_retriever.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "iresearch/io/files/compression_type.hpp"
+#include "server/catalog/entry_retriever.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

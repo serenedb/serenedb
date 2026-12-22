@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/message_buffer.hpp"
-#include "iresearch/pg/binary_copy_decoder.hpp"
-#include "iresearch/pg/copy_batch_builder.hpp"
-#include "iresearch/postgres/postgres_connection.hpp"
-#include "iresearch/postgres/postgres_result_reader.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "server/formats/binary/decoder.hpp"
+#include "server/formats/copy/batch_builder.hpp"
+#include "server/remote/postgres/connection.hpp"
+#include "server/remote/postgres/result_reader.hpp"
 
 namespace duckdb {
 

@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/planner/operator/logical_cte.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/planner/operator/cte.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 

@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/common/perfect_map_set.hpp"
-#include "iresearch/common/types/validity_mask.hpp"
+#include "iresearch/utils/bits/count_zeros.hpp"
+#include "iresearch/utils/containers/perfect_map_set.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 
 namespace duckdb {
 

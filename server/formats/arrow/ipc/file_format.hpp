@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
 namespace ext_arrow {

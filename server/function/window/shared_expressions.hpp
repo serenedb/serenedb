@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/parser/expression_map.hpp"
+#include "server/parser/expression_map.hpp"
 
 namespace duckdb {
 

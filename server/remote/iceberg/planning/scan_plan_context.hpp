@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/iceberg/planning/snapshot/iceberg_scan_info.hpp"
-#include "iresearch/iceberg/iceberg_options.hpp"
+#include "server/remote/iceberg/planning/scan_info.hpp"
+#include "server/remote/iceberg/options.hpp"
 
 namespace duckdb {
 

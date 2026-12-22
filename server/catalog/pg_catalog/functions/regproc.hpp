@@ -21,19 +21,19 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <iresearch/function/macro_function.hpp>
-#include <iresearch/parser/qualified_name.hpp>
-#include <iresearch/pg/catalog/builtin_types.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
+#include "server/catalog/entry/macro.hpp"
+#include "server/function/macro_function.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "server/catalog/types/builtin.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
 
-#include "pg/catalog/utils/session.h"
+#include "server/catalog/system/session.hpp"
 
 namespace sdb::pg {
 

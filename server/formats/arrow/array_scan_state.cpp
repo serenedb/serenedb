@@ -1,6 +1,6 @@
-#include "iresearch/function/table/arrow.hpp"
-#include "iresearch/common/printer.hpp"
-#include "iresearch/common/types/arrow_aux_data.hpp"
+#include "server/formats/arrow/scan.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "server/formats/arrow/aux_data.hpp"
 
 namespace duckdb {
 

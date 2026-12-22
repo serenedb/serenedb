@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/storage/buffer_manager.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/types/statistics/base.hpp"
 #include <string_view>
 
 #include "iresearch/formats/column/codecs/text/segment_buffer.hpp"

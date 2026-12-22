@@ -1,5 +1,5 @@
-#include "iresearch/function/table/arrow/arrow_type_info.hpp"
-#include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
+#include "server/formats/arrow/type_info.hpp"
+#include "server/formats/arrow/table_schema.hpp"
 
 namespace duckdb {
 

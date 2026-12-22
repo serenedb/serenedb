@@ -18,42 +18,42 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/sql_expression.h"
+#include "server/function/search/sql_expression.hpp"
 
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/serializer/binary_deserializer.hpp>
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/vector_cache.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/execution/expression_executor_state.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/parser/column_definition.hpp>
-#include <iresearch/parser/column_list.hpp>
-#include <iresearch/parser/expression/function_expression.hpp>
-#include <iresearch/parser/parsed_expression_iterator.hpp>
-#include <iresearch/parser/parser.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/bound_parameter_map.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/expression_binder/check_binder.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/catalog.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/parser/column_definition.hpp"
+#include "server/parser/column_list.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
+#include "server/parser/parser.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/bound_parameter_map.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression_binder/check.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <memory>
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "connector/index_expression.hpp"
+#include "server/planner/index/expression.hpp"
 
 namespace sdb::connector {
 namespace {

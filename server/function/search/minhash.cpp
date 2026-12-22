@@ -18,24 +18,24 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/minhash.h"
+#include "server/function/search/minhash.hpp"
 
 #include <absl/base/internal/endian.h>
 
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/execution/expression_executor_state.hpp>
-#include <iresearch/function/function_set.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/utils/minhash_utils.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/set.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/function/search/minhash_utils.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <iterator>
 
-#include "server/utils/wyhash.h"
+#include "iresearch/utils/hash/wyhash.hpp"
 
 namespace sdb::connector {
 namespace {

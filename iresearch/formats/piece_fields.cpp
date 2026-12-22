@@ -26,12 +26,12 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/formats/index/term_dict_reader.hpp"
+#include "iresearch/formats/index/term_dict/reader.hpp"
 #include "iresearch/formats/posting/reader.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/utils/conjunction_acceptor.hpp"
-#include "iresearch/utils/levenshtein_acceptor.hpp"
-#include "iresearch/utils/regexp_acceptor.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/automaton/conjunction_acceptor.hpp"
+#include "iresearch/utils/automaton/levenshtein_acceptor.hpp"
+#include "iresearch/utils/automaton/regexp_acceptor.hpp"
 
 namespace irs {
 namespace {

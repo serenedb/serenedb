@@ -24,9 +24,9 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/types/string_type.hpp>
+#include "iresearch/types/string_type.hpp"
 
-#include "iresearch/analysis/text/words/masks.hpp"
+#include "iresearch/utils/icu/segment/masks.hpp"
 
 namespace irs::analysis::words {
 

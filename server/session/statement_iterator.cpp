@@ -1,9 +1,9 @@
-#include "iresearch/main/statement_iterator.hpp"
+#include "server/session/statement_iterator.hpp"
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/query_profiler.hpp"
-#include "iresearch/parser/sql_statement.hpp"
-#include "iresearch/parser/statement/explain_statement.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/profiler/query_profiler.hpp"
+#include "server/parser/sql_statement.hpp"
+#include "server/parser/statement/explain.hpp"
 
 namespace duckdb {
 

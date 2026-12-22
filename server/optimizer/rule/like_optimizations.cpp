@@ -1,13 +1,13 @@
-#include "iresearch/optimizer/rule/like_optimizations.hpp"
+#include "server/optimizer/rule/like_optimizations.hpp"
 
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/builtin_function_lookup.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
-#include "iresearch/function/scalar/string_common.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include "server/function/scalar/string/string_common.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/comparison.hpp"
 
 namespace duckdb {
 

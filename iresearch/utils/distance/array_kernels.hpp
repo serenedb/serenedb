@@ -1,7 +1,7 @@
 #pragma once
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/index/vector_kernels.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
 #include <cmath>
 #include <type_traits>
 

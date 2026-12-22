@@ -32,22 +32,22 @@
 #include <variant>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/explain/names.hpp"
 #include "iresearch/search/probe/family.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
-#include "iresearch/search/queries/ngram_similarity_query.hpp"
-#include "iresearch/search/queries/phrase_query.hpp"
+#include "iresearch/search/queries/boolean.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
+#include "iresearch/search/queries/ngram_similarity.hpp"
+#include "iresearch/search/queries/phrase.hpp"
 #include "iresearch/search/queries/phrase_state.hpp"
-#include "iresearch/search/queries/term_query.hpp"
+#include "iresearch/search/queries/term.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::explain {
 namespace {

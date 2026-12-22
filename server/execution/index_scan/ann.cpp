@@ -21,13 +21,13 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/ann/family.hpp>
-#include <iresearch/search/queries/vector_similarity_query.hpp>
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/ann/family.hpp"
+#include "iresearch/search/queries/vector_similarity.hpp"
 #include <iterator>
 
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
+#include "server/execution/index_scan/plan.hpp"
+#include "server/execution/index_scan/state.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/parquet/writer/list_column_writer.hpp"
+#include "server/formats/parquet/writer/list.hpp"
 
 namespace duckdb {
 

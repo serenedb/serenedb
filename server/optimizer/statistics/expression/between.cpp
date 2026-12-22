@@ -1,8 +1,8 @@
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/statistics_propagator.hpp"
-#include "iresearch/planner/expression/bound_between_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
+#include "server/planner/expression/between.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
 
 namespace duckdb {
 

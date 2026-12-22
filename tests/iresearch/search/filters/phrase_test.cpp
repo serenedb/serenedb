@@ -21,25 +21,25 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/solr_synonyms_tokenizer.hpp>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/analysis/typed_tokenizer_impl.hpp>
-#include <iresearch/index/iterators.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/search/filters/phrase_filter.hpp>
-#include <iresearch/search/offsets/make.hpp>
-#include <iresearch/search/offsets/root.hpp>
-#include <iresearch/search/queries/multiterm_query.hpp>
-#include <iresearch/search/queries/phrase_query.hpp>
-#include <iresearch/search/queries/term_query.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
+#include "iresearch/analysis/solr_synonyms_tokenizer.hpp"
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/index/iterators.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/offsets/make.hpp"
+#include "iresearch/search/offsets/root.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
+#include "iresearch/search/queries/phrase.hpp"
+#include "iresearch/search/queries/term.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
 
-#include "filter_test_case_base.hpp"
-#include "formats/column/test_cs_helpers.hpp"
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

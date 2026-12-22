@@ -1,12 +1,12 @@
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/database_entry.hpp"
-#include "iresearch/catalog/catalog_entry/role_entry.hpp"
-#include "iresearch/catalog/permissions.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
-#include "iresearch/parser/parsed_data/create_role_info.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/database.hpp"
+#include "server/catalog/entry/role.hpp"
+#include "server/catalog/permissions.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
+#include "server/parser/parsed_data/create_role_info.hpp"
+#include "server/planner/binder.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/substitute.h>

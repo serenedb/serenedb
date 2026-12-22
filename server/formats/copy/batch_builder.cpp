@@ -22,10 +22,10 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/pg/copy_batch_builder.hpp>
-#include <iresearch/pg/copy_binary.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/formats/copy/batch_builder.hpp"
+#include "server/formats/binary/header.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <utility>
 
 namespace irs::pg {

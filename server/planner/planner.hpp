@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/parser/sql_statement.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/bound_parameter_map.hpp"
+#include "server/parser/sql_statement.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/bound_parameter_map.hpp"
 
 namespace duckdb {
 class ClientContext;

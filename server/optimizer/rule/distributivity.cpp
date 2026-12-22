@@ -1,11 +1,11 @@
-#include "iresearch/optimizer/rule/distributivity.hpp"
+#include "server/optimizer/rule/distributivity.hpp"
 
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/logical_filter.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/optimizer/matcher/expression.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/filter.hpp"
 
 namespace duckdb {
 

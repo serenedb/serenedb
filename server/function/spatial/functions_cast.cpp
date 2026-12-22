@@ -1,15 +1,15 @@
-#include "iresearch/spatial/modules/main/spatial_functions.hpp"
-#include "iresearch/spatial/geometry/sgl.hpp"
-#include "iresearch/spatial/geometry/geometry_serialization.hpp"
-#include "iresearch/spatial/spatial_types.hpp"
-#include "iresearch/spatial/util/math.hpp"
+#include "server/function/spatial/functions.hpp"
+#include "server/function/spatial/geometry/allocator.hpp"
+#include "server/function/spatial/geometry/serialization.hpp"
+#include "server/function/spatial/types.hpp"
+#include "server/function/spatial/util/math.hpp"
 
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/vector_operations/generic_executor.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/spatial/util/binary_reader.hpp"
-#include "iresearch/spatial/util/binary_writer.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/vector/executor/generic.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/spatial/util/binary_reader.hpp"
+#include "server/function/spatial/util/binary_writer.hpp"
 
 #include <absl/strings/str_cat.h>
 

@@ -1,9 +1,9 @@
-#include "iresearch/function/window/match_recognize_matcher.hpp"
+#include "server/function/window/match_recognize_matcher.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/settings/settings.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 namespace duckdb {
 

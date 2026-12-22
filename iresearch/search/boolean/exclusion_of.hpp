@@ -27,13 +27,13 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/bitset_of.hpp"
-#include "iresearch/search/detail/boolean_groups.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/of.hpp"
+#include "iresearch/search/boolean/groups.hpp"
+#include "iresearch/search/plan/collect.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/bitset/with_mask.hpp"
 #include "iresearch/search/fill/impl.hpp"
 #include "iresearch/search/fill/leaves.hpp"
 #include "iresearch/search/fill/set_leaves.hpp"

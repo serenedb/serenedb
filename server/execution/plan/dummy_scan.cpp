@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/scan/physical_dummy_scan.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_dummy_scan.hpp"
+#include "server/execution/scan/dummy_scan.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/dummy_scan.hpp"
 
 namespace duckdb {
 

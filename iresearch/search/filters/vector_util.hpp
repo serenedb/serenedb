@@ -22,20 +22,20 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/core_functions/array_kernels.hpp>
+#include "iresearch/utils/distance/array_kernels.hpp"
 #include <memory>
 #include <span>
 #include <vector>
 
 #include "iresearch/formats/ivf/centroids.hpp"
-#include "iresearch/formats/ivf/ivf_reader.hpp"
+#include "iresearch/formats/ivf/reader.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/vector_filter_options.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/filters/vector_options.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/queries/vector_state.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

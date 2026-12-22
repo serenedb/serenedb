@@ -1,10 +1,10 @@
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/execution/reservoir_sample.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/execution/sample/reservoir.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include <unordered_set>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

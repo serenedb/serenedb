@@ -1,4 +1,4 @@
-#include "iresearch/common/arrow/appender/append_data.hpp"
+#include "server/formats/arrow/appender/append_data.hpp"
 
 namespace duckdb {
 

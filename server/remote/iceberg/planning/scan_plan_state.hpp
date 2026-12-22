@@ -1,8 +1,8 @@
 #pragma once
 
 #include <absl/synchronization/mutex.h>
-#include "iresearch/iceberg/iceberg_options.hpp"
-#include "iresearch/iceberg/planning/snapshot/iceberg_scan_info.hpp"
+#include "server/remote/iceberg/options.hpp"
+#include "server/remote/iceberg/planning/scan_info.hpp"
 
 namespace duckdb {
 

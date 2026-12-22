@@ -24,13 +24,13 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/typedefs.hpp>
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include <utility>
 
 #include "iresearch/formats/column/codecs/bytes/segment_dictionary.hpp"
-#include "iresearch/formats/column/codecs/codec_type.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"

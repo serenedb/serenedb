@@ -18,32 +18,32 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/search/queries/hnsw_query.hpp"
+#include "iresearch/search/queries/hnsw.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <iresearch/common/fault_points.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
 #include <numeric>
 #include <optional>
 #include <span>
 #include <utility>
 
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/search/detail/bitset_build.hpp"
-#include "iresearch/search/detail/lazy_bitset.hpp"
-#include "iresearch/search/detail/vector_of.hpp"
-#include "iresearch/search/detail/window.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/search/bitset/build.hpp"
+#include "iresearch/search/bitset/lazy.hpp"
+#include "iresearch/search/match/vector_of.hpp"
+#include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/docs/make.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
-#include "iresearch/search/queries/vector_similarity_query.hpp"
+#include "iresearch/search/queries/boolean.hpp"
+#include "iresearch/search/queries/vector_similarity.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 namespace {

@@ -1,12 +1,12 @@
-#include "iresearch/function/table/system_functions.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/parser_options.hpp"
-#include "iresearch/logging/log_manager.hpp"
-#include "iresearch/logging/log_storage.hpp"
-#include "iresearch/parser/tableref/subqueryref.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/options.hpp"
+#include "server/database/logging/log_manager.hpp"
+#include "server/database/logging/log_storage.hpp"
+#include "server/parser/tableref/subquery.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

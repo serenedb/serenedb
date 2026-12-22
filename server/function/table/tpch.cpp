@@ -1,15 +1,15 @@
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/catalog/catalog_entry_retriever.hpp"
-#include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "server/function/table_function.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_data.hpp"
+#include "server/database/manager.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/catalog/entry_retriever.hpp"
+#include "server/catalog/search_path.hpp"
+#include "server/planner/binder.hpp"
 
 #include "dbgen/dbgen.hpp"
-#include "iresearch/duckdb.hpp"
-#include "iresearch/main/builtins.hpp"
+#include "server/database/engine.hpp"
+#include "server/database/builtins.hpp"
 
 #include <atomic>
 

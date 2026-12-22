@@ -1,24 +1,24 @@
-#include "iresearch/common/types.hpp"
+#include "iresearch/types/logical_type.hpp"
 
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/logical_type_info.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/type_visitor.hpp"
-#include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/function/cast_rules.hpp"
-#include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/logical_type_info.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/hash.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/types/cast/rules.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 #include <cmath>
-#include "iresearch/common/types/geometry.hpp"
+#include "iresearch/types/geometry.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

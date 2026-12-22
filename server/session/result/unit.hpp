@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 #include <memory>
 #include <vector>
-#include "iresearch/common/winapi.hpp"
+#include "iresearch/utils/system/winapi.hpp"
 
 namespace duckdb {
 

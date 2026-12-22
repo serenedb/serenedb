@@ -1,11 +1,11 @@
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/storage/statistics/list_stats.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/types/statistics/list.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/vector.hpp"
 
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 namespace duckdb {
 

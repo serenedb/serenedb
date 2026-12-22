@@ -1,6 +1,6 @@
 #pragma once
-#include "iresearch/common/enums/job_schedule_kind.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
+#include "server/catalog/job_schedule_kind.hpp"
+#include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
 struct JobScheduleInfo {

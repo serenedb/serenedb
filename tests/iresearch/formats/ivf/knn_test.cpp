@@ -20,12 +20,12 @@
 
 #include <bit>
 #include <cmath>
-#include <iresearch/formats/ivf/knn.hpp>
+#include "iresearch/formats/ivf/knn.hpp"
 #include <limits>
 #include <random>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

@@ -12,7 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include "iresearch/common/operator/comparison_operators.hpp"
+#include "iresearch/types/operator/comparison.hpp"
 
 namespace duckdb {
 

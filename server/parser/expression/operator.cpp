@@ -1,7 +1,7 @@
-#include "iresearch/parser/expression/operator_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
+#include "server/parser/expression/operator.hpp"
+#include "server/parser/expression/function.hpp"
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

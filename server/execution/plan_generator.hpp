@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/parser/group_by_node.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/logical_tokens.hpp"
-#include "iresearch/planner/joinside.hpp"
-#include "iresearch/catalog/dependency_list.hpp"
-#include "iresearch/common/reference_map.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/execution/operator.hpp"
+#include "server/parser/group_by_node.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/operator/tokens.hpp"
+#include "server/planner/joinside.hpp"
+#include "server/catalog/dependency_list.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 

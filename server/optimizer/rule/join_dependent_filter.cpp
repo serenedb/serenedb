@@ -1,10 +1,10 @@
-#include "iresearch/optimizer/rule/join_dependent_filter.hpp"
+#include "server/optimizer/rule/join_dependent_filter.hpp"
 
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/logical_join.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/join.hpp"
 
 namespace duckdb {
 

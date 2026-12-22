@@ -22,7 +22,7 @@
 
 #include <utility>
 
-#include "iresearch/search/detail/make.hpp"
+#include "iresearch/search/plan/make.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 
 namespace irs::detail {

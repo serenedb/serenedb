@@ -9,10 +9,10 @@
 #pragma once
 
 #include <array>
-#include "iresearch/common/constants.hpp"
+#include "iresearch/utils/constants.hpp"
 #include <string>
-#include "iresearch/execution/operator/csv_scanner/csv_state.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_state_machine.hpp"
+#include "server/formats/csv/reader/state.hpp"
+#include "server/formats/csv/reader/state_machine.hpp"
 
 #include <string_view>
 

@@ -33,19 +33,19 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <iresearch/search/detail/phrase_matcher.hpp>
-#include <iresearch/search/detail/phrase_slop_matcher.hpp>
-#include <iresearch/search/filters/phrase_filter.hpp>
-#include <iresearch/search/queries/phrase_query.hpp>
+#include "iresearch/search/match/phrase_matcher.hpp"
+#include "iresearch/search/match/phrase_slop_matcher.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/queries/phrase.hpp"
 #include <queue>
 #include <random>
 #include <string>
 #include <tuple>
 #include <vector>
 
-#include "filter_test_case_base.hpp"
-#include "phrase_slop_run.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/search/match/phrase_slop_run.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

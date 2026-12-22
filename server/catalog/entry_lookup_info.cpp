@@ -1,4 +1,4 @@
-#include "iresearch/catalog/entry_lookup_info.hpp"
+#include "server/catalog/entry_lookup_info.hpp"
 
 namespace duckdb {
 

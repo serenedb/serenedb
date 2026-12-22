@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/types/identifier.hpp"
 #include <vector>
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 #include <absl/base/attributes.h>
 #include <limits>

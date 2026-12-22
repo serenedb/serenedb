@@ -1,6 +1,6 @@
-#include "iresearch/planner/operator/logical_set_operation.hpp"
+#include "server/planner/operator/set_operation.hpp"
 
-#include "iresearch/main/config.hpp"
+#include "server/database/config.hpp"
 
 #include <absl/strings/str_cat.h>
 

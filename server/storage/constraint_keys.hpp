@@ -20,24 +20,24 @@
 
 #pragma once
 
-#include <iresearch/catalog/role_graph.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/function/create_sort_key.hpp>
-#include <iresearch/index/field_meta.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/planner/expression.hpp>
+#include "server/catalog/role_graph.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/index/field_meta.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/expression/expression.hpp"
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "connector/column_id.h"
-#include "search/key_spec.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/storage/key_spec.hpp"
 
 namespace sdb::connector {
 

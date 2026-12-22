@@ -20,14 +20,14 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/catalog/default/default_types.hpp>
-#include <iresearch/common/extension_type_info.hpp>
-#include <iresearch/pg/hooks.hpp>
-#include <iresearch/pg/types/geometric.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/pg/types/range.hpp>
-#include <iresearch/pg/types/typmod.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include "server/catalog/system/default_types.hpp"
+#include "iresearch/types/extension_type_info.hpp"
+#include "server/catalog/types/hooks.hpp"
+#include "server/function/types/geometric.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "server/function/types/range.hpp"
+#include "server/catalog/types/typmod.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include <optional>
 #include <span>
 #include <string>

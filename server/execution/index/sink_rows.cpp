@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/search_sink_rows.h"
+#include "server/execution/index/sink_rows.hpp"
 
-#include <iresearch/storage/buffer_manager.hpp>
+#include "iresearch/io/buffer/manager.hpp"
 #include <utility>
 
-#include "search/search_table_changes.h"
+#include "server/storage/table_changes.hpp"
 
 namespace sdb::connector {
 namespace {

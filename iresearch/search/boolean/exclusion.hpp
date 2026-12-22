@@ -26,7 +26,7 @@
 #include <tuple>
 #include <utility>
 
-#include "iresearch/search/detail/boolean_planner.hpp"
+#include "iresearch/search/boolean/planner.hpp"
 #include "iresearch/search/lead/family.hpp"
 #include "iresearch/search/lead/posting_scored.hpp"
 

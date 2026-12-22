@@ -22,15 +22,15 @@
 #include <absl/random/internal/pcg_engine.h>
 
 #include <cmath>
-#include <iresearch/core_functions/array_kernels.hpp>
+#include "iresearch/utils/distance/array_kernels.hpp"
 #include <limits>
 #include <numbers>
 #include <optional>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/random.hpp"
-#include "iresearch/index/vector_distance.hpp"
-#include "iresearch/utils/shuffle.hpp"
+#include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/math/shuffle.hpp"
 
 namespace irs::quantizers {
 namespace {

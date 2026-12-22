@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/message_buffer.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/formats/byte_escaper.hpp"
-#include "iresearch/formats/csv_grammar.hpp"
-#include "iresearch/formats/text_rows.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
+#include "server/formats/csv/grammar.hpp"
+#include "server/formats/rows/writer.hpp"
 
 #include <absl/strings/match.h>
 #include <span>

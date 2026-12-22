@@ -18,19 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/clickhouse/clickhouse_storage.hpp"
+#include "server/remote/clickhouse/storage/storage.hpp"
 
 #include <absl/strings/ascii.h>
 
 #include <optional>
 
-#include "iresearch/catalog/catalog_transaction.hpp"
-#include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
-#include "iresearch/clickhouse/storage/clickhouse_transaction.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/secret/secret_manager.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/parser/parsed_data/attach_info.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/remote/clickhouse/storage/catalog.hpp"
+#include "server/remote/clickhouse/storage/transaction.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/catalog/secret/manager.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/parser/parsed_data/attach_info.hpp"
 
 namespace duckdb {
 namespace {

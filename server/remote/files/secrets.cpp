@@ -18,25 +18,25 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/httpfs/secrets.hpp"
+#include "server/remote/files/secrets.hpp"
 
 #include <absl/base/no_destructor.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/cloud/aws/credentials.hpp>
-#include <iresearch/cloud/command.hpp>
-#include <iresearch/cloud/gcp/credentials.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/http/settings.hpp>
-#include <iresearch/httpfs/s3/config.hpp>
-#include <iresearch/logging/logger.hpp>
-#include <iresearch/main/client_context_file_opener.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/main/secret/secret_manager.hpp>
-#include <iresearch/main/settings.hpp>
+#include "server/catalog/transaction.hpp"
+#include "server/remote/cloud/aws/credentials.hpp"
+#include "server/remote/cloud/command.hpp"
+#include "server/remote/cloud/gcp/credentials.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/network/http/client_settings.hpp"
+#include "server/remote/files/s3/config.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/session/client_context_file_opener.hpp"
+#include "server/database/database.hpp"
+#include "server/catalog/secret/manager.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace irs::httpfs {
 namespace {

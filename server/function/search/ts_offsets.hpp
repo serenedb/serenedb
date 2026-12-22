@@ -20,19 +20,19 @@
 
 #pragma once
 
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/function/function_set.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/expression.hpp>
-#include <iresearch/search/filters/filter.hpp>
+#include "server/catalog/entry/index.hpp"
+#include "server/function/set.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "iresearch/search/filters/filter.hpp"
 #include <memory>
 
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "catalog/entry/tokenizer.h"
-#include "connector/column_id.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/entry/tokenizer.hpp"
+#include "server/catalog/column_id.hpp"
 
 namespace sdb::connector {
 

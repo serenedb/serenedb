@@ -25,10 +25,10 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "iresearch/types.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/common/sorting/sort_key_boundary.hpp"
-#include "iresearch/common/types/string_heap.hpp"
-#include "iresearch/common/types/vector_cache.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/function/create_sort_key.hpp"
+#include "iresearch/utils/sort/key.hpp"
+#include "server/execution/sort/key_boundary.hpp"
+#include "iresearch/types/string_heap.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
 #include "pdqsort.h"
 
 #include <algorithm>

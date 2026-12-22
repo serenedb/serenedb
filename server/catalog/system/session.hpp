@@ -23,21 +23,21 @@
 #include <array>
 #include <cstdint>
 #include <deque>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_search_path.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/optional_idx.hpp>
-#include <iresearch/function/function.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/search_path.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/permissions.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "server/function/function.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "catalog/catalog.h"
+#include "server/catalog/store/catalog.hpp"
 
 namespace sdb::pg {
 

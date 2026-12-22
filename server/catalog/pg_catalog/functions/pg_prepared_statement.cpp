@@ -18,18 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_context_state.hpp>
-#include <iresearch/main/client_data.hpp>
-#include <iresearch/main/prepared_statement_data.hpp>
-#include <iresearch/parser/sql_statement.hpp>
-#include <iresearch/pg/types/mapping.hpp>
+#include "server/session/client_context.hpp"
+#include "server/session/client_context_state.hpp"
+#include "server/session/client_data.hpp"
+#include "server/session/prepared_statement_data.hpp"
+#include "server/parser/sql_statement.hpp"
+#include "server/catalog/types/mapping.hpp"
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/array_table.hpp"
 
 using irs::pg::Type2Oid;
 

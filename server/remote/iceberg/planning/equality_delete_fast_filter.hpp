@@ -7,15 +7,15 @@
 
 #pragma once
 
-#include "iresearch/iceberg/core/deletes/iceberg_equality_delete.hpp"
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/error_data.hpp"
+#include "server/remote/iceberg/deletes/equality.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/error/data.hpp"
 #include <absl/synchronization/mutex.h>
 #include <set>
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/hash.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/execution/aggregate_hashtable.hpp"
+#include "server/execution/aggregate/hashtable.hpp"
 
 namespace duckdb {
 

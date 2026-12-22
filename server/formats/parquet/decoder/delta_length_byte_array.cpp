@@ -1,19 +1,19 @@
-#include "iresearch/parquet/decoder/delta_length_byte_array_decoder.hpp"
+#include "server/formats/parquet/decoder/delta_length_byte_array.hpp"
 
 #include <memory>
 #include <stdexcept>
 
-#include "iresearch/parquet/decoder/delta_byte_array_decoder.hpp"
-#include "iresearch/parquet/column_reader.hpp"
-#include "iresearch/parquet/parquet_reader.hpp"
-#include "iresearch/parquet/reader/string_column_reader.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/parquet/resizable_buffer.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "server/formats/parquet/decoder/delta_byte_array.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "server/formats/parquet/reader.hpp"
+#include "server/formats/parquet/reader/string.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace duckdb {
 class Vector;

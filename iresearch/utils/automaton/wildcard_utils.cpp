@@ -20,12 +20,12 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "wildcard_utils.hpp"
+#include "iresearch/utils/automaton/wildcard_utils.hpp"
 
 #include <utility>
 
-#include "iresearch/utils/regexp_utils.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/automaton/regexp_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs {
 

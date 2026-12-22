@@ -6,14 +6,14 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "iresearch/function/scalar_macro_function.hpp"
-#include "iresearch/planner/table_binding.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/planner/expression_binder.hpp"
+#include "server/function/scalar_macro_function.hpp"
+#include "server/planner/table_binding.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/planner/expression_binder.hpp"
 
-#include "iresearch/function/macro_function.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "server/function/macro_function.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
 
 #include <absl/strings/str_cat.h>
 

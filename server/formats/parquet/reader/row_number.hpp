@@ -10,11 +10,11 @@
 
 #include <stdint.h>
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/parquet/column_reader.hpp"
-#include "iresearch/parquet/reader/templated_column_reader.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/types/limits.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "server/formats/parquet/reader/templated.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <vector>
 
 namespace duckdb_parquet {

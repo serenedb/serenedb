@@ -1,8 +1,8 @@
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/vector/dictionary_vector.hpp"
-#include "iresearch/common/vector/immutable_strings.hpp"
-#include "iresearch/common/types/bignum.hpp"
-#include "iresearch/common/types/bit.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/immutable_strings.hpp"
+#include "iresearch/types/bignum.hpp"
+#include "iresearch/types/bit.hpp"
 
 namespace duckdb {
 

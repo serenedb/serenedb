@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/common/enums/compression_type.hpp"
+#include "iresearch/utils/compression/type.hpp"
 #include <string>
-#include "iresearch/parser/constraint.hpp"
-#include "iresearch/parser/constraints/unique_constraint.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
+#include "server/parser/constraint.hpp"
+#include "server/parser/constraints/unique.hpp"
+#include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
 

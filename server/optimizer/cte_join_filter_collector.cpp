@@ -1,12 +1,12 @@
-#include "iresearch/optimizer/cte_join_filter_collector.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/expression_barrier.hpp"
-#include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/planner/operator/logical_aggregate.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_cteref.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
+#include "server/optimizer/cte_join_filter_collector.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/barrier.hpp"
+#include "server/planner/operator/visitor.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/distinct.hpp"
+#include "server/planner/operator/projection.hpp"
 
 #include <absl/algorithm/container.h>
 

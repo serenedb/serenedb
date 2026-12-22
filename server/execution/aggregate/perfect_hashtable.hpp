@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/execution/base_aggregate_hashtable.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
-#include "iresearch/common/clustered_aggregate.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
+#include "server/execution/aggregate/base_hashtable.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "server/execution/aggregate/clustered.hpp"
+#include "iresearch/vector/flat.hpp"
 
 namespace duckdb {
 

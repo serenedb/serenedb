@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 #include <array>
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include <vector>
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/parallel/task_scheduler_token.hpp"
 
 namespace duckdb {

@@ -6,10 +6,10 @@
 //
 //===----------------------------------------------------------------------===//
 //! The SelectStatement of the view
-#include "iresearch/function/table_macro_function.hpp"
+#include "server/function/table_macro_function.hpp"
 
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/query_node.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/query_node.hpp"
 
 #include <absl/strings/str_cat.h>
 

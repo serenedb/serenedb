@@ -22,9 +22,9 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/catalog/acl.hpp>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
+#include "server/catalog/acl.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "server/catalog/types/oids.hpp"
 #include <string_view>
 
 namespace sdb::pg {
@@ -33,7 +33,7 @@ inline constexpr int32_t kSqlAsciiEncoding = 0;
 inline constexpr int32_t kUtf8Encoding = 6;
 inline constexpr int32_t kLatin1Encoding = 8;
 
-#include "pg/catalog/generated/catalog_oids.gen.inc"
+#include "server/catalog/system/generated/catalog_oids.gen.inc"
 
 inline constexpr duckdb::idx_t kRootUser = duckdb::BOOTSTRAP_ROLE_OID;
 

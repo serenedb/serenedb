@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/function/scalar/sort_key_functions.hpp"
+#include "server/function/scalar/generic/sort_key.hpp"
 
-#include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/utils/sort/key.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/execution/expression/executor.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

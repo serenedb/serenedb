@@ -1,10 +1,10 @@
-#include "iresearch/common/clustered_aggregate.hpp"
+#include "server/execution/aggregate/clustered.hpp"
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/dictionary_vector.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/dictionary.hpp"
 
 #include <absl/algorithm/container.h>
 

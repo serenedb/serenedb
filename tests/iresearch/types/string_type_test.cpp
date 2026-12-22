@@ -20,13 +20,13 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/common/types/hash.hpp>
-#include <iresearch/common/types/string_type.hpp>
+#include "iresearch/types/hash.hpp"
+#include "iresearch/types/string_type.hpp"
 #include <string>
 #include <string_view>
 
-#include "guarded_memory.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/guarded_memory.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

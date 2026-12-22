@@ -20,7 +20,7 @@
 
 #include "iresearch/formats/column/norms_writer.hpp"
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 namespace {

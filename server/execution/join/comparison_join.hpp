@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/execution/operator/join/physical_join.hpp"
-#include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/join/join.hpp"
+#include "server/execution/join/filter_pushdown.hpp"
 
 namespace duckdb {
 class ColumnDataCollection;

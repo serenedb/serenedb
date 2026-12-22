@@ -25,11 +25,11 @@
 #include <algorithm>
 
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/window.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::fill {
 

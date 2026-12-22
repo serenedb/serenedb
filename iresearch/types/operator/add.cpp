@@ -1,9 +1,9 @@
-#include "iresearch/common/operator/add.hpp"
+#include "iresearch/types/operator/add.hpp"
 
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/types/hugeint.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/hugeint.hpp"
 
 namespace duckdb {
 

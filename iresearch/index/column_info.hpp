@@ -25,18 +25,18 @@
 #include <absl/container/inlined_vector.h>
 
 #include <functional>
-#include <iresearch/storage/storage_info.hpp>
+#include "iresearch/utils/serializer/storage_info.hpp"
 #include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
 
-#include "iresearch/formats/column/codecs/codec_type.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include "iresearch/utils/system_compiler.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

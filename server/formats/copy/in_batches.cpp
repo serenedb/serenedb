@@ -20,10 +20,10 @@
 
 #include <algorithm>
 #include <chrono>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/pg/copy_in_batches.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/formats/copy/in_batches.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::pg {
 

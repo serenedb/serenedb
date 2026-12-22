@@ -30,12 +30,12 @@
 #include <bit>
 #include <cmath>
 
-#include "iresearch/utils/application_exit.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/system/application_exit.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/geo/s2/multi_point_region.hpp"
 #include "iresearch/utils/geo/s2/multi_polyline_region.hpp"
-#include "iresearch/utils/log.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::geo {
 namespace {

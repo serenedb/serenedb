@@ -1,13 +1,13 @@
 #pragma once
 
-#include "iresearch/function/cast/variant/list_to_variant.hpp"
-#include "iresearch/function/cast/variant/array_to_variant.hpp"
-#include "iresearch/function/cast/variant/json_to_variant.hpp"
-#include "iresearch/function/cast/variant/struct_to_variant.hpp"
-#include "iresearch/function/cast/variant/tuple_to_variant.hpp"
-#include "iresearch/function/cast/variant/union_to_variant.hpp"
-#include "iresearch/function/cast/variant/variant_to_variant.hpp"
-#include "iresearch/function/cast/variant/primitive_to_variant.hpp"
+#include "iresearch/types/cast/variant/list_to_variant.hpp"
+#include "iresearch/types/cast/variant/array_to_variant.hpp"
+#include "iresearch/types/cast/variant/json_to_variant.hpp"
+#include "iresearch/types/cast/variant/struct_to_variant.hpp"
+#include "iresearch/types/cast/variant/tuple_to_variant.hpp"
+#include "iresearch/types/cast/variant/union_to_variant.hpp"
+#include "iresearch/types/cast/variant/variant_to_variant.hpp"
+#include "iresearch/types/cast/variant/primitive_to_variant.hpp"
 
 namespace duckdb {
 namespace variant {

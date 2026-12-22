@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/file_opener.hpp"
+#include "iresearch/io/files/opener.hpp"
 
 namespace duckdb {
 

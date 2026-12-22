@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/tree_delete.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
 class Optimizer;

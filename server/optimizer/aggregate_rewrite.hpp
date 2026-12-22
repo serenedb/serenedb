@@ -7,10 +7,10 @@
 
 #pragma once
 
-#include "iresearch/common/enums/optimizer_type.hpp"
-#include "iresearch/common/table_index.hpp"
-#include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "server/optimizer/type.hpp"
+#include "server/planner/table_index.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 

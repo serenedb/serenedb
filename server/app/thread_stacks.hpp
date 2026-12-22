@@ -24,7 +24,7 @@
 
 #include <chrono>
 #include <cstdint>
-#include <iresearch/main/client_context.hpp>
+#include "server/session/client_context.hpp"
 #include <string>
 #include <vector>
 

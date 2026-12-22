@@ -1,6 +1,6 @@
-#include "iresearch/function/table/range.hpp"
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "server/function/table/range.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
 

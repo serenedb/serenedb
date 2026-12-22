@@ -1,12 +1,12 @@
-#include "iresearch/execution/operator/helper/physical_reset.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/enums/set_scope.hpp"
-#include "iresearch/execution/operator/helper/physical_set.hpp"
+#include "server/execution/command/reset.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/session/settings/set_scope.hpp"
+#include "server/execution/command/set.hpp"
 
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

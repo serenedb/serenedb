@@ -1,6 +1,6 @@
-#include "iresearch/function/table/listing_function.hpp"
-#include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/parser/parser.hpp"
+#include "server/function/table/listing_function.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
+#include "server/parser/parser.hpp"
 
 namespace duckdb {
 namespace {

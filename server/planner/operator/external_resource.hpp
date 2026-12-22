@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/parser/statement/external_resource_statement.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/parser/statement/external_resource.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 

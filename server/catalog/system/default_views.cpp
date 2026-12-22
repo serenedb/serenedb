@@ -1,11 +1,11 @@
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/catalog/default/default_views.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "server/parser/parser.hpp"
+#include "server/catalog/system/default_views.hpp"
+#include "server/planner/binder.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 
 namespace duckdb {
 

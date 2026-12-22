@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/common/types/column/partitioned_column_data.hpp"
-#include "iresearch/common/types/row/partitioned_tuple_data.hpp"
+#include "iresearch/utils/bits/count_zeros.hpp"
+#include "server/execution/collection/partitioned_column_data.hpp"
+#include "server/execution/collection/partitioned_tuple_data.hpp"
 
 namespace duckdb {
 

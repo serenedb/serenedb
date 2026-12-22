@@ -21,7 +21,7 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "field_meta.hpp"
+#include "iresearch/index/field_meta.hpp"
 
 namespace irs {
 

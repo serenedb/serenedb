@@ -1,16 +1,16 @@
-#include "iresearch/iceberg/execution/scan/iceberg_task_executor.hpp"
+#include "server/remote/iceberg/execution/task_executor.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
-#include "iresearch/common/multi_file/multi_file_states.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "iresearch/iceberg/planning/iceberg_multi_file_reader.hpp"
-#include "iresearch/iceberg/function/scan_planning/iceberg_row_filter.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/execution/execution_context.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
+#include "server/catalog/entry/table_function.hpp"
+#include "server/formats/multi_file/states.hpp"
+#include "server/parser/tableref/table_function.hpp"
+#include "server/remote/iceberg/planning/multi_file_reader.hpp"
+#include "server/remote/iceberg/function/row_filter.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/context.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/iterator.hpp"
 
 namespace duckdb {
 

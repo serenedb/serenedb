@@ -1,8 +1,8 @@
-#include "iresearch/optimizer/join_order/query_graph.hpp"
+#include "server/optimizer/join_order/query_graph.hpp"
 
-#include "iresearch/common/printer.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/assert.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 
 namespace duckdb {
 

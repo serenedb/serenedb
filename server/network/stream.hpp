@@ -29,9 +29,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/network/asio_ns.hpp>
-#include <iresearch/network/io_executor.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/network/asio_ns.hpp"
+#include "server/network/io_executor.hpp"
 #include <limits>
 #include <memory>
 #include <span>

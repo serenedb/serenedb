@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/parser/sql_statement.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "server/parser/sql_statement.hpp"
 
 namespace duckdb {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/credentials.h"
+#include "server/network/credentials.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -27,7 +27,7 @@
 #include <fast_float/fast_float.h>
 
 #include <cstring>
-#include <iresearch/utils/crypto_hash.hpp>
+#include "iresearch/utils/hash/crypto.hpp"
 
 namespace sdb::network {
 

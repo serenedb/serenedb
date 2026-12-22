@@ -1,6 +1,6 @@
-#include "iresearch/common/types/row/tuple_data_iterator.hpp"
+#include "server/execution/collection/tuple_data_iterator.hpp"
 
-#include "iresearch/common/types/row/tuple_data_allocator.hpp"
+#include "server/execution/collection/tuple_data_allocator.hpp"
 
 namespace duckdb {
 

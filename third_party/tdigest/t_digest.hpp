@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/common/arena_containers/arena_vector.hpp"
+#include "iresearch/utils/containers/arena_vector.hpp"
 
 #ifdef min
 #undef min

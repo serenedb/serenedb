@@ -1,17 +1,17 @@
-#include "iresearch/postgres/storage/postgres_connection_pool.hpp"
+#include "server/remote/postgres/storage/connection_pool.hpp"
 
 #include <memory>
 #include <thread>
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/function/table_function.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/function/table_function.hpp"
 
-#include "iresearch/database_connector/functions/configure_pool.hpp"
+#include "server/remote/common/pool/configure_pool.hpp"
 
-#include "iresearch/postgres/storage/postgres_catalog.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/settings.hpp"
+#include "server/remote/postgres/storage/catalog.hpp"
+#include "server/database/config.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/common/table_index.hpp"
-#include "iresearch/common/tree_delete.hpp"
+#include "server/planner/table_index.hpp"
+#include "server/parser/tree_delete.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #include <absl/container/btree_map.h>

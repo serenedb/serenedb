@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/likely.hpp"
-#include "iresearch/common/memory_safety.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/likely.hpp"
+#include "iresearch/utils/system/memory_safety.hpp"
 
 #include <type_traits>
 

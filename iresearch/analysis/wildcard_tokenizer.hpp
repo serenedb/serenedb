@@ -26,7 +26,7 @@
 #include "iresearch/analysis/ngram_tokenizer.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/serializer.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
 
 namespace duckdb {
 

@@ -1,13 +1,13 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/time_point.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/system/time_point.hpp"
 #include "iresearch/parallel/task_scheduler_pool.hpp"
 #include "iresearch/parallel/task_scheduler_queue.hpp"
-#include "iresearch/storage/block_allocator.hpp"
+#include "iresearch/io/buffer/block_allocator.hpp"
 
 #include <absl/algorithm/container.h>
 

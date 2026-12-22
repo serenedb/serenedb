@@ -20,7 +20,7 @@
 
 #include <memory>
 
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/hits/all.hpp"
 #include "iresearch/search/hits/family.hpp"
 

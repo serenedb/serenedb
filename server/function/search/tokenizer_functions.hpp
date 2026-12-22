@@ -20,18 +20,18 @@
 
 #pragma once
 
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/analysis/tokenizer_pool.hpp>
-#include <iresearch/common/serializer/deserializer.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/parser/parsed_expression.hpp>
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "server/catalog/tokenizer/pool.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/parser/parsed_expression.hpp"
 #include <string>
 #include <string_view>
 
-#include "catalog/entry/tokenizer.h"
-#include "pg/option_help.h"
+#include "server/catalog/entry/tokenizer.hpp"
+#include "server/catalog/tokenizer/option_help.hpp"
 
 namespace sdb::connector {
 

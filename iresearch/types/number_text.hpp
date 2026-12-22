@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/text_form.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/uhugeint.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/text_form.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/uhugeint.hpp"
 #include "fmt/format.h"
 
 #include <absl/base/internal/endian.h>

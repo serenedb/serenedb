@@ -23,8 +23,8 @@
 #pragma once
 
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/search/detail/multiterm_collector.hpp"
-#include "iresearch/search/filters/filter_visitor.hpp"
+#include "iresearch/search/terms/multiterm_collector.hpp"
+#include "iresearch/search/filters/visitor.hpp"
 #include "iresearch/search/queries/multiterm_state.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/noncopyable.hpp"

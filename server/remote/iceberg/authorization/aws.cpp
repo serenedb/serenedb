@@ -1,16 +1,16 @@
-#include "iresearch/iceberg/catalog/rest/storage/aws.hpp"
+#include "server/remote/iceberg/authorization/aws.hpp"
 
-#include "iresearch/cloud/aws/sigv4.hpp"
-#include "iresearch/http/client.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/exception/http_exception.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/client_data.hpp"
+#include "server/remote/cloud/aws/sigv4.hpp"
+#include "server/network/http/client.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/error/http_exception.hpp"
+#include "server/database/database.hpp"
+#include "server/session/client_data.hpp"
 
-#include "iresearch/iceberg/iceberg_logging.hpp"
-#include "iresearch/iceberg/catalog/rest/storage/iceberg_authorization.hpp"
-#include "iresearch/iceberg/catalog/rest/api/api_utils.hpp"
+#include "server/remote/iceberg/logging.hpp"
+#include "server/remote/iceberg/authorization/authorization.hpp"
+#include "server/remote/iceberg/rest/api_utils.hpp"
 
 #include <absl/container/inlined_vector.h>
 #include <absl/time/clock.h>

@@ -1,10 +1,10 @@
-#include "iresearch/common/sorting/sort_key_boundary.hpp"
+#include "server/execution/sort/key_boundary.hpp"
 
-#include "iresearch/common/value_operations/value_operations.hpp"
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/dictionary_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/types/value_operations.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 #include <absl/algorithm/container.h>
 #include <span>

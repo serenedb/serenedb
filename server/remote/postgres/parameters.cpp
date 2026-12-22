@@ -1,16 +1,16 @@
-#include "iresearch/postgres/postgres_parameters.hpp"
+#include "server/remote/postgres/parameters.hpp"
 
 #include <absl/base/internal/endian.h>
 
-#include "iresearch/duckdb.hpp"
+#include "server/database/engine.hpp"
 
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 #include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 
-#include "iresearch/postgres/postgres_type_oids.hpp"
+#include "server/remote/postgres/type_oids.hpp"
 
 namespace duckdb {
 

@@ -1,11 +1,11 @@
-#include "iresearch/function/table/range.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/execution/progress_data.hpp"
+#include "server/function/table/range.hpp"
+#include "server/function/table_function.hpp"
+#include "server/function/set.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/database/config.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "server/execution/progress_data.hpp"
 
 #include <cmath>
 

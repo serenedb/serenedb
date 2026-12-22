@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/tree_delete.hpp"
-#include "iresearch/parser/base_expression.hpp"
-#include "iresearch/common/types.hpp"
+#include "server/parser/tree_delete.hpp"
+#include "server/parser/base_expression.hpp"
+#include "iresearch/types/logical_type.hpp"
 
 namespace duckdb {
 class BaseStatistics;

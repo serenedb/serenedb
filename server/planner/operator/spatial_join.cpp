@@ -1,11 +1,11 @@
-#include "iresearch/spatial/operators/spatial_join_logical.hpp"
-#include "iresearch/spatial/operators/spatial_join_physical.hpp"
+#include "server/planner/operator/spatial_join.hpp"
+#include "server/execution/join/spatial_join.hpp"
 
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/operator/logical_filter.hpp"
-#include "iresearch/execution/column_binding_resolver.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/execution/column_binding_resolver.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 namespace duckdb {
 

@@ -1,4 +1,4 @@
-#include "iresearch/common/vector_operations/scalar_executor.hpp"
+#include "iresearch/vector/executor/scalar.hpp"
 
 namespace duckdb {
 

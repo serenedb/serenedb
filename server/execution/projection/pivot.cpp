@@ -1,10 +1,10 @@
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/operator/projection/physical_pivot.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/projection/pivot.hpp"
 
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/expression/aggregate.hpp"
 
 namespace duckdb {
 

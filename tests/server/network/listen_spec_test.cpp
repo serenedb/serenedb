@@ -21,19 +21,19 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
-#include <iresearch/network/asio_ns.hpp>
-#include <iresearch/utils/down_cast.hpp>
+#include "server/network/asio_ns.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "network/http/listen.h"
-#include "network/listen_protocol.h"
-#include "network/listen_spec.h"
-#include "network/pg/hba.h"
-#include "network/pg/listen.h"
+#include "server/network/http/listen.hpp"
+#include "server/network/listen_protocol.hpp"
+#include "server/network/listen_spec.hpp"
+#include "server/network/pg/auth/hba.hpp"
+#include "server/network/pg/listen.hpp"
 
 using namespace sdb;
 using namespace sdb::network;

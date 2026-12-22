@@ -23,14 +23,14 @@
 #include <simdutf.h>
 
 #include "iresearch/analysis/keyword_tokenizer.hpp"
-#include "iresearch/analysis/text/classify/block_masks.hpp"
+#include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs::analysis {
 

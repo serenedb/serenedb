@@ -27,7 +27,7 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace irs {

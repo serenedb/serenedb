@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/operator/date_trunc_operators.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/storage/statistics/numeric_stats.hpp"
-#include "iresearch/icu/icu-zone-lut.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
 
 namespace duckdb {
 

@@ -18,18 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/hit_batcher.hpp"
+#include "server/execution/index_scan/hit_batcher.hpp"
 
 #include <bit>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/planner/filter/table_filter_functions.hpp>
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/functions.hpp"
 #include <limits>
 
 #include "iresearch/formats/column/internal/gather_arms.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 namespace {

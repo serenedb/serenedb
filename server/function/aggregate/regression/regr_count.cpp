@@ -1,8 +1,8 @@
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/core_functions/aggregate/regression_functions.hpp"
-#include "iresearch/core_functions/aggregate/regression/regr_count.hpp"
-#include "iresearch/function/function_set.hpp"
+#include "server/function/aggregate/regression/regr_count.hpp"
+#include "server/function/set.hpp"
 
 namespace duckdb {
 

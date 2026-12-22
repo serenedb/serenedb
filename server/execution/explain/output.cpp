@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/explain_output.h"
+#include "server/execution/explain/output.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
@@ -30,22 +30,22 @@
 
 #include <array>
 #include <cmath>
-#include <iresearch/common/stack_depth.hpp>
-#include <iresearch/common/types/variant/variant_builder.hpp>
-#include <iresearch/common/types/variant_iterator.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/pg/types/float.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "iresearch/types/variant/builder.hpp"
+#include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/function/types/float.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <optional>
 #include <system_error>
 #include <variant>
 
-#include "connector/functions/vector.h"
-#include "connector/search_filter_printer.hpp"
-#include "utils/json_builder.h"
+#include "server/function/scalar/list/vector_function_names.hpp"
+#include "server/optimizer/search/filter_printer.hpp"
+#include "iresearch/utils/json/builder.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -23,12 +23,12 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/utils/debug/assert.hpp"
 #include <limits>
 #include <utility>
 
-#include "catalog/transaction.h"
-#include "search/version_chain.h"
+#include "server/catalog/store/transaction.hpp"
+#include "server/storage/version_chain.hpp"
 
 namespace sdb::search {
 

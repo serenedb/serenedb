@@ -10,9 +10,9 @@
 
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/parser/tableref/pivotref.hpp"
-#include "iresearch/planner/tableref/bound_pivotref.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/parser/tableref/pivot.hpp"
+#include "server/planner/tableref/pivot.hpp"
 
 namespace duckdb {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/writes.h"
+#include "server/storage/writes.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -27,34 +27,34 @@
 #include <absl/hash/hash.h>
 
 #include <bitset>
-#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/sql_identifier.hpp>
-#include <iresearch/common/types/column/column_data_collection.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/parallel_for.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/entry/trigger.hpp"
+#include "server/catalog/permissions.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "catalog/base_catalog.h"
-#include "catalog/transaction.h"
-#include "connector/constraint_keys.h"
-#include "connector/full_scanner.h"
-#include "connector/search_sink_writer.hpp"
-#include "search/engine.h"
-#include "search/log_entry.h"
-#include "search/task.h"
+#include "server/catalog/store/base_catalog.hpp"
+#include "server/catalog/store/transaction.hpp"
+#include "server/storage/constraint_keys.hpp"
+#include "server/storage/full_scanner.hpp"
+#include "server/execution/index/sink_writer.hpp"
+#include "server/storage/engine.hpp"
+#include "server/storage/log_entry.hpp"
+#include "server/storage/task.hpp"
 
 namespace sdb::search {
 namespace {

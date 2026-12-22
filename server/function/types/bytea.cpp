@@ -19,22 +19,22 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <iresearch/common/string_util.hpp>
-#include <iresearch/common/text_parse.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/pg/deserialize.hpp>
-#include <iresearch/pg/serialize.hpp>
-#include <iresearch/pg/types/bytea.hpp>
-#include <iresearch/pg/types/cast.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/text_parse.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/session/client_context.hpp"
+#include "server/formats/values/deserialize.hpp"
+#include "server/formats/values/serialize.hpp"
+#include "server/function/types/bytea.hpp"
+#include "server/function/types/cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/session/settings/read.hpp"
 #include <optional>
 #include <string>
 #include <string_view>
 
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs::pg {
 namespace {

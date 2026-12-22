@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <iresearch/common/file_opener.hpp>
-#include <iresearch/common/optional_ptr.hpp>
-#include <iresearch/http/client.hpp>
+#include "iresearch/io/files/opener.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/network/http/client.hpp"
 
 namespace irs::http {
 

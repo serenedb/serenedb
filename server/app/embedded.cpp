@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "app/embedded.h"
+#include "server/app/embedded.hpp"
 
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/database/manager.hpp"
+#include "server/database/runtime.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <optional>
 
-#include "jobs/scheduler.h"
-#include "pg/connection_context.h"
-#include "query/server_engine.h"
-#include "storage/storage.h"
+#include "server/app/job_scheduler.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/database/server_engine.hpp"
+#include "server/storage/storage.hpp"
 
 namespace sdb::app {
 namespace {

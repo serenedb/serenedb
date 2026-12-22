@@ -1,9 +1,9 @@
-#include "iresearch/optimizer/compressed_materialization.hpp"
-#include "iresearch/function/cast/cast_statistics.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/storage/statistics/variant_stats.hpp"
+#include "server/optimizer/compressed_materialization.hpp"
+#include "iresearch/types/cast/statistics.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "iresearch/types/statistics/variant.hpp"
 
 namespace duckdb {
 

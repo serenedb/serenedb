@@ -1,18 +1,18 @@
-#include "iresearch/shell/shell_highlight.hpp"
+#include "server/shell/highlight.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/shell/shell_state.hpp"
+#include "server/shell/state.hpp"
 
-#include "iresearch/common/tree_renderer.hpp"
-#include "iresearch/common/tree_renderer/text_tree_renderer.hpp"
-#include "iresearch/main/client_config.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/builtins.hpp"
-#include "iresearch/main/query_profiler.hpp"
-#include "iresearch/common/tree_renderer/html_tree_renderer.hpp"
-#include "iresearch/main/connection.hpp"
+#include "server/execution/explain/tree_renderer/tree_renderer.hpp"
+#include "server/execution/explain/tree_renderer/text.hpp"
+#include "server/session/client_config.hpp"
+#include "server/database/config.hpp"
+#include "server/database/builtins.hpp"
+#include "server/session/profiler/query_profiler.hpp"
+#include "server/execution/explain/tree_renderer/html.hpp"
+#include "server/session/connection.hpp"
 
 #include <cstdio>
 #include <cstdlib>

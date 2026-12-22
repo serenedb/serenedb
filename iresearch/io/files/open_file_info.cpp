@@ -1,6 +1,6 @@
-#include "iresearch/common/open_file_info.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

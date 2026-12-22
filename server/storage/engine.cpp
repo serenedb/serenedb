@@ -19,38 +19,38 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/engine.h"
+#include "server/storage/engine.hpp"
 
 #include <absl/strings/escaping.h>
 
 #include <algorithm>
-#include <iresearch/analysis/classification_tokenizer.hpp>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/analysis/nearest_neighbors_tokenizer.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/main/client_config.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/number_of_cores.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "iresearch/analysis/classification_tokenizer.hpp"
+#include "iresearch/analysis/keyword_tokenizer.hpp"
+#include "iresearch/analysis/nearest_neighbors_tokenizer.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/session/client_config.hpp"
+#include "server/database/config.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/system/number_of_cores.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <utility>
 
-#include "catalog/catalog.h"
-#include "catalog/entry/inverted_index.h"
-#include "catalog/transaction.h"
-#include "pg/catalog/oids.h"
-#include "pg/connection_context.h"
-#include "query/config.h"
-#include "query/config_variable_names.h"
-#include "search/store.h"
-#include "search/task.h"
-#include "search/wal_recovery.h"
-#include "server/utils/lifecycle.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/store/transaction.hpp"
+#include "server/catalog/system/oids.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/config.hpp"
+#include "server/session/settings/config_variable_names.hpp"
+#include "server/storage/store.hpp"
+#include "server/storage/task.hpp"
+#include "server/storage/wal_recovery.hpp"
+#include "server/app/lifecycle.hpp"
 
 namespace sdb::search {
 namespace {

@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/arrow/appender/append_data.hpp"
-#include "iresearch/common/arrow/appender/scalar_data.hpp"
-#include "iresearch/common/types/string_copy.hpp"
-#include "iresearch/common/types/arrow_string_view_type.hpp"
-#include "iresearch/common/types/uuid.hpp"
+#include "server/formats/arrow/appender/append_data.hpp"
+#include "server/formats/arrow/appender/scalar_data.hpp"
+#include "iresearch/types/string_copy.hpp"
+#include "server/formats/arrow/string_view_type.hpp"
+#include "iresearch/types/uuid.hpp"
 
 namespace duckdb {
 

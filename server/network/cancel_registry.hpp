@@ -26,10 +26,10 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/pg/scram.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/session/client_context.hpp"
+#include "server/network/pg/auth/scram.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <memory>
 #include <utility>
 #include <vector>

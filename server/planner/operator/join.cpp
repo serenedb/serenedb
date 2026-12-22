@@ -1,8 +1,8 @@
-#include "iresearch/planner/operator/logical_join.hpp"
+#include "server/planner/operator/join.hpp"
 
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/main/config.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/database/config.hpp"
 
 #include <absl/strings/str_cat.h>
 

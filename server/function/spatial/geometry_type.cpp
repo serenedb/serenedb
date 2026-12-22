@@ -1,13 +1,13 @@
 #include "iresearch/function/scalar/geometry_functions.hpp"
-#include "iresearch/common/types/geometry.hpp"
-#include "iresearch/common/types/geometry_crs.hpp"
-#include "iresearch/common/vector_operations/binary_executor.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/storage/statistics/geometry_stats.hpp"
-#include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/geometry.hpp"
+#include "iresearch/types/statistics/string.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>

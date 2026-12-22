@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/operator/date_trunc_operators.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/icu/icu-constant-args.hpp"
-#include "iresearch/icu/icu-datefunc.hpp"
-#include "iresearch/icu/icu-zone-lut.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/function/scalar/timestamptz/constant_args.hpp"
+#include "server/function/scalar/timestamptz/date_func.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
 
 #include <type_traits>
 

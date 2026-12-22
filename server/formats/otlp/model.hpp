@@ -22,7 +22,7 @@
 
 #include <cstdint>
 #include <cstring>
-#include <iresearch/formats/arena_span.hpp>
+#include "server/formats/arena_span.hpp"
 #include <memory>
 #include <optional>
 #include <string>

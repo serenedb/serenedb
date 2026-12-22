@@ -23,11 +23,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/vector/array_vector.hpp>
+#include "iresearch/vector/array.hpp"
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/column_info.hpp"
 
 namespace irs {

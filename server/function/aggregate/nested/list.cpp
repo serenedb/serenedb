@@ -1,4 +1,4 @@
-#include "iresearch/function/aggregate/list_aggregate.hpp"
+#include "server/function/aggregate/list_aggregate.hpp"
 #include "iresearch/core_functions/aggregate/nested_functions.hpp"
 
 namespace duckdb {

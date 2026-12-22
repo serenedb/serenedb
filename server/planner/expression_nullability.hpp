@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/table_index.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/planner/table_index.hpp"
 #include <vector>
 
 #include <functional>

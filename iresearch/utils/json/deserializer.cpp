@@ -1,6 +1,6 @@
-#include "iresearch/json/json_deserializer.hpp"
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/common/types/blob.hpp"
+#include "iresearch/utils/json/deserializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "iresearch/types/blob.hpp"
 
 #include <absl/strings/str_cat.h>
 

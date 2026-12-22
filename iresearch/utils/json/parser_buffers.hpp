@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/formats/json_ranges.hpp"
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/json/ranges.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "simdjson.h"
 
 #include <string_view>

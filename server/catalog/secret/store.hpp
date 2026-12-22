@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <iresearch/main/secret/secret.hpp>
-#include <iresearch/main/secret/secret_storage.hpp>
+#include "server/catalog/secret/secret.hpp"
+#include "server/catalog/secret/storage.hpp"
 #include <string>
 #include <string_view>
 
-#include "catalog/cluster.h"
+#include "server/catalog/store/cluster.hpp"
 
 namespace sdb::catalog {
 

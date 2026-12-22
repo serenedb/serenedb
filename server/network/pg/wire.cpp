@@ -18,16 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/pg/wire.hpp"
+#include "server/network/pg/wire.hpp"
 
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <iresearch/pg/protocol.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/utf8_grapheme.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "server/network/pg/protocol.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <vector>
 
 namespace irs::pg {

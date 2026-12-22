@@ -26,9 +26,9 @@
 #include <vector>
 
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/compiled_phrase.hpp"
-#include "iresearch/search/queries/query_builder_impl.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/match/compiled_phrase.hpp"
+#include "iresearch/search/queries/builder_impl.hpp"
 
 namespace irs {
 

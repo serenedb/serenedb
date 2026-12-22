@@ -1,5 +1,5 @@
 #include "iresearch/core_functions/aggregate/algebraic_functions.hpp"
-#include "iresearch/core_functions/aggregate/algebraic/covar.hpp"
+#include "server/function/aggregate/algebraic/covar.hpp"
 
 namespace duckdb {
 

@@ -1,8 +1,8 @@
-#include "iresearch/parser/parsed_data/create_coordinate_system_info.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/default/default_coordinate_systems.hpp"
-#include "iresearch/catalog/catalog_entry/coordinate_system_catalog_entry.hpp"
-#include "iresearch/common/types/geometry_crs.hpp"
+#include "server/parser/parsed_data/create_coordinate_system_info.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/system/default_coordinate_systems.hpp"
+#include "server/catalog/entry/coordinate_system.hpp"
+#include "iresearch/types/geometry_crs.hpp"
 #include <array>
 
 #include <absl/strings/str_cat.h>

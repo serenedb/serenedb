@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/parsed_data/parse_info.hpp"
-#include "iresearch/parser/qualified_name.hpp"
+#include "server/catalog/type.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/parser/parsed_data/parse_info.hpp"
+#include "server/parser/qualified_name.hpp"
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/enums/on_create_conflict.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/catalog/acl.hpp"
-#include "iresearch/catalog/dependency_list.hpp"
+#include "server/catalog/on_create_conflict.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/catalog/acl.hpp"
+#include "server/catalog/dependency_list.hpp"
 
 namespace duckdb {
 struct AlterInfo;

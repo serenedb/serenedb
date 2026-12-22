@@ -5,9 +5,9 @@
 
 #include "highlighting.hpp"
 #include "history.hpp"
-#include "iresearch/utils/utf8_grapheme.hpp"
-#include "iresearch/shell/shell_highlight.hpp"
-#include "iresearch/shell/shell_state.hpp"
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
+#include "server/shell/highlight.hpp"
+#include "server/shell/state.hpp"
 #if defined(_WIN32) || defined(WIN32)
 #include <io.h>
 #else

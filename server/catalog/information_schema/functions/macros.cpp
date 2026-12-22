@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/functions/functions.h"
+#include "server/catalog/system/function_registry.hpp"
 
 namespace sdb::pg {
 namespace {

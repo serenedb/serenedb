@@ -1,13 +1,13 @@
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/function/scalar/nested_functions.hpp"
+#include "server/parser/expression/function.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/function/scalar/nested_functions.hpp"
 #include "iresearch/function/scalar/struct_functions.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/storage/statistics/struct_stats.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression_binder.hpp"
+#include "iresearch/types/statistics/struct.hpp"
 
 namespace duckdb {
 

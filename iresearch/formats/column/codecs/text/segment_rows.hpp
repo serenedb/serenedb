@@ -26,25 +26,25 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
-#include <iresearch/storage/statistics/stats_writer.hpp>
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/writer.hpp"
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
+#include "iresearch/formats/column/codecs/bytes/codec.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
 #include "iresearch/formats/column/codecs/text/dedup_scratch.hpp"
 #include "iresearch/formats/column/codecs/text/segment.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::codecs::text {

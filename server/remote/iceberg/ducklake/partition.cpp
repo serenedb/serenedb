@@ -1,6 +1,6 @@
-#include "iresearch/iceberg/function/ducklake/ducklake_partition.hpp"
+#include "server/remote/iceberg/ducklake/partition.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
+#include "server/remote/iceberg/ducklake/utils.hpp"
 
 #include <absl/strings/str_cat.h>
 

@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/filter_propagate_result.hpp"
-#include "iresearch/planner/column_binding.hpp"
-#include "iresearch/common/column_index.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/statistics/propagate_result.hpp"
+#include "server/planner/column_binding.hpp"
+#include "iresearch/types/column_index.hpp"
 
 namespace duckdb {
 class BaseStatistics;

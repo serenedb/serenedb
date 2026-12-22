@@ -6,9 +6,9 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/vector/vector.hpp"
 
 #pragma once
 

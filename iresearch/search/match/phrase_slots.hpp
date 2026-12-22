@@ -20,21 +20,21 @@
 
 #pragma once
 
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include <span>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/search/detail/bitset_of.hpp"
-#include "iresearch/search/detail/conjunction_leaves.hpp"
-#include "iresearch/search/detail/phrase_matcher.hpp"
-#include "iresearch/search/detail/phrase_variadic_pos.hpp"
-#include "iresearch/search/detail/posting_leaf.hpp"
+#include "iresearch/search/bitset/of.hpp"
+#include "iresearch/search/leaf/conjunction.hpp"
+#include "iresearch/search/match/phrase_matcher.hpp"
+#include "iresearch/search/match/phrase_variadic_pos.hpp"
+#include "iresearch/search/leaf/posting_leaf.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/projection/physical_unnest.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_unnest.hpp"
+#include "server/execution/projection/unnest.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/unnest.hpp"
 
 namespace duckdb {
 

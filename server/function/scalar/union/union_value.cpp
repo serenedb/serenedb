@@ -1,10 +1,10 @@
-#include "iresearch/common/vector/union_vector.hpp"
+#include "iresearch/vector/union.hpp"
 #include "iresearch/core_functions/scalar/union_functions.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/scalar/nested_functions.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_parameter_expression.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/function/scalar/nested_functions.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/parameter.hpp"
 
 namespace duckdb {
 

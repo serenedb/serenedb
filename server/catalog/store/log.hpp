@@ -30,10 +30,10 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/storage/versions/storage_version.hpp>
-#include <iresearch/utils/group_commit.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/utils/serializer/storage_version.hpp"
+#include "iresearch/utils/sync/group_commit.hpp"
 #include <memory>
 #include <optional>
 #include <span>
@@ -41,8 +41,8 @@
 #include <string_view>
 #include <vector>
 
-#include "server/utils/message_buffer.h"
-#include "server/utils/unique_id.h"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/unique_id.hpp"
 
 namespace sdb::catalog {
 

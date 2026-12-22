@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/join/physical_delim_join.hpp"
+#include "server/execution/join/delim_join.hpp"
 
-#include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
+#include "server/execution/aggregate/hash_aggregate.hpp"
 
 #include <absl/strings/str_cat.h>
 

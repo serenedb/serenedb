@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/execution/adaptive_filter.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "server/execution/expression/adaptive_filter.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include <memory>
 #include <vector>
-#include "iresearch/planner/table_filter_state.hpp"
+#include "server/planner/filter/state.hpp"
 
 #include <absl/algorithm/container.h>
 

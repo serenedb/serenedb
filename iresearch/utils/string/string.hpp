@@ -31,9 +31,9 @@
 #include <string_view>
 
 #include "absl/strings/match.h"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/char_traits.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/string/char_traits.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {

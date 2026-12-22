@@ -23,10 +23,10 @@
 #include <limits>
 
 #include "iresearch/analysis/process_tokens.hpp"
-#include "iresearch/analysis/text/dict/stem_cache.hpp"
-#include "iresearch/utils/locale_serde.hpp"
-#include "iresearch/utils/snowball_stemmer.hpp"
-#include "tokenizer.hpp"
+#include "iresearch/analysis/dict/stem_cache.hpp"
+#include "iresearch/utils/icu/locale_serde.hpp"
+#include "iresearch/analysis/snowball_stemmer.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
 
 namespace irs {
 namespace analysis {

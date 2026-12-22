@@ -1,12 +1,12 @@
-#include "iresearch/function/builtin_function_lookup.hpp"
+#include "server/function/builtin_function_lookup.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/window_function_catalog_entry.hpp"
-#include "iresearch/function/function_binder.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/aggregate_function.hpp"
+#include "server/catalog/entry/scalar_function.hpp"
+#include "server/catalog/entry/window_function.hpp"
+#include "server/function/binder.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

@@ -1,9 +1,9 @@
-#include "iresearch/common/path.hpp"
+#include "iresearch/io/files/path.hpp"
 
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/helper.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

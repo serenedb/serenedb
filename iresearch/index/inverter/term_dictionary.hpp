@@ -24,16 +24,16 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include <span>
 
-#include "iresearch/analysis/text/term_view.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/string/term_view.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

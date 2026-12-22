@@ -24,8 +24,8 @@
 #include <type_traits>
 
 #include "iresearch/formats/posting/block_io.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

@@ -20,10 +20,10 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/session/connection.hpp"
+#include "server/database/runtime.hpp"
 
-#include "network/pg/protocol_state.h"
+#include "server/network/pg/protocol_state.hpp"
 
 using namespace sdb::network::pg;
 

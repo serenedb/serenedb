@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/multi_file/multi_file_data.hpp"
-#include "iresearch/iceberg/core/deletes/iceberg_delete_data.hpp"
+#include "server/formats/multi_file/data.hpp"
+#include "server/remote/iceberg/deletes/data.hpp"
 #include <roaring/roaring64.h>
 
 namespace duckdb {

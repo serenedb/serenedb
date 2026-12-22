@@ -26,15 +26,15 @@
 #include <limits>
 #include <string_view>
 
-#include "iresearch/analysis/text/segment/options.hpp"
-#include "iresearch/analysis/text/segment/sentences.hpp"
-#include "iresearch/analysis/text/words/ascii.hpp"
-#include "iresearch/analysis/text/words/split_by_non_alpha.hpp"
-#include "iresearch/analysis/text/words/unicode.hpp"
+#include "iresearch/analysis/segment/options.hpp"
+#include "iresearch/utils/icu/segment/sentences.hpp"
+#include "iresearch/utils/icu/segment/ascii.hpp"
+#include "iresearch/utils/icu/segment/split_by_non_alpha.hpp"
+#include "iresearch/utils/icu/segment/words.hpp"
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/utf8_character_utils.hpp"
-#include "iresearch/utils/utf8_grapheme.hpp"
+#include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
 
 namespace irs::analysis::segment {
 

@@ -23,7 +23,7 @@
 #include <simdjson.h>
 
 #include <cstdint>
-#include <iresearch/function/function.hpp>
+#include "server/function/function.hpp"
 #include <span>
 #include <string>
 #include <string_view>

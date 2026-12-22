@@ -1,6 +1,6 @@
-#include "iresearch/iceberg/catalog/rest/api/iceberg_retry.hpp"
+#include "server/remote/iceberg/rest/retry.hpp"
 
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
 
 #include <fast_float/fast_float.h>
 

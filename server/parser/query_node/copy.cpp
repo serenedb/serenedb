@@ -1,9 +1,9 @@
-#include "iresearch/parser/query_node/copy_query_node.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/parsed_data/copy_info.hpp"
+#include "server/parser/query_node/copy.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/parser/parsed_data/copy_info.hpp"
 
 #include <absl/strings/match.h>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

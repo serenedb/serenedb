@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/httpfs/azure/store.hpp>
-#include <iresearch/httpfs/file_system.hpp>
-#include <iresearch/main/database.hpp>
+#include "server/function/built_in_functions.hpp"
+#include "server/remote/files/azure/store.hpp"
+#include "server/remote/files/file_system.hpp"
+#include "server/database/database.hpp"
 
 namespace irs::httpfs::azure {
 

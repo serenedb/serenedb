@@ -9,7 +9,7 @@
 #pragma once
 
 #include <utility>
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 

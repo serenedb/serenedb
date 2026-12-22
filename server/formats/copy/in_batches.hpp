@@ -26,9 +26,9 @@
 #include <deque>
 #include <exception>
 #include <functional>
-#include <iresearch/common/message_buffer.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/parallel/interrupt.hpp>
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/parallel/interrupt.hpp"
 #include <memory>
 #include <mutex>
 #include <string>

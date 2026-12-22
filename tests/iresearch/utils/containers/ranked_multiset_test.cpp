@@ -20,13 +20,13 @@
 
 #include <cstdint>
 #include <functional>
-#include <iresearch/utils/ranked_multiset.hpp>
+#include "iresearch/utils/containers/ranked_multiset.hpp"
 #include <iterator>
 #include <random>
 #include <set>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

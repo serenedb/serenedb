@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <iresearch/httpfs/file_system.hpp>
-#include <iresearch/httpfs/s3/store.hpp>
-#include <iresearch/main/database.hpp>
+#include "server/remote/files/file_system.hpp"
+#include "server/remote/files/s3/store.hpp"
+#include "server/database/database.hpp"
 
 namespace irs::httpfs::s3 {
 

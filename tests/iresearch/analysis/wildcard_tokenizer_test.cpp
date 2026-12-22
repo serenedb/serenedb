@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/analysis/typed_tokenizer_impl.hpp>
-#include <iresearch/analysis/wildcard_tokenizer.hpp>
+#include "iresearch/analysis/delimited_tokenizer.hpp"
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/analysis/wildcard_tokenizer.hpp"
 
-#include "mock_tokenizer.hpp"
-#include "tests_shared.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/mock_tokenizer.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 

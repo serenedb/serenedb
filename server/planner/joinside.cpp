@@ -1,10 +1,10 @@
-#include "iresearch/planner/joinside.hpp"
+#include "server/planner/joinside.hpp"
 
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_subquery_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/subquery.hpp"
+#include "server/planner/expression/iterator.hpp"
 
 namespace duckdb {
 

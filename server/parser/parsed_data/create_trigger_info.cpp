@@ -1,9 +1,9 @@
-#include "iresearch/parser/parsed_data/create_trigger_info.hpp"
+#include "server/parser/parsed_data/create_trigger_info.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

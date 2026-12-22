@@ -20,25 +20,25 @@
 
 #include <absl/algorithm/container.h>
 
-#include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/operator/date_trunc_operators.hpp"
-#include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/operator/subtract.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/operator/subtract.hpp"
 #include <optional>
-#include "iresearch/common/vector_operations/binary_executor.hpp"
-#include "iresearch/common/vector_operations/ternary_executor.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/function/function_binder.hpp"
-#include "iresearch/function/scalar/date_bucket_rewrite.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "iresearch/vector/executor/ternary.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/function/binder.hpp"
+#include "server/function/scalar/date/date_bucket_rewrite.hpp"
 #include "iresearch/function/scalar/date_functions.hpp"
-#include "iresearch/function/scalar/strftime_format.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "server/function/scalar/date/strftime_format.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
 
 #include <numeric>
 

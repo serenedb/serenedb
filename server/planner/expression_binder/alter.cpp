@@ -1,9 +1,9 @@
-#include "iresearch/planner/expression_binder/alter_binder.hpp"
+#include "server/planner/expression_binder/alter.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/table_binding.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/table_binding.hpp"
 
 namespace duckdb {
 

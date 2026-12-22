@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/limits.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/types/limits.hpp"
 #include <cmath>
 
 namespace duckdb {

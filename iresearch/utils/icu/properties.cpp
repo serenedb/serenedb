@@ -1,6 +1,6 @@
-#include "iresearch/icu/properties/unicode_properties.hpp"
+#include "iresearch/utils/icu/properties.hpp"
 
-#include "iresearch/icu/properties/property_data.hpp"
+#include "iresearch/utils/icu/property_data.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/charconv.h>

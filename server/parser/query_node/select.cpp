@@ -1,8 +1,8 @@
-#include "iresearch/parser/query_node/select_node.hpp"
+#include "server/parser/query_node/select.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include "iresearch/parser/expression_util.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
+#include "server/parser/expression_util.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
 
 namespace duckdb {
 

@@ -23,11 +23,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/unified_vector_format.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/unified_format.hpp"
 #include <limits>
 #include <optional>
 #include <span>

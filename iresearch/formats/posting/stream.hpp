@@ -30,10 +30,10 @@
 #include "iresearch/formats/posting/iterator_pos.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

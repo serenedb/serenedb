@@ -10,16 +10,16 @@
 
 #include <stdint.h>
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/parquet/parquet_rle_bp_decoder.hpp"
-#include "iresearch/parquet/resizable_buffer.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
+#include "server/database/engine.hpp"
+#include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/selection.hpp"
 #include <memory>
-#include "iresearch/planner/table_filter.hpp"
-#include "iresearch/planner/table_filter_state.hpp"
+#include "server/planner/filter/table_filter.hpp"
+#include "server/planner/filter/state.hpp"
 
 namespace duckdb {
 class ColumnReader;

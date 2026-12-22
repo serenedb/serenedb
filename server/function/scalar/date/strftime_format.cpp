@@ -1,13 +1,13 @@
-#include "iresearch/function/scalar/strftime_format.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "server/function/scalar/date/strftime_format.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include <string>
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/time.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/operator/multiply.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/multiply.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

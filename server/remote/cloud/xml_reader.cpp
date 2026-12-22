@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/cloud/xml_reader.hpp"
+#include "server/remote/cloud/xml_reader.hpp"
 
 #include <libxml/xmlreader.h>
 

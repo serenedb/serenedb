@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/enums/output_type.hpp"
-#include "iresearch/parser/statement/explain_statement.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/session/output_type.hpp"
+#include "server/parser/statement/explain.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 

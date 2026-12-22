@@ -21,16 +21,16 @@
 #pragma once
 
 #include <array>
-#include <iresearch/storage/versions/storage_version.hpp>
+#include "iresearch/utils/serializer/storage_version.hpp"
 #include <memory>
 #include <span>
 #include <utility>
 
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/index/segment_directory.hpp"
-#include "iresearch/index/segment_meta.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/utils/lazy.hpp"
+#include "iresearch/index/segment/directory.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 
 namespace irs {
 

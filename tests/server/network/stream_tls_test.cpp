@@ -35,8 +35,8 @@
 
 #include <cstdio>
 #include <filesystem>
-#include <iresearch/network/io_thread_pool.hpp>
-#include <iresearch/network/stream.hpp>
+#include "server/network/io_thread_pool.hpp"
+#include "server/network/stream.hpp"
 #include <memory>
 #include <optional>
 #include <string>
@@ -44,7 +44,7 @@
 #include <utility>
 #include <vector>
 
-#include "network/http/test_server.h"
+#include "tests/server/network/http/test_server.hpp"
 
 namespace irs::network {
 namespace {

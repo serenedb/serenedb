@@ -22,15 +22,15 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/catalog/catalog_entry.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
+#include "server/catalog/entry.hpp"
+#include "server/catalog/permissions.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include <optional>
 #include <string>
 #include <string_view>
 
-#include "pg/catalog/oids.h"
+#include "server/catalog/system/oids.hpp"
 
 namespace sdb::pg {
 

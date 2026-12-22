@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/parallel/async_result.hpp"
+#include "server/execution/async_result.hpp"
 
 #include <functional>
 

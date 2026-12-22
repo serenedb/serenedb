@@ -1,10 +1,10 @@
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/execution/adaptive_filter.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/session/client_context.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/execution/expression/adaptive_filter.hpp"
 
 #include <random>
 

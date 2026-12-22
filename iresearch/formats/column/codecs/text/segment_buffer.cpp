@@ -24,7 +24,7 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/common/fault_points.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
 #include <new>
 
 namespace irs::codecs::text {

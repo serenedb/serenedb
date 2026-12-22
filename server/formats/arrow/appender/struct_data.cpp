@@ -1,7 +1,7 @@
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/arrow/arrow_appender.hpp"
-#include "iresearch/common/arrow/appender/struct_data.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/formats/arrow/appender.hpp"
+#include "server/formats/arrow/appender/struct_data.hpp"
 
 namespace duckdb {
 

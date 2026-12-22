@@ -1,9 +1,9 @@
 #pragma once
 
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/iceberg/planning/pruning/iceberg_table_filter.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/planning/table_filter.hpp"
 
 namespace duckdb {
 

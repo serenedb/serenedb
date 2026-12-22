@@ -25,18 +25,18 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/vector/flat.hpp"
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_reader.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_writer.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/formats/column/codecs/numeric/reader.hpp"
+#include "iresearch/formats/column/codecs/numeric/writer.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 
 namespace irs::codecs::numeric {
 

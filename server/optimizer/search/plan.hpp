@@ -22,17 +22,17 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/planner/expression.hpp>
-#include <iresearch/planner/expression/bound_columnref_expression.hpp>
-#include <iresearch/planner/logical_operator.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include <optional>
 #include <span>
 #include <vector>
 
-#include "connector/optimizer/plan_index.h"
-#include "connector/scan/scan_bind.h"
-#include "connector/search_filter_builder.hpp"
+#include "server/optimizer/search/plan_index.hpp"
+#include "server/execution/index_scan/bind.hpp"
+#include "server/optimizer/search/filter_builder.hpp"
 
 namespace duckdb {
 

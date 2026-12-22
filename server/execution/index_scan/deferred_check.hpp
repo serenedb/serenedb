@@ -20,19 +20,19 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/planner/table_filter.hpp>
-#include <iresearch/search/filters/deferral.hpp>
-#include <iresearch/search/filters/filter.hpp>
-#include <iresearch/search/filters/geo_filter.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/filter/table_filter.hpp"
+#include "iresearch/search/filters/deferral.hpp"
+#include "iresearch/search/filters/filter.hpp"
+#include "iresearch/search/filters/geo.hpp"
 #include <memory>
 #include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "connector/scan/scan_state.h"
+#include "server/execution/index_scan/state.hpp"
 
 namespace sdb::connector {
 

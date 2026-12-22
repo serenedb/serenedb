@@ -1,9 +1,9 @@
 #include "iresearch/core_functions/scalar/debug_functions.hpp"
 
-#include "iresearch/common/time_point.hpp"
-#include "iresearch/common/vector_operations/generic_executor.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/system/time_point.hpp"
+#include "iresearch/vector/executor/generic.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/expression/function.hpp"
 
 #include <chrono>
 #include <thread>

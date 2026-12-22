@@ -21,7 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
-#include <iresearch/common/fault_points.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
 #include <limits>
 #include <memory>
 #include <vector>
@@ -29,10 +29,10 @@
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/search/ann/family.hpp"
 #include "iresearch/search/ann/route.hpp"
-#include "iresearch/search/detail/exact_scan.hpp"
+#include "iresearch/search/ann/exact_scan.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::ann {
 namespace {

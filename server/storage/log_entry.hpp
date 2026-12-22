@@ -20,15 +20,15 @@
 
 #pragma once
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/common/serializer/binary_deserializer.hpp>
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/main/client_context.hpp>
+#include "server/catalog/catalog.hpp"
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "server/session/client_context.hpp"
 
-#include "catalog/log.h"
-#include "search/store_commit.h"
-#include "search/store_replay.h"
+#include "server/catalog/store/log.hpp"
+#include "server/storage/store_commit.hpp"
+#include "server/storage/store_replay.hpp"
 
 namespace sdb::search {
 

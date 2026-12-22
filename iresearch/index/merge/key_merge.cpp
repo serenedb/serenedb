@@ -21,36 +21,36 @@
 #include "iresearch/index/merge/key_merge.hpp"
 
 #include <algorithm>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/sorting/row_sort.hpp>
-#include <iresearch/common/sorting/sort_key.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/function/create_sort_key.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/sort/rows.hpp"
+#include "iresearch/utils/sort/key.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
 #include <memory>
 #include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/merge/merge_item.hpp"
+#include "iresearch/index/merge/item.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/math_utils.hpp"
-#include "iresearch/utils/pg/errcodes.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 namespace {

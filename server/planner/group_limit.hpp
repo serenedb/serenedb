@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/planner/filter/table_filter_functions.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "server/planner/filter/functions.hpp"
 
 #include <absl/algorithm/container.h>
 

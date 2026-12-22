@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 
 #include <magic_enum/magic_enum.hpp>
 

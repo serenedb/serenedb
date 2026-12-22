@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/common/enums/metric_type.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/execution/physical_operator_states.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/planner/table_filter_set.hpp"
-#include "iresearch/common/extra_operator_info.hpp"
-#include "iresearch/common/column_index.hpp"
-#include "iresearch/execution/physical_table_scan_enum.hpp"
+#include "server/session/profiler/metric_type.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "server/execution/operator.hpp"
+#include "server/execution/operator_states.hpp"
+#include "server/function/table_function.hpp"
+#include "server/planner/filter/set.hpp"
+#include "server/planner/extra_operator_info.hpp"
+#include "iresearch/types/column_index.hpp"
+#include "iresearch/parallel/scan_execution_strategy.hpp"
 
 namespace duckdb {
 

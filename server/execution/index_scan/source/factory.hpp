@@ -20,15 +20,15 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/index/index_source.hpp>
-#include <iresearch/planner/table_filter_set.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "server/execution/index_scan/source/index_source.hpp"
+#include "server/planner/filter/set.hpp"
 #include <memory>
 #include <span>
 
-#include "catalog/entry/search_table.h"
-#include "connector/column_id.h"
-#include "search/store.h"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/storage/store.hpp"
 
 namespace duckdb {
 

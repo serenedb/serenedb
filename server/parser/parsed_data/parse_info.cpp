@@ -1,16 +1,16 @@
-#include "iresearch/parser/parsed_data/parse_info.hpp"
+#include "server/parser/parsed_data/parse_info.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/enums/catalog_type.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/catalog/type.hpp"
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/parser/role_spec.hpp"
+#include "server/parser/role_spec.hpp"
 
 namespace duckdb {
 

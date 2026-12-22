@@ -29,10 +29,10 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/posting_fill.hpp"
-#include "iresearch/search/detail/posting_probe.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/leaf/posting_fill.hpp"
+#include "iresearch/search/leaf/posting_probe.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/fill/impl.hpp"
 #include "iresearch/search/fill/make.hpp"
 #include "iresearch/search/fill/set_leaves.hpp"

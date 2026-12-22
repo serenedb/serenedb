@@ -1,17 +1,17 @@
-#include "iresearch/optimizer/regex_range_filter.hpp"
+#include "server/optimizer/regex_range_filter.hpp"
 
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
+#include "server/catalog/entry/scalar_function.hpp"
 
 #include "iresearch/function/scalar/string_functions.hpp"
 
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/operator/logical_filter.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/operator/filter.hpp"
 
-#include "iresearch/function/scalar/regexp.hpp"
+#include "server/function/scalar/string/regexp.hpp"
 
 namespace duckdb {
 

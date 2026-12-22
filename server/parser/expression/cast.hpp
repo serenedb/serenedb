@@ -10,9 +10,9 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/parser/expression/type_expression.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/parser/expression/type.hpp"
 
 namespace duckdb {
 

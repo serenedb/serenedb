@@ -1,8 +1,8 @@
-#include "iresearch/parser/expression/case_expression.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/parser/expression/comparison_expression.hpp"
+#include "server/parser/expression/case.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "server/parser/expression/comparison.hpp"
 
 namespace duckdb {
 

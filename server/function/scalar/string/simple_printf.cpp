@@ -18,10 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/core_functions/scalar/simple_printf.hpp"
+#include "server/function/scalar/string/simple_printf.hpp"
 
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/vector/vector_writer.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "iresearch/vector/writer.hpp"
 
 namespace duckdb {
 

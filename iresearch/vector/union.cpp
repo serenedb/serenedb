@@ -1,7 +1,7 @@
-#include "iresearch/common/vector/union_vector.hpp"
-#include "iresearch/common/vector/dictionary_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
+#include "iresearch/vector/union.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/struct.hpp"
 
 namespace duckdb {
 

@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/planner/bound_result_modifier.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "server/planner/result_modifier.hpp"
 
 namespace duckdb {
 

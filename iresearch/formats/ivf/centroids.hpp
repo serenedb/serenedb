@@ -25,16 +25,16 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
 #include <span>
 #include <vector>
 
-#include "iresearch/index/vector_distance.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/lazy.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

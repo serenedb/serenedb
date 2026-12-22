@@ -1,4 +1,4 @@
-#include "iresearch/function/scalar_function.hpp"
+#include "server/function/scalar_function.hpp"
 
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 

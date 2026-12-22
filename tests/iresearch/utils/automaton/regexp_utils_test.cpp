@@ -22,11 +22,11 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/utils/conjunction_acceptor.hpp>
-#include <iresearch/utils/levenshtein_acceptor.hpp>
-#include <iresearch/utils/levenshtein_utils.hpp>
-#include <iresearch/utils/regexp_acceptor.hpp>
-#include <iresearch/utils/regexp_utils.hpp>
+#include "iresearch/utils/automaton/conjunction_acceptor.hpp"
+#include "iresearch/utils/automaton/levenshtein_acceptor.hpp"
+#include "iresearch/utils/automaton/levenshtein_utils.hpp"
+#include "iresearch/utils/automaton/regexp_acceptor.hpp"
+#include "iresearch/utils/automaton/regexp_utils.hpp"
 #include <latch>
 #include <random>
 #include <string>
@@ -34,7 +34,7 @@
 #include <thread>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 class RegexpUtilsTest : public TestBase {
  protected:

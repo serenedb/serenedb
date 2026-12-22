@@ -20,17 +20,17 @@
 
 #pragma once
 
-#include <iresearch/catalog/catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/execution/index/index_type.hpp>
-#include <iresearch/execution/physical_operator.hpp>
-#include <iresearch/parser/parsed_data/create_index_info.hpp>
+#include "server/catalog/entry.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/permissions.hpp"
+#include "server/database/engine.hpp"
+#include "server/execution/index/type.hpp"
+#include "server/execution/operator.hpp"
+#include "server/parser/parsed_data/create_index_info.hpp"
 #include <optional>
 
-#include "catalog/catalog.h"
-#include "connector/file_manifest.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/storage/file_manifest.hpp"
 
 namespace sdb::connector {
 

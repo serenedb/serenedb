@@ -1,7 +1,7 @@
-#include "iresearch/formats/arrow_ipc.hpp"
+#include "server/formats/arrow/ipc/metadata.hpp"
 
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/formats/block_codecs.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #include <absl/algorithm/container.h>

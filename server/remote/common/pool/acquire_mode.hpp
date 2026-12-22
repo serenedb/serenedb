@@ -6,8 +6,8 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/database_connector/pool/pool_exception.hpp"
-#include "iresearch/common/exception.hpp"
+#include "server/remote/common/pool/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace dbconnector {
 namespace pool {

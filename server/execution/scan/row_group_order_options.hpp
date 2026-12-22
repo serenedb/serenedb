@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/enums/order_type.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/storage/storage_index.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/types/storage_index.hpp"
 
 namespace duckdb {
 class Serializer;

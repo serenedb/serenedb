@@ -9,11 +9,11 @@
 #pragma once
 
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/common/types/vector_cache.hpp"
-#include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/planner/filter/table_filter_functions.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "server/planner/filter/functions.hpp"
 
 namespace duckdb {
 

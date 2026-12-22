@@ -1,13 +1,13 @@
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/catalog/permissions.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "server/catalog/permissions.hpp"
+#include "server/planner/binder.hpp"
 
-#include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
-#include "iresearch/function/cast/cast_statistics.hpp"
-#include "iresearch/function/function_binder.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "server/execution/aggregate/object.hpp"
+#include "iresearch/types/cast/statistics.hpp"
+#include "server/function/binder.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 namespace duckdb {
 

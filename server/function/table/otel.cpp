@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/otel.h"
+#include "server/function/table/otel.hpp"
 
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
@@ -27,30 +27,30 @@
 #include <array>
 #include <atomic>
 #include <compare>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry_retriever.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/list.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/database/manager.hpp"
+#include "server/planner/binder.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "connector/common.h"
-#include "otel/mapper.h"
-#include "otel/protobuf.h"
-#include "otel/protojson.h"
+#include "server/execution/dml/insert_limits.hpp"
+#include "server/formats/otlp/mapper.hpp"
+#include "server/formats/otlp/protobuf.hpp"
+#include "server/formats/otlp/protojson.hpp"
 #include "otel/schema_sql.h"
-#include "pg/connection_context.h"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {

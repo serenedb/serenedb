@@ -20,7 +20,7 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "levenshtein_filter.hpp"
+#include "iresearch/search/filters/levenshtein.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -31,25 +31,25 @@
 #include <type_traits>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/all_terms_visitor.hpp"
-#include "iresearch/search/detail/multiterm_collector.hpp"
-#include "iresearch/search/detail/term_iterator.hpp"
-#include "iresearch/search/detail/top_terms_selector.hpp"
-#include "iresearch/search/filters/automaton_filter.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/terms/all_terms_visitor.hpp"
+#include "iresearch/search/terms/multiterm_collector.hpp"
+#include "iresearch/search/terms/iterator.hpp"
+#include "iresearch/search/terms/top_terms_selector.hpp"
+#include "iresearch/search/filters/automaton.hpp"
 #include "iresearch/search/filters/field_target.hpp"
-#include "iresearch/search/filters/filter_visitor.hpp"
-#include "iresearch/search/filters/term_filter.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/levenshtein_default_pdp.hpp"
-#include "iresearch/utils/levenshtein_utils.hpp"
+#include "iresearch/search/filters/visitor.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/automaton/levenshtein_default_pdp.hpp"
+#include "iresearch/utils/automaton/levenshtein_utils.hpp"
 #include "iresearch/utils/noncopyable.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/std.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs {
 namespace {

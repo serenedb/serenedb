@@ -1,4 +1,4 @@
-#include "iresearch/spatial/modules/boost/boost_ops.hpp"
+#include "server/function/spatial/boost/ops.hpp"
 
 #include <absl/algorithm/container.h>
 

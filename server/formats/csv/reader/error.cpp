@@ -1,12 +1,12 @@
-#include "iresearch/execution/operator/csv_scanner/csv_error.hpp"
+#include "server/formats/csv/reader/error.hpp"
 
-#include "iresearch/utils/utf8_utils.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/function/table/read_csv.hpp"
-#include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_file_scanner.hpp"
-#include "iresearch/main/appender.hpp"
-#include "iresearch/formats/copy_fields.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "server/formats/csv/read_csv.hpp"
+#include "server/formats/csv/rejects_table.hpp"
+#include "server/formats/csv/reader/file_scanner.hpp"
+#include "server/session/appender.hpp"
+#include "server/formats/csv/fields.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

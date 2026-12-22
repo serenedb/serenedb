@@ -1,10 +1,10 @@
 #include "iresearch/function/scalar/generic_functions.hpp"
 
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/expression_barrier.hpp"
-#include "iresearch/function/scalar/nested_functions.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/barrier.hpp"
+#include "server/function/scalar/nested_functions.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 namespace duckdb {
 

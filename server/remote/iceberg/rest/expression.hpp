@@ -1,7 +1,7 @@
 
 #pragma once
 
-#include "iresearch/planner/expression.hpp"
+#include "server/planner/expression/expression.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
 
 namespace duckdb {

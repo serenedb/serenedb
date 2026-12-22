@@ -29,11 +29,11 @@
 #include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/posting/iterator_pos.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/search/detail/enc_buf.hpp"
-#include "iresearch/search/detail/posting_leaf.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/search/leaf/enc_buf.hpp"
+#include "iresearch/search/leaf/posting_leaf.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

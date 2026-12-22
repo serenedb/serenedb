@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
+#include "iresearch/utils/constants.hpp"
 #include <vector>
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/projection_index.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "server/planner/projection_index.hpp"
 
 namespace duckdb {
 

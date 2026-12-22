@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/planner/bound_query_node.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/parser/expression_map.hpp"
-#include "iresearch/parser/parsed_data/sample_options.hpp"
-#include "iresearch/parser/group_by_node.hpp"
-#include "iresearch/planner/expression_binder/select_bind_state.hpp"
-#include "iresearch/common/index_vector.hpp"
+#include "server/planner/bound_query_node.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/parser/expression_map.hpp"
+#include "server/parser/parsed_data/sample_options.hpp"
+#include "server/parser/group_by_node.hpp"
+#include "server/planner/expression_binder/select_bind_state.hpp"
+#include "server/planner/index_vector.hpp"
 
 namespace duckdb {
 

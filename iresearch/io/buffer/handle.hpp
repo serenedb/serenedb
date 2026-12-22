@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/file_buffer.hpp"
-#include "iresearch/storage/buffer/block_handle.hpp"
+#include "iresearch/io/files/file_buffer.hpp"
+#include "iresearch/io/buffer/block_handle.hpp"
 #include <memory>
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
 class BlockHandle;

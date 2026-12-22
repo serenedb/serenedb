@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/json_leaf.hpp"
+#include "iresearch/utils/json/leaf.hpp"
 
 namespace irs {
 

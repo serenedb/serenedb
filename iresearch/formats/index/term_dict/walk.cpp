@@ -23,11 +23,11 @@
 #include <memory>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/index/term_dict_block_filter.hpp"
-#include "iresearch/formats/index/term_dict_cursor.hpp"
-#include "iresearch/formats/index/term_dict_index_walk.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/formats/index/term_dict/block_filter.hpp"
+#include "iresearch/formats/index/term_dict/cursor.hpp"
+#include "iresearch/formats/index/term_dict/index_walk.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs::term_dict {
 namespace {

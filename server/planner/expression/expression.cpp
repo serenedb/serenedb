@@ -1,11 +1,11 @@
-#include "iresearch/planner/expression.hpp"
+#include "server/planner/expression/expression.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/planner/expression/list.hpp"
-#include "iresearch/parser/expression_util.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/hash.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "server/planner/expression/list.hpp"
+#include "server/parser/expression_util.hpp"
 
 namespace duckdb {
 

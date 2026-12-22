@@ -19,18 +19,18 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <array>
-#include <iresearch/analysis/pattern_tokenizer.hpp>
-#include <iresearch/analysis/text/delim/pattern.hpp>
-#include <iresearch/analysis/token_batch.hpp>
+#include "iresearch/analysis/pattern_tokenizer.hpp"
+#include "iresearch/analysis/delim/pattern.hpp"
+#include "iresearch/analysis/token_batch.hpp"
 #include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
 
 #include "gtest/gtest.h"
-#include "test_resources.hpp"
+#include "tests/iresearch/test_resources.hpp"
 #include "tests_config.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace delim = irs::analysis::delim;
 

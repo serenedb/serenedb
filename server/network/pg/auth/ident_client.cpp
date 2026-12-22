@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/ident_client.h"
+#include "server/network/pg/auth/ident_client.hpp"
 
 #include <absl/strings/str_cat.h>
 
 #include <array>
-#include <iresearch/network/stream.hpp>
-#include <iresearch/utils/log.hpp>
+#include "server/network/stream.hpp"
+#include "iresearch/utils/log/log.hpp"
 
 namespace sdb::network::pg {
 namespace {

@@ -23,19 +23,19 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/parsed_data/alter_info.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "server/catalog/entry/sequence.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/parsed_data/alter_info.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "catalog/base_catalog.h"
-#include "catalog/log.h"
-#include "catalog/transaction.h"
-#include "search/writes.h"
+#include "server/catalog/store/base_catalog.hpp"
+#include "server/catalog/store/log.hpp"
+#include "server/catalog/store/transaction.hpp"
+#include "server/storage/writes.hpp"
 
 namespace sdb::catalog {
 

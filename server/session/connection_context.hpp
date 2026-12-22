@@ -24,26 +24,26 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_data.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
+#include "server/catalog/permissions.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/client_data.hpp"
+#include "server/session/connection.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 
-#include "backup/backup_session.h"
-#include "catalog/entry/role.h"
-#include "catalog/transaction.h"
-#include "pg/progress_registry.h"
-#include "query/config.h"
-#include "replication/origin_session.h"
-#include "server/utils/message_buffer.h"
-#include "server/utils/pointer_union.h"
-#include "utils/drain_gate.h"
+#include "server/storage/backup/session.hpp"
+#include "server/catalog/entry/role_helpers.hpp"
+#include "server/catalog/store/transaction.hpp"
+#include "server/session/progress/registry.hpp"
+#include "server/session/settings/config.hpp"
+#include "server/replication/origin_session.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/memory/pointer_union.hpp"
+#include "server/session/drain_gate.hpp"
 
 namespace sdb::otel {
 

@@ -24,10 +24,10 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstddef>
-#include <iresearch/common/optional_idx.hpp>
-#include <iresearch/execution/physical_operator_states.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/storage/object_cache.hpp>
+#include "iresearch/utils/optional_idx.hpp"
+#include "server/execution/operator_states.hpp"
+#include "server/database/database.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
 #include <memory>
 #include <string>
 #include <string_view>

@@ -1,7 +1,7 @@
-#include "iresearch/database_connector/optimizer/optimizer_util.hpp"
+#include "server/remote/common/optimizer/util.hpp"
 
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/operator/projection.hpp"
 
 namespace dbconnector {
 namespace optimizer {

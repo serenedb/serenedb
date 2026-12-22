@@ -1,7 +1,7 @@
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/function/cast/vector_cast_helpers.hpp"
-#include "iresearch/function/cast/cast_function_set.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/cast/function_set.hpp"
 
 namespace duckdb {
 

@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <iresearch/analysis/sql_tokenizer.hpp>
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/analysis/sql_tokenizer.hpp"
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
-#include "test_resources.hpp"
+#include "tests/iresearch/test_resources.hpp"
 
 namespace tests {
 

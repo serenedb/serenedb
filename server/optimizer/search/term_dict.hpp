@@ -21,17 +21,17 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/datetime.hpp>
-#include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/index/field_meta.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/types.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/datetime.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/index/field_meta.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include <type_traits>
 #include <utility>
 
-#include "connector/column_id.h"
+#include "server/catalog/column_id.hpp"
 
 namespace sdb::connector::term_dict {
 

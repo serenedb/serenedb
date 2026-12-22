@@ -1,5 +1,5 @@
-#include "iresearch/planner/operator/logical_materialized_cte.hpp"
-#include "iresearch/planner/operator/logical_cteref.hpp"
+#include "server/planner/operator/materialized_cte.hpp"
+#include "server/planner/operator/cteref.hpp"
 
 #include <absl/strings/str_cat.h>
 

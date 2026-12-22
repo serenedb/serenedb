@@ -1,4 +1,4 @@
-#include "iresearch/function/cast/nested_to_varchar_cast.hpp"
+#include "iresearch/types/cast/nested_to_varchar.hpp"
 
 namespace duckdb {
 

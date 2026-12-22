@@ -23,15 +23,15 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/utils/bitpack.hpp>
-#include <iresearch/utils/cpu_features.hpp>
+#include "iresearch/utils/compression/bitpack.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 #include <random>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "guarded_memory.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/guarded_memory.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

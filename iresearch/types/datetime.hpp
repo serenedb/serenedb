@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 
 #include <functional>
 

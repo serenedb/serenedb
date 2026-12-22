@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
-#include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot_metrics.hpp"
+#include "server/remote/iceberg/metadata/column_definition.hpp"
+#include "server/remote/iceberg/metadata/snapshot_metrics.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/snapshot.hpp"
 
 namespace duckdb {

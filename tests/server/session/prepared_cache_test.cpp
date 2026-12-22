@@ -20,12 +20,12 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/main/prepared_statement.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "server/session/prepared_statement.hpp"
 #include <string>
 #include <string_view>
 
-#include "query/prepared_cache.h"
+#include "server/session/prepared_cache.hpp"
 
 using namespace sdb;
 

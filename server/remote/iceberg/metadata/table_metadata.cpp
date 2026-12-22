@@ -1,16 +1,16 @@
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/main/settings.hpp"
+#include "server/session/settings/settings.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/multi_file/multi_file_list.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/formats/multi_file/list.hpp"
 
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
-#include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
-#include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
+#include "server/remote/iceberg/utils.hpp"
+#include "server/remote/iceberg/rest/catalog_utils.hpp"
+#include "server/remote/iceberg/metadata/snapshot.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_create_table_request.hpp"
-#include "iresearch/iceberg/iceberg_options.hpp"
+#include "server/remote/iceberg/rest/create_table_request.hpp"
+#include "server/remote/iceberg/options.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>

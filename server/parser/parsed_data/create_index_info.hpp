@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/enums/index_constraint_type.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/parser/index_constraint_type.hpp"
+#include "iresearch/types/value.hpp"
 #include <vector>
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
+#include "server/parser/parsed_expression.hpp"
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 
 #include <optional>
 

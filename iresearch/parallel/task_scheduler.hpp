@@ -9,13 +9,13 @@
 #pragma once
 
 #include <array>
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <absl/synchronization/mutex.h>
 #include <vector>
 #include "iresearch/parallel/task.hpp"
-#include "iresearch/common/enums/task_scheduler_type.hpp"
-#include "iresearch/common/enums/thread_pin_mode.hpp"
+#include "iresearch/parallel/task_scheduler_type.hpp"
+#include "iresearch/parallel/thread_pin_mode.hpp"
 #include "iresearch/parallel/task_scheduler_queue.hpp"
 #include "iresearch/parallel/task_scheduler_token.hpp"
 

@@ -1,7 +1,7 @@
-#include "iresearch/parser/common_table_expression_info.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
+#include "server/parser/common_table_expression_info.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "server/parser/statement/select.hpp"
 
 namespace duckdb {
 

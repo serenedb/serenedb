@@ -1,9 +1,9 @@
 #include "iresearch/core_functions/scalar/list_functions.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/storage/statistics/list_stats.hpp"
-#include "iresearch/function/scalar/nested_functions.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/statistics/list.hpp"
+#include "server/function/scalar/nested_functions.hpp"
+#include "server/planner/expression/cast.hpp"
 
 namespace duckdb {
 

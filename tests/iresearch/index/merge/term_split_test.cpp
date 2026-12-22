@@ -29,11 +29,11 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/index/merge/merge_work.hpp>
-#include <iresearch/index/merge/sort_spec.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/index/merge/plan.hpp"
+#include "iresearch/index/merge/work.hpp"
+#include "iresearch/index/merge/sort_spec.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <random>
 #include <span>
@@ -42,14 +42,14 @@
 #include <tuple>
 #include <vector>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index/doc_generator.hpp"
-#include "index/merge/support/parallel_merge.hpp"
-#include "index/merge/support/segment_dump.hpp"
-#include "index/merge/support/segment_gen.hpp"
-#include "index/merge/support/term_split.hpp"
-#include "insert_field.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/index/merge/support/parallel_merge.hpp"
+#include "tests/iresearch/index/merge/support/segment_dump.hpp"
+#include "tests/iresearch/index/merge/support/segment_gen.hpp"
+#include "tests/iresearch/index/merge/support/term_split.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

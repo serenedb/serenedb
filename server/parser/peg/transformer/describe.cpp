@@ -2,15 +2,15 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/parser/tableref/showref.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/tableref/emptytableref.hpp"
+#include "server/parser/tableref/show.hpp"
+#include "server/parser/expression/star.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/tableref/base_table.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/tableref/empty.hpp"
 
 namespace duckdb {
 

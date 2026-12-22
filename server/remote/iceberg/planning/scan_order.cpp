@@ -1,11 +1,11 @@
-#include "iresearch/iceberg/planning/scan_order/iceberg_scan_order.hpp"
+#include "server/remote/iceberg/planning/scan_order.hpp"
 
-#include "iresearch/iceberg/core/expression/iceberg_predicate_stats.hpp"
-#include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/storage/table/row_group_reorderer.hpp"
-#include "iresearch/iceberg/iceberg_logging.hpp"
+#include "server/remote/iceberg/expression/predicate_stats.hpp"
+#include "server/remote/iceberg/metadata/table_schema.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/execution/scan/row_group_reorderer.hpp"
+#include "server/remote/iceberg/logging.hpp"
 
 #include <absl/algorithm/container.h>
 

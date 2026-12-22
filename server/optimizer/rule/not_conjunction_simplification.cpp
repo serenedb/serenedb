@@ -1,7 +1,7 @@
-#include "iresearch/optimizer/rule/not_conjunction_simplification.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/common/enums/expression_type.hpp"
+#include "server/optimizer/rule/not_conjunction_simplification.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "iresearch/types/expression_type.hpp"
 
 namespace duckdb {
 

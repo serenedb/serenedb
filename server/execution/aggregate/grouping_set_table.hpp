@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/common/types/row/tuple_data_layout.hpp"
-#include "iresearch/execution/aggregate_hashtable.hpp"
-#include "iresearch/execution/physical_operator_states.hpp"
-#include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
-#include "iresearch/execution/progress_data.hpp"
-#include "iresearch/parser/group_by_node.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "server/execution/collection/tuple_data_layout.hpp"
+#include "server/execution/aggregate/hashtable.hpp"
+#include "server/execution/operator_states.hpp"
+#include "server/execution/aggregate/grouped_aggregate_data.hpp"
+#include "server/execution/progress_data.hpp"
+#include "server/parser/group_by_node.hpp"
 
 namespace duckdb {
 

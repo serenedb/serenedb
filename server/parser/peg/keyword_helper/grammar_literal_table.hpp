@@ -8,9 +8,9 @@
 #pragma once
 
 #include <array>
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/peg/literal_info.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/parser/peg/literal_info.hpp"
 
 #include <absl/strings/ascii.h>
 

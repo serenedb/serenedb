@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include <string>
 #include <exception>
 

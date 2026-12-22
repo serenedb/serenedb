@@ -23,7 +23,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
-#include <iresearch/index/merge/merge_plan.hpp>
+#include "iresearch/index/merge/plan.hpp"
 #include <memory>
 #include <random>
 #include <span>
@@ -32,11 +32,11 @@
 #include <tuple>
 #include <vector>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index/merge/support/parallel_merge.hpp"
-#include "index/merge/support/segment_dump.hpp"
-#include "index/merge/support/segment_gen.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index/merge/support/parallel_merge.hpp"
+#include "tests/iresearch/index/merge/support/segment_dump.hpp"
+#include "tests/iresearch/index/merge/support/segment_gen.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

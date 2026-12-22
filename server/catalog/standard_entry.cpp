@@ -1,8 +1,8 @@
-#include "iresearch/catalog/standard_entry.hpp"
+#include "server/catalog/standard_entry.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_transaction.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/transaction.hpp"
 
 namespace duckdb {
 

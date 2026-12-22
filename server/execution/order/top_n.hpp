@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/planner/bound_query_node.hpp"
+#include "iresearch/utils/sort/key.hpp"
+#include "server/execution/operator.hpp"
+#include "server/planner/bound_query_node.hpp"
 
 namespace duckdb {
 struct DynamicFilterData;

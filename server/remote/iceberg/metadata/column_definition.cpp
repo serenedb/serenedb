@@ -1,13 +1,13 @@
-#include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
+#include "server/remote/iceberg/metadata/column_definition.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/iceberg/common/iceberg_constants.hpp"
-#include "iresearch/common/value_operations/value_operations.hpp"
-#include "iresearch/parser/column_definition.hpp"
-#include "iresearch/common/multi_file/multi_file_data.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/remote/iceberg/constants.hpp"
+#include "iresearch/types/value_operations.hpp"
+#include "server/parser/column_definition.hpp"
+#include "server/formats/multi_file/data.hpp"
+#include "server/parser/expression/function.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
-#include "iresearch/iceberg/common/iceberg_default.hpp"
+#include "server/remote/iceberg/default.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>

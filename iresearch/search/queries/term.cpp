@@ -20,12 +20,12 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "term_query.hpp"
+#include "iresearch/search/queries/term.hpp"
 
 #include <memory>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 

@@ -1,6 +1,6 @@
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/query_location.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/types/logical_type.hpp"
 
 namespace duckdb {
 

@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/tree_delete.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/result_modifier.hpp"
-#include "iresearch/parser/common_table_expression_info.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/common/exception.hpp"
+#include "server/parser/tree_delete.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/result_modifier.hpp"
+#include "server/parser/common_table_expression_info.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

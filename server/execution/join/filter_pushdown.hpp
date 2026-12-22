@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/common/projection_index.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/optimizer/runtime_filter_cast.hpp"
-#include "iresearch/planner/column_binding.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/table_filter.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "server/planner/join_type.hpp"
+#include "server/planner/projection_index.hpp"
+#include "server/session/client_context.hpp"
+#include "server/optimizer/runtime_filter_cast.hpp"
+#include "server/planner/column_binding.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/filter/table_filter.hpp"
 
 namespace duckdb {
 class DataChunk;

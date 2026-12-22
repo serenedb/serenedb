@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/optimizer_pass.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/common/enums/optimizer_type.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/optimizer/pass.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/operator/visitor.hpp"
+#include "server/optimizer/type.hpp"
 
 #include <functional>
 

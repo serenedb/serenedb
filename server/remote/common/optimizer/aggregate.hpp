@@ -2,10 +2,10 @@
 
 #include <string>
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/optimizer/optimizer_pass.hpp"
+#include "server/session/client_context.hpp"
+#include "server/optimizer/pass.hpp"
 
-#include "iresearch/database_connector/query/query_writer.hpp"
+#include "server/remote/common/query/writer.hpp"
 
 namespace dbconnector {
 namespace optimizer {

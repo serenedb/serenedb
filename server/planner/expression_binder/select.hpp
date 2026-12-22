@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/planner/expression_binder/base_select_binder.hpp"
+#include "server/planner/expression_binder/base_select.hpp"
 
 namespace duckdb {
 

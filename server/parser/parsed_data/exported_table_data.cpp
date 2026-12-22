@@ -1,6 +1,6 @@
-#include "iresearch/parser/parsed_data/exported_table_data.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "server/parser/parsed_data/exported_table_data.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/table.hpp"
 
 namespace duckdb {
 

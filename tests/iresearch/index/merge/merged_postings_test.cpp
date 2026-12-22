@@ -22,20 +22,20 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/formats/posting_meta.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/merge/doc_map.hpp>
-#include <iresearch/index/merge/merge_progress.hpp>
-#include <iresearch/index/merge/merged_postings.hpp>
-#include <iresearch/utils/memory.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/merge/doc_map.hpp"
+#include "iresearch/index/merge/progress.hpp"
+#include "iresearch/index/merge/merged_postings.hpp"
+#include "iresearch/utils/memory/memory.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <numeric>
 #include <random>
 #include <span>
 #include <vector>
 
-#include "index/merge/support/live_bytes.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/index/merge/support/live_bytes.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

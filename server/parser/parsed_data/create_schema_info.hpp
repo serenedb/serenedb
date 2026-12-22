@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/role_spec.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/role_spec.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 
 namespace duckdb {
 

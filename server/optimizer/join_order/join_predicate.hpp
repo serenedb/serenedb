@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/reference_map.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "server/planner/join_type.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/optimizer/join_order/filter_info.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
+#include "server/optimizer/join_order/filter_info.hpp"
+#include "server/planner/column_binding_map.hpp"
 
 namespace duckdb {
 

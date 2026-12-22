@@ -1,5 +1,5 @@
-#include "iresearch/iceberg/planning/scan_plan/iceberg_scan_plan_provider.hpp"
-#include "iresearch/iceberg/planning/scan_plan/iceberg_manifest_store.hpp"
+#include "server/remote/iceberg/planning/scan_plan_provider.hpp"
+#include "server/remote/iceberg/planning/manifest_store.hpp"
 
 namespace duckdb {
 

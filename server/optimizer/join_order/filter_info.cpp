@@ -1,6 +1,6 @@
-#include "iresearch/optimizer/join_order/filter_info.hpp"
+#include "server/optimizer/join_order/filter_info.hpp"
 
-#include "iresearch/planner/expression.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 

@@ -1,15 +1,15 @@
 #pragma once
 
-#include "iresearch/catalog/catalog_entry.hpp"
-#include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
+#include "server/catalog/entry.hpp"
+#include "server/database/files/caching_file_system_wrapper.hpp"
 
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
-#include "iresearch/iceberg/catalog/rest/api/catalog_api.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_data.hpp"
+#include "server/remote/iceberg/catalog/table_schema_version.hpp"
+#include "server/remote/iceberg/rest/catalog_api.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/transaction/data.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/storage_credential.hpp"
-#include "iresearch/iceberg/iceberg_attach.hpp"
+#include "server/remote/iceberg/attach.hpp"
 
 namespace duckdb {
 class LoadTableCachePublication;

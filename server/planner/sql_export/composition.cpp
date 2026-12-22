@@ -1,11 +1,11 @@
-#include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
-#include "iresearch/planner/sql_export/bound_expression_sql_exporter_internal.hpp"
-#include "iresearch/function/scalar/compressed_materialization_utils.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/logical_aggregate.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
+#include "server/planner/sql_export/plan_exporter_internal.hpp"
+#include "server/planner/sql_export/expression_exporter_internal.hpp"
+#include "server/function/scalar/compressed_materialization/utils.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/projection.hpp"
 
 namespace duckdb {
 

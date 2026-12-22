@@ -1,7 +1,7 @@
-#include "iresearch/execution/operator/persistent/physical_batch_copy_to_file.hpp"
-#include "iresearch/execution/operator/persistent/physical_copy_to_file.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_copy_to_file.hpp"
+#include "server/execution/copy/batch_copy_to_file.hpp"
+#include "server/execution/copy/copy_to_file.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/copy_to_file.hpp"
 
 #include <absl/strings/str_cat.h>
 

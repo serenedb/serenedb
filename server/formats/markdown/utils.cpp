@@ -1,4 +1,4 @@
-#include "iresearch/markdown/markdown_utils.hpp"
+#include "server/formats/markdown/utils.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -6,15 +6,15 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/markdown/md_block_vocabulary.hpp"
+#include "server/function/scalar/markdown/block_vocabulary.hpp"
 #include <span>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/json_document.hpp"
-#include "iresearch/formats/byte_escaper.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <algorithm>
 #include <cctype>
 #include <memory>

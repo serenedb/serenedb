@@ -1,7 +1,7 @@
-#include "iresearch/common/types/row/tuple_data_segment.hpp"
+#include "server/execution/collection/tuple_data_segment.hpp"
 
-#include "iresearch/common/types/row/tuple_data_allocator.hpp"
-#include "iresearch/storage/buffer/buffer_pool.hpp"
+#include "server/execution/collection/tuple_data_allocator.hpp"
+#include "iresearch/io/buffer/pool.hpp"
 
 namespace duckdb {
 

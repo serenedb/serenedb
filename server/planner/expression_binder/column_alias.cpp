@@ -1,10 +1,10 @@
-#include "iresearch/planner/expression_binder/column_alias_binder.hpp"
+#include "server/planner/expression_binder/column_alias.hpp"
 
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression_binder/select_bind_state.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/planner/expression_binder.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression_binder/select_bind_state.hpp"
 
 namespace duckdb {
 

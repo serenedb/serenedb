@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include <map>
-#include "iresearch/common/types/string.hpp"
+#include "iresearch/types/string.hpp"
 
 namespace duckdb {
 class ClientContext;

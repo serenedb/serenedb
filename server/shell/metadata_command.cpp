@@ -1,4 +1,4 @@
-#include "iresearch/shell/shell_state.hpp"
+#include "server/shell/state.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -6,10 +6,10 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 
-#include "iresearch/shell/shell_highlight.hpp"
-#include "iresearch/shell/shell_prompt.hpp"
-#include "iresearch/shell/shell_progress_bar.hpp"
-#include "iresearch/shell/shell_renderer.hpp"
+#include "server/shell/highlight.hpp"
+#include "server/shell/prompt.hpp"
+#include "server/shell/progress_bar.hpp"
+#include "server/shell/renderer.hpp"
 
 #ifdef HAVE_LINENOISE
 #include "linenoise/linenoise.h"

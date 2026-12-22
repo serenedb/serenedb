@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/json/json_common.hpp"
+#include "iresearch/utils/json/common.hpp"
 #include <optional>
-#include "iresearch/common/enums/file_compression_type.hpp"
-#include "iresearch/json/json_enums.hpp"
-#include "iresearch/common/types/type_map.hpp"
-#include "iresearch/formats/utf8_validation.hpp"
-#include "iresearch/formats/value_codecs.hpp"
-#include "iresearch/function/scalar/strftime_format.hpp"
+#include "iresearch/io/files/compression_type.hpp"
+#include "server/formats/json/enums.hpp"
+#include "iresearch/types/type_map.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
+#include "server/formats/values/codecs.hpp"
+#include "server/function/scalar/date/strftime_format.hpp"
 
 namespace duckdb {
 

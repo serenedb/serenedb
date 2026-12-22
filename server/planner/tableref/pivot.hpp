@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/parser/tableref/pivotref.hpp"
-#include "iresearch/function/aggregate_function.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/parser/tableref/pivot.hpp"
+#include "server/function/aggregate_function.hpp"
 
 namespace duckdb {
 

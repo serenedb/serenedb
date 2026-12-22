@@ -26,7 +26,7 @@
 #include <string_view>
 #include <vector>
 
-#include "docs/docs_search.h"
+#include "server/app/docs/search.hpp"
 
 namespace sdb::docs {
 

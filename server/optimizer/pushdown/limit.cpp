@@ -1,8 +1,8 @@
-#include "iresearch/optimizer/filter_pushdown.hpp"
-#include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/operator/logical_empty_result.hpp"
-#include "iresearch/planner/operator/logical_limit.hpp"
+#include "server/optimizer/filter_pushdown.hpp"
+#include "server/optimizer/optimizer.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/limit.hpp"
 
 namespace duckdb {
 

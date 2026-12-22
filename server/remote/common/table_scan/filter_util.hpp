@@ -2,8 +2,8 @@
 
 #include <string>
 
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/planner/table_filter.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "server/planner/filter/table_filter.hpp"
 
 namespace dbconnector {
 namespace table_scan {

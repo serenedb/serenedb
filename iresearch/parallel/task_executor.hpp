@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/parallel/task.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/execution/task_error_manager.hpp"
-#include "iresearch/common/enums/task_scheduler_type.hpp"
+#include "iresearch/parallel/task_error_manager.hpp"
+#include "iresearch/parallel/task_scheduler_type.hpp"
 
 namespace duckdb {
 

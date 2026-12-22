@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/main/client_context.hpp"
+#include "server/session/client_context.hpp"
 #include <vector>
 
 namespace duckdb {

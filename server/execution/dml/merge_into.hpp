@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/common/enums/merge_action_type.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/execution/operator.hpp"
+#include "server/parser/merge_action_type.hpp"
 
 namespace duckdb {
 class MergeIntoLocalState;

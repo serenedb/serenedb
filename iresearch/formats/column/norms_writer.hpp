@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <iresearch/common/serializer/binary_serializer.hpp>
+#include "iresearch/utils/serializer/binary_serializer.hpp"
 #include <memory>
 #include <vector>
 
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/formats/column/segment_norms.hpp"
-#include "iresearch/formats/format_utils.hpp"
+#include "iresearch/formats/utils.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 

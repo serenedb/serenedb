@@ -22,12 +22,12 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/types/vector_cache.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/function/cast/cast_function_set.hpp>
-#include <iresearch/function/cast/default_casts.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
+#include "iresearch/vector/cache.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include <optional>
 #include <string_view>
 

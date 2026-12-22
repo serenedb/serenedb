@@ -1,9 +1,9 @@
-#include "iresearch/common/enums/statement_type.hpp"
+#include "server/parser/statement_type.hpp"
 
 #include <absl/strings/strip.h>
 #include <magic_enum/magic_enum.hpp>
 
-#include "iresearch/catalog/catalog.hpp"
+#include "server/catalog/catalog.hpp"
 
 namespace duckdb {
 

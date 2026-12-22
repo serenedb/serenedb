@@ -9,8 +9,8 @@
 #pragma once
 
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/operator/logical_filter.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/operator/filter.hpp"
 #include <vector>
 
 namespace duckdb {

@@ -1,5 +1,5 @@
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
 

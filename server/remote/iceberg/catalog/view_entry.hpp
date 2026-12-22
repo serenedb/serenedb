@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
+#include "server/catalog/entry/view.hpp"
 
 namespace duckdb {
 

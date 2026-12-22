@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/storage/external_file_cache/read_ahead_window.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/io/cache/read_ahead_window.hpp"
 
 #include <cstring>
 #include <span>

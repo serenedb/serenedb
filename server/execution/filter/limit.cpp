@@ -1,14 +1,14 @@
-#include "iresearch/execution/operator/helper/physical_limit.hpp"
+#include "server/execution/filter/limit.hpp"
 
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/types/batched_data_collection.hpp"
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/execution/operator/helper/physical_streaming_limit.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/parallel/pipeline.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "server/session/result/batched_data_collection.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/filter/streaming_limit.hpp"
+#include "server/database/config.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
 
 #include <absl/container/btree_map.h>
 #include <absl/strings/str_cat.h>

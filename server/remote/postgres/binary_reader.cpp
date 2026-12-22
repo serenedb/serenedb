@@ -1,14 +1,14 @@
-#include "iresearch/postgres/postgres_binary_reader.hpp"
+#include "server/remote/postgres/binary_reader.hpp"
 
 #include <algorithm>
 
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/pg/copy_binary.hpp"
-#include "iresearch/pg/input_error.hpp"
-#include "iresearch/pg/types/logical.hpp"
-#include "iresearch/postgres/postgres_scanner.hpp"
-#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/formats/binary/header.hpp"
+#include "server/formats/values/input_error.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/remote/postgres/scanner.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 
 namespace duckdb {
 

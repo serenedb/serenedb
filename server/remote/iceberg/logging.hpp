@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/logging/logging.hpp"
-#include "iresearch/logging/log_type.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/log/logging.hpp"
+#include "server/database/logging/log_type.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 

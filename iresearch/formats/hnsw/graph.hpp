@@ -29,21 +29,21 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
 #include <limits>
 #include <mutex>
 #include <new>
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/index/index_meta.hpp"
-#include "iresearch/index/vector_distance.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/formats/index/meta.hpp"
+#include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/huge_page_allocator.hpp"
-#include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/memory/huge_page_allocator.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 
 namespace irs {
 

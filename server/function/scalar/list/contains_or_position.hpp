@@ -1,13 +1,13 @@
 #pragma once
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/string_map_set.hpp"
-#include "iresearch/execution/expression_executor_state.hpp"
-#include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
+#include "server/execution/expression/state.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "server/function/function.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "server/planner/expression/function.hpp"
 
 #include <absl/container/flat_hash_map.h>
 

@@ -8,22 +8,22 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/vector_buffer.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_buffer.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_error.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_file_scanner.hpp"
-#include "iresearch/formats/pushed_filters.hpp"
-#include "iresearch/formats/raw_predicates.hpp"
-#include "iresearch/formats/row_input.hpp"
-#include "iresearch/formats/row_ranges.hpp"
-#include "iresearch/formats/value_codecs.hpp"
-#include "iresearch/formats/value_parsers.hpp"
-#include "iresearch/function/scalar/strftime_format.hpp"
-#include "iresearch/planner/table_filter_set.hpp"
-#include "iresearch/planner/table_filter_state.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/buffer.hpp"
+#include "server/formats/csv/reader/buffer.hpp"
+#include "server/formats/csv/reader/error.hpp"
+#include "server/formats/csv/reader/file_scanner.hpp"
+#include "server/formats/pushed_filters.hpp"
+#include "server/formats/raw_predicates.hpp"
+#include "server/formats/rows/input.hpp"
+#include "server/formats/rows/ranges.hpp"
+#include "server/formats/values/codecs.hpp"
+#include "server/formats/values/parsers.hpp"
+#include "server/function/scalar/date/strftime_format.hpp"
+#include "server/planner/filter/set.hpp"
+#include "server/planner/filter/state.hpp"
 
 #include <span>
 

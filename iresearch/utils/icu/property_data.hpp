@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/icu/text/text_unit.hpp"
+#include "iresearch/utils/icu/unit.hpp"
 
 #include <cstdint>
 

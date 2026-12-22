@@ -1,7 +1,7 @@
-#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/core_functions/scalar/list_functions.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 

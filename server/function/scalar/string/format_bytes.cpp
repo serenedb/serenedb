@@ -1,6 +1,6 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 

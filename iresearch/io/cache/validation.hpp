@@ -9,11 +9,11 @@
 #pragma once
 
 #include <optional>
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include <string>
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/winapi.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/utils/system/winapi.hpp"
 
 namespace duckdb {
 

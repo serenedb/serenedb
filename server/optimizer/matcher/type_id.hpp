@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/optimizer/matcher/type_matcher.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/optimizer/matcher/type.hpp"
 namespace duckdb {
 
 //! The TypeMatcherId class contains a set of matchers that can be used to pattern match TypeIds for Rules

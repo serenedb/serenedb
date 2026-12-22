@@ -24,11 +24,11 @@
 #include <absl/synchronization/mutex.h>
 
 #include <deque>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/optional_idx.hpp>
-#include <iresearch/formats/row_ranges.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/pg/copy_in_batches.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "server/formats/rows/ranges.hpp"
+#include "server/session/client_context.hpp"
+#include "server/formats/copy/in_batches.hpp"
 #include <memory>
 #include <string>
 #include <string_view>

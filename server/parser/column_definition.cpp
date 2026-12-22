@@ -1,10 +1,10 @@
-#include "iresearch/parser/column_definition.hpp"
+#include "server/parser/column_definition.hpp"
 #include <absl/strings/str_cat.h>
-#include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/cast_expression.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
-#include "iresearch/common/logical_type_info.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/types/logical_type_info.hpp"
 
 namespace duckdb {
 

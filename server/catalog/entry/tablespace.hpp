@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <iresearch/catalog/catalog_entry.hpp>
-#include <iresearch/parser/parsed_data/create_tablespace_info.hpp>
+#include "server/catalog/entry.hpp"
+#include "server/parser/parsed_data/create_tablespace_info.hpp"
 #include <string>
 #include <string_view>
 

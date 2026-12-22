@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/transaction/transaction.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog.hpp"
+#include "server/session/transaction/transaction.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/catalog.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/postgres/postgres_connection.hpp"
-#include "iresearch/postgres/storage/postgres_connection_pool.hpp"
+#include "server/remote/postgres/connection.hpp"
+#include "server/remote/postgres/storage/connection_pool.hpp"
 
 namespace duckdb {
 class PostgresCatalog;

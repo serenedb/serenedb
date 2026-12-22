@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/parser/parsed_data/create_tokenizer_info.hpp>
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/parser/parsed_data/create_tokenizer_info.hpp"
 #include <memory>
 #include <vector>
 
-#include "pg/options_parser.h"
+#include "server/catalog/tokenizer/options_parser.hpp"
 
 namespace sdb::pg {
 

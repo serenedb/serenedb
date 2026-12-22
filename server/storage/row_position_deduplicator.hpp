@@ -22,12 +22,12 @@
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/execution/row_id_deduplicator.hpp>
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/types.hpp>
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/execution/row_id_deduplicator.hpp"
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include <memory>
 
 namespace sdb::connector {

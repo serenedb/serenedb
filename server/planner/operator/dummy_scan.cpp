@@ -1,6 +1,6 @@
-#include "iresearch/planner/operator/logical_dummy_scan.hpp"
+#include "server/planner/operator/dummy_scan.hpp"
 
-#include "iresearch/main/config.hpp"
+#include "server/database/config.hpp"
 
 #include <absl/strings/str_cat.h>
 

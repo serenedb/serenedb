@@ -1,5 +1,5 @@
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/function/function_binder.hpp"
+#include "server/function/set.hpp"
+#include "server/function/binder.hpp"
 
 #include <absl/strings/str_join.h>
 

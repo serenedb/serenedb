@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/common/clustered_aggregate.hpp"
-#include "iresearch/storage/statistics/node_statistics.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "server/function/function.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "server/execution/aggregate/clustered.hpp"
+#include "server/planner/node_statistics.hpp"
 
 namespace duckdb {
 class BoundAggregateFunction;

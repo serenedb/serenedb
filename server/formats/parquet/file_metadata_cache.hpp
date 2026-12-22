@@ -9,19 +9,19 @@
 
 #include <string>
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/storage/external_file_cache/cache_validation.hpp"
-#include "iresearch/storage/external_file_cache/external_file_cache.hpp"
-#include "iresearch/storage/object_cache.hpp"
-#include "iresearch/parquet/parquet_geometry.hpp"
+#include "server/database/engine.hpp"
+#include "iresearch/io/cache/validation.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "server/formats/parquet/geometry.hpp"
 #include "parquet_types.h"
-#include "iresearch/parquet/resizable_buffer.hpp"
-#include "iresearch/common/open_file_info.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/utils/crypto_hash.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 #include <memory>
 
 namespace duckdb {

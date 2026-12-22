@@ -1,6 +1,6 @@
-#include "iresearch/parser/constraints/not_null_constraint.hpp"
+#include "server/parser/constraints/not_null.hpp"
 
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
 

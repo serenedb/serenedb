@@ -1,12 +1,12 @@
-#include "iresearch/icu/icu-datetrunc.hpp"
-#include "iresearch/icu/icu-bucket.hpp"
-#include "iresearch/icu/icu-datefunc.hpp"
-#include "iresearch/icu/icu-datetrunc-lut.hpp"
+#include "server/function/scalar/timestamptz/date_trunc.hpp"
+#include "server/function/scalar/timestamptz/bucket.hpp"
+#include "server/function/scalar/timestamptz/date_func.hpp"
+#include "server/function/scalar/timestamptz/date_trunc_lut.hpp"
 
-#include "iresearch/common/vector_operations/binary_executor.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/session/transaction/meta.hpp"
 
 namespace duckdb {
 

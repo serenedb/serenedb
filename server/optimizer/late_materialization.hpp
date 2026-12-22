@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/optimizer/remove_unused_columns.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/common/table_column.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "server/function/table_function.hpp"
+#include "server/optimizer/remove_unused_columns.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/catalog/table_column.hpp"
 
 namespace duckdb {
 class LogicalOperator;

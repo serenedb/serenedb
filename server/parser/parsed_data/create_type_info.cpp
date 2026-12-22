@@ -1,12 +1,12 @@
-#include "iresearch/parser/parsed_data/create_type_info.hpp"
+#include "server/parser/parsed_data/create_type_info.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <ranges>
 
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/logical_type_info.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "iresearch/types/logical_type_info.hpp"
 
 namespace duckdb {
 

@@ -22,7 +22,7 @@
 #include <simdjson.h>
 
 #include <array>
-#include <iresearch/utils/serializer.hpp>
+#include "iresearch/utils/serializer/serde.hpp"
 #include <map>
 #include <optional>
 #include <string>
@@ -30,7 +30,7 @@
 #include <variant>
 #include <vector>
 
-#include "server/utils/simdjson_sink.h"
+#include "iresearch/utils/json/simdjson_sink.hpp"
 
 namespace {
 

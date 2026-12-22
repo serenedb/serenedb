@@ -1,6 +1,6 @@
-#include "iresearch/parser/statement/discard_statement.hpp"
-#include "iresearch/parser/statement/drop_statement.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "server/parser/statement/discard.hpp"
+#include "server/parser/statement/drop.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
 
 namespace duckdb {
 

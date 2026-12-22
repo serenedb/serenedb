@@ -28,32 +28,32 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/writer.hpp"
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
+#include "iresearch/formats/column/codecs/bytes/codec.hpp"
 #include "iresearch/formats/column/codecs/bytes/segment_dictionary.hpp"
-#include "iresearch/formats/column/codecs/codec_type.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
 #include "iresearch/formats/column/codecs/text/segment_rows.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
-#include "iresearch/formats/column/codecs/text/text_function.hpp"
+#include "iresearch/formats/column/codecs/text/function.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::codecs::text::blob {

@@ -20,12 +20,12 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/catalog/catalog_entry/role_entry.hpp>
+#include "server/catalog/entry/role.hpp"
 #include <string>
 
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/acl.h"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/array_table.hpp"
+#include "server/catalog/system/acl.hpp"
 
 namespace sdb::pg {
 namespace {

@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 

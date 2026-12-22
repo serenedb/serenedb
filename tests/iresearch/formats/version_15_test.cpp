@@ -21,28 +21,28 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <bit>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/formats/flush_state.hpp>
-#include <iresearch/formats/posting/reader.hpp>
-#include <iresearch/formats/posting/score_bound_writer.hpp>
-#include <iresearch/formats/posting/writer.hpp>
-#include <iresearch/index/field_meta.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/detail/posting_count.hpp>
-#include <iresearch/search/detail/posting_fill.hpp>
-#include <iresearch/search/detail/window.hpp>
-#include <iresearch/search/scorers/score_function.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/search/top/make.hpp>
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/formats/flush_state.hpp"
+#include "iresearch/formats/posting/reader.hpp"
+#include "iresearch/formats/posting/score_bound_writer.hpp"
+#include "iresearch/formats/posting/writer.hpp"
+#include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/leaf/posting_count.hpp"
+#include "iresearch/search/leaf/posting_fill.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/search/top/make.hpp"
 #include <limits>
 #include <random>
 
-#include "formats_test_case_base.hpp"
-#include "index_dir.hpp"
-#include "scripted_file_system.hpp"
-#include "tests_shared.hpp"
-#include "utils/write_helpers.hpp"
+#include "tests/iresearch/formats/test_case_base.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/scripted_file_system.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/utils/write_helpers.hpp"
 
 namespace {
 

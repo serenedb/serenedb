@@ -18,24 +18,24 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/stack_trace.h"
+#include "server/catalog/sdb/functions/stack_trace.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/settings.hpp>
+#include "iresearch/vector/writer.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/table_function.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/session/settings/read.hpp"
 #include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "query/config.h"
-#include "server/utils/stack_trace.h"
+#include "server/session/settings/config.hpp"
+#include "server/app/thread_stacks.hpp"
 
 namespace sdb::connector {
 namespace {

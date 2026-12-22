@@ -24,16 +24,16 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

@@ -25,8 +25,8 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/http/client.hpp>
-#include <iresearch/utils/crypto_hash.hpp>
+#include "server/network/http/client.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 #include <span>
 #include <string>
 #include <string_view>

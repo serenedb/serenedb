@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/table_filter_set.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/filter/set.hpp"
 
 namespace duckdb {
 

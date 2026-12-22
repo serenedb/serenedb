@@ -10,13 +10,13 @@
 
 #include <stdint.h>
 
-#include "iresearch/parquet/column_reader.hpp"
-#include "iresearch/parquet/reader/templated_column_reader.hpp"
-#include "iresearch/parquet/parquet_reader.hpp"
-#include "iresearch/parquet/parquet_decimal_utils.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/parquet/parquet_column_schema.hpp"
-#include "iresearch/parquet/resizable_buffer.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "server/formats/parquet/reader/templated.hpp"
+#include "server/formats/parquet/reader.hpp"
+#include "server/formats/parquet/decimal_utils.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "server/formats/parquet/column_schema.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
 
 namespace duckdb {
 class ParquetReader;

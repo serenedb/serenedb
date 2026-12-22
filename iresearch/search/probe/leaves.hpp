@@ -32,12 +32,12 @@
 #include "iresearch/search/scorers/make_probe.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::probe {
 

@@ -1,15 +1,15 @@
-#include "iresearch/optimizer/row_group_pruner.hpp"
+#include "server/optimizer/row_group_pruner.hpp"
 
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
-#include "iresearch/optimizer/join_filter_pushdown_optimizer.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_limit.hpp"
-#include "iresearch/planner/operator/logical_order.hpp"
-#include "iresearch/storage/table/row_group_reorderer.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "server/execution/join/filter_pushdown.hpp"
+#include "server/optimizer/join_filter_pushdown.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/order.hpp"
+#include "server/execution/scan/row_group_reorderer.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/constant.hpp"
 
 namespace duckdb {
 

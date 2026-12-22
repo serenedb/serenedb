@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "server/catalog/entry.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
 class ClientContext;

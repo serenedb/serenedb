@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/sql_specs.h"
+#include "tests/server/function/search/sql_specs.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -26,10 +26,10 @@
 #include <memory>
 #include <utility>
 
-#include "analysis/tokenizer_fuzz_corpus.hpp"
-#include "connector/functions/sql_oracle.h"
-#include "connector/functions/tokenizer_functions.h"
-#include "test_resources.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_corpus.hpp"
+#include "tests/server/function/search/sql_oracle.hpp"
+#include "server/function/search/tokenizer_functions.hpp"
+#include "tests/iresearch/test_resources.hpp"
 
 namespace sdb::test {
 namespace {

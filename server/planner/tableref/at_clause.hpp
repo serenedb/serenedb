@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/value.hpp"
 
 namespace duckdb {
 

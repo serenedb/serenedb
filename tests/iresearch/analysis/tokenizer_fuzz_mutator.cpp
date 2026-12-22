@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "tokenizer_fuzz_mutator.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_mutator.hpp"
 
 #include <algorithm>
 #include <bit>

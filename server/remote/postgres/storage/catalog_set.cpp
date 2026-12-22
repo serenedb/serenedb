@@ -1,12 +1,12 @@
-#include "iresearch/postgres/storage/postgres_catalog_set.hpp"
+#include "server/remote/postgres/storage/catalog_set.hpp"
 #include <absl/strings/str_cat.h>
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/catalog.hpp"
 
-#include "iresearch/postgres/storage/postgres_catalog.hpp"
-#include "iresearch/postgres/storage/postgres_transaction.hpp"
-#include "iresearch/parser/parsed_data/drop_info.hpp"
-#include "iresearch/postgres/storage/postgres_schema_entry.hpp"
+#include "server/remote/postgres/storage/catalog.hpp"
+#include "server/remote/postgres/storage/transaction.hpp"
+#include "server/parser/parsed_data/drop_info.hpp"
+#include "server/remote/postgres/storage/schema_entry.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <mutex>

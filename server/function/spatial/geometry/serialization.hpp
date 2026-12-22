@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/spatial/geometry/bbox.hpp"
-#include "iresearch/common/types/string_type.hpp"
+#include "server/function/spatial/geometry/bbox.hpp"
+#include "iresearch/types/string_type.hpp"
 
 #include <cstddef>
 #include <cstdint>

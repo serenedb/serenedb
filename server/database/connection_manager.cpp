@@ -1,7 +1,7 @@
-#include "iresearch/main/connection_manager.hpp"
-#include "iresearch/common/exception/transaction_exception.hpp"
-#include "iresearch/main/connection.hpp"
-#include "iresearch/main/config.hpp"
+#include "server/database/connection_manager.hpp"
+#include "iresearch/utils/error/transaction_exception.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/config.hpp"
 
 namespace duckdb {
 

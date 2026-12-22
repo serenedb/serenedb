@@ -1,4 +1,4 @@
-#include "iresearch/postgres/postgres_utils.hpp"
+#include "server/remote/postgres/utils.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -9,21 +9,21 @@
 #include <limits>
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/default/default_types.hpp"
-#include "iresearch/pg/catalog/builtin_types.hpp"
-#include "iresearch/pg/types/mapping.hpp"
-#include "iresearch/pg/types/typmod.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/system/default_types.hpp"
+#include "server/catalog/types/builtin.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "server/catalog/types/typmod.hpp"
 
-#include "iresearch/database_connector/query/query_writer.hpp"
+#include "server/remote/common/query/writer.hpp"
 
-#include "iresearch/postgres/storage/postgres_schema_entry.hpp"
-#include "iresearch/postgres/storage/postgres_transaction.hpp"
-#include "iresearch/postgres/postgres_oauth.hpp"
-#include "iresearch/postgres/postgres_type_oids.hpp"
-#include "iresearch/common/types/geometry_crs.hpp"
+#include "server/remote/postgres/storage/schema_entry.hpp"
+#include "server/remote/postgres/storage/transaction.hpp"
+#include "server/remote/postgres/oauth.hpp"
+#include "server/remote/postgres/type_oids.hpp"
+#include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/utils/pg/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 
 namespace duckdb {
 

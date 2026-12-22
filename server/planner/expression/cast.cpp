@@ -1,11 +1,11 @@
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/planner/expression/bound_default_expression.hpp"
-#include "iresearch/planner/expression/bound_parameter_expression.hpp"
-#include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression_binder.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/catalog/entry/type.hpp"
+#include "server/planner/expression/default.hpp"
+#include "server/planner/expression/parameter.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "server/database/config.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
 

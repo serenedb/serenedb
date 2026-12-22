@@ -1,9 +1,9 @@
-#include "iresearch/execution/operator/persistent/copy_batch_slicer.hpp"
+#include "server/execution/copy/batch_slicer.hpp"
 
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/row/tuple_data_collection.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/vector/vector_writer.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/collection/tuple_data_collection.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/writer.hpp"
 
 namespace duckdb {
 

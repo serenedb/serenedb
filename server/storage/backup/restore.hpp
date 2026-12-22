@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <iresearch/common/file_system.hpp>
+#include "iresearch/io/files/file_system.hpp"
 #include <optional>
 #include <string>
 
-#include "backup/backup_label.h"
-#include "catalog/boot.h"
-#include "catalog/log.h"
+#include "server/storage/backup/label.hpp"
+#include "server/catalog/store/boot.hpp"
+#include "server/catalog/store/log.hpp"
 
 namespace sdb::backup {
 

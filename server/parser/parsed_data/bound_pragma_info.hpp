@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/function/pragma_function.hpp"
+#include "server/function/pragma_function.hpp"
 
 namespace duckdb {
 

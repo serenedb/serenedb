@@ -23,16 +23,16 @@
 #include <absl/strings/substitute.h>
 #include <simdjson.h>
 
-#include <iresearch/catalog/role_graph.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/constant_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/function/aggregate_function.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/role_graph.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <optional>
 #include <span>
 #include <string>
@@ -40,9 +40,9 @@
 #include <utility>
 #include <vector>
 
-#include "connector/functions/ai/chat.h"
-#include "connector/functions/ai/common.h"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "server/function/ai/chat.hpp"
+#include "server/function/ai/common.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace sdb::connector::ai {
 namespace {

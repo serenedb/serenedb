@@ -22,13 +22,13 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/typedefs.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/formats/value_text.hpp>
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/formats/values/text.hpp"
 #include <string_view>
 #include <vector>
 
-#include "utils/json_builder.h"
+#include "iresearch/utils/json/builder.hpp"
 
 namespace duckdb {
 

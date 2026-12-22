@@ -1,7 +1,7 @@
-#include "iresearch/execution/operator/join/physical_lookup_join.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/operator/logical_lookup_join.hpp"
+#include "server/execution/join/lookup_join.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/operator/lookup_join.hpp"
 
 namespace duckdb {
 

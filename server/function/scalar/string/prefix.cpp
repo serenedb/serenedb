@@ -1,7 +1,7 @@
 #include "iresearch/function/scalar/string_functions.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/function/scalar/string_common.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "server/function/scalar/string/string_common.hpp"
 
 namespace duckdb {
 

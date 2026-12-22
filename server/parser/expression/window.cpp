@@ -1,7 +1,7 @@
-#include "iresearch/parser/expression/window_expression.hpp"
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "server/parser/expression/window.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 #include <absl/container/flat_hash_map.h>
 #include <absl/strings/ascii.h>

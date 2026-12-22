@@ -23,16 +23,16 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <iresearch/common/operator/cast_operators.hpp>
-#include <iresearch/common/text_parse.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/pg/types/cast.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/pg/types/vector.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/text_parse.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/function/types/cast.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/function/types/vector.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <optional>
 #include <string>
 #include <string_view>

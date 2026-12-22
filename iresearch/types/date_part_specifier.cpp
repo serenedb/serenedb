@@ -1,7 +1,7 @@
-#include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
 
 #include <absl/strings/ascii.h>
 

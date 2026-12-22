@@ -1,14 +1,14 @@
-#include "iresearch/iceberg/maintenance/rewrite_data_files_executor.hpp"
+#include "server/remote/iceberg/maintenance/rewrite_data_files_executor.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/iceberg/iceberg_logging.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction.hpp"
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_data.hpp"
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_metadata.hpp"
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/remote/iceberg/logging.hpp"
+#include "server/remote/iceberg/catalog/table.hpp"
+#include "server/remote/iceberg/catalog/catalog.hpp"
+#include "server/remote/iceberg/transaction/transaction.hpp"
+#include "server/remote/iceberg/transaction/data.hpp"
+#include "server/remote/iceberg/transaction/metadata.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
 
 #include <absl/strings/str_cat.h>
 

@@ -1,12 +1,12 @@
-#include "iresearch/parser/statement/update_statement.hpp"
-#include "iresearch/parser/query_node/update_query_node.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include "server/parser/statement/update.hpp"
+#include "server/parser/query_node/update.hpp"
+#include "server/parser/keyword_helper.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <ranges>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

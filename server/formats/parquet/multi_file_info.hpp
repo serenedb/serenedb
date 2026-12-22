@@ -12,23 +12,23 @@
 #include <string>
 #include <utility>
 
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/parallel/lookup_tasks.hpp"
-#include "iresearch/parquet/parquet_reader.hpp"
-#include "iresearch/common/enums/file_glob_options.hpp"
-#include "iresearch/common/multi_file/base_file_reader.hpp"
-#include "iresearch/common/open_file_info.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "server/formats/multi_file/lookup_tasks.hpp"
+#include "server/formats/parquet/reader.hpp"
+#include "server/formats/multi_file/glob_options.hpp"
+#include "server/formats/multi_file/base_file_reader.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include <memory>
-#include "iresearch/common/table_column.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "server/catalog/table_column.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/value.hpp"
 #include <vector>
-#include "iresearch/function/function.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/storage/statistics/node_statistics.hpp"
+#include "server/function/function.hpp"
+#include "server/function/set.hpp"
+#include "server/function/table_function.hpp"
+#include "server/planner/node_statistics.hpp"
 
 namespace duckdb {
 struct TableFunctionMultiFileSettings;

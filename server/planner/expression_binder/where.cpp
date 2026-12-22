@@ -1,6 +1,6 @@
-#include "iresearch/planner/expression_binder/where_binder.hpp"
-#include "iresearch/planner/expression_binder/column_alias_binder.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
+#include "server/planner/expression_binder/where.hpp"
+#include "server/planner/expression_binder/column_alias.hpp"
+#include "server/parser/expression/columnref.hpp"
 
 namespace duckdb {
 

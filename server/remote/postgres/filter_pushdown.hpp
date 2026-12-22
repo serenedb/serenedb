@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/table_filter_set.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/filter/set.hpp"
 
 namespace duckdb {
 

@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <iresearch/main/database.hpp>
+#include "server/database/database.hpp"
 #include <string_view>
 
-#include "index_dir.hpp"
+#include "tests/iresearch/index_dir.hpp"
 
 namespace sdb::test {
 

@@ -22,7 +22,7 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/pg/types/typmod.hpp>
+#include "server/catalog/types/typmod.hpp"
 #include <optional>
 #include <span>
 #include <string>

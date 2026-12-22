@@ -20,17 +20,17 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/common/vector_operations/variadic_executor.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/entry/index.hpp"
+#include "iresearch/vector/executor/variadic.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <optional>
 #include <string_view>
 
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/format_type.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
+#include "server/catalog/system/function_registry.hpp"
+#include "server/catalog/pg_catalog/functions/format_type.hpp"
+#include "server/catalog/system/columns.hpp"
+#include "server/catalog/system/lookup.hpp"
 
 namespace sdb::pg {
 namespace {

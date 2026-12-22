@@ -25,10 +25,10 @@
 
 #include <chrono>
 #include <cstddef>
-#include <iresearch/network/asio_ns.hpp>
-#include <iresearch/network/io_thread_pool.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "server/network/asio_ns.hpp"
+#include "server/network/io_thread_pool.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include <type_traits>
 #include <utility>
 

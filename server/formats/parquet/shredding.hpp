@@ -2,12 +2,12 @@
 
 #include <string>
 
-#include "iresearch/common/serializer/buffered_file_writer.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/types/variant.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/io/files/buffered_file_writer.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/value.hpp"
 #include <memory>
 
 namespace duckdb {

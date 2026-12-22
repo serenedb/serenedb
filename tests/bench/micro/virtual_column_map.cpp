@@ -49,7 +49,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "iresearch/common/table_column.hpp"
+#include "server/catalog/table_column.hpp"
 
 namespace {
 

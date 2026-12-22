@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/alter_info.hpp"
+#include "server/parser/parsed_data/alter_info.hpp"
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 
 enum class AlterDatabaseType : uint8_t { RENAME_DATABASE = 0 };

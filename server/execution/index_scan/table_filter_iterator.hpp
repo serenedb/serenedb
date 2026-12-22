@@ -21,14 +21,14 @@
 #pragma once
 
 #include <array>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/types/vector_cache.hpp>
-#include <iresearch/execution/adaptive_filter.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/planner/table_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "server/execution/expression/adaptive_filter.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/table_filter.hpp"
+#include "server/planner/filter/state.hpp"
 #include <limits>
 #include <memory>
 #include <optional>
@@ -36,17 +36,17 @@
 #include <type_traits>
 #include <vector>
 
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/lazy_bitset.hpp"
-#include "iresearch/search/detail/table_filter.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/lazy.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace duckdb {
 

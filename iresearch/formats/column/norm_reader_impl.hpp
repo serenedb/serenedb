@@ -36,12 +36,12 @@
 
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_reader.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

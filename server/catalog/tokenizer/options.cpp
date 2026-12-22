@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/tokenizer_options.h"
+#include "server/catalog/tokenizer/options.hpp"
 
 #include <absl/strings/match.h>
 
 #include <filesystem>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 #include "magic_enum/magic_enum.hpp"
 

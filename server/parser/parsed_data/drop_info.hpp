@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/parsed_data/parse_info.hpp"
-#include "iresearch/parser/parsed_data/extra_drop_info.hpp"
-#include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/common/enums/on_entry_not_found.hpp"
+#include "server/catalog/type.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/parser/parsed_data/parse_info.hpp"
+#include "server/parser/parsed_data/extra_drop_info.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "server/catalog/on_entry_not_found.hpp"
 
 namespace duckdb {
 struct ExtraDropInfo;

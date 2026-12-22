@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/search/detail/vector_filter_util.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/search/filters/vector_util.hpp"
 #include "iresearch/search/filters/filter.hpp"
 
 namespace irs {

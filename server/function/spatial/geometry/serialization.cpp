@@ -1,14 +1,14 @@
-#include "iresearch/spatial/geometry/geometry_serialization.hpp"
-#include "iresearch/spatial/util/binary_reader.hpp"
-#include "iresearch/spatial/util/binary_writer.hpp"
-#include "iresearch/spatial/util/math.hpp"
-#include "iresearch/spatial/geometry/sgl.hpp"
+#include "server/function/spatial/geometry/serialization.hpp"
+#include "server/function/spatial/util/binary_reader.hpp"
+#include "server/function/spatial/util/binary_writer.hpp"
+#include "server/function/spatial/util/math.hpp"
+#include "server/function/spatial/geometry/allocator.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/geometry.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
 namespace duckdb {
 

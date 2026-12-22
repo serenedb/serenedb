@@ -9,7 +9,7 @@
 #pragma once
 
 #include <optional>
-#include "iresearch/parser/parsed_data/alter_info.hpp"
+#include "server/parser/parsed_data/alter_info.hpp"
 
 namespace duckdb {
 

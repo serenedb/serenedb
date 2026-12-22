@@ -19,11 +19,11 @@
 #include "history.hpp"
 #include "highlighting.hpp"
 #include "terminal.hpp"
-#include "iresearch/utils/utf8_grapheme.hpp"
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
 #include <vector>
 #include <string>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/shell/shell_state.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/shell/state.hpp"
 #ifdef __MVS__
 #include <strings.h>
 #include <sys/time.h>

@@ -1,8 +1,8 @@
-#include "iresearch/common/enums/expression_type.hpp"
+#include "iresearch/types/expression_type.hpp"
 #include "iresearch/function/scalar/comparison_functions.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

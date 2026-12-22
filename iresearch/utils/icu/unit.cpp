@@ -1,10 +1,10 @@
-#include "iresearch/icu/text/text_unit.hpp"
+#include "iresearch/utils/icu/unit.hpp"
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include <absl/synchronization/mutex.h>
 #include <memory>
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/formats/block_codecs.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
 
 namespace duckdb {
 namespace text {

@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/query_location.hpp"
-#include "iresearch/parser/qualified_name.hpp"
+#include "server/catalog/entry.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/query_location.hpp"
+#include "server/parser/qualified_name.hpp"
 
 namespace duckdb {
 class BoundAtClause;

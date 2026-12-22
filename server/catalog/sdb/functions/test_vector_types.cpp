@@ -1,13 +1,13 @@
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/function/table/system_functions.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
 #include <map>
 #include <utility>
-#include "iresearch/common/type_visitor.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "server/session/client_context.hpp"
 
 #include <absl/strings/str_cat.h>
 

@@ -23,14 +23,14 @@
 #include <simdjson.h>
 
 #include <cstdint>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/serializer.hpp>
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
 #include <map>
 #include <string>
 #include <string_view>
 #include <variant>
 
-#include "server/utils/simdjson_sink.h"
+#include "iresearch/utils/json/simdjson_sink.hpp"
 
 namespace sdb::network::http::mcp {
 

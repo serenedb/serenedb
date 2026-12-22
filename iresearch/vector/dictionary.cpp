@@ -1,10 +1,10 @@
-#include "iresearch/common/vector/dictionary_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/types/uuid.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/types/sel_cache.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/selection_cache.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
 
 namespace duckdb {
 

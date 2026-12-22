@@ -1,10 +1,10 @@
 #include "iresearch/function/scalar/list_functions.hpp"
-#include "iresearch/function/scalar/nested_functions.hpp"
-#include "iresearch/function/scalar/list/contains_or_position.hpp"
-#include "iresearch/optimizer/statistics_propagator.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/storage/statistics/list_stats.hpp"
-#include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "server/function/scalar/nested_functions.hpp"
+#include "server/function/scalar/list/contains_or_position.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/statistics/list.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
 
 namespace duckdb {
 

@@ -1,10 +1,10 @@
 #include "iresearch/core_functions/aggregate/algebraic_functions.hpp"
-#include "iresearch/core_functions/aggregate/sum_helpers.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/time.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/function/set.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 

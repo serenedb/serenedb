@@ -1,10 +1,10 @@
-#include "iresearch/common/types/batched_data_collection.hpp"
+#include "server/session/result/batched_data_collection.hpp"
 
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/printer.hpp"
-#include "iresearch/common/types/column/column_data_allocator.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "server/execution/collection/column_data_allocator.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 namespace duckdb {
 

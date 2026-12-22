@@ -23,20 +23,20 @@
 
 #include <util/utf.h>
 
-#include <iresearch/analysis/normalizing_tokenizer.hpp>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/icu/text/text_casing.hpp>
-#include <iresearch/icu/text/text_normalizer.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/analysis/normalizing_tokenizer.hpp"
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/icu/casing.hpp"
+#include "iresearch/utils/icu/normalizer.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <random>
 #include <vector>
 
 #include "gtest/gtest.h"
-#include "test_resources.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 

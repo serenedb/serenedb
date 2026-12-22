@@ -1,11 +1,11 @@
-#include "iresearch/parquet/reader/expression_column_reader.hpp"
+#include "server/formats/parquet/reader/expression.hpp"
 
 #include <utility>
 
-#include "iresearch/parquet/parquet_reader.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
+#include "server/formats/parquet/reader.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 
 namespace duckdb_parquet {
 struct ColumnChunk;

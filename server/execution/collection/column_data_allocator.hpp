@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/main/result_set_manager.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/session/result/set_manager.hpp"
 
 namespace duckdb {
 

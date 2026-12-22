@@ -26,17 +26,17 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/enums/compression_type.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/formats/column/codecs/dictionary_cache.hpp>
-#include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/col_writer.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/internal/gather_arms.hpp>
-#include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/column_info.hpp>
-#include <iresearch/index/segment_reader.hpp>
+#include "iresearch/utils/compression/type.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/formats/column/codecs/dictionary_cache.hpp"
+#include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/col_writer.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/internal/gather_arms.hpp"
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/index/column_info.hpp"
+#include "iresearch/index/segment/reader.hpp"
 #include <optional>
 #include <random>
 #include <string>
@@ -44,10 +44,10 @@
 #include <utility>
 #include <vector>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "host.hpp"
-#include "index_dir.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/host.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace tests::text_codecs {
 

@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/vector_operations/variadic_executor.hpp"
+#include "iresearch/vector/executor/variadic.hpp"
 
 #include <functional>
 

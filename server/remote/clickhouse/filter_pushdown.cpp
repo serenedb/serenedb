@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/clickhouse/clickhouse_filter_pushdown.hpp"
+#include "server/remote/clickhouse/filter_pushdown.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/database_connector/query/query_writer.hpp"
-#include "iresearch/database_connector/table_scan/filter_pushdown.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
+#include "server/remote/common/query/writer.hpp"
+#include "server/remote/common/table_scan/filter_pushdown.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 
 namespace duckdb {
 

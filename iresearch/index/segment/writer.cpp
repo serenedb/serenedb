@@ -21,7 +21,7 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/segment_writer.hpp"
+#include "iresearch/index/segment/writer.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -29,15 +29,15 @@
 #include <optional>
 #include <utility>
 
-#include "iresearch/formats/column/hot_column_reader.hpp"
+#include "iresearch/formats/column/hot_reader.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/index/index_writer.hpp"
+#include "iresearch/formats/index/writer.hpp"
 #include "iresearch/formats/piece_fields.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/flush_order.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace irs {
 

@@ -1,16 +1,16 @@
 #include <stdint.h>
 
-#include "iresearch/common/vector/array_vector.hpp"
-#include "iresearch/parquet/writer/array_column_writer.hpp"
-#include "iresearch/parquet/column_writer.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/validity_mask.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/vector/array.hpp"
+#include "server/formats/parquet/writer/array.hpp"
+#include "server/formats/parquet/column_writer.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/vector/vector.hpp"
 #include <memory>
 #include <vector>
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/parquet/writer/list_column_writer.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/formats/parquet/writer/list.hpp"
 
 namespace duckdb {
 

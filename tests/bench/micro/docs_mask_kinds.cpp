@@ -29,9 +29,9 @@
 #include <vector>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/document_mask.hpp"
-#include "iresearch/search/detail/exclude_block.hpp"
-#include "iresearch/search/detail/window.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/search/bitset/exclude_block.hpp"
+#include "iresearch/search/bitset/window.hpp"
 
 namespace {
 

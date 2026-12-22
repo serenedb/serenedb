@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/string_type.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
 
 namespace duckdb {
 

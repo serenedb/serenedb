@@ -1,8 +1,8 @@
-#include "iresearch/function/window/window_aggregator.hpp"
+#include "server/function/window/aggregator.hpp"
 
-#include "iresearch/function/window/window_collection.hpp"
-#include "iresearch/function/window/window_shared_expressions.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "server/function/window/collection.hpp"
+#include "server/function/window/shared_expressions.hpp"
+#include "server/planner/expression/window.hpp"
 
 namespace duckdb {
 

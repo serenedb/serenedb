@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/catalog/default/default_generator.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/catalog/system/default_generator.hpp"
 
 namespace duckdb {
 class SchemaCatalogEntry;

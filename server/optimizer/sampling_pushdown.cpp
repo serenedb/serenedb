@@ -1,8 +1,8 @@
-#include "iresearch/optimizer/sampling_pushdown.hpp"
-#include "iresearch/common/random_engine.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_sample.hpp"
-#include "iresearch/planner/operator/logical_limit.hpp"
+#include "server/optimizer/sampling_pushdown.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/sample.hpp"
+#include "server/planner/operator/limit.hpp"
 
 namespace duckdb {
 

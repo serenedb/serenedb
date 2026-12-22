@@ -26,14 +26,14 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/search/detail/exclude_block.hpp"
-#include "iresearch/search/detail/window.hpp"
+#include "iresearch/search/bitset/exclude_block.hpp"
+#include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/fill/concept.hpp"
 #include "iresearch/search/probe/concept.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::fill {
 

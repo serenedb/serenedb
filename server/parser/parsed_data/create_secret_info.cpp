@@ -1,8 +1,8 @@
-#include "iresearch/parser/parsed_data/create_secret_info.hpp"
+#include "server/parser/parsed_data/create_secret_info.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/parsed_data/create_info.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
 
 namespace duckdb {
 

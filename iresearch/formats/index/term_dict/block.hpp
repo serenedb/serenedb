@@ -30,15 +30,15 @@
 #include <string_view>
 #include <type_traits>
 
-#include "iresearch/formats/index/term_dict_block_format.hpp"
-#include "iresearch/formats/index/term_dict_key.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
+#include "iresearch/formats/index/term_dict/block_format.hpp"
+#include "iresearch/formats/index/term_dict/key.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
-#include "iresearch/utils/fsst.hpp"
-#include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/simd.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/compression/fsst.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs::term_dict {
 

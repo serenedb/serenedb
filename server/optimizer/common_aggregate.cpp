@@ -1,8 +1,8 @@
-#include "iresearch/optimizer/common_aggregate_optimizer.hpp"
+#include "server/optimizer/common_aggregate.hpp"
 
-#include "iresearch/parser/expression_map.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/operator/logical_aggregate.hpp"
+#include "server/parser/expression_map.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/operator/aggregate.hpp"
 
 namespace duckdb {
 

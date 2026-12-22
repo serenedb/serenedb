@@ -1,9 +1,9 @@
-#include "iresearch/iceberg/catalog/rest/api/api_utils.hpp"
+#include "server/remote/iceberg/rest/api_utils.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/http/client.hpp"
-#include "iresearch/http/settings.hpp"
-#include "iresearch/main/client_context_file_opener.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/network/http/client.hpp"
+#include "server/network/http/client_settings.hpp"
+#include "server/session/client_context_file_opener.hpp"
 
 namespace duckdb {
 

@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <iresearch/common/memory_mapped_file.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace tests {
 

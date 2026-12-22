@@ -20,23 +20,23 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/radix_partitioning.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/hash.hpp>
-#include <iresearch/common/types/row/partitioned_tuple_data.hpp>
-#include <iresearch/common/types/row/tuple_data_collection.hpp>
-#include <iresearch/common/types/row/tuple_data_layout.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "server/execution/collection/radix_partitioning.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/types/hash.hpp"
+#include "server/execution/collection/partitioned_tuple_data.hpp"
+#include "server/execution/collection/tuple_data_collection.hpp"
+#include "server/execution/collection/tuple_data_layout.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/database.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/explain_value.hpp"
+#include "server/execution/explain/value.hpp"
 #include <memory>
 #include <string>
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include <vector>
-#include "iresearch/common/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 
 namespace duckdb {
 class LogicalOperator;

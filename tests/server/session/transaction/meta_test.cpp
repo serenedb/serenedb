@@ -22,8 +22,8 @@
 
 #include <atomic>
 #include <chrono>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/database/engine.hpp"
+#include "server/database/runtime.hpp"
 #include <string>
 #include <thread>
 

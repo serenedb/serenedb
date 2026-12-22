@@ -1,8 +1,8 @@
-#include "iresearch/function/encoding_function.hpp"
-#include "iresearch/main/config.hpp"
+#include "server/function/encoding_function.hpp"
+#include "server/database/config.hpp"
 
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/execution/operator/csv_scanner/encode/csv_encoder.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
+#include "server/formats/csv/reader/encoder.hpp"
 
 #include "simdutf.h"
 

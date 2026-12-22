@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/function/function.hpp"
+#include "server/function/function.hpp"
 
 #include <absl/algorithm/container.h>
 

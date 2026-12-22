@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/optimizer/plan_index.h"
+#include "server/optimizer/search/plan_index.hpp"
 
-#include <iresearch/planner/expression/bound_columnref_expression.hpp>
-#include <iresearch/planner/operator/logical_cteref.hpp>
-#include <iresearch/planner/operator/logical_empty_result.hpp>
-#include <iresearch/planner/operator/logical_join.hpp>
-#include <iresearch/planner/operator/logical_materialized_cte.hpp>
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/join.hpp"
+#include "server/planner/operator/materialized_cte.hpp"
 
 namespace sdb::optimizer {
 namespace {

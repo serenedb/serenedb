@@ -1,5 +1,5 @@
-#include "iresearch/parser/result_modifier.hpp"
-#include "iresearch/parser/expression_util.hpp"
+#include "server/parser/result_modifier.hpp"
+#include "server/parser/expression_util.hpp"
 
 #include <absl/strings/str_cat.h>
 

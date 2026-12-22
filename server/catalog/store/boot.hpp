@@ -20,17 +20,17 @@
 
 #pragma once
 
-#include <iresearch/common/identifier.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/storage/storage_extension.hpp>
-#include <iresearch/transaction/transaction_manager.hpp>
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/config.hpp"
+#include "server/catalog/storage_extension.hpp"
+#include "server/session/transaction/manager.hpp"
 #include <memory>
 #include <string>
 #include <string_view>
 
-#include "catalog/database_directory.h"
+#include "server/catalog/store/database_directory.hpp"
 
 namespace duckdb {
 

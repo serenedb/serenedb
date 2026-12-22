@@ -21,13 +21,13 @@
 #pragma once
 
 #include <cstddef>
-#include <iresearch/common/enums/statement_type.hpp>
-#include <iresearch/parser/sql_statement.hpp>
+#include "server/parser/statement_type.hpp"
+#include "server/parser/sql_statement.hpp"
 #include <memory>
 #include <string_view>
 #include <vector>
 
-#include "pg/command_tag.h"
+#include "server/network/pg/command_tag.hpp"
 
 namespace duckdb {
 

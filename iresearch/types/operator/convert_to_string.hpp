@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/type_util.hpp"
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/type_util.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

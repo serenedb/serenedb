@@ -1,6 +1,6 @@
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
 

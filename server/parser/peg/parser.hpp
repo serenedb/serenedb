@@ -1,9 +1,9 @@
 #pragma once
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/string_map_set.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
 #include <vector>
 #include <string>
-#include "iresearch/common/windows_undefs.hpp"
+#include "iresearch/utils/system/windows_undefs.hpp"
 
 namespace duckdb {
 

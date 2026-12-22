@@ -8,29 +8,29 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/entry_lookup_info.hpp"
-#include "iresearch/catalog/role_graph.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry_lookup_info.hpp"
+#include "server/catalog/role_graph.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 #include <deque>
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/enums/query_result_state.hpp"
-#include "iresearch/common/error_data.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "server/session/result/query_result_state.hpp"
+#include "iresearch/utils/error/data.hpp"
 #include <utility>
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/main/client_config.hpp"
-#include "iresearch/main/client_context_state.hpp"
-#include "iresearch/main/client_properties.hpp"
-#include "iresearch/main/external_dependencies.hpp"
-#include "iresearch/main/query_result.hpp"
-#include "iresearch/main/table_description.hpp"
+#include "iresearch/utils/system/winapi.hpp"
+#include "server/session/client_config.hpp"
+#include "server/session/client_context_state.hpp"
+#include "server/session/client_properties.hpp"
+#include "server/session/external_dependencies.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/table_description.hpp"
 #include "iresearch/parallel/interrupt_listeners.hpp"
-#include "iresearch/planner/expression/bound_parameter_data.hpp"
-#include "iresearch/transaction/transaction_context.hpp"
-#include "iresearch/common/query_context.hpp"
-#include "iresearch/logging/logging.hpp"
-#include "iresearch/main/query_parameters.hpp"
+#include "server/planner/bound_parameter_data.hpp"
+#include "server/session/transaction/context.hpp"
+#include "iresearch/io/files/query_context.hpp"
+#include "iresearch/utils/log/logging.hpp"
+#include "server/session/query_parameters.hpp"
 
 namespace duckdb {
 class Logger;

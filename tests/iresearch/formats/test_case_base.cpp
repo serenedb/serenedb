@@ -21,7 +21,7 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "formats_test_case_base.hpp"
+#include "tests/iresearch/formats/test_case_base.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>
@@ -30,35 +30,35 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/serializer/binary_deserializer.hpp>
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/formats/flush_state.hpp>
-#include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/index_meta.hpp>
-#include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/norm.hpp>
-#include <iresearch/index/segment.hpp>
-#include <iresearch/index/segment_meta.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/index/storage_versions.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/storage/storage_info.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/writer.hpp"
+#include "iresearch/formats/flush_state.hpp"
+#include "iresearch/formats/utils.hpp"
+#include "iresearch/formats/index/field_writer.hpp"
+#include "iresearch/formats/index/meta.hpp"
+#include "iresearch/formats/index/writer.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/norm.hpp"
+#include "iresearch/index/segment/segment.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/storage_versions.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <roaring/roaring.hh>
 #include <unordered_map>
 #include <unordered_set>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "utils/write_helpers.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/utils/write_helpers.hpp"
 
 namespace tests {
 

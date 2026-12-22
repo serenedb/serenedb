@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/query_location.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {

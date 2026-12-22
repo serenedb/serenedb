@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/tree_delete.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/parser/tree_delete.hpp"
 #include <memory>
 #include <vector>
 

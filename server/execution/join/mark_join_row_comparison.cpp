@@ -1,10 +1,10 @@
-#include "iresearch/execution/mark_join_row_comparison.hpp"
+#include "server/execution/join/mark_join_row_comparison.hpp"
 
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
 

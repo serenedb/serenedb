@@ -1,5 +1,5 @@
-#include "iresearch/inet/inet_html.hpp"
-#include "iresearch/inet/inet_html_table.hpp"
+#include "iresearch/utils/string/html_unescape.hpp"
+#include "iresearch/utils/string/html_entities.hpp"
 #include <fast_float/fast_float.h>
 
 #include <ctype.h>

@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/dictionary_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/function/aggregate_state.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/function/aggregate_state.hpp"
 #include <cstring>
 #include <type_traits>
 #include <utility>

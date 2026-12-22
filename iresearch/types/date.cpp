@@ -1,12 +1,12 @@
-#include "iresearch/common/types/civil_date.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/types/civil_date.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

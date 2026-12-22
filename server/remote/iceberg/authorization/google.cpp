@@ -1,11 +1,11 @@
-#include "iresearch/iceberg/catalog/rest/storage/authorization/google.hpp"
+#include "server/remote/iceberg/authorization/google.hpp"
 
-#include "iresearch/cloud/gcp/credentials.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/http/settings.hpp"
-#include "iresearch/main/client_context_file_opener.hpp"
+#include "server/remote/cloud/gcp/credentials.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/network/http/client_settings.hpp"
+#include "server/session/client_context_file_opener.hpp"
 
-#include "iresearch/iceberg/catalog/rest/api/api_utils.hpp"
+#include "server/remote/iceberg/rest/api_utils.hpp"
 #include <absl/strings/str_replace.h>
 
 namespace duckdb {

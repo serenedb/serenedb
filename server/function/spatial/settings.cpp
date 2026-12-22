@@ -1,7 +1,7 @@
-#include "iresearch/spatial/spatial_settings.hpp"
+#include "server/function/spatial/settings.hpp"
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

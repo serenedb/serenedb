@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/enums/order_type.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/string_type.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/types/string_type.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>

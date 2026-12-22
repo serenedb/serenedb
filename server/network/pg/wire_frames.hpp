@@ -21,20 +21,20 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/identifier.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/formats/copy_options.hpp>
-#include <iresearch/pg/serialize.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/formats/copy/options.hpp"
+#include "server/formats/values/serialize.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "pg/command_tag.h"
-#include "server/utils/message_buffer.h"
+#include "server/network/pg/command_tag.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace duckdb {
 

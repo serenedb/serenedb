@@ -20,9 +20,9 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "all_filter.hpp"
+#include "iresearch/search/filters/all.hpp"
 
-#include "iresearch/search/filters/automaton_filter.hpp"
+#include "iresearch/search/filters/automaton.hpp"
 
 namespace irs {
 

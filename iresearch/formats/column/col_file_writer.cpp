@@ -25,15 +25,15 @@
 #include <algorithm>
 #include <cstring>
 #include <exception>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include <limits>
 #include <new>
 #include <utility>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {

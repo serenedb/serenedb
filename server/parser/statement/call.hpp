@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/sql_statement.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/sql_statement.hpp"
 
 namespace duckdb {
 

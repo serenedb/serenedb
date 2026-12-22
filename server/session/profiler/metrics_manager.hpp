@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <absl/synchronization/mutex.h>
 #include <vector>
-#include "iresearch/main/profiler/metric_info.hpp"
+#include "server/session/profiler/metric_info.hpp"
 
 namespace duckdb {
 

@@ -21,20 +21,20 @@
 #pragma once
 
 #include <array>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/planner/table_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "server/planner/filter/table_filter.hpp"
+#include "server/planner/filter/state.hpp"
 #include <memory>
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_extract.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/index/table_filter_iterator.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "server/execution/index_scan/table_filter_iterator.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/planner/column_binding.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/planner/column_binding.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {

@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/catalog/acl.hpp"
-#include "iresearch/catalog/catalog_entry.hpp"
-#include "iresearch/catalog/role_graph.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/execution/expression_executor_state.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/column_list.hpp"
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
+#include "server/catalog/acl.hpp"
+#include "server/catalog/entry.hpp"
+#include "server/catalog/role_graph.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/execution/expression/state.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/column_list.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
 
 #include <absl/functional/function_ref.h>
 

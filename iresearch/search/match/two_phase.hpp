@@ -27,15 +27,15 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/attribute_helper.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/attribute_helper.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::detail {
 

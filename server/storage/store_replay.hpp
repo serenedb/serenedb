@@ -23,19 +23,19 @@
 #include <absl/container/btree_map.h>
 
 #include <cstdint>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/formats/column/column_patch.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/segment.hpp>
-#include <iresearch/index/segment_view.hpp>
+#include "server/catalog/catalog.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/formats/column/patch.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/segment/segment.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include <memory>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "connector/column_id.h"
-#include "search/store_commit.h"
+#include "server/catalog/column_id.hpp"
+#include "server/storage/store_commit.hpp"
 
 namespace sdb::search {
 

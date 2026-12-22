@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/parallel/interrupt.hpp"
-#include "iresearch/parallel/pipeline.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/execution/execution_context.hpp"
+#include "server/execution/operator.hpp"
+#include "server/execution/thread_context.hpp"
+#include "server/execution/context.hpp"
 #include <stack>
 
 #include <functional>

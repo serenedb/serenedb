@@ -1,16 +1,16 @@
-#include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
 
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/operator/decimal_cast_operators.hpp"
-#include "iresearch/common/operator/subtract.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 #include <absl/algorithm/container.h>
 

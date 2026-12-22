@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/database_directory.h"
+#include "server/catalog/store/database_directory.hpp"
 
 #include <absl/functional/any_invocable.h>
 #include <absl/strings/str_cat.h>
@@ -26,27 +26,27 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/path.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/io/files/query_context.hpp"
+#include "server/database/database.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <utility>
 #include <vector>
 
-#include "backup/pg_control.h"
-#include "server/utils/lifecycle.h"
-#include "server/utils/unique_id.h"
+#include "server/storage/backup/pg_control.hpp"
+#include "server/app/lifecycle.hpp"
+#include "iresearch/utils/unique_id.hpp"
 
 namespace sdb::catalog {
 namespace {

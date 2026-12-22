@@ -22,16 +22,16 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/catalog/catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry_map.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/catalog/dependency.hpp>
-#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/parsed_data/create_trigger_info.hpp>
-#include <iresearch/parser/parsed_expression.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include "server/catalog/entry.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry_map.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/dependency.hpp"
+#include "server/parser/constraints/foreign_key.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/parsed_data/create_trigger_info.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include <span>
 #include <string>
 #include <string_view>

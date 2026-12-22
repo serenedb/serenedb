@@ -10,9 +10,9 @@
 
 #include <bit>
 
-#include "iresearch/execution/physical_operator_states.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/parser/result_modifier.hpp"
+#include "server/execution/operator_states.hpp"
+#include "server/function/function.hpp"
+#include "server/parser/result_modifier.hpp"
 
 namespace duckdb {
 class BoundWindowExpression;

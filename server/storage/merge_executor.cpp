@@ -18,31 +18,31 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/merge/merge_executor.hpp"
+#include "server/storage/merge_executor.hpp"
 
 #include <absl/cleanup/cleanup.h>
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/execution/physical_operator.hpp>
-#include <iresearch/execution/physical_operator_states.hpp>
-#include <iresearch/execution/physical_plan_generator.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/parser/statement/logical_plan_statement.hpp>
-#include <iresearch/planner/operator/logical_extension_operator.hpp>
-#include <iresearch/storage/temporary_memory_manager.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/execution/operator.hpp"
+#include "server/execution/operator_states.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "server/session/result/query_result.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/parser/statement/logical_plan.hpp"
+#include "server/planner/operator/extension_operator.hpp"
+#include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include <utility>
 
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/index/merge/merge_admission.hpp"
-#include "iresearch/index/merge/merge_work.hpp"
-#include "iresearch/index/merge_writer.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "server/storage/merge_admission.hpp"
+#include "iresearch/index/merge/work.hpp"
+#include "iresearch/index/merge/writer.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {

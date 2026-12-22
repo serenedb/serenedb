@@ -27,23 +27,23 @@
 
 #include <algorithm>
 #include <functional>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/merge/sort_spec.hpp>
-#include <iresearch/index/segment_writer.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/merge/sort_spec.hpp"
+#include "iresearch/index/segment/writer.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index/index_tests.hpp"
-#include "index/merge/support/segment_dump.hpp"
-#include "index_dir.hpp"
-#include "insert_field.hpp"
-#include "tests_shared.hpp"
-#include "utils/write_helpers.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/index/merge/support/segment_dump.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/utils/write_helpers.hpp"
 
 namespace {
 

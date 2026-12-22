@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/enums/filter_propagate_result.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/array_ptr.hpp"
-#include "iresearch/storage/statistics/stats_merge_type.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "iresearch/types/statistics/propagate_result.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/containers/array_ptr.hpp"
+#include "iresearch/types/statistics/merge_type.hpp"
 
 #include <absl/base/attributes.h>
 

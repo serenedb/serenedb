@@ -1,4 +1,4 @@
-#include "iresearch/spatial/sgl/sgl.hpp"
+#include "server/function/spatial/geometry/sgl.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/charconv.h>

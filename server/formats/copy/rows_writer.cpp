@@ -1,9 +1,9 @@
-#include "iresearch/formats/copy_rows_writer.hpp"
+#include "server/formats/copy/rows_writer.hpp"
 
-#include "iresearch/common/compressed_file_system.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/formats/copy_encoding.hpp"
-#include "iresearch/formats/copy_file_writer.hpp"
+#include "server/database/files/compressed_file_system.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/formats/copy/encoding.hpp"
+#include "server/formats/copy/file_writer.hpp"
 
 #include <span>
 

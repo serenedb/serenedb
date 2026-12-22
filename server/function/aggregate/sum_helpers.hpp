@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/function/aggregate_state.hpp"
-#include "iresearch/function/aggregate_state_layout.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "server/function/aggregate_state.hpp"
+#include "server/function/aggregate_state_layout.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/vector/vector.hpp"
 #include <type_traits>
 #include <utility>
 

@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/parser/parsed_data/transaction_info.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/parser/parsed_data/transaction_info.hpp"
 
 namespace duckdb {
 

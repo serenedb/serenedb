@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/function/window/window_collection.hpp"
-#include "iresearch/parser/expression/window_expression.hpp"
-#include "iresearch/common/vector_operations/aggregate_executor.hpp"
-#include "iresearch/function/window_function.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/function/window/collection.hpp"
+#include "server/parser/expression/window.hpp"
+#include "server/function/aggregate/executor.hpp"
+#include "server/function/window_function.hpp"
 
 namespace duckdb {
 

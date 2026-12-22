@@ -24,17 +24,17 @@
 
 #include "iresearch/formats/posting/block_index.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/detail/two_phase.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
+#include "iresearch/search/match/two_phase.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/top/admit.hpp"
 #include "iresearch/search/top/phrase_bound.hpp"
 #include "iresearch/search/top/pruned_leaf.hpp"
 #include "iresearch/search/top/root.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::top {
 

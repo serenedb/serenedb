@@ -1,9 +1,9 @@
-#include "iresearch/execution/operator/csv_scanner/csv_buffer_manager.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_sequential_buffer_manager.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_random_access_buffer_manager.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_buffer.hpp"
-#include "iresearch/function/table/read_csv.hpp"
-#include "iresearch/formats/row_input.hpp"
+#include "server/formats/csv/reader/buffer_manager.hpp"
+#include "server/formats/csv/reader/sequential_buffer_manager.hpp"
+#include "server/formats/csv/reader/random_access_buffer_manager.hpp"
+#include "server/formats/csv/reader/buffer.hpp"
+#include "server/formats/csv/read_csv.hpp"
+#include "server/formats/rows/input.hpp"
 namespace duckdb {
 
 static idx_t ReadBufferSize(ClientContext &context, const CSVReaderOptions &options, const OpenFileInfo &file,

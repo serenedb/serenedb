@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/common/operator/date_trunc_operators.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
 
 namespace duckdb {
 

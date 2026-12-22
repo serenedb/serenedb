@@ -1,16 +1,16 @@
-#include "iresearch/function/table/listing_function.hpp"
-#include "iresearch/function/table/system_functions.hpp"
+#include "server/function/table/listing_function.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
 
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include <map>
 #include <set>
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/main/connection.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/external_resource_type_registry.hpp"
-#include "iresearch/main/external_resources_manager.hpp"
-#include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/database.hpp"
+#include "server/database/external_resource_type_registry.hpp"
+#include "server/database/external_resources_manager.hpp"
+#include "server/parser/qualified_name.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>

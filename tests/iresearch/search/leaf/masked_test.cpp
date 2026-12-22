@@ -19,12 +19,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <iresearch/search/detail/masked_leaf.hpp>
+#include "iresearch/search/leaf/masked.hpp"
 #include <numeric>
 #include <random>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

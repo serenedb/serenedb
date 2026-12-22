@@ -1,4 +1,4 @@
-#include "iresearch/arrow/ipc/stream_reader/ipc_buffer_stream_reader.hpp"
+#include "server/formats/arrow/ipc/buffer_stream_reader.hpp"
 
 namespace duckdb {
 namespace ext_arrow {

@@ -20,8 +20,8 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/common/enum_util.hpp>
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include "iresearch/utils/meta/enum_util.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <string_view>
 

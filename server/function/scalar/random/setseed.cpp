@@ -1,11 +1,11 @@
 #include "iresearch/core_functions/scalar/random_functions.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/random_engine.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
 
 namespace duckdb {
 

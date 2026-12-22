@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/cloud/azure/credentials.hpp"
+#include "server/remote/cloud/azure/credentials.hpp"
 
 #include <absl/base/no_destructor.h>
 #include <absl/functional/function_ref.h>
@@ -36,12 +36,12 @@
 #include <openssl/pkcs12.h>
 #include <openssl/x509.h>
 
-#include <iresearch/cloud/command.hpp>
-#include <iresearch/cloud/json.hpp>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/crypto_hash.hpp>
+#include "server/remote/cloud/command.hpp"
+#include "iresearch/utils/json/object.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 #include <utility>
 #include <vector>
 

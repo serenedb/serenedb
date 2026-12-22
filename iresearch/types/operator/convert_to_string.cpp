@@ -1,6 +1,6 @@
-#include "iresearch/common/operator/convert_to_string.hpp"
-#include "iresearch/common/operator/string_cast.hpp"
-#include "iresearch/common/types/string_heap.hpp"
+#include "iresearch/types/operator/convert_to_string.hpp"
+#include "iresearch/types/operator/string_cast.hpp"
+#include "iresearch/types/string_heap.hpp"
 
 namespace duckdb {
 

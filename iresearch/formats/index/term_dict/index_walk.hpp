@@ -25,10 +25,10 @@
 #include <limits>
 #include <span>
 
-#include "iresearch/formats/index/term_dict_index.hpp"
-#include "iresearch/utils/byte_set.hpp"
+#include "iresearch/formats/index/term_dict/index.hpp"
+#include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs::term_dict {
 

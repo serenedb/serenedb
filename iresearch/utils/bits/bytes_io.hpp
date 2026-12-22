@@ -28,8 +28,8 @@
 #include <optional>
 #include <type_traits>
 
-#include "iresearch/types.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {

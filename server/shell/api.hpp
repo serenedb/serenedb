@@ -3,10 +3,10 @@
 #include <cstdint>
 #include <string>
 
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/config.hpp"
+#include "server/database/database.hpp"
 
 namespace duckdb_shell {
 

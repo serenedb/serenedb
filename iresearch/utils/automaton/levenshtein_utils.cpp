@@ -20,12 +20,12 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "levenshtein_utils.hpp"
+#include "iresearch/utils/automaton/levenshtein_utils.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/hash/hash.h>
 
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/shared.hpp"

@@ -1,11 +1,11 @@
-#include "iresearch/planner/expression_binder/having_binder.hpp"
+#include "server/planner/expression_binder/having.hpp"
 
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/window_expression.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/query_node/bound_select_node.hpp"
-#include "iresearch/planner/column_qualifier.hpp"
-#include "iresearch/common/sql_identifier.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/window.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/query_node/select.hpp"
+#include "server/planner/column_qualifier.hpp"
+#include "iresearch/types/sql_identifier.hpp"
 
 #include <absl/strings/str_cat.h>
 

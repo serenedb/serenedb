@@ -1,9 +1,9 @@
-#include "iresearch/parser/query_node.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
-#include "iresearch/planner/operator/logical_limit.hpp"
-#include "iresearch/planner/operator/logical_order.hpp"
-#include "iresearch/planner/bound_result_modifier.hpp"
+#include "server/parser/query_node.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/operator/distinct.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/order.hpp"
+#include "server/planner/result_modifier.hpp"
 
 namespace duckdb {
 

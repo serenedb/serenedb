@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/pg/scram.hpp"
+#include "server/network/pg/auth/scram.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -32,13 +32,13 @@
 
 #include <array>
 #include <cstring>
-#include <iresearch/icu/properties/unicode_properties.hpp>
-#include <iresearch/icu/text/text_normalizer.hpp>
-#include <iresearch/utils/crypto_hash.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/utf8_character_utils.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/utils/icu/properties.hpp"
+#include "iresearch/utils/icu/normalizer.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <iterator>
 #include <optional>
 #include <span>

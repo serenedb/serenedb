@@ -7,9 +7,9 @@
 //===----------------------------------------------------------------------===//
 #pragma once
 
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/optimizer/join_order/join_relation_set.hpp"
-#include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "server/optimizer/join_order/join_relation_set.hpp"
+#include "server/optimizer/relation_statistics/helper.hpp"
 
 namespace duckdb {
 

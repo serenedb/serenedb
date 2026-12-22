@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "sparse_ngram_tokenizer.hpp"
+#include "iresearch/analysis/sparse_ngram_tokenizer.hpp"
 
 #include <algorithm>
 #include <cstring>
 #include <limits>
 
-#include "iresearch/analysis/text/classify/block_masks.hpp"
+#include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs::analysis {
 namespace {

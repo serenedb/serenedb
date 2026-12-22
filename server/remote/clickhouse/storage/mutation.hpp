@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/common/index_vector.hpp>
-#include <iresearch/execution/physical_operator.hpp>
-#include <iresearch/planner/logical_operator.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "server/planner/index_vector.hpp"
+#include "server/execution/operator.hpp"
+#include "server/planner/operator/operator.hpp"
 #include <optional>
 #include <string>
 

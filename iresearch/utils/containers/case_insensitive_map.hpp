@@ -11,10 +11,10 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <string>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/helper.hpp"
 #include <map>
-#include "iresearch/common/types/hash.hpp"
+#include "iresearch/types/hash.hpp"
 
 #include <absl/container/flat_hash_map.h>
 #include <absl/container/flat_hash_set.h>

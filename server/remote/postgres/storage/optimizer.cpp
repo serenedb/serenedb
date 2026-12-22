@@ -1,20 +1,20 @@
-#include "iresearch/postgres/storage/postgres_optimizer.hpp"
+#include "server/remote/postgres/storage/optimizer.hpp"
 
 #include <string_view>
 
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/planner/operator/operator.hpp"
 
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_limit.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/limit.hpp"
 
-#include "iresearch/database_connector/optimizer/order_by_and_limit_optimizer.hpp"
-#include "iresearch/database_connector/optimizer/optimizer_util.hpp"
+#include "server/remote/common/optimizer/order_by_and_limit.hpp"
+#include "server/remote/common/optimizer/util.hpp"
 
-#include "iresearch/postgres/postgres_scanner.hpp"
-#include "iresearch/postgres/storage/postgres_index_set.hpp"
-#include "iresearch/postgres/storage/postgres_schema_entry.hpp"
-#include "iresearch/postgres/storage/postgres_transaction.hpp"
-#include "iresearch/postgres/storage/postgres_catalog.hpp"
+#include "server/remote/postgres/scanner.hpp"
+#include "server/remote/postgres/storage/index_set.hpp"
+#include "server/remote/postgres/storage/schema_entry.hpp"
+#include "server/remote/postgres/storage/transaction.hpp"
+#include "server/remote/postgres/storage/catalog.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {

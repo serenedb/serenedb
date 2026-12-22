@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "store/simulated_object_store.hpp"
+#include "tests/iresearch/io/files/simulated_object_store.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -30,10 +30,10 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/numeric_utils.hpp>
-#include <iresearch/common/types/value.hpp>
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/value.hpp"
 #include <thread>
 #include <vector>
 

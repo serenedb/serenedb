@@ -1,9 +1,9 @@
-#include "iresearch/optimizer/scalar_fn_pushdown.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
+#include "server/optimizer/scalar_fn_pushdown.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/operator/projection.hpp"
 
 namespace duckdb {
 void ScalarFnCollect::VisitOperator(LogicalOperator &op) {

@@ -18,16 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/cloud/token.hpp"
+#include "server/remote/cloud/token.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 
-#include <iresearch/cloud/aws/sigv4.hpp>
-#include <iresearch/cloud/json.hpp>
-#include <iresearch/common/exception.hpp>
+#include "server/remote/cloud/aws/sigv4.hpp"
+#include "iresearch/utils/json/object.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include <memory>
 
 namespace irs::cloud {

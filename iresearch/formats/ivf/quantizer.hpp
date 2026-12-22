@@ -23,16 +23,16 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
 #include <limits>
 #include <memory>
 #include <span>
 #include <vector>
 
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 
 namespace irs {
 

@@ -22,18 +22,18 @@
 
 #include <algorithm>
 #include <atomic>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/index/table_filter_iterator.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "server/execution/index_scan/table_filter_iterator.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include <limits>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "connector/scan/scan_state.h"
+#include "server/execution/index_scan/state.hpp"
 
 namespace sdb::connector {
 namespace {

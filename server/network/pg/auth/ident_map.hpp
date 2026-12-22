@@ -26,8 +26,8 @@
 #include <string_view>
 #include <vector>
 
-#include "network/pg/auth_file.h"
-#include "network/pg/hba.h"
+#include "server/network/pg/auth/auth_file.hpp"
+#include "server/network/pg/auth/hba.hpp"
 
 namespace sdb::network::pg::hba {
 

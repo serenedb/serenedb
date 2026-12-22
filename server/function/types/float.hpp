@@ -26,9 +26,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/number_text.hpp>
-#include <iresearch/function/cast/cast_function_set.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/types/number_text.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include <limits>
 #include <string_view>
 #include <type_traits>

@@ -1,5 +1,5 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace duckdb {
 

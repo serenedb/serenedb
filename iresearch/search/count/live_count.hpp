@@ -27,11 +27,11 @@
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/search/count/root.hpp"
-#include "iresearch/search/detail/posting_batch.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/leaf/posting_batch.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::count {
 

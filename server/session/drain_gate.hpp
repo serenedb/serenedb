@@ -22,10 +22,10 @@
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/main/client_context.hpp>
+#include "server/session/client_context.hpp"
 #include <memory>
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace sdb::utils {
 

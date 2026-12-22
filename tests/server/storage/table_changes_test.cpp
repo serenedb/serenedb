@@ -21,24 +21,24 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/common/types/column/column_data_collection.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/database/engine.hpp"
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <memory>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "connector/row_position.h"
-#include "search/search_table_changes.h"
-#include "search_test_utils.h"
+#include "server/storage/row_position.hpp"
+#include "server/storage/table_changes.hpp"
+#include "tests/server/storage/test_utils.hpp"
 
 namespace {
 

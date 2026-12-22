@@ -1,7 +1,7 @@
-#include "iresearch/formats/csv_grammar.hpp"
+#include "server/formats/csv/grammar.hpp"
 
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/formats/byte_escaper.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
 
 namespace duckdb {
 

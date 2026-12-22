@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/limits.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/types/limits.hpp"
 #include <map>
 #include <absl/synchronization/mutex.h>
 #include <deque>
 #include <vector>
-#include "iresearch/common/serializer/async_memory_governor.hpp"
-#include "iresearch/parallel/async_result.hpp"
+#include "server/formats/copy/async_memory_governor.hpp"
+#include "server/execution/async_result.hpp"
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 

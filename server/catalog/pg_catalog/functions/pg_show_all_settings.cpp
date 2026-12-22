@@ -20,17 +20,17 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/settings.hpp>
+#include "server/session/client_context.hpp"
+#include "server/database/config.hpp"
+#include "server/session/settings/settings.hpp"
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/array_table.hpp"
 
 namespace sdb::pg {
 namespace {

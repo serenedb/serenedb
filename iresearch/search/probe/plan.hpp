@@ -23,22 +23,22 @@
 #include <memory>
 #include <span>
 
-#include "iresearch/search/detail/bitset_of.hpp"
-#include "iresearch/search/detail/boolean_groups.hpp"
-#include "iresearch/search/detail/posting_probe.hpp"
-#include "iresearch/search/detail/probe_leaves.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/window_set.hpp"
+#include "iresearch/search/bitset/of.hpp"
+#include "iresearch/search/boolean/groups.hpp"
+#include "iresearch/search/leaf/posting_probe.hpp"
+#include "iresearch/search/leaf/probe.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/bitset/window_set.hpp"
 #include "iresearch/search/probe/boolean_sparse.hpp"
 #include "iresearch/search/probe/boolean_window.hpp"
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/leaves.hpp"
 #include "iresearch/search/probe/make.hpp"
 #include "iresearch/search/probe/single_posting.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
 #include "iresearch/search/scorers/score_policy.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::probe {
 

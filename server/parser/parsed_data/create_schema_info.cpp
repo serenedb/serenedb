@@ -1,7 +1,7 @@
-#include "iresearch/parser/parsed_data/create_schema_info.hpp"
+#include "server/parser/parsed_data/create_schema_info.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include "iresearch/common/exception/catalog_exception.hpp"
+#include "server/database/catalog_exception.hpp"
 
 namespace duckdb {
 

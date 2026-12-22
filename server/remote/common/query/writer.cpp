@@ -1,11 +1,11 @@
-#include "iresearch/database_connector/query/query_writer.hpp"
+#include "server/remote/common/query/writer.hpp"
 
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
 
-#include "iresearch/common/types/blob.hpp"
+#include "iresearch/types/blob.hpp"
 
 namespace dbconnector {
 namespace query {

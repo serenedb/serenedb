@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/create_info.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
 
-#include "iresearch/common/enums/role_capability.hpp"
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/io/files/role_capability.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 
 struct FunctionDescription {

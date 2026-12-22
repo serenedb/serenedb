@@ -25,7 +25,7 @@
 #include <cstddef>
 #include <string_view>
 
-#include "network/http/compression.h"
+#include "server/network/http/compression.hpp"
 
 namespace sdb::network::http {
 

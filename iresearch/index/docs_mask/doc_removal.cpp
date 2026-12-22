@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/doc_removal.hpp"
+#include "iresearch/index/docs_mask/doc_removal.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/btree_map.h>
@@ -30,9 +30,9 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace irs {
 namespace {

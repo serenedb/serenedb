@@ -1,4 +1,4 @@
-#include "iresearch/planner/operator/logical_prepare.hpp"
+#include "server/planner/operator/prepare.hpp"
 
 namespace duckdb {
 

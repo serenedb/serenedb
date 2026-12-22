@@ -1,15 +1,15 @@
-#include "iresearch/common/hive_partitioning.hpp"
+#include "server/formats/multi_file/hive_partitioning.hpp"
 
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/table_filter.hpp"
-#include "iresearch/common/multi_file/multi_file_list.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/function/table_function.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/filter/table_filter.hpp"
+#include "server/formats/multi_file/list.hpp"
+#include "iresearch/vector/flat.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>

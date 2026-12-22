@@ -20,17 +20,17 @@
 
 #include <absl/cleanup/cleanup.h>
 
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/filters/query_profile.hpp>
-#include <iresearch/search/queries/docs_mask_query.hpp>
-#include <iresearch/search/queries/posting_heads.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/filters/query_profile.hpp"
+#include "iresearch/search/queries/docs_mask.hpp"
+#include "iresearch/search/queries/posting_heads.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
-#include "search/engine.h"
+#include "server/execution/index_scan/plan.hpp"
+#include "server/execution/index_scan/state.hpp"
+#include "server/storage/engine.hpp"
 
 namespace sdb::connector {
 

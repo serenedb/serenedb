@@ -21,11 +21,11 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/search/filters/range_filter.hpp>
+#include "iresearch/search/filters/range.hpp"
 
-#include "filter_test_case_base.hpp"
-#include "tests_shared.hpp"
-#include "typed_terms.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/typed_terms.hpp"
 
 namespace {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/lockfile.h"
+#include "server/app/lockfile.hpp"
 
 #include <absl/status/status.h>
 #include <absl/strings/str_cat.h>

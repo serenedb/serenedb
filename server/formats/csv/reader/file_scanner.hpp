@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/execution/operator/csv_scanner/csv_buffer_manager.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_state_machine.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_error.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_schema.hpp"
-#include "iresearch/common/multi_file/multi_file_data.hpp"
-#include "iresearch/execution/progress_data.hpp"
+#include "server/formats/csv/reader/buffer_manager.hpp"
+#include "server/formats/csv/reader/state_machine.hpp"
+#include "server/formats/csv/reader/error.hpp"
+#include "server/formats/csv/reader/schema.hpp"
+#include "server/formats/multi_file/data.hpp"
+#include "server/execution/progress_data.hpp"
 
 namespace duckdb {
 struct ReadCSVData;

@@ -11,7 +11,7 @@
 #include "absl/cleanup/cleanup.h"
 #include "absl/synchronization/mutex.h"
 #include <array>
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/helper.hpp"
 #include <vector>
 
 namespace duckdb {

@@ -21,11 +21,11 @@
 #pragma once
 
 #include <chrono>
-#include <iresearch/network/io_executor.hpp>
+#include "server/network/io_executor.hpp"
 #include <string>
 #include <string_view>
 
-#include "network/pg/hba.h"
+#include "server/network/pg/auth/hba.hpp"
 
 namespace sdb::network::pg {
 

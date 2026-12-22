@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/merge/merge_plan.hpp"
+#include "iresearch/index/merge/plan.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -26,10 +26,10 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 #include <iterator>
 #include <optional>
 #include <span>
@@ -41,21 +41,21 @@
 #include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/index/index_writer.hpp"
-#include "iresearch/formats/index/term_dict_format.hpp"
-#include "iresearch/formats/index/term_dict_part.hpp"
+#include "iresearch/formats/index/writer.hpp"
+#include "iresearch/formats/index/term_dict/format.hpp"
+#include "iresearch/formats/index/term_dict/part.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/merge/key_merge.hpp"
-#include "iresearch/index/merge/merge_item.hpp"
-#include "iresearch/index/merge/merge_order.hpp"
+#include "iresearch/index/merge/item.hpp"
+#include "iresearch/index/merge/order.hpp"
 #include "iresearch/index/merge/norms_unit.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
 #include "iresearch/index/merge/term_split.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/math_utils.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {

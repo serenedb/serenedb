@@ -20,7 +20,7 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "nested_filter.hpp"
+#include "iresearch/search/filters/nested.hpp"
 
 #include <absl/functional/overload.h>
 
@@ -29,7 +29,7 @@
 #include <variant>
 
 #include "iresearch/search/filters/query_profile.hpp"
-#include "iresearch/search/queries/nested_query.hpp"
+#include "iresearch/search/queries/nested.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 
 namespace irs {

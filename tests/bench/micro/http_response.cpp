@@ -24,8 +24,8 @@
 #include <string_view>
 
 #include "benchmark/benchmark.h"
-#include "network/http/compression.h"
-#include "network/http/response_writer.h"
+#include "server/network/http/compression.hpp"
+#include "server/network/http/response_writer.hpp"
 
 namespace {
 

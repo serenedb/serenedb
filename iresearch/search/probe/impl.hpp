@@ -23,13 +23,13 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/search/detail/erasure.hpp"
+#include "iresearch/search/plan/erasure.hpp"
 #include "iresearch/search/probe/concept.hpp"
 #include "iresearch/search/probe/node.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::probe {
 

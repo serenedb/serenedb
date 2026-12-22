@@ -1,6 +1,6 @@
-#include "iresearch/common/types/decimal.hpp"
+#include "iresearch/types/decimal.hpp"
 
-#include "iresearch/common/types/cast_helpers.hpp"
+#include "iresearch/types/cast_helpers.hpp"
 
 namespace duckdb {
 constexpr uint8_t Decimal::MAX_WIDTH_DECIMAL;

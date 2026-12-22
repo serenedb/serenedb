@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "init.h"
+#include "server/app/init.hpp"
 
 #include <absl/debugging/symbolize.h>
 #include <absl/strings/ascii.h>
@@ -33,12 +33,12 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
-#include <iresearch/common/local_file_system.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/crash_handler.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/remap_executable.hpp>
+#include "iresearch/io/files/local_file_system.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/system/crash_handler.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/system/remap_executable.hpp"
 #include <string>
 #include <string_view>
 #include <yaclib/log.hpp>

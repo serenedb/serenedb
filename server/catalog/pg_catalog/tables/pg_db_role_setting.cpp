@@ -21,14 +21,14 @@
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/catalog/catalog_entry/database_entry.hpp>
-#include <iresearch/catalog/catalog_entry/role_entry.hpp>
-#include <iresearch/main/settings.hpp>
+#include "server/catalog/entry/database.hpp"
+#include "server/catalog/entry/role.hpp"
+#include "server/session/settings/settings.hpp"
 #include <iterator>
 #include <string_view>
 
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/array_table.hpp"
 
 namespace sdb::pg {
 namespace {

@@ -1,10 +1,10 @@
-#include "iresearch/formats/value_codecs.hpp"
+#include "server/formats/values/codecs.hpp"
 
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/main/config.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/database/config.hpp"
 
 #include <absl/strings/match.h>
 

@@ -1,6 +1,6 @@
-#include "iresearch/postgres/postgres_aws.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database.hpp"
+#include "server/remote/postgres/aws.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/database.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
@@ -9,10 +9,10 @@
 
 #include <stdexcept>
 
-#include "iresearch/parser/keyword_helper.hpp"
+#include "server/parser/keyword_helper.hpp"
 
-#include "iresearch/postgres/postgres_secrets.hpp"
-#include "iresearch/postgres/postgres_utils.hpp"
+#include "server/remote/postgres/secrets.hpp"
+#include "server/remote/postgres/utils.hpp"
 
 namespace duckdb {
 

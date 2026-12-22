@@ -7,11 +7,11 @@
 
 #pragma once
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include <string>
 #include <vector>
-#include "iresearch/planner/column_binding_map.hpp"
+#include "server/planner/column_binding_map.hpp"
 
 namespace duckdb {
 

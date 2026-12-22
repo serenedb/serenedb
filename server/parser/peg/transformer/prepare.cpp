@@ -1,5 +1,5 @@
-#include "iresearch/parser/statement/prepare_statement.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "server/parser/statement/prepare.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
 
 #include <absl/strings/str_cat.h>
 

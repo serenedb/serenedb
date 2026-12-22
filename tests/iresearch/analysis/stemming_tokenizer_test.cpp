@@ -21,12 +21,12 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/stemming_tokenizer.hpp>
-#include <iresearch/analysis/token_batch.hpp>
+#include "iresearch/analysis/stemming_tokenizer.hpp"
+#include "iresearch/analysis/token_batch.hpp"
 
 #include "gtest/gtest.h"
-#include "test_resources.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 

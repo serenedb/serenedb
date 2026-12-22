@@ -25,7 +25,7 @@
 #include <thread>
 #include <vector>
 
-#include "server/utils/striped_counters.h"
+#include "server/session/progress/striped_counters.hpp"
 
 namespace {
 

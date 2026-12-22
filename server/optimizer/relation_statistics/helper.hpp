@@ -9,9 +9,9 @@
 #pragma once
 
 #include <optional>
-#include "iresearch/optimizer/relation_statistics/relation_statistics.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/optimizer/relation_statistics/relation_statistics.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 

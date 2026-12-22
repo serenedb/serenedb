@@ -1,4 +1,4 @@
-#include "iresearch/iceberg/function/ducklake/ducklake_column_stats.hpp"
+#include "server/remote/iceberg/ducklake/column_stats.hpp"
 
 namespace duckdb {
 

@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/sql_oracle.h"
+#include "tests/server/function/search/sql_oracle.hpp"
 
 #include <gtest/gtest.h>
 
 #include <format>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/database/engine.hpp"
+#include "server/database/runtime.hpp"
 #include <unordered_map>
 
 namespace sdb::test {

@@ -1,15 +1,15 @@
-#include "iresearch/common/arrow/arrow_appender.hpp"
-#include "iresearch/common/arrow/arrow_type_extension.hpp"
-#include "iresearch/common/arrow/arrow_buffer.hpp"
+#include "server/formats/arrow/appender.hpp"
+#include "server/formats/arrow/type_extension.hpp"
+#include "server/formats/arrow/buffer.hpp"
 #include <vector>
 #include <array>
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/uuid.hpp"
-#include "iresearch/function/table/arrow.hpp"
-#include "iresearch/common/arrow/appender/append_data.hpp"
-#include "iresearch/common/arrow/appender/list.hpp"
-#include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
-#include "iresearch/main/config.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "server/formats/arrow/scan.hpp"
+#include "server/formats/arrow/appender/append_data.hpp"
+#include "server/formats/arrow/appender/list.hpp"
+#include "server/formats/arrow/table_schema.hpp"
+#include "server/database/config.hpp"
 
 namespace duckdb {
 

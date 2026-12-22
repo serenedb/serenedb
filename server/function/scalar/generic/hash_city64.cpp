@@ -18,18 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/hash.h"
+#include "server/function/scalar/generic/hash_city64.hpp"
 
 #include <absl/hash/internal/city.h>
 
 #include <bit>
 #include <cstdint>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/vector/flat.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <string_view>
 #include <vector>
 

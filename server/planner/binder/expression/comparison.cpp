@@ -1,19 +1,19 @@
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/enums/sql_compatibility.hpp"
-#include "iresearch/function/scalar/row_comparison.hpp"
-#include "iresearch/parser/expression/comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_parameter_expression.hpp"
-#include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/catalog/catalog_entry/collate_catalog_entry.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/session/settings/sql_compatibility.hpp"
+#include "server/function/scalar/comparison/row_comparison.hpp"
+#include "server/parser/expression/comparison.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/parameter.hpp"
+#include "server/planner/expression_binder.hpp"
+#include "server/catalog/entry/collate.hpp"
 
 #include "iresearch/function/scalar/string_functions.hpp"
 
-#include "iresearch/common/types/decimal.hpp"
-#include "iresearch/planner/collation_binding.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "server/planner/collation_binding.hpp"
 
 #include <absl/strings/str_cat.h>
 

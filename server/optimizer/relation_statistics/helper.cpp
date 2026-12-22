@@ -1,8 +1,8 @@
-#include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
+#include "server/optimizer/relation_statistics/helper.hpp"
 
-#include "iresearch/planner/expression/list.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/list.hpp"
+#include "server/planner/expression/list.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/list.hpp"
 
 #include <math.h>
 

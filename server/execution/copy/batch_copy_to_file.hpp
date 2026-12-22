@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/filename_pattern.hpp"
-#include "iresearch/execution/operator/persistent/copy_output_gate.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/function/copy_function.hpp"
-#include "iresearch/parser/parsed_data/copy_info.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/formats/multi_file/filename_pattern.hpp"
+#include "server/execution/copy/output_gate.hpp"
+#include "server/execution/operator.hpp"
+#include "server/function/copy_function.hpp"
+#include "server/parser/parsed_data/copy_info.hpp"
 
 namespace duckdb {
 struct FixedRawBatchData;

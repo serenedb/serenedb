@@ -1,11 +1,11 @@
-#include "iresearch/parser/statement/set_statement.hpp"
+#include "server/parser/statement/set.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/catalog/catalog_search_path.hpp"
+#include "server/catalog/search_path.hpp"
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/keyword_helper.hpp"
 
 namespace duckdb {
 

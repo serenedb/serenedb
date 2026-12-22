@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/helper/physical_set_variable.hpp"
-#include "iresearch/main/client_config.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
+#include "server/execution/command/set_variable.hpp"
+#include "server/session/client_config.hpp"
+#include "server/execution/plan_generator.hpp"
 
 namespace duckdb {
 

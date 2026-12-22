@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/schema/physical_create_job.hpp"
+#include "server/execution/command/create_job.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
+#include "server/catalog/catalog.hpp"
 
 namespace duckdb {
 

@@ -22,13 +22,13 @@
 
 #include <absl/strings/match.h>
 
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 #include "iresearch/formats/column/internal/gather_arms.hpp"
-#include "iresearch/formats/column/variant_column_reader.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/formats/column/variant_reader.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 namespace {

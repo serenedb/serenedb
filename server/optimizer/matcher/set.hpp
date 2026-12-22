@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 
 #include <absl/cleanup/cleanup.h>
 

@@ -23,8 +23,8 @@
 #include <cstdint>
 #include <span>
 
-#include "iresearch/search/detail/boolean_planner.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
+#include "iresearch/search/boolean/planner.hpp"
+#include "iresearch/search/bitset/with_mask.hpp"
 
 namespace irs::detail::builder {
 

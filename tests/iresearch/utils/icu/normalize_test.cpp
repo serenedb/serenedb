@@ -22,10 +22,10 @@
 #include <util/utf.h>
 
 #include <fstream>
-#include <iresearch/icu/text/text_casing.hpp>
-#include <iresearch/icu/text/text_normalizer.hpp>
-#include <iresearch/utils/utf8_character_utils.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/utils/icu/casing.hpp"
+#include "iresearch/utils/icu/normalizer.hpp"
+#include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <iterator>
 #include <magic_enum/magic_enum.hpp>
 #include <random>
@@ -34,7 +34,7 @@
 #include <string_view>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

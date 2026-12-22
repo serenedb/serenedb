@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/catalog_type.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/catalog/type.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/hash.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/hash.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

@@ -21,10 +21,10 @@
 #pragma once
 
 #include <array>
-#include <iresearch/main/database.hpp>
+#include "server/database/database.hpp"
 #include <string_view>
 
-#include "otel/model.h"
+#include "server/formats/otlp/model.hpp"
 
 namespace sdb::connector {
 

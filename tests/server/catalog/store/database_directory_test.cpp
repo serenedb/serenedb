@@ -28,17 +28,17 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <iterator>
-#include <store/simulated_object_store.hpp>
+#include "tests/iresearch/io/files/simulated_object_store.hpp"
 #include <string>
 #include <thread>
 #include <vector>
 
-#include "backup/pg_control.h"
-#include "catalog/database_directory.h"
+#include "server/storage/backup/pg_control.hpp"
+#include "server/catalog/store/database_directory.hpp"
 
 namespace sdb::catalog {
 namespace {

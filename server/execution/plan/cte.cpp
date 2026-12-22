@@ -1,9 +1,9 @@
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/execution/operator/scan/physical_column_data_scan.hpp"
-#include "iresearch/execution/operator/set/physical_cte.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/parallel/pipeline_broadcast_exchange.hpp"
-#include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/scan/column_data_scan.hpp"
+#include "server/execution/set/cte.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/execution/pipeline/broadcast_exchange.hpp"
+#include "server/planner/operator/materialized_cte.hpp"
 
 namespace duckdb {
 

@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/variant_visitor.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/variant/visitor.hpp"
+#include "iresearch/types/value.hpp"
 
 namespace duckdb {
 

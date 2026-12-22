@@ -7,16 +7,16 @@
 #include <cstring>
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/types/geometry_crs.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/pg/copy_binary.hpp"
-#include "iresearch/pg/protocol.hpp"
-#include "iresearch/pg/serialize.hpp"
-#include "iresearch/postgres/postgres_connection.hpp"
+#include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/session/client_context.hpp"
+#include "server/formats/binary/header.hpp"
+#include "server/network/pg/protocol.hpp"
+#include "server/formats/values/serialize.hpp"
+#include "server/remote/postgres/connection.hpp"
 
 namespace duckdb {
 

@@ -46,9 +46,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <deque>
-#include <iresearch/analysis/text/dict/stem_cache.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/utils/snowball_stemmer.hpp>
+#include "iresearch/analysis/dict/stem_cache.hpp"
+#include "server/database/engine.hpp"
+#include "iresearch/analysis/snowball_stemmer.hpp"
 #include <map>
 #include <memory>
 #include <numeric>

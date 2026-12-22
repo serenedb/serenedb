@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/compression.hpp"
+#include "iresearch/utils/compression/compression.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -28,14 +28,14 @@
 #include <array>
 #include <bit>
 #include <cstring>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/formats/block_codecs.hpp>
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <string_view>
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::compression {
 namespace {

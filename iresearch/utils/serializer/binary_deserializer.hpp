@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/encoding_util.hpp"
-#include "iresearch/common/serializer/read_stream.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
+#include "iresearch/utils/serializer/read_stream.hpp"
 
 namespace duckdb {
 

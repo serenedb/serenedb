@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/sorting/row_order_check.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/row/tuple_data_collection.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "server/execution/sort/row_order_check.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/collection/tuple_data_collection.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
 
 #include <absl/numeric/int128.h>

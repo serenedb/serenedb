@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/index/term_dict_ranges.hpp"
+#include "iresearch/formats/index/term_dict/ranges.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -28,8 +28,8 @@
 #include <optional>
 #include <vector>
 
-#include "iresearch/formats/index/term_dict_cursor.hpp"
-#include "iresearch/index/segment_reader.hpp"
+#include "iresearch/formats/index/term_dict/cursor.hpp"
+#include "iresearch/index/segment/reader.hpp"
 
 namespace irs::term_dict {
 namespace {

@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/common/enums/joinref_type.hpp"
-#include "iresearch/common/enums/order_type.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/tableref.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/planner/join_type.hpp"
+#include "server/parser/joinref_type.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/tableref.hpp"
 #include <vector>
 
 namespace duckdb {

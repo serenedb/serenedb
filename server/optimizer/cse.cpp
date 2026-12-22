@@ -1,11 +1,11 @@
-#include "iresearch/optimizer/cse_optimizer.hpp"
+#include "server/optimizer/cse.hpp"
 
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/binder.hpp"
 
 namespace duckdb {
 

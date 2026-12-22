@@ -10,14 +10,14 @@
 #include <stdint.h>
 #include <string>
 
-#include "iresearch/duckdb.hpp"
+#include "server/database/engine.hpp"
 #include "parquet_types.h"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <memory>
 #include <vector>
-#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 namespace duckdb {
 

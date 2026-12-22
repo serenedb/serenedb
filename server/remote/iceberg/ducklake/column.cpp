@@ -1,5 +1,5 @@
-#include "iresearch/iceberg/function/ducklake/ducklake_column.hpp"
-#include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
+#include "server/remote/iceberg/ducklake/column.hpp"
+#include "server/remote/iceberg/ducklake/utils.hpp"
 #include <string>
 
 #include <absl/strings/str_cat.h>

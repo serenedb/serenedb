@@ -1,5 +1,5 @@
 #pragma once
-#include "iresearch/parser/query_node/select_node.hpp"
+#include "server/parser/query_node/select.hpp"
 
 namespace duckdb {
 

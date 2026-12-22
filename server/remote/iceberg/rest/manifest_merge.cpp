@@ -1,17 +1,17 @@
-#include "iresearch/iceberg/catalog/rest/api/iceberg_manifest_merge.hpp"
+#include "server/remote/iceberg/rest/manifest_merge.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/types/uuid.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include <map>
-#include "iresearch/logging/logger.hpp"
+#include "iresearch/utils/log/logger.hpp"
 
-#include "iresearch/iceberg/catalog/rest/api/iceberg_table_update.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
-#include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/iceberg/planning/metadata_io/avro/avro_scan.hpp"
-#include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
+#include "server/remote/iceberg/rest/metadata_update.hpp"
+#include "server/remote/iceberg/catalog/table.hpp"
+#include "server/remote/iceberg/rest/catalog_utils.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/planning/metadata_io/avro_scan.hpp"
+#include "server/remote/iceberg/planning/metadata_io/manifest_reader.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>

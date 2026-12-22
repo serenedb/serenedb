@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/icu/text/text_casing.hpp"
-#include "iresearch/icu/text/text_normalizer.hpp"
+#include "iresearch/utils/icu/casing.hpp"
+#include "iresearch/utils/icu/normalizer.hpp"
 
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include <memory>
-#include "iresearch/storage/shared_object_cache.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
 
 #include <cstddef>
 #include <cstdint>

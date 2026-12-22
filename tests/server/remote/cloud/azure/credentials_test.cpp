@@ -31,18 +31,18 @@
 #include <sys/stat.h>
 
 #include <atomic>
-#include <iresearch/cloud/azure/credentials.hpp>
-#include <iresearch/cloud/json.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/httpfs/azure/config.hpp>
-#include <iresearch/httpfs/azure/store.hpp>
+#include "server/remote/cloud/azure/credentials.hpp"
+#include "iresearch/utils/json/object.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/remote/files/azure/config.hpp"
+#include "server/remote/files/azure/store.hpp"
 #include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
 
-#include "network/http/test_server.h"
-#include "remote/cloud/environment.h"
+#include "tests/server/network/http/test_server.hpp"
+#include "tests/server/remote/cloud/environment.hpp"
 
 namespace irs::azure {
 namespace {

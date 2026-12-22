@@ -1,18 +1,18 @@
-#include "iresearch/common/local_file_system.hpp"
+#include "iresearch/io/files/local_file_system.hpp"
 
-#include "iresearch/common/checksum.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/file_opener.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/memory_mapped_file.hpp"
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/path.hpp"
-#include "iresearch/common/process_util.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/windows.hpp"
+#include "iresearch/utils/hash/checksum.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/files/opener.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/utils/system/process_util.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/system/windows.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/logging/file_system_logger.hpp"
-#include "iresearch/utils/posix.hpp"
+#include "iresearch/io/files/logger.hpp"
+#include "iresearch/utils/system/posix.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -47,7 +47,7 @@
 #include <sys/mount.h>
 #endif
 #else
-#include "iresearch/common/windows_util.hpp"
+#include "iresearch/utils/system/windows_util.hpp"
 
 #include <io.h>
 #include <string>

@@ -1,6 +1,6 @@
-#include "iresearch/common/enums/catalog_type.hpp"
+#include "server/catalog/type.hpp"
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

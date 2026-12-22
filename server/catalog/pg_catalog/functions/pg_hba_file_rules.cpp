@@ -24,8 +24,8 @@
 #include <string_view>
 #include <vector>
 
-#include "network/pg/hba.h"
-#include "pg/catalog/tables/tables.h"
+#include "server/network/pg/auth/hba.hpp"
+#include "server/catalog/system/array_table.hpp"
 
 namespace sdb::pg {
 namespace {

@@ -1,7 +1,7 @@
-#include "iresearch/execution/operator/aggregate/group_limit_bound.hpp"
+#include "server/execution/aggregate/group_limit_bound.hpp"
 
-#include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/execution/operator/aggregate/group_sort_keys.hpp"
+#include "iresearch/utils/sort/key.hpp"
+#include "server/execution/aggregate/group_sort_keys.hpp"
 
 namespace duckdb {
 

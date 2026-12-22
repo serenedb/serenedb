@@ -1,11 +1,11 @@
-#include "iresearch/parser/expression/pattern_expression.hpp"
+#include "server/parser/expression/pattern.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/common/exception/parser_exception.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
 
 namespace duckdb {
 

@@ -1,13 +1,13 @@
-#include "iresearch/function/table/system_functions.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/logging/log_manager.hpp"
-#include "iresearch/logging/log_storage.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/parser/tableref.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/database/logging/log_manager.hpp"
+#include "server/database/logging/log_storage.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/client_data.hpp"
+#include "server/parser/tableref.hpp"
 
 namespace duckdb {
 

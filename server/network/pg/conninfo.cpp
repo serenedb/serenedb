@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/pg/conninfo.hpp"
+#include "server/network/pg/conninfo.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/random/internal/pcg_engine.h>
@@ -37,10 +37,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/shuffle.hpp>
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/shuffle.hpp"
 #include <optional>
 #include <string>
 

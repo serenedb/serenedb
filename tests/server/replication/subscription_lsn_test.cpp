@@ -21,7 +21,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <iresearch/pg/types/pg_lsn.hpp>
+#include "server/function/types/pg_lsn.hpp"
 #include <optional>
 
 namespace sdb {

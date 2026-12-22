@@ -1,4 +1,4 @@
-#include "iresearch/common/types/variant/variant_binary_decoder.hpp"
+#include "iresearch/types/variant/binary_decoder.hpp"
 
 #include <string.h>
 

@@ -1,8 +1,8 @@
-#include "iresearch/iceberg/planning/deletes/iceberg_equality_delete_fast_filter.hpp"
+#include "server/remote/iceberg/planning/equality_delete_fast_filter.hpp"
 
 #include <map>
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/session/client_context.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

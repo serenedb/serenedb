@@ -22,10 +22,10 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <iresearch/common/message_buffer.hpp>
-#include <iresearch/pg/protocol.hpp>
-#include <iresearch/pg/wire.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "server/network/pg/protocol.hpp"
+#include "server/network/pg/wire.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include <string>
 #include <string_view>
 

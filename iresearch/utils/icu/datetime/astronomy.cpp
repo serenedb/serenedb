@@ -1,6 +1,6 @@
-#include "iresearch/icu/datetime/astronomy.hpp"
+#include "iresearch/utils/icu/datetime/astronomy.hpp"
 
-#include "iresearch/icu/datetime/grego.hpp"
+#include "iresearch/utils/icu/datetime/grego.hpp"
 
 #include <cmath>
 #include <limits>

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/parser/qualified_name.hpp"
+#include "server/execution/operator.hpp"
+#include "server/parser/qualified_name.hpp"
 
 namespace duckdb {
 

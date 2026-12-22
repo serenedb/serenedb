@@ -1,13 +1,13 @@
-#include "iresearch/function/aggregate_state_serialization.hpp"
+#include "server/function/aggregate_state_serialization.hpp"
 
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
-#include "iresearch/common/types/list_segment.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "server/catalog/entry/aggregate_function.hpp"
+#include "server/function/aggregate/list_segment.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
 namespace duckdb {
 

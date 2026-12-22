@@ -1,6 +1,6 @@
-#include "iresearch/common/printer.hpp"
-#include "iresearch/common/windows_util.hpp"
-#include "iresearch/common/windows.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "iresearch/utils/system/windows_util.hpp"
+#include "iresearch/utils/system/windows.hpp"
 
 #include <absl/strings/str_cat.h>
 

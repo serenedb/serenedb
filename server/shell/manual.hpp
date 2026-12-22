@@ -10,7 +10,7 @@
 
 #pragma once
 
-#include "iresearch/shell/shell_state.hpp"
+#include "server/shell/state.hpp"
 #include <functional>
 
 namespace duckdb_shell {

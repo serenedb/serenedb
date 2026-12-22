@@ -10,7 +10,7 @@
 
 #pragma once
 
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 
 #include <absl/strings/match.h>

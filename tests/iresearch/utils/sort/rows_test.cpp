@@ -23,10 +23,10 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/sorting/row_sort.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/value.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/sort/rows.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/types/value.hpp"
 #include <random>
 #include <span>
 #include <string>

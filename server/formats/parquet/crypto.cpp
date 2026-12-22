@@ -1,4 +1,4 @@
-#include "iresearch/parquet/parquet_crypto.hpp"
+#include "server/formats/parquet/crypto.hpp"
 
 #include <openssl/evp.h>
 #include <openssl/rand.h>
@@ -9,21 +9,21 @@
 #include <span>
 #include <utility>
 
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/types/blob.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/blob.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <vector>
-#include "iresearch/function/function.hpp"
-#include "iresearch/parquet/thrift_tools.hpp"
+#include "server/function/function.hpp"
+#include "server/formats/parquet/thrift/tools.hpp"
 
 namespace duckdb {
 class ClientContext;

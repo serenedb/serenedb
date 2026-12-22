@@ -1,15 +1,15 @@
-#include "iresearch/execution/operator/set/physical_cte.hpp"
+#include "server/execution/set/cte.hpp"
 
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 #include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/types/batched_data_collection.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/logging/log_type.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/parallel/meta_pipeline.hpp"
-#include "iresearch/parallel/pipeline.hpp"
-#include "iresearch/parallel/pipeline_broadcast_exchange.hpp"
+#include "server/session/result/batched_data_collection.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/database/logging/log_type.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/execution/pipeline/meta_pipeline.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+#include "server/execution/pipeline/broadcast_exchange.hpp"
 
 namespace duckdb {
 

@@ -30,12 +30,12 @@
 #include <vector>
 
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/search/detail/bitset_build.hpp"
-#include "iresearch/search/detail/exclude_block.hpp"
+#include "iresearch/search/bitset/build.hpp"
+#include "iresearch/search/bitset/exclude_block.hpp"
 #include "iresearch/search/top/admit.hpp"
 #include "iresearch/search/top/pruned_leaf.hpp"
 #include "iresearch/search/top/root.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::top {
 

@@ -29,8 +29,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iresearch/pg/conninfo.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "server/network/pg/conninfo.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <string>
 #include <string_view>
 #include <vector>

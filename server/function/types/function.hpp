@@ -22,16 +22,16 @@
 
 #include <absl/container/btree_map.h>
 
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector_operations/binary_executor.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/function/cast/default_casts.hpp>
-#include <iresearch/function/function_set.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/database.hpp>
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "server/function/set.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/database/database.hpp"
 #include <optional>
 #include <span>
 #include <string_view>

@@ -8,20 +8,20 @@
 
 #pragma once
 
-#include "iresearch/common/arena_containers/arena_ptr.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/utils/containers/arena_ptr.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/identifier.hpp"
 #include <vector>
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/enums/identifier_case_mode.hpp"
-#include "iresearch/parser/parser_options.hpp"
-#include "iresearch/parser/peg/keyword_helper.hpp"
-#include "iresearch/parser/token_iterator.hpp"
-#include "iresearch/parser/peg/parser_packrat.hpp"
-#include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
-#include "iresearch/parser/peg/parsed_grammar.hpp"
-#include "iresearch/parser/peg/transformer/parse_result.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "server/parser/identifier_case_mode.hpp"
+#include "server/parser/options.hpp"
+#include "server/parser/peg/keyword_helper/keyword_helper.hpp"
+#include "server/parser/token_iterator.hpp"
+#include "server/parser/peg/packrat.hpp"
+#include "server/parser/peg/tokenizer/tokenizer.hpp"
+#include "server/parser/peg/parsed_grammar.hpp"
+#include "server/parser/peg/transformer/parse_result.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
 namespace duckdb {
 class ClientContext;

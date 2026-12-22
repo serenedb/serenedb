@@ -1,15 +1,15 @@
-#include "iresearch/storage/statistics/string_stats.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/statistics/string.hpp"
+#include "iresearch/types/value.hpp"
 
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
-#include "iresearch/common/types/blob.hpp"
-#include "iresearch/storage/statistics/stats_writer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/types/blob.hpp"
+#include "iresearch/types/statistics/writer.hpp"
 
 #include <absl/strings/str_cat.h>
 

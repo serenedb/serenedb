@@ -1,14 +1,14 @@
-#include "iresearch/optimizer/outer_join_simplification.hpp"
+#include "server/optimizer/outer_join_simplification.hpp"
 
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/planner/operator/list.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "server/planner/operator/list.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/iterator.hpp"
 
 namespace duckdb {
 

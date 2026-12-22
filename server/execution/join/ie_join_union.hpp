@@ -5,10 +5,10 @@
 //
 //===----------------------------------------------------------------------===//
 #pragma once
-#include "iresearch/execution/operator/join/physical_range_join.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/column/column_data_scan_states.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
+#include "server/execution/join/range_join.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/collection/column_data_scan_states.hpp"
+#include "iresearch/vector/flat.hpp"
 
 namespace duckdb {
 

@@ -21,14 +21,14 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/storage/statistics/base_statistics.hpp>
-#include <iresearch/storage/statistics/distinct_statistics.hpp>
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/distinct.hpp"
 #include <memory>
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/formats/column/column_writer.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/writer.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"

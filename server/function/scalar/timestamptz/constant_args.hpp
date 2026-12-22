@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector/constant_vector.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/constant.hpp"
 
 #include <string_view>
 

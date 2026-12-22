@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/array_ptr.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/table_filter.hpp"
+#include "iresearch/utils/containers/array_ptr.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/filter/table_filter.hpp"
 
 namespace duckdb {
 class ExpressionExecutor;

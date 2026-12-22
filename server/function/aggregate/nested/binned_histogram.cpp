@@ -1,14 +1,14 @@
-#include "iresearch/core_functions/aggregate/histogram_helpers.hpp"
+#include "server/function/aggregate/histogram_helpers.hpp"
 #include "iresearch/core_functions/aggregate/nested_functions.hpp"
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/function/scalar/nested_functions.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/function/scalar/nested_functions.hpp"
+#include "server/planner/expression/aggregate.hpp"
 
 #include <absl/algorithm/container.h>
 

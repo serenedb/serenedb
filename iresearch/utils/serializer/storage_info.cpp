@@ -1,8 +1,8 @@
-#include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/storage/versions/storage_version_names.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/serializer/storage_version_names.hpp"
 
 namespace duckdb {
 constexpr idx_t Storage::MAX_ROW_GROUP_SIZE;

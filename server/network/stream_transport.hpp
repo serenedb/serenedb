@@ -31,11 +31,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/network/stream.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/log.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/network/stream.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/log/log.hpp"
 #include <memory>
 #include <optional>
 #include <span>
@@ -45,15 +45,15 @@
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
 
-#include "network/cancel_registry.h"
-#include "network/cpu_resumer.h"
-#include "network/pg/ident_client.h"
-#include "network/pg/login.h"
-#include "network/pg/tls_peer.h"
-#include "network/proxy_protocol.h"
-#include "network/send_gate.h"
-#include "pg/progress_registry.h"
-#include "server/utils/message_buffer.h"
+#include "server/network/cancel_registry.hpp"
+#include "server/network/cpu_resumer.hpp"
+#include "server/network/pg/auth/ident_client.hpp"
+#include "server/network/pg/auth/login.hpp"
+#include "server/network/pg/auth/tls_peer.hpp"
+#include "server/network/proxy_protocol.hpp"
+#include "server/network/send_gate.hpp"
+#include "server/session/progress/registry.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace sdb::network {
 

@@ -1,12 +1,12 @@
-#include "iresearch/optimizer/row_number_rewriter.hpp"
+#include "server/optimizer/row_number_rewriter.hpp"
 
-#include "iresearch/planner/operator/logical_distinct.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_insert.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
-#include "iresearch/optimizer/column_binding_replacer.hpp"
-#include "iresearch/planner/operator/logical_window.hpp"
+#include "server/planner/operator/distinct.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/insert.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/window.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
+#include "server/planner/operator/window.hpp"
 
 #include <absl/algorithm/container.h>
 

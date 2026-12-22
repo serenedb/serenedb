@@ -1,5 +1,5 @@
-#include "iresearch/postgres/postgres_oauth.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/remote/postgres/oauth.hpp"
+#include "server/session/client_context.hpp"
 
 #include <cstdlib>
 #include <string>

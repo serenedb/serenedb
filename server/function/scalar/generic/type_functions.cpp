@@ -1,11 +1,11 @@
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/parser/expression/type_expression.hpp"
-#include "iresearch/parser/unbound_type.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/planner/binder.hpp"
+#include "server/parser/expression/type.hpp"
+#include "server/parser/unbound_type.hpp"
+#include "server/execution/expression/executor.hpp"
 
 namespace duckdb {
 

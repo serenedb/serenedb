@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/logical_operator.hpp>
+#include "server/planner/binder.hpp"
+#include "server/planner/operator/operator.hpp"
 #include <memory>
 
-#include "connector/optimizer/plan_index.h"
+#include "server/optimizer/search/plan_index.hpp"
 
 namespace sdb::optimizer {
 

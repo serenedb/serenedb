@@ -26,20 +26,20 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/vector_size.hpp>
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/vector/size.hpp"
 #include <limits>
 #include <span>
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/bitpack.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/prefix_sum.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compression/bitpack.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/bits/prefix_sum.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 namespace irs::codecs::numeric {
 

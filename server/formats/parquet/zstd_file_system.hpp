@@ -11,10 +11,10 @@
 #include <stdint.h>
 #include <string>
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/common/compressed_file_system.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "server/database/engine.hpp"
+#include "server/database/files/compressed_file_system.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include <memory>
 
 namespace duckdb {

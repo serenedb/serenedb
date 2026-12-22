@@ -1,14 +1,14 @@
-#include "iresearch/common/gzip_file_system.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/formats/block_codecs.hpp"
+#include "server/database/files/gzip_file_system.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
 
 #define ZLIB_CONST
 #include <zlib.h>
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "iresearch/types/limits.hpp"
+#include "server/session/client_context.hpp"
 
 #include <absl/strings/str_cat.h>
 

@@ -10,7 +10,7 @@
 #include <cstring>
 #include <limits>
 
-#include "iresearch/common/assert.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 
 //======================================================================================================================
 // Allocator

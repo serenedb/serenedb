@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/command.hpp>
+#include "server/database/runtime.hpp"
+#include "server/app/command_registry.hpp"
 #include <string_view>
 
-#include "app/embedded.h"
-#include "engine_context.h"
-#include "host.hpp"
-#include "tests_shared.hpp"
+#include "server/app/embedded.hpp"
+#include "tests/server/engine_context.hpp"
+#include "tests/iresearch/host.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace sdb::test {
 namespace {

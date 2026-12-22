@@ -10,12 +10,12 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 #include <vector>
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/parser/result_modifier.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "server/parser/result_modifier.hpp"
+#include "server/parser/keyword_helper.hpp"
 
 namespace duckdb {
 

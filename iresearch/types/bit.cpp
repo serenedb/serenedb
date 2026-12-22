@@ -1,11 +1,11 @@
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types/bit.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/bit.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>

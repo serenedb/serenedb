@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/tsdictionary.h"
+#include "server/catalog/tokenizer/tsdictionary.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -30,44 +30,44 @@
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
-#include <iresearch/analysis/classification_tokenizer.hpp>
-#include <iresearch/analysis/collation_tokenizer.hpp>
-#include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/analysis/filter_tokens_tokenizer.hpp>
-#include <iresearch/analysis/geo_tokenizer.hpp>
-#include <iresearch/analysis/html_strip_tokenizer.hpp>
-#include <iresearch/analysis/icu_text_tokenizer.hpp>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/analysis/multi_delimited_tokenizer.hpp>
-#include <iresearch/analysis/nearest_neighbors_tokenizer.hpp>
-#include <iresearch/analysis/ngram_tokenizer.hpp>
-#include <iresearch/analysis/normalizing_tokenizer.hpp>
-#include <iresearch/analysis/path_hierarchy_tokenizer.hpp>
-#include <iresearch/analysis/pattern_tokenizer.hpp>
-#include <iresearch/analysis/pipeline_tokenizer.hpp>
-#include <iresearch/analysis/solr_synonyms_tokenizer.hpp>
-#include <iresearch/analysis/sparse_ngram_tokenizer.hpp>
-#include <iresearch/analysis/split_by_non_alpha_tokenizer.hpp>
-#include <iresearch/analysis/stemming_tokenizer.hpp>
-#include <iresearch/analysis/stopwords_tokenizer.hpp>
-#include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/analysis/union_tokenizer.hpp>
-#include <iresearch/analysis/wildcard_tokenizer.hpp>
-#include <iresearch/analysis/wordnet_synonyms_tokenizer.hpp>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/icu/text/text_normalizer.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/attribute_provider.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/locale_serde.hpp>
-#include <iresearch/utils/misc.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/snowball_stemmer.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/analysis/classification_tokenizer.hpp"
+#include "iresearch/analysis/collation_tokenizer.hpp"
+#include "iresearch/analysis/delimited_tokenizer.hpp"
+#include "iresearch/analysis/filter_tokens_tokenizer.hpp"
+#include "iresearch/analysis/geo_tokenizer.hpp"
+#include "iresearch/analysis/html_strip_tokenizer.hpp"
+#include "iresearch/analysis/icu_text_tokenizer.hpp"
+#include "iresearch/analysis/keyword_tokenizer.hpp"
+#include "iresearch/analysis/multi_delimited_tokenizer.hpp"
+#include "iresearch/analysis/nearest_neighbors_tokenizer.hpp"
+#include "iresearch/analysis/ngram_tokenizer.hpp"
+#include "iresearch/analysis/normalizing_tokenizer.hpp"
+#include "iresearch/analysis/path_hierarchy_tokenizer.hpp"
+#include "iresearch/analysis/pattern_tokenizer.hpp"
+#include "iresearch/analysis/pipeline_tokenizer.hpp"
+#include "iresearch/analysis/solr_synonyms_tokenizer.hpp"
+#include "iresearch/analysis/sparse_ngram_tokenizer.hpp"
+#include "iresearch/analysis/split_by_non_alpha_tokenizer.hpp"
+#include "iresearch/analysis/stemming_tokenizer.hpp"
+#include "iresearch/analysis/stopwords_tokenizer.hpp"
+#include "iresearch/analysis/text_tokenizer.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/analysis/union_tokenizer.hpp"
+#include "iresearch/analysis/wildcard_tokenizer.hpp"
+#include "iresearch/analysis/wordnet_synonyms_tokenizer.hpp"
+#include "server/catalog/catalog.hpp"
+#include "iresearch/utils/icu/normalizer.hpp"
+#include "iresearch/index/features.hpp"
+#include "server/database/database.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/icu/locale_serde.hpp"
+#include "iresearch/utils/misc.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/analysis/snowball_stemmer.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
@@ -80,12 +80,12 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/entry/tokenizer.h"
-#include "connector/functions/tokenizer_functions.h"
-#include "pg/option_help.h"
-#include "pg/options_parser.h"
-#include "pg/tokenizer_options.h"
-#include "search/search_analyzer_impl.h"
+#include "server/catalog/entry/tokenizer.hpp"
+#include "server/function/search/tokenizer_functions.hpp"
+#include "server/catalog/tokenizer/option_help.hpp"
+#include "server/catalog/tokenizer/options_parser.hpp"
+#include "server/catalog/tokenizer/options.hpp"
+#include "server/catalog/tokenizer/features.hpp"
 
 namespace sdb::pg {
 namespace {

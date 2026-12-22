@@ -1,9 +1,9 @@
 #include "iresearch/function/scalar/string_functions.hpp"
 
-#include "iresearch/common/hive_partitioning.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/vector/vector_writer.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "server/formats/multi_file/hive_partitioning.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 #include <absl/strings/str_cat.h>
 

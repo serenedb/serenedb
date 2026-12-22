@@ -21,7 +21,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdlib>
-#include <iresearch/utils/command.hpp>
+#include "server/app/command_registry.hpp"
 #include <string_view>
 
 #include "gtest_command.h"

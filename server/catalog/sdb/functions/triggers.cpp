@@ -1,7 +1,7 @@
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp"
-#include "iresearch/function/table/catalog_listing.hpp"
-#include "iresearch/main/attached_database.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/trigger.hpp"
+#include "server/function/table/catalog_listing.hpp"
+#include "server/database/attached_database.hpp"
 
 #include <magic_enum/magic_enum.hpp>
 

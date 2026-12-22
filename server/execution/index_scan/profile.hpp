@@ -23,17 +23,17 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/explain_value.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/time_point.hpp>
-#include <iresearch/index/index_source.hpp>
-#include <iresearch/main/profiler/profiling_node.hpp>
-#include <iresearch/search/filters/query_profile.hpp>
+#include "server/execution/explain/value.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/system/time_point.hpp"
+#include "server/execution/index_scan/source/index_source.hpp"
+#include "server/session/profiler/profiling_node.hpp"
+#include "iresearch/search/filters/query_profile.hpp"
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "connector/search_filter_printer.hpp"
+#include "server/optimizer/search/filter_printer.hpp"
 
 namespace sdb::connector {
 

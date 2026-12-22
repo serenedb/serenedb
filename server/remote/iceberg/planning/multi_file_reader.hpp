@@ -9,18 +9,18 @@
 #pragma once
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/common/types/batched_data_collection.hpp"
-#include "iresearch/common/multi_file/multi_file_data.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "server/session/result/batched_data_collection.hpp"
+#include "server/formats/multi_file/data.hpp"
 #include <list>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/planner/table_filter.hpp"
+#include "server/planner/filter/table_filter.hpp"
 
-#include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
-#include "iresearch/iceberg/planning/deletes/iceberg_equality_delete_fast_filter.hpp"
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
-#include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
+#include "server/remote/iceberg/planning/multi_file_list.hpp"
+#include "server/remote/iceberg/planning/equality_delete_fast_filter.hpp"
+#include "server/remote/iceberg/utils.hpp"
+#include "server/remote/iceberg/planning/metadata_io/manifest_reader.hpp"
 
 namespace duckdb {
 

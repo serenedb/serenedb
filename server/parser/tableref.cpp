@@ -1,8 +1,8 @@
-#include "iresearch/parser/tableref.hpp"
+#include "server/parser/tableref.hpp"
 
-#include "iresearch/common/printer.hpp"
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "server/parser/keyword_helper.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <magic_enum/magic_enum.hpp>

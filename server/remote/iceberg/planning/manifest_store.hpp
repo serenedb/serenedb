@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/iceberg/planning/scan_plan/iceberg_scan_plan_context.hpp"
-#include "iresearch/iceberg/planning/iceberg_manifest_read_state.hpp"
-#include "iresearch/iceberg/planning/metadata_io/manifest/bound_iceberg_manifest_entry.hpp"
+#include "server/remote/iceberg/planning/scan_plan_context.hpp"
+#include "server/remote/iceberg/planning/manifest_read_state.hpp"
+#include "server/remote/iceberg/planning/metadata_io/bound_manifest_entry.hpp"
 
 namespace duckdb {
 

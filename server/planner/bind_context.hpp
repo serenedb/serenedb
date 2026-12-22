@@ -8,19 +8,19 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/column_index.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/qualified_name_set.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/planner/table_binding.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/catalog/catalog.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/types/column_index.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/qualified_name_set.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/expression_binder.hpp"
+#include "server/planner/table_binding.hpp"
 
 namespace duckdb {
 class Binder;

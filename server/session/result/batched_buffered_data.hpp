@@ -10,9 +10,9 @@
 
 #include "iresearch/parallel/interrupt.hpp"
 #include <absl/base/thread_annotations.h>
-#include "iresearch/common/vector_size.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/main/buffered_data/simple_buffered_data.hpp"
+#include "iresearch/vector/size.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/session/result/simple_buffered_data.hpp"
 #include <map>
 #include <utility>
 #include <vector>

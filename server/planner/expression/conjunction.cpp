@@ -1,6 +1,6 @@
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/parser/expression/conjunction_expression.hpp"
-#include "iresearch/parser/expression_util.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/parser/expression/conjunction.hpp"
+#include "server/parser/expression_util.hpp"
 
 namespace duckdb {
 

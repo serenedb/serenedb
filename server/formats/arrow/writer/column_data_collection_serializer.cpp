@@ -1,8 +1,8 @@
-#include "iresearch/arrow/writer/column_data_collection_serializer.hpp"
+#include "server/formats/arrow/writer/column_data_collection_serializer.hpp"
 
-#include "iresearch/common/arrow/arrow_appender.hpp"
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "server/formats/arrow/appender.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 
 #include <cstring>
 #include <utility>

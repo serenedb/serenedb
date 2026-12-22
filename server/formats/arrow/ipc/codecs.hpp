@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <absl/synchronization/mutex.h>
 #include <optional>
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/formats/arrow_ipc.hpp"
-#include "iresearch/formats/block_codecs.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/formats/arrow/ipc/metadata.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
 
 namespace duckdb {
 

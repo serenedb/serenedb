@@ -1,5 +1,5 @@
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/markdown/markdown_reader.hpp"
+#include "server/formats/markdown/reader.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -8,18 +8,18 @@
 #include <absl/strings/str_split.h>
 #include <absl/synchronization/mutex.h>
 
-#include "iresearch/markdown/markdown_types.hpp"
-#include "iresearch/markdown/markdown_vector_writer.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/multi_file/table_function_multi_file.hpp"
+#include "server/formats/markdown/types.hpp"
+#include "server/formats/markdown/vector_writer.hpp"
+#include "server/catalog/catalog.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/formats/multi_file/table_function.hpp"
 #include <optional>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/formats/pushed_filters.hpp"
-#include "iresearch/formats/row_input.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/parser/parsed_data/create_table_function_info.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/formats/pushed_filters.hpp"
+#include "server/formats/rows/input.hpp"
+#include "server/function/table_function.hpp"
+#include "server/parser/parsed_data/create_table_function_info.hpp"
 
 namespace duckdb {
 

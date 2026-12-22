@@ -20,13 +20,13 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iresearch/core_functions/array_kernels.hpp>
-#include <iresearch/index/vector_distance.hpp>
-#include <iresearch/index/vector_kernels.hpp>
+#include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
 #include <random>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

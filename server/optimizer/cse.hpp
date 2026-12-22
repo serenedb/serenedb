@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/optimizer/rule.hpp"
-#include "iresearch/parser/expression_map.hpp"
-#include "iresearch/planner/logical_operator_visitor.hpp"
+#include "server/optimizer/rule.hpp"
+#include "server/parser/expression_map.hpp"
+#include "server/planner/operator/visitor.hpp"
 
 namespace duckdb {
 class Binder;

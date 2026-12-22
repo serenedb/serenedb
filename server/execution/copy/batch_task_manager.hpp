@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include "iresearch/parallel/interrupt.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 #include <queue>
 
 namespace duckdb {

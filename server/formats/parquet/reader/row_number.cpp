@@ -1,11 +1,11 @@
-#include "iresearch/parquet/reader/row_number_column_reader.hpp"
+#include "server/formats/parquet/reader/row_number.hpp"
 
-#include "iresearch/parquet/parquet_reader.hpp"
-#include "iresearch/common/enums/filter_propagate_result.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "server/formats/parquet/reader.hpp"
+#include "iresearch/types/statistics/propagate_result.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {

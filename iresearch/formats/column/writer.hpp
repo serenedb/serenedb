@@ -24,15 +24,15 @@
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/types/vector_cache.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/storage/statistics/distinct_statistics.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/types/statistics/distinct.hpp"
 #include <memory>
 #include <optional>
 #include <span>
@@ -40,13 +40,13 @@
 
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/internal/write_context.hpp"
 #include "iresearch/formats/column/list_ingest.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/index/merge/merge_memory.hpp"
-#include "iresearch/types.hpp"
+#include "iresearch/index/merge/memory.hpp"
+#include "iresearch/utils/basic_types.hpp"
 
 namespace irs {
 

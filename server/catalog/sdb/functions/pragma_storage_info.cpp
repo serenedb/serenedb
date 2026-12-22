@@ -1,16 +1,16 @@
-#include "iresearch/function/table/system_functions.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/index_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/parser/qualified_name.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/parser/qualified_name.hpp"
 
 #include <absl/synchronization/mutex.h>
-#include "iresearch/execution/partition_info.hpp"
+#include "server/execution/partition_info.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/storage/table_storage_info.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/common/enums/column_segment_info_scan_type.hpp"
+#include "server/catalog/table_storage_info.hpp"
+#include "server/planner/binder.hpp"
+#include "server/catalog/column_segment_info_scan_type.hpp"
 
 namespace duckdb {
 

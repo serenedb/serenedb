@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/arrow/arrow_wrapper.hpp"
+#include "server/formats/arrow/wrapper.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
+#include "server/formats/arrow/table_schema.hpp"
 #include <mutex>
 
 namespace duckdb {

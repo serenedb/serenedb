@@ -22,18 +22,18 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/analysis/tokenizer_pool.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/standard_entry.hpp>
-#include <iresearch/parser/parsed_data/create_tokenizer_info.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "server/catalog/tokenizer/pool.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/standard_entry.hpp"
+#include "server/parser/parsed_data/create_tokenizer_info.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <memory>
 #include <string>
 #include <string_view>
 
-#include "search/search_analyzer_impl.h"
+#include "server/catalog/tokenizer/features.hpp"
 
 namespace sdb::catalog {
 

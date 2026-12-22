@@ -20,14 +20,14 @@
 
 #pragma once
 
-#include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/main/error_manager.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/function/table_function.hpp"
+#include "server/database/error_manager.hpp"
 
 #include <array>
 #include <atomic>

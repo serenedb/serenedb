@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/parser/statement/create_statement.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/logical_operator.hpp>
+#include "server/catalog/entry/view.hpp"
+#include "server/parser/statement/create.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/operator/operator.hpp"
 
-#include "catalog/entry/search_table.h"
+#include "server/catalog/entry/search_table.hpp"
 
 namespace sdb::connector {
 

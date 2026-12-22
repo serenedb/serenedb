@@ -27,11 +27,11 @@
 #include <utility>
 
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

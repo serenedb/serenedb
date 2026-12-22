@@ -1,11 +1,11 @@
-#include "iresearch/arrow/ipc/codecs.hpp"
+#include "server/formats/arrow/ipc/codecs.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/formats/copy_options.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/formats/copy/options.hpp"
+#include "server/session/client_context.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 
 #include <cstring>

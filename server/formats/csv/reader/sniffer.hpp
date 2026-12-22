@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/execution/operator/csv_scanner/csv_state_machine.hpp"
+#include "server/formats/csv/reader/state_machine.hpp"
 #include <map>
 #include <vector>
-#include "iresearch/execution/operator/csv_scanner/csv_schema.hpp"
-#include "iresearch/formats/csv_sniff.hpp"
-#include "iresearch/execution/operator/csv_scanner/header_value.hpp"
-#include "iresearch/execution/operator/csv_scanner/sniffer/sniff_result.hpp"
+#include "server/formats/csv/reader/schema.hpp"
+#include "server/formats/csv/sniff.hpp"
+#include "server/formats/csv/reader/header_value.hpp"
+#include "server/formats/csv/reader/sniff_result.hpp"
 
 namespace duckdb {
 struct DateTimestampSniffing {

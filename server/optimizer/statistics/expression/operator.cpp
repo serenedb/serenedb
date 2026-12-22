@@ -1,8 +1,8 @@
-#include "iresearch/optimizer/statistics_propagator.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/iterator.hpp"
 
 namespace duckdb {
 

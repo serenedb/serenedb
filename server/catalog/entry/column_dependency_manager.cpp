@@ -1,8 +1,8 @@
-#include "iresearch/catalog/catalog_entry/column_dependency_manager.hpp"
-#include "iresearch/parser/column_definition.hpp"
+#include "server/catalog/entry/column_dependency_manager.hpp"
+#include "server/parser/column_definition.hpp"
 #include <set>
 #include <queue>
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
 
 namespace duckdb {
 

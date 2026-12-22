@@ -20,11 +20,11 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/parser/parser.hpp>
+#include "server/parser/parser.hpp"
 #include <string>
 #include <string_view>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

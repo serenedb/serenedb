@@ -21,10 +21,10 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/random_engine.hpp>
-#include <iresearch/execution/expression_executor_state.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include "iresearch/utils/math/random_engine.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace sdb::connector {
 

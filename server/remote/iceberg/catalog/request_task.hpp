@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/common/error_data.hpp"
+#include "iresearch/utils/error/data.hpp"
 #include <absl/synchronization/mutex.h>
 #include <optional>
 #include <memory>
-#include "iresearch/main/client_context.hpp"
+#include "server/session/client_context.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 
 namespace duckdb {

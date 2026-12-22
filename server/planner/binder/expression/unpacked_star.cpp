@@ -1,8 +1,8 @@
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
-#include "iresearch/parser/expression/operator_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "server/planner/binder.hpp"
+#include "server/parser/expression/star.hpp"
+#include "server/parser/expression/operator.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
 
 namespace duckdb {
 

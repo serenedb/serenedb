@@ -26,8 +26,8 @@
 #include <string_view>
 #include <vector>
 
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/array_table.hpp"
 
 using irs::pg::kText;
 

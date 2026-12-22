@@ -1,9 +1,9 @@
 #pragma once
 
-#include "iresearch/catalog/standard_entry.hpp"
-#include "iresearch/common/enums/trigger_type.hpp"
-#include "iresearch/parser/parsed_data/create_trigger_info.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
+#include "server/catalog/standard_entry.hpp"
+#include "server/catalog/trigger_type.hpp"
+#include "server/parser/parsed_data/create_trigger_info.hpp"
+#include "server/parser/tableref/base_table.hpp"
 
 namespace duckdb {
 

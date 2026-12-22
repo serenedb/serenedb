@@ -26,8 +26,8 @@
 
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/wildcard_utils.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/automaton/wildcard_utils.hpp"
 
 namespace irs {
 

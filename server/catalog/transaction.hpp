@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/transaction/transaction_data.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/session/transaction/data.hpp"
 
 namespace duckdb {
 class Catalog;

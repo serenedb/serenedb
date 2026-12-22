@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/cloud/command.hpp"
+#include "server/remote/cloud/command.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/functional/any_invocable.h>
@@ -35,10 +35,10 @@
 #include <array>
 #include <cerrno>
 #include <cstdlib>
-#include <iresearch/network/await.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/posix.hpp>
+#include "server/network/await.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/system/posix.hpp"
 #include <utility>
 
 extern char** environ;

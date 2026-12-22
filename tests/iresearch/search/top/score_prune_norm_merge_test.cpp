@@ -30,25 +30,25 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/analysis/typed_tokenizer_impl.hpp>
-#include <iresearch/formats/norm_reader_impl.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/norm.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/detail/doc_collector.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/utils/index_utils.hpp>
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/formats/column/norm_reader_impl.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/norm.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/top/doc_collector.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
+#include "iresearch/index/compaction_policy.hpp"
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index/doc_generator.hpp"
-#include "index/index_tests.hpp"
-#include "mock_tokenizer.hpp"
-#include "test_resources.hpp"
-#include "token_sink_utils.hpp"
-#include "utils/write_helpers.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/mock_tokenizer.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
+#include "tests/iresearch/utils/write_helpers.hpp"
 
 namespace {
 

@@ -18,15 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "automaton_filter.hpp"
+#include "iresearch/search/filters/automaton.hpp"
 
 #include <memory>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/multiterm_collector.hpp"
-#include "iresearch/search/filters/all_filter.hpp"
-#include "iresearch/search/filters/filter_visitor.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/terms/multiterm_collector.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/visitor.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
 
 namespace irs {
 

@@ -1,9 +1,9 @@
-#include "iresearch/parser/expression/positional_reference_expression.hpp"
+#include "server/parser/expression/positional_reference.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/hash.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/hash.hpp"
 
 namespace duckdb {
 

@@ -3,10 +3,10 @@
 // Description: This file contains the implementation of different generators
 //===--------------------------------------------------------------------===//
 
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/limits.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/types/limits.hpp"
 
 namespace duckdb {
 

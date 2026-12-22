@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/clickhouse/clickhouse_secrets.hpp"
+#include "server/remote/clickhouse/secrets.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

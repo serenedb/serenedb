@@ -7,15 +7,15 @@
 
 #pragma once
 
-#include "iresearch/common/types/batched_data_collection.hpp"
-#include "iresearch/function/partition_stats.hpp"
+#include "server/session/result/batched_data_collection.hpp"
+#include "server/function/partition_stats.hpp"
 
-#include "iresearch/iceberg/planning/deletes/iceberg_delete_planner.hpp"
-#include "iresearch/iceberg/planning/pruning/iceberg_table_filter.hpp"
-#include "iresearch/iceberg/planning/scan_order/iceberg_scan_order.hpp"
-#include "iresearch/iceberg/planning/scan_plan/iceberg_scan_plan_provider.hpp"
-#include "iresearch/iceberg/planning/scan_plan/iceberg_scan_plan_state.hpp"
-#include "iresearch/iceberg/planning/scan_plan/iceberg_scan_task.hpp"
+#include "server/remote/iceberg/planning/delete_planner.hpp"
+#include "server/remote/iceberg/planning/table_filter.hpp"
+#include "server/remote/iceberg/planning/scan_order.hpp"
+#include "server/remote/iceberg/planning/scan_plan_provider.hpp"
+#include "server/remote/iceberg/planning/scan_plan_state.hpp"
+#include "server/remote/iceberg/planning/scan_task.hpp"
 
 namespace duckdb {
 

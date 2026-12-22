@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/icu/icu-zone-lut.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
 
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/helper.hpp"
 #include <absl/synchronization/mutex.h>
 #include <string>
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/icu/icu-helpers.hpp"
+#include "iresearch/utils/icu/datetime/helpers.hpp"
 
 #include <absl/algorithm/container.h>
 

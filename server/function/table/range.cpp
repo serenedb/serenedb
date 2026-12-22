@@ -1,13 +1,13 @@
-#include "iresearch/function/table/range.hpp"
-#include "iresearch/function/table/summary.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/operator/subtract.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/main/client_config.hpp"
+#include "server/function/table/range.hpp"
+#include "server/function/table/summary.hpp"
+#include "server/function/table_function.hpp"
+#include "server/function/set.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/session/client_config.hpp"
 
 namespace duckdb {
 

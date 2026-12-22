@@ -28,11 +28,11 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/message_buffer.hpp>
-#include <iresearch/pg/conninfo.hpp>
-#include <iresearch/pg/frame_reader.hpp>
-#include <iresearch/pg/handshake.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "server/network/pg/conninfo.hpp"
+#include "server/network/pg/frame_reader.hpp"
+#include "server/network/pg/handshake.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include <memory>
 #include <optional>
 #include <span>

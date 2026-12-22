@@ -9,11 +9,11 @@
 #pragma once
 
 #include <functional>
-#include "iresearch/common/enums/catalog_type.hpp"
+#include "server/catalog/type.hpp"
 #include <optional>
 #include <string>
 #include <vector>
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/value.hpp"
 
 namespace duckdb {
 

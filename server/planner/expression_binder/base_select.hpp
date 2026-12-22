@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/parser/expression_map.hpp"
-#include "iresearch/planner/expression_binder.hpp"
+#include "server/parser/expression_map.hpp"
+#include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
 class BoundColumnRefExpression;

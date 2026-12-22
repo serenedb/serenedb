@@ -23,8 +23,8 @@
 #include <cstdint>
 #include <span>
 
-#include "network/http/api.h"
-#include "network/http/router.h"
+#include "server/network/http/api.hpp"
+#include "server/network/http/router.hpp"
 
 namespace sdb::network::http {
 

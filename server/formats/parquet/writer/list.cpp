@@ -2,24 +2,24 @@
 #include <string>
 #include <utility>
 
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/parquet/writer/list_column_writer.hpp"
-#include "iresearch/parquet/column_writer.hpp"
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/common/types/validity_mask.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/vector/list.hpp"
+#include "server/formats/parquet/writer/list.hpp"
+#include "server/formats/parquet/column_writer.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/vector/vector.hpp"
 #include <memory>
 #include <vector>
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/parquet/parquet_column_schema.hpp"
-#include "iresearch/parquet/parquet_writer.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/formats/parquet/column_schema.hpp"
+#include "server/formats/parquet/writer.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {

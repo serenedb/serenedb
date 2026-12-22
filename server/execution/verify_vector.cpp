@@ -1,8 +1,8 @@
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/execution/operator/helper/physical_verify_vector.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/value_operations/value_operations.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "server/execution/verify_vector.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/value_operations.hpp"
 
 namespace duckdb {
 

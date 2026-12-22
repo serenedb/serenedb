@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/json.h"
+#include "server/function/scalar/json/pg_json.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -26,33 +26,33 @@
 
 #include <array>
 #include <functional>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/json_document.hpp>
-#include <iresearch/common/json_parser_buffers.hpp>
-#include <iresearch/common/json_raw_reader.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector/struct_vector.hpp>
-#include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/execution/expression_executor_state.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
-#include <iresearch/pg/types/json.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/logical_operator.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/parser_buffers.hpp"
+#include "iresearch/utils/json/raw_reader.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/function/table_function.hpp"
+#include "server/parser/parsed_data/create_scalar_function_info.hpp"
+#include "server/function/types/json.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include <limits>
 #include <memory>
 #include <optional>
@@ -62,7 +62,7 @@
 #include <utility>
 #include <vector>
 
-#include "connector/functions/function_alias.h"
+#include "server/function/alias.hpp"
 
 namespace sdb::connector {
 namespace {

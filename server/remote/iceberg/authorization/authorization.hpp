@@ -1,11 +1,11 @@
 #pragma once
 
-#include "iresearch/main/secret/secret.hpp"
-#include "iresearch/http/client.hpp"
+#include "server/catalog/secret/secret.hpp"
+#include "server/network/http/client.hpp"
 
-#include "iresearch/iceberg/iceberg_attach.hpp"
-#include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
-#include "iresearch/iceberg/catalog/rest/api/url_utils.hpp"
+#include "server/remote/iceberg/attach.hpp"
+#include "server/remote/iceberg/rest/catalog_utils.hpp"
+#include "server/remote/iceberg/rest/url_utils.hpp"
 
 namespace duckdb {
 

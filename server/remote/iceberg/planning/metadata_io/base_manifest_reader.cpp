@@ -1,7 +1,7 @@
-#include "iresearch/iceberg/planning/metadata_io/base_manifest_reader.hpp"
+#include "server/remote/iceberg/planning/metadata_io/base_manifest_reader.hpp"
 
-#include "iresearch/common/multi_file/multi_file_states.hpp"
-#include "iresearch/iceberg/planning/metadata_io/avro/avro_scan.hpp"
+#include "server/formats/multi_file/states.hpp"
+#include "server/remote/iceberg/planning/metadata_io/avro_scan.hpp"
 
 namespace duckdb {
 

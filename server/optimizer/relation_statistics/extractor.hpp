@@ -9,8 +9,8 @@
 #pragma once
 
 #include <optional>
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/optimizer/relation_statistics/relation_statistics.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "server/optimizer/relation_statistics/relation_statistics.hpp"
 
 #include <functional>
 

@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/optimizer/compressed_materialization.hpp"
-#include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/operator/logical_aggregate.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
+#include "server/optimizer/compressed_materialization.hpp"
+#include "server/optimizer/optimizer.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/distinct.hpp"
+#include "server/planner/operator/projection.hpp"
 
 namespace duckdb {
 

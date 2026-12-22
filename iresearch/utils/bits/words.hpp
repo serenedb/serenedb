@@ -28,7 +28,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/bit_utils.hpp>
+#include "iresearch/utils/bits/count_zeros.hpp"
 #include <type_traits>
 #include <utility>
 #ifdef __AVX2__
@@ -38,10 +38,10 @@
 #include <arm_sve.h>
 #endif
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 namespace irs {
 

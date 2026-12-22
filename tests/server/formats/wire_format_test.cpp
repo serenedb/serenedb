@@ -19,16 +19,16 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cstdint>
-#include <iresearch/formats/protobuf.hpp>
-#include <iresearch/iceberg/core/expression/iceberg_hash.hpp>
-#include <iresearch/parquet/thrift_compact_reader.hpp>
-#include <iresearch/parquet/thrift_compact_writer.hpp>
-#include <iresearch/parquet/zstd_file_system.hpp>
+#include "server/formats/protobuf.hpp"
+#include "server/remote/iceberg/expression/hash.hpp"
+#include "server/formats/parquet/thrift/compact_reader.hpp"
+#include "server/formats/parquet/thrift/compact_writer.hpp"
+#include "server/formats/parquet/zstd_file_system.hpp"
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

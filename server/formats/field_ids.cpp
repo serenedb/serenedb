@@ -1,8 +1,8 @@
-#include "iresearch/formats/field_ids.hpp"
+#include "server/formats/field_ids.hpp"
 
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 
 #include <absl/algorithm/container.h>

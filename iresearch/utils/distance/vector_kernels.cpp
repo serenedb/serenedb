@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/vector_kernels.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
 
 #if defined(__x86_64__)
 #include <immintrin.h>

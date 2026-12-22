@@ -27,21 +27,21 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/analysis/pattern_tokenizer.hpp>
-#include <iresearch/analysis/split_by_non_alpha_tokenizer.hpp>
-#include <iresearch/analysis/text/case/case.hpp>
-#include <iresearch/analysis/text/classify/block_masks.hpp>
-#include <iresearch/analysis/text/segment/fill.hpp>
-#include <iresearch/analysis/text/words/masks.hpp>
-#include <iresearch/analysis/text/words/split_by_non_alpha.hpp>
-#include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/utils/utf8_character_utils.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/analysis/pattern_tokenizer.hpp"
+#include "iresearch/analysis/split_by_non_alpha_tokenizer.hpp"
+#include "iresearch/utils/icu/segment/case.hpp"
+#include "iresearch/utils/icu/segment/block_masks.hpp"
+#include "iresearch/analysis/segment/fill.hpp"
+#include "iresearch/utils/icu/segment/masks.hpp"
+#include "iresearch/utils/icu/segment/split_by_non_alpha.hpp"
+#include "iresearch/analysis/text_tokenizer.hpp"
+#include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <string>
 #include <vector>
 
 #include "bench_token_sink.h"
-#include "test_resources.hpp"
+#include "tests/iresearch/test_resources.hpp"
 
 namespace {
 

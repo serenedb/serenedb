@@ -19,10 +19,10 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <array>
-#include <iresearch/search/scorers/unscored.hpp>
+#include "iresearch/search/scorers/unscored.hpp"
 
-#include "connector/functions/search.h"
-#include "connector/functions/ts_query_codec.h"
+#include "server/function/search/search.hpp"
+#include "server/function/search/ts_query_codec.hpp"
 #include "gtest/gtest.h"
 
 namespace {

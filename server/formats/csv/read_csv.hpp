@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_buffer_manager.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_file_handle.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/function/scalar/strftime_format.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_file_scanner.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "server/formats/csv/reader/buffer_manager.hpp"
+#include "server/formats/csv/reader/file_handle.hpp"
+#include "server/formats/csv/reader/options.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/scalar/date/strftime_format.hpp"
+#include "server/function/table_function.hpp"
+#include "server/formats/csv/reader/file_scanner.hpp"
 
 namespace duckdb {
 

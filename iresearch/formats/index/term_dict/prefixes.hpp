@@ -29,18 +29,18 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
-#include <iresearch/common/serializer/read_stream.hpp>
-#include <iresearch/common/serializer/write_stream.hpp>
+#include "iresearch/utils/serializer/read_stream.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
 #include <limits>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs::term_dict {
 

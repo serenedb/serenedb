@@ -1,14 +1,14 @@
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/default/default_schemas.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/system/default_schemas.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/catalog/dependency_list.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/parsed_data/create_schema_info.hpp"
-#include "iresearch/catalog/catalog_entry_retriever.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "server/catalog/catalog.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/catalog/dependency_list.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/parsed_data/create_schema_info.hpp"
+#include "server/catalog/entry_retriever.hpp"
+#include "server/catalog/entry/table.hpp"
 
 namespace duckdb {
 

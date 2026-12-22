@@ -1,7 +1,7 @@
-#include "iresearch/parser/statement/delete_statement.hpp"
-#include "iresearch/parser/query_node/delete_query_node.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/parser/statement/delete.hpp"
+#include "server/parser/query_node/delete.hpp"
+#include "server/parser/keyword_helper.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

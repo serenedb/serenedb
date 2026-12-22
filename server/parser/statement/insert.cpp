@@ -1,6 +1,6 @@
-#include "iresearch/parser/statement/insert_statement.hpp"
-#include "iresearch/parser/query_node/insert_query_node.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/parser/statement/insert.hpp"
+#include "server/parser/query_node/insert.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

@@ -8,17 +8,17 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/uhugeint.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/number_text.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/types/number_text.hpp"
 #include "fmt/format.h"
 
 #include <absl/strings/str_cat.h>

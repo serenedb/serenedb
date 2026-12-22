@@ -23,15 +23,15 @@
 #include <algorithm>
 #include <cstddef>
 #include <iostream>
-#include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/search/detail/doc_collector.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/types.hpp>
+#include "iresearch/analysis/delimited_tokenizer.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/search/top/doc_collector.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include <memory>
 #include <span>
 #include <string>
@@ -39,10 +39,10 @@
 #include <utility>
 #include <vector>
 
-#include "index/doc_generator.hpp"
-#include "index/index_tests.hpp"
-#include "typed_terms.hpp"
-#include "utils/write_helpers.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/typed_terms.hpp"
+#include "tests/iresearch/utils/write_helpers.hpp"
 
 namespace tests::score_prune {
 

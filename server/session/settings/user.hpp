@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/identifier.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/main/setting_info.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/session/settings/info.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
 

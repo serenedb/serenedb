@@ -27,15 +27,15 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "iresearch/analysis/keyword_tokenizer.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/database/engine.hpp"
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "server/database/runtime.hpp"
 #include <memory>
 #include <span>
 #include <string>
@@ -43,12 +43,12 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/entry/tokenizer.h"
-#include "connector/column_id.h"
-#include "connector/search_sink_writer.hpp"
-#include "database_dir.h"
-#include "engine_context.h"
-#include "search/store_version.h"
+#include "server/catalog/entry/tokenizer.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/execution/index/sink_writer.hpp"
+#include "tests/server/database_dir.hpp"
+#include "tests/server/engine_context.hpp"
+#include "server/storage/store_version.hpp"
 
 namespace sdb::test {
 

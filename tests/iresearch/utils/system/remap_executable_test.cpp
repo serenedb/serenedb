@@ -26,10 +26,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <iresearch/utils/remap_executable.hpp>
+#include "iresearch/utils/system/remap_executable.hpp"
 #include <string>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

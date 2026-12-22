@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/helper/physical_reindex.hpp"
+#include "server/execution/command/reindex.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
+#include "server/catalog/catalog.hpp"
 
 namespace duckdb {
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/function/copy_function.hpp"
+#include "server/function/copy_function.hpp"
 
 namespace duckdb {
 

@@ -18,27 +18,27 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry/system_table.h"
+#include "server/catalog/entry/system_table.hpp"
 
-#include <iresearch/catalog/catalog_entry/scalar_macro_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_macro_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/catalog/default/default_generator.hpp>
-#include <iresearch/catalog/default/default_schemas.hpp>
-#include <iresearch/parser/constraints/not_null_constraint.hpp>
-#include <iresearch/parser/parsed_data/create_macro_info.hpp>
-#include <iresearch/parser/parsed_data/create_schema_info.hpp>
-#include <iresearch/parser/parsed_data/create_table_info.hpp>
-#include <iresearch/parser/parsed_data/create_view_info.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/entry/scalar_macro.hpp"
+#include "server/catalog/entry/table_macro.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/catalog/system/default_generator.hpp"
+#include "server/catalog/system/default_schemas.hpp"
+#include "server/parser/constraints/not_null.hpp"
+#include "server/parser/parsed_data/create_macro_info.hpp"
+#include "server/parser/parsed_data/create_schema_info.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
+#include "server/parser/parsed_data/create_view_info.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/static_strings.hpp"
 
-#include "catalog/catalog.h"
-#include "connector/column_id.h"
-#include "pg/catalog/engine/registry.h"
-#include "pg/catalog/engine/scan_function.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/oids.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/catalog/system/registry.hpp"
+#include "server/catalog/system/scan_function.hpp"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/oids.hpp"
 
 namespace sdb::catalog {
 namespace {

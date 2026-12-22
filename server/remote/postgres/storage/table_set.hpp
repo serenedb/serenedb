@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/postgres/storage/postgres_catalog_set.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
-#include "iresearch/postgres/storage/postgres_table_entry.hpp"
+#include "server/remote/postgres/storage/catalog_set.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/parsed_data/create_table_info.hpp"
+#include "server/remote/postgres/storage/table_entry.hpp"
 
 namespace duckdb {
 struct CreateTableInfo;

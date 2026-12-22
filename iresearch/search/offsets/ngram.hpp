@@ -26,7 +26,7 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/search/offsets/root.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::offsets {
 

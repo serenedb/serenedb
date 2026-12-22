@@ -3,12 +3,12 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/column_binding.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/column_binding.hpp"
 
-#include "iresearch/database_connector/bind_data.hpp"
+#include "server/remote/common/bind_data.hpp"
 
 namespace dbconnector {
 namespace optimizer {

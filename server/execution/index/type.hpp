@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include <vector>
 #include <memory>
 #include <string>
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 
 namespace duckdb {
 

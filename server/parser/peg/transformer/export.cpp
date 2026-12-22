@@ -1,8 +1,8 @@
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/parsed_data/copy_info.hpp"
-#include "iresearch/parser/statement/export_statement.hpp"
-#include "iresearch/parser/statement/import_statement.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/parser/parsed_data/copy_info.hpp"
+#include "server/parser/statement/export.hpp"
+#include "server/parser/statement/import.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
 
 #include <absl/strings/ascii.h>
 

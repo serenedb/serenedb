@@ -21,20 +21,20 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <functional>
-#include <iresearch/analysis/icu_text_tokenizer.hpp>
-#include <iresearch/analysis/text/words/ascii.hpp>
-#include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/icu/text/text_break_iterator.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "iresearch/analysis/icu_text_tokenizer.hpp"
+#include "iresearch/utils/icu/segment/ascii.hpp"
+#include "iresearch/analysis/text_tokenizer.hpp"
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/utils/icu/break_iterator.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <memory>
 #include <vector>
 
 #include "gtest/gtest.h"
-#include "test_resources.hpp"
+#include "tests/iresearch/test_resources.hpp"
 #include "tests_config.hpp"
-#include "token_sink_asserts.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/token_sink_asserts.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 

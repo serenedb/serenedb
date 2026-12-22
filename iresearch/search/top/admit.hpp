@@ -27,9 +27,9 @@
 #include <type_traits>
 
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/search/detail/table_filter.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::top {
 

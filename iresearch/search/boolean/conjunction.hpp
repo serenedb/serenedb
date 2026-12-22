@@ -28,11 +28,11 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/posting_probe.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/window_set.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/plan/collect.hpp"
+#include "iresearch/search/leaf/posting_probe.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/bitset/window_set.hpp"
 #include "iresearch/search/lead/impl.hpp"
 #include "iresearch/search/lead/posting_docs.hpp"
 #include "iresearch/search/lead/posting_scored.hpp"

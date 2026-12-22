@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <iresearch/storage/arena_allocator.hpp>
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include <optional>
 #include <string>
 #include <string_view>
 
-#include "iresearch/analysis/text/dict/string_table.hpp"
+#include "iresearch/analysis/dict/string_table.hpp"
 
 struct sb_stemmer;
 

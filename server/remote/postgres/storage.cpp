@@ -1,22 +1,22 @@
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/duckdb.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/config.hpp"
+#include "server/database/engine.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/database/config.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/main/settings.hpp"
-#include "iresearch/postgres/postgres_secrets.hpp"
-#include "iresearch/postgres/postgres_storage.hpp"
-#include "iresearch/postgres/postgres_utils.hpp"
-#include "iresearch/postgres/storage/postgres_catalog.hpp"
-#include "iresearch/parser/parsed_data/attach_info.hpp"
-#include "iresearch/postgres/storage/postgres_transaction_manager.hpp"
-#include "iresearch/utils/utf8_grapheme.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/remote/postgres/secrets.hpp"
+#include "server/remote/postgres/storage.hpp"
+#include "server/remote/postgres/utils.hpp"
+#include "server/remote/postgres/storage/catalog.hpp"
+#include "server/parser/parsed_data/attach_info.hpp"
+#include "server/remote/postgres/storage/transaction_manager.hpp"
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
 
 namespace duckdb {
 

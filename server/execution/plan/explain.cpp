@@ -1,12 +1,12 @@
-#include "iresearch/common/tree_renderer.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/execution/operator/helper/physical_execute.hpp"
-#include "iresearch/execution/operator/helper/physical_explain_analyze.hpp"
-#include "iresearch/execution/operator/scan/physical_column_data_scan.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_explain.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/common/enums/output_type.hpp"
+#include "server/execution/explain/tree_renderer/tree_renderer.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/command/execute.hpp"
+#include "server/execution/explain/explain_analyze.hpp"
+#include "server/execution/scan/column_data_scan.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/explain.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/session/output_type.hpp"
 
 namespace duckdb {
 

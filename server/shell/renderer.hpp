@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/time_point.hpp"
-#include "iresearch/logging/log_storage.hpp"
-#include "iresearch/shell/shell_state.hpp"
-#include "iresearch/shell/shell_highlight.hpp"
+#include "iresearch/utils/system/time_point.hpp"
+#include "server/database/logging/log_storage.hpp"
+#include "server/shell/state.hpp"
+#include "server/shell/highlight.hpp"
 
 namespace duckdb_shell {
 struct ShellState;

@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include <string>
-#include "iresearch/parser/column_list.hpp"
+#include "server/parser/column_list.hpp"
 #include <set>
 #include <stack>
-#include "iresearch/common/index_map.hpp"
+#include "iresearch/utils/containers/index_map.hpp"
 
 namespace duckdb {
 

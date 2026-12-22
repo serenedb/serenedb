@@ -18,16 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/merge/merge_admission.hpp"
+#include "server/storage/merge_admission.hpp"
 
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/storage/shared_object_cache.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
 #include <vector>
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 

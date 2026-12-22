@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/types/row/tuple_data_layout.hpp"
-#include "iresearch/common/types/row/tuple_data_states.hpp"
-#include "iresearch/common/arena_containers/arena_vector.hpp"
+#include "server/execution/collection/tuple_data_layout.hpp"
+#include "server/execution/collection/tuple_data_states.hpp"
+#include "iresearch/utils/containers/arena_vector.hpp"
 
 namespace duckdb {
 

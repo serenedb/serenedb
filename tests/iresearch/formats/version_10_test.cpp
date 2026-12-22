@@ -23,25 +23,25 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/formats/flush_state.hpp>
-#include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/index_meta.hpp>
-#include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/formats/posting/reader.hpp>
-#include <iresearch/formats/posting/writer.hpp>
-#include <iresearch/formats/posting_meta.hpp>
-#include <iresearch/index/field_meta.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/formats/flush_state.hpp"
+#include "iresearch/formats/utils.hpp"
+#include "iresearch/formats/index/field_writer.hpp"
+#include "iresearch/formats/index/meta.hpp"
+#include "iresearch/formats/index/writer.hpp"
+#include "iresearch/formats/posting/reader.hpp"
+#include "iresearch/formats/posting/writer.hpp"
+#include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "formats_test_case_base.hpp"
-#include "index_dir.hpp"
-#include "tests_shared.hpp"
-#include "utils/write_helpers.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/formats/test_case_base.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/utils/write_helpers.hpp"
 
 namespace {
 

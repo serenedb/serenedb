@@ -1,6 +1,6 @@
-#include "iresearch/common/multi_file/base_file_reader.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/parallel/async_result.hpp"
+#include "server/formats/multi_file/base_file_reader.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "server/execution/async_result.hpp"
 
 namespace duckdb {
 

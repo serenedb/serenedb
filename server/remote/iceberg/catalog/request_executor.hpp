@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/iceberg/catalog/rest/iceberg_request_task.hpp"
+#include "server/remote/iceberg/catalog/request_task.hpp"
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/task_scheduler_token.hpp"

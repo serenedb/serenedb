@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "app/process.h"
+#include "server/app/process.hpp"
 
 #include <absl/flags/parse.h>
 #include <absl/flags/usage.h>
@@ -28,13 +28,13 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/utils/log.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/log/log.hpp"
 #include <string>
 #include <tuple>
 
-#include "server/utils/build_info.h"
-#include "server/utils/lifecycle.h"
+#include "server/app/build_info.hpp"
+#include "server/app/lifecycle.hpp"
 
 namespace sdb::app {
 

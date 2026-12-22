@@ -21,21 +21,21 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/parser/query_parser.hpp>
-#include <iresearch/search/detail/column_collector.hpp>
-#include <iresearch/search/detail/doc_collector.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/scorers/tfidf.hpp>
-#include <iresearch/types.hpp>
+#include "iresearch/analysis/delimited_tokenizer.hpp"
+#include "iresearch/search/parser/query_parser.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
+#include "iresearch/search/top/doc_collector.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/scorers/tfidf.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include <tuple>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index/index_tests.hpp"
-#include "insert_field.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

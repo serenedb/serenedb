@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/index_catalog_entry.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
 
 namespace duckdb {
 

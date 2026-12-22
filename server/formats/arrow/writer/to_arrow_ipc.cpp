@@ -1,16 +1,16 @@
-#include "iresearch/arrow/writer/to_arrow_ipc.hpp"
+#include "server/formats/arrow/writer/to_arrow_ipc.hpp"
 
-#include "iresearch/arrow/ipc/codecs.hpp"
-#include "iresearch/arrow/writer/column_data_collection_serializer.hpp"
+#include "server/formats/arrow/ipc/codecs.hpp"
+#include "server/formats/arrow/writer/column_data_collection_serializer.hpp"
 
-#include "iresearch/common/arrow/arrow_appender.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/vector/vector_writer.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/function/built_in_functions.hpp"
+#include "server/formats/arrow/appender.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "server/execution/operator.hpp"
+#include "server/function/function.hpp"
+#include "server/function/table_function.hpp"
+#include "server/session/client_context.hpp"
+#include "server/function/built_in_functions.hpp"
 
 namespace duckdb {
 

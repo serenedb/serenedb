@@ -1,6 +1,6 @@
-#include "iresearch/execution/base_aggregate_hashtable.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "server/execution/aggregate/base_hashtable.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 namespace duckdb {
 

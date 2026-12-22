@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <iresearch/cloud/aws/sigv4.hpp>
-#include <iresearch/cloud/refresh.hpp>
-#include <iresearch/http/client.hpp>
+#include "server/remote/cloud/aws/sigv4.hpp"
+#include "server/remote/cloud/refresh.hpp"
+#include "server/network/http/client.hpp"
 #include <memory>
 #include <optional>
 #include <string>

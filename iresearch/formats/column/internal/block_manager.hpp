@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <iresearch/storage/block.hpp>
-#include <iresearch/storage/block_allocator.hpp>
-#include <iresearch/storage/block_manager.hpp>
-#include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
-#include <iresearch/storage/storage_info.hpp>
+#include "iresearch/io/buffer/block.hpp"
+#include "iresearch/io/buffer/block_allocator.hpp"
+#include "iresearch/io/buffer/block_manager.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 
 namespace irs {
 

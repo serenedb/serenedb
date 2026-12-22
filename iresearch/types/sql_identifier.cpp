@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/types/sql_identifier.hpp"
 
 #include <absl/strings/ascii.h>
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 
 namespace duckdb {
 namespace {

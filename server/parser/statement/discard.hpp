@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/parser/sql_statement.hpp"
+#include "server/parser/sql_statement.hpp"
 
 namespace duckdb {
 

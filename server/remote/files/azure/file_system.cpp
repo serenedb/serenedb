@@ -18,25 +18,25 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/httpfs/azure/file_system.hpp"
+#include "server/remote/files/azure/file_system.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdlib>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/httpfs/glob.hpp>
-#include <iresearch/httpfs/settings.hpp>
-#include <iresearch/httpfs/upload.hpp>
-#include <iresearch/main/builtins.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/main/secret/secret.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/parallel/task_executor.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/remote/files/glob.hpp"
+#include "server/remote/files/settings.hpp"
+#include "server/remote/files/upload.hpp"
+#include "server/database/builtins.hpp"
+#include "server/database/config.hpp"
+#include "server/database/database.hpp"
+#include "server/catalog/secret/secret.hpp"
+#include "server/session/settings/settings.hpp"
+#include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
 

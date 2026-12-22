@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/enums/filter_propagate_result.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "iresearch/types/statistics/propagate_result.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/types/value.hpp"
 
 namespace duckdb {
 

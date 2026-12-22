@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "iresearch/types/logical_type.hpp"
 
 namespace duckdb {
 

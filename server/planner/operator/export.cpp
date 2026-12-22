@@ -1,8 +1,8 @@
-#include "iresearch/planner/operator/logical_export.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/planner/operator/export.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/copy_function.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

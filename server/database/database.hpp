@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/catalog/role_graph.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "server/catalog/role_graph.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/valid_checker.hpp"
+#include "iresearch/utils/system/winapi.hpp"
+#include "server/database/config.hpp"
+#include "server/database/valid_checker.hpp"
 
 namespace duckdb {
 class LocalDatabaseFileSystem;

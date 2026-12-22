@@ -1,13 +1,13 @@
-#include "iresearch/execution/operator/helper/physical_result_collector.hpp"
+#include "server/execution/result/collector.hpp"
 
-#include "iresearch/execution/operator/helper/physical_result_sink.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/prepared_statement_data.hpp"
-#include "iresearch/parallel/meta_pipeline.hpp"
-#include "iresearch/main/query_result.hpp"
-#include "iresearch/parallel/pipeline.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/execution/result/sink.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/database/config.hpp"
+#include "server/session/prepared_statement_data.hpp"
+#include "server/execution/pipeline/meta_pipeline.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 

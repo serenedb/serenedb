@@ -1,20 +1,20 @@
 #pragma once
 
-#include "iresearch/catalog/catalog.hpp"
+#include "server/catalog/catalog.hpp"
 #include <optional>
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/common/enums/access_mode.hpp"
+#include "server/function/table_function.hpp"
+#include "server/database/access_mode.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/main/secret/secret_manager.hpp"
-#include "iresearch/parser/parsed_data/attach_info.hpp"
-#include "iresearch/storage/storage_extension.hpp"
-#include "iresearch/http/client.hpp"
+#include "server/catalog/secret/manager.hpp"
+#include "server/parser/parsed_data/attach_info.hpp"
+#include "server/catalog/storage_extension.hpp"
+#include "server/network/http/client.hpp"
 
-#include "iresearch/iceberg/catalog/rest/api/url_utils.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_schema_set.hpp"
+#include "server/remote/iceberg/rest/url_utils.hpp"
+#include "server/remote/iceberg/catalog/schema_set.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/load_table_result.hpp"
-#include "iresearch/iceberg/catalog/rest/storage/iceberg_authorization.hpp"
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
+#include "server/remote/iceberg/authorization/authorization.hpp"
+#include "server/remote/iceberg/utils.hpp"
 
 namespace duckdb {
 

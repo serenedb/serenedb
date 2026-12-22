@@ -1,4 +1,4 @@
-#include "iresearch/parser/tableref/emptytableref.hpp"
+#include "server/parser/tableref/empty.hpp"
 
 namespace duckdb {
 

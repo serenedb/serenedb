@@ -23,8 +23,8 @@
 #include <cstdint>
 #include <type_traits>
 
-#include "iresearch/search/detail/phrase_match.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/search/match/phrase_match.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::detail {
 

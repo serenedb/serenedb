@@ -18,25 +18,25 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/store/storage.hpp"
+#include "iresearch/index/files.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <exception>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/open_file_info.hpp>
-#include <iresearch/common/path.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include <iterator>
 #include <utility>
 #include <vector>
 
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/log.hpp"
+#include "iresearch/utils/log/log.hpp"
 
 namespace irs {
 

@@ -1,8 +1,8 @@
-#include "iresearch/spatial/spatial_types.hpp"
+#include "server/function/spatial/types.hpp"
 
-#include "iresearch/common/type_visitor.hpp"
-#include "iresearch/common/types/geometry_crs.hpp"
-#include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/types/geometry_crs.hpp"
+#include "server/function/built_in_functions.hpp"
 
 namespace duckdb {
 

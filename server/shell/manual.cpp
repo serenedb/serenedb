@@ -1,4 +1,4 @@
-#include "iresearch/shell/shell_manual.hpp"
+#include "server/shell/manual.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -8,8 +8,8 @@
 #include <absl/strings/strip.h>
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/utils/utf8_grapheme.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
 
 #include <functional>
 #include <ranges>

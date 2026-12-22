@@ -1,9 +1,9 @@
-#include "iresearch/parser/peg/matcher.hpp"
-#include "iresearch/parser/peg/matcher/choice_matcher.hpp"
-#include "iresearch/parser/peg/matcher/literal_choice_matcher.hpp"
-#include "iresearch/parser/peg/matcher/list_matcher.hpp"
-#include "iresearch/parser/peg/matcher/optional_matcher.hpp"
-#include "iresearch/parser/peg/matcher/repeat_matcher.hpp"
+#include "server/parser/peg/matcher/matcher.hpp"
+#include "server/parser/peg/matcher/choice.hpp"
+#include "server/parser/peg/matcher/literal_choice.hpp"
+#include "server/parser/peg/matcher/list_matcher.hpp"
+#include "server/parser/peg/matcher/optional.hpp"
+#include "server/parser/peg/matcher/repeat.hpp"
 
 namespace duckdb {
 

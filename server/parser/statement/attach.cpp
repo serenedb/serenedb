@@ -1,4 +1,4 @@
-#include "iresearch/parser/statement/attach_statement.hpp"
+#include "server/parser/statement/attach.hpp"
 
 namespace duckdb {
 

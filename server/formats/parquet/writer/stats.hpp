@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/parquet/column_writer.hpp"
-#include "iresearch/parquet/parquet_geometry.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "server/formats/parquet/column_writer.hpp"
+#include "server/formats/parquet/geometry.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace duckdb {
 

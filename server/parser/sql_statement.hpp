@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/enums/statement_type.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/printer.hpp"
-#include "iresearch/common/named_parameter_map.hpp"
-#include "iresearch/common/query_location.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/parser/statement_type.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "server/function/named_parameter_map.hpp"
+#include "iresearch/utils/error/query_location.hpp"
 
 namespace duckdb {
 

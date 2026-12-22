@@ -24,21 +24,21 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iresearch/catalog/role_graph.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/role_graph.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/scalar_function.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <span>
 #include <string_view>
 #include <tuple>
 #include <vector>
 
-#include "connector/functions/ai/common.h"
-#include "utils/json_builder.h"
+#include "server/function/ai/common.hpp"
+#include "iresearch/utils/json/builder.hpp"
 
 namespace sdb::connector::ai {
 namespace {

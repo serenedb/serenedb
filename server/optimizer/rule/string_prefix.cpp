@@ -1,15 +1,15 @@
-#include "iresearch/optimizer/rule/string_prefix.hpp"
+#include "server/optimizer/rule/string_prefix.hpp"
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/function/scalar/string_common.hpp"
+#include "iresearch/types/limits.hpp"
+#include "server/function/scalar/string/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
-#include "iresearch/function/builtin_function_lookup.hpp"
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
-#include "iresearch/optimizer/matcher/type_matcher_id.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "server/function/builtin_function_lookup.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/optimizer/matcher/expression.hpp"
+#include "server/optimizer/matcher/type_id.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

@@ -1,17 +1,17 @@
-#include "iresearch/shell/shell_extension.hpp"
+#include "server/shell/functions.hpp"
 
 #include <absl/strings/str_replace.h>
 
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/planner/planner_pass.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/shell/shell_state.hpp"
-#include "iresearch/parser/tableref/column_data_ref.hpp"
-#include "iresearch/shell/shell_renderer.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/database/config.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/planner/pass.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/shell/state.hpp"
+#include "server/parser/tableref/column_data.hpp"
+#include "server/shell/renderer.hpp"
 #ifdef HAVE_LINENOISE
 #include "linenoise/history.hpp"
 #endif

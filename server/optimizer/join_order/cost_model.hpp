@@ -7,8 +7,8 @@
 //===----------------------------------------------------------------------===//
 #pragma once
 
-#include "iresearch/optimizer/join_order/join_node.hpp"
-#include "iresearch/optimizer/join_order/cardinality_estimator.hpp"
+#include "server/optimizer/join_order/join_node.hpp"
+#include "server/optimizer/join_order/cardinality_estimator.hpp"
 
 namespace duckdb {
 

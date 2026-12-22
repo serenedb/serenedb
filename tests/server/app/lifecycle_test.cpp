@@ -21,10 +21,10 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
-#include <iresearch/common/file_system.hpp>
+#include "iresearch/io/files/file_system.hpp"
 #include <string>
 
-#include "server/utils/lifecycle.h"
+#include "server/app/lifecycle.hpp"
 
 namespace sdb::lifecycle {
 namespace {

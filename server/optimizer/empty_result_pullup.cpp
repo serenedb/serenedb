@@ -1,9 +1,9 @@
-#include "iresearch/optimizer/empty_result_pullup.hpp"
-#include "iresearch/common/enums/logical_operator_type.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_empty_result.hpp"
-#include "iresearch/planner/operator/logical_filter.hpp"
-#include "iresearch/planner/operator/logical_any_join.hpp"
+#include "server/optimizer/empty_result_pullup.hpp"
+#include "server/planner/operator/type.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/any_join.hpp"
 
 namespace duckdb {
 

@@ -7,9 +7,9 @@
 
 #pragma once
 
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/tree_delete.hpp"
-#include "iresearch/execution/physical_operator.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "server/parser/tree_delete.hpp"
+#include "server/execution/operator.hpp"
 
 namespace duckdb {
 

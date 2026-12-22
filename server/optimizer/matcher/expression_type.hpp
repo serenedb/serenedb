@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/expression_type.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/expression_type.hpp"
 #include <vector>
 
 #include <absl/algorithm/container.h>

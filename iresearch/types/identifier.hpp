@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
+#include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <string>
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include <map>
 #include <vector>
 

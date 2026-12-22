@@ -18,21 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/clickhouse/storage/clickhouse_insert.hpp"
+#include "server/remote/clickhouse/storage/insert.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <optional>
 
-#include "iresearch/clickhouse/clickhouse_connection.hpp"
-#include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
-#include "iresearch/clickhouse/storage/clickhouse_table_entry.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_create_table.hpp"
-#include "iresearch/planner/operator/logical_insert.hpp"
+#include "server/remote/clickhouse/connection.hpp"
+#include "server/remote/clickhouse/storage/catalog.hpp"
+#include "server/remote/clickhouse/storage/table_entry.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/create_table.hpp"
+#include "server/planner/operator/insert.hpp"
 
 namespace duckdb {
 namespace {

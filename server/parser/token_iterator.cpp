@@ -1,8 +1,8 @@
-#include "iresearch/parser/token_iterator.hpp"
+#include "server/parser/token_iterator.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

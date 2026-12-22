@@ -1,19 +1,19 @@
 #pragma once
 
-#include "iresearch/function/cast/variant/to_variant_fwd.hpp"
-#include "iresearch/function/scalar/variant_utils.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/common/json_document.hpp"
-#include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/common/serializer/encoding_util.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/string_map_set.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/types/time.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/text_parse.hpp"
+#include "iresearch/types/cast/variant/to_variant_fwd.hpp"
+#include "iresearch/types/variant/utils.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/text_parse.hpp"
 
 #include <absl/container/flat_hash_map.h>
 

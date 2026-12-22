@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/main/secret/secret.hpp"
+#include "server/execution/operator.hpp"
+#include "server/catalog/secret/secret.hpp"
 
 namespace duckdb {
 

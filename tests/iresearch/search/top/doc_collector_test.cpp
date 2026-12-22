@@ -20,20 +20,20 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/search/count/root.hpp>
-#include <iresearch/search/detail/doc_collector.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/queries/docs_mask_query.hpp>
-#include <iresearch/search/scorers/score_function.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/types.hpp>
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/search/count/root.hpp"
+#include "iresearch/search/top/doc_collector.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/queries/docs_mask.hpp"
+#include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include <span>
 
-#include "index/index_tests.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

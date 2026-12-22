@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/analysis/text/classify/block_masks.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/segment/block_masks.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <array>
 #include <bit>

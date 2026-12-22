@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/parser/parsed_data/copy_info.hpp"
+#include "server/function/table_function.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/parser/parsed_data/copy_info.hpp"
 
 namespace duckdb {
 namespace ext_arrow {

@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/optimizer/rule.hpp"
+#include "server/optimizer/rule.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 
 namespace duckdb {

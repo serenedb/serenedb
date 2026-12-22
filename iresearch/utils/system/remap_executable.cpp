@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/remap_executable.hpp"
+#include "iresearch/utils/system/remap_executable.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/config.h>

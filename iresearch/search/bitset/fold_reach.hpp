@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

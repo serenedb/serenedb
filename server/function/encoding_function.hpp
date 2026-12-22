@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/compression_type.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/compression/type.hpp"
 #include <map>
 #include <absl/synchronization/mutex.h>
-#include "iresearch/function/function.hpp"
-#include "iresearch/storage/storage_info.hpp"
+#include "server/function/function.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 
 #include <span>
 #include <string_view>

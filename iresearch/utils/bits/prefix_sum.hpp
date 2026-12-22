@@ -26,7 +26,7 @@
 #include <utility>
 
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 namespace irs {
 

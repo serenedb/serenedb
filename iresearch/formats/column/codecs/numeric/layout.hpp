@@ -25,16 +25,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/hugeint.hpp>
-#include <iresearch/common/typedefs.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/uhugeint.hpp>
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/hugeint_t.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
 #include <limits>
 #include <string_view>
 #include <type_traits>
 
-#include "iresearch/formats/column/codecs/codec_type.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
 #include "iresearch/utils/system_compiler.hpp"

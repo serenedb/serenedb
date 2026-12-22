@@ -18,27 +18,27 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/search_analyzer_impl.h"
+#include "server/catalog/tokenizer/features.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/analysis/geo_tokenizer.hpp>
-#include <iresearch/analysis/sparse_ngram_tokenizer.hpp>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/analysis/union_tokenizer.hpp>
-#include <iresearch/analysis/wildcard_tokenizer.hpp>
-#include <iresearch/common/serializer/binary_deserializer.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/index/norm.hpp>
-#include <iresearch/parser/parsed_data/create_tokenizer_info.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/serializer.hpp>
+#include "iresearch/analysis/geo_tokenizer.hpp"
+#include "iresearch/analysis/sparse_ngram_tokenizer.hpp"
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/analysis/union_tokenizer.hpp"
+#include "iresearch/analysis/wildcard_tokenizer.hpp"
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/index/norm.hpp"
+#include "server/parser/parsed_data/create_tokenizer_info.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
 
-#include "catalog/catalog.h"
+#include "server/catalog/store/catalog.hpp"
 
 namespace sdb::search {
 namespace {

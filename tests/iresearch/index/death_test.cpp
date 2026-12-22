@@ -24,18 +24,18 @@
 #include <absl/strings/str_cat.h>
 
 #include <filesystem>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/utils/index_utils.hpp>
+#include "iresearch/index/features.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/index/compaction_policy.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <thread>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "hook_file_system.hpp"
-#include "index_dir.hpp"
-#include "index_tests.hpp"
-#include "insert_field.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/hook_file_system.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

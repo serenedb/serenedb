@@ -18,29 +18,29 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/reindex_removes.h"
+#include "server/execution/index/reindex_removes.hpp"
 
 #include <absl/algorithm/container.h>
 #include <roaring/roaring64.h>
 
 #include <algorithm>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/storage/statistics/numeric_stats.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <limits>
 #include <roaring/roaring.hh>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "connector/term_dict.h"
+#include "server/optimizer/search/term_dict.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace sdb::connector {

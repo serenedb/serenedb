@@ -18,22 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/pg/types/pg_lsn.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "server/function/table_function.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/function/types/pg_lsn.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <span>
 #include <string>
 #include <vector>
 
-#include "catalog/catalog.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/utils/lookup.h"
-#include "replication/subscription_engine.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/system/function_registry.hpp"
+#include "server/catalog/system/lookup.hpp"
+#include "server/replication/subscription_engine.hpp"
 
 using irs::pg::OID;
 

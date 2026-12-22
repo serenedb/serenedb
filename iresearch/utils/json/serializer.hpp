@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/json/json_common.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/json/common.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
 namespace duckdb {
 

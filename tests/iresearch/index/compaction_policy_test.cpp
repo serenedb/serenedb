@@ -23,13 +23,13 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/index/segment.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/utils/index_utils.hpp>
+#include "iresearch/index/segment/segment.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/compaction_policy.hpp"
 #include <vector>
 
-#include "index_dir.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

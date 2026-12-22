@@ -1,9 +1,9 @@
-#include "iresearch/common/operator/multiply.hpp"
+#include "iresearch/types/operator/multiply.hpp"
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/types/hugeint.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/hugeint.hpp"
 
 namespace duckdb {
 

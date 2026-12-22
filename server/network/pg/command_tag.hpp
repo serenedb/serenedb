@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/enums/statement_type.hpp>
+#include "server/parser/statement_type.hpp"
 #include <memory>
 #include <span>
 #include <string_view>

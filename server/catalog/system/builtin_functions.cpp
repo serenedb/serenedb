@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/engine/builtin_functions.h"
+#include "server/catalog/system/builtin_functions.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -28,28 +28,28 @@
 #include <array>
 #include <bit>
 #include <bitset>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/function_entry.hpp>
-#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/pragma_function_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/window_function_catalog_entry.hpp>
-#include <iresearch/function/macro_function.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/aggregate_function.hpp"
+#include "server/catalog/entry/function.hpp"
+#include "server/catalog/entry/macro.hpp"
+#include "server/catalog/entry/pragma_function.hpp"
+#include "server/catalog/entry/scalar_function.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry/table_function.hpp"
+#include "server/catalog/entry/window_function.hpp"
+#include "server/function/macro_function.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/manager.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <tuple>
 #include <vector>
 
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/engine/registry.h"
-#include "pg/catalog/oids.h"
+#include "server/catalog/system/builtin.hpp"
+#include "server/catalog/system/registry.hpp"
+#include "server/catalog/system/oids.hpp"
 
 using irs::pg::kInvalidOid;
 using irs::pg::kUnknown;
@@ -70,7 +70,7 @@ struct PgProcIdentity {
 };
 
 constexpr PgProcIdentity kPgProcIdentities[] = {
-#include "pg/catalog/generated/pg_proc_identities.gen.inc"
+#include "server/catalog/system/generated/pg_proc_identities.gen.inc"
 };
 
 constexpr auto Identity(const PgProcIdentity& row) {

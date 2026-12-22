@@ -1,8 +1,8 @@
-#include "iresearch/execution/grouping_set_table.hpp"
+#include "server/execution/aggregate/grouping_set_table.hpp"
 
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
 

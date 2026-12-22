@@ -1,5 +1,5 @@
-#include "iresearch/main/valid_checker.hpp"
-#include "iresearch/main/settings.hpp"
+#include "server/database/valid_checker.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

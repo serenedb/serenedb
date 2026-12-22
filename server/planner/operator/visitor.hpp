@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/planner/bound_tokens.hpp"
-#include "iresearch/planner/column_binding.hpp"
-#include "iresearch/planner/logical_tokens.hpp"
-#include "iresearch/common/projection_index.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/planner/bound_tokens.hpp"
+#include "server/planner/column_binding.hpp"
+#include "server/planner/operator/tokens.hpp"
+#include "server/planner/projection_index.hpp"
 
 #include <absl/functional/function_ref.h>
 #include <functional>

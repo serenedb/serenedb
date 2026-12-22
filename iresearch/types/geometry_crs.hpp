@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <utility>
 #include <limits>
 #include <cmath>

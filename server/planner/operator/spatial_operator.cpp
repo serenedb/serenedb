@@ -1,8 +1,8 @@
-#include "iresearch/spatial/operators/spatial_operator_extension.hpp"
+#include "server/planner/operator/spatial_operator.hpp"
 #if SPATIAL_USE_RTREE
 #include "spatial/index/rtree/rtree_index_create_logical.hpp"
 #endif
-#include "iresearch/spatial/operators/spatial_join_logical.hpp"
+#include "server/planner/operator/spatial_join.hpp"
 
 namespace duckdb {
 

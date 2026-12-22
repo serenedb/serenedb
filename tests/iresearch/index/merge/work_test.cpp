@@ -21,18 +21,18 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/index/merge/merge_memory.hpp>
-#include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/index/merge/merge_profile.hpp>
-#include <iresearch/index/merge/merge_work.hpp>
+#include "iresearch/index/merge/memory.hpp"
+#include "iresearch/index/merge/plan.hpp"
+#include "iresearch/index/merge/profile.hpp"
+#include "iresearch/index/merge/work.hpp"
 #include <limits>
 #include <random>
 #include <span>
 #include <tuple>
 #include <vector>
 
-#include "index/merge/support/parallel_merge.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/index/merge/support/parallel_merge.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/types/variant.hpp"
-#include "iresearch/common/types/variant_iterator.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/vector/unified_vector_format.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include <memory>
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/types/variant/variant_binary_decoder.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/variant/binary_decoder.hpp"
 
 namespace duckdb {
 

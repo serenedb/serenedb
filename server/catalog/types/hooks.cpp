@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/pg/hooks.hpp>
+#include "server/catalog/types/hooks.hpp"
 
 namespace irs::pg {
 namespace detail {

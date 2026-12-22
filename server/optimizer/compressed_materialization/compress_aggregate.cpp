@@ -1,8 +1,8 @@
-#include "iresearch/optimizer/compressed_materialization.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/operator/logical_aggregate.hpp"
+#include "server/optimizer/compressed_materialization.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/operator/aggregate.hpp"
 
 namespace duckdb {
 

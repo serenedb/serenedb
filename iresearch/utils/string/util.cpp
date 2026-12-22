@@ -1,18 +1,18 @@
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/string/util.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include <utility>
 #include <stack>
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
-#include "iresearch/common/random_engine.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
 #include "fast_float/fast_float.h"
-#include "iresearch/utils/jaro_winkler.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/utils/distance/jaro_winkler.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/operator/cast.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -31,7 +31,7 @@
 #include <stdarg.h>
 #include <string.h>
 
-#include "iresearch/common/json_document.hpp"
+#include "iresearch/utils/json/document.hpp"
 
 namespace duckdb {
 

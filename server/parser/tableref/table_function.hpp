@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/tableref.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/common/enums/ordinality_request_type.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/tableref.hpp"
+#include "server/parser/statement/select.hpp"
+#include "server/parser/ordinality_request_type.hpp"
 
 namespace duckdb {
 struct TableFunctionInfo;

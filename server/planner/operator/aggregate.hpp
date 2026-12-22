@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/enums/tuple_data_layout_enums.hpp"
-#include "iresearch/planner/group_limit.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/column_binding.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/parser/group_by_node.hpp"
+#include "server/execution/collection/tuple_data_layout_enums.hpp"
+#include "server/planner/group_limit.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/column_binding.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "server/parser/group_by_node.hpp"
 
 namespace duckdb {
 

@@ -18,20 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "index_dir.hpp"
+#include "tests/iresearch/index_dir.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/hnsw/hnsw_bases.hpp>
-#include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/merge_writer.hpp>
-#include <iresearch/index/segment_meta.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/formats/utils.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/formats/index/writer.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/merge/writer.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace tests {
 namespace {

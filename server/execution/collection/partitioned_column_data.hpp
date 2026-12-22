@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/fixed_size_map.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/perfect_map_set.hpp"
-#include "iresearch/common/types/column/column_data_allocator.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
+#include "iresearch/utils/containers/fixed_size_map.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/containers/perfect_map_set.hpp"
+#include "server/execution/collection/column_data_allocator.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
 
 namespace duckdb {
 

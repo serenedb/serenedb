@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/clickhouse/clickhouse_logging.hpp"
+#include "server/remote/clickhouse/logging.hpp"
 
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/value.hpp"
 
 namespace duckdb {
 

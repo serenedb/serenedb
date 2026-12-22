@@ -1,17 +1,17 @@
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/multi_file/multi_file_list.hpp"
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/common/multi_file/multi_file_states.hpp"
-#include "iresearch/common/multi_file/table_function_multi_file.hpp"
+#include "server/formats/multi_file/list.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "server/formats/multi_file/states.hpp"
+#include "server/formats/multi_file/table_function.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/json/json_common.hpp"
-#include "iresearch/json/json_engine.hpp"
-#include "iresearch/json/json_functions.hpp"
-#include "iresearch/json/json_scan.hpp"
-#include "iresearch/json/json_structure.hpp"
-#include "iresearch/json/json_transform.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/json/common.hpp"
+#include "server/formats/json/engine.hpp"
+#include "server/function/scalar/json/functions.hpp"
+#include "server/formats/json/scan.hpp"
+#include "server/formats/json/structure.hpp"
+#include "server/formats/json/transform.hpp"
 
 #include <absl/strings/ascii.h>
 

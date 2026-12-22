@@ -1,19 +1,19 @@
-#include "iresearch/iceberg/maintenance/rewrite_data_files_operator.hpp"
+#include "server/remote/iceberg/maintenance/rewrite_data_files_operator.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/execution/operator/persistent/physical_copy_to_file.hpp"
-#include "iresearch/parallel/meta_pipeline.hpp"
-#include "iresearch/parallel/pipeline.hpp"
-#include "iresearch/planner/operator/logical_copy_to_file.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "server/execution/copy/copy_to_file.hpp"
+#include "server/execution/pipeline/meta_pipeline.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+#include "server/planner/operator/copy_to_file.hpp"
 
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
-#include "iresearch/iceberg/execution/operator/iceberg_insert.hpp"
-#include "iresearch/iceberg/maintenance/maintenance_table_loader.hpp"
-#include "iresearch/iceberg/maintenance/rewrite_data_files_executor.hpp"
+#include "server/remote/iceberg/catalog/table.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/metadata/table_schema.hpp"
+#include "server/remote/iceberg/execution/insert.hpp"
+#include "server/remote/iceberg/maintenance/table_loader.hpp"
+#include "server/remote/iceberg/maintenance/rewrite_data_files_executor.hpp"
 
 #include <absl/strings/str_cat.h>
 

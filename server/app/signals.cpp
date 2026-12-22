@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/signals.h"
+#include "server/app/signals.hpp"
 
 #include <signal.h>
 
-#include "server/utils/lifecycle.h"
+#include "server/app/lifecycle.hpp"
 
 namespace sdb::signals {
 

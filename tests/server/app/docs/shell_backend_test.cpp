@@ -24,8 +24,8 @@
 #include <string>
 #include <vector>
 
-#include "docs/docs_search.h"
-#include "docs/docs_shell_backend.h"
+#include "server/app/docs/search.hpp"
+#include "server/app/docs/shell_backend.hpp"
 
 namespace sdb::docs {
 namespace {

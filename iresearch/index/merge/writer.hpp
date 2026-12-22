@@ -29,12 +29,12 @@
 #include <vector>
 
 #include "iresearch/index/merge/doc_map.hpp"
-#include "iresearch/index/merge/merge_plan.hpp"
-#include "iresearch/index/merge/merge_profile.hpp"
-#include "iresearch/index/merge/merge_progress.hpp"
-#include "iresearch/index/segment.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/index/segment_writer.hpp"
+#include "iresearch/index/merge/plan.hpp"
+#include "iresearch/index/merge/profile.hpp"
+#include "iresearch/index/merge/progress.hpp"
+#include "iresearch/index/segment/segment.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/index/segment/writer.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 
 namespace irs {

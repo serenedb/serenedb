@@ -1,13 +1,13 @@
 
-#include "iresearch/optimizer/rule/enum_comparison.hpp"
+#include "server/optimizer/rule/enum_comparison.hpp"
 
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/optimizer/matcher/type_matcher_id.hpp"
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/common/types.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/optimizer/matcher/type_id.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "iresearch/types/logical_type.hpp"
 
 namespace duckdb {
 

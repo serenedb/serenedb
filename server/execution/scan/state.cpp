@@ -1,6 +1,6 @@
-#include "iresearch/storage/table/scan_state.hpp"
+#include "server/execution/scan/state.hpp"
 
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
 

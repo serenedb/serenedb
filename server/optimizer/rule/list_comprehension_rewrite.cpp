@@ -1,19 +1,19 @@
-#include "iresearch/optimizer/rule/list_comprehension_rewrite.hpp"
+#include "server/optimizer/rule/list_comprehension_rewrite.hpp"
 
-#include "iresearch/planner/expression/bound_lambda_expression.hpp"
+#include "server/planner/expression/lambda.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/function/lambda_functions.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/scalar_function.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/function/lambda_functions.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/iterator.hpp"
 
 namespace duckdb {
 

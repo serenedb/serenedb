@@ -1,12 +1,12 @@
-#include "iresearch/execution/operator/helper/physical_limit.hpp"
-#include "iresearch/execution/operator/helper/physical_streaming_limit.hpp"
-#include "iresearch/execution/operator/helper/physical_reservoir_sample.hpp"
-#include "iresearch/execution/operator/helper/physical_streaming_sample.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_sample.hpp"
+#include "server/execution/filter/limit.hpp"
+#include "server/execution/filter/streaming_limit.hpp"
+#include "server/execution/sample/reservoir_sample.hpp"
+#include "server/execution/sample/streaming_sample.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/sample.hpp"
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/random_engine.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/utils/error/parser_exception.hpp"
 
 namespace duckdb {
 

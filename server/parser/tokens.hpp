@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/tree_delete.hpp"
+#include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
 

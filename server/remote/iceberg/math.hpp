@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/types/interval.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/types/interval.hpp"
 
 #include <cstdint>
 

@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/function_entry.hpp"
-#include "iresearch/function/function_set.hpp"
+#include "server/catalog/entry/function.hpp"
+#include "server/function/set.hpp"
 
 namespace duckdb {
 struct CreateAggregateFunctionInfo;

@@ -32,8 +32,8 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/common/types/blob.hpp"
-#include "iresearch/common/types/string_type.hpp"
+#include "iresearch/types/blob.hpp"
+#include "iresearch/types/string_type.hpp"
 
 namespace {
 

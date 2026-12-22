@@ -25,16 +25,16 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/search/detail/exclude_block.hpp"
+#include "iresearch/search/bitset/exclude_block.hpp"
 #include "iresearch/search/lead/concept.hpp"
 #include "iresearch/search/probe/concept.hpp"
 #include "iresearch/search/scorers/make_conjunction.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/score_policy.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::lead {
 

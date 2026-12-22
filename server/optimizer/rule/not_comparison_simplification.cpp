@@ -1,8 +1,8 @@
-#include "iresearch/optimizer/rule/not_comparison_simplification.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/common/enums/expression_type.hpp"
+#include "server/optimizer/rule/not_comparison_simplification.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/expression_type.hpp"
 
 namespace duckdb {
 

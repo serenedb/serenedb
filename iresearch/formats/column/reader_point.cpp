@@ -21,15 +21,15 @@
 #include <absl/algorithm/container.h>
 
 #include <functional>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/string.hpp"
 #include <span>
 
-#include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/formats/column/internal/column_reader_scan.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/internal/reader_scan.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {

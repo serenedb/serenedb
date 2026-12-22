@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/parser/qualified_name.hpp"
 
 namespace duckdb {
 class StandardEntry;

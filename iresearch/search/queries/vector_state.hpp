@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include <memory>
 
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/types.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/utils/basic_types.hpp"
 
 namespace irs {
 

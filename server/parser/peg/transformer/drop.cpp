@@ -1,6 +1,6 @@
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/parsed_data/extra_drop_info.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/parsed_data/extra_drop_info.hpp"
+#include "server/parser/tableref/base_table.hpp"
 
 namespace duckdb {
 

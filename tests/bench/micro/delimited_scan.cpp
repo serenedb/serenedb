@@ -27,7 +27,7 @@
 #include <benchmark/benchmark.h>
 
 #include <cstring>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/utils/string/string.hpp"
 #include <random>
 #include <string>
 #include <vector>

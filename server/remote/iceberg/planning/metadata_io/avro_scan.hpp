@@ -1,20 +1,20 @@
 #pragma once
 
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/column_index.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/execution/execution_context.hpp"
-#include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/column_index.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/catalog/entry/table_function.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/execution/context.hpp"
+#include "server/execution/thread_context.hpp"
+#include "server/parser/tableref/table_function.hpp"
+#include "server/parser/expression/constant.hpp"
 
-#include "iresearch/iceberg/planning/metadata_io/avro/iceberg_avro_multi_file_list.hpp"
-#include "iresearch/iceberg/planning/iceberg_manifest_read_state.hpp"
+#include "server/remote/iceberg/planning/metadata_io/avro_multi_file_list.hpp"
+#include "server/remote/iceberg/planning/manifest_read_state.hpp"
 
 namespace duckdb {
 

@@ -1,5 +1,5 @@
-#include "iresearch/common/column_data_collection_render_interface.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
+#include "server/session/result/column_data_collection_render_interface.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
 
 namespace duckdb {
 

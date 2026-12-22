@@ -21,7 +21,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
-#include <iresearch/pg/types/time_zone.hpp>
+#include "server/function/types/time_zone.hpp"
 #include <iterator>
 #include <string_view>
 
@@ -29,7 +29,7 @@ namespace irs::pg {
 namespace {
 
 constexpr ConfiguredAbbreviation kAbbreviations[] = {
-#include <iresearch/pg/catalog/generated/time_zone_abbreviations.gen.inc>
+#include "server/catalog/types/generated/time_zone_abbreviations.gen.inc"
 };
 
 bool LessIgnoringCase(std::string_view lhs, std::string_view rhs) {

@@ -1,6 +1,6 @@
-#include "iresearch/common/serializer/memory_stream.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
 
-#include "iresearch/common/allocator.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 
 namespace duckdb {
 

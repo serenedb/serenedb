@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/iceberg/core/metadata/iceberg_file_identity.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/remote/iceberg/metadata/file_identity.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/plan_table_scan_request.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/storage_credential.hpp"
 

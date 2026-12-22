@@ -22,9 +22,9 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/clickhouse/storage/clickhouse_table_entry.hpp>
-#include <iresearch/common/case_insensitive_map.hpp>
+#include "server/catalog/entry/schema.hpp"
+#include "server/remote/clickhouse/storage/table_entry.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include <memory>
 #include <string>
 #include <string_view>

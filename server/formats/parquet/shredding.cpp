@@ -1,11 +1,11 @@
-#include "iresearch/parquet/parquet_shredding.hpp"
+#include "server/formats/parquet/shredding.hpp"
 
 #include <utility>
 #include <vector>
 
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/types/type_manager.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "server/planner/type_manager.hpp"
 
 namespace duckdb {
 class ClientContext;

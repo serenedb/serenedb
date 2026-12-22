@@ -21,8 +21,8 @@
 
 #pragma once
 
-#include "iresearch/utils/application_exit.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/system/application_exit.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 #ifdef SDB_DEV
 #define SDB_UNREACHABLE()                          \

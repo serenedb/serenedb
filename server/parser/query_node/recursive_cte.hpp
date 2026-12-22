@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/query_node.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/query_node.hpp"
 
 namespace duckdb {
 

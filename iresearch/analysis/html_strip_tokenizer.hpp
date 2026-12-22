@@ -23,7 +23,7 @@
 #include <string>
 
 #include "iresearch/utils/noncopyable.hpp"
-#include "tokenizer.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
 
 namespace irs::analysis {
 

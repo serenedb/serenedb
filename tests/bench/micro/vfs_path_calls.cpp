@@ -20,7 +20,7 @@
 
 #include <benchmark/benchmark.h>
 
-#include <iresearch/common/virtual_file_system.hpp>
+#include "server/database/files/virtual_file_system.hpp"
 #include <string>
 
 namespace {

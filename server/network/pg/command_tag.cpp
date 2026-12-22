@@ -18,31 +18,31 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/command_tag.h"
+#include "server/network/pg/command_tag.hpp"
 
-#include <iresearch/common/enums/catalog_type.hpp>
-#include <iresearch/common/enums/set_type.hpp>
-#include <iresearch/main/client_data.hpp>
-#include <iresearch/main/prepared_statement.hpp>
-#include <iresearch/main/prepared_statement_data.hpp>
-#include <iresearch/parser/parsed_data/alter_info.hpp>
-#include <iresearch/parser/parsed_data/alter_scalar_function_info.hpp>
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
-#include <iresearch/parser/parsed_data/create_info.hpp>
-#include <iresearch/parser/parsed_data/create_macro_info.hpp>
-#include <iresearch/parser/parsed_data/create_table_info.hpp>
-#include <iresearch/parser/parsed_data/drop_info.hpp>
-#include <iresearch/parser/statement/alter_statement.hpp>
-#include <iresearch/parser/statement/create_statement.hpp>
-#include <iresearch/parser/statement/delete_statement.hpp>
-#include <iresearch/parser/statement/discard_statement.hpp>
-#include <iresearch/parser/statement/drop_statement.hpp>
-#include <iresearch/parser/statement/execute_statement.hpp>
-#include <iresearch/parser/statement/multi_statement.hpp>
-#include <iresearch/parser/statement/set_statement.hpp>
-#include <iresearch/parser/statement/transaction_statement.hpp>
-#include <iresearch/parser/statement/vacuum_statement.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "server/catalog/type.hpp"
+#include "server/parser/set_type.hpp"
+#include "server/session/client_data.hpp"
+#include "server/session/prepared_statement.hpp"
+#include "server/session/prepared_statement_data.hpp"
+#include "server/parser/parsed_data/alter_info.hpp"
+#include "server/parser/parsed_data/alter_scalar_function_info.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
+#include "server/parser/parsed_data/create_macro_info.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
+#include "server/parser/parsed_data/drop_info.hpp"
+#include "server/parser/statement/alter.hpp"
+#include "server/parser/statement/create.hpp"
+#include "server/parser/statement/delete.hpp"
+#include "server/parser/statement/discard.hpp"
+#include "server/parser/statement/drop.hpp"
+#include "server/parser/statement/execute.hpp"
+#include "server/parser/statement/multi.hpp"
+#include "server/parser/statement/set.hpp"
+#include "server/parser/statement/transaction.hpp"
+#include "server/parser/statement/vacuum.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 
 namespace sdb::pg {
 namespace {

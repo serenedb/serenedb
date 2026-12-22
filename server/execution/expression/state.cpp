@@ -1,10 +1,10 @@
-#include "iresearch/execution/expression_executor_state.hpp"
+#include "server/execution/expression/state.hpp"
 
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
 
 namespace duckdb {
 

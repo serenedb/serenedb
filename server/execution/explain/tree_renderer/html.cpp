@@ -1,13 +1,13 @@
-#include "iresearch/common/tree_renderer/html_tree_renderer.hpp"
+#include "server/execution/explain/tree_renderer/html.hpp"
 
-#include "iresearch/main/query_profiler.hpp"
+#include "server/session/profiler/query_profiler.hpp"
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/json_document.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include "iresearch/common/tree_renderer/html_template.hpp"
-#include "iresearch/formats/byte_escaper.hpp"
-#include "iresearch/parser/parser.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
+#include "server/parser/parser.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

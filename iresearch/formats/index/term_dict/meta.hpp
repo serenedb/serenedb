@@ -22,19 +22,19 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
 #include <string>
 #include <vector>
 
-#include "iresearch/formats/index/term_dict_format.hpp"
-#include "iresearch/formats/index/term_dict_prefixes.hpp"
+#include "iresearch/formats/index/term_dict/format.hpp"
+#include "iresearch/formats/index/term_dict/prefixes.hpp"
 #include "iresearch/index/field_meta.hpp"
-#include "iresearch/index/index_features.hpp"
-#include "iresearch/utils/byte_set.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/utils/bits/byte_set.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::term_dict {
 

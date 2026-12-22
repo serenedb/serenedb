@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/enums/copy_overwrite_mode.hpp"
-#include "iresearch/common/filename_pattern.hpp"
-#include "iresearch/common/local_file_system.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/function/copy_function.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/common/enums/preserve_order.hpp"
-#include "iresearch/planner/bound_result_modifier.hpp"
+#include "server/formats/copy/overwrite_mode.hpp"
+#include "server/formats/multi_file/filename_pattern.hpp"
+#include "iresearch/io/files/local_file_system.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "server/function/copy_function.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/preserve_order.hpp"
+#include "server/planner/result_modifier.hpp"
 
 namespace duckdb {
 

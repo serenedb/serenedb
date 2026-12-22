@@ -9,8 +9,8 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
-#include "iresearch/execution/operator/persistent/physical_copy_to_file.hpp"
-#include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
+#include "server/execution/copy/copy_to_file.hpp"
+#include "server/planner/parsed_data/create_table_info.hpp"
 
 namespace duckdb {
 

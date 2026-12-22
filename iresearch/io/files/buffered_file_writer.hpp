@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/serializer/write_stream.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/handle_file_writer.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/query_context.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/handle_file_writer.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/io/files/query_context.hpp"
 
 namespace duckdb {
 

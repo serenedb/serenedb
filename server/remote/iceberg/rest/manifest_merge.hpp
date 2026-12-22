@@ -1,11 +1,11 @@
 #pragma once
 
-#include "iresearch/main/client_context.hpp"
+#include "server/session/client_context.hpp"
 #include <vector>
-#include "iresearch/common/types.hpp"
-#include "iresearch/function/copy_function.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/function/copy_function.hpp"
 
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
 
 namespace duckdb {
 

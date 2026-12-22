@@ -1,9 +1,9 @@
-#include "iresearch/common/enums/optimizer_type.hpp"
+#include "server/optimizer/type.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/optimizer/optimizer.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/optimizer/optimizer.hpp"
 
 namespace duckdb {
 

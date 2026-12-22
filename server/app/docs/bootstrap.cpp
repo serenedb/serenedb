@@ -18,22 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "docs/docs_bootstrap.h"
+#include "server/app/docs/bootstrap.hpp"
 
 #include <cstdint>
 #include <cstring>
 #include <exception>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/log.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/io/files/query_context.hpp"
+#include "server/database/database.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/log/log.hpp"
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "docs/builder/docs_loader.h"
+#include "server/app/docs/builder/loader.hpp"
 
 namespace sdb::docs {
 namespace {

@@ -22,17 +22,17 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/common/serializer/write_stream.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
 #include <limits>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "iresearch/formats/basic_term_reader.hpp"
-#include "iresearch/formats/index/term_dict_block_format.hpp"
-#include "iresearch/formats/index/term_dict_records.hpp"
-#include "iresearch/utils/fsst.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/formats/index/term_dict/block_format.hpp"
+#include "iresearch/formats/index/term_dict/records.hpp"
+#include "iresearch/utils/compression/fsst.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs::term_dict {
 

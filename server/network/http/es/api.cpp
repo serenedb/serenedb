@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/api.h"
+#include "server/network/http/api.hpp"
 
 #include <array>
 #include <memory>
 
-#include "network/http/common.h"
-#include "network/http/es/handlers.h"
+#include "server/network/http/common.hpp"
+#include "server/network/http/es/handlers.hpp"
 
 namespace sdb::network::http::es {
 namespace {

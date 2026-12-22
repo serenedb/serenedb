@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry/foreign_server.h"
+#include "server/catalog/entry/foreign_server.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -26,23 +26,23 @@
 #include <absl/strings/str_replace.h>
 #include <absl/strings/strip.h>
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/parsed_data/attach_info.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/catalog.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/config.hpp"
+#include "server/database/manager.hpp"
+#include "server/parser/parsed_data/attach_info.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "catalog/boot.h"
-#include "catalog/catalog.h"
+#include "server/catalog/store/boot.hpp"
+#include "server/catalog/store/catalog.hpp"
 
 namespace sdb::catalog {
 namespace {

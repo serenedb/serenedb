@@ -22,7 +22,7 @@
 
 #include <cmath>
 #include <cstddef>
-#include <iresearch/core_functions/array_kernels.hpp>
+#include "iresearch/utils/distance/array_kernels.hpp"
 #include <memory>
 #include <vector>
 

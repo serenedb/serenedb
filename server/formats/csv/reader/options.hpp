@@ -8,20 +8,20 @@
 
 #pragma once
 
-#include "iresearch/execution/operator/csv_scanner/csv_buffer.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
-#include "iresearch/execution/operator/csv_scanner/state_machine_options.hpp"
+#include "server/formats/csv/reader/buffer.hpp"
+#include "server/formats/csv/reader/option.hpp"
+#include "server/formats/csv/reader/state_machine_options.hpp"
 #include <map>
 #include <optional>
-#include "iresearch/function/scalar/strftime_format.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/multi_file/multi_file_options.hpp"
-#include "iresearch/execution/operator/csv_scanner/set_columns.hpp"
-#include "iresearch/formats/copy_from.hpp"
-#include "iresearch/formats/utf8_validation.hpp"
-#include "iresearch/formats/value_codecs.hpp"
+#include "server/function/scalar/date/strftime_format.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/formats/multi_file/options.hpp"
+#include "server/formats/csv/reader/set_columns.hpp"
+#include "server/formats/copy/from.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
+#include "server/formats/values/codecs.hpp"
 
 namespace duckdb {
 

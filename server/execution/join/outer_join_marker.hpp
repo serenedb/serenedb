@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/execution/operator/join/physical_comparison_join.hpp"
-#include "iresearch/execution/physical_operator.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/join/comparison_join.hpp"
+#include "server/execution/operator.hpp"
 
 namespace duckdb {
 

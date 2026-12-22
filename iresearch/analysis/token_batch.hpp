@@ -21,15 +21,15 @@
 #pragma once
 
 #include <bit>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/string_type.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
 #include <span>
 #include <utility>
 
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace duckdb {
 

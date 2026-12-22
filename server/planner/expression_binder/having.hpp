@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/planner/expression_binder/base_select_binder.hpp"
-#include "iresearch/planner/expression_binder/column_alias_binder.hpp"
-#include "iresearch/common/enums/aggregate_handling.hpp"
+#include "server/planner/expression_binder/base_select.hpp"
+#include "server/planner/expression_binder/column_alias.hpp"
+#include "server/parser/aggregate_handling.hpp"
 
 namespace duckdb {
 

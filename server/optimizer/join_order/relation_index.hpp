@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/typed_index.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/containers/typed_index.hpp"
 
 namespace duckdb {
 struct RelationIndex : public TypedIndex<RelationIndex> {

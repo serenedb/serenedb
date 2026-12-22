@@ -30,10 +30,10 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <iresearch/network/asio_ns.hpp>
-#include <iresearch/network/io_thread_pool.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "server/network/asio_ns.hpp"
+#include "server/network/io_thread_pool.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <memory>
 #include <optional>
 #include <string>
@@ -46,14 +46,14 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "network/acceptor.h"
-#include "network/cancel_registry.h"
-#include "network/http/codecs/codec.h"
-#include "network/http/compression.h"
-#include "network/http/handler.h"
-#include "network/http/router.h"
-#include "network/http/session.h"
-#include "server/utils/message_buffer.h"
+#include "server/network/acceptor.hpp"
+#include "server/network/cancel_registry.hpp"
+#include "server/network/http/codec.hpp"
+#include "server/network/http/compression.hpp"
+#include "server/network/http/handler.hpp"
+#include "server/network/http/router.hpp"
+#include "server/network/http/session.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 using namespace sdb;
 using network::http::Acceptance;

@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
+#include "iresearch/utils/constants.hpp"
 #include <vector>
-#include "iresearch/common/printer.hpp"
+#include "iresearch/utils/system/printer.hpp"
 #include <list>
-#include "iresearch/common/column_data_collection_render_interface.hpp"
+#include "server/session/result/column_data_collection_render_interface.hpp"
 
-#include "iresearch/common/box_renderer_context.hpp"
+#include "server/session/result/box_renderer_context.hpp"
 
 namespace duckdb {
 class ColumnDataCollection;

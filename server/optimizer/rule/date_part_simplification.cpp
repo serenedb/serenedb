@@ -1,14 +1,14 @@
-#include "iresearch/optimizer/rule/date_part_simplification.hpp"
+#include "server/optimizer/rule/date_part_simplification.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
-#include "iresearch/optimizer/matcher/type_matcher.hpp"
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/function/function_binder.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/optimizer/matcher/expression.hpp"
+#include "server/optimizer/matcher/type.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
+#include "server/function/function.hpp"
+#include "server/function/binder.hpp"
 
 namespace duckdb {
 

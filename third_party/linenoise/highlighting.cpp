@@ -5,12 +5,12 @@
 #include "linenoise.h"
 #include "highlighting.hpp"
 
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/peg/keyword_helper/duckdb_keyword_helper.hpp"
-#include "iresearch/parser/peg/compiled_grammar.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/peg/keyword_helper/sql.hpp"
+#include "server/parser/peg/compiled_grammar.hpp"
 #include <string>
-#include "iresearch/shell/shell_highlight.hpp"
-#include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
+#include "server/shell/highlight.hpp"
+#include "server/parser/peg/tokenizer/highlight.hpp"
 
 namespace duckdb {
 

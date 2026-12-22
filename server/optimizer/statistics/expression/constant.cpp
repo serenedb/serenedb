@@ -1,8 +1,8 @@
-#include "iresearch/optimizer/statistics_propagator.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/storage/statistics/distinct_statistics.hpp"
-#include "iresearch/storage/statistics/list_stats.hpp"
-#include "iresearch/storage/statistics/struct_stats.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "iresearch/types/statistics/distinct.hpp"
+#include "iresearch/types/statistics/list.hpp"
+#include "iresearch/types/statistics/struct.hpp"
 
 namespace duckdb {
 

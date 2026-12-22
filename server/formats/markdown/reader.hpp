@@ -1,21 +1,21 @@
 #pragma once
 
 #include <vector>
-#include "iresearch/duckdb.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/function/replacement_scan.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/parsed_data/create_pragma_function_info.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "iresearch/formats/row_ranges.hpp"
-#include "iresearch/markdown/markdown_utils.hpp"
+#include "server/database/engine.hpp"
+#include "server/catalog/catalog.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/session/client_context.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "server/function/replacement_scan.hpp"
+#include "server/function/table_function.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/parsed_data/create_pragma_function_info.hpp"
+#include "server/parser/tableref/table_function.hpp"
+#include "server/formats/rows/ranges.hpp"
+#include "server/formats/markdown/utils.hpp"
 
 namespace duckdb {
 

@@ -21,15 +21,15 @@
 #pragma once
 
 #include <exception>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/prepared_statement.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/prepared_statement.hpp"
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "network/http/handler.h"
+#include "server/network/http/handler.hpp"
 
 namespace sdb::network {
 

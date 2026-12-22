@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/parser/expression_map.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/parser/expression_map.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/planner/expression/columnref.hpp"
 
 namespace duckdb {
 class Binder;

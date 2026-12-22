@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/execution/operator/join/physical_delim_join.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
+#include "server/execution/join/delim_join.hpp"
+#include "server/execution/plan_generator.hpp"
 
 namespace duckdb {
 

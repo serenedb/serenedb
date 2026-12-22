@@ -1,11 +1,11 @@
 #pragma once
 
 #include <string>
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/expression/constant.hpp"
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 
 struct GenericCopyOption {

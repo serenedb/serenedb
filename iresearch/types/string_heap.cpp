@@ -1,9 +1,9 @@
-#include "iresearch/common/types/string_heap.hpp"
+#include "iresearch/types/string_heap.hpp"
 
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <cstring>
 

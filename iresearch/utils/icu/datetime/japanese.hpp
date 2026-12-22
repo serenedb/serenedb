@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/icu/datetime/gregorian.hpp"
+#include "iresearch/utils/icu/datetime/gregorian.hpp"
 
 namespace duckdb {
 namespace datetime {

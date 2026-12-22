@@ -27,7 +27,7 @@
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/analysis/sql_tokenizer.hpp"
 #include "iresearch/utils/noncopyable.hpp"
-#include "tokenizer.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
 
 namespace irs::analysis {
 

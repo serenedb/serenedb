@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <vector>
-#include "iresearch/parser/statement/multi_statement.hpp"
-#include "iresearch/parser/statement/pragma_statement.hpp"
-#include "iresearch/transaction/transaction_context.hpp"
-#include "iresearch/common/enums/current_transaction_state.hpp"
+#include "server/parser/statement/multi.hpp"
+#include "server/parser/statement/pragma.hpp"
+#include "server/session/transaction/context.hpp"
+#include "server/planner/current_transaction_state.hpp"
 
 namespace duckdb {
 class ClientContext;

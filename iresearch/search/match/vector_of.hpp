@@ -20,22 +20,22 @@
 
 #pragma once
 
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include <limits>
 #include <memory>
 #include <tuple>
 #include <utility>
 
-#include "iresearch/formats/ivf/ivf_reader.hpp"
+#include "iresearch/formats/ivf/reader.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/search/detail/make_query.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/vector_slots.hpp"
+#include "iresearch/search/plan/make_query.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/match/vector_slots.hpp"
 #include "iresearch/search/probe/impl.hpp"
-#include "iresearch/search/queries/vector_similarity_query.hpp"
+#include "iresearch/search/queries/vector_similarity.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::detail {
 

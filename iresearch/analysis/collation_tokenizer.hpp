@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <iresearch/icu/collation/collation_collator.hpp>
+#include "iresearch/utils/icu/collation/collator.hpp"
 
 #include "iresearch/analysis/process_tokens.hpp"
-#include "iresearch/utils/locale_serde.hpp"
-#include "tokenizer.hpp"
+#include "iresearch/utils/icu/locale_serde.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
 
 namespace irs::analysis {
 

@@ -11,11 +11,11 @@
 #include <absl/container/inlined_vector.h>
 #include <span>
 
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 

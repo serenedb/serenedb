@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/reference_map.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/optimizer/column_binding_replacer.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/subquery/rewrite_correlated_expressions.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/subquery/rewrite_correlated_expressions.hpp"
 
 namespace duckdb {
 

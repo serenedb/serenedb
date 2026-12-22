@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/record.h"
+#include "server/catalog/store/record.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/btree_map.h>
@@ -28,43 +28,43 @@
 #include <algorithm>
 #include <compare>
 #include <cstring>
-#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/serializer/binary_deserializer.hpp>
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/secret/secret_manager.hpp>
-#include <iresearch/parser/constraints/not_null_constraint.hpp>
-#include <iresearch/parser/parsed_data/alter_job_info.hpp>
-#include <iresearch/parser/parsed_data/alter_sequence_info.hpp>
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
-#include <iresearch/parser/parsed_data/comment_on_column_info.hpp>
-#include <iresearch/parser/parsed_data/create_info.hpp>
-#include <iresearch/parser/parsed_data/create_schema_info.hpp>
-#include <iresearch/parser/parsed_data/create_trigger_info.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/entry/sequence.hpp"
+#include "server/catalog/entry/type.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/manager.hpp"
+#include "server/catalog/secret/manager.hpp"
+#include "server/parser/constraints/not_null.hpp"
+#include "server/parser/parsed_data/alter_job_info.hpp"
+#include "server/parser/parsed_data/alter_sequence_info.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
+#include "server/parser/parsed_data/comment_on_column_info.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
+#include "server/parser/parsed_data/create_schema_info.hpp"
+#include "server/parser/parsed_data/create_trigger_info.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <limits>
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "catalog/base_catalog.h"
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/database_directory.h"
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "catalog/entry_set.h"
-#include "catalog/secret_store.h"
-#include "iresearch/utils/down_cast.hpp"
-#include "search/log_entry.h"
+#include "server/catalog/store/base_catalog.hpp"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/store/database_directory.hpp"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/store/entry_set.hpp"
+#include "server/catalog/secret/store.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/storage/log_entry.hpp"
 
 namespace sdb::catalog {
 namespace {

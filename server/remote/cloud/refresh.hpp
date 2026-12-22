@@ -25,11 +25,11 @@
 #include <algorithm>
 #include <cstdint>
 #include <exception>
-#include <iresearch/cloud/command.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/parallel/interrupt_listeners.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/parallel/task_scheduler_token.hpp>
+#include "server/remote/cloud/command.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/parallel/interrupt_listeners.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/parallel/task_scheduler_token.hpp"
 #include <memory>
 #include <optional>
 

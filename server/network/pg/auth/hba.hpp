@@ -23,7 +23,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <iresearch/network/asio_ns.hpp>
+#include "server/network/asio_ns.hpp"
 #include <memory>
 #include <optional>
 #include <span>
@@ -31,7 +31,7 @@
 #include <string_view>
 #include <vector>
 
-#include "network/pg/auth_file.h"
+#include "server/network/pg/auth/auth_file.hpp"
 
 namespace sdb::network::pg::hba {
 

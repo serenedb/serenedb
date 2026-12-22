@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/identifier.hpp"
 #include <utility>
 #include <string>
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <vector>

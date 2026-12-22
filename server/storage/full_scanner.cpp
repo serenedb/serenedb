@@ -18,20 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/full_scanner.h"
+#include "server/storage/full_scanner.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <cstring>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/index/docs_mask/docs_mask.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/planner/filter/table_filter_functions.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/index/docs_mask/docs_mask.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/functions.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <limits>
 
 namespace sdb::connector {

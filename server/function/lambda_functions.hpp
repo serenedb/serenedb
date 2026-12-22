@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/execution/expression_executor_state.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/vector/list.hpp"
+#include "server/function/function.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/execution/expression/executor.hpp"
 
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "server/planner/expression/function.hpp"
 
 #include <span>
 

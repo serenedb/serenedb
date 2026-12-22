@@ -23,8 +23,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <iresearch/analysis/stopword_set.hpp>
-#include <iresearch/analysis/text/dict/string_table.hpp>
+#include "iresearch/analysis/stopword_set.hpp"
+#include "iresearch/analysis/dict/string_table.hpp"
 #include <string>
 #include <string_view>
 #include <utility>

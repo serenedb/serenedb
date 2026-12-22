@@ -1,4 +1,4 @@
-#include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
+#include "server/parser/peg/tokenizer/highlight.hpp"
 
 namespace duckdb {
 

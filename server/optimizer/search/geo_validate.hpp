@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <iresearch/common/types/geometry_crs.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <string_view>
 
 namespace sdb::connector {

@@ -21,9 +21,9 @@
 #include <absl/synchronization/notification.h>
 
 #include <atomic>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/parallel/shared_steps.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/parallel/shared_steps.hpp"
 #include <numeric>
 #include <thread>
 #include <vector>

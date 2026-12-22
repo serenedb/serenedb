@@ -24,7 +24,7 @@
 #pragma once
 
 #include "iresearch/utils/shared.hpp"
-#include "type_id.hpp"
+#include "iresearch/utils/meta/type_id.hpp"
 
 namespace irs {
 

@@ -1,9 +1,9 @@
-#include "iresearch/optimizer/filter_pullup.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/logical_empty_result.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include "server/optimizer/filter_pullup.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/expression/comparison.hpp"
 
 namespace duckdb {
 

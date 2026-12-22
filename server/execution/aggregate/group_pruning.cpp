@@ -1,14 +1,14 @@
-#include "iresearch/execution/group_pruning.hpp"
+#include "server/execution/aggregate/group_pruning.hpp"
 
-#include "iresearch/common/types/row/tuple_data_iterator.hpp"
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/dictionary_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
+#include "server/execution/collection/tuple_data_iterator.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/core_functions/aggregate/distributive_functions.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
-#include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 #include "pdqsort.h"
 
 #include <algorithm>

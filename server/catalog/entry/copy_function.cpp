@@ -1,5 +1,5 @@
-#include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
-#include "iresearch/parser/parsed_data/create_copy_function_info.hpp"
+#include "server/catalog/entry/copy_function.hpp"
+#include "server/parser/parsed_data/create_copy_function_info.hpp"
 
 namespace duckdb {
 

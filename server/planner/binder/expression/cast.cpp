@@ -1,10 +1,10 @@
-#include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/parser/expression/cast_expression.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_parameter_expression.hpp"
-#include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "server/function/function.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/parameter.hpp"
+#include "server/planner/expression_binder.hpp"
+#include "server/planner/binder.hpp"
 
 namespace duckdb {
 

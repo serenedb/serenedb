@@ -23,29 +23,29 @@
 
 #include <algorithm>
 #include <bit>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/index/docs_mask/docs_mask.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/search/count/make.hpp>
-#include <iresearch/search/detail/bitset_storage.hpp>
-#include <iresearch/search/detail/lazy_bitset.hpp>
-#include <iresearch/search/docs/boolean_bitset.hpp>
-#include <iresearch/search/docs/boolean_window.hpp>
-#include <iresearch/search/fill/bitset_docs.hpp>
-#include <iresearch/search/fill/node.hpp>
-#include <iresearch/search/fill/walk.hpp>
-#include <iresearch/search/lead/bitset_docs.hpp>
-#include <iresearch/search/probe/bitset_docs.hpp>
-#include <iresearch/utils/bit_utils.hpp>
-#include <iresearch/utils/memory.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/index/docs_mask/docs_mask.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/search/count/make.hpp"
+#include "iresearch/search/bitset/storage.hpp"
+#include "iresearch/search/bitset/lazy.hpp"
+#include "iresearch/search/docs/boolean_bitset.hpp"
+#include "iresearch/search/docs/boolean_window.hpp"
+#include "iresearch/search/fill/bitset_docs.hpp"
+#include "iresearch/search/fill/node.hpp"
+#include "iresearch/search/fill/walk.hpp"
+#include "iresearch/search/lead/bitset_docs.hpp"
+#include "iresearch/search/probe/bitset_docs.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/memory/memory.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <random>
 #include <roaring/roaring.hh>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

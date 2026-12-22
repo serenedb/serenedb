@@ -1,15 +1,15 @@
-#include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/types/operator/cast.hpp"
 #include <utility>
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/function/table/system_functions.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
 
 #include <absl/strings/str_cat.h>
 
 #include <cmath>
 #include <limits>
 
-#include "iresearch/common/types/bignum.hpp"
+#include "iresearch/types/bignum.hpp"
 
 namespace duckdb {
 

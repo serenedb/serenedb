@@ -21,17 +21,17 @@
 #pragma once
 
 #include <atomic>
-#include <iresearch/common/memory_mapped_file.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
-#include <iresearch/storage/object_cache.hpp>
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "iresearch/formats/column/internal/block_manager.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs {

@@ -1,4 +1,4 @@
-#include "iresearch/storage/storage_index.hpp"
+#include "iresearch/types/storage_index.hpp"
 
 namespace duckdb {
 

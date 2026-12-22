@@ -22,8 +22,8 @@
 
 #include <string_view>
 
-#include "otel/model.h"
-#include "server/utils/simdjson_sink.h"
+#include "server/formats/otlp/model.hpp"
+#include "iresearch/utils/json/simdjson_sink.hpp"
 
 namespace sdb::otel {
 

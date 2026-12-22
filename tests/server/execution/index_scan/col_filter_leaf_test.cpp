@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/index/table_filter_iterator.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
+#include "server/execution/index_scan/table_filter_iterator.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/term.hpp"
 
-#include "search/filter_test_case_base.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

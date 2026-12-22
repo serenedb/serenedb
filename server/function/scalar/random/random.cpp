@@ -1,10 +1,10 @@
 #include "iresearch/core_functions/scalar/random_functions.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/common/random_engine.hpp"
-#include "iresearch/common/types/uuid.hpp"
-#include "iresearch/common/types/timestamp.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "iresearch/types/timestamp.hpp"
 
 namespace duckdb {
 

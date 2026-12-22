@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/storage/object_cache.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include <memory>
 #include <string>
-#include "iresearch/common/constants.hpp"
+#include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {

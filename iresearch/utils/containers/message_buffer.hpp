@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/assert.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>

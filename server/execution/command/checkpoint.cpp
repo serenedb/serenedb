@@ -1,7 +1,7 @@
-#include "iresearch/execution/operator/helper/physical_checkpoint.hpp"
+#include "server/execution/command/checkpoint.hpp"
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/transaction/transaction_manager.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/transaction/manager.hpp"
 
 namespace duckdb {
 

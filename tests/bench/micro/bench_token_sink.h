@@ -22,8 +22,8 @@
 
 #include <benchmark/benchmark.h>
 
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/analysis/token_sinks.hpp>
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/token_sinks.hpp"
 
 namespace bench {
 

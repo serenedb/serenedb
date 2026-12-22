@@ -23,17 +23,17 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/common/vector/dictionary_vector.hpp>
-#include <iresearch/common/vector/immutable_strings.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector/struct_vector.hpp>
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/immutable_strings.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/struct.hpp"
 #include <ranges>
 #include <utility>
 
 #include "iresearch/formats/column/list_ingest.tpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 

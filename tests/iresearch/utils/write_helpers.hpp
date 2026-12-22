@@ -22,10 +22,10 @@
 
 #include <cmath>
 #include <cstdint>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/bytes_utils.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
 #include <limits>
 
 namespace irs {

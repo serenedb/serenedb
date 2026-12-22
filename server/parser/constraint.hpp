@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include <vector>
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

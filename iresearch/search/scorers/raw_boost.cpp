@@ -20,12 +20,12 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "raw_boost.hpp"
+#include "iresearch/search/scorers/raw_boost.hpp"
 
 #include <absl/container/inlined_vector.h>
 
 #include "iresearch/index/field_meta.hpp"
-#include "iresearch/search/detail/scale_score.hpp"
+#include "iresearch/search/scorers/scale_score.hpp"
 #include "iresearch/search/explain/factors.hpp"
 #include "iresearch/utils/shared.hpp"
 

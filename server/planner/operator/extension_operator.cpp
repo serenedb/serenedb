@@ -1,8 +1,8 @@
-#include "iresearch/planner/operator/logical_extension_operator.hpp"
-#include "iresearch/execution/column_binding_resolver.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/main/builtins.hpp"
+#include "server/planner/operator/extension_operator.hpp"
+#include "server/execution/column_binding_resolver.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "server/database/builtins.hpp"
 
 namespace duckdb {
 

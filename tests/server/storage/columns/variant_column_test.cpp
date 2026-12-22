@@ -22,26 +22,26 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/constant_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/col_writer.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/internal/gather_arms.hpp>
-#include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/variant_column_reader.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/scalar/variant_utils.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/index/column_extract.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/col_writer.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/internal/gather_arms.hpp"
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/variant_reader.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "iresearch/types/variant/utils.hpp"
+#include "server/function/scalar_function.hpp"
+#include "iresearch/index/column_extract.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/database.hpp"
 #include <memory>
 #include <span>
 #include <string>
@@ -49,9 +49,9 @@
 #include <utility>
 #include <vector>
 
-#include "app/embedded.h"
-#include "database_dir.h"
-#include "formats/column/support/column_values.hpp"
+#include "server/app/embedded.hpp"
+#include "tests/server/database_dir.hpp"
+#include "tests/iresearch/formats/column/support/column_values.hpp"
 
 namespace sdb::test {
 namespace {

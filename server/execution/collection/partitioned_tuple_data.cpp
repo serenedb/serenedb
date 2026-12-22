@@ -1,12 +1,12 @@
-#include "iresearch/common/types/row/partitioned_tuple_data.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/execution/collection/partitioned_tuple_data.hpp"
+#include "server/session/client_context.hpp"
 
-#include "iresearch/common/likely.hpp"
-#include "iresearch/common/radix_partitioning.hpp"
-#include "iresearch/common/types/row/tuple_data_iterator.hpp"
-#include "iresearch/common/printer.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/likely.hpp"
+#include "server/execution/collection/radix_partitioning.hpp"
+#include "server/execution/collection/tuple_data_iterator.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 #include <absl/cleanup/cleanup.h>
 

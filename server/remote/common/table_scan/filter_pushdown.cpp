@@ -1,20 +1,20 @@
-#include "iresearch/database_connector/table_scan/filter_pushdown.hpp"
+#include "server/remote/common/table_scan/filter_pushdown.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/function/scalar/struct_utils.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/planner/filter/table_filter_functions.hpp"
+#include "server/function/scalar/struct/utils.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/functions.hpp"
 
-#include "iresearch/database_connector/query/query_writer.hpp"
+#include "server/remote/common/query/writer.hpp"
 
-#include "iresearch/database_connector/table_scan/filter_util.hpp"
-#include "iresearch/database_connector/table_scan/table_scan_exception.hpp"
+#include "server/remote/common/table_scan/filter_util.hpp"
+#include "server/remote/common/table_scan/exception.hpp"
 
 namespace dbconnector {
 namespace table_scan {

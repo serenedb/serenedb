@@ -26,20 +26,20 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/fill_posting_scored.hpp"
-#include "iresearch/search/detail/plain_scored.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/posting_count.hpp"
-#include "iresearch/search/detail/posting_fill.hpp"
-#include "iresearch/search/detail/posting_window_scored.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/search/plan/collect.hpp"
+#include "iresearch/search/leaf/fill_posting_scored.hpp"
+#include "iresearch/search/leaf/plain_scored.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/leaf/posting_count.hpp"
+#include "iresearch/search/leaf/posting_fill.hpp"
+#include "iresearch/search/leaf/posting_window_scored.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/fill/impl.hpp"
 #include "iresearch/search/fill/set_leaves.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_policy.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::detail {
 

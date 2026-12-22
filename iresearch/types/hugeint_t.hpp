@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/common/winapi.hpp"
+#include "iresearch/utils/system/winapi.hpp"
 #include <string>
 #include <stdint.h>
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/uhugeint.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
 
 #include <absl/numeric/int128.h>
 #include <bit>

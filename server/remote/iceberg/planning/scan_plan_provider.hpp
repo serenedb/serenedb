@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/iceberg/catalog/rest/api/iceberg_scan_planning.hpp"
-#include "iresearch/iceberg/planning/deletes/iceberg_delete_planner.hpp"
-#include "iresearch/iceberg/planning/iceberg_manifest_read_state.hpp"
-#include "iresearch/iceberg/planning/scan_plan/iceberg_scan_plan_state.hpp"
-#include "iresearch/iceberg/planning/scan_plan/iceberg_manifest_store.hpp"
+#include "server/remote/iceberg/rest/scan_planning.hpp"
+#include "server/remote/iceberg/planning/delete_planner.hpp"
+#include "server/remote/iceberg/planning/manifest_read_state.hpp"
+#include "server/remote/iceberg/planning/scan_plan_state.hpp"
+#include "server/remote/iceberg/planning/manifest_store.hpp"
 
 namespace duckdb {
 

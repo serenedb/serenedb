@@ -1,11 +1,11 @@
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/parser/expression/case_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/parser/expression/case.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/operator.hpp"
 
 namespace duckdb {
 

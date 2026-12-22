@@ -1,4 +1,4 @@
-#include "iresearch/function/pragma/pragma_functions.hpp"
+#include "server/function/pragma/functions.hpp"
 
 namespace duckdb {
 

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 class ClientContext;

@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/optionally_owned_ptr.hpp"
-#include "iresearch/common/column_index.hpp"
-#include "iresearch/storage/storage_index.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/memory/optionally_owned_ptr.hpp"
+#include "iresearch/types/column_index.hpp"
+#include "iresearch/types/storage_index.hpp"
 
 namespace duckdb {
 

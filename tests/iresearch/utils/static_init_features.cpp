@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "static_init_features.hpp"
+#include "tests/iresearch/utils/static_init_features.hpp"
 
-#include <iresearch/utils/cpu_features.hpp>
+#include "iresearch/utils/system/cpu_features.hpp"
 
 namespace tests {
 namespace {

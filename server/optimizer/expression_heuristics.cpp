@@ -1,17 +1,17 @@
-#include "iresearch/optimizer/expression_heuristics.hpp"
-#include "iresearch/common/enums/filter_reorder.hpp"
-#include "iresearch/function/lambda_functions.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/planner/table_filter_set.hpp"
-#include "iresearch/planner/expression/bound_between_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include "server/optimizer/expression_heuristics.hpp"
+#include "server/planner/filter/reorder.hpp"
+#include "server/function/lambda_functions.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/planner/filter/set.hpp"
+#include "server/planner/expression/between.hpp"
+#include "server/planner/expression/comparison.hpp"
 
-#include "iresearch/planner/expression/list.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/planner/filter/table_filter_functions.hpp"
-#include "iresearch/planner/expression/expression_barrier.hpp"
+#include "server/planner/expression/list.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/functions.hpp"
+#include "server/planner/expression/barrier.hpp"
 
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 
 namespace duckdb {
 

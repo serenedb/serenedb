@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/logging/file_system_logger.hpp"
+#include "iresearch/io/files/logger.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/file_system.hpp"
+#include "iresearch/io/files/file_system.hpp"
 
 namespace duckdb {
 

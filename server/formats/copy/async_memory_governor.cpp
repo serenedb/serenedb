@@ -1,9 +1,9 @@
-#include "iresearch/common/serializer/async_memory_governor.hpp"
+#include "server/formats/copy/async_memory_governor.hpp"
 
-#include "iresearch/common/helper.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "server/session/client_context.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/io/buffer/temporary_memory_manager.hpp"
 
 namespace duckdb {
 

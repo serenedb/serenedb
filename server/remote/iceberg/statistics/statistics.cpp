@@ -1,6 +1,6 @@
-#include "iresearch/iceberg/storage/statistics/iceberg_statistics.hpp"
-#include "iresearch/common/printer.hpp"
-#include "iresearch/logging/logger.hpp"
+#include "server/remote/iceberg/statistics/statistics.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "iresearch/utils/log/logger.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>

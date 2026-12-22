@@ -22,7 +22,7 @@
 
 #pragma once
 
-#include "iresearch/search/queries/query_builder_impl.hpp"
+#include "iresearch/search/queries/builder_impl.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 
 namespace irs {

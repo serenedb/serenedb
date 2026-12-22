@@ -22,8 +22,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/sorting/presorted_merge.hpp>
-#include <iresearch/storage/object_cache.hpp>
+#include "iresearch/utils/sort/presorted_merge.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
 #include <limits>
 #include <memory>
 #include <optional>
@@ -31,8 +31,8 @@
 #include <vector>
 
 #include "iresearch/index/merge/doc_map.hpp"
-#include "iresearch/index/merge/merge_item.hpp"
-#include "iresearch/index/merge/merge_order.hpp"
+#include "iresearch/index/merge/item.hpp"
+#include "iresearch/index/merge/order.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
 
 namespace irs {

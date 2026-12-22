@@ -1,6 +1,6 @@
-#include "iresearch/main/error_manager.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/common/exception/transaction_exception.hpp"
+#include "server/database/error_manager.hpp"
+#include "server/database/config.hpp"
+#include "iresearch/utils/error/transaction_exception.hpp"
 
 #include <absl/strings/match.h>
 

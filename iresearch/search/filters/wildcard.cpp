@@ -20,12 +20,12 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "wildcard_filter.hpp"
+#include "iresearch/search/filters/wildcard.hpp"
 
-#include "iresearch/search/detail/term_acceptor.hpp"
+#include "iresearch/search/terms/acceptor.hpp"
 #include "iresearch/search/filters/field_target.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/wildcard_utils.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/automaton/wildcard_utils.hpp"
 
 namespace irs {
 

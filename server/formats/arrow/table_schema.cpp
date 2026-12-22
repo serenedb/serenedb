@@ -1,9 +1,9 @@
-#include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
-#include "iresearch/common/arrow/arrow.hpp"
-#include "iresearch/common/exception.hpp"
+#include "server/formats/arrow/table_schema.hpp"
+#include "server/formats/arrow/arrow.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
-#include "iresearch/common/arrow/schema_metadata.hpp"
-#include "iresearch/main/config.hpp"
+#include "server/formats/arrow/schema_metadata.hpp"
+#include "server/database/config.hpp"
 
 #include <absl/strings/str_split.h>
 #include <absl/strings/string_view.h>

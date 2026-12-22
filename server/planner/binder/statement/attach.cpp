@@ -1,10 +1,10 @@
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/parser/statement/attach_statement.hpp"
-#include "iresearch/parser/parsed_data/external_resource_options.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "iresearch/planner/operator/logical_attach.hpp"
-#include "iresearch/planner/expression_binder/table_function_binder.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "server/planner/binder.hpp"
+#include "server/parser/statement/attach.hpp"
+#include "server/parser/parsed_data/external_resource_options.hpp"
+#include "server/parser/tableref/table_function.hpp"
+#include "server/planner/operator/attach.hpp"
+#include "server/planner/expression_binder/table_function.hpp"
+#include "server/execution/expression/executor.hpp"
 
 #include <absl/strings/str_cat.h>
 

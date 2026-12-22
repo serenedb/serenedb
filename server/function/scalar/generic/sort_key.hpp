@@ -23,9 +23,9 @@
 #include <memory>
 #include <vector>
 
-#include "iresearch/common/tree_delete.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/function/create_sort_key.hpp"
+#include "server/parser/tree_delete.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
 
 namespace duckdb {
 

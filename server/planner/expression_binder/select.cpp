@@ -1,8 +1,8 @@
-#include "iresearch/planner/expression_binder/select_binder.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/query_node/bound_select_node.hpp"
+#include "server/planner/expression_binder/select.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/query_node/select.hpp"
 
 namespace duckdb {
 

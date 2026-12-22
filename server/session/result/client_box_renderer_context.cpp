@@ -1,7 +1,7 @@
-#include "iresearch/common/box_renderer_context.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "server/session/result/box_renderer_context.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
 

@@ -1,9 +1,9 @@
 #pragma once
 
-#include "iresearch/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 
-#include "iresearch/iceberg/core/expression/iceberg_transform.hpp"
-#include "iresearch/iceberg/core/expression/iceberg_predicate_stats.hpp"
+#include "server/remote/iceberg/expression/transform.hpp"
+#include "server/remote/iceberg/expression/predicate_stats.hpp"
 
 namespace duckdb {
 

@@ -20,15 +20,15 @@
 
 #pragma once
 
-#include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/likely.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/timestamp.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/likely.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/timestamp.hpp"
 
 namespace duckdb {
 

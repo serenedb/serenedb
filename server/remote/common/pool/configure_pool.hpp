@@ -4,12 +4,12 @@
 #include <string>
 #include <utility>
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database_manager.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/function/table_function.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/manager.hpp"
 
-#include "iresearch/database_connector/pool.hpp"
+#include "server/remote/common/pool.hpp"
 
 namespace dbconnector {
 namespace functions {

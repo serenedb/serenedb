@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/cloud/json.hpp"
+#include "iresearch/utils/json/object.hpp"
 
 #include <absl/strings/numbers.h>
 

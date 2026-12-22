@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/database_connector/pool/thread_local_connection_cache.hpp"
+#include "server/remote/common/pool/thread_local_connection_cache.hpp"
 
 #include <memory>
 
-#include "iresearch/database_connector/pool/connection_pool.hpp"
+#include "server/remote/common/pool/connection_pool.hpp"
 
 namespace dbconnector {
 namespace pool {

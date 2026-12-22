@@ -21,17 +21,17 @@
 #include <benchmark/benchmark.h>
 
 #include <array>
-#include <iresearch/formats/posting/block_codec.hpp>
-#include <iresearch/formats/posting/block_encode.hpp>
-#include <iresearch/formats/posting/block_io.hpp>
-#include <iresearch/formats/posting/common.hpp>
-#include <iresearch/search/detail/bitset_build.hpp>
+#include "iresearch/formats/posting/block_codec.hpp"
+#include "iresearch/formats/posting/block_encode.hpp"
+#include "iresearch/formats/posting/block_io.hpp"
+#include "iresearch/formats/posting/common.hpp"
+#include "iresearch/search/bitset/build.hpp"
 #include <map>
 #include <random>
 #include <utility>
 #include <vector>
 
-#include "guarded_memory.hpp"
+#include "tests/iresearch/guarded_memory.hpp"
 
 namespace {
 

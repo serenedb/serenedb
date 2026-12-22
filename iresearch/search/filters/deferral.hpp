@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
+#include "iresearch/types/logical_type.hpp"
 #include <span>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/types.hpp"
+#include "iresearch/utils/basic_types.hpp"
 
 namespace irs {
 

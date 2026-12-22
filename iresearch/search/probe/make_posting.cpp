@@ -21,10 +21,10 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/plain_scored.hpp"
-#include "iresearch/search/detail/posting_probe.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/leaf/plain_scored.hpp"
+#include "iresearch/search/leaf/posting_probe.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/probe/constant_scored.hpp"
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/make.hpp"

@@ -1,6 +1,6 @@
-#include "iresearch/common/types/row/tuple_data_layout.hpp"
+#include "server/execution/collection/tuple_data_layout.hpp"
 
-#include "iresearch/common/sorting/sort_key.hpp"
+#include "iresearch/utils/sort/key.hpp"
 
 namespace duckdb {
 

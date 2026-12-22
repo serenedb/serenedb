@@ -1,11 +1,11 @@
-#include "iresearch/parser/parsed_data/alter_scalar_function_info.hpp"
+#include "server/parser/parsed_data/alter_scalar_function_info.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/function/macro_function.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "server/function/macro_function.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/parser/parsed_data/create_scalar_function_info.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

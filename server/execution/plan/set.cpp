@@ -1,7 +1,7 @@
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_set.hpp"
-#include "iresearch/execution/operator/helper/physical_set.hpp"
-#include "iresearch/execution/operator/helper/physical_set_variable.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/set.hpp"
+#include "server/execution/command/set.hpp"
+#include "server/execution/command/set_variable.hpp"
 
 namespace duckdb {
 

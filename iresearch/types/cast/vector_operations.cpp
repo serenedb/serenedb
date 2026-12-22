@@ -1,6 +1,6 @@
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/function/cast/cast_function_set.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/types/cast/function_set.hpp"
 
 namespace duckdb {
 

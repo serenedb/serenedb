@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/functions/pg_catalog/objectaddress.h"
+#include "server/catalog/pg_catalog/functions/objectaddress.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -26,34 +26,34 @@
 #include <absl/strings/str_join.h>
 
 #include <array>
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/macro.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/trigger.hpp"
+#include "server/catalog/entry/type.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "server/database/manager.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/engine/builtin_functions.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/oids.h"
-#include "pg/catalog/utils/acl.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/sql_utils.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/system/builtin.hpp"
+#include "server/catalog/system/builtin_functions.hpp"
+#include "server/catalog/system/function_registry.hpp"
+#include "server/catalog/pg_catalog/functions/regproc.hpp"
+#include "server/catalog/system/oids.hpp"
+#include "server/catalog/system/acl.hpp"
+#include "server/catalog/system/columns.hpp"
+#include "server/catalog/system/lookup.hpp"
+#include "server/parser/sql_utils.hpp"
 
 using irs::pg::RegKind;
 
@@ -74,7 +74,7 @@ struct ObjectAddress {
   int32_t objsubid;
 };
 
-#include "pg/catalog/generated/object_classes.gen.inc"
+#include "server/catalog/system/generated/object_classes.gen.inc"
 
 ObjectIdentity Missing(std::string type) {
   return ObjectIdentity{.type = std::move(type)};

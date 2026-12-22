@@ -26,7 +26,7 @@
 #include <memory>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 
 namespace irs::detail {
 

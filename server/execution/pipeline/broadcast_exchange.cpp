@@ -1,14 +1,14 @@
-#include "iresearch/parallel/pipeline_broadcast_exchange.hpp"
+#include "server/execution/pipeline/broadcast_exchange.hpp"
 
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/vector/selection.hpp"
 #include <map>
-#include "iresearch/logging/log_type.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/parallel/pipeline.hpp"
-#include "iresearch/parallel/pipeline_executor.hpp"
+#include "server/database/logging/log_type.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+#include "server/execution/pipeline/pipeline_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/storage/standard_buffer_manager.hpp"
+#include "iresearch/io/buffer/standard_manager.hpp"
 
 #include <absl/strings/str_cat.h>
 

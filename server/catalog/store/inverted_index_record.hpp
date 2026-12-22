@@ -21,18 +21,18 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/index/column_info.hpp>
-#include <iresearch/search/scorers/scorer_options.hpp>
-#include <iresearch/types.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/index/column_info.hpp"
+#include "iresearch/search/scorers/options.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "search/search_analyzer_impl.h"
+#include "server/catalog/tokenizer/features.hpp"
 
 namespace sdb::catalog::persistence {
 

@@ -1,8 +1,8 @@
-#include "iresearch/common/compressed_file_system.hpp"
-#include "iresearch/logging/log_manager.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/formats/block_codecs.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/database/files/compressed_file_system.hpp"
+#include "server/database/logging/log_manager.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
+#include "server/session/client_context.hpp"
 
 #include <absl/strings/str_cat.h>
 

@@ -1,11 +1,11 @@
-#include "iresearch/execution/operator/helper/physical_set.hpp"
+#include "server/execution/command/set.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/connection_manager.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/setting_info.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/connection_manager.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/database/database.hpp"
+#include "server/session/settings/info.hpp"
 
 #include <absl/strings/str_cat.h>
 

@@ -24,13 +24,13 @@
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/prepared_statement.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/parser/parsed_data/create_subscription_info.hpp>
-#include <iresearch/pg/client.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
+#include "server/session/connection.hpp"
+#include "server/session/prepared_statement.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/parser/parsed_data/create_subscription_info.hpp"
+#include "server/network/pg/client.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include <memory>
 #include <optional>
 #include <string>
@@ -40,9 +40,9 @@
 #include <yaclib/async/future.hpp>
 #include <yaclib/async/wait.hpp>
 
-#include "network/pg/protocol_state.h"
-#include "pg/progress_registry.h"
-#include "replication/publisher_session.h"
+#include "server/network/pg/protocol_state.hpp"
+#include "server/session/progress/registry.hpp"
+#include "server/replication/publisher_session.hpp"
 
 namespace duckdb {
 

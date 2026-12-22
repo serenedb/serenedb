@@ -1,12 +1,12 @@
-#include "iresearch/common/vector/array_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/types/list_segment.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/uhugeint.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/function/aggregate/list_segment.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
 
 #include <absl/strings/str_cat.h>
 

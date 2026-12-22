@@ -1,6 +1,6 @@
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_transaction.hpp"
-#include "iresearch/execution/operator/helper/physical_transaction.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/transaction.hpp"
+#include "server/execution/command/transaction.hpp"
 
 namespace duckdb {
 

@@ -25,14 +25,14 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
-#include <iresearch/parser/constraints/unique_constraint.hpp>
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/trigger.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/constraints/foreign_key.hpp"
+#include "server/parser/constraints/unique.hpp"
 #include <optional>
 #include <ranges>
 #include <span>
@@ -40,8 +40,8 @@
 #include <string_view>
 #include <vector>
 
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/utils/lookup.h"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/lookup.hpp"
 
 namespace sdb::pg {
 

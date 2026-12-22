@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/cloud/aws/sigv4.hpp"
+#include "server/remote/cloud/aws/sigv4.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -26,8 +26,8 @@
 #include <absl/strings/str_format.h>
 
 #include <algorithm>
-#include <iresearch/common/string_util.hpp>
-#include <iresearch/utils/crypto_hash.hpp>
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 #include <vector>
 
 namespace irs::aws {

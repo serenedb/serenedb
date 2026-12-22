@@ -18,25 +18,25 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/index/field_meta.hpp>
-#include <iresearch/index/iterators.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/detail/collectors.hpp>
-#include <iresearch/search/filters/geo_filter.hpp>
-#include <iresearch/search/scorers/score_function.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
+#include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/filters/geo.hpp"
+#include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
 #include <set>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "geo_test_helpers.hpp"
-#include "index_dir.hpp"
-#include "insert_field.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/search/filters/geo_test_helpers.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/insert_field.hpp"
 #include "s2/s2point_region.h"
 #include "s2/s2polygon.h"
-#include "search/filter_test_case_base.hpp"
-#include "search_fields.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/search/search_fields.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

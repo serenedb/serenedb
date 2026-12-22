@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/arrow/ipc/stream_reader/base_stream_reader.hpp"
+#include "server/formats/arrow/ipc/base_stream_reader.hpp"
 
 namespace duckdb {
 namespace ext_arrow {

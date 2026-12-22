@@ -1,4 +1,4 @@
-#include "iresearch/common/message_buffer.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 #include <algorithm>
 

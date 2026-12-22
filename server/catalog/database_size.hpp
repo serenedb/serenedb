@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 
 namespace duckdb {
 

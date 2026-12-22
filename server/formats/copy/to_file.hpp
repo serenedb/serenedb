@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <iresearch/formats/copy_rows_writer.hpp>
-#include <iresearch/formats/value_codecs.hpp>
-#include <iresearch/function/copy_function.hpp>
+#include "server/formats/copy/rows_writer.hpp"
+#include "server/formats/values/codecs.hpp"
+#include "server/function/copy_function.hpp"
 #include <string_view>
 
 namespace sdb::connector {

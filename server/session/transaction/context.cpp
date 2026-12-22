@@ -1,15 +1,15 @@
-#include "iresearch/transaction/transaction_context.hpp"
-#include "iresearch/logging/log_manager.hpp"
+#include "server/session/transaction/context.hpp"
+#include "server/database/logging/log_manager.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/transaction_exception.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database_manager.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/transaction_exception.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/session/client_data.hpp"
+#include "server/database/database.hpp"
+#include "server/session/transaction/meta.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/manager.hpp"
 
 #include <absl/strings/str_cat.h>
 

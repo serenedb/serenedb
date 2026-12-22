@@ -18,29 +18,29 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/table_filter_iterator.hpp"
+#include "server/execution/index_scan/table_filter_iterator.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <array>
 #include <bit>
 #include <cstring>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/optimizer/expression_heuristics.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
+#include "iresearch/vector/list.hpp"
+#include "server/optimizer/expression_heuristics.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 #include <numeric>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/lazy_bitset.hpp"
-#include "iresearch/search/detail/window.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/lazy.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 
 namespace irs {
 namespace {

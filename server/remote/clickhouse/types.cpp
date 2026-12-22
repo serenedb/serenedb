@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/clickhouse/clickhouse_types.hpp"
+#include "server/remote/clickhouse/types.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -26,17 +26,17 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/database_connector/query/query_writer.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/remote/common/query/writer.hpp"
 
 namespace duckdb {
 namespace {

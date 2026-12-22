@@ -21,9 +21,9 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
 #include <memory>
 #include <optional>
 #include <string>

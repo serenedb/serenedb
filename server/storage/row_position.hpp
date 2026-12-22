@@ -21,10 +21,10 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/types.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <span>
 
 namespace sdb::connector {

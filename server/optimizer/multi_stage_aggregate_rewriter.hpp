@@ -7,10 +7,10 @@
 
 #pragma once
 
-#include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/logical_operator_visitor.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/operator/visitor.hpp"
 
 namespace duckdb {
 class Optimizer;

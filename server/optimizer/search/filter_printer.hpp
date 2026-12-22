@@ -22,14 +22,14 @@
 
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/explain_value.hpp>
-#include <iresearch/search/filters/filter.hpp>
+#include "server/execution/explain/value.hpp"
+#include "iresearch/search/filters/filter.hpp"
 #include <limits>
 #include <string>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "connector/term_dict.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/optimizer/search/term_dict.hpp"
 
 namespace irs {
 

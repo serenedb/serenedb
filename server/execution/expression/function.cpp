@@ -1,10 +1,10 @@
-#include "iresearch/common/enums/debug_verification_mode.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/lambda_functions.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/debug/verification_mode.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/function/lambda_functions.hpp"
+#include "server/database/config.hpp"
+#include "server/planner/expression/function.hpp"
 
 #include <absl/algorithm/container.h>
 

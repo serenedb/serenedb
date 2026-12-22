@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/fsst.hpp"
+#include "iresearch/utils/compression/fsst.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -30,12 +30,12 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/fsst_detail.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/compression/fsst_detail.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 namespace irs::fsst {
 namespace {

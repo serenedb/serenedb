@@ -21,17 +21,17 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "granular_range_filter.hpp"
+#include "iresearch/search/filters/granular_range.hpp"
 
 #include <memory>
 
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/multiterm_collector.hpp"
-#include "iresearch/search/detail/term_iterator.hpp"
-#include "iresearch/search/filters/all_filter.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/terms/multiterm_collector.hpp"
+#include "iresearch/search/terms/iterator.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/queries/boolean.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
 
 namespace irs {
 namespace {

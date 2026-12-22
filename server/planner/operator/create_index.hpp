@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry.hpp"
-#include "iresearch/parser/parsed_data/create_index_info.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/function/table_function.hpp"
+#include "server/catalog/entry.hpp"
+#include "server/parser/parsed_data/create_index_info.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/function/table_function.hpp"
 
 namespace duckdb {
 class TableCatalogEntry;

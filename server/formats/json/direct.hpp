@@ -10,14 +10,14 @@
 
 #include <absl/base/optimization.h>
 
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/json_document.hpp"
-#include "iresearch/common/json_parser_buffers.hpp"
-#include "iresearch/common/json_raw_reader.hpp"
-#include "iresearch/formats/json_ranges.hpp"
-#include "iresearch/formats/value_parsers.hpp"
-#include "iresearch/json/json_scalar.hpp"
-#include "iresearch/json/json_transform.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/parser_buffers.hpp"
+#include "iresearch/utils/json/raw_reader.hpp"
+#include "iresearch/utils/json/ranges.hpp"
+#include "server/formats/values/parsers.hpp"
+#include "server/function/scalar/json/scalar.hpp"
+#include "server/formats/json/transform.hpp"
 #include "simdjson.h"
 
 #include <cmath>

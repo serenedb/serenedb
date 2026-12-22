@@ -27,9 +27,9 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/search/detail/ngram_matcher.hpp"
+#include "iresearch/search/match/ngram_matcher.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

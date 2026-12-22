@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/function/scalar_function.hpp"
+#include "server/function/scalar_function.hpp"
 #include <vector>
 
 #include <absl/algorithm/container.h>

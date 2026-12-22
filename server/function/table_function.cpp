@@ -1,7 +1,7 @@
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/function/partition_stats.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "server/function/table_function.hpp"
+#include "server/function/partition_stats.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/planner/binder.hpp"
 
 #include <algorithm>
 

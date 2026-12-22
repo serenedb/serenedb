@@ -23,11 +23,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/formats/pushed_filters.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/pg/copy_in_batches.hpp>
-#include <iresearch/pg/deserialize.hpp>
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/formats/pushed_filters.hpp"
+#include "server/session/client_context.hpp"
+#include "server/formats/copy/in_batches.hpp"
+#include "server/formats/values/deserialize.hpp"
 #include <limits>
 #include <span>
 #include <string>

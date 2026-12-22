@@ -1,11 +1,11 @@
-#include "iresearch/function/window/window_executor.hpp"
-#include "iresearch/function/window/window_shared_expressions.hpp"
-#include "iresearch/function/window/window_token_tree.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "server/function/window/executor.hpp"
+#include "server/function/window/shared_expressions.hpp"
+#include "server/function/window/token_tree.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/expression/window.hpp"
 #include "iresearch/function/window/ranking_functions.hpp"
-#include "iresearch/function/window_function.hpp"
-#include "iresearch/main/settings.hpp"
+#include "server/function/window_function.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 

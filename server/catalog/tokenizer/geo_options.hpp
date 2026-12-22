@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <iresearch/analysis/geo_tokenizer.hpp>
+#include "iresearch/analysis/geo_tokenizer.hpp"
 
-#include "pg/option_help.h"
+#include "server/catalog/tokenizer/option_help.hpp"
 
 namespace sdb::pg::tokenizer_options {
 

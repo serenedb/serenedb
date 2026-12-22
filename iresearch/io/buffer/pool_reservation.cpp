@@ -1,6 +1,6 @@
-#include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
+#include "iresearch/io/buffer/pool_reservation.hpp"
 
-#include "iresearch/storage/buffer/buffer_pool.hpp"
+#include "iresearch/io/buffer/pool.hpp"
 
 namespace duckdb {
 

@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/catalog/catalog_entry/role_entry.hpp>
+#include "server/catalog/entry/role.hpp"
 #include <string>
 #include <string_view>
 

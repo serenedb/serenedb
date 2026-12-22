@@ -21,17 +21,17 @@
 #pragma once
 
 #include <atomic>
-#include <iresearch/execution/physical_operator.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parallel/interrupt.hpp>
-#include <iresearch/pg/serialize.hpp>
+#include "server/execution/operator.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/parallel/interrupt.hpp"
+#include "server/formats/values/serialize.hpp"
 #include <mutex>
 #include <optional>
 #include <vector>
 
-#include "network/cpu_resumer.h"
-#include "network/pg/wire_frames.h"
-#include "server/utils/message_buffer.h"
+#include "server/network/cpu_resumer.hpp"
+#include "server/network/pg/wire_frames.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace duckdb {
 

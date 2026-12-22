@@ -1,16 +1,16 @@
-#include "iresearch/parser/query_node/insert_query_node.hpp"
-#include "iresearch/parser/statement/insert_statement.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/parser/tableref/expressionlistref.hpp"
+#include "server/parser/query_node/insert.hpp"
+#include "server/parser/statement/insert.hpp"
+#include "server/parser/keyword_helper.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/tableref/expression_list.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <ranges>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

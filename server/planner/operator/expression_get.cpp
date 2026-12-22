@@ -1,6 +1,6 @@
-#include "iresearch/planner/operator/logical_expression_get.hpp"
+#include "server/planner/operator/expression_get.hpp"
 
-#include "iresearch/main/config.hpp"
+#include "server/database/config.hpp"
 
 #include <absl/strings/str_cat.h>
 

@@ -20,12 +20,12 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <string>
 
-#include "catalog/entry/inverted_index.h"
-#include "catalog/persistence/blob.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/store/blob.hpp"
 
 namespace sdb::catalog {
 namespace {

@@ -18,25 +18,25 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/iresearch_replacement_scan.h"
+#include "server/planner/index/replacement_scan.hpp"
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/function/replacement_scan.hpp>
-#include <iresearch/main/builtins.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/parser/expression/constant_expression.hpp>
-#include <iresearch/parser/expression/function_expression.hpp>
-#include <iresearch/parser/tableref/table_function_ref.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/expression_binder/where_binder.hpp>
-#include <iresearch/planner/operator/logical_filter.hpp>
-#include <iresearch/planner/operator/logical_get.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry_retriever.hpp"
+#include "server/function/replacement_scan.hpp"
+#include "server/database/builtins.hpp"
+#include "server/database/config.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/tableref/table_function.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression_binder/where.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/get.hpp"
 
-#include "catalog/entry/inverted_index.h"
-#include "connector/scan/scan_bind.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/execution/index_scan/bind.hpp"
 
 namespace sdb::connector {
 namespace {

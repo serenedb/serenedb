@@ -20,7 +20,7 @@
 
 #include <gtest/gtest.h>
 
-#include "network/http/header.h"
+#include "server/network/http/header.hpp"
 
 using namespace sdb::network;
 

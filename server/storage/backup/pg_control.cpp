@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "backup/pg_control.h"
+#include "server/storage/backup/pg_control.hpp"
 
 #include <absl/crc/crc32c.h>
 #include <absl/strings/str_cat.h>
@@ -29,21 +29,21 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/query_context.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <string>
 
-#include "catalog/database_directory.h"
-#include "pg/version.h"
+#include "server/catalog/store/database_directory.hpp"
+#include "server/app/version.hpp"
 
 namespace sdb::backup {
 namespace {
 
-#include "pg/catalog/generated/pg_control.gen.inc"
+#include "server/catalog/system/generated/pg_control.gen.inc"
 
 constexpr int32_t kWalLevelReplica = 1;
 constexpr uint32_t kBlockSize = 8192;

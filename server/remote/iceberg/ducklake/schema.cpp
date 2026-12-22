@@ -1,5 +1,5 @@
-#include "iresearch/iceberg/function/ducklake/ducklake_schema.hpp"
-#include "iresearch/common/types/uuid.hpp"
+#include "server/remote/iceberg/ducklake/schema.hpp"
+#include "iresearch/types/uuid.hpp"
 
 #include <absl/strings/str_cat.h>
 

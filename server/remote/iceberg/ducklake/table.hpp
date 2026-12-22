@@ -1,14 +1,14 @@
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/types/timestamp.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/types/timestamp.hpp"
 
-#include "iresearch/iceberg/function/ducklake/ducklake_delete_file.hpp"
-#include "iresearch/iceberg/function/ducklake/ducklake_data_file.hpp"
-#include "iresearch/iceberg/function/ducklake/ducklake_column.hpp"
-#include "iresearch/iceberg/function/ducklake/ducklake_snapshot.hpp"
-#include "iresearch/iceberg/function/ducklake/ducklake_partition.hpp"
+#include "server/remote/iceberg/ducklake/delete_file.hpp"
+#include "server/remote/iceberg/ducklake/data_file.hpp"
+#include "server/remote/iceberg/ducklake/column.hpp"
+#include "server/remote/iceberg/ducklake/snapshot.hpp"
+#include "server/remote/iceberg/ducklake/partition.hpp"
 
 namespace duckdb {
 

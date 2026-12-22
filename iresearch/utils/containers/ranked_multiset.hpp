@@ -32,10 +32,10 @@
 #include <type_traits>
 #include <vector>
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 
 namespace irs {
 

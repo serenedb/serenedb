@@ -18,16 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/text/term_view.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/execution/expression_executor_state.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/search/filters/wildcard_ngram_filter.hpp>
-#include <iresearch/utils/down_cast.hpp>
+#include "iresearch/utils/string/term_view.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/search/filters/wildcard_ngram.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include <memory>
 #include <utility>
 
-#include "connector/scan/deferred_check.h"
+#include "server/execution/index_scan/deferred_check.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_index_utils.h"
+#include "server/execution/index/feed_columns.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/utils/debug/assert.hpp"
 
-#include "catalog/entry/inverted_index.h"
-#include "connector/search_sink_writer.hpp"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/execution/index/sink_writer.hpp"
 
 namespace sdb::connector {
 

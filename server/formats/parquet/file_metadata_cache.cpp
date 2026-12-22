@@ -1,18 +1,18 @@
-#include "iresearch/parquet/parquet_file_metadata_cache.hpp"
+#include "server/formats/parquet/file_metadata_cache.hpp"
 
 #include <memory>
 #include <utility>
 
-#include "iresearch/common/enums/cache_validation_mode.hpp"
-#include "iresearch/storage/external_file_cache/cache_validation.hpp"
-#include "iresearch/storage/external_file_cache/external_file_cache_util.hpp"
-#include "iresearch/storage/external_file_cache/caching_file_system.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/io/cache/validation_mode.hpp"
+#include "iresearch/io/cache/validation.hpp"
+#include "server/database/files/external_file_cache_util.hpp"
+#include "server/database/files/caching_file_system.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/types/value.hpp"
 #include <vector>
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parquet/parquet_crypto.hpp"
-#include "iresearch/utils/crypto_hash.hpp"
+#include "server/session/client_context.hpp"
+#include "server/formats/parquet/crypto.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 
 namespace duckdb {
 

@@ -1,6 +1,6 @@
-#include "iresearch/optimizer/compressed_materialization.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
+#include "server/optimizer/compressed_materialization.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/operator/distinct.hpp"
 
 namespace duckdb {
 

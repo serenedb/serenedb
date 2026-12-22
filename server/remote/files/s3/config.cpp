@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/httpfs/s3/config.hpp"
+#include "server/remote/files/s3/config.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -31,15 +31,15 @@
 #include <absl/strings/str_split.h>
 
 #include <array>
-#include <iresearch/cloud/gcp/credentials.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/string_util.hpp>
-#include <iresearch/httpfs/secrets.hpp>
-#include <iresearch/httpfs/settings.hpp>
-#include <iresearch/main/secret/secret_manager.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/crypto_hash.hpp>
+#include "server/remote/cloud/gcp/credentials.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/remote/files/secrets.hpp"
+#include "server/remote/files/settings.hpp"
+#include "server/catalog/secret/manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 
 namespace irs::httpfs::s3 {
 namespace {

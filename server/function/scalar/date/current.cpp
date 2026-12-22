@@ -1,7 +1,7 @@
 #include "iresearch/core_functions/scalar/date_functions.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "server/session/transaction/meta.hpp"
 
 namespace duckdb {
 

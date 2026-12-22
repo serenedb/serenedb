@@ -1,7 +1,7 @@
-#include "iresearch/icu/text/text_break_iterator.hpp"
+#include "iresearch/utils/icu/break_iterator.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <string>
 

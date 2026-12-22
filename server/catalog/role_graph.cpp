@@ -1,14 +1,14 @@
-#include "iresearch/catalog/role_graph.hpp"
+#include "server/catalog/role_graph.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/role_entry.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/types/hash.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/role.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/client_data.hpp"
+#include "server/database/database.hpp"
+#include "server/session/transaction/meta.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

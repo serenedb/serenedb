@@ -1,8 +1,8 @@
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/hyperloglog.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/vector/vector_writer.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/statistics/hyperloglog.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/writer.hpp"
 #include "iresearch/core_functions/aggregate/distributive_functions.hpp"
 
 namespace duckdb {

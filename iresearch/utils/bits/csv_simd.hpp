@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/read_within_page.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/bits/read_within_page.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <bit>

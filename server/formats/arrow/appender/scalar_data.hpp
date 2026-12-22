@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/arrow/appender/append_data.hpp"
-#include "iresearch/function/table/arrow.hpp"
+#include "server/formats/arrow/appender/append_data.hpp"
+#include "server/formats/arrow/scan.hpp"
 
-#include "iresearch/common/bswap.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
 
 namespace duckdb {
 

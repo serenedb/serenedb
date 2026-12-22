@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/analysis/text/delim/pattern.hpp"
+#include "iresearch/analysis/delim/pattern.hpp"
 
 #include <absl/strings/ascii.h>
 #include <re2/regexp.h>
@@ -28,10 +28,10 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/byte_set.hpp"
-#include "iresearch/utils/regexp_utils.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/byte_set.hpp"
+#include "iresearch/utils/automaton/regexp_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs::analysis::delim {
 namespace {

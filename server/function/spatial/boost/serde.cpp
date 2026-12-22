@@ -1,8 +1,8 @@
-#include "iresearch/spatial/modules/boost/boost_serde.hpp"
+#include "server/function/spatial/boost/serde.hpp"
 
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/spatial/util/binary_reader.hpp"
-#include "iresearch/spatial/util/binary_writer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "server/function/spatial/util/binary_reader.hpp"
+#include "server/function/spatial/util/binary_writer.hpp"
 
 #include <cmath>
 #include <limits>

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/formats/byte_escaper.hpp"
+#include "server/database/engine.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #include <absl/base/attributes.h>

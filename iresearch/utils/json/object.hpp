@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/json_document.hpp>
+#include "iresearch/utils/json/document.hpp"
 #include <memory>
 #include <optional>
 #include <string_view>

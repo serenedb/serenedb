@@ -1,10 +1,10 @@
-#include "iresearch/icu/text/text_transform.hpp"
+#include "iresearch/utils/icu/transform.hpp"
 
-#include "iresearch/utils/utf8_character_utils.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/helper.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

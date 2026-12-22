@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/col_filter_share.h"
+#include "server/execution/index_scan/col_filter_share.hpp"
 
-#include <iresearch/planner/expression/bound_between_expression.hpp>
-#include <iresearch/planner/expression/bound_comparison_expression.hpp>
-#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/expression/bound_operator_expression.hpp>
-#include <iresearch/search/detail/table_filter.hpp>
-#include <iresearch/storage/statistics/numeric_stats.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "server/planner/expression/between.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include <limits>
 #include <optional>
 

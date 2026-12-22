@@ -1,7 +1,7 @@
-#include "iresearch/formats/pushed_filters.hpp"
+#include "server/formats/pushed_filters.hpp"
 
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/planner/table_filter_set.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/planner/filter/set.hpp"
 
 namespace duckdb {
 

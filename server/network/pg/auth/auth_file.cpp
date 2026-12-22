@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/auth_file.h"
+#include "server/network/pg/auth/auth_file.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -28,16 +28,16 @@
 #include <simdutf.h>
 
 #include <exception>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/path.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/io/files/query_context.hpp"
+#include "server/database/database.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <iterator>
 #include <utility>
 

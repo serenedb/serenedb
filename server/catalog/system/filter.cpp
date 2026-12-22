@@ -20,22 +20,22 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/planner/expression/bound_comparison_expression.hpp>
-#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/expression/bound_operator_expression.hpp>
-#include <iresearch/planner/expression_iterator.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
-#include <iresearch/storage/statistics/numeric_stats.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/state.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include <iterator>
 #include <ranges>
 
-#include "iresearch/utils/utf8_utils.hpp"
-#include "pg/catalog/engine/system_table.h"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "server/catalog/system/table.hpp"
 
 namespace sdb::pg {
 namespace {

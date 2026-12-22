@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/value.hpp"
 #include <memory>
 #include <vector>
 

@@ -9,9 +9,9 @@
 
 #pragma once
 
-#include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/core_functions/aggregate/algebraic/covar.hpp"
-#include "iresearch/core_functions/aggregate/algebraic/stddev.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "server/function/aggregate/algebraic/covar.hpp"
+#include "server/function/aggregate/algebraic/stddev.hpp"
 
 namespace duckdb {
 

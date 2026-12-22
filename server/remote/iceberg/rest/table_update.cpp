@@ -1,7 +1,7 @@
-#include "iresearch/iceberg/catalog/rest/api/table_update.hpp"
+#include "server/remote/iceberg/rest/table_update.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_table_set.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/remote/iceberg/catalog/table_set.hpp"
 
 namespace duckdb {
 

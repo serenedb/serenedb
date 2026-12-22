@@ -23,16 +23,16 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <iresearch/common/optional_idx.hpp>
-#include <iresearch/common/vector/dictionary_vector.hpp>
-#include <iresearch/storage/object_cache.hpp>
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::codecs {
 

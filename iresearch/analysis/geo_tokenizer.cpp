@@ -30,12 +30,12 @@
 
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
-#include "iresearch/search/filters/geo_filter.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/search/filters/geo.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/geo/geo_json.hpp"
-#include "iresearch/utils/geo/geo_params.hpp"
+#include "iresearch/utils/geo/params.hpp"
 #include "iresearch/utils/geo/wkb.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::analysis {
 namespace {

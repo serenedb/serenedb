@@ -1,5 +1,5 @@
-#include "iresearch/function/window/window_token_tree.hpp"
-#include "iresearch/function/window/window_collection.hpp"
+#include "server/function/window/token_tree.hpp"
+#include "server/function/window/collection.hpp"
 
 namespace duckdb {
 

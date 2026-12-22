@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/planner/expression.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "server/planner/expression/expression.hpp"
 #include <memory>
 #include <vector>
 
-#include "connector/column_id.h"
+#include "server/catalog/column_id.hpp"
 
 namespace duckdb {
 

@@ -24,8 +24,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/message_buffer.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include <span>
 #include <string>
 #include <string_view>

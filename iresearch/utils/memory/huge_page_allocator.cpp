@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/huge_page_allocator.hpp"
+#include "iresearch/utils/memory/huge_page_allocator.hpp"
 
 #ifdef __linux__
 

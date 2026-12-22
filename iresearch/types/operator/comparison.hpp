@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/string_type.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/string_type.hpp"
 
 #include <cstring>
 

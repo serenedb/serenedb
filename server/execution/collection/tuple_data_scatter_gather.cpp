@@ -1,16 +1,16 @@
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/common/type_visitor.hpp"
-#include "iresearch/common/types/null_value.hpp"
-#include "iresearch/common/types/row/tuple_data_collection.hpp"
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/vector/array_vector.hpp"
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/vector/vector_writer.hpp"
+#include "iresearch/utils/sort/key.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/types/null_value.hpp"
+#include "server/execution/collection/tuple_data_collection.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/writer.hpp"
 
 namespace duckdb {
 

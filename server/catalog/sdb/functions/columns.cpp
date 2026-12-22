@@ -1,8 +1,8 @@
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/function/table/catalog_listing.hpp"
-#include "iresearch/main/query_result.hpp"
-#include "iresearch/parser/constraints/not_null_constraint.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/function/table/catalog_listing.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/parser/constraints/not_null.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {

@@ -20,21 +20,21 @@
 
 #pragma once
 
-#include <iresearch/pg/types/mapping.hpp>
+#include "server/catalog/types/mapping.hpp"
 #include <optional>
 #include <ranges>
 #include <span>
 
-#include "catalog/entry/system_table.h"
-#include "pg/catalog/engine/builtin_functions.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/oids.h"
-#include "pg/catalog/utils/types.h"
+#include "server/catalog/entry/system_table.hpp"
+#include "server/catalog/system/builtin_functions.hpp"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/oids.hpp"
+#include "server/catalog/system/types.hpp"
 
 namespace sdb::pg {
 
-#include "pg/catalog/generated/table_declarations.gen.inc"
-#include "pg/catalog/generated/tables.gen.inc"
+#include "server/catalog/system/generated/table_declarations.gen.inc"
+#include "server/catalog/system/generated/tables.gen.inc"
 
 template<typename T>
 std::optional<T> NonEmpty(T value) {

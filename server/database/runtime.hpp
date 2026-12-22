@@ -21,10 +21,10 @@
 #pragma once
 
 #include <chrono>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/network/io_thread_pool.hpp>
-#include <iresearch/runtime/duck_executor.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "server/database/engine.hpp"
+#include "server/network/io_thread_pool.hpp"
+#include "server/database/scheduler_executor.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include <utility>
 #include <yaclib/async/future.hpp>
 #include <yaclib/async/run.hpp>

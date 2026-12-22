@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
-#include "iresearch/iceberg/function/ducklake/ducklake_partition.hpp"
-#include "iresearch/iceberg/function/ducklake/ducklake_snapshot.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
+#include "server/remote/iceberg/ducklake/partition.hpp"
+#include "server/remote/iceberg/ducklake/snapshot.hpp"
 
 namespace duckdb {
 

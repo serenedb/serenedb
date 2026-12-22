@@ -1,4 +1,4 @@
-#include "iresearch/planner/operator/logical_pragma.hpp"
+#include "server/planner/operator/pragma.hpp"
 
 namespace duckdb {
 

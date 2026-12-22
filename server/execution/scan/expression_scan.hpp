@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "server/execution/operator.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 

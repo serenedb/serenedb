@@ -1,11 +1,11 @@
 #pragma once
 
-#include "iresearch/common/enums/set_scope.hpp"
+#include "server/session/settings/set_scope.hpp"
 #include <string>
 #include <vector>
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/tree_delete.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/parser/tree_delete.hpp"
 namespace duckdb {
 
 struct OnConflictExpressionTarget {

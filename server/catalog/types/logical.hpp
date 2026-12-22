@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/decimal.hpp>
-#include <iresearch/inet/inet_type.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "server/function/types/inet_type.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include <optional>
 #include <string_view>
 

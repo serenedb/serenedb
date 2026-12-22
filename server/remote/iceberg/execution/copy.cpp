@@ -1,13 +1,13 @@
-#include "iresearch/iceberg/execution/operator/copy/iceberg_copy.hpp"
+#include "server/remote/iceberg/execution/copy.hpp"
 
-#include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
+#include "server/catalog/entry/copy_function.hpp"
 #include <set>
-#include "iresearch/logging/logger.hpp"
+#include "iresearch/utils/log/logger.hpp"
 
-#include "iresearch/iceberg/function/copy/iceberg_copy_function.hpp"
-#include "iresearch/iceberg/execution/operator/iceberg_insert.hpp"
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
-#include "iresearch/iceberg/core/expression/iceberg_value.hpp"
+#include "server/remote/iceberg/function/copy_function.hpp"
+#include "server/remote/iceberg/execution/insert.hpp"
+#include "server/remote/iceberg/utils.hpp"
+#include "server/remote/iceberg/expression/value.hpp"
 
 #include <absl/strings/str_cat.h>
 

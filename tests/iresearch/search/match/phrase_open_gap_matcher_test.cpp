@@ -23,16 +23,16 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/search/detail/phrase_open_gap_matcher.hpp>
-#include <iresearch/search/detail/phrase_slop_matcher.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/search/match/phrase_open_gap_matcher.hpp"
+#include "iresearch/search/match/phrase_slop_matcher.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <random>
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "phrase_reference.hpp"
+#include "tests/iresearch/search/match/phrase_reference.hpp"
 
 namespace {
 

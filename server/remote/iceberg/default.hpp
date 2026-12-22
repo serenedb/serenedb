@@ -1,9 +1,9 @@
 #pragma once
 
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/planner/expression_binder/constant_binder.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/planner/binder.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/expression_binder/constant.hpp"
 
 namespace duckdb {
 

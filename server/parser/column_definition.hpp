@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/enums/compression_type.hpp"
-#include "iresearch/catalog/catalog_entry/table_column_type.hpp"
-#include "iresearch/catalog/acl.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "iresearch/utils/compression/type.hpp"
+#include "server/catalog/entry/table_column_type.hpp"
+#include "server/catalog/acl.hpp"
 
 namespace duckdb {
 

@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/file_buffer.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/io/files/file_buffer.hpp"
 #include <list>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/storage/buffer/block_handle.hpp"
+#include "iresearch/io/buffer/block_handle.hpp"
 
 namespace duckdb {
 

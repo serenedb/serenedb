@@ -1,6 +1,6 @@
-#include "iresearch/planner/operator/logical_copy_database.hpp"
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/planner/operator/copy_database.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

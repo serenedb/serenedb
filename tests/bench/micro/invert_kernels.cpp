@@ -26,23 +26,23 @@
 #include <cmath>
 #include <cstdio>
 #include <deque>
-#include <iresearch/analysis/numeric_terms.hpp>
-#include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/index/inverter/columnar_flush.hpp>
-#include <iresearch/index/inverter/columnar_readers.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include "iresearch/analysis/numeric_terms.hpp"
+#include "iresearch/analysis/text_tokenizer.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/index/inverter/columnar_flush.hpp"
+#include "iresearch/index/inverter/columnar_readers.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include <map>
 #include <memory>
 #include <random>
 #include <string>
 #include <vector>
 
-#include "bound_config.hpp"
-#include "test_resources.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/bound_config.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 

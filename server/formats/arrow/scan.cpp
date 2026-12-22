@@ -1,26 +1,26 @@
-#include "iresearch/common/arrow/arrow.hpp"
+#include "server/formats/arrow/arrow.hpp"
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/common/arrow/arrow_wrapper.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/multi_file/table_function_multi_file.hpp"
+#include "server/database/engine.hpp"
+#include "server/formats/arrow/wrapper.hpp"
+#include "iresearch/types/limits.hpp"
+#include "server/formats/multi_file/table_function.hpp"
 #include <string>
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/vector_buffer.hpp"
-#include "iresearch/function/table/arrow.hpp"
-#include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
-#include "iresearch/function/table/arrow/arrow_type_info.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/parser/parsed_data/create_table_function_info.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
-#include "iresearch/common/logical_type_info.hpp"
-#include "iresearch/common/arrow/schema_metadata.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/vector/buffer.hpp"
+#include "server/formats/arrow/scan.hpp"
+#include "server/formats/arrow/table_schema.hpp"
+#include "server/formats/arrow/type_info.hpp"
+#include "server/function/table_function.hpp"
+#include "server/parser/parsed_data/create_table_function_info.hpp"
+#include "server/parser/tableref/table_function.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/types/logical_type_info.hpp"
+#include "server/formats/arrow/schema_metadata.hpp"
+#include "server/session/settings/settings.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/string_view.h>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

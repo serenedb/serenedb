@@ -1,9 +1,9 @@
-#include "iresearch/planner/operator/logical_vacuum.hpp"
+#include "server/planner/operator/vacuum.hpp"
 
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/parser/parsed_data/vacuum_info.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "server/parser/parsed_data/vacuum_info.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

@@ -1,10 +1,10 @@
 #include "iresearch/core_functions/scalar/date_functions.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/time.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/common/vector_operations/binary_executor.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "server/session/transaction/meta.hpp"
 
 namespace duckdb {
 

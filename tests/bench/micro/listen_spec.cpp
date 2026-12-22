@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/listen_spec.h"
+#include "server/network/listen_spec.hpp"
 
 #include <string>
 #include <vector>

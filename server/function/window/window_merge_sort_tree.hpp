@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/execution/merge_sort_tree.hpp"
-#include "iresearch/planner/bound_result_modifier.hpp"
+#include "server/function/window/merge_sort_tree.hpp"
+#include "server/planner/result_modifier.hpp"
 
-#include "iresearch/common/sorting/sort.hpp"
+#include "server/execution/sort/sort.hpp"
 
 namespace duckdb {
 

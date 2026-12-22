@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/sql_statement.hpp"
-#include "iresearch/planner/expression/bound_parameter_data.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/sql_statement.hpp"
+#include "server/planner/bound_parameter_data.hpp"
 
 namespace duckdb {
 

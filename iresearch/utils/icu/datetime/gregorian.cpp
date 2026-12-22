@@ -1,6 +1,6 @@
-#include "iresearch/icu/datetime/gregorian.hpp"
+#include "iresearch/utils/icu/datetime/gregorian.hpp"
 
-#include "iresearch/icu/datetime/grego.hpp"
+#include "iresearch/utils/icu/datetime/grego.hpp"
 
 namespace duckdb {
 namespace datetime {

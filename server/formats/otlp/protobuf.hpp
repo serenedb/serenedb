@@ -22,7 +22,7 @@
 
 #include <string_view>
 
-#include "otel/model.h"
+#include "server/formats/otlp/model.hpp"
 
 namespace sdb::otel {
 

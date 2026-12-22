@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "delimited_tokenizer.hpp"
+#include "iresearch/analysis/delimited_tokenizer.hpp"
 
 #include <bit>
 #include <cstring>
 #include <optional>
 #include <string_view>
 
-#include "iresearch/analysis/text/classify/block_masks.hpp"
+#include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/shared.hpp"

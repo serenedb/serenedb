@@ -1,5 +1,5 @@
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/duckdb.hpp"
+#include "server/database/engine.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -7,12 +7,12 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/shell/shell_state.hpp"
-#include "iresearch/shell/shell_highlight.hpp"
-#include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/parser/tableref/showref.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
-#include "iresearch/common/box_renderer.hpp"
+#include "server/shell/state.hpp"
+#include "server/shell/highlight.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/tableref/show.hpp"
+#include "server/parser/tableref/base_table.hpp"
+#include "server/session/result/box_renderer.hpp"
 #include <map>
 
 namespace duckdb_shell {

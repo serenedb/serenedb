@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/enums/tuple_data_layout_enums.hpp"
-#include "iresearch/common/types/validity_mask.hpp"
-#include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
+#include "server/execution/collection/tuple_data_layout_enums.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "server/execution/aggregate/object.hpp"
 
 namespace duckdb {
 

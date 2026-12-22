@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/error_data.hpp"
+#include "iresearch/utils/error/data.hpp"
 
 #include <functional>
-#include "iresearch/arrow/ipc/stream_reader/base_stream_reader.hpp"
+#include "server/formats/arrow/ipc/base_stream_reader.hpp"
 
 namespace duckdb {
 namespace ext_arrow {

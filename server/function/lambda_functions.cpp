@@ -1,17 +1,17 @@
-#include "iresearch/function/lambda_functions.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/function/lambda_functions.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "server/session/client_context.hpp"
 
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/vector/flat.hpp"
 
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_lambda_expression.hpp"
-#include "iresearch/common/enums/dialect_compatibility_mode.hpp"
-#include "iresearch/main/settings.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/lambda.hpp"
+#include "server/session/settings/dialect_compatibility_mode.hpp"
+#include "server/session/settings/settings.hpp"
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//

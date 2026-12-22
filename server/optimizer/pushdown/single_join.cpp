@@ -1,5 +1,5 @@
-#include "iresearch/optimizer/filter_pushdown.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "server/optimizer/filter_pushdown.hpp"
+#include "server/planner/operator/comparison_join.hpp"
 
 namespace duckdb {
 

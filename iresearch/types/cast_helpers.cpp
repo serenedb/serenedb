@@ -1,7 +1,7 @@
-#include "iresearch/common/types/cast_helpers.hpp"
+#include "iresearch/types/cast_helpers.hpp"
 
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/uhugeint.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/uhugeint.hpp"
 
 namespace duckdb {
 

@@ -1,9 +1,9 @@
 #include "iresearch/function/scalar/system_functions.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/session/client_data.hpp"
+#include "server/planner/expression/function.hpp"
 
-#include "iresearch/main/client_context.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 

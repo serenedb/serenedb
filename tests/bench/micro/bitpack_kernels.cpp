@@ -24,15 +24,15 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/parquet/parquet_dbp_decoder.hpp>
-#include <iresearch/parquet/parquet_rle_bp_decoder.hpp>
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "server/formats/parquet/encoding/dbp_decoder.hpp"
+#include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
 #include <iterator>
 #include <random>
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
+#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/formats/posting/block_kernels.hpp"
 
 namespace {

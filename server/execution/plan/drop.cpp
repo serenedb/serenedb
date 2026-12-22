@@ -1,6 +1,6 @@
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_drop.hpp"
-#include "iresearch/execution/operator/schema/physical_drop.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/drop.hpp"
+#include "server/execution/command/drop.hpp"
 
 namespace duckdb {
 

@@ -1,6 +1,6 @@
-#include "iresearch/parallel/lookup_tasks.hpp"
+#include "server/formats/multi_file/lookup_tasks.hpp"
 
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 
 namespace duckdb {

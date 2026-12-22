@@ -18,18 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/geo_tokenizer.hpp>
-#include <iresearch/analysis/wildcard_tokenizer.hpp>
-#include <iresearch/utils/geo/coding.hpp>
+#include "iresearch/analysis/geo_tokenizer.hpp"
+#include "iresearch/analysis/wildcard_tokenizer.hpp"
+#include "iresearch/utils/geo/coding.hpp"
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "tests_shared.hpp"
-#include "token_sink_utils.hpp"
-#include "tokenizer_fuzz_checks.hpp"
-#include "tokenizer_fuzz_corpus.hpp"
-#include "tokenizer_fuzz_specs.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_checks.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_corpus.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_specs.hpp"
 
 namespace {
 

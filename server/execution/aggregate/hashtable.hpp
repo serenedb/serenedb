@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/common/row_operations/row_matcher.hpp"
-#include "iresearch/common/types/row/partitioned_tuple_data.hpp"
-#include "iresearch/execution/base_aggregate_hashtable.hpp"
-#include "iresearch/execution/ht_entry.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
-#include "iresearch/common/row_operations/row_operations.hpp"
-#include "iresearch/common/types/hyperloglog.hpp"
-#include "iresearch/common/clustered_aggregate.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "server/execution/collection/row_matcher.hpp"
+#include "server/execution/collection/partitioned_tuple_data.hpp"
+#include "server/execution/aggregate/base_hashtable.hpp"
+#include "server/execution/aggregate/ht_entry.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "server/execution/collection/row_operations.hpp"
+#include "iresearch/types/statistics/hyperloglog.hpp"
+#include "server/execution/aggregate/clustered.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
 

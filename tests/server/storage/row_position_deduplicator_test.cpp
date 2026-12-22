@@ -22,17 +22,17 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/index/segment_view.hpp>
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include <latch>
 #include <random>
 #include <span>
 #include <thread>
 #include <vector>
 
-#include "connector/row_position.h"
-#include "connector/row_position_deduplicator.h"
-#include "index_dir.hpp"
+#include "server/storage/row_position.hpp"
+#include "server/storage/row_position_deduplicator.hpp"
+#include "tests/iresearch/index_dir.hpp"
 
 namespace sdb::connector {
 namespace {

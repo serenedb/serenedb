@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/named_parameter_map.hpp"
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/function/named_parameter_map.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
+#include "server/parser/parsed_expression.hpp"
 
 #include <string_view>
 

@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/common/optionally_owned_ptr.hpp"
-#include "iresearch/function/partition_stats.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/storage/table/row_group_order_options.hpp"
+#include "iresearch/utils/sort/key.hpp"
+#include "iresearch/utils/memory/optionally_owned_ptr.hpp"
+#include "server/function/partition_stats.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "server/execution/scan/row_group_order_options.hpp"
 
 #include <functional>
 

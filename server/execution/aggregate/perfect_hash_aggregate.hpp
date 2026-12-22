@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/execution/base_aggregate_hashtable.hpp"
-#include "iresearch/common/reference_map.hpp"
+#include "server/execution/operator.hpp"
+#include "server/execution/aggregate/base_hashtable.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
 
 namespace duckdb {
 class ClientContext;

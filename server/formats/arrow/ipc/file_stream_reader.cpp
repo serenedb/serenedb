@@ -1,15 +1,15 @@
-#include "iresearch/arrow/ipc/stream_reader/ipc_file_stream_reader.hpp"
+#include "server/formats/arrow/ipc/file_stream_reader.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "absl/cleanup/cleanup.h"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/memory_mapped_file.hpp"
-#include "iresearch/formats/row_input.hpp"
-#include "iresearch/arrow/ipc/codecs.hpp"
-#include "iresearch/arrow/ipc/file_format.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "server/formats/rows/input.hpp"
+#include "server/formats/arrow/ipc/codecs.hpp"
+#include "server/formats/arrow/ipc/file_format.hpp"
 
 namespace duckdb {
 namespace ext_arrow {

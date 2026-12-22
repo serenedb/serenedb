@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/icu/text/text_transform.hpp>
+#include "iresearch/utils/icu/transform.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <string>
 #include <string_view>
@@ -28,9 +28,9 @@
 #include <vector>
 
 #include "iresearch/analysis/process_tokens.hpp"
-#include "iresearch/utils/locale_serde.hpp"
+#include "iresearch/utils/icu/locale_serde.hpp"
 #include "iresearch/utils/noncopyable.hpp"
-#include "tokenizer.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
 
 namespace irs {
 namespace analysis {

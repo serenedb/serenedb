@@ -20,10 +20,10 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "levenshtein_default_pdp.hpp"
+#include "iresearch/utils/automaton/levenshtein_default_pdp.hpp"
 
 #include "iresearch/utils/std.hpp"
-#include "levenshtein_utils.hpp"
+#include "iresearch/utils/automaton/levenshtein_utils.hpp"
 
 namespace irs {
 

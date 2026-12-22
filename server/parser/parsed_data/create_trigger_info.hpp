@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/common/enums/trigger_type.hpp"
-#include "iresearch/parser/query_node.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
+#include "server/catalog/trigger_type.hpp"
+#include "server/parser/query_node.hpp"
+#include "server/parser/tableref/base_table.hpp"
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 
 struct CreateTriggerInfo : public CreateInfo {

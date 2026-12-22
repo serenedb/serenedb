@@ -1,13 +1,13 @@
-#include "iresearch/shell/shell_progress_bar.hpp"
+#include "server/shell/progress_bar.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 
-#include "iresearch/main/query_profiler.hpp"
-#include "iresearch/common/printer.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/shell/shell_state.hpp"
+#include "server/session/profiler/query_profiler.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "server/session/client_data.hpp"
+#include "server/shell/state.hpp"
 
 namespace duckdb_shell {
 using duckdb::OutputStream;

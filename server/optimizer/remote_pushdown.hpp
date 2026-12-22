@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/parser/tokens.hpp"
+#include "server/catalog/search_path.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/catalog/type.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "server/parser/tokens.hpp"
 
 #include <absl/container/flat_hash_map.h>
 

@@ -1,9 +1,9 @@
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/common/column_index.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "iresearch/types/column_index.hpp"
 #include <optional>
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 

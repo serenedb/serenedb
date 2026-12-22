@@ -1,13 +1,13 @@
-#include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
-#include "iresearch/common/bind_helpers.hpp"
-#include "iresearch/common/vector_size.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "server/formats/csv/reader/options.hpp"
+#include "server/planner/bind_helpers.hpp"
+#include "iresearch/vector/size.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/types/type_manager.hpp"
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "server/planner/type_manager.hpp"
+#include "server/formats/multi_file/reader.hpp"
 #include <set>
-#include "iresearch/formats/copy_options.hpp"
+#include "server/formats/copy/options.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

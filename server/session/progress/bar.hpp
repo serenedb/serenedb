@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/execution/executor.hpp"
+#include "server/execution/pipeline/executor.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/profiler.hpp"
-#include "iresearch/common/progress_bar/progress_bar_display.hpp"
+#include "iresearch/utils/system/profiler.hpp"
+#include "server/session/progress/bar_display.hpp"
 
 namespace duckdb {
 

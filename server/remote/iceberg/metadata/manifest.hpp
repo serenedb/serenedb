@@ -1,18 +1,18 @@
 #pragma once
 
-#include "iresearch/common/types.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <string>
 #include <vector>
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/function/copy_function.hpp"
-#include "iresearch/execution/execution_context.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/function/copy_function.hpp"
+#include "server/execution/context.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/execution/thread_context.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 
-#include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_scan_info.hpp"
+#include "server/remote/iceberg/metadata/table_schema.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/planning/snapshot_scan_info.hpp"
 
 namespace duckdb {
 

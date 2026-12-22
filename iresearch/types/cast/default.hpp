@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/query_location.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/function/function_local_state.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/types/cast/local_state.hpp"
 
 namespace duckdb {
 

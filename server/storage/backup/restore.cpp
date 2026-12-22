@@ -18,26 +18,26 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "backup/restore.h"
+#include "server/storage/backup/restore.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/path.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/io/files/query_context.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include <string>
 #include <string_view>
 
-#include "backup/pg_control.h"
-#include "catalog/cluster.h"
-#include "catalog/database_directory.h"
+#include "server/storage/backup/pg_control.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/store/database_directory.hpp"
 
 namespace sdb::backup {
 namespace {

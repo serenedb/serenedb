@@ -23,21 +23,21 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/serializer/binary_deserializer.hpp>
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/formats/column/column_patch.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/compression.hpp>
-#include <iresearch/utils/parallel_for.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "server/catalog/catalog.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "server/database/engine.hpp"
+#include "iresearch/formats/column/patch.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/compression/compression.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <limits>
 #include <memory>
 #include <optional>
@@ -48,12 +48,12 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/log.h"
-#include "search/log_entry.h"
-#include "search/store_commit.h"
-#include "search/store_replay.h"
-#include "server/utils/frame_stream.h"
-#include "storage_versions.hpp"
+#include "server/catalog/store/log.hpp"
+#include "server/storage/log_entry.hpp"
+#include "server/storage/store_commit.hpp"
+#include "server/storage/store_replay.hpp"
+#include "server/storage/frame_stream.hpp"
+#include "tests/iresearch/storage_versions.hpp"
 
 namespace {
 

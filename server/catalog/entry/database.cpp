@@ -1,10 +1,10 @@
-#include "iresearch/catalog/catalog_entry/database_entry.hpp"
+#include "server/catalog/entry/database.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/database/database.hpp"
+#include "server/database/manager.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
 
 #include <absl/algorithm/container.h>
 

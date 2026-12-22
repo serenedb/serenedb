@@ -20,19 +20,19 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "term_filter.hpp"
+#include "iresearch/search/filters/term.hpp"
 
 #include <tuple>
 #include <utility>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collectors.hpp"
-#include "iresearch/search/detail/term_iterator.hpp"
-#include "iresearch/search/filters/all_filter.hpp"
-#include "iresearch/search/filters/filter_visitor.hpp"
-#include "iresearch/search/queries/term_query.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/terms/iterator.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/visitor.hpp"
+#include "iresearch/search/queries/term.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace irs {
 

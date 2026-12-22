@@ -1,7 +1,7 @@
-#include "iresearch/parquet/parquet_prefetch_cost_model.hpp"
+#include "server/formats/parquet/prefetch_cost_model.hpp"
 
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/file_system.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/io/files/file_system.hpp"
 
 namespace duckdb {
 

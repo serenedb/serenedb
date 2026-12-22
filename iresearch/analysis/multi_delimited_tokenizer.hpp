@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include "tokenizer.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
 
 namespace irs {
 namespace analysis {

@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <string>
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/vector_size.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/size.hpp"
 
 #include <bit>
 

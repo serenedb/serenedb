@@ -29,8 +29,8 @@
 #include <utility>
 #include <vector>
 
-#include "network/http/header.h"
-#include "server/utils/message_buffer.h"
+#include "server/network/http/header.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace sdb::network {
 

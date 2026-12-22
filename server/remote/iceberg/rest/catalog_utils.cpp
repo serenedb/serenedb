@@ -1,8 +1,8 @@
-#include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
-#include "iresearch/iceberg/iceberg_logging.hpp"
+#include "server/remote/iceberg/rest/catalog_utils.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/remote/iceberg/catalog/schema_entry.hpp"
+#include "server/remote/iceberg/logging.hpp"
 
 #include <absl/strings/str_cat.h>
 

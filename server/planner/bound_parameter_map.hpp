@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/planner/expression/bound_parameter_data.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "server/planner/bound_parameter_data.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 
 namespace duckdb {
 

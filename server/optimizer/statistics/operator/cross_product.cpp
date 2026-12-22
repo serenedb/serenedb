@@ -1,5 +1,5 @@
-#include "iresearch/optimizer/statistics_propagator.hpp"
-#include "iresearch/planner/operator/logical_cross_product.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
+#include "server/planner/operator/cross_product.hpp"
 
 namespace duckdb {
 

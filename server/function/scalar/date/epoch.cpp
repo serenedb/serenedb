@@ -1,8 +1,8 @@
 #include "iresearch/core_functions/scalar/date_functions.hpp"
 
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/executor/unary.hpp"
 
 namespace duckdb {
 

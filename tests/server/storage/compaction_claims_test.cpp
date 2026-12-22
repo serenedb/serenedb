@@ -22,19 +22,19 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/merge/merge_order.hpp>
-#include <iresearch/index/merge_writer.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/utils/index_utils.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/merge/order.hpp"
+#include "iresearch/index/merge/writer.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/index/compaction_policy.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <limits>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "search/compaction_claims.h"
-#include "search_test_utils.h"
+#include "server/storage/compaction_claims.hpp"
+#include "tests/server/storage/test_utils.hpp"
 
 namespace sdb::test {
 namespace {

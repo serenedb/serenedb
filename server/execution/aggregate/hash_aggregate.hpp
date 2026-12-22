@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/execution/operator/aggregate/distinct_aggregate_data.hpp"
-#include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/execution/group_top_n_table.hpp"
-#include "iresearch/execution/radix_partitioned_hashtable.hpp"
-#include "iresearch/parser/group_by_node.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "server/execution/aggregate/distinct_aggregate_data.hpp"
+#include "server/execution/aggregate/grouped_aggregate_data.hpp"
+#include "server/execution/operator.hpp"
+#include "server/execution/aggregate/group_top_n_table.hpp"
+#include "server/execution/aggregate/radix_partitioned_hashtable.hpp"
+#include "server/parser/group_by_node.hpp"
 
 #include <variant>
 

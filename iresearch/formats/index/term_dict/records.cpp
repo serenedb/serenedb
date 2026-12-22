@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/index/term_dict_records.hpp"
+#include "iresearch/formats/index/term_dict/records.hpp"
 
 #include <bit>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
 
 namespace irs::term_dict {
 namespace {

@@ -1,8 +1,8 @@
-#include "iresearch/execution/operator/csv_scanner/csv_file_scanner.hpp"
+#include "server/formats/csv/reader/file_scanner.hpp"
 
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
-#include "iresearch/function/table/read_csv.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "server/formats/csv/reader/sniffer.hpp"
+#include "server/formats/csv/read_csv.hpp"
 
 #include <absl/algorithm/container.h>
 

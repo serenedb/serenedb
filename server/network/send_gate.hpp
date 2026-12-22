@@ -23,10 +23,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
-#include <iresearch/execution/operator/persistent/copy_output_gate.hpp>
-#include <iresearch/parallel/interrupt.hpp>
+#include "server/execution/copy/output_gate.hpp"
+#include "iresearch/parallel/interrupt.hpp"
 
-#include "network/cpu_resumer.h"
+#include "server/network/cpu_resumer.hpp"
 
 namespace sdb::network {
 

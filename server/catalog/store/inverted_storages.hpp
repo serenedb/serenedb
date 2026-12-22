@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <iresearch/duckdb.hpp>
+#include "server/database/engine.hpp"
 #include <memory>
 #include <string_view>
 #include <vector>
 
-#include "search/store.h"
+#include "server/storage/store.hpp"
 
 namespace sdb::connector {
 

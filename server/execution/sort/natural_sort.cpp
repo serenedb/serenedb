@@ -1,6 +1,6 @@
-#include "iresearch/common/sorting/natural_sort.hpp"
+#include "server/execution/sort/natural_sort.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/types/column/column_data_collection.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
 
 namespace duckdb {
 

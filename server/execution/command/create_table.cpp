@@ -1,9 +1,9 @@
-#include "iresearch/execution/operator/schema/physical_create_table.hpp"
+#include "server/execution/command/create_table.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/catalog/entry/schema.hpp"
 
 namespace duckdb {
 

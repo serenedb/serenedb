@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/common/enums/joinref_type.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/join_type.hpp"
+#include "server/parser/joinref_type.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 

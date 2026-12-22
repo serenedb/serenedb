@@ -22,19 +22,19 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/common/fault_points.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
 #include <memory>
 #include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
-#include "iresearch/search/detail/bitset_of.hpp"
-#include "iresearch/search/detail/exclusion_of.hpp"
-#include "iresearch/search/detail/phrase_match.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/window_set.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
+#include "iresearch/search/bitset/of.hpp"
+#include "iresearch/search/boolean/exclusion_of.hpp"
+#include "iresearch/search/match/phrase_match.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/bitset/window_set.hpp"
+#include "iresearch/search/bitset/with_mask.hpp"
 #include "iresearch/search/fill/leaves.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
@@ -44,9 +44,9 @@
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/search/top/union_member.hpp"
 #include "iresearch/search/top/walk.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::top {
 

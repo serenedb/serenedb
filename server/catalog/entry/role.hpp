@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/catalog/catalog_entry.hpp"
-#include "iresearch/catalog/role_graph.hpp"
-#include "iresearch/parser/parsed_data/create_role_info.hpp"
+#include "server/catalog/entry.hpp"
+#include "server/catalog/role_graph.hpp"
+#include "server/parser/parsed_data/create_role_info.hpp"
 
 namespace duckdb {
 

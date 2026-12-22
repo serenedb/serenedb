@@ -1,7 +1,7 @@
-#include "iresearch/formats/text_rows.hpp"
+#include "server/formats/rows/writer.hpp"
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <cstring>

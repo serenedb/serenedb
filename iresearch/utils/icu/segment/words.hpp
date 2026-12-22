@@ -26,13 +26,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
-#include <iresearch/common/types/string_type.hpp>
+#include "iresearch/types/string_type.hpp"
 #include <limits>
 #include <utility>
 
-#include "iresearch/analysis/text/words/ascii.hpp"
-#include "iresearch/analysis/text/words/tables.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/segment/ascii.hpp"
+#include "iresearch/utils/icu/segment/word_tables.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs::analysis::words {
 namespace detail {

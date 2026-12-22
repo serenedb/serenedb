@@ -30,9 +30,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/pg/copy_batch_builder.hpp>
-#include <iresearch/pg/copy_in_batches.hpp>
-#include <iresearch/pg/copy_in_stream.hpp>
+#include "server/formats/copy/batch_builder.hpp"
+#include "server/formats/copy/in_batches.hpp"
+#include "server/formats/copy/in_stream.hpp"
 #include <memory>
 #include <optional>
 #include <random>
@@ -43,7 +43,7 @@
 #include <tuple>
 #include <vector>
 
-#include "iresearch/common/fault_points.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/parallel/interrupt.hpp"
 
 using irs::pg::CopyBatch;

@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/parser/parsed_data/parse_info.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "server/parser/parsed_data/parse_info.hpp"
+#include "iresearch/types/value.hpp"
 
 namespace duckdb {
 class TableCatalogEntry;

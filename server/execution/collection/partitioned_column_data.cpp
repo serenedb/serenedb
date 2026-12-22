@@ -1,8 +1,8 @@
-#include "iresearch/common/types/column/partitioned_column_data.hpp"
+#include "server/execution/collection/partitioned_column_data.hpp"
 
-#include "iresearch/common/hive_partitioning.hpp"
-#include "iresearch/common/radix_partitioning.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "server/formats/multi_file/hive_partitioning.hpp"
+#include "server/execution/collection/radix_partitioning.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 namespace duckdb {
 

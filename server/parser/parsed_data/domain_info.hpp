@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/parser/constraint.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
+#include "server/parser/constraint.hpp"
+#include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
 

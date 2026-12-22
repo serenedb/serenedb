@@ -22,15 +22,15 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/arrow/writer/column_data_collection_serializer.hpp>
-#include <iresearch/clickhouse/clickhouse_types.hpp>
-#include <iresearch/common/arrow/arrow_appender.hpp>
-#include <iresearch/common/arrow/arrow_wrapper.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/formats/arrow_ipc.hpp>
-#include <iresearch/function/table/arrow.hpp>
-#include <iresearch/http/client.hpp>
-#include <iresearch/main/client_context.hpp>
+#include "server/formats/arrow/writer/column_data_collection_serializer.hpp"
+#include "server/remote/clickhouse/types.hpp"
+#include "server/formats/arrow/appender.hpp"
+#include "server/formats/arrow/wrapper.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/formats/arrow/ipc/metadata.hpp"
+#include "server/formats/arrow/scan.hpp"
+#include "server/network/http/client.hpp"
+#include "server/session/client_context.hpp"
 #include <span>
 #include <string>
 #include <string_view>

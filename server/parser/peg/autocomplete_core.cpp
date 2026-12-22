@@ -1,9 +1,9 @@
-#include "iresearch/parser/peg/autocomplete_catalog_provider.hpp"
-#include "iresearch/parser/peg/compiled_grammar.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
+#include "server/parser/peg/autocomplete_catalog_provider.hpp"
+#include "server/parser/peg/compiled_grammar.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/parser/keyword_helper.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/peg/tokenizer/tokenizer.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>

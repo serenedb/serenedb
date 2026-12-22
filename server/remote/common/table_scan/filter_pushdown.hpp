@@ -3,10 +3,10 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/planner/table_filter.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "server/planner/filter/table_filter.hpp"
 
-#include "iresearch/database_connector/query/query_writer.hpp"
+#include "server/remote/common/query/writer.hpp"
 
 namespace dbconnector {
 namespace table_scan {

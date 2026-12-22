@@ -1,11 +1,11 @@
-#include "iresearch/optimizer/filter_statistics.hpp"
+#include "server/optimizer/filter_statistics.hpp"
 
-#include "iresearch/optimizer/filter_pushdown.hpp"
-#include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/optimizer/statistics_propagator.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/logical_filter.hpp"
+#include "server/optimizer/filter_pushdown.hpp"
+#include "server/optimizer/optimizer.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/filter.hpp"
 
 namespace duckdb {
 

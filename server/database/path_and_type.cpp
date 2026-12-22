@@ -1,7 +1,7 @@
-#include "iresearch/main/database_path_and_type.hpp"
+#include "server/database/path_and_type.hpp"
 
-#include "iresearch/storage/magic_bytes.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/database/magic_bytes.hpp"
+#include "server/session/client_context.hpp"
 
 #include <absl/strings/ascii.h>
 

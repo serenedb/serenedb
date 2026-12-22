@@ -24,7 +24,7 @@
 #include <absl/container/btree_set.h>
 
 #include <cstdint>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <utility>
 #include <vector>
 

@@ -1,14 +1,14 @@
-#include "iresearch/execution/operator/set/physical_recursive_cte_state.hpp"
-#include "iresearch/execution/operator/set/physical_recursive_cte_delta.hpp"
+#include "server/execution/set/recursive_cte_state.hpp"
+#include "server/execution/set/recursive_cte_delta.hpp"
 
-#include "iresearch/execution/operator/scan/physical_column_data_scan.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parallel/pipeline_executor.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "server/execution/scan/column_data_scan.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/session/client_context.hpp"
+#include "server/execution/pipeline/pipeline_executor.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
-#include "iresearch/main/settings.hpp"
+#include "server/session/settings/settings.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

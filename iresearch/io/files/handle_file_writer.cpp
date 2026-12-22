@@ -1,4 +1,4 @@
-#include "iresearch/common/handle_file_writer.hpp"
+#include "iresearch/io/files/handle_file_writer.hpp"
 
 namespace duckdb {
 

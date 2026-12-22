@@ -1,6 +1,6 @@
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 
-#include "iresearch/common/types/uuid.hpp"
+#include "iresearch/types/uuid.hpp"
 
 namespace duckdb {
 

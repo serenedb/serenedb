@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/common/file_system.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include <optional>
 #include <string>
 #include <vector>
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 
 #include <variant>
 

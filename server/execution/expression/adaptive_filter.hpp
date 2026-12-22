@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/planner/table_filter_set.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/filter_reorder.hpp"
-#include "iresearch/common/random_engine.hpp"
+#include "server/planner/filter/set.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/planner/filter/reorder.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
 #include <memory>
 #include <utility>
-#include "iresearch/common/time_point.hpp"
+#include "iresearch/utils/system/time_point.hpp"
 
 namespace duckdb {
 

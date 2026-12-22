@@ -21,7 +21,7 @@
 #pragma once
 
 #include "iresearch/formats/posting/block_index.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

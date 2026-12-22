@@ -20,10 +20,10 @@
 
 #include "iresearch/formats/column/segment_norms.hpp"
 
-#include "iresearch/formats/norm_reader_impl.hpp"
-#include "iresearch/utils/pg/errcodes.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/formats/column/norm_reader_impl.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 namespace {

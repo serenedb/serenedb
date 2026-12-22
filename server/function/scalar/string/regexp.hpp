@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/function/function_set.hpp"
+#include "server/function/set.hpp"
 #include "re2/re2.h"
-#include "iresearch/function/built_in_functions.hpp"
+#include "server/function/built_in_functions.hpp"
 #include "re2/stringpiece.h"
 
 namespace duckdb {

@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include "utils/drain_gate.h"
+#include "server/session/drain_gate.hpp"
 
 namespace sdb::backup {
 

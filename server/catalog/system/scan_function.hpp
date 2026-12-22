@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/main/database.hpp>
+#include "server/function/table_function.hpp"
+#include "server/database/database.hpp"
 
-#include "catalog/entry/system_table.h"
-#include "pg/catalog/engine/system_table.h"
+#include "server/catalog/entry/system_table.hpp"
+#include "server/catalog/system/table.hpp"
 
 namespace sdb::pg {
 

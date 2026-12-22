@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/oauth.h"
+#include "server/network/pg/auth/oauth.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
@@ -44,18 +44,18 @@
 #include <algorithm>
 #include <chrono>
 #include <functional>
-#include <iresearch/http/client.hpp>
-#include <iresearch/http/settings.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/main/database_file_opener.hpp>
-#include <iresearch/network/asio_ns.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/parallel/task_scheduler_token.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/serializer.hpp>
+#include "server/network/http/client.hpp"
+#include "server/network/http/client_settings.hpp"
+#include "server/database/database.hpp"
+#include "server/database/files/opener.hpp"
+#include "server/network/asio_ns.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/parallel/task_scheduler_token.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
 #include <limits>
 #include <memory>
 #include <optional>
@@ -63,11 +63,11 @@
 #include <tuple>
 #include <vector>
 
-#include "catalog/transaction.h"
-#include "network/credentials.h"
-#include "network/pg/auth_file.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "server/catalog/store/transaction.hpp"
+#include "server/network/credentials.hpp"
+#include "server/network/pg/auth/auth_file.hpp"
+#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/json/builder.hpp"
 
 namespace sdb::network::pg {
 namespace {

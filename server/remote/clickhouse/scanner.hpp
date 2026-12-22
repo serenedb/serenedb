@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/clickhouse/clickhouse_connection.hpp>
-#include <iresearch/clickhouse/clickhouse_types.hpp>
-#include <iresearch/common/optional_idx.hpp>
-#include <iresearch/database_connector/bind_data.hpp>
-#include <iresearch/function/table_function.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "server/remote/clickhouse/connection.hpp"
+#include "server/remote/clickhouse/types.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "server/remote/common/bind_data.hpp"
+#include "server/function/table_function.hpp"
 #include <string>
 #include <string_view>
 

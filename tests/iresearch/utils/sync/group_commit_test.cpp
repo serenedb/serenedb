@@ -20,7 +20,7 @@
 
 #include <atomic>
 #include <chrono>
-#include <iresearch/utils/group_commit.hpp>
+#include "iresearch/utils/sync/group_commit.hpp"
 #include <stdexcept>
 #include <thread>
 #include <vector>

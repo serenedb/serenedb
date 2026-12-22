@@ -1,9 +1,9 @@
 
 #pragma once
 
-#include "iresearch/iceberg/catalog/rest/api/catalog_api.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include "server/remote/iceberg/rest/catalog_api.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
 
 namespace duckdb {
 

@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/enums/filter_propagate_result.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "iresearch/types/statistics/propagate_result.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/function/scalar/tablefilter_functions.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/planner/table_filter_state.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/filter/state.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 namespace duckdb {
 

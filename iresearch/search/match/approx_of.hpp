@@ -22,9 +22,9 @@
 
 #include <utility>
 
-#include "iresearch/search/detail/make_query.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/queries/approx_query.hpp"
+#include "iresearch/search/plan/make_query.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/queries/approx.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 
 namespace irs::detail {

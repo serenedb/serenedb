@@ -18,8 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/formats/column/codecs/bytes/lz4.hpp>
-#include <iresearch/formats/column/codecs/bytes/zstd.hpp>
+#include "iresearch/formats/column/codecs/bytes/lz4.hpp"
+#include "iresearch/formats/column/codecs/bytes/zstd.hpp"
 #include <limits>
 #include <string>
 #include <vector>

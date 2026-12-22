@@ -1,5 +1,5 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "iresearch/utils/jaro_winkler.hpp"
+#include "iresearch/utils/distance/jaro_winkler.hpp"
 
 #include <array>
 

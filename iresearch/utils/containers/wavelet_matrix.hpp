@@ -31,8 +31,8 @@
 #include <memory>
 #include <vector>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs {
 

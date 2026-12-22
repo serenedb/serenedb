@@ -8,25 +8,25 @@
 
 #pragma once
 
-#include "iresearch/database_connector/attached.hpp"
+#include "server/remote/common/attached.hpp"
 
 #include <memory>
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/operator.hpp"
 #include <absl/base/thread_annotations.h>
 #include <mutex>
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/enums/access_mode.hpp"
-#include "iresearch/postgres/postgres_aws.hpp"
-#include "iresearch/postgres/postgres_connection.hpp"
-#include "iresearch/postgres/storage/postgres_schema_set.hpp"
-#include "iresearch/postgres/storage/postgres_connection_pool.hpp"
-#include "iresearch/postgres/storage/postgres_secret_storage.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/database/access_mode.hpp"
+#include "server/remote/postgres/aws.hpp"
+#include "server/remote/postgres/connection.hpp"
+#include "server/remote/postgres/storage/schema_set.hpp"
+#include "server/remote/postgres/storage/connection_pool.hpp"
+#include "server/remote/postgres/storage/secret_storage.hpp"
 
 namespace duckdb {
 class PostgresCatalog;

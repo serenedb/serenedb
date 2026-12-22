@@ -1,4 +1,4 @@
-#include "iresearch/catalog/default/default_schemas.hpp"
+#include "server/catalog/system/default_schemas.hpp"
 
 namespace duckdb {
 

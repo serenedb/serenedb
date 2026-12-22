@@ -2,7 +2,7 @@
 #pragma once
 
 #include "iresearch/iceberg/rest_catalog/objects/type.hpp"
-#include "iresearch/common/json_document.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include <functional>
 #include "iresearch/iceberg/rest_catalog/objects/primitive_type_value.hpp"
 

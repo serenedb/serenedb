@@ -1,10 +1,10 @@
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/parser/tableref/expressionlistref.hpp"
-#include "iresearch/planner/expression_binder/insert_binder.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/operator/logical_expression_get.hpp"
-#include "iresearch/planner/operator/logical_dummy_scan.hpp"
+#include "server/planner/binder.hpp"
+#include "server/parser/tableref/expression_list.hpp"
+#include "server/planner/expression_binder/insert.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/dummy_scan.hpp"
 
 #include <absl/strings/str_cat.h>
 

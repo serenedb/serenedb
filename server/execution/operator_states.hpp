@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/operator_result_type.hpp"
-#include "iresearch/common/enums/physical_operator_type.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/execution/execution_context.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/parallel/operator_result_type.hpp"
+#include "server/execution/operator_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/execution/context.hpp"
 #include "iresearch/parallel/interrupt.hpp"
-#include "iresearch/execution/partition_info.hpp"
+#include "server/execution/partition_info.hpp"
 
 namespace duckdb {
 class Event;

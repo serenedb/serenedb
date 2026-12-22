@@ -18,26 +18,26 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_storage_extension.h"
+#include "server/catalog/store/inverted_storages.hpp"
 
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/builtins.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/parser/parsed_data/attach_info.hpp>
-#include <iresearch/planner/planner_pass.hpp>
-#include <iresearch/storage/storage_extension.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/database/attached_database.hpp"
+#include "server/database/builtins.hpp"
+#include "server/database/config.hpp"
+#include "server/parser/parsed_data/attach_info.hpp"
+#include "server/planner/pass.hpp"
+#include "server/catalog/storage_extension.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <memory>
 #include <vector>
 
-#include "catalog/boot.h"
-#include "catalog/catalog.h"
-#include "catalog/foreign_database.h"
-#include "connector/optimizer/iresearch_plan.h"
-#include "connector/optimizer/wrap_unsupported_types.h"
-#include "pg/catalog/functions/functions.h"
-#include "search/store.h"
+#include "server/catalog/store/boot.hpp"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/foreign_database.hpp"
+#include "server/optimizer/search/plan.hpp"
+#include "server/optimizer/search/wrap_unsupported_types.hpp"
+#include "server/catalog/system/function_registry.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::connector {
 namespace {

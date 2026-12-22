@@ -29,8 +29,8 @@
 #include "iresearch/search/count/boolean_bitset.hpp"
 #include "iresearch/search/count/make.hpp"
 #include "iresearch/search/count/walk.hpp"
-#include "iresearch/search/detail/bitset_of.hpp"
-#include "iresearch/search/detail/collect.hpp"
+#include "iresearch/search/bitset/of.hpp"
+#include "iresearch/search/plan/collect.hpp"
 #include "iresearch/search/fill/set_leaves.hpp"
 
 namespace irs::count {

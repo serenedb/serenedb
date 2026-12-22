@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/optimizer/column_binding_replacer.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
 
 namespace duckdb {
 

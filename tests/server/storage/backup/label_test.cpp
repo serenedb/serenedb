@@ -30,7 +30,7 @@
 #include <string>
 #include <string_view>
 
-#include "backup/backup_label.h"
+#include "server/storage/backup/label.hpp"
 
 namespace sdb::backup {
 namespace {

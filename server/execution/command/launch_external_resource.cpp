@@ -1,14 +1,14 @@
-#include "iresearch/execution/operator/helper/launch_external_resource.hpp"
+#include "server/execution/command/launch_external_resource.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/connection.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/external_resources_manager.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/parser/parsed_data/attach_info.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/database.hpp"
+#include "server/database/external_resources_manager.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/parser/parsed_data/attach_info.hpp"
 
 #include <absl/strings/str_cat.h>
 

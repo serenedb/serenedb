@@ -1,10 +1,10 @@
-#include "iresearch/formats/copy_from.hpp"
+#include "server/formats/copy/from.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/common/multi_file/table_function_multi_file.hpp"
-#include "iresearch/function/table/read_csv.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression_binder/constant_binder.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/formats/multi_file/table_function.hpp"
+#include "server/formats/csv/read_csv.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression_binder/constant.hpp"
 
 namespace duckdb {
 

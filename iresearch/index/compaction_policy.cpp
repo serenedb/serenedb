@@ -21,13 +21,13 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "index_utils.hpp"
+#include "iresearch/index/compaction_policy.hpp"
 
 #include <cmath>
 #include <set>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 
 namespace irs::index_utils {
 namespace {

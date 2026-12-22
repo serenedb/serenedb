@@ -1,10 +1,10 @@
-#include "iresearch/common/vector/array_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/type_visitor.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/function/create_sort_key.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
 
 namespace duckdb {
 

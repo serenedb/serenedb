@@ -25,22 +25,22 @@
 #include <absl/strings/str_split.h>
 
 #include <functional>
-#include <iresearch/analysis/shingle_tokenizer.hpp>
-#include <iresearch/analysis/text/term_view.hpp>
-#include <iresearch/analysis/typed_tokenizer_impl.hpp>
-#include <iresearch/index/iterators.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/search/detail/term_predicate.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/search/filters/levenshtein_filter.hpp>
-#include <iresearch/search/filters/phrase_filter.hpp>
-#include <iresearch/search/filters/prefix_filter.hpp>
-#include <iresearch/search/filters/range_filter.hpp>
-#include <iresearch/search/filters/shingle_phrase.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/filters/wildcard_filter.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/analysis/shingle_tokenizer.hpp"
+#include "iresearch/utils/string/term_view.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/search/terms/predicate.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/filters/levenshtein.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/range.hpp"
+#include "iresearch/search/filters/shingle_phrase.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/filters/wildcard.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <limits>
 #include <map>
 #include <optional>
@@ -50,12 +50,12 @@
 #include <variant>
 #include <vector>
 
-#include "filter_test_case_base.hpp"
-#include "formats/column/test_cs_helpers.hpp"
-#include "insert_field.hpp"
-#include "phrase_families.hpp"
-#include "tests_shared.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/search/match/phrase_families.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 

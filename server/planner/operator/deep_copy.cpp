@@ -1,8 +1,8 @@
-#include "iresearch/planner/logical_operator_deep_copy.hpp"
+#include "server/planner/operator/deep_copy.hpp"
 
-#include "iresearch/planner/expression/list.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/list.hpp"
+#include "server/planner/expression/list.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/list.hpp"
 
 namespace duckdb {
 

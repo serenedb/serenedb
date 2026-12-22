@@ -1,6 +1,6 @@
-#include "iresearch/optimizer/late_materialization_helper.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/planner/filter/table_filter_functions.hpp"
+#include "server/optimizer/late_materialization_helper.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/functions.hpp"
 
 #include <absl/algorithm/container.h>
 

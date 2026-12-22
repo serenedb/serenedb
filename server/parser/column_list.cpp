@@ -1,14 +1,14 @@
-#include "iresearch/parser/column_list.hpp"
+#include "server/parser/column_list.hpp"
 
 #include <absl/strings/str_cat.h>
 
 #include <string>
-#include "iresearch/common/exception/catalog_exception.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/lambda_expression.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/parser/qualified_name.hpp"
+#include "server/database/catalog_exception.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/lambda.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
+#include "server/parser/qualified_name.hpp"
 
 namespace duckdb {
 

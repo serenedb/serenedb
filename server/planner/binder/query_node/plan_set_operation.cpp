@@ -1,11 +1,11 @@
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
-#include "iresearch/planner/operator/logical_set_operation.hpp"
-#include "iresearch/planner/query_node/bound_set_operation_node.hpp"
-#include "iresearch/function/table/read_csv.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/set_operation.hpp"
+#include "server/planner/query_node/set_operation.hpp"
+#include "server/formats/csv/read_csv.hpp"
+#include "server/planner/operator/get.hpp"
 
 namespace duckdb {
 

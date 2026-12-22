@@ -25,19 +25,19 @@
 #include <memory>
 #include <variant>
 
-#include "iresearch/search/filters/boolean_filter.hpp"
+#include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/boolean_rules.hpp"
 #include "iresearch/search/filters/common.hpp"
 #include "iresearch/search/filters/field_target.hpp"
-#include "iresearch/search/filters/filter_optimizer.hpp"
-#include "iresearch/search/filters/levenshtein_filter.hpp"
-#include "iresearch/search/filters/ngram_similarity_filter.hpp"
-#include "iresearch/search/filters/phrase_filter.hpp"
-#include "iresearch/search/filters/regexp_filter.hpp"
-#include "iresearch/search/filters/term_filter.hpp"
-#include "iresearch/search/filters/wildcard_filter.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/filters/levenshtein.hpp"
+#include "iresearch/search/filters/ngram_similarity.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/filters/regexp.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/filters/wildcard.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace irs::optimizer {
 namespace {

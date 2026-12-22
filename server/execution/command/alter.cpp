@@ -1,8 +1,8 @@
-#include "iresearch/execution/operator/schema/physical_alter.hpp"
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
-#include "iresearch/parser/parsed_data/alter_database_info.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/catalog/catalog.hpp"
+#include "server/execution/command/alter.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
+#include "server/parser/parsed_data/alter_database_info.hpp"
+#include "server/database/manager.hpp"
+#include "server/catalog/catalog.hpp"
 
 namespace duckdb {
 

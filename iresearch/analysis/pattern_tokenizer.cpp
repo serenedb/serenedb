@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pattern_tokenizer.hpp"
+#include "iresearch/analysis/pattern_tokenizer.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -32,12 +32,12 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/analysis/text/delim/pattern.hpp"
-#include "iresearch/analysis/text/delim/split.hpp"
+#include "iresearch/analysis/delim/pattern.hpp"
+#include "iresearch/analysis/delim/split.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs::analysis {
 

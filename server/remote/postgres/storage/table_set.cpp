@@ -1,4 +1,4 @@
-#include "iresearch/postgres/storage/postgres_table_set.hpp"
+#include "server/remote/postgres/storage/table_set.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -8,22 +8,22 @@
 
 #include <ranges>
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/entry/table.hpp"
 
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/parser/constraints/not_null_constraint.hpp"
-#include "iresearch/parser/constraints/unique_constraint.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
-#include "iresearch/catalog/dependency_list.hpp"
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/parser/constraints/list.hpp"
-#include "iresearch/parser/parser.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
+#include "server/parser/constraints/not_null.hpp"
+#include "server/parser/constraints/unique.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/planner/parsed_data/create_table_info.hpp"
+#include "server/catalog/dependency_list.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
+#include "server/parser/constraints/list.hpp"
+#include "server/parser/parser.hpp"
 
-#include "iresearch/postgres/postgres_utils.hpp"
-#include "iresearch/postgres/storage/postgres_transaction.hpp"
-#include "iresearch/postgres/storage/postgres_schema_entry.hpp"
+#include "server/remote/postgres/utils.hpp"
+#include "server/remote/postgres/storage/transaction.hpp"
+#include "server/remote/postgres/storage/schema_entry.hpp"
 
 namespace duckdb {
 

@@ -18,18 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/analysis/wildcard_tokenizer.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/search/filters/wildcard_filter.hpp>
-#include <iresearch/search/filters/wildcard_ngram_filter.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/analysis/wildcard_tokenizer.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "iresearch/search/filters/wildcard.hpp"
+#include "iresearch/search/filters/wildcard_ngram.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/string.hpp"
 
-#include "string.h"
-#include "ts_common.hpp"
+#include "server/function/scalar/string/pg_string.hpp"
+#include "server/function/search/ts_common.hpp"
 
 namespace sdb::connector {
 

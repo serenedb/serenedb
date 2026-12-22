@@ -1,5 +1,5 @@
-#include "iresearch/planner/expression_binder/select_bind_state.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "server/planner/expression_binder/select_bind_state.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
 
 namespace duckdb {
 

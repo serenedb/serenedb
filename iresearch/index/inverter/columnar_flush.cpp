@@ -26,15 +26,15 @@
 #include <algorithm>
 #include <bit>
 #include <functional>
-#include <iresearch/common/bswap.hpp>
+#include "iresearch/utils/bits/bswap.hpp"
 #include <type_traits>
 #include <utility>
 #include <variant>
 
-#include "iresearch/analysis/text/term_view.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/string/term_view.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 namespace {

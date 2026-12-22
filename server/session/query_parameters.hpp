@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/enums/result_eagerness.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "server/session/result_eagerness.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include <memory>
-#include "iresearch/planner/expression/bound_parameter_data.hpp"
+#include "server/planner/bound_parameter_data.hpp"
 
 namespace duckdb {
 

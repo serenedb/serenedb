@@ -28,24 +28,24 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/index/merge/merge_work.hpp>
-#include <iresearch/index/merge/sort_spec.hpp>
-#include <iresearch/index/merge/term_split.hpp>
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/index/merge/plan.hpp"
+#include "iresearch/index/merge/work.hpp"
+#include "iresearch/index/merge/sort_spec.hpp"
+#include "iresearch/index/merge/term_split.hpp"
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "host.hpp"
-#include "index/doc_generator.hpp"
-#include "index/merge/support/parallel_merge.hpp"
-#include "index/merge/support/segment_dump.hpp"
-#include "index/merge/support/segment_gen.hpp"
-#include "insert_field.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/host.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/index/merge/support/parallel_merge.hpp"
+#include "tests/iresearch/index/merge/support/segment_dump.hpp"
+#include "tests/iresearch/index/merge/support/segment_gen.hpp"
+#include "tests/iresearch/insert_field.hpp"
 
 namespace tests::merge {
 

@@ -22,22 +22,22 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/common/enums/compression_type.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/formats/column/codecs/numeric/numeric_layout.hpp>
-#include <iresearch/formats/column/codecs/numeric/plain.hpp>
-#include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/planner/expression/bound_comparison_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_operator_expression.hpp>
-#include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/planner/filter/table_filter_functions.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "iresearch/utils/compression/type.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/formats/column/codecs/numeric/layout.hpp"
+#include "iresearch/formats/column/codecs/numeric/plain.hpp"
+#include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "server/session/connection.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/functions.hpp"
+#include "server/planner/filter/state.hpp"
+#include "server/database/runtime.hpp"
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
@@ -45,7 +45,7 @@
 #include <string>
 #include <vector>
 
-#include "formats/column/support/numeric_codecs.hpp"
+#include "tests/iresearch/formats/column/support/numeric_codecs.hpp"
 
 namespace sdb::test {
 namespace {

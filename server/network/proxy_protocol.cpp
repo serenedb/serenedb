@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/proxy_protocol.h"
+#include "server/network/proxy_protocol.hpp"
 
 #include <absl/strings/str_split.h>
 #include <arpa/inet.h>

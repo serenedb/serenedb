@@ -21,14 +21,14 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/identifier.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/types.hpp>
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
+#include "server/catalog/entry/inverted_index.hpp"
 
 namespace sdb::search {
 

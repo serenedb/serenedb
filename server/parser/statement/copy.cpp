@@ -1,4 +1,4 @@
-#include "iresearch/parser/statement/copy_statement.hpp"
+#include "server/parser/statement/copy.hpp"
 
 namespace duckdb {
 

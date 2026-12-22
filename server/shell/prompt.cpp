@@ -1,17 +1,17 @@
-#include "iresearch/shell/shell_prompt.hpp"
+#include "server/shell/prompt.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/main/query_profiler.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "server/session/profiler/query_profiler.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/manager.hpp"
+#include "server/session/client_data.hpp"
+#include "server/catalog/search_path.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace duckdb_shell {
 

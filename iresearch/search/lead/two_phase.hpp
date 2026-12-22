@@ -22,8 +22,8 @@
 
 #include <utility>
 
-#include "iresearch/search/detail/two_phase.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/match/two_phase.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::lead {
 

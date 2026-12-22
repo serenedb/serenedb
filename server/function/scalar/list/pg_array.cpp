@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/array.h"
+#include "server/function/scalar/list/pg_array.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/numeric/int128.h>
@@ -28,24 +28,24 @@
 #include <concepts>
 #include <cstring>
 #include <functional>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/number_text.hpp>
-#include <iresearch/common/random_engine.hpp>
-#include <iresearch/common/types/string_copy.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/formats/text_rows.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/function_binder.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/dispatch.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/shared.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/types/number_text.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/types/string_copy.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/formats/rows/writer.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/binder.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/shared.hpp"
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -54,7 +54,7 @@
 #include <utility>
 #include <vector>
 
-#include "connector/functions/random.h"
+#include "server/function/scalar/random/random_state.hpp"
 
 namespace sdb::connector {
 namespace {

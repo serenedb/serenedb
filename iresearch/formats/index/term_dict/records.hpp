@@ -29,12 +29,12 @@
 #include <limits>
 #include <vector>
 
-#include "iresearch/formats/index/term_dict_format.hpp"
+#include "iresearch/formats/index/term_dict/format.hpp"
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_features.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
 
 namespace irs::term_dict {
 

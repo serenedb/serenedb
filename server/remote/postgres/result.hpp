@@ -12,7 +12,7 @@
 
 #include <string_view>
 
-#include "iresearch/postgres/postgres_utils.hpp"
+#include "server/remote/postgres/utils.hpp"
 
 namespace duckdb {
 

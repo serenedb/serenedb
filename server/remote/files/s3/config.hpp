@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <iresearch/cloud/aws/credentials.hpp>
-#include <iresearch/cloud/token.hpp>
-#include <iresearch/common/file_opener.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/httpfs/store.hpp>
-#include <iresearch/main/config.hpp>
+#include "server/remote/cloud/aws/credentials.hpp"
+#include "server/remote/cloud/token.hpp"
+#include "iresearch/io/files/opener.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/remote/files/store.hpp"
+#include "server/database/config.hpp"
 #include <memory>
 #include <optional>
 #include <span>

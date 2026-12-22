@@ -1,4 +1,4 @@
-#include "iresearch/planner/operator/logical_empty_result.hpp"
+#include "server/planner/operator/empty_result.hpp"
 
 namespace duckdb {
 

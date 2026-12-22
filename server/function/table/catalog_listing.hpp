@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry_retriever.hpp"
-#include "iresearch/function/table/listing_function.hpp"
-#include "iresearch/function/table/system_functions.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry_retriever.hpp"
+#include "server/function/table/listing_function.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
 
 namespace duckdb {
 

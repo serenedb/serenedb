@@ -1,9 +1,9 @@
-#include "iresearch/avro/avro_type.hpp"
+#include "server/formats/avro/type.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/json_document.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/string.hpp"
 
 #include <absl/strings/str_cat.h>
 

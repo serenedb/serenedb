@@ -1,13 +1,13 @@
 #pragma once
 
-#include "iresearch/common/enums/integer_overflow_mode.hpp"
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/operator/negate.hpp"
-#include "iresearch/common/operator/subtract.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/uhugeint.hpp"
-#include "iresearch/function/scalar_function.hpp"
+#include "server/function/integer_overflow_mode.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "server/function/scalar/operator/negate.hpp"
+#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "server/function/scalar_function.hpp"
 
 #include <type_traits>
 

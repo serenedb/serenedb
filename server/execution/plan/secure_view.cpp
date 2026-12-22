@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/helper/physical_secure_view.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_secure_view.hpp"
+#include "server/execution/filter/secure_view.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/secure_view.hpp"
 
 namespace duckdb {
 

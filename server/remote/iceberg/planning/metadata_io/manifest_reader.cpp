@@ -1,12 +1,12 @@
-#include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
+#include "server/remote/iceberg/planning/metadata_io/manifest_reader.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/string.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/string.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/list.hpp"
 #include <optional>
 
 namespace duckdb {

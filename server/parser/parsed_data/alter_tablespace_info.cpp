@@ -1,6 +1,6 @@
-#include "iresearch/parser/parsed_data/alter_tablespace_info.hpp"
+#include "server/parser/parsed_data/alter_tablespace_info.hpp"
 
-#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/types/sql_identifier.hpp"
 
 namespace duckdb {
 

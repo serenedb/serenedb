@@ -18,15 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_physical_search_truncate.h"
+#include "server/execution/dml/truncate.hpp"
 
 #include <cstdint>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/search/filters/all.hpp"
 #include <memory>
 
-#include "catalog/transaction.h"
-#include "search/store.h"
+#include "server/catalog/store/transaction.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::connector {
 

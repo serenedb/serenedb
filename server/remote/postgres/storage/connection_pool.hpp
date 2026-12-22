@@ -9,15 +9,15 @@
 #pragma once
 
 #include <mutex>
-#include "iresearch/main/client_context.hpp"
+#include "server/session/client_context.hpp"
 
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 
-#include "iresearch/database_connector/pool.hpp"
+#include "server/remote/common/pool.hpp"
 
-#include "iresearch/postgres/postgres_connection.hpp"
+#include "server/remote/postgres/connection.hpp"
 
 namespace duckdb {
 class PostgresCatalog;

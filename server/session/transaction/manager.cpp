@@ -1,6 +1,6 @@
-#include "iresearch/transaction/transaction_manager.hpp"
+#include "server/session/transaction/manager.hpp"
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

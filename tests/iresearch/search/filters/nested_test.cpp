@@ -20,21 +20,21 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/index/field_meta.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/filter.hpp>
-#include <iresearch/search/filters/granular_range_filter.hpp>
-#include <iresearch/search/filters/nested_filter.hpp>
-#include <iresearch/search/filters/range_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/utils/attribute_provider.hpp>
+#include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/filter.hpp"
+#include "iresearch/search/filters/granular_range.hpp"
+#include "iresearch/search/filters/nested.hpp"
+#include "iresearch/search/filters/range.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "insert_field.hpp"
-#include "search/filter_test_case_base.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

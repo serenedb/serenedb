@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/utils/bits/count_zeros.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
 
 namespace duckdb {
 

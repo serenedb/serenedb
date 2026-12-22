@@ -24,14 +24,14 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/session/client_context.hpp"
+#include "server/session/connection.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/database/runtime.hpp"
 #include <thread>
 #include <vector>
 
-#include "search/engine.h"
+#include "server/storage/engine.hpp"
 
 namespace sdb::search {
 namespace {

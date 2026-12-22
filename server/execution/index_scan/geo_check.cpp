@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/text/term_view.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/execution/expression_executor_state.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/search/detail/geo_parsers.hpp>
-#include <iresearch/search/filters/geo_filter.hpp>
+#include "iresearch/utils/string/term_view.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/search/match/geo_parsers.hpp"
+#include "iresearch/search/filters/geo.hpp"
 #include <memory>
 #include <utility>
 #include <variant>
 
-#include "connector/scan/deferred_check.h"
+#include "server/execution/index_scan/deferred_check.hpp"
 
 namespace sdb::connector {
 namespace {

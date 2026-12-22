@@ -1,10 +1,10 @@
-#include "iresearch/function/table/listing_function.hpp"
-#include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/main/external_resource_type_registry.hpp"
+#include "server/function/table/listing_function.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
+#include "server/catalog/search_path.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/client_data.hpp"
+#include "server/database/external_resource_type_registry.hpp"
 
 #include <absl/strings/ascii.h>
 

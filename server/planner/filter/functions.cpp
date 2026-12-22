@@ -6,14 +6,14 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "iresearch/planner/filter/table_filter_functions.hpp"
-#include "iresearch/planner/filter/table_filter_function_helpers.hpp"
+#include "server/planner/filter/functions.hpp"
+#include "server/planner/filter/function_helpers.hpp"
 
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 
 namespace duckdb {
 

@@ -18,44 +18,44 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search_filter_printer.hpp"
+#include "server/optimizer/search/filter_printer.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <iresearch/common/types/decimal.hpp>
-#include <iresearch/common/types/uuid.hpp>
-#include <iresearch/search/detail/pattern_cache.hpp>
-#include <iresearch/search/detail/search_range.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/automaton_filter.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/geo_filter.hpp>
-#include <iresearch/search/filters/granular_range_filter.hpp>
-#include <iresearch/search/filters/levenshtein_filter.hpp>
-#include <iresearch/search/filters/nested_filter.hpp>
-#include <iresearch/search/filters/ngram_similarity_filter.hpp>
-#include <iresearch/search/filters/phrase_filter.hpp>
-#include <iresearch/search/filters/prefix_filter.hpp>
-#include <iresearch/search/filters/range_filter.hpp>
-#include <iresearch/search/filters/regexp_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/filters/vector_exact_filter.hpp>
-#include <iresearch/search/filters/vector_radius_filter.hpp>
-#include <iresearch/search/filters/vector_similarity_filter.hpp>
-#include <iresearch/search/filters/wildcard_filter.hpp>
-#include <iresearch/search/filters/wildcard_ngram_filter.hpp>
-#include <iresearch/search/scorers/constant_score.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/numeric_utils.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "iresearch/search/terms/pattern_cache.hpp"
+#include "iresearch/search/filters/search_range.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/automaton.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/geo.hpp"
+#include "iresearch/search/filters/granular_range.hpp"
+#include "iresearch/search/filters/levenshtein.hpp"
+#include "iresearch/search/filters/nested.hpp"
+#include "iresearch/search/filters/ngram_similarity.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/range.hpp"
+#include "iresearch/search/filters/regexp.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/filters/vector_exact.hpp"
+#include "iresearch/search/filters/vector_radius.hpp"
+#include "iresearch/search/filters/vector_similarity.hpp"
+#include "iresearch/search/filters/wildcard.hpp"
+#include "iresearch/search/filters/wildcard_ngram.hpp"
+#include "iresearch/search/scorers/constant_score.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/analysis/numeric_term_encoding.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <magic_enum/magic_enum.hpp>
 
-#include "connector/constraint_keys.h"
-#include "connector/inet_terms.h"
+#include "server/storage/constraint_keys.hpp"
+#include "server/optimizer/search/inet_terms.hpp"
 
 namespace irs {
 namespace {

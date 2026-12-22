@@ -8,18 +8,18 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/datetime.hpp"
-#include "iresearch/common/types/interval.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/system/winapi.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/datetime.hpp"
+#include "iresearch/types/interval.hpp"
 #include <memory>
 #include <optional>
-#include "iresearch/common/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 
 #include <cmath>
 #include <functional>

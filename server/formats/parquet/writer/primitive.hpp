@@ -12,14 +12,14 @@
 #include <stdint.h>
 #include <string>
 
-#include "iresearch/parquet/column_writer.hpp"
-#include "iresearch/common/serializer/async_file_writer.hpp"
-#include "iresearch/parquet/writer/parquet_write_stats.hpp"
-#include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/parquet/parquet_statistics.hpp"
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "server/formats/parquet/column_writer.hpp"
+#include "server/formats/copy/async_file_writer.hpp"
+#include "server/formats/parquet/writer/stats.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "server/formats/parquet/statistics.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include <memory>
 #include <vector>
 #include "parquet_types.h"

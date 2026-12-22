@@ -1,10 +1,10 @@
-#include "iresearch/optimizer/join_filter_pushdown_optimizer.hpp"
+#include "server/optimizer/join_filter_pushdown.hpp"
 
-#include "iresearch/execution/operator/join/physical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_cteref.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "server/execution/join/comparison_join.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/materialized_cte.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #include <absl/algorithm/container.h>

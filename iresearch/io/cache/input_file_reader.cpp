@@ -1,6 +1,6 @@
-#include "iresearch/storage/external_file_cache/input_file_reader.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
 
-#include "iresearch/common/limits.hpp"
+#include "iresearch/types/limits.hpp"
 
 namespace duckdb {
 

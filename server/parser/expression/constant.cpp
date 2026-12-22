@@ -1,6 +1,6 @@
-#include "iresearch/parser/expression/constant_expression.hpp"
+#include "server/parser/expression/constant.hpp"
 
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/value.hpp"
 
 namespace duckdb {
 

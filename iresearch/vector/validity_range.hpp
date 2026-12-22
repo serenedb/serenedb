@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include "iresearch/common/types/validity_mask.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 
 #include <bit>
 

@@ -1,4 +1,4 @@
-#include "iresearch/parser/statement/passthrough_statement.hpp"
+#include "server/parser/statement/passthrough.hpp"
 
 namespace duckdb {
 

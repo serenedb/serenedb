@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
+#include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include <vector>
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/render_tree.hpp"
-#include "iresearch/common/tree_renderer/base_tree_renderer.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/execution/explain/render_tree.hpp"
+#include "server/execution/explain/tree_renderer/base.hpp"
 
 namespace duckdb {
 

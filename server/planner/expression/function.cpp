@@ -1,13 +1,13 @@
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/function/function_serialization.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/function/lambda_functions.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/catalog/entry/scalar_function.hpp"
+#include "iresearch/types/hash.hpp"
+#include "server/function/serialization.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "server/function/lambda_functions.hpp"
+#include "server/planner/expression/iterator.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

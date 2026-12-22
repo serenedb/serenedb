@@ -1,10 +1,10 @@
 #include <array>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/blob.hpp"
-#include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
-#include "iresearch/parser/peg/keyword_helper.hpp"
-#include "iresearch/parser/peg/matcher/string_literal_matcher.hpp"
-#include "iresearch/parser/peg/special_string_utils.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/blob.hpp"
+#include "server/parser/peg/tokenizer/tokenizer.hpp"
+#include "server/parser/peg/keyword_helper/keyword_helper.hpp"
+#include "server/parser/peg/matcher/string_literal.hpp"
+#include "server/parser/peg/special_string_utils.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>

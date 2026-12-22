@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector/constant_vector.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/constant.hpp"
 
 namespace duckdb {
 
@@ -197,4 +197,4 @@ struct FlatVector {
 
 } // namespace duckdb
 
-#include "iresearch/common/vector/vector_writer.hpp"
+#include "iresearch/vector/writer.hpp"

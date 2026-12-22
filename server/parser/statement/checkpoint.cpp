@@ -1,7 +1,7 @@
-#include "iresearch/parser/statement/checkpoint_statement.hpp"
+#include "server/parser/statement/checkpoint.hpp"
 
 #include <absl/strings/str_cat.h>
-#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/types/sql_identifier.hpp"
 
 namespace duckdb {
 

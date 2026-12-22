@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/logging/logger.hpp"
+#include "iresearch/utils/log/logger.hpp"
 
 namespace duckdb {
 

@@ -1,11 +1,11 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/unicode_bar.hpp"
-#include "iresearch/common/vector_operations/generic_executor.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/utils/icu/bar.hpp"
+#include "iresearch/vector/executor/generic.hpp"
 
 namespace duckdb {
 

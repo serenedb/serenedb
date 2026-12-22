@@ -23,17 +23,17 @@
 
 #include <chrono>
 #include <future>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <thread>
 #include <vector>
 
-#include "host.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/host.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

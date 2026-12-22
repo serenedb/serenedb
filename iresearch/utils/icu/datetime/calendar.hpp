@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/icu/datetime/timezone.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/icu/datetime/timezone.hpp"
 
 namespace duckdb {
 namespace datetime {

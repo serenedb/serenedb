@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/json/json_common.hpp"
+#include "iresearch/utils/json/common.hpp"
 
 namespace duckdb {
 

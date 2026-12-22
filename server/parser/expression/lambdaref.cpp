@@ -1,7 +1,7 @@
-#include "iresearch/parser/expression/lambdaref_expression.hpp"
+#include "server/parser/expression/lambdaref.hpp"
 
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/planner/table_binding.hpp"
+#include "iresearch/types/hash.hpp"
+#include "server/planner/table_binding.hpp"
 
 namespace duckdb {
 

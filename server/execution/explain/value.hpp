@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include <memory>
 #include <string>
 #include <vector>

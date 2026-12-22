@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/jaro_winkler.hpp"
+#include "iresearch/utils/distance/jaro_winkler.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
@@ -29,11 +29,11 @@
 #include <bit>
 #include <type_traits>
 
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/simd.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs {
 namespace {

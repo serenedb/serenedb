@@ -25,9 +25,9 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/serializer/buffered_file_writer.hpp>
-#include <iresearch/common/types/vector.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/buffered_file_writer.hpp"
+#include "iresearch/vector/vector.hpp"
 #include <memory>
 #include <span>
 #include <string>
@@ -36,15 +36,15 @@
 #include <vector>
 
 #include "iresearch/formats/column/col_file_writer.hpp"
-#include "iresearch/formats/column/column_writer.hpp"
+#include "iresearch/formats/column/writer.hpp"
 #include "iresearch/formats/column/internal/write_context.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/format_utils.hpp"
+#include "iresearch/formats/utils.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs {

@@ -1,8 +1,8 @@
-#include "iresearch/function/scalar/generic_common.hpp"
+#include "server/function/scalar/generic/common.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

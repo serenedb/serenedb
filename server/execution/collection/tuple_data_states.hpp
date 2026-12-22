@@ -10,10 +10,10 @@
 
 #include <absl/synchronization/mutex.h>
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/types/vector_cache.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "iresearch/utils/sort/key.hpp"
 
 namespace duckdb {
 

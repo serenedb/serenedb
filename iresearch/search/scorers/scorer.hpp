@@ -27,24 +27,24 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/serializer/write_stream.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
 #include <limits>
 #include <optional>
 #include <span>
 #include <type_traits>
 
 #include "iresearch/index/field_meta.hpp"
-#include "iresearch/index/index_features.hpp"
-#include "iresearch/search/detail/stats_arena.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/search/scorers/stats_arena.hpp"
 #include "iresearch/search/explain/explanation.hpp"
 #include "iresearch/search/explain/stats.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

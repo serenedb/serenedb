@@ -25,7 +25,7 @@
 
 #include <memory>
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::memory {
 

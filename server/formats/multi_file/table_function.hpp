@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/multi_file/multi_file_adaptive_filter_cache.hpp"
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/formats/copy_from.hpp"
-#include "iresearch/function/copy_function.hpp"
-#include "iresearch/parallel/scan_read_ahead.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "server/formats/multi_file/adaptive_filter_cache.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "server/formats/copy/from.hpp"
+#include "server/function/copy_function.hpp"
+#include "server/formats/multi_file/scan_read_ahead.hpp"
+#include "server/parser/tableref/table_function.hpp"
 #include <absl/synchronization/mutex.h>
 
 namespace duckdb {

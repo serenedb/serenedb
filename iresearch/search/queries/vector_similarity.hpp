@@ -23,13 +23,13 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/ivf/ivf_reader.hpp"
+#include "iresearch/formats/ivf/reader.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/estimate.hpp"
-#include "iresearch/search/detail/vector_filter_options.hpp"
-#include "iresearch/search/queries/query_builder_impl.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/queries/estimate.hpp"
+#include "iresearch/search/filters/vector_options.hpp"
+#include "iresearch/search/queries/builder_impl.hpp"
 #include "iresearch/search/queries/vector_state.hpp"
 
 namespace irs {

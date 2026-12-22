@@ -18,23 +18,23 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_copy_filesystem.h"
+#include "server/formats/copy/file_system.hpp"
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/common/file_opener.hpp>
-#include <iresearch/common/multi_file/multi_file_list.hpp>
-#include <iresearch/formats/row_stream.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/pg/copy_in_batches.hpp>
-#include <iresearch/pg/copy_in_stream.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/io/files/opener.hpp"
+#include "server/formats/multi_file/list.hpp"
+#include "server/formats/rows/stream.hpp"
+#include "server/session/client_context.hpp"
+#include "server/formats/copy/in_batches.hpp"
+#include "server/formats/copy/in_stream.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
-#include "network/send_gate.h"
-#include "pg/connection_context.h"
-#include "server/utils/message_buffer.h"
+#include "server/network/send_gate.hpp"
+#include "server/session/connection_context.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace sdb::connector {
 namespace {

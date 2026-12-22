@@ -1,19 +1,19 @@
-#include "iresearch/parser/tableref/pivotref.hpp"
+#include "server/parser/tableref/pivot.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include "iresearch/parser/expression_util.hpp"
-#include "iresearch/common/limits.hpp"
+#include "server/parser/expression_util.hpp"
+#include "iresearch/types/limits.hpp"
 
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/parser/expression/cast_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/parser/keyword_helper.hpp"
 
 namespace duckdb {
 

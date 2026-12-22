@@ -1,10 +1,10 @@
 #pragma once
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/multi_file/multi_file_data.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/types/limits.hpp"
+#include "server/formats/multi_file/data.hpp"
 
 namespace duckdb {
 

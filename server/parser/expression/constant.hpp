@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/parser/literal.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
+#include "server/parser/literal.hpp"
+#include "server/parser/parsed_expression.hpp"
 
 #include <utility>
 

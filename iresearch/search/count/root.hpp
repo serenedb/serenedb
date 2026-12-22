@@ -23,7 +23,7 @@
 #include <cstdint>
 #include <memory>
 
-#include "iresearch/search/detail/table_filter.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
 
 namespace irs::count {
 

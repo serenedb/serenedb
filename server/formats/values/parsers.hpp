@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/text_parse.hpp"
-#include "iresearch/function/scalar/strftime_format.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/text_parse.hpp"
+#include "server/function/scalar/date/strftime_format.hpp"
 
 namespace duckdb {
 

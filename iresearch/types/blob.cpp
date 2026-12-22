@@ -1,12 +1,12 @@
-#include "iresearch/common/types/blob.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
+#include "iresearch/types/blob.hpp"
+#include "iresearch/types/cast/default.hpp"
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/text_parse.hpp"
-#include "iresearch/common/types/string_type.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/text_parse.hpp"
+#include "iresearch/types/string_type.hpp"
 
 #include "simdutf.h"
 

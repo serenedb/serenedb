@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/arrow/arrow_wrapper.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/serializer/buffered_file_reader.hpp"
-#include "iresearch/formats/arrow_ipc.hpp"
-#include "iresearch/arrow/ipc/codecs.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "server/formats/arrow/wrapper.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/buffered_file_reader.hpp"
+#include "server/formats/arrow/ipc/metadata.hpp"
+#include "server/formats/arrow/ipc/codecs.hpp"
 
-#include "iresearch/arrow/table_function/scan_arrow_ipc.hpp"
+#include "server/formats/arrow/scanner/scan_arrow_ipc.hpp"
 
 namespace duckdb {
 namespace ext_arrow {

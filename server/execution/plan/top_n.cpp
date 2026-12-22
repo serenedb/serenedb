@@ -1,13 +1,13 @@
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/execution/operator/order/physical_top_n.hpp"
-#include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
-#include "iresearch/execution/operator/join/physical_join.hpp"
-#include "iresearch/execution/operator/projection/physical_projection.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/bound_result_modifier.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_top_n.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "server/execution/order/top_n.hpp"
+#include "server/execution/aggregate/hash_aggregate.hpp"
+#include "server/execution/join/join.hpp"
+#include "server/execution/projection/projection.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/result_modifier.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/top_n.hpp"
 
 namespace duckdb {
 

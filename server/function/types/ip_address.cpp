@@ -1,4 +1,4 @@
-#include "iresearch/inet/inet_ipaddress.hpp"
+#include "server/function/types/ip_address.hpp"
 
 #include <absl/strings/str_cat.h>
 

@@ -1,6 +1,6 @@
-#include "iresearch/icu/datetime/japanese.hpp"
+#include "iresearch/utils/icu/datetime/japanese.hpp"
 
-#include "iresearch/icu/datetime/grego.hpp"
+#include "iresearch/utils/icu/datetime/grego.hpp"
 
 namespace duckdb {
 namespace datetime {

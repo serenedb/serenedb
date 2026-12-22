@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/planner/column_binding_map.hpp"
+#include "server/planner/column_binding_map.hpp"
 
 namespace duckdb {
 

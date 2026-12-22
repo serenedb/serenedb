@@ -1,9 +1,9 @@
-#include "iresearch/planner/operator/logical_secure_view.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/tableref/bound_at_clause.hpp"
+#include "server/planner/operator/secure_view.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/tableref/at_clause.hpp"
 
-#include "iresearch/common/render_tree.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
+#include "server/execution/explain/render_tree.hpp"
+#include "server/planner/operator/get.hpp"
 
 #include <absl/strings/str_join.h>
 

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/system/winapi.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
 

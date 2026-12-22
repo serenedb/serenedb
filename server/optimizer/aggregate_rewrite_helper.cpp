@@ -1,14 +1,14 @@
-#include "iresearch/optimizer/aggregate_rewrite_helper.hpp"
+#include "server/optimizer/aggregate_rewrite_helper.hpp"
 
-#include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/logical_aggregate.hpp"
-#include "iresearch/planner/operator/logical_cteref.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
+#include "server/optimizer/optimizer.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/projection.hpp"
 
 #include <absl/strings/str_cat.h>
 

@@ -23,20 +23,20 @@
 #include <absl/container/flat_hash_map.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/analysis/typed_tokenizer_impl.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/formats/norm_reader_impl.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/norm.hpp>
-#include <iresearch/utils/index_utils.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/formats/column/norm_reader_impl.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/norm.hpp"
+#include "iresearch/index/compaction_policy.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index_tests.hpp"
-#include "mock_tokenizer.hpp"
-#include "test_resources.hpp"
-#include "token_sink_utils.hpp"
-#include "utils/write_helpers.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/mock_tokenizer.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
+#include "tests/iresearch/utils/write_helpers.hpp"
 
 namespace {
 

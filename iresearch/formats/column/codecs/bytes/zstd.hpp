@@ -29,7 +29,7 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
+#include "iresearch/formats/column/codecs/bytes/codec.hpp"
 #include "iresearch/formats/column/codecs/bytes/segment_dictionary.hpp"
 
 namespace irs::codecs {

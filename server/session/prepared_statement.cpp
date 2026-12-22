@@ -1,8 +1,8 @@
-#include "iresearch/main/prepared_statement.hpp"
+#include "server/session/prepared_statement.hpp"
 #include <absl/strings/str_cat.h>
-#include "iresearch/common/exception.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/statement/execute_statement.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/statement/execute.hpp"
 
 namespace duckdb {
 

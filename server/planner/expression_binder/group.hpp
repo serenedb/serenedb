@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
 class BoundSelectNode;

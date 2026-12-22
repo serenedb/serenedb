@@ -21,10 +21,10 @@
 #include <absl/algorithm/container.h>
 
 #include <cmath>
-#include <iresearch/formats/ivf/random.hpp>
+#include "iresearch/formats/ivf/random.hpp"
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

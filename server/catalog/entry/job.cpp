@@ -18,18 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry/job.h"
+#include "server/catalog/entry/job.hpp"
 
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/parsed_data/alter_job_info.hpp>
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include "server/catalog/entry/schema.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/parsed_data/alter_job_info.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
 #include <utility>
 
-#include "catalog/catalog.h"
-#include "catalog/transaction.h"
-#include "jobs/scheduler.h"
-#include "pg/connection_context.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/transaction.hpp"
+#include "server/app/job_scheduler.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::catalog {
 

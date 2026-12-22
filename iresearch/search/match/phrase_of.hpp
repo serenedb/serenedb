@@ -25,17 +25,17 @@
 #include <span>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/make.hpp"
-#include "iresearch/search/detail/make_query.hpp"
-#include "iresearch/search/detail/phrase_match.hpp"
-#include "iresearch/search/detail/phrase_open_gap_matcher.hpp"
-#include "iresearch/search/detail/phrase_slop_matcher.hpp"
-#include "iresearch/search/detail/phrase_slots.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/posting_pos.hpp"
-#include "iresearch/search/queries/phrase_query.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/plan/collect.hpp"
+#include "iresearch/search/plan/make.hpp"
+#include "iresearch/search/plan/make_query.hpp"
+#include "iresearch/search/match/phrase_match.hpp"
+#include "iresearch/search/match/phrase_open_gap_matcher.hpp"
+#include "iresearch/search/match/phrase_slop_matcher.hpp"
+#include "iresearch/search/match/phrase_slots.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/leaf/posting_pos.hpp"
+#include "iresearch/search/queries/phrase.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 
 namespace irs::detail {

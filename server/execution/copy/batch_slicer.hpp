@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/row/tuple_data_layout.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/execution/collection/tuple_data_layout.hpp"
 
 namespace duckdb {
 

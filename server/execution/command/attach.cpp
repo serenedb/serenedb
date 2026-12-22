@@ -1,15 +1,15 @@
-#include "iresearch/execution/operator/schema/physical_attach.hpp"
+#include "server/execution/command/attach.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/execution/operator/helper/launch_external_resource.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/external_resources_manager.hpp"
-#include "iresearch/parser/parsed_data/attach_info.hpp"
-#include "iresearch/storage/storage_extension.hpp"
-#include "iresearch/main/database_path_and_type.hpp"
+#include "server/catalog/catalog.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/execution/command/launch_external_resource.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/database.hpp"
+#include "server/database/manager.hpp"
+#include "server/database/external_resources_manager.hpp"
+#include "server/parser/parsed_data/attach_info.hpp"
+#include "server/catalog/storage_extension.hpp"
+#include "server/database/path_and_type.hpp"
 
 namespace duckdb {
 

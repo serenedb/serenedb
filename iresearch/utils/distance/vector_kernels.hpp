@@ -24,9 +24,9 @@
 #include <cmath>
 #include <cstddef>
 
-#include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 namespace irs {
 

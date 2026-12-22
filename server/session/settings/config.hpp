@@ -23,14 +23,14 @@
 #include <absl/algorithm/container.h>
 
 #include <atomic>
-#include <iresearch/common/enums/set_scope.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/main/setting_info.hpp>
-#include <iresearch/parser/parsed_data/transaction_info.hpp>
-#include <iresearch/transaction/meta_transaction.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/session/settings/set_scope.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/session/settings/info.hpp"
+#include "server/parser/parsed_data/transaction_info.hpp"
+#include "server/session/transaction/meta.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <string>
 #include <string_view>

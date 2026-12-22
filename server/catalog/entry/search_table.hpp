@@ -24,35 +24,35 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/common/case_insensitive_map.hpp>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/common/insertion_order_preserving_map.hpp>
-#include <iresearch/common/table_column.hpp>
-#include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
-#include <iresearch/parser/parsed_data/comment_on_column_info.hpp>
-#include <iresearch/parser/parsed_data/create_table_info.hpp>
-#include <iresearch/parser/parsed_expression.hpp>
-#include <iresearch/planner/expression.hpp>
-#include <iresearch/storage/storage_info.hpp>
-#include <iresearch/storage/table_storage_info.hpp>
-#include <iresearch/types.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/transaction.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "server/catalog/table_column.hpp"
+#include "iresearch/formats/column/codecs/registry.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
+#include "server/parser/parsed_data/comment_on_column_info.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
+#include "server/catalog/table_storage_info.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "catalog/entry_set.h"
-#include "catalog/persistence/search_table.h"
-#include "catalog/sort_keys.h"
-#include "connector/search_table_backfill.h"
-#include "query/config_variable_names.h"
-#include "search/key_spec.h"
-#include "search/store_commit.h"
-#include "search/store_version.h"
+#include "server/catalog/store/entry_set.hpp"
+#include "server/catalog/store/search_table_record.hpp"
+#include "server/catalog/store/sort_keys.hpp"
+#include "server/execution/index/table_backfill.hpp"
+#include "server/session/settings/config_variable_names.hpp"
+#include "server/storage/key_spec.hpp"
+#include "server/storage/store_commit.hpp"
+#include "server/storage/store_version.hpp"
 
 namespace duckdb {
 

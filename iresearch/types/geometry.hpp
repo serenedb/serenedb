@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <utility>
-#include "iresearch/common/query_location.hpp"
+#include "iresearch/utils/error/query_location.hpp"
 #include <limits>
 #include <cmath>
 

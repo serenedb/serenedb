@@ -1,13 +1,13 @@
 #pragma once
 
 #include <array>
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/hyperloglog.hpp"
-#include "iresearch/execution/aggregate_hashtable.hpp"
-#include "iresearch/execution/executor.hpp"
-#include "iresearch/execution/operator/set/physical_recursive_cte.hpp"
-#include "iresearch/parallel/pipeline_schedule.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/types/statistics/hyperloglog.hpp"
+#include "server/execution/aggregate/hashtable.hpp"
+#include "server/execution/pipeline/executor.hpp"
+#include "server/execution/set/recursive_cte.hpp"
+#include "server/execution/pipeline/schedule.hpp"
 
 namespace duckdb {
 

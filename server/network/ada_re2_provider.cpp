@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/ada_re2_provider.h"
+#include "server/network/ada_re2_provider.hpp"
 
 #include <absl/strings/string_view.h>
 

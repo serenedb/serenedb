@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/multi_file/multi_file_list.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_buffer_manager.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_schema.hpp"
+#include "server/formats/multi_file/list.hpp"
+#include "server/formats/csv/reader/options.hpp"
+#include "server/formats/csv/reader/buffer_manager.hpp"
+#include "server/formats/csv/reader/schema.hpp"
 
 namespace duckdb {
 

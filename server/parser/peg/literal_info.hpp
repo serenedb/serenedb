@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include "iresearch/parser/peg/keyword_categories.hpp"
+#include "server/parser/peg/keyword_helper/keyword_categories.hpp"
 #include <cstdint>
 
 namespace duckdb {

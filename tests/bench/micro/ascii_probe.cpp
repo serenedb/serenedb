@@ -30,8 +30,8 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <random>
 #include <span>
 #include <string>

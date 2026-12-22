@@ -1,8 +1,8 @@
-#include "iresearch/execution/operator/join/physical_join.hpp"
+#include "server/execution/join/join.hpp"
 
-#include "iresearch/execution/operator/join/physical_hash_join.hpp"
-#include "iresearch/parallel/meta_pipeline.hpp"
-#include "iresearch/parallel/pipeline.hpp"
+#include "server/execution/join/hash_join.hpp"
+#include "server/execution/pipeline/meta_pipeline.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
 
 namespace duckdb {
 

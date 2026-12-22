@@ -20,17 +20,17 @@
 
 #include <absl/strings/match.h>
 
-#include <iresearch/index/merge/doc_map.hpp>
-#include <iresearch/index/merge/merge_executor.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
+#include "iresearch/index/merge/doc_map.hpp"
+#include "server/storage/merge_executor.hpp"
+#include "server/database/config.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/database.hpp"
 #include <string_view>
 
-#include "database_dir.h"
-#include "index/doc_generator.hpp"
-#include "insert_field.hpp"
-#include "tests_shared.hpp"
+#include "tests/server/database_dir.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

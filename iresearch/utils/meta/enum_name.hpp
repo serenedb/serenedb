@@ -28,7 +28,7 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 

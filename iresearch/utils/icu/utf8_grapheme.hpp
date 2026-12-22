@@ -30,9 +30,9 @@
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/analysis/text/classify/block_masks.hpp"
-#include "iresearch/utils/utf8_grapheme_tables.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/segment/block_masks.hpp"
+#include "iresearch/utils/icu/utf8_grapheme_tables.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs::utf8_utils {
 namespace grapheme {

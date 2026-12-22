@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/shell/shell_state.hpp"
-#include "iresearch/shell/shell_highlight.hpp"
+#include "server/shell/state.hpp"
+#include "server/shell/highlight.hpp"
 
 namespace duckdb_shell {
 

@@ -1,4 +1,4 @@
-#include "iresearch/function/scalar/string_common.hpp"
+#include "server/function/scalar/string/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 
 namespace duckdb {

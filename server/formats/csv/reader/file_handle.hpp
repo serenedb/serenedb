@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/file_system.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/execution/operator/csv_scanner/encode/csv_encoder.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "server/formats/csv/reader/encoder.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 class Allocator;

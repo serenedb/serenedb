@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/function/aggregate_function.hpp"
+#include "server/function/aggregate_function.hpp"
 #include <complex>
 #include <cmath>
 

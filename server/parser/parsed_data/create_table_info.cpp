@@ -1,12 +1,12 @@
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/constraints/not_null_constraint.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/catalog.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/parser/constraints/not_null.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

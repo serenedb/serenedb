@@ -1,8 +1,8 @@
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/statement/explain_statement.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/common/postgres_bool.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/explain.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/formats/values/postgres_bool.hpp"
 
 #include <absl/strings/ascii.h>
 

@@ -23,11 +23,11 @@
 #include <absl/time/civil_time.h>
 
 #include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/pg/catalog/builtin_types.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "server/catalog/types/builtin.hpp"
+#include "server/catalog/types/oids.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include <span>
 
 namespace irs::pg {

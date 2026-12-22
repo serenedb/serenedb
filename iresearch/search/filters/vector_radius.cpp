@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/search/filters/vector_radius_filter.hpp"
+#include "iresearch/search/filters/vector_radius.hpp"
 
-#include "iresearch/formats/hnsw/hnsw_reader.hpp"
-#include "iresearch/formats/ivf/ivf_reader.hpp"
-#include "iresearch/search/detail/collectors.hpp"
-#include "iresearch/search/filters/vector_exact_filter.hpp"
+#include "iresearch/formats/hnsw/reader.hpp"
+#include "iresearch/formats/ivf/reader.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/filters/vector_exact.hpp"
 
 namespace irs {
 

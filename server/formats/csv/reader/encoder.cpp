@@ -1,9 +1,9 @@
-#include "iresearch/execution/operator/csv_scanner/encode/csv_encoder.hpp"
-#include "iresearch/catalog/catalog.hpp"
+#include "server/formats/csv/reader/encoder.hpp"
+#include "server/catalog/catalog.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/function/encoding_function.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/database/config.hpp"
+#include "server/function/encoding_function.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/main/table_description.hpp"
-#include "iresearch/parser/tableref.hpp"
-#include "iresearch/parser/tableref/at_clause.hpp"
-#include "iresearch/parser/qualified_name.hpp"
+#include "server/session/table_description.hpp"
+#include "server/parser/tableref.hpp"
+#include "server/parser/tableref/at_clause.hpp"
+#include "server/parser/qualified_name.hpp"
 
 namespace duckdb {
 

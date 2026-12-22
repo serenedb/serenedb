@@ -25,13 +25,13 @@
 #include <memory>
 #include <utility>
 
-#include "filter.hpp"
-#include "iresearch/search/detail/term_acceptor.hpp"
+#include "iresearch/search/filters/filter.hpp"
+#include "iresearch/search/terms/acceptor.hpp"
 #include "iresearch/search/filters/field_target.hpp"
-#include "iresearch/utils/levenshtein_acceptor.hpp"
-#include "iresearch/utils/levenshtein_default_pdp.hpp"
-#include "iresearch/utils/levenshtein_utils.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/automaton/levenshtein_acceptor.hpp"
+#include "iresearch/utils/automaton/levenshtein_default_pdp.hpp"
+#include "iresearch/utils/automaton/levenshtein_utils.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
+#include "iresearch/utils/constants.hpp"
 #include <vector>
-#include "iresearch/common/types.hpp"
+#include "iresearch/types/logical_type.hpp"
 
 namespace duckdb {
 

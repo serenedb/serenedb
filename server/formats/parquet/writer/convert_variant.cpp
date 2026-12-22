@@ -2,22 +2,22 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/parquet/writer/variant_column_writer.hpp"
-#include "iresearch/parquet/column_writer.hpp"
-#include "iresearch/parquet/parquet_column_schema.hpp"
+#include "server/formats/parquet/writer/variant.hpp"
+#include "server/formats/parquet/column_writer.hpp"
+#include "server/formats/parquet/column_schema.hpp"
 #include "parquet_types.h"
-#include "iresearch/parquet/parquet_writer.hpp"
-#include "iresearch/common/types/variant/parquet_variant_iterator.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/type_manager.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/planner/expression_binder.hpp"
+#include "server/formats/parquet/writer.hpp"
+#include "server/formats/parquet/variant_iterator.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/planner/type_manager.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
 

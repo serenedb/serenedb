@@ -21,16 +21,16 @@
 #include <gtest/gtest.h>
 
 #include <array>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/validity_mask.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/function/table/arrow.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/formats/arrow/scan.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/database.hpp"
 #include <memory>
 #include <vector>
 
-#include "guarded_memory.hpp"
+#include "tests/iresearch/guarded_memory.hpp"
 
 namespace sdb::test {
 namespace {

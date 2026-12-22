@@ -22,16 +22,16 @@
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/network/io_thread_pool.hpp>
+#include "server/network/io_thread_pool.hpp"
 #include <memory>
 #include <vector>
 #include <yaclib/algo/wait_group.hpp>
 
-#include "network/acceptor.h"
-#include "network/cancel_registry.h"
-#include "network/credentials.h"
-#include "network/listen_spec.h"
-#include "network/tls_context.h"
+#include "server/network/acceptor.hpp"
+#include "server/network/cancel_registry.hpp"
+#include "server/network/credentials.hpp"
+#include "server/network/listen_spec.hpp"
+#include "server/network/tls_context.hpp"
 
 namespace sdb {
 

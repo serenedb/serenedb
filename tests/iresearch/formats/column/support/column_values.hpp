@@ -26,19 +26,19 @@
 #include <array>
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/enum_util.hpp>
-#include <iresearch/common/enums/compression_type.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/formats/column/col_writer.hpp>
-#include <iresearch/formats/column/column_patch.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/column_info.hpp>
-#include <iresearch/index/segment_meta.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "iresearch/utils/meta/enum_util.hpp"
+#include "iresearch/utils/compression/type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/formats/column/col_writer.hpp"
+#include "iresearch/formats/column/patch.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/index/column_info.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <memory>
 #include <random>
 #include <string>
@@ -46,10 +46,10 @@
 #include <utility>
 #include <vector>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "host.hpp"
-#include "index_dir.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/host.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace tests::column_values {
 

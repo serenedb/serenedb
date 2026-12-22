@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_expression.hpp"
+#include "server/parser/parsed_expression.hpp"
 #include <set>
 #include <vector>
-#include "iresearch/common/projection_index.hpp"
+#include "server/planner/projection_index.hpp"
 
 namespace duckdb {
 

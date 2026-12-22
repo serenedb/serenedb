@@ -9,8 +9,8 @@
 #pragma once
 
 #include <array>
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/file_system.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include <map>
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <absl/synchronization/mutex.h>

@@ -1,11 +1,11 @@
-#include "iresearch/formats/csv_encoder.hpp"
+#include "server/formats/csv/encoder.hpp"
 
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/number_text.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/types/decimal.hpp"
-#include "iresearch/formats/nested_text.hpp"
-#include "iresearch/formats/value_text.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/types/number_text.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "server/formats/values/nested_text.hpp"
+#include "server/formats/values/text.hpp"
 
 namespace duckdb {
 

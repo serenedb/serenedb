@@ -1,9 +1,9 @@
-#include "iresearch/icu/collation/collation_collator.hpp"
+#include "iresearch/utils/icu/collation/collator.hpp"
 
-#include "iresearch/icu/collation/collation_data.hpp"
-#include "iresearch/icu/collation/collation_normalizer.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/collation/data.hpp"
+#include "iresearch/utils/icu/collation/normalizer.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <absl/strings/ascii.h>
 

@@ -24,10 +24,10 @@
 
 #include <bit>
 #include <cstring>
-#include <iresearch/utils/geo/s2/multi_point_region.hpp>
-#include <iresearch/utils/geo/s2/multi_polyline_region.hpp>
-#include <iresearch/utils/geo/shape_container.hpp>
-#include <iresearch/utils/geo/wkb.hpp>
+#include "iresearch/utils/geo/s2/multi_point_region.hpp"
+#include "iresearch/utils/geo/s2/multi_polyline_region.hpp"
+#include "iresearch/utils/geo/shape_container.hpp"
+#include "iresearch/utils/geo/wkb.hpp"
 #include <limits>
 #include <string>
 

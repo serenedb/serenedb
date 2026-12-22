@@ -34,29 +34,29 @@ std::ostream& operator<<(std::ostream& os, const std::pair<T1, T2>& p) {
   return os << "(" << p.first << ", " << p.second << ")";
 }
 
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/formats/posting/score_bound_writer.hpp>
-#include <iresearch/index/norm.hpp>
-#include <iresearch/parser/query_parser.hpp>
-#include <iresearch/search/detail/doc_collector.hpp>
-#include <iresearch/search/detail/table_filter.hpp>
-#include <iresearch/search/detail/window.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/search/scorers/dfi.hpp>
-#include <iresearch/search/scorers/indri_dirichlet.hpp>
-#include <iresearch/search/scorers/lm_dirichlet.hpp>
-#include <iresearch/search/scorers/lm_jelinek_mercer.hpp>
-#include <iresearch/search/scorers/raw_tf.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/search/scorers/scorer_options.hpp>
-#include <iresearch/search/scorers/tfidf.hpp>
-#include <iresearch/types.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/formats/posting/score_bound_writer.hpp"
+#include "iresearch/index/norm.hpp"
+#include "iresearch/search/parser/query_parser.hpp"
+#include "iresearch/search/top/doc_collector.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
+#include "iresearch/search/scorers/dfi.hpp"
+#include "iresearch/search/scorers/indri_dirichlet.hpp"
+#include "iresearch/search/scorers/lm_dirichlet.hpp"
+#include "iresearch/search/scorers/lm_jelinek_mercer.hpp"
+#include "iresearch/search/scorers/raw_tf.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/search/scorers/options.hpp"
+#include "iresearch/search/scorers/tfidf.hpp"
+#include "iresearch/utils/basic_types.hpp"
 
-#include "index/index_tests.hpp"
-#include "search/support/score_prune.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/search/support/score_prune.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

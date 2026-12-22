@@ -27,21 +27,21 @@
 
 #include <atomic>
 #include <functional>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/utils/string.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/writer.hpp"
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <memory>
 #include <string>
 #include <string_view>
 
-#include "index_dir.hpp"
-#include "utils/write_helpers.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/utils/write_helpers.hpp"
 
 namespace irs::tests {
 

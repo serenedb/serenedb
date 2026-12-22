@@ -23,8 +23,8 @@
 #include <bit>
 #include <cstdint>
 
-#include "iresearch/formats/index/term_dict_format.hpp"
-#include "iresearch/types.hpp"
+#include "iresearch/formats/index/term_dict/format.hpp"
+#include "iresearch/utils/basic_types.hpp"
 
 namespace irs::term_dict {
 

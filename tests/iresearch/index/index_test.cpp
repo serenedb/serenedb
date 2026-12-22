@@ -21,25 +21,25 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "index_tests.hpp"
+#include "tests/iresearch/index/index_test.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_set.h>
 #include <absl/random/random.h>
 
-#include <iresearch/analysis/typed_tokenizer_impl.hpp>
-#include <iresearch/common/serializer/binary_deserializer.hpp>
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/formats/format_utils.hpp>
-#include <iresearch/index/field_meta.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/norm.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/utils/index_utils.hpp>
-#include <iresearch/utils/regexp_acceptor.hpp>
-#include <iresearch/utils/type_limits.hpp>
-#include <iresearch/utils/wildcard_utils.hpp>
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/formats/utils.hpp"
+#include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/norm.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/index/compaction_policy.hpp"
+#include "iresearch/utils/automaton/regexp_acceptor.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/automaton/wildcard_utils.hpp"
 #include <roaring/roaring.hh>
 #include <string>
 #include <string_view>
@@ -47,12 +47,12 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index_dir.hpp"
-#include "insert_field.hpp"
-#include "mock_tokenizer.hpp"
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/mock_tokenizer.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 using namespace std::literals;
 

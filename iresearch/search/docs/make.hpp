@@ -23,11 +23,11 @@
 #include <cstdint>
 #include <span>
 
-#include "iresearch/search/detail/plan.hpp"
+#include "iresearch/search/plan/plan.hpp"
 #include "iresearch/search/docs/empty.hpp"
 #include "iresearch/search/docs/root.hpp"
 #include "iresearch/search/queries/term_state.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::docs {
 

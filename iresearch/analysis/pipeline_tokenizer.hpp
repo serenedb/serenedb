@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/storage/arena_allocator.hpp>
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include <limits>
 #include <memory>
 #include <span>
@@ -28,8 +28,8 @@
 
 #include "iresearch/analysis/expand_tokens.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/serializer.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace duckdb {

@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/cloud/token.hpp>
+#include "server/remote/cloud/token.hpp"
 #include <memory>
 #include <string>
 #include <string_view>

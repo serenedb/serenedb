@@ -1,9 +1,9 @@
 
 #pragma once
 
-#include "iresearch/transaction/transaction_manager.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction.hpp"
+#include "server/session/transaction/manager.hpp"
+#include "server/remote/iceberg/catalog/catalog.hpp"
+#include "server/remote/iceberg/transaction/transaction.hpp"
 
 namespace duckdb {
 

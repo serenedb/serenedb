@@ -18,27 +18,27 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/jobs.h"
+#include "server/catalog/sdb/functions/jobs.hpp"
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/common/numeric_utils.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry_retriever.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/table_function.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "catalog/catalog.h"
-#include "catalog/entry/job.h"
-#include "jobs/scheduler.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/entry/job.hpp"
+#include "server/app/job_scheduler.hpp"
 
 namespace sdb::connector {
 namespace {

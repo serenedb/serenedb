@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/parse_info.hpp"
+#include "server/parser/parsed_data/parse_info.hpp"
 
 #include <magic_enum/magic_enum.hpp>
 

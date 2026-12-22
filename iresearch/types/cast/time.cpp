@@ -1,7 +1,7 @@
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/function/cast/vector_cast_helpers.hpp"
-#include "iresearch/common/operator/coarsen_timestamp.hpp"
-#include "iresearch/common/operator/string_cast.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/operator/coarsen_timestamp.hpp"
+#include "iresearch/types/operator/string_cast.hpp"
 
 namespace duckdb {
 

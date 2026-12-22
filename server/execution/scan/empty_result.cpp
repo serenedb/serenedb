@@ -1,4 +1,4 @@
-#include "iresearch/execution/operator/scan/physical_empty_result.hpp"
+#include "server/execution/scan/empty_result.hpp"
 
 namespace duckdb {
 

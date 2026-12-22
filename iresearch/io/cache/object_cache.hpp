@@ -8,17 +8,17 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/memory_tag.hpp"
-#include "iresearch/common/lru_cache.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/io/buffer/memory_tag.hpp"
+#include "iresearch/utils/containers/lru_cache.hpp"
 #include <absl/synchronization/mutex.h>
 #include <string>
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
+#include "iresearch/io/buffer/pool_reservation.hpp"
 
 #include <absl/strings/str_cat.h>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 class ClientContext;

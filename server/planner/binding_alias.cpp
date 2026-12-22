@@ -1,8 +1,8 @@
-#include "iresearch/planner/binding_alias.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/standard_entry.hpp"
-#include "iresearch/common/sql_identifier.hpp"
+#include "server/planner/binding_alias.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/standard_entry.hpp"
+#include "iresearch/types/sql_identifier.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

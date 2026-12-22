@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 
 #include <cstdint>
 

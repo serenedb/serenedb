@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/helper/physical_transaction.hpp"
+#include "server/execution/command/transaction.hpp"
 
-#include "iresearch/main/client_context.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 

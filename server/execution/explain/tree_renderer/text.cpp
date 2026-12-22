@@ -1,13 +1,13 @@
-#include "iresearch/common/tree_renderer/text_tree_renderer.hpp"
+#include "server/execution/explain/tree_renderer/text.hpp"
 
 #include <utility>
-#include "iresearch/main/query_profiler.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/parallel/pipeline.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/utils/utf8_grapheme.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "server/session/profiler/query_profiler.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/execution/operator.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

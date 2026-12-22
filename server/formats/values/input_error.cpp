@@ -21,18 +21,18 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/formats/copy_fields.hpp>
-#include <iresearch/pg/catalog/builtin_types.hpp>
-#include <iresearch/pg/deserialize.hpp>
-#include <iresearch/pg/hooks.hpp>
-#include <iresearch/pg/input_error.hpp>
-#include <iresearch/pg/types/bytea.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/formats/csv/fields.hpp"
+#include "server/catalog/types/builtin.hpp"
+#include "server/formats/values/deserialize.hpp"
+#include "server/catalog/types/hooks.hpp"
+#include "server/formats/values/input_error.hpp"
+#include "server/function/types/bytea.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <source_location>
 #include <string>
 

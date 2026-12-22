@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/arrow/arrow.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "server/formats/arrow/arrow.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include <utility>
 
 namespace duckdb {

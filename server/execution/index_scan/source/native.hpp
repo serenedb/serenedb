@@ -20,24 +20,24 @@
 
 #pragma once
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/planner/operator/logical_get.hpp>
-#include <iresearch/planner/table_filter_set.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/function/table_function.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/filter/set.hpp"
+#include "server/planner/filter/state.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "connector/column_id.h"
-#include "connector/file_manifest.h"
-#include "connector/index_source_view.h"
+#include "server/catalog/column_id.hpp"
+#include "server/storage/file_manifest.hpp"
+#include "server/execution/index_scan/source/view.hpp"
 
 namespace sdb::connector {
 

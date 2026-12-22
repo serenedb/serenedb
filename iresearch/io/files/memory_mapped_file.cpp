@@ -1,7 +1,7 @@
-#include "iresearch/common/memory_mapped_file.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/file_system.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/files/file_system.hpp"
 
 namespace duckdb {
 

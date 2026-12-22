@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/execution/aggregate/object.hpp"
 
 namespace duckdb {
 struct DistinctAggregateData;

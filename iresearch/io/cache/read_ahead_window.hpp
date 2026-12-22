@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/storage/external_file_cache/external_file_cache.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 
 #include <type_traits>
 

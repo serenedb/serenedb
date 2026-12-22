@@ -1,12 +1,12 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/vector_operations/ternary_executor.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/executor/ternary.hpp"
 #include <utility>
 
-#include "iresearch/function/scalar/string_common.hpp"
+#include "server/function/scalar/string/string_common.hpp"
 
 namespace duckdb {
 

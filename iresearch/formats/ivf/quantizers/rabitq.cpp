@@ -26,8 +26,8 @@
 #include <span>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
-#include "iresearch/index/vector_distance.hpp"
-#include "iresearch/index/vector_kernels.hpp"
+#include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wpsabi"

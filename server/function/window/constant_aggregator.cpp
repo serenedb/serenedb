@@ -1,10 +1,10 @@
-#include "iresearch/function/window/window_constant_aggregator.hpp"
+#include "server/function/window/constant_aggregator.hpp"
 
-#include "iresearch/common/clustered_aggregate.hpp"
-#include "iresearch/function/function_binder.hpp"
-#include "iresearch/function/window/window_aggregate_states.hpp"
-#include "iresearch/function/window/window_shared_expressions.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "server/execution/aggregate/clustered.hpp"
+#include "server/function/binder.hpp"
+#include "server/function/window/aggregate_states.hpp"
+#include "server/function/window/shared_expressions.hpp"
+#include "server/planner/expression/window.hpp"
 
 #include <absl/algorithm/container.h>
 

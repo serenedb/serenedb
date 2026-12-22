@@ -1,5 +1,5 @@
-#include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/common/exception.hpp"
+#include "server/planner/join_type.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

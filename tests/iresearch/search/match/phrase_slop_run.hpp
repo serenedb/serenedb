@@ -24,7 +24,7 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/search/detail/phrase_slop_matcher.hpp>
+#include "iresearch/search/match/phrase_slop_matcher.hpp"
 #include <limits>
 #include <vector>
 

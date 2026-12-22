@@ -20,15 +20,15 @@
 
 #include <array>
 #include <bit>
-#include <iresearch/common/swar.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/validity_mask.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
+#include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/vector/flat.hpp"
 #include <random>
 #include <vector>
 
-#include "guarded_memory.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/guarded_memory.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

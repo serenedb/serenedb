@@ -1,13 +1,13 @@
-#include "iresearch/optimizer/filter_pushdown.hpp"
-#include "iresearch/optimizer/in_clause_rewriter.hpp"
-#include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_empty_result.hpp"
-#include "iresearch/planner/expression/expression_barrier.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "server/optimizer/filter_pushdown.hpp"
+#include "server/optimizer/in_clause_rewriter.hpp"
+#include "server/optimizer/optimizer.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/expression/barrier.hpp"
+#include "server/catalog/entry/table.hpp"
 
 namespace duckdb {
 

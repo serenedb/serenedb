@@ -2,12 +2,12 @@
 
 #include <optional>
 #include <string>
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/types/logical_type.hpp"
 
-#include "iresearch/iceberg/core/expression/iceberg_metrics.hpp"
-#include "iresearch/iceberg/storage/statistics/iceberg_statistics.hpp"
+#include "server/remote/iceberg/expression/metrics.hpp"
+#include "server/remote/iceberg/statistics/statistics.hpp"
 
 #include <absl/base/attributes.h>
 

@@ -1,9 +1,9 @@
 #pragma once
 
-#include "iresearch/duckdb.hpp"
+#include "server/database/engine.hpp"
 #include <queue>
 #include <absl/synchronization/mutex.h>
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
 
 namespace duckdb {
 

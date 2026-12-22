@@ -1,14 +1,14 @@
-#include "iresearch/planner/operator/logical_get.hpp"
+#include "server/planner/operator/get.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/function/function_serialization.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/planner/bound_result_modifier.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/table_function.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/function/serialization.hpp"
+#include "server/database/config.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "server/planner/result_modifier.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

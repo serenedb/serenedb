@@ -1,7 +1,7 @@
-#include "iresearch/common/csv_writer.hpp"
+#include "server/formats/csv/writer.hpp"
 
-#include "iresearch/common/serializer/write_stream.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "server/formats/csv/reader/options.hpp"
 
 namespace duckdb {
 

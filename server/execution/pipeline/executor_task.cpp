@@ -1,7 +1,7 @@
-#include "iresearch/parallel/executor_task.hpp"
-#include "iresearch/execution/executor.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parallel/thread_context.hpp"
+#include "server/execution/pipeline/executor_task.hpp"
+#include "server/execution/pipeline/executor.hpp"
+#include "server/session/client_context.hpp"
+#include "server/execution/thread_context.hpp"
 
 namespace duckdb {
 

@@ -21,32 +21,32 @@
 /// @author Valery Mironov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/search/filters/wildcard_ngram_filter.hpp"
+#include "iresearch/search/filters/wildcard_ngram.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <simdutf.h>
 
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/wildcard_tokenizer.hpp"
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collectors.hpp"
-#include "iresearch/search/filters/all_filter.hpp"
-#include "iresearch/search/filters/phrase_filter.hpp"
-#include "iresearch/search/filters/prefix_filter.hpp"
-#include "iresearch/search/filters/term_filter.hpp"
-#include "iresearch/search/queries/approx_query.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
-#include "iresearch/utils/wildcard_utils.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/queries/approx.hpp"
+#include "iresearch/search/queries/boolean.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/automaton/wildcard_utils.hpp"
 
 namespace irs {
 namespace {

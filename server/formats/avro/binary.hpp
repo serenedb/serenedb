@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/serializer/encoding_util.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
 #include <vector>
-#include "iresearch/formats/block_codecs.hpp"
-#include "iresearch/formats/byte_cursor.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
+#include "server/formats/byte_cursor.hpp"
 
 #include <string_view>
 

@@ -1,17 +1,17 @@
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "server/formats/multi_file/reader.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/hive_partitioning.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/formats/multi_file/hive_partitioning.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/function/set.hpp"
+#include "server/database/config.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/expression/columnref.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include "iresearch/main/client_context.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 

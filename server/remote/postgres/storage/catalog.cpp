@@ -1,30 +1,30 @@
-#include "iresearch/postgres/storage/postgres_catalog.hpp"
+#include "server/remote/postgres/storage/catalog.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <absl/synchronization/mutex.h>
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/postgres/storage/postgres_schema_entry.hpp"
-#include "iresearch/postgres/storage/postgres_transaction.hpp"
-#include "iresearch/postgres/postgres_oauth.hpp"
-#include "iresearch/postgres/postgres_connection.hpp"
-#include "iresearch/postgres/postgres_secrets.hpp"
-#include "iresearch/postgres/storage/postgres_secret_storage.hpp"
-#include "iresearch/postgres/postgres_utils.hpp"
-#include "iresearch/storage/database_size.hpp"
-#include "iresearch/parser/parsed_data/drop_info.hpp"
-#include "iresearch/parser/parsed_data/create_schema_info.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/comparison_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/secret/secret_manager.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/remote/postgres/storage/schema_entry.hpp"
+#include "server/remote/postgres/storage/transaction.hpp"
+#include "server/remote/postgres/oauth.hpp"
+#include "server/remote/postgres/connection.hpp"
+#include "server/remote/postgres/secrets.hpp"
+#include "server/remote/postgres/storage/secret_storage.hpp"
+#include "server/remote/postgres/utils.hpp"
+#include "server/catalog/database_size.hpp"
+#include "server/parser/parsed_data/drop_info.hpp"
+#include "server/parser/parsed_data/create_schema_info.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/comparison.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/tableref/table_function.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/catalog/secret/manager.hpp"
 
 namespace duckdb {
 

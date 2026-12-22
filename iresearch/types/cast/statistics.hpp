@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/function/cast/default_casts.hpp"
+#include "iresearch/types/cast/default.hpp"
 
 namespace duckdb {
 

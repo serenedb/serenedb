@@ -1,15 +1,15 @@
-#include "iresearch/iceberg/core/expression/iceberg_value.hpp"
+#include "server/remote/iceberg/expression/value.hpp"
 
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/types/uuid.hpp"
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/geometry.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>

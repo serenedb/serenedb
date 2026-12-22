@@ -1,8 +1,8 @@
-#include "iresearch/optimizer/filter_pushdown.hpp"
-#include "iresearch/parser/expression_map.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "server/optimizer/filter_pushdown.hpp"
+#include "server/parser/expression_map.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/comparison_join.hpp"
 
 namespace duckdb {
 

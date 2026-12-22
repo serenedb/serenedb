@@ -1,7 +1,7 @@
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/peg/ast/generic_copy_option.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/statement/external_resource_statement.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/peg/ast/generic_copy_option.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/external_resource.hpp"
 
 namespace duckdb {
 

@@ -1,5 +1,5 @@
 #pragma once
 
-#include "iresearch/database_connector/attached/attached_catalog.hpp"
-#include "iresearch/database_connector/attached/attached_exception.hpp"
-#include "iresearch/database_connector/attached/attached_table.hpp"
+#include "server/remote/common/attached/catalog.hpp"
+#include "server/remote/common/attached/exception.hpp"
+#include "server/remote/common/attached/table.hpp"

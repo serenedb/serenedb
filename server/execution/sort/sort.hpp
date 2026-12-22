@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/execution/physical_operator_states.hpp"
-#include "iresearch/execution/progress_data.hpp"
-#include "iresearch/common/sorting/sort_projection_column.hpp"
-#include "iresearch/planner/bound_result_modifier.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "server/execution/operator_states.hpp"
+#include "server/execution/progress_data.hpp"
+#include "server/execution/sort/projection_column.hpp"
+#include "server/planner/result_modifier.hpp"
 
 namespace duckdb {
 

@@ -9,14 +9,14 @@
 #pragma once
 
 #include <array>
-#include "iresearch/common/enums/memory_tag.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/file_buffer.hpp"
+#include "iresearch/io/buffer/memory_tag.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/files/file_buffer.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/storage/buffer/block_handle.hpp"
-#include "iresearch/storage/buffer/temporary_file_information.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/io/buffer/block_handle.hpp"
+#include "iresearch/io/buffer/temporary_file_information.hpp"
 
 namespace duckdb {
 

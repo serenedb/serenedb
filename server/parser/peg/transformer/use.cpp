@@ -1,8 +1,8 @@
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/parser/sql_statement.hpp"
+#include "server/parser/sql_statement.hpp"
 
 namespace duckdb {
 

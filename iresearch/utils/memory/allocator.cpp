@@ -1,12 +1,12 @@
-#include "iresearch/common/allocator.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 
 #include <array>
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/time_point.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/system/time_point.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
 #include <cstdint>
@@ -25,7 +25,7 @@
 #ifdef DUCKDB_DEBUG_ALLOCATION
 #include <absl/synchronization/mutex.h>
 #include <utility>
-#include "iresearch/common/stacktrace.hpp"
+#include "iresearch/utils/system/stacktrace.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 #include <absl/strings/str_cat.h>

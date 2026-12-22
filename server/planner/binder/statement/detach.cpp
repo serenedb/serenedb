@@ -1,7 +1,7 @@
-#include "iresearch/parser/statement/detach_statement.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/operator/logical_detach.hpp"
-#include "iresearch/main/config.hpp"
+#include "server/parser/statement/detach.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/operator/detach.hpp"
+#include "server/database/config.hpp"
 
 namespace duckdb {
 

@@ -1,11 +1,11 @@
 #pragma once
 
-#include "iresearch/common/multi_file/multi_file_data.hpp"
+#include "server/formats/multi_file/data.hpp"
 
-#include "iresearch/iceberg/iceberg_options.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
-#include "iresearch/iceberg/planning/metadata_io/avro/iceberg_avro_multi_file_list.hpp"
+#include "server/remote/iceberg/options.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
+#include "server/remote/iceberg/planning/metadata_io/avro_multi_file_list.hpp"
 
 namespace duckdb {
 

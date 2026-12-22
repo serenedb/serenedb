@@ -1,12 +1,12 @@
-#include "iresearch/arrow/ipc/stream_factory.hpp"
+#include "server/formats/arrow/ipc/stream_factory.hpp"
 
 #include <utility>
 
 #include <map>
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/formats/row_stream.hpp"
-#include "iresearch/arrow/ipc/stream_reader/ipc_buffer_stream_reader.hpp"
-#include "iresearch/arrow/ipc/stream_reader/ipc_file_stream_reader.hpp"
+#include "server/formats/rows/stream.hpp"
+#include "server/formats/arrow/ipc/buffer_stream_reader.hpp"
+#include "server/formats/arrow/ipc/file_stream_reader.hpp"
 
 namespace duckdb {
 namespace ext_arrow {

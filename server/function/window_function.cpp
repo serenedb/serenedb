@@ -1,6 +1,6 @@
-#include "iresearch/function/window_function.hpp"
-#include "iresearch/function/function_binder.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "server/function/window_function.hpp"
+#include "server/function/binder.hpp"
+#include "server/planner/expression/window.hpp"
 
 namespace duckdb {
 

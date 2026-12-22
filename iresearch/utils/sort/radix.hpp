@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/limits.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/types/limits.hpp"
 
 #include <cfloat>
 #include <cstring> // strlen() on Solaris

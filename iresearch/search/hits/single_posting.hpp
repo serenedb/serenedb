@@ -22,9 +22,9 @@
 
 #include <algorithm>
 
-#include "iresearch/search/detail/inline_hits.hpp"
+#include "iresearch/search/leaf/inline_hits.hpp"
 #include "iresearch/search/hits/root.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::hits {
 

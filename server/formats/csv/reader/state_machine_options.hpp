@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
+#include "server/formats/csv/reader/option.hpp"
 
 namespace duckdb {
 //! Struct that holds the configuration of a CSV State Machine

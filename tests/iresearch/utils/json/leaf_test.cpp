@@ -20,9 +20,9 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
-#include <iresearch/utils/json_leaf.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/json/leaf.hpp"
 #include <iterator>
 #include <random>
 #include <string>

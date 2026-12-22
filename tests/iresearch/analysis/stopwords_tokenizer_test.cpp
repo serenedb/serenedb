@@ -23,13 +23,13 @@
 
 #include <filesystem>
 #include <fstream>
-#include <iresearch/analysis/stopwords_tokenizer.hpp>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "iresearch/analysis/stopwords_tokenizer.hpp"
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 
 #include "gtest/gtest.h"
-#include "test_resources.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 TEST(token_stopwords_stream_tests, consts) {
   static_assert("remove_stopwords" ==

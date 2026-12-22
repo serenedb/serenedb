@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/compaction_claims.h"
+#include "server/storage/compaction_claims.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace sdb::search {
 

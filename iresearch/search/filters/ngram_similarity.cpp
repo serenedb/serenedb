@@ -20,15 +20,15 @@
 /// @author Andrei Lobov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "ngram_similarity_filter.hpp"
+#include "iresearch/search/filters/ngram_similarity.hpp"
 
 #include "iresearch/index/field_meta.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collectors.hpp"
-#include "iresearch/search/filters/term_filter.hpp"
-#include "iresearch/search/queries/ngram_similarity_query.hpp"
-#include "iresearch/search/queries/term_query.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/queries/ngram_similarity.hpp"
+#include "iresearch/search/queries/term.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {

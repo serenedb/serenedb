@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/parser/peg/matcher.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/peg/parsed_grammar.hpp"
+#include "server/parser/peg/matcher/matcher.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/peg/parsed_grammar.hpp"
 
 namespace duckdb {
 

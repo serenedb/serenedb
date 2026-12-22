@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/copy_info.hpp"
-#include "iresearch/parser/parsed_data/exported_table_data.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/function/copy_function.hpp"
+#include "server/parser/parsed_data/copy_info.hpp"
+#include "server/parser/parsed_data/exported_table_data.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/function/copy_function.hpp"
 
 namespace duckdb {
 

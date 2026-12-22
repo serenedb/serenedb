@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/utils/utf8_grapheme.hpp>
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
 #include <random>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "analysis/text/break_test_utils.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/utils/icu/break_test_utils.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

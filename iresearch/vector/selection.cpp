@@ -1,12 +1,12 @@
-#include "iresearch/common/types/selection_vector.hpp"
+#include "iresearch/vector/selection.hpp"
 
-#include "iresearch/common/printer.hpp"
+#include "iresearch/utils/system/printer.hpp"
 #include <string>
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/utils/bits/count_zeros.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 #include <absl/algorithm/container.h>
 #include <array>

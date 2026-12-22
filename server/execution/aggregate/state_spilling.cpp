@@ -1,13 +1,13 @@
-#include "iresearch/execution/aggregate_state_spilling.hpp"
+#include "server/execution/aggregate/state_spilling.hpp"
 
-#include "iresearch/function/aggregate_state_serialization.hpp"
+#include "server/function/aggregate_state_serialization.hpp"
 
-#include "iresearch/storage/arena_allocator.hpp"
-#include "iresearch/common/radix_partitioning.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "server/execution/collection/radix_partitioning.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/execution/aggregate/object.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 namespace duckdb {
 

@@ -36,17 +36,17 @@
 #include <cstdio>
 #include <filesystem>
 #include <functional>
-#include <iresearch/http/client.hpp>
-#include <iresearch/http/settings.hpp>
-#include <iresearch/main/client_context_file_opener.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/network/http/client.hpp"
+#include "server/network/http/client_settings.hpp"
+#include "server/session/client_context_file_opener.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/runtime.hpp"
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
-#include "network/http/test_server.h"
+#include "tests/server/network/http/test_server.hpp"
 
 namespace irs::http {
 namespace {

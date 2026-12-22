@@ -9,23 +9,23 @@
 #pragma once
 
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/common/serializer/serialization_traits.hpp"
-#include "iresearch/common/serializer/write_stream.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/uhugeint.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/utils/serializer/serialization_traits.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <queue>
 #include <optional>
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/optionally_owned_ptr.hpp"
-#include "iresearch/common/value_operations/value_operations.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/common/storage_compatibility.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/optionally_owned_ptr.hpp"
+#include "iresearch/types/value_operations.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/serializer/storage_compatibility.hpp"
 
 namespace duckdb {
 

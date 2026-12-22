@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/planner/parsed_data/create_table_info.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 class SchemaCatalogEntry;

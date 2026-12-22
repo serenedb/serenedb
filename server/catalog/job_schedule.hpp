@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/enums/job_schedule_kind.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "server/catalog/job_schedule_kind.hpp"
+#include "iresearch/types/value.hpp"
 
 namespace duckdb {
 class Serializer;

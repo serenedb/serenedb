@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/index/term_dict_index.hpp"
+#include "iresearch/formats/index/term_dict/index.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -27,8 +27,8 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/formats/index/term_dict_format.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/formats/index/term_dict/format.hpp"
+#include "iresearch/utils/bits/words.hpp"
 
 namespace irs::term_dict {
 

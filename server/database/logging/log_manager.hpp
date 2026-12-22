@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/logging/log_storage.hpp"
-#include "iresearch/logging/log_type.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/database/logging/log_storage.hpp"
+#include "server/database/logging/log_type.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 
 #include <absl/synchronization/mutex.h>
 

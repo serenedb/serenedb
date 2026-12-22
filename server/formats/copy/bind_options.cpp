@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/copy_options.h"
+#include "server/formats/copy/bind_options.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/formats/copy_options.hpp>
-#include <iresearch/planner/binder.hpp>
+#include "server/formats/copy/options.hpp"
+#include "server/planner/binder.hpp"
 
 namespace sdb::connector {
 

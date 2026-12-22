@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/limits.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/types/limits.hpp"
 #include <string>
-#include "iresearch/common/vector_size.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/query_context.hpp"
-#include "iresearch/storage/versions/storage_version.hpp"
+#include "iresearch/vector/size.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/io/files/query_context.hpp"
+#include "iresearch/utils/serializer/storage_version.hpp"
 
 namespace duckdb {
 

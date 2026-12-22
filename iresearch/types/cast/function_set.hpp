@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/function/combine_types_rule.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/combine_types.hpp"
 
 namespace duckdb {
 struct MapCastInfo;

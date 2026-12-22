@@ -27,7 +27,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <iresearch/utils/serializer.hpp>
+#include "iresearch/utils/serializer/serde.hpp"
 #include <map>
 #include <sstream>
 #include <string>
@@ -36,10 +36,10 @@
 #include <vector>
 
 #include "benchmark/benchmark.h"
-#include "network/http/compression.h"
-#include "network/http/mcp/tools.h"
-#include "server/utils/message_buffer.h"
-#include "server/utils/simdjson_sink.h"
+#include "server/network/http/compression.hpp"
+#include "server/network/http/mcp/tools.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/json/simdjson_sink.hpp"
 
 // What the HTTP layer would send for MCP responses under each content-coding:
 // tools/list, and read_doc for a median, the largest, and every docs page.

@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/execution/operator/csv_scanner/sniffer/sniff_result.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/formats/csv/reader/sniff_result.hpp"
 
 namespace duckdb {
 //! Basic CSV Column Info

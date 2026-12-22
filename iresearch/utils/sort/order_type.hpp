@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/enum_util.hpp"
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/meta/enum_util.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 #include <magic_enum/magic_enum.hpp>
 

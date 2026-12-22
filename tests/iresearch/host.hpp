@@ -21,22 +21,22 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/local_file_system.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/storage/block_allocator.hpp>
-#include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/storage/object_cache.hpp>
-#include <iresearch/storage/shared_object_cache.hpp>
-#include <iresearch/storage/standard_buffer_manager.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/local_file_system.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/io/buffer/block_allocator.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
+#include "iresearch/io/buffer/standard_manager.hpp"
 #include <memory>
 #include <string>
 #include <string_view>
 #include <thread>
 
-#include "store/simulated_object_store.hpp"
+#include "tests/iresearch/io/files/simulated_object_store.hpp"
 
 namespace tests {
 

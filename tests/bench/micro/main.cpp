@@ -24,8 +24,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
-#include <iresearch/utils/command.hpp>
-#include <iresearch/utils/remap_executable.hpp>
+#include "server/app/command_registry.hpp"
+#include "iresearch/utils/system/remap_executable.hpp"
 #include <string>
 #include <thread>
 #include <vector>
@@ -35,9 +35,9 @@
 #include <unistd.h>
 #endif
 
-#include "app/embedded.h"
+#include "server/app/embedded.hpp"
 #include "bench_module.h"
-#include "host.hpp"
+#include "tests/iresearch/host.hpp"
 
 namespace sdb::bench {
 namespace {

@@ -1,15 +1,15 @@
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/parallel/executor_task.hpp"
-#include "iresearch/parallel/async_result.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/execution/pipeline/executor_task.hpp"
+#include "server/execution/async_result.hpp"
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/execution/executor.hpp"
-#include "iresearch/execution/physical_table_scan_enum.hpp"
-#include "iresearch/logging/log_type.hpp"
-#include "iresearch/logging/logger.hpp"
+#include "server/execution/pipeline/executor.hpp"
+#include "iresearch/parallel/scan_execution_strategy.hpp"
+#include "server/database/logging/log_type.hpp"
+#include "iresearch/utils/log/logger.hpp"
 
 #ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-#include "iresearch/parallel/sleep_async_task.hpp"
+#include "server/execution/sleep_async_task.hpp"
 #endif
 
 namespace duckdb {

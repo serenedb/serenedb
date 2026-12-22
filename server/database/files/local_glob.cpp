@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/common/local_glob.hpp"
+#include "server/database/files/local_glob.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -27,10 +27,10 @@
 
 #include <queue>
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/file_opener.hpp"
-#include "iresearch/common/path.hpp"
-#include "iresearch/function/scalar/string_common.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/files/opener.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "server/function/scalar/string/string_common.hpp"
 
 namespace duckdb {
 namespace {

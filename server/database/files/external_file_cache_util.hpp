@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/enums/cache_validation_mode.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/io/cache/validation_mode.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
 

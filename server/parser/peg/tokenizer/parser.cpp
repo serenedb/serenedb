@@ -1,5 +1,5 @@
-#include "iresearch/parser/peg/tokenizer/parser_tokenizer.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "server/parser/peg/tokenizer/parser.hpp"
+#include "iresearch/utils/error/parser_exception.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

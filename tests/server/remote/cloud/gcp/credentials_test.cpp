@@ -29,17 +29,17 @@
 #include <openssl/pem.h>
 
 #include <atomic>
-#include <iresearch/cloud/command.hpp>
-#include <iresearch/cloud/gcp/credentials.hpp>
-#include <iresearch/cloud/json.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/remote/cloud/command.hpp"
+#include "server/remote/cloud/gcp/credentials.hpp"
+#include "iresearch/utils/json/object.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/runtime.hpp"
 #include <memory>
 #include <string>
 
-#include "network/http/test_server.h"
-#include "remote/cloud/environment.h"
+#include "tests/server/network/http/test_server.hpp"
+#include "tests/server/remote/cloud/environment.hpp"
 
 namespace irs::gcp {
 namespace {

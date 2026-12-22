@@ -1,8 +1,8 @@
-#include "iresearch/storage/magic_bytes.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/storage/storage_info.hpp"
+#include "server/database/magic_bytes.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 
 #include <cstring>
 

@@ -1,6 +1,6 @@
-#include "iresearch/optimizer/filter_pushdown.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
+#include "server/optimizer/filter_pushdown.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/distinct.hpp"
 
 namespace duckdb {
 

@@ -21,10 +21,10 @@
 #pragma once
 
 #include <cstddef>
-#include <iresearch/common/file_system.hpp>
+#include "iresearch/io/files/file_system.hpp"
 #include <string_view>
 
-#include "server/utils/message_buffer.h"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace sdb::connector {
 

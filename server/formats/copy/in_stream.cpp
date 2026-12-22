@@ -22,10 +22,10 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/formats/row_stream.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/pg/copy_in_stream.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "server/formats/rows/stream.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/formats/copy/in_stream.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include <span>
 
 namespace irs::pg {

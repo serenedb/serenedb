@@ -1,10 +1,10 @@
-#include "iresearch/formats/utf8_validation.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/vector/string.hpp"
 
 #include <absl/strings/match.h>
 

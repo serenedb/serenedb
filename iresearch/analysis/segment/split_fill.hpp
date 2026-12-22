@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <iresearch/common/types/string_type.hpp>
+#include "iresearch/types/string_type.hpp"
 #include <string_view>
 
-#include "iresearch/analysis/text/case/case.hpp"
-#include "iresearch/analysis/text/classify/block_masks.hpp"
-#include "iresearch/analysis/text/words/masks.hpp"
-#include "iresearch/analysis/text/words/split_by_non_alpha.hpp"
+#include "iresearch/utils/icu/segment/case.hpp"
+#include "iresearch/utils/icu/segment/block_masks.hpp"
+#include "iresearch/utils/icu/segment/masks.hpp"
+#include "iresearch/utils/icu/segment/split_by_non_alpha.hpp"
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 

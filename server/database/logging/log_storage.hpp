@@ -8,17 +8,17 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/logging/logging.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/log/logging.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/common/serializer/write_stream.hpp"
-#include "iresearch/common/serializer/buffered_file_writer.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/io/files/buffered_file_writer.hpp"
 
-#include "iresearch/common/types/column/column_data_scan_states.hpp"
-#include "iresearch/parallel/thread_context.hpp"
+#include "server/execution/collection/column_data_scan_states.hpp"
+#include "server/execution/thread_context.hpp"
 
 namespace duckdb {
 struct TableFunctionBindInput;

@@ -1,9 +1,9 @@
-#include "iresearch/optimizer/filter_pushdown.hpp"
-#include "iresearch/planner/operator/logical_any_join.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_cross_product.hpp"
-#include "iresearch/planner/operator/logical_empty_result.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
+#include "server/optimizer/filter_pushdown.hpp"
+#include "server/planner/operator/any_join.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cross_product.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/projection.hpp"
 
 namespace duckdb {
 

@@ -10,22 +10,22 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/hugeint.hpp"
-#include "iresearch/common/query_location.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/operator/convert_to_string.hpp"
-#include "iresearch/common/types/null_value.hpp"
-#include "iresearch/common/types/bit.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/types/hugeint_t.hpp"
+#include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/operator/convert_to_string.hpp"
+#include "iresearch/types/null_value.hpp"
+#include "iresearch/types/bit.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>

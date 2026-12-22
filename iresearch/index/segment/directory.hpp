@@ -23,19 +23,19 @@
 #include <array>
 #include <atomic>
 #include <bit>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/store/storage.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/words.hpp"
 
 namespace irs {
 

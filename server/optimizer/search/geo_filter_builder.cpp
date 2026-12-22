@@ -18,28 +18,28 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "geo_filter_builder.hpp"
+#include "server/optimizer/search/geo_filter_builder.hpp"
 
 #include <simdjson.h>
 
-#include <iresearch/analysis/geo_tokenizer.hpp>
-#include <iresearch/common/types/geometry_crs.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/search/filters/geo_filter.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/geo/coding.hpp>
-#include <iresearch/utils/geo/geo_json.hpp>
-#include <iresearch/utils/geo/shape_container.hpp>
-#include <iresearch/utils/geo/wkb.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/analysis/geo_tokenizer.hpp"
+#include "iresearch/types/geometry_crs.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/search/filters/geo.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/geo/coding.hpp"
+#include "iresearch/utils/geo/geo_json.hpp"
+#include "iresearch/utils/geo/shape_container.hpp"
+#include "iresearch/utils/geo/wkb.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
-#include "connector/geo_validate.h"
-#include "functions/search.h"
-#include "functions/ts_common.hpp"
-#include "search_filter_builder.hpp"
-#include "server/utils/simdjson_sink.h"
+#include "server/optimizer/search/geo_validate.hpp"
+#include "server/function/search/search.hpp"
+#include "server/function/search/ts_common.hpp"
+#include "server/optimizer/search/filter_builder.hpp"
+#include "iresearch/utils/json/simdjson_sink.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -22,13 +22,13 @@
 
 #include <benchmark/benchmark.h>
 
-#include <iresearch/analysis/text/words/ascii.hpp>
-#include <iresearch/analysis/text/words/unicode.hpp>
-#include <iresearch/analysis/text_tokenizer.hpp>
+#include "iresearch/utils/icu/segment/ascii.hpp"
+#include "iresearch/utils/icu/segment/words.hpp"
+#include "iresearch/analysis/text_tokenizer.hpp"
 #include <random>
 
 #include "bench_token_sink.h"
-#include "test_resources.hpp"
+#include "tests/iresearch/test_resources.hpp"
 
 namespace {
 

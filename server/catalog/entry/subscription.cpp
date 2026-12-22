@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry/subscription.h"
+#include "server/catalog/entry/subscription.hpp"
 
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include "server/parser/parsed_data/alter_table_info.hpp"
 #include <utility>
 
-#include "catalog/transaction.h"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/catalog/store/transaction.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace sdb::catalog {
 

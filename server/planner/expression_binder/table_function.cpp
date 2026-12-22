@@ -1,9 +1,9 @@
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/planner/expression_binder/table_function_binder.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/table_binding.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/planner/expression_binder/table_function.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/table_binding.hpp"
+#include "server/planner/binder.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

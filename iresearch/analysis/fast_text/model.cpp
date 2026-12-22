@@ -29,10 +29,10 @@
 #include <new>
 #include <stdexcept>
 
-#include "iresearch/index/vector_kernels.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 namespace irs::fast_text {
 namespace {

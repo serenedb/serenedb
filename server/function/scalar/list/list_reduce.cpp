@@ -1,9 +1,9 @@
 #include "iresearch/core_functions/scalar/list_functions.hpp"
 
-#include "iresearch/function/lambda_functions.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_lambda_expression.hpp"
+#include "server/function/lambda_functions.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/lambda.hpp"
 
 namespace duckdb {
 

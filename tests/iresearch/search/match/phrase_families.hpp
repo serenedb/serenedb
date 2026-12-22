@@ -25,28 +25,28 @@
 #include <atomic>
 #include <bit>
 #include <functional>
-#include <iresearch/index/iterators.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/count/root.hpp>
-#include <iresearch/search/detail/column_collector.hpp>
-#include <iresearch/search/detail/window.hpp>
-#include <iresearch/search/docs/root.hpp>
-#include <iresearch/search/fill/node.hpp>
-#include <iresearch/search/hits/root.hpp>
-#include <iresearch/search/probe/node.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/search/top/root.hpp>
-#include <iresearch/utils/bit_utils.hpp>
+#include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/count/root.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/search/docs/root.hpp"
+#include "iresearch/search/fill/node.hpp"
+#include "iresearch/search/hits/root.hpp"
+#include "iresearch/search/probe/node.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
+#include "iresearch/search/top/root.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include <limits>
 #include <map>
 #include <span>
 #include <string_view>
 #include <vector>
 
-#include "filter_test_case_base.hpp"
-#include "formats/column/test_cs_helpers.hpp"
-#include "index_dir.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace tests {
 

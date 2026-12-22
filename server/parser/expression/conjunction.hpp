@@ -10,8 +10,8 @@
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include <vector>
 
 namespace duckdb {

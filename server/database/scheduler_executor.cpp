@@ -18,8 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/parallel/task.hpp>
-#include <iresearch/runtime/duck_executor.hpp>
+#include "iresearch/parallel/task.hpp"
+#include "server/database/scheduler_executor.hpp"
 
 namespace irs {
 

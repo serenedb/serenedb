@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/limits.hpp"
+#include "iresearch/types/limits.hpp"
 
 namespace duckdb {
 

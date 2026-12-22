@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/table_index.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/execution/operator/scan/physical_column_data_scan.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "server/planner/table_index.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/operator.hpp"
+#include "server/execution/scan/column_data_scan.hpp"
+#include "server/planner/expression/aggregate.hpp"
 
 namespace duckdb {
 

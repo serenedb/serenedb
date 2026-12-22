@@ -21,13 +21,13 @@
 #pragma once
 
 #include "iresearch/search/count/family.hpp"
-#include "iresearch/search/detail/make_query.hpp"
+#include "iresearch/search/plan/make_query.hpp"
 #include "iresearch/search/docs/family.hpp"
 #include "iresearch/search/fill/family.hpp"
 #include "iresearch/search/hits/family.hpp"
 #include "iresearch/search/lead/family.hpp"
 #include "iresearch/search/probe/family.hpp"
-#include "iresearch/search/queries/query_builder_impl.hpp"
+#include "iresearch/search/queries/builder_impl.hpp"
 #include "iresearch/search/top/family.hpp"
 
 namespace irs {

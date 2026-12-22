@@ -1,7 +1,7 @@
-#include "iresearch/parser/expression/comparison_expression.hpp"
+#include "server/parser/expression/comparison.hpp"
 
-#include "iresearch/parser/expression/cast_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/function.hpp"
 
 namespace duckdb {
 

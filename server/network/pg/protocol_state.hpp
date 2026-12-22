@@ -23,30 +23,30 @@
 #include <absl/algorithm/container.h>
 
 #include <cstdint>
-#include <iresearch/common/case_insensitive_map.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/main/prepared_statement.hpp>
-#include <iresearch/main/prepared_statement_data.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/main/valid_checker.hpp>
-#include <iresearch/parser/sql_statement.hpp>
-#include <iresearch/parser/statement/transaction_statement.hpp>
-#include <iresearch/pg/serialize.hpp>
-#include <iresearch/transaction/transaction_context.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/session/prepared_statement.hpp"
+#include "server/session/prepared_statement_data.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/database/valid_checker.hpp"
+#include "server/parser/sql_statement.hpp"
+#include "server/parser/statement/transaction.hpp"
+#include "server/formats/values/serialize.hpp"
+#include "server/session/transaction/context.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "network/pg/wire_frames.h"
-#include "pg/command_tag.h"
-#include "pg/progress_registry.h"
+#include "server/network/pg/wire_frames.hpp"
+#include "server/network/pg/command_tag.hpp"
+#include "server/session/progress/registry.hpp"
 
 namespace sdb::network::pg {
 

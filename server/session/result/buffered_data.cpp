@@ -1,10 +1,10 @@
-#include "iresearch/main/buffered_data/buffered_data.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/execution/executor.hpp"
-#include "iresearch/main/query_result.hpp"
-#include "iresearch/main/client_config.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/session/result/buffered_data.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "server/execution/pipeline/executor.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/client_config.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 

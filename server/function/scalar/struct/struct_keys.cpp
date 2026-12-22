@@ -1,7 +1,7 @@
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/execution/expression_executor_state.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/execution/expression/state.hpp"
 #include "iresearch/core_functions/scalar/struct_functions.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

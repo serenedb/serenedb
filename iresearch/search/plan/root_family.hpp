@@ -22,7 +22,7 @@
 
 #include <cstdint>
 
-#include "iresearch/search/detail/scored_context.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/lead/two_phase.hpp"
 
 namespace irs::detail {

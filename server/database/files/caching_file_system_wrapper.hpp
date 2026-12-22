@@ -9,11 +9,11 @@
 #pragma once
 
 #include <memory>
-#include "iresearch/common/file_opener.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/storage/external_file_cache/caching_file_system.hpp"
-#include "iresearch/storage/caching_mode.hpp"
+#include "iresearch/io/files/opener.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/system/winapi.hpp"
+#include "server/database/files/caching_file_system.hpp"
+#include "iresearch/io/cache/caching_mode.hpp"
 
 namespace duckdb {
 

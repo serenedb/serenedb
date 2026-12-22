@@ -1,9 +1,9 @@
 #pragma once
 
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/vector/vector.hpp"
 
-#include "iresearch/iceberg/core/expression/iceberg_transform.hpp"
+#include "server/remote/iceberg/expression/transform.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/partition_spec.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/partition_field.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/sort_order.hpp"

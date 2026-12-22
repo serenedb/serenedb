@@ -1,9 +1,9 @@
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/function/macro_function.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/statement/prepare_statement.hpp"
-#include "iresearch/planner/planner.hpp"
-#include "iresearch/planner/operator/logical_prepare.hpp"
+#include "server/planner/binder.hpp"
+#include "server/function/macro_function.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/statement/prepare.hpp"
+#include "server/planner/planner.hpp"
+#include "server/planner/operator/prepare.hpp"
 
 namespace duckdb {
 

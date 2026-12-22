@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/hnsw/hnsw_reader.hpp"
+#include "iresearch/formats/hnsw/reader.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -27,12 +27,12 @@
 #include <span>
 #include <utility>
 
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/formats/ivf/ivf_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/queries/hnsw_query.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/formats/ivf/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/queries/hnsw.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {

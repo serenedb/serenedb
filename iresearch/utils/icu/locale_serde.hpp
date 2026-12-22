@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <iresearch/icu/text/text_locale.hpp>
+#include "iresearch/utils/icu/locale.hpp"
 #include <string>
 #include <string_view>
 
-#include "iresearch/utils/serializer.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
 
 namespace duckdb::text {
 

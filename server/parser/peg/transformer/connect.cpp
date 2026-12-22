@@ -1,7 +1,7 @@
-#include "iresearch/parser/peg/ast/generic_copy_option.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/statement/connect_statement.hpp"
-#include "iresearch/parser/statement/disconnect_statement.hpp"
+#include "server/parser/peg/ast/generic_copy_option.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/connect.hpp"
+#include "server/parser/statement/disconnect.hpp"
 
 namespace duckdb {
 

@@ -1,4 +1,4 @@
-#include "iresearch/planner/operator/logical_reset.hpp"
+#include "server/planner/operator/reset.hpp"
 
 namespace duckdb {
 

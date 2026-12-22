@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/search_table_backfill.h"
+#include "server/execution/index/table_backfill.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -26,36 +26,36 @@
 
 #include <algorithm>
 #include <array>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/docs_mask/docs_mask.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/index/storage_versions.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parallel/task_executor.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/planner/expression/bound_case_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/planner/expression_iterator.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/bit_utils.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/system_compiler.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/docs_mask/docs_mask.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/index/storage_versions.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/planner/expression/case.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <iterator>
 #include <optional>
 #include <span>
@@ -64,18 +64,18 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/transaction.h"
-#include "connector/constraint_keys.h"
-#include "connector/full_scanner.h"
-#include "connector/index_expression.hpp"
-#include "connector/search_sink_rows.h"
-#include "connector/search_sink_writer.hpp"
-#include "pg/connection_context.h"
-#include "pg/progress_registry.h"
-#include "query/config_variable_names.h"
-#include "search/store.h"
-#include "search/store_version.h"
-#include "search/writes.h"
+#include "server/catalog/store/transaction.hpp"
+#include "server/storage/constraint_keys.hpp"
+#include "server/storage/full_scanner.hpp"
+#include "server/planner/index/expression.hpp"
+#include "server/execution/index/sink_rows.hpp"
+#include "server/execution/index/sink_writer.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/progress/registry.hpp"
+#include "server/session/settings/config_variable_names.hpp"
+#include "server/storage/store.hpp"
+#include "server/storage/store_version.hpp"
+#include "server/storage/writes.hpp"
 
 namespace sdb::connector {
 namespace {

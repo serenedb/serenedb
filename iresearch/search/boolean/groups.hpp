@@ -30,12 +30,12 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/window.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

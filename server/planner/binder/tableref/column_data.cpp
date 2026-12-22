@@ -1,6 +1,6 @@
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/parser/tableref/column_data_ref.hpp"
-#include "iresearch/planner/operator/logical_column_data_get.hpp"
+#include "server/planner/binder.hpp"
+#include "server/parser/tableref/column_data.hpp"
+#include "server/planner/operator/column_data_get.hpp"
 
 #include <absl/strings/str_cat.h>
 

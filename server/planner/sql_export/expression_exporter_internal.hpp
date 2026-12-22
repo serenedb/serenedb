@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/planner/bound_expression_sql_exporter.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/sql_export_helpers.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/parser/qualified_name.hpp"
+#include "server/planner/sql_export/expression_exporter.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/sql_export/helpers.hpp"
+#include "server/function/function.hpp"
+#include "server/parser/qualified_name.hpp"
 
 namespace duckdb {
 

@@ -1,15 +1,15 @@
-#include "iresearch/iceberg/planning/scan_plan/iceberg_scan_plan_provider.hpp"
+#include "server/remote/iceberg/planning/scan_plan_provider.hpp"
 
-#include "iresearch/iceberg/catalog/rest/api/iceberg_expression.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_type.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/storage/table/row_group_reorderer.hpp"
-#include "iresearch/iceberg/planning/pruning/iceberg_table_filter.hpp"
-#include "iresearch/iceberg/planning/scan_order/iceberg_scan_order.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/iceberg/iceberg_logging.hpp"
+#include "server/remote/iceberg/rest/expression.hpp"
+#include "server/remote/iceberg/rest/type.hpp"
+#include "server/remote/iceberg/catalog/table_schema_version.hpp"
+#include "server/remote/iceberg/catalog/catalog.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "server/execution/scan/row_group_reorderer.hpp"
+#include "server/remote/iceberg/planning/table_filter.hpp"
+#include "server/remote/iceberg/planning/scan_order.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/remote/iceberg/logging.hpp"
 
 #include <absl/strings/match.h>
 

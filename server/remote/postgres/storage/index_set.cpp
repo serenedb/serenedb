@@ -1,21 +1,21 @@
-#include "iresearch/postgres/storage/postgres_index_set.hpp"
+#include "server/remote/postgres/storage/index_set.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/table.hpp"
 
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/parsed_data/create_schema_info.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/parsed_data/create_schema_info.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
 
-#include "iresearch/postgres/postgres_utils.hpp"
-#include "iresearch/postgres/storage/postgres_index_entry.hpp"
-#include "iresearch/postgres/storage/postgres_schema_entry.hpp"
-#include "iresearch/postgres/storage/postgres_transaction.hpp"
+#include "server/remote/postgres/utils.hpp"
+#include "server/remote/postgres/storage/index_entry.hpp"
+#include "server/remote/postgres/storage/schema_entry.hpp"
+#include "server/remote/postgres/storage/transaction.hpp"
 
 namespace duckdb {
 

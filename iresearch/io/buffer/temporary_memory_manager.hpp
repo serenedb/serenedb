@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/reference_map.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
 #include <absl/base/thread_annotations.h>
-#include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 
 namespace duckdb {
 

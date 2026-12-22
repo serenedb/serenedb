@@ -1,7 +1,7 @@
-#include "iresearch/storage/block_manager.hpp"
+#include "iresearch/io/buffer/block_manager.hpp"
 
-#include "iresearch/storage/buffer/block_handle.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/io/buffer/block_handle.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 namespace duckdb {
 

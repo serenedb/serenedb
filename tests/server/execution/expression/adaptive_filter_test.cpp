@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/execution/adaptive_filter.hpp>
-#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
-#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include "server/execution/expression/adaptive_filter.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/reference.hpp"
 #include <memory>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

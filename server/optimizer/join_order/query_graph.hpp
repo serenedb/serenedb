@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/optimizer/join_order/join_relation_set.hpp"
-#include "iresearch/optimizer/join_order/join_node.hpp"
-#include "iresearch/optimizer/join_order/relation_manager.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/optimizer/join_order/join_relation_set.hpp"
+#include "server/optimizer/join_order/join_node.hpp"
+#include "server/optimizer/join_order/relation_manager.hpp"
 #include <utility>
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <vector>
-#include "iresearch/planner/column_binding.hpp"
+#include "server/planner/column_binding.hpp"
 
 #include <functional>
 

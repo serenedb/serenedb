@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/types/string_heap.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/types/string_heap.hpp"
 
 #include <tuple>
 #include <utility>

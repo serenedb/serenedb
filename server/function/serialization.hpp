@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/function/function_binder.hpp"
+#include "server/catalog/entry/table_function.hpp"
+#include "server/planner/binder.hpp"
+#include "server/catalog/catalog.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "server/function/binder.hpp"
 
 #include <absl/strings/str_join.h>
 

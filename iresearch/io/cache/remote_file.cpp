@@ -22,12 +22,12 @@
 #include <memory>
 #include <optional>
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/open_file_info.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/storage/external_file_cache/external_file_cache.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 
 namespace duckdb {
 

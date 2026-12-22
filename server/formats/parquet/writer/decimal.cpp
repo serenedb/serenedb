@@ -1,17 +1,17 @@
-#include "iresearch/parquet/writer/decimal_column_writer.hpp"
+#include "server/formats/parquet/writer/decimal.hpp"
 
 #include <stdint.h>
 #include <utility>
 
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/hugeint.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/serializer/write_stream.hpp"
-#include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/types/validity_mask.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/parquet/parquet_column_schema.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/hugeint_t.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/formats/parquet/column_schema.hpp"
 
 namespace duckdb {
 class ColumnWriterPageState;

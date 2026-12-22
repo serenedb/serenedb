@@ -25,11 +25,11 @@
 
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/search/detail/pattern_cache.hpp"
-#include "iresearch/search/detail/term_iterator.hpp"
-#include "iresearch/search/detail/term_predicate.hpp"
+#include "iresearch/search/terms/pattern_cache.hpp"
+#include "iresearch/search/terms/iterator.hpp"
+#include "iresearch/search/terms/predicate.hpp"
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

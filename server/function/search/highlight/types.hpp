@@ -24,9 +24,9 @@
 #include <string>
 #include <utility>
 
-#include "catalog/entry/search_table.h"
-#include "catalog/entry/tokenizer.h"
-#include "connector/column_id.h"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/entry/tokenizer.hpp"
+#include "server/catalog/column_id.hpp"
 
 namespace sdb::connector::highlight {
 

@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/types/variant_iterator.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/function/scalar/variant_utils.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/types/variant/iterator.hpp"
+#include "server/function/set.hpp"
+#include "iresearch/types/variant/utils.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

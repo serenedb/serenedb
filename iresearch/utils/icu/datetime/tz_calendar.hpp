@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/icu/datetime/calendar.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/icu/datetime/calendar.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 #include <absl/strings/match.h>
 

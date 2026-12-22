@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/printer.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/http/client.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/network/http/client.hpp"
 
-#include "iresearch/iceberg/catalog/rest/api/url_utils.hpp"
-#include "iresearch/iceberg/catalog/rest/storage/aws.hpp"
-#include "iresearch/iceberg/catalog/rest/storage/iceberg_authorization.hpp"
+#include "server/remote/iceberg/rest/url_utils.hpp"
+#include "server/remote/iceberg/authorization/aws.hpp"
+#include "server/remote/iceberg/authorization/authorization.hpp"
 
 namespace duckdb {
 

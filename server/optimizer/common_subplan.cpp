@@ -1,16 +1,16 @@
-#include "iresearch/optimizer/common_subplan_optimizer.hpp"
+#include "server/optimizer/common_subplan.hpp"
 
-#include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/optimizer/cte_inlining.hpp"
-#include "iresearch/optimizer/column_binding_replacer.hpp"
-#include "iresearch/planner/operator/list.hpp"
-#include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/common/serializer/binary_serializer.hpp"
-#include "iresearch/common/arena_containers/arena_unordered_map.hpp"
-#include "iresearch/common/arena_containers/arena_vector.hpp"
+#include "server/optimizer/optimizer.hpp"
+#include "server/optimizer/cte_inlining.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
+#include "server/planner/operator/list.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/containers/arena_unordered_map.hpp"
+#include "iresearch/utils/containers/arena_vector.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/column_binding_map.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

@@ -1,10 +1,10 @@
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/function/scalar/nested_functions.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/function/scalar/nested_functions.hpp"
 #include "iresearch/function/scalar/list_functions.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/planner/expression/cast.hpp"
 
 namespace duckdb {
 

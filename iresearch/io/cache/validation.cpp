@@ -1,6 +1,6 @@
-#include "iresearch/storage/external_file_cache/cache_validation.hpp"
+#include "iresearch/io/cache/validation.hpp"
 
-#include "iresearch/common/operator/subtract.hpp"
+#include "iresearch/types/operator/subtract.hpp"
 
 namespace duckdb {
 

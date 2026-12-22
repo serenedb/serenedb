@@ -9,9 +9,9 @@
 #pragma once
 
 #include <optional>
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/value.hpp"
 
 namespace duckdb {
 

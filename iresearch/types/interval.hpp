@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/datetime.hpp"
-#include "iresearch/common/types/timestamp_base.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/datetime.hpp"
+#include "iresearch/types/timestamp_base.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 
 #include <limits>
 

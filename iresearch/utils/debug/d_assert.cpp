@@ -1,5 +1,5 @@
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

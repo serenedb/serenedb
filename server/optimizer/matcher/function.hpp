@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include <algorithm>
 
 namespace duckdb {

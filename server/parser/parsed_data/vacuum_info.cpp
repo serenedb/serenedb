@@ -1,10 +1,10 @@
-#include "iresearch/parser/parsed_data/vacuum_info.hpp"
+#include "server/parser/parsed_data/vacuum_info.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/types/sql_identifier.hpp"
 
 namespace duckdb {
 

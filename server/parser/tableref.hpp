@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/tree_delete.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/query_location.hpp"
-#include "iresearch/common/enums/tableref_type.hpp"
-#include "iresearch/parser/parsed_data/sample_options.hpp"
-#include "iresearch/main/external_dependencies.hpp"
+#include "server/parser/tree_delete.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/error/query_location.hpp"
+#include "server/parser/tableref_type.hpp"
+#include "server/parser/parsed_data/sample_options.hpp"
+#include "server/session/external_dependencies.hpp"
 
 namespace duckdb {
 

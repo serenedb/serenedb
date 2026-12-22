@@ -30,16 +30,16 @@
 
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/index/index_meta.hpp"
-#include "iresearch/formats/index/term_dict_assembler.hpp"
-#include "iresearch/formats/index/term_dict_block_writer.hpp"
-#include "iresearch/formats/index/term_dict_records.hpp"
+#include "iresearch/formats/index/meta.hpp"
+#include "iresearch/formats/index/term_dict/assembler.hpp"
+#include "iresearch/formats/index/term_dict/block_writer.hpp"
+#include "iresearch/formats/index/term_dict/records.hpp"
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::term_dict {
 

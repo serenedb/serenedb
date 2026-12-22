@@ -23,19 +23,19 @@
 #include <roaring/roaring64.h>
 
 #include <cstdint>
-#include <iresearch/common/open_file_info.hpp>
-#include <iresearch/search/filters/filter.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/search/filters/filter.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <memory>
 #include <optional>
 #include <roaring/roaring.hh>
 #include <string>
 #include <vector>
 
-#include "connector/view_fast_path.h"
+#include "server/planner/index/view_fast_path.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {

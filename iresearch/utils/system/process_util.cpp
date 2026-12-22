@@ -1,14 +1,14 @@
-#include "iresearch/common/process_util.hpp"
+#include "iresearch/utils/system/process_util.hpp"
 
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/query_context.hpp"
-#include "iresearch/common/windows.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/query_context.hpp"
+#include "iresearch/utils/system/windows.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
 
 #ifdef _WIN32
-#include "iresearch/common/windows_util.hpp"
+#include "iresearch/utils/system/windows_util.hpp"
 #ifdef __MINGW32__
 // need to manually define this for mingw
 extern "C" WINBASEAPI BOOL QueryFullProcessImageNameW(HANDLE, DWORD, LPWSTR, PDWORD);

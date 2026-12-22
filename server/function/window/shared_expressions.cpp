@@ -1,5 +1,5 @@
-#include "iresearch/function/window/window_shared_expressions.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "server/function/window/shared_expressions.hpp"
+#include "server/execution/expression/executor.hpp"
 
 namespace duckdb {
 

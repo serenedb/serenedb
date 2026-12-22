@@ -26,12 +26,12 @@
 #include <optional>
 #include <span>
 
-#include "iresearch/search/detail/vector_of.hpp"
-#include "iresearch/search/detail/vector_slots.hpp"
-#include "iresearch/search/detail/window.hpp"
+#include "iresearch/search/match/vector_of.hpp"
+#include "iresearch/search/match/vector_slots.hpp"
+#include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/docs/make.hpp"
-#include "iresearch/search/queries/vector_exact_query.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/queries/vector_exact.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

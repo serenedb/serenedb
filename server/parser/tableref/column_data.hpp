@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/parser/tableref.hpp"
-#include "iresearch/common/optionally_owned_ptr.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
+#include "server/parser/tableref.hpp"
+#include "iresearch/utils/memory/optionally_owned_ptr.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
 
 namespace duckdb {
 

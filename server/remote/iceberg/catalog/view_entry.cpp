@@ -1,6 +1,6 @@
-#include "iresearch/iceberg/catalog/rest/iceberg_view_entry.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/parser/parsed_data/create_view_info.hpp"
+#include "server/remote/iceberg/catalog/view_entry.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "server/parser/parsed_data/create_view_info.hpp"
 
 namespace duckdb {
 

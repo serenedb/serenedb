@@ -23,14 +23,14 @@
 #include <absl/algorithm/container.h>
 
 #include <cstdint>
-#include <iresearch/common/types/column/column_data_collection.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/down_cast.hpp>
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include <memory>
 #include <optional>
 #include <span>
@@ -38,10 +38,10 @@
 #include <utility>
 #include <vector>
 
-#include "connector/column_id.h"
-#include "connector/row_position.h"
-#include "search/store_commit.h"
-#include "search/store_version.h"
+#include "server/catalog/column_id.hpp"
+#include "server/storage/row_position.hpp"
+#include "server/storage/store_commit.hpp"
+#include "server/storage/store_version.hpp"
 
 namespace duckdb {
 

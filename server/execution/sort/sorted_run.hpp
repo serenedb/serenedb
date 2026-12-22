@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/types/row/tuple_data_states.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "server/execution/collection/tuple_data_states.hpp"
+#include "server/execution/expression/executor.hpp"
 
 namespace duckdb {
 

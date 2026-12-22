@@ -21,12 +21,12 @@
 #pragma once
 
 #include <functional>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/analysis/tokenizer_config.hpp>
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/tokenizer_config.hpp"
 #include <string>
 #include <vector>
 
-#include "tokenizer_fuzz_oracles.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_oracles.hpp"
 
 namespace tests::fuzz {
 

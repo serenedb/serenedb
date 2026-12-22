@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
+#include "server/execution/aggregate/object.hpp"
 
 namespace duckdb {
 

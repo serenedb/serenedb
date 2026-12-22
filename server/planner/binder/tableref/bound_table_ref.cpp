@@ -1,4 +1,4 @@
-#include "iresearch/parser/tableref/bound_ref_wrapper.hpp"
+#include "server/parser/tableref/bound_ref_wrapper.hpp"
 
 namespace duckdb {
 

@@ -1,19 +1,19 @@
-#include "iresearch/common/types/timestamp.hpp"
+#include "iresearch/types/timestamp.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/time.hpp"
-#include "iresearch/common/types/time_zone_names.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/types/time_zone_names.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include <chrono>
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/operator/subtract.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/windows.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/system/windows.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

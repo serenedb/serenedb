@@ -23,12 +23,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/utils/log.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/log/log.hpp"
 
-#include "app/command.h"
-#include "app/embedded.h"
-#include "docs/docs_bootstrap.h"
+#include "server/app/command.hpp"
+#include "server/app/embedded.hpp"
+#include "server/app/docs/bootstrap.hpp"
 
 namespace sdb::app {
 namespace {

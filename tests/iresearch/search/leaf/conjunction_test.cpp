@@ -21,13 +21,13 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/search/detail/conjunction_leaves.hpp>
+#include "iresearch/search/leaf/conjunction.hpp"
 #include <iterator>
 #include <numeric>
 #include <random>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

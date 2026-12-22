@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/types/interval.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/interval.hpp"
 #include "common/xxhash.h"
 
 namespace duckdb {

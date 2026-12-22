@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/datetime.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/types/double_na_equal.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/datetime.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/types/double_na_equal.hpp"
 
 namespace duckdb {
 struct bignum_t;

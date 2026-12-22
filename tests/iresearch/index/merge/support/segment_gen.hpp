@@ -24,17 +24,17 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/index/column_info.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/index/merge/merge_profile.hpp>
-#include <iresearch/index/merge/merge_progress.hpp>
-#include <iresearch/index/merge/sort_spec.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/index/segment_writer.hpp>
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/index/column_info.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/merge/plan.hpp"
+#include "iresearch/index/merge/profile.hpp"
+#include "iresearch/index/merge/progress.hpp"
+#include "iresearch/index/merge/sort_spec.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/index/segment/writer.hpp"
 #include <memory>
 #include <optional>
 #include <random>
@@ -43,7 +43,7 @@
 #include <string_view>
 #include <vector>
 
-#include "index_dir.hpp"
+#include "tests/iresearch/index_dir.hpp"
 
 namespace tests::merge {
 

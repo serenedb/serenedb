@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/projection/physical_pivot.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_pivot.hpp"
+#include "server/execution/projection/pivot.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/pivot.hpp"
 
 namespace duckdb {
 

@@ -24,11 +24,11 @@
 
 #include <atomic>
 #include <cmath>
-#include <iresearch/common/sorting/presorted_merge.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/table_function.hpp>
+#include "iresearch/utils/sort/presorted_merge.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/database/engine.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/table_function.hpp"
 #include <limits>
 #include <random>
 #include <string>
@@ -36,7 +36,7 @@
 #include <utility>
 #include <vector>
 
-#include "app/embedded.h"
+#include "server/app/embedded.hpp"
 
 namespace {
 

@@ -21,9 +21,9 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/text_form.hpp>
-#include <iresearch/function/cast/cast_function_set.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
+#include "iresearch/types/text_form.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <string_view>
 

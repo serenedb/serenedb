@@ -18,23 +18,23 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/utils/columns.h"
+#include "server/catalog/system/columns.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <ranges>
 
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/functions/pg_catalog/format_type.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/catalog/utils/types.h"
-#include "pg/sql_utils.h"
+#include "server/catalog/system/builtin.hpp"
+#include "server/catalog/pg_catalog/functions/format_type.hpp"
+#include "server/catalog/pg_catalog/functions/regproc.hpp"
+#include "server/catalog/system/array_table.hpp"
+#include "server/catalog/system/lookup.hpp"
+#include "server/catalog/system/types.hpp"
+#include "server/parser/sql_utils.hpp"
 
 namespace sdb::pg {
 namespace {

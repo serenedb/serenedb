@@ -9,11 +9,11 @@
 #pragma once
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/projection_index.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/common/open_file_info.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "server/planner/projection_index.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
 #include <numeric>
 
 namespace duckdb {

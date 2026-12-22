@@ -22,8 +22,8 @@
 
 #include <ranges>
 
-#include "catalog/entry/foreign_server.h"
-#include "pg/catalog/tables/tables.h"
+#include "server/catalog/entry/foreign_server.hpp"
+#include "server/catalog/system/array_table.hpp"
 
 namespace sdb::pg {
 namespace {

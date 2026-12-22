@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/logical_type_info.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/string_map_set.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/logical_type_info.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/vector/string.hpp"
 
 namespace duckdb {
 

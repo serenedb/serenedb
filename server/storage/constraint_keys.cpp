@@ -18,29 +18,29 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/constraint_keys.h"
+#include "server/storage/constraint_keys.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/function/create_sort_key.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/planner/expression/bound_columnref_expression.hpp>
-#include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/planner/expression_binder.hpp>
-#include <iresearch/planner/expression_iterator.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/permissions.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression_binder.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
-#include "connector/index_expression.hpp"
+#include "server/planner/index/expression.hpp"
 
 namespace sdb::connector {
 namespace {

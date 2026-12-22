@@ -4,19 +4,19 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/parquet/reader/struct_column_reader.hpp"
-#include "iresearch/parquet/column_reader.hpp"
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/validity_mask.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/formats/parquet/reader/struct.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/vector/vector.hpp"
 #include <memory>
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
 
 namespace duckdb_parquet {
 struct ColumnChunk;

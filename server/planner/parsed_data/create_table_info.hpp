@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/catalog/acl.hpp"
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/planner/bound_constraint.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/catalog/catalog_entry/table_column_type.hpp"
-#include "iresearch/catalog/catalog_entry/column_dependency_manager.hpp"
-#include "iresearch/catalog/dependency_list.hpp"
+#include "server/catalog/acl.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
+#include "server/planner/bound_constraint.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/catalog/entry/table_column_type.hpp"
+#include "server/catalog/entry/column_dependency_manager.hpp"
+#include "server/catalog/dependency_list.hpp"
 
 namespace duckdb {
 class CatalogEntry;

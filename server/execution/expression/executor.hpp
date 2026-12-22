@@ -9,10 +9,10 @@
 #pragma once
 
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/execution/expression_executor_state.hpp"
-#include "iresearch/planner/bound_tokens.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/common/enums/debug_vector_verification.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/planner/bound_tokens.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "iresearch/vector/debug_verification.hpp"
 
 namespace duckdb {
 class Allocator;

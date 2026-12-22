@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/main/secret/secret.hpp"
-#include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/parser/parsed_data/parse_info.hpp"
-#include "iresearch/parser/tableref.hpp"
+#include "server/catalog/secret/secret.hpp"
+#include "server/catalog/type.hpp"
+#include "server/parser/parsed_data/parse_info.hpp"
+#include "server/parser/tableref.hpp"
 
 namespace duckdb {
 

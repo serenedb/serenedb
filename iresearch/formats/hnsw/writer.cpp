@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/hnsw/hnsw_writer.hpp"
+#include "iresearch/formats/hnsw/writer.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -28,31 +28,31 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/core_functions/array_kernels.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/utils/distance/array_kernels.hpp"
 #include <optional>
 #include <tuple>
 
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/formats/hnsw/hnsw_reader.hpp"
-#include "iresearch/formats/index/index_meta.hpp"
-#include "iresearch/formats/index/index_writer.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/formats/hnsw/reader.hpp"
+#include "iresearch/formats/index/meta.hpp"
+#include "iresearch/formats/index/writer.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/log.hpp"
-#include "iresearch/utils/parallel_for.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/topic.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/topic.hpp"
 
 namespace irs {
 namespace {

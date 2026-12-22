@@ -1,6 +1,6 @@
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/vector/vector.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 
 namespace duckdb {

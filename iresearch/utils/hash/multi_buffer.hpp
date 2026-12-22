@@ -32,10 +32,10 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/common/read_within_page.hpp"
-#include "iresearch/utils/crypto_hash.hpp"
+#include "iresearch/utils/bits/read_within_page.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 namespace irs::multi_buffer {
 

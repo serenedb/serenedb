@@ -20,17 +20,17 @@
 
 #include <array>
 #include <bit>
-#include <iresearch/common/explain_value.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/profiler/profiling_node.hpp>
-#include <iresearch/search/docs/root.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
+#include "server/execution/explain/value.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "server/session/profiler/profiling_node.hpp"
+#include "iresearch/search/docs/root.hpp"
+#include "iresearch/search/filters/all.hpp"
 #include <memory>
 #include <typeinfo>
 #include <utility>
 #include <vector>
 
-#include "connector/scan/scan_profile.h"
+#include "server/execution/index_scan/profile.hpp"
 #include "gtest/gtest.h"
 
 namespace sdb::connector {

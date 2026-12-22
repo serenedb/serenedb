@@ -22,9 +22,9 @@
 
 #include <algorithm>
 
-#include "iresearch/search/filters/all_filter.hpp"
+#include "iresearch/search/filters/all.hpp"
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/search/filters/filter_optimizer.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
 #include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"

@@ -26,16 +26,16 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
-#include <iresearch/common/serializer/write_stream.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
 #include <memory>
 #include <vector>
 
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/simd.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

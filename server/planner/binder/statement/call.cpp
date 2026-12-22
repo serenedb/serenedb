@@ -1,8 +1,8 @@
-#include "iresearch/parser/statement/call_statement.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
+#include "server/parser/statement/call.hpp"
+#include "server/parser/tableref/table_function.hpp"
+#include "server/planner/binder.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/expression/star.hpp"
 
 namespace duckdb {
 

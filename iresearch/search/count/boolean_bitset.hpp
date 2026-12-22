@@ -26,13 +26,13 @@
 #include <utility>
 
 #include "iresearch/search/count/root.hpp"
-#include "iresearch/search/detail/bitset_build.hpp"
-#include "iresearch/search/detail/bitset_of.hpp"
-#include "iresearch/search/detail/bitset_storage.hpp"
-#include "iresearch/search/detail/lazy_bitset.hpp"
-#include "iresearch/search/detail/table_filter.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/search/bitset/build.hpp"
+#include "iresearch/search/bitset/of.hpp"
+#include "iresearch/search/bitset/storage.hpp"
+#include "iresearch/search/bitset/lazy.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::count {
 

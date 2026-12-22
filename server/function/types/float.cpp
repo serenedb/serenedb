@@ -19,10 +19,10 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cstdlib>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/formats/value_text.hpp>
-#include <iresearch/pg/types/float.hpp>
-#include <iresearch/utils/settings.hpp>
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/formats/values/text.hpp"
+#include "server/function/types/float.hpp"
+#include "server/session/settings/read.hpp"
 
 namespace irs::pg {
 namespace {

@@ -1,8 +1,8 @@
-#include "iresearch/parser/peg/keyword_helper/parsed_grammar_keyword_helper.hpp"
+#include "server/parser/peg/keyword_helper/parsed_grammar.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/peg/parsed_grammar.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/parser/peg/parsed_grammar.hpp"
 
 #include <absl/strings/ascii.h>
 

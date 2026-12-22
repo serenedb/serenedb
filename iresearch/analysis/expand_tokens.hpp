@@ -22,7 +22,7 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/utils/crypto_hash.hpp>
+#include "iresearch/utils/hash/crypto.hpp"
 #include <memory>
 #include <utility>
 

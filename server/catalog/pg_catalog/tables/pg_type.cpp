@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/pg/types/mapping.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/type.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/catalog/types/mapping.hpp"
 #include <type_traits>
 
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/catalog/utils/types.h"
+#include "server/catalog/system/builtin.hpp"
+#include "server/catalog/pg_catalog/functions/regproc.hpp"
+#include "server/catalog/system/array_table.hpp"
+#include "server/catalog/system/lookup.hpp"
+#include "server/catalog/system/types.hpp"
 
 using irs::pg::BuiltinType;
 using irs::pg::TypeArrayOid;

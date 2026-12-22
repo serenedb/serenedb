@@ -20,7 +20,7 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/utils/registry.hpp>
+#include "iresearch/utils/meta/registry.hpp"
 #include <string_view>
 #include <vector>
 

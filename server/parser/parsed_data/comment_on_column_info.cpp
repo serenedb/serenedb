@@ -1,6 +1,6 @@
-#include "iresearch/parser/parsed_data/comment_on_column_info.hpp"
+#include "server/parser/parsed_data/comment_on_column_info.hpp"
 #include <absl/strings/str_cat.h>
-#include "iresearch/catalog/catalog.hpp"
+#include "server/catalog/catalog.hpp"
 
 namespace duckdb {
 

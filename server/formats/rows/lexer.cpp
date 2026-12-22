@@ -1,9 +1,9 @@
-#include "iresearch/formats/row_lexer.hpp"
+#include "server/formats/rows/lexer.hpp"
 
-#include "iresearch/formats/byte_escaper.hpp"
-#include "iresearch/formats/copy_options.hpp"
-#include "iresearch/formats/csv_simd.hpp"
-#include "iresearch/formats/row_run.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
+#include "server/formats/copy/options.hpp"
+#include "iresearch/utils/bits/csv_simd.hpp"
+#include "server/formats/rows/run.hpp"
 
 #include <absl/algorithm/container.h>
 

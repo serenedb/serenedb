@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/storage/storage_index.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/storage_index.hpp"
 
-#include "iresearch/storage/statistics/numeric_stats.hpp"
-#include "iresearch/storage/statistics/string_stats.hpp"
-#include "iresearch/storage/statistics/geometry_stats.hpp"
-#include "iresearch/storage/statistics/variant_stats.hpp"
-#include "iresearch/storage/statistics/stats_merge_type.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/statistics/string.hpp"
+#include "iresearch/types/statistics/geometry.hpp"
+#include "iresearch/types/statistics/variant.hpp"
+#include "iresearch/types/statistics/merge_type.hpp"
 
 #include <span>
 

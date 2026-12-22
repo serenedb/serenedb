@@ -24,12 +24,12 @@
 
 #include <atomic>
 #include <chrono>
-#include <iresearch/parallel/interrupt.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
+#include "iresearch/parallel/interrupt.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include <span>
 #include <yaclib/algo/one_shot_event.hpp>
 
-#include "replication/pgoutput.h"
+#include "server/replication/pgoutput.hpp"
 
 namespace sdb::replication {
 

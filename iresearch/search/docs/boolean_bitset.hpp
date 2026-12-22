@@ -25,12 +25,12 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/search/detail/bitset_build.hpp"
-#include "iresearch/search/detail/bitset_of.hpp"
-#include "iresearch/search/detail/bitset_storage.hpp"
+#include "iresearch/search/bitset/build.hpp"
+#include "iresearch/search/bitset/of.hpp"
+#include "iresearch/search/bitset/storage.hpp"
 #include "iresearch/search/docs/root.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::docs {
 

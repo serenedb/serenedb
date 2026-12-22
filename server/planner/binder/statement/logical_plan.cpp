@@ -1,6 +1,6 @@
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/parser/statement/logical_plan_statement.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "server/parser/statement/logical_plan.hpp"
+#include "server/planner/binder.hpp"
 #include <absl/strings/str_cat.h>
 #include <algorithm>
 

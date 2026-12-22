@@ -2,13 +2,13 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/enums/file_compression_type.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/statement/copy_database_statement.hpp"
-#include "iresearch/parser/statement/copy_statement.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/io/files/compression_type.hpp"
+#include "server/parser/expression/star.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/statement/copy_database.hpp"
+#include "server/parser/statement/copy.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
 
 namespace duckdb {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "docs/builder/docs_loader.h"
+#include "server/app/docs/builder/loader.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -33,36 +33,36 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
-#include <iresearch/catalog/catalog_search_path.hpp>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_list.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_data.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/prepared_statement.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/search_path.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment/list.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/client_data.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/prepared_statement.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "catalog/cluster.h"
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "connector/column_id.h"
-#include "docs/builder/docs_data.h"
-#include "docs/docs_index_data.h"
-#include "pg/catalog/oids.h"
-#include "pg/connection_context.h"
-#include "search/store.h"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/app/docs/builder/data.hpp"
+#include "server/app/docs/index_data.hpp"
+#include "server/catalog/system/oids.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::docs {
 namespace {

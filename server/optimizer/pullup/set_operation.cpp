@@ -1,7 +1,7 @@
-#include "iresearch/optimizer/filter_pullup.hpp"
-#include "iresearch/planner/operator/logical_set_operation.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
+#include "server/optimizer/filter_pullup.hpp"
+#include "server/planner/operator/set_operation.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/iterator.hpp"
 
 namespace duckdb {
 

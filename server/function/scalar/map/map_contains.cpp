@@ -1,6 +1,6 @@
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/function/scalar/list/contains_or_position.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/vector/map.hpp"
+#include "server/function/scalar/list/contains_or_position.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "iresearch/function/scalar/map_functions.hpp"
 
 namespace duckdb {

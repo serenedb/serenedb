@@ -1,11 +1,11 @@
 #include "iresearch/function/scalar/string_functions.hpp"
-#include "iresearch/common/types/string_type.hpp"
+#include "iresearch/types/string_type.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/string.hpp"
 
 namespace duckdb {
 

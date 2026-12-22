@@ -36,8 +36,8 @@
 
 #include <absl/base/dynamic_annotations.h>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/utils/shared.hpp"
 
 #pragma clang diagnostic push

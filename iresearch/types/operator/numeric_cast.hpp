@@ -12,13 +12,13 @@
 
 #pragma once
 
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/types/bit.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/uhugeint.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/bit.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
 #include <cmath>
 
 namespace duckdb {

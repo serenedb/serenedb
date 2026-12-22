@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/function/window/window_aggregator.hpp"
+#include "server/function/window/aggregator.hpp"
 
 namespace duckdb {
 

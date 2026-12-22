@@ -18,31 +18,31 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/catalog_introspect.h"
+#include "server/catalog/sdb/functions/catalog_introspect.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/catalog/catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/utils/serializer.hpp>
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "server/catalog/entry.hpp"
+#include "server/catalog/entry/sequence.hpp"
+#include "server/catalog/permissions.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/table_function.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/manager.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/dependency.h"
-#include "catalog/entry/foreign_server.h"
-#include "catalog/entry/role.h"
-#include "pg/connection_context.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/store/dependency.hpp"
+#include "server/catalog/entry/foreign_server.hpp"
+#include "server/catalog/entry/role_helpers.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {

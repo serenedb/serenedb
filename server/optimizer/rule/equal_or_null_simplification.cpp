@@ -1,9 +1,9 @@
-#include "iresearch/optimizer/rule/equal_or_null_simplification.hpp"
+#include "server/optimizer/rule/equal_or_null_simplification.hpp"
 
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/operator.hpp"
 
 namespace duckdb {
 

@@ -60,13 +60,13 @@ static_assert(false);
 #endif
 static_assert(BOOST_PFR_ENABLED);
 
-#include <iresearch/common/serializer/serialization_traits.hpp>
-#include <iresearch/common/types/string_type.hpp>
+#include "iresearch/utils/serializer/serialization_traits.hpp"
+#include "iresearch/types/string_type.hpp"
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/pg/error_mapping.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/std.hpp"
 
 namespace irs::utils {

@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/transaction/transaction_data.hpp"
+#include "server/catalog/entry.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "server/session/transaction/data.hpp"
 
 namespace duckdb {
 

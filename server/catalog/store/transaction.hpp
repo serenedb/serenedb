@@ -30,13 +30,13 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
-#include <iresearch/common/enums/checkpoint_abort.hpp>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/optional_ptr.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/transaction/transaction.hpp>
-#include <iresearch/transaction/transaction_manager.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "server/database/checkpoint_abort.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/transaction/transaction.hpp"
+#include "server/session/transaction/manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <limits>
 #include <memory>
 #include <optional>
@@ -44,13 +44,13 @@
 #include <string>
 #include <vector>
 
-#include "catalog/entry/replication_lsn.h"
-#include "catalog/entry_set.h"
-#include "catalog/log.h"
-#include "catalog/walk.h"
-#include "search/store.h"
-#include "search/writes.h"
-#include "utils/drain_gate.h"
+#include "server/catalog/entry/replication_lsn.hpp"
+#include "server/catalog/store/entry_set.hpp"
+#include "server/catalog/store/log.hpp"
+#include "server/catalog/store/walk.hpp"
+#include "server/storage/store.hpp"
+#include "server/storage/writes.hpp"
+#include "server/session/drain_gate.hpp"
 
 namespace sdb::catalog {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/spill_buffer.h"
+#include "server/replication/spill_buffer.hpp"
 
 #include <algorithm>
 #include <cstring>

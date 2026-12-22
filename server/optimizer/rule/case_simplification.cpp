@@ -1,7 +1,7 @@
-#include "iresearch/optimizer/rule/case_simplification.hpp"
+#include "server/optimizer/rule/case_simplification.hpp"
 
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_case_expression.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/case.hpp"
 
 namespace duckdb {
 

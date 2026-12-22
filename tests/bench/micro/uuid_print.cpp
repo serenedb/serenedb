@@ -29,7 +29,7 @@
 #include <chrono>
 #include <cstdio>
 #include <iostream>
-#include <iresearch/utils/shared.hpp>
+#include "iresearch/utils/shared.hpp"
 #include <limits>
 #include <random>
 

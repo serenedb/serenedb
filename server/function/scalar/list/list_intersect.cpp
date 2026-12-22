@@ -1,10 +1,10 @@
-#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/function/scalar/list_functions.hpp"
-#include "iresearch/function/scalar/nested_functions.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/common/string_map_set.hpp"
-#include "iresearch/common/helper.hpp"
+#include "server/function/scalar/nested_functions.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/helper.hpp"
 
 #include <absl/container/flat_hash_map.h>
 

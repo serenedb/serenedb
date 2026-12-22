@@ -1,12 +1,12 @@
-#include "iresearch/common/file_buffer.hpp"
+#include "iresearch/io/files/file_buffer.hpp"
 
-#include "iresearch/storage/block_allocator.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/memory_mapped_file.hpp"
-#include "iresearch/storage/block_manager.hpp"
-#include "iresearch/storage/storage_info.hpp"
+#include "iresearch/io/buffer/block_allocator.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "iresearch/io/buffer/block_manager.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 
 #include <cstring>
 

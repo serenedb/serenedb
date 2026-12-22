@@ -1,8 +1,8 @@
-#include "iresearch/parser/peg/matcher_factory.hpp"
-#include "iresearch/parser/peg/peg_parser.hpp"
-#include "iresearch/parser/peg/matcher/list.hpp"
-#include "iresearch/parser/peg/compiled_grammar.hpp"
-#include "iresearch/parser/peg/matcher/literal_choice_matcher.hpp"
+#include "server/parser/peg/matcher/factory.hpp"
+#include "server/parser/peg/parser.hpp"
+#include "server/parser/peg/matcher/list.hpp"
+#include "server/parser/peg/compiled_grammar.hpp"
+#include "server/parser/peg/matcher/literal_choice.hpp"
 
 namespace duckdb {
 

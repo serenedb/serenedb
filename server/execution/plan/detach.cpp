@@ -1,6 +1,6 @@
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_detach.hpp"
-#include "iresearch/execution/operator/schema/physical_detach.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/detach.hpp"
+#include "server/execution/command/detach.hpp"
 
 namespace duckdb {
 

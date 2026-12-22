@@ -21,16 +21,16 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/search/filters/granular_range_filter.hpp>
-#include <iresearch/utils/index_utils.hpp>
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/search/filters/granular_range.hpp"
+#include "iresearch/index/compaction_policy.hpp"
 #include <limits>
 #include <random>
 
-#include "filter_test_case_base.hpp"
-#include "formats/column/test_cs_helpers.hpp"
-#include "tests_shared.hpp"
-#include "typed_terms.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/typed_terms.hpp"
 
 namespace {
 

@@ -21,11 +21,11 @@
 #include <memory>
 #include <span>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/hits/family.hpp"
 #include "iresearch/search/hits/posting.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
+#include "iresearch/search/queries/boolean.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 
 namespace irs::hits {

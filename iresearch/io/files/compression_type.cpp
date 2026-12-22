@@ -1,6 +1,6 @@
-#include "iresearch/common/enums/file_compression_type.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/exception.hpp"
+#include "iresearch/io/files/compression_type.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>

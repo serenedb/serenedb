@@ -1,10 +1,10 @@
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/common/json_document.hpp"
+#include "server/database/engine.hpp"
+#include "iresearch/utils/json/document.hpp"
 
-#include "iresearch/iceberg/catalog/rest/api/catalog_api.hpp"
+#include "server/remote/iceberg/rest/catalog_api.hpp"
 
 namespace duckdb {
 class IcebergSchemaEntry;

@@ -24,9 +24,9 @@
 
 #include <cstdint>
 #include <cstdlib>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/database/engine.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/database/runtime.hpp"
 #include <string>
 #include <string_view>
 

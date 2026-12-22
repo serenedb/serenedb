@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/compressed_file_system.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "server/database/files/compressed_file_system.hpp"
 #include <absl/synchronization/mutex.h>
 #include <mutex>
-#include "iresearch/common/serializer/async_file_writer.hpp"
-#include "iresearch/function/copy_function.hpp"
+#include "server/formats/copy/async_file_writer.hpp"
+#include "server/function/copy_function.hpp"
 
 #include <exception>
 #include <span>

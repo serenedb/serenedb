@@ -7,7 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #pragma once
-#include "iresearch/optimizer/type_pushdown.hpp"
+#include "server/optimizer/type_pushdown.hpp"
 
 namespace duckdb {
 

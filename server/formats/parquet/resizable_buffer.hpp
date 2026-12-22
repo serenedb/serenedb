@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/common/allocator.hpp"
+#include "server/database/engine.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 
 #include <exception>
 

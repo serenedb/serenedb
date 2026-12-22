@@ -27,16 +27,16 @@
 #include <chrono>
 #include <cstdint>
 #include <fstream>
-#include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/formats/column/col_writer.hpp>
-#include <iresearch/index/merge/sort_spec.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "iresearch/analysis/delimited_tokenizer.hpp"
+#include "iresearch/analysis/keyword_tokenizer.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/formats/column/col_writer.hpp"
+#include "iresearch/index/merge/sort_spec.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "server/database/runtime.hpp"
 #include <limits>
 #include <map>
 #include <memory>
@@ -45,9 +45,9 @@
 #include <string_view>
 #include <vector>
 
-#include "database_dir.h"
-#include "index_dir.hpp"
-#include "insert_field.hpp"
+#include "tests/server/database_dir.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/insert_field.hpp"
 
 extern "C" int JemallocControl(const char* name, void* old_value,
                                size_t* old_size, void* new_value,

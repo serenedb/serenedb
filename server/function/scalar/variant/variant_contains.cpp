@@ -1,7 +1,7 @@
-#include "iresearch/common/radix.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/types/variant_iterator.hpp"
-#include "iresearch/common/types/variant_comparison.hpp"
+#include "iresearch/utils/sort/radix.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/types/variant/comparison.hpp"
 #include "iresearch/function/scalar/variant_functions.hpp"
 
 namespace duckdb {

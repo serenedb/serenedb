@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/lifecycle.h"
+#include "server/app/lifecycle.hpp"
 
 #ifdef __APPLE__
 #include <fcntl.h>
@@ -31,9 +31,9 @@
 #include <cerrno>
 #include <cstdint>
 #include <filesystem>
-#include <iresearch/common/path.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/posix.hpp>
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/system/posix.hpp"
 #include <string>
 #include <utility>
 

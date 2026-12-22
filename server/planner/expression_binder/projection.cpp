@@ -1,5 +1,5 @@
-#include "iresearch/planner/expression_binder/projection_binder.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "server/planner/expression_binder/projection.hpp"
+#include "server/planner/expression/columnref.hpp"
 
 #include <absl/strings/str_cat.h>
 

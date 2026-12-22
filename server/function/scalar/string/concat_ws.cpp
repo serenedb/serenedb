@@ -1,5 +1,5 @@
 #include "iresearch/function/scalar/string_functions.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "server/planner/expression/cast.hpp"
 
 #include <string.h>
 

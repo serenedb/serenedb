@@ -66,9 +66,9 @@
 #include "dbgen/dsstypes.h"
 #include "dbgen/text_pool_checkpoints.h"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 
 using duckdb::idx_t;
 using duckdb::InternalException;

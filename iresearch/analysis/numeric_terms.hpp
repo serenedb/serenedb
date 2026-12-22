@@ -24,13 +24,13 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/radix.hpp>
-#include <iresearch/common/types/string_type.hpp>
+#include "iresearch/utils/sort/radix.hpp"
+#include "iresearch/types/string_type.hpp"
 #include <span>
 #include <type_traits>
 
 #include "iresearch/analysis/token_batch.hpp"
-#include "iresearch/utils/numeric_utils.hpp"
+#include "iresearch/analysis/numeric_term_encoding.hpp"
 
 namespace irs {
 

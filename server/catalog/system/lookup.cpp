@@ -18,32 +18,32 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/utils/lookup.h"
+#include "server/catalog/system/lookup.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/catalog/entry_lookup_info.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_data.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/type.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/catalog/entry_lookup_info.hpp"
+#include "server/catalog/permissions.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_data.hpp"
+#include "server/database/manager.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <vector>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/entry/subscription.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/engine/registry.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/utils/columns.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/entry/subscription.hpp"
+#include "server/catalog/system/builtin.hpp"
+#include "server/catalog/system/registry.hpp"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/columns.hpp"
 
 using irs::pg::kInvalidOid;
 

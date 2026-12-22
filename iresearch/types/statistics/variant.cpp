@@ -1,18 +1,18 @@
-#include "iresearch/storage/statistics/variant_stats.hpp"
-#include "iresearch/storage/statistics/list_stats.hpp"
-#include "iresearch/storage/statistics/array_stats.hpp"
-#include "iresearch/storage/statistics/struct_stats.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/types/statistics/variant.hpp"
+#include "iresearch/types/statistics/list.hpp"
+#include "iresearch/types/statistics/array.hpp"
+#include "iresearch/types/statistics/struct.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/type_visitor.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/types/type_visitor.hpp"
 
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
-#include "iresearch/common/types/variant_visitor.hpp"
-#include "iresearch/function/variant/variant_shredding.hpp"
-#include "iresearch/function/cast/cast_statistics.hpp"
+#include "iresearch/types/variant/visitor.hpp"
+#include "iresearch/types/variant/shredding.hpp"
+#include "iresearch/types/cast/statistics.hpp"
 
 #include <absl/algorithm/container.h>
 

@@ -9,13 +9,13 @@
 #pragma once
 
 #include <array>
-#include "iresearch/common/enums/optimizer_type.hpp"
-#include "iresearch/common/vector_operations/aggregate_executor.hpp"
-#include "iresearch/function/aggregate_frame_kernels.hpp"
-#include "iresearch/function/aggregate_state.hpp"
-#include "iresearch/function/aggregate_state_layout.hpp"
-#include "iresearch/planner/bound_result_modifier.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "server/optimizer/type.hpp"
+#include "server/function/aggregate/executor.hpp"
+#include "server/function/aggregate_frame_kernels.hpp"
+#include "server/function/aggregate_state.hpp"
+#include "server/function/aggregate_state_layout.hpp"
+#include "server/planner/result_modifier.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 

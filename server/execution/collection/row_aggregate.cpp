@@ -1,8 +1,8 @@
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
-#include "iresearch/common/row_operations/row_operations.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/types/row/tuple_data_layout.hpp"
-#include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
+#include "server/catalog/entry/aggregate_function.hpp"
+#include "server/execution/collection/row_operations.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/execution/collection/tuple_data_layout.hpp"
+#include "server/execution/aggregate/object.hpp"
 
 #include <absl/cleanup/cleanup.h>
 

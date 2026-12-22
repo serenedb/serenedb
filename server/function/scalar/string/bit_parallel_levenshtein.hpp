@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/execution/expression_executor_state.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "server/execution/expression/state.hpp"
 
 namespace duckdb {
 

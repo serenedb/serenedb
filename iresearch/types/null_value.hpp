@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/windows_undefs.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/system/windows_undefs.hpp"
 
 #include <limits>
 #include <cstring>

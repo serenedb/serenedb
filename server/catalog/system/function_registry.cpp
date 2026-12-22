@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/functions/functions.h"
+#include "server/catalog/system/function_registry.hpp"
 
-#include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
-#include <iresearch/parser/parsed_data/create_table_function_info.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/parser/parsed_data/create_scalar_function_info.hpp"
+#include "server/parser/parsed_data/create_table_function_info.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/catalog/static_strings.hpp"
 
 namespace sdb::pg {
 namespace {

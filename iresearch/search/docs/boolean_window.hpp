@@ -26,15 +26,15 @@
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/search/detail/boolean_window_base.hpp"
-#include "iresearch/search/detail/exclude_block.hpp"
-#include "iresearch/search/detail/posting_batch.hpp"
-#include "iresearch/search/detail/window.hpp"
+#include "iresearch/search/boolean/window_base.hpp"
+#include "iresearch/search/bitset/exclude_block.hpp"
+#include "iresearch/search/leaf/posting_batch.hpp"
+#include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/docs/emit.hpp"
 #include "iresearch/search/docs/root.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::docs {
 

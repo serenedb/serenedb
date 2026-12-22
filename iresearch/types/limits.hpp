@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/hugeint.hpp"
-#include "iresearch/common/uhugeint.hpp"
+#include "iresearch/types/hugeint_t.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
 
 #include <type_traits>
 

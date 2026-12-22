@@ -1,11 +1,11 @@
-#include "iresearch/common/tree_renderer/yaml_tree_renderer.hpp"
+#include "server/execution/explain/tree_renderer/yaml.hpp"
 
-#include "iresearch/main/profiler/profiling_node.hpp"
-#include "iresearch/common/json_document.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/parallel/pipeline.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/session/profiler/profiling_node.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "server/execution/operator.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+#include "server/planner/operator/operator.hpp"
 
 #include <absl/strings/str_split.h>
 

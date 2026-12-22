@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <iresearch/duckdb.hpp>
+#include "server/database/engine.hpp"
 #include <span>
 #include <vector>
 
-#include "connector/duckdb_sink_writer_base.h"
+#include "server/execution/index/sink_writer_base.hpp"
 
 namespace sdb::connector {
 

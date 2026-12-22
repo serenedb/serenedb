@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/function/scalar/fast_strftime.hpp"
+#include "server/function/scalar/date/fast_strftime.hpp"
 
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/time.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/types/cast_helpers.hpp"
 
 #include <cstring>
 

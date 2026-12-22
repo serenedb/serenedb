@@ -22,10 +22,10 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/storage/storage_info.hpp>
+#include "iresearch/utils/serializer/storage_info.hpp"
 #include <string>
 
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {

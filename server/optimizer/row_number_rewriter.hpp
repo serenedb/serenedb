@@ -8,9 +8,9 @@
 
 #pragma once
 #include <memory>
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/optimizer/column_binding_replacer.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
 
 namespace duckdb {
 

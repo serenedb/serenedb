@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/spatial/geometry/vertex.hpp"
-#include "iresearch/common/limits.hpp"
+#include "server/function/spatial/geometry/vertex.hpp"
+#include "iresearch/types/limits.hpp"
 
 namespace duckdb {
 

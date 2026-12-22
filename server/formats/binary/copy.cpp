@@ -18,39 +18,39 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_pg_binary_copy.h"
+#include "server/formats/binary/copy.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <iresearch/common/bind_helpers.hpp>
-#include <iresearch/common/multi_file/table_function_multi_file.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/formats/copy_from.hpp>
-#include <iresearch/formats/copy_options.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/copy_function.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/pg/copy_binary.hpp>
-#include <iresearch/pg/serialize.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/planner/bind_helpers.hpp"
+#include "server/formats/multi_file/table_function.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/formats/copy/from.hpp"
+#include "server/formats/copy/options.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/copy_function.hpp"
+#include "server/function/table_function.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "server/formats/binary/header.hpp"
+#include "server/formats/values/serialize.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <memory>
 #include <mutex>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "connector/copy_from_batches.h"
-#include "connector/copy_to_file.h"
-#include "connector/duckdb_pg_text_copy.h"
-#include "pg/connection_context.h"
-#include "server/utils/message_buffer.h"
+#include "server/formats/copy/from_batches.hpp"
+#include "server/formats/copy/to_file.hpp"
+#include "server/formats/csv/copy.hpp"
+#include "server/session/connection_context.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace sdb::connector {
 namespace {

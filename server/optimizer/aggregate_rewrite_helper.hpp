@@ -7,9 +7,9 @@
 
 #pragma once
 
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/common/optional_idx.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 
 namespace duckdb {
 class LogicalAggregate;

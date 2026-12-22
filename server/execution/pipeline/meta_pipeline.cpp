@@ -1,6 +1,6 @@
-#include "iresearch/parallel/meta_pipeline.hpp"
+#include "server/execution/pipeline/meta_pipeline.hpp"
 
-#include "iresearch/execution/executor.hpp"
+#include "server/execution/pipeline/executor.hpp"
 
 namespace duckdb {
 

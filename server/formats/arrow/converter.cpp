@@ -1,19 +1,19 @@
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/bit.hpp"
-#include "iresearch/common/arrow/arrow.hpp"
-#include "iresearch/common/arrow/arrow_converter.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/sel_cache.hpp"
-#include "iresearch/common/types/vector_cache.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/types/bit.hpp"
+#include "server/formats/arrow/arrow.hpp"
+#include "server/formats/arrow/converter.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/vector/selection_cache.hpp"
+#include "iresearch/vector/cache.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include <vector>
-#include "iresearch/main/config.hpp"
+#include "server/database/config.hpp"
 
-#include "iresearch/common/arrow/arrow_appender.hpp"
-#include "iresearch/common/arrow/schema_metadata.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/formats/arrow/appender.hpp"
+#include "server/formats/arrow/schema_metadata.hpp"
+#include "server/session/client_context.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

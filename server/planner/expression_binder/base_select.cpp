@@ -1,16 +1,16 @@
-#include "iresearch/planner/expression_binder/base_select_binder.hpp"
+#include "server/planner/expression_binder/base_select.hpp"
 
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/operator_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/parser/expression/window_expression.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_case_expression.hpp"
-#include "iresearch/planner/query_node/bound_select_node.hpp"
-#include "iresearch/planner/expression_binder/select_bind_state.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/operator.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/parser/expression/window.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/case.hpp"
+#include "server/planner/query_node/select.hpp"
+#include "server/planner/expression_binder/select_bind_state.hpp"
 
 #include <absl/cleanup/cleanup.h>
 

@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/row/partitioned_tuple_data.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/execution/collection/partitioned_tuple_data.hpp"
 
 namespace duckdb {
 

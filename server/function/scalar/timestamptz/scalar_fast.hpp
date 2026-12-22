@@ -20,24 +20,24 @@
 
 #pragma once
 
-#include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/operator/date_trunc_operators.hpp"
-#include "iresearch/common/operator/multiply.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/types/operator/multiply.hpp"
 #include <optional>
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/time.hpp"
-#include "iresearch/common/types/timestamp.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/common/vector_operations/binary_executor.hpp"
-#include "iresearch/common/vector_operations/ternary_executor.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/function/scalar/strftime_format.hpp"
-#include "iresearch/icu/icu-datefunc.hpp"
-#include "iresearch/icu/icu-origin-day.hpp"
-#include "iresearch/icu/icu-timebucket-fast.hpp"
-#include "iresearch/icu/icu-zone-lut.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "iresearch/vector/executor/ternary.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/function/scalar/date/strftime_format.hpp"
+#include "server/function/scalar/timestamptz/date_func.hpp"
+#include "server/function/scalar/timestamptz/origin_day.hpp"
+#include "server/function/scalar/timestamptz/time_bucket_fast.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
 
 namespace duckdb {
 

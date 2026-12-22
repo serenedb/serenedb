@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/planner/planner_pass.hpp"
+#include "server/planner/pass.hpp"
 
 namespace duckdb {
 

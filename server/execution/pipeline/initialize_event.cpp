@@ -1,6 +1,6 @@
-#include "iresearch/parallel/pipeline_initialize_event.hpp"
+#include "server/execution/pipeline/initialize_event.hpp"
 
-#include "iresearch/execution/executor.hpp"
+#include "server/execution/pipeline/executor.hpp"
 
 namespace duckdb {
 

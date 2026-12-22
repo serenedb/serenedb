@@ -18,50 +18,50 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/scan_bind.h"
+#include "server/execution/index_scan/bind.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <cmath>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/execution/operator/scan/physical_table_scan.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/parser/constraints/not_null_constraint.hpp>
-#include <iresearch/parser/parsed_data/create_view_info.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/expression/bound_columnref_expression.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/boolean_rules.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/filters/vector_exact_filter.hpp>
-#include <iresearch/search/filters/vector_radius_filter.hpp>
-#include <iresearch/search/filters/vector_similarity_filter.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
+#include "server/catalog/entry/view.hpp"
+#include "server/catalog/entry_retriever.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/execution/scan/table_scan.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "server/parser/constraints/not_null.hpp"
+#include "server/parser/parsed_data/create_view_info.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/boolean_rules.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/filters/vector_exact.hpp"
+#include "iresearch/search/filters/vector_radius.hpp"
+#include "iresearch/search/filters/vector_similarity.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/session/settings/read.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
-#include "catalog/base_catalog.h"
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "connector/optimizer/iresearch_plan.h"
-#include "connector/scan/deferred_check.h"
-#include "connector/scan/scan_function.h"
-#include "connector/search_filter_builder.hpp"
-#include "pg/connection_context.h"
-#include "query/config.h"
-#include "search/scorer_options.h"
-#include "search/store.h"
-#include "search/writes.h"
+#include "server/catalog/store/base_catalog.hpp"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/optimizer/search/plan.hpp"
+#include "server/execution/index_scan/deferred_check.hpp"
+#include "server/execution/index_scan/function.hpp"
+#include "server/optimizer/search/filter_builder.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/config.hpp"
+#include "server/optimizer/search/scorer_options.hpp"
+#include "server/storage/store.hpp"
+#include "server/storage/writes.hpp"
 
 namespace sdb::connector {
 namespace {

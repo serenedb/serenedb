@@ -19,40 +19,40 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/search/filters/geo_filter.hpp"
+#include "iresearch/search/filters/geo.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <s2/s2cap.h>
 #include <s2/s2earth.h>
 #include <s2/s2point_region.h>
 
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
 
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/field_meta.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collectors.hpp"
-#include "iresearch/search/detail/geo_parsers.hpp"
-#include "iresearch/search/detail/geo_terms.hpp"
-#include "iresearch/search/detail/make.hpp"
-#include "iresearch/search/detail/make_query.hpp"
-#include "iresearch/search/filters/all_filter.hpp"
-#include "iresearch/search/filters/boolean_filter.hpp"
-#include "iresearch/search/queries/approx_query.hpp"
-#include "iresearch/search/queries/geo_query.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
-#include "iresearch/search/queries/query_builder_impl.tpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/match/geo_parsers.hpp"
+#include "iresearch/search/terms/geo.hpp"
+#include "iresearch/search/plan/make.hpp"
+#include "iresearch/search/plan/make_query.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/queries/approx.hpp"
+#include "iresearch/search/queries/geo.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
+#include "iresearch/search/queries/builder_impl.tpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/geo/geo_params.hpp"
-#include "iresearch/utils/log.hpp"
-#include "iresearch/utils/math_utils.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/geo/params.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
 
 namespace irs {
 namespace {

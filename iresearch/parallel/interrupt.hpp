@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/enums/operator_result_type.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/parallel/operator_result_type.hpp"
 #include <absl/synchronization/mutex.h>
 #include <memory>
 #include "iresearch/parallel/task.hpp"

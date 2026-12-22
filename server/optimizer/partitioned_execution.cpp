@@ -1,16 +1,16 @@
-#include "iresearch/optimizer/partitioned_execution.hpp"
+#include "server/optimizer/partitioned_execution.hpp"
 
-#include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/optimizer/filter_pushdown.hpp"
-#include "iresearch/planner/operator/list.hpp"
-#include "iresearch/planner/logical_operator_deep_copy.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
-#include "iresearch/optimizer/column_binding_replacer.hpp"
+#include "server/optimizer/optimizer.hpp"
+#include "server/optimizer/filter_pushdown.hpp"
+#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/deep_copy.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/window.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/function/partition_stats.hpp"
+#include "server/function/partition_stats.hpp"
 
 #include <absl/algorithm/container.h>
 

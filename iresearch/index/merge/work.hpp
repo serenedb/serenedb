@@ -29,7 +29,7 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/index/merge/merge_plan.hpp"
+#include "iresearch/index/merge/plan.hpp"
 
 namespace irs {
 

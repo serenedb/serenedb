@@ -21,20 +21,20 @@
 #include <absl/strings/str_cat.h>
 
 #include <chrono>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/automaton_filter.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/search/filters/prefix_filter.hpp>
-#include <iresearch/search/filters/regexp_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/queries/multiterm_query.hpp>
-#include <iresearch/utils/index_utils.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/automaton.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/regexp.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
+#include "iresearch/index/compaction_policy.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <type_traits>
 
-#include "filter_test_case_base.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

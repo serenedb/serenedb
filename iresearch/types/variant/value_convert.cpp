@@ -1,4 +1,4 @@
-#include "iresearch/function/variant/variant_value_convert.hpp"
+#include "iresearch/types/variant/value_convert.hpp"
 
 namespace duckdb {
 

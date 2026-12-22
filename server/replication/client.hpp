@@ -29,25 +29,25 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <iresearch/main/prepared_statement.hpp>
-#include <iresearch/parser/parsed_data/create_subscription_info.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
+#include "server/session/prepared_statement.hpp"
+#include "server/parser/parsed_data/create_subscription_info.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "query/prepared_cache.h"
-#include "replication/pgoutput.h"
-#include "replication/publisher_session.h"
-#include "replication/repl_source.h"
-#include "replication/repl_stream.h"
-#include "replication/spill_buffer.h"
-#include "replication/sync_session.h"
-#include "server/utils/message_buffer.h"
+#include "server/session/prepared_cache.hpp"
+#include "server/replication/pgoutput.hpp"
+#include "server/replication/publisher_session.hpp"
+#include "server/replication/repl_source.hpp"
+#include "server/replication/repl_stream.hpp"
+#include "server/replication/spill_buffer.hpp"
+#include "server/replication/sync_session.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace sdb::replication {
 

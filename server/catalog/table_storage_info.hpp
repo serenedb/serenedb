@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/enums/column_segment_info_scan_type.hpp"
-#include "iresearch/common/enums/constraint_check_mode.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "server/catalog/column_segment_info_scan_type.hpp"
+#include "server/parser/constraint_check_mode.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 
 namespace duckdb {
 

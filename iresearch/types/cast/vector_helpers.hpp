@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/common/vector_operations/general_cast.hpp"
-#include "iresearch/common/operator/decimal_cast_operators.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/likely.hpp"
-#include "iresearch/common/string_map_set.hpp"
-#include "iresearch/function/cast/nested_to_varchar_cast.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/vector/operations/general_cast.hpp"
+#include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "iresearch/utils/likely.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/types/cast/nested_to_varchar.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>

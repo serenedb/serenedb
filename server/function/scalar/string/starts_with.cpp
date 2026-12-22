@@ -1,9 +1,9 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/function/scalar/string_common.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/function/scalar/string/string_common.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

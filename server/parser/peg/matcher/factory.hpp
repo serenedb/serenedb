@@ -1,9 +1,9 @@
 #pragma once
 
-#include "iresearch/common/string_map_set.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
 #include <optional>
 #include <queue>
-#include "iresearch/parser/peg/matcher/list.hpp"
+#include "server/parser/peg/matcher/list.hpp"
 
 namespace duckdb {
 struct CompiledGrammar;

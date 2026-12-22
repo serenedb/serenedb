@@ -1,9 +1,9 @@
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/function/cast/bound_cast_data.hpp"
-#include "iresearch/function/cast/vector_cast_helpers.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/bound_data.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/struct.hpp"
 
 namespace duckdb {
 

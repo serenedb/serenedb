@@ -9,11 +9,11 @@
 #pragma once
 
 #include <optional>
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/datetime.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/timestamp_base.hpp"
-#include "iresearch/common/winapi.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/datetime.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/timestamp_base.hpp"
+#include "iresearch/utils/system/winapi.hpp"
 
 namespace duckdb {
 

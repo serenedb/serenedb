@@ -25,16 +25,16 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "iresearch/formats/format_utils.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/formats/utils.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {

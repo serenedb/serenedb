@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/markdown/markdown_utils.hpp"
-#include "iresearch/markdown/md_block_vocabulary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/formats/markdown/utils.hpp"
+#include "server/function/scalar/markdown/block_vocabulary.hpp"
 
 #include <absl/container/btree_map.h>
 

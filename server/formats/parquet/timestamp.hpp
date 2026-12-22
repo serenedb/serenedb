@@ -10,10 +10,10 @@
 
 #include <stdint.h>
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/datetime.hpp"
-#include "iresearch/common/types/timestamp.hpp"
+#include "server/database/engine.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/datetime.hpp"
+#include "iresearch/types/timestamp.hpp"
 
 namespace duckdb {
 

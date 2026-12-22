@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/icu/text/text_locale.hpp"
+#include "iresearch/utils/icu/locale.hpp"
 
 #include <cstddef>
 #include <cstdint>

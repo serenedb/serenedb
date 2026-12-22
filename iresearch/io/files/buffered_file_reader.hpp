@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/serializer/buffered_file_writer.hpp"
-#include "iresearch/common/serializer/read_stream.hpp"
+#include "iresearch/io/files/buffered_file_writer.hpp"
+#include "iresearch/utils/serializer/read_stream.hpp"
 
 namespace duckdb {
 

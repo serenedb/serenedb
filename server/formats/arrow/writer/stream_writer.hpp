@@ -8,9 +8,9 @@
 
 #pragma once
 #include <absl/synchronization/mutex.h>
-#include "iresearch/function/copy_function.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/arrow/writer/column_data_collection_serializer.hpp"
+#include "server/function/copy_function.hpp"
+#include "server/session/client_context.hpp"
+#include "server/formats/arrow/writer/column_data_collection_serializer.hpp"
 
 namespace duckdb {
 namespace ext_arrow {

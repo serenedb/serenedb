@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/extension_type_info.hpp"
-#include "iresearch/common/types/geometry_crs.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/types/extension_type_info.hpp"
+#include "iresearch/types/geometry_crs.hpp"
 
 namespace duckdb {
 

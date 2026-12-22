@@ -9,10 +9,10 @@
 #pragma once
 
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/optimizer/filter_combiner.hpp"
-#include "iresearch/optimizer/rule.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
+#include "server/optimizer/filter_combiner.hpp"
+#include "server/optimizer/rule.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/iterator.hpp"
 
 namespace duckdb {
 

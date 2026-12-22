@@ -11,7 +11,7 @@
 #include <string>
 #include <memory>
 #include <vector>
-#include "iresearch/parser/peg/matcher_token.hpp"
+#include "server/parser/peg/matcher/token.hpp"
 
 namespace duckdb {
 class ClientContext;

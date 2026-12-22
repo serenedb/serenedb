@@ -1,12 +1,12 @@
-#include "iresearch/execution/operator/helper/physical_discard.hpp"
+#include "server/execution/command/discard.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp"
-#include "iresearch/execution/operator/helper/physical_reset.hpp"
-#include "iresearch/execution/operator/schema/physical_drop.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/parsed_data/drop_info.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry/sequence.hpp"
+#include "server/execution/command/reset.hpp"
+#include "server/execution/command/drop.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/parsed_data/drop_info.hpp"
 
 namespace duckdb {
 

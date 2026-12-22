@@ -21,21 +21,21 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include <limits>
 #include <memory>
 #include <span>
 #include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/index/term_dict_format.hpp"
-#include "iresearch/formats/index/term_dict_index.hpp"
-#include "iresearch/formats/index/term_dict_meta.hpp"
-#include "iresearch/formats/index/term_dict_store.hpp"
+#include "iresearch/formats/index/term_dict/format.hpp"
+#include "iresearch/formats/index/term_dict/index.hpp"
+#include "iresearch/formats/index/term_dict/meta.hpp"
+#include "iresearch/formats/index/term_dict/store.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/field_meta.hpp"
-#include "iresearch/utils/fsst.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/compression/fsst.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

@@ -1,11 +1,11 @@
-#include "iresearch/planner/operator/logical_create_index.hpp"
+#include "server/planner/operator/create_index.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/function/function_serialization.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
+#include "server/function/serialization.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

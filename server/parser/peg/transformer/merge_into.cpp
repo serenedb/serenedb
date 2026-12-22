@@ -1,7 +1,7 @@
 #include <set>
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/statement/merge_into_statement.hpp"
-#include "iresearch/parser/query_node/merge_query_node.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/merge_into.hpp"
+#include "server/parser/query_node/merge.hpp"
 
 namespace duckdb {
 

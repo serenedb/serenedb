@@ -1,18 +1,18 @@
-#include "iresearch/function/cast/variant/variant_json_writer.hpp"
+#include "iresearch/types/cast/variant/json_writer.hpp"
 
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/number_text.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types/bignum.hpp"
-#include "iresearch/common/types/bit.hpp"
-#include "iresearch/common/types/blob.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/types/geometry.hpp"
-#include "iresearch/common/types/json_decimal.hpp"
-#include "iresearch/common/types/uuid.hpp"
-#include "iresearch/common/types/variant_visitor.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/number_text.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/bignum.hpp"
+#include "iresearch/types/bit.hpp"
+#include "iresearch/types/blob.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/json_decimal.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "iresearch/types/variant/visitor.hpp"
 
 #include <absl/algorithm/container.h>
 

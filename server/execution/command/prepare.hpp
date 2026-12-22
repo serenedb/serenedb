@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/common/enums/physical_operator_type.hpp"
-#include "iresearch/main/prepared_statement_data.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
+#include "server/execution/operator.hpp"
+#include "server/execution/operator_type.hpp"
+#include "server/session/prepared_statement_data.hpp"
+#include "server/execution/plan_generator.hpp"
 
 namespace duckdb {
 

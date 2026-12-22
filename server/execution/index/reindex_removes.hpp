@@ -21,13 +21,13 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/index/doc_removal.hpp>
+#include "iresearch/index/docs_mask/doc_removal.hpp"
 #include <memory>
 #include <utility>
 #include <vector>
 
-#include "connector/file_manifest.h"
-#include "search/store_version.h"
+#include "server/storage/file_manifest.hpp"
+#include "server/storage/store_version.hpp"
 
 namespace sdb::connector {
 

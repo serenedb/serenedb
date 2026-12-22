@@ -21,7 +21,7 @@
 #include <algorithm>
 #include <memory>
 
-#include "iresearch/search/detail/exact_scan.hpp"
+#include "iresearch/search/ann/exact_scan.hpp"
 #include "iresearch/search/hits/family.hpp"
 #include "iresearch/search/hits/make.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"

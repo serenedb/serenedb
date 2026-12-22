@@ -20,15 +20,15 @@
 
 #pragma once
 
-#include <iresearch/analysis/geo_tokenizer.hpp>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/types.hpp>
-#include <iresearch/utils/geo/geo_json.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/analysis/geo_tokenizer.hpp"
+#include "iresearch/analysis/keyword_tokenizer.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/geo/geo_json.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
-#include "test_resources.hpp"
-#include "utils/write_helpers.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/utils/write_helpers.hpp"
 
 namespace irs::tests {
 

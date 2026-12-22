@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/parser/group_by_node.hpp"
-#include "iresearch/parser/result_modifier.hpp"
-#include "iresearch/planner/bound_statement.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/types/limits.hpp"
+#include "server/parser/group_by_node.hpp"
+#include "server/parser/result_modifier.hpp"
+#include "server/planner/bound_statement.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 namespace duckdb {
 

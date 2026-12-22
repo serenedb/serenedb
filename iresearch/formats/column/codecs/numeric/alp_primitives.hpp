@@ -23,15 +23,15 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/numeric_utils.hpp>
-#include <iresearch/common/typedefs.hpp>
-#include <iresearch/common/vector_size.hpp>
-#include <iresearch/storage/storage_info.hpp>
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/vector/size.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 #include <type_traits>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::codecs {

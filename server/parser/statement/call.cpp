@@ -1,4 +1,4 @@
-#include "iresearch/parser/statement/call_statement.hpp"
+#include "server/parser/statement/call.hpp"
 
 #include <absl/strings/str_cat.h>
 

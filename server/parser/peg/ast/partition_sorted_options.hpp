@@ -1,7 +1,7 @@
 #pragma once
 #include <vector>
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/result_modifier.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/result_modifier.hpp"
 
 namespace duckdb {
 struct PartitionSortedOptions {

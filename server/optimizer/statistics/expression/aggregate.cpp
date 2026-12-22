@@ -1,5 +1,5 @@
-#include "iresearch/optimizer/statistics_propagator.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
+#include "server/planner/expression/aggregate.hpp"
 
 namespace duckdb {
 

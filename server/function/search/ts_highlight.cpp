@@ -18,36 +18,36 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_highlight.h"
+#include "server/function/search/ts_highlight.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/common/vector_operations/binary_executor.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/execution/expression_executor_state.hpp>
-#include <iresearch/function/function_binder.hpp>
-#include <iresearch/function/function_set.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/icu/text/text_break_iterator.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/binder.hpp"
+#include "server/function/set.hpp"
+#include "server/function/scalar_function.hpp"
+#include "iresearch/utils/icu/break_iterator.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <span>
 
-#include "connector/common.h"
-#include "connector/functions/search.h"
-#include "connector/functions/ts_common.hpp"
-#include "connector/highlight/highlight_options.h"
-#include "connector/highlight/highlight_types.h"
+#include "server/execution/dml/insert_limits.hpp"
+#include "server/function/search/search.hpp"
+#include "server/function/search/ts_common.hpp"
+#include "server/function/search/highlight/options.hpp"
+#include "server/function/search/highlight/types.hpp"
 
 namespace sdb::connector {
 namespace {

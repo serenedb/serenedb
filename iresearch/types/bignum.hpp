@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/bignum.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/system/winapi.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/types/bignum_t.hpp"
 
 namespace duckdb {
 using digit_t = uint32_t;

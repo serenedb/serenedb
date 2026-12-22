@@ -1,7 +1,7 @@
-#include "iresearch/main/user_settings.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/common/types/string.hpp"
-#include "iresearch/common/types/uuid.hpp"
+#include "server/session/settings/user.hpp"
+#include "server/session/settings/settings.hpp"
+#include "iresearch/types/string.hpp"
+#include "iresearch/types/uuid.hpp"
 #ifdef __MVS__
 #include <zos-tls.h>
 #endif

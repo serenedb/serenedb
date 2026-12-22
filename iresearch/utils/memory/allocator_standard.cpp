@@ -1,10 +1,10 @@
-#include "iresearch/common/allocator.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 
 #ifndef DUCKDB_ENABLE_JEMALLOC
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
 
 #ifdef DUCKDB_DEBUG_ALLOCATION
 #include <absl/synchronization/mutex.h>

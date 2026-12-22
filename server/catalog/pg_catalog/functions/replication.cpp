@@ -18,35 +18,35 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/functions.h"
+#include "server/catalog/pg_catalog/functions/replication.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_context_state.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/parsed_data/drop_info.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/pg/types/pg_lsn.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/function/built_in_functions.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/client_context_state.hpp"
+#include "server/database/database.hpp"
+#include "server/database/manager.hpp"
+#include "server/parser/parsed_data/drop_info.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/function/types/pg_lsn.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <optional>
 #include <string>
 #include <string_view>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/entry/replication_lsn.h"
-#include "pg/connection_context.h"
-#include "replication/origin_session.h"
-#include "replication/subscription_engine.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/entry/replication_lsn.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/replication/origin_session.hpp"
+#include "server/replication/subscription_engine.hpp"
 
 namespace sdb::replication {
 namespace {

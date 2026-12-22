@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/optimizer/join_order/join_relation_set.hpp"
-#include "iresearch/planner/column_binding.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/planner/join_type.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/optimizer/join_order/join_relation_set.hpp"
+#include "server/planner/column_binding.hpp"
 
 namespace duckdb {
 

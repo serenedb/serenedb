@@ -22,26 +22,26 @@
 
 #include <algorithm>
 #include <functional>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/index/table_filter_iterator.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/storage/table/row_group_reorderer.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/down_cast.hpp>
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "server/execution/index_scan/table_filter_iterator.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/state.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "server/execution/scan/row_group_reorderer.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include <numeric>
 #include <optional>
 #include <tuple>
 #include <vector>
 
-#include "connector/scan/scan_function.h"
-#include "connector/scan/scan_state.h"
+#include "server/execution/index_scan/function.hpp"
+#include "server/execution/index_scan/state.hpp"
 
 namespace sdb::connector {
 

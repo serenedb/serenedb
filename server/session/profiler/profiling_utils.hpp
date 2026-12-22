@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/enums/metric_type.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/main/profiler/gathered_metrics.hpp"
-#include "iresearch/main/profiler/profiling_node.hpp"
-#include "iresearch/common/profiler.hpp"
-#include "iresearch/common/query_context.hpp"
+#include "server/session/profiler/metric_type.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/session/profiler/gathered_metrics.hpp"
+#include "server/session/profiler/profiling_node.hpp"
+#include "iresearch/utils/system/profiler.hpp"
+#include "iresearch/io/files/query_context.hpp"
 
 namespace duckdb {
 

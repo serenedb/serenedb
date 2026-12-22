@@ -23,17 +23,17 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/common/fault_points.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
 #include <limits>
 #include <typeinfo>
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/ann/collector.hpp"
-#include "iresearch/search/detail/bitset_storage.hpp"
-#include "iresearch/search/detail/lazy_bitset.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/bitset/storage.hpp"
+#include "iresearch/search/bitset/lazy.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 namespace {

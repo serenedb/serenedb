@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <vector>
-#include "iresearch/function/match_recognize.hpp"
-#include "iresearch/common/allocator.hpp"
+#include "server/function/match_recognize.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 
 #include <functional>
 

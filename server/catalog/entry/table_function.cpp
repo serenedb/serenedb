@@ -1,9 +1,9 @@
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
+#include "server/catalog/entry/table_function.hpp"
 
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/parser/parsed_data/alter_table_function_info.hpp"
-#include "iresearch/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/parser/parsed_data/alter_table_function_info.hpp"
+#include "server/catalog/catalog.hpp"
 
 namespace duckdb {
 

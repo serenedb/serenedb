@@ -1,11 +1,11 @@
-#include "iresearch/iceberg/planning/pruning/iceberg_table_filter.hpp"
+#include "server/remote/iceberg/planning/table_filter.hpp"
 
-#include "iresearch/function/scalar/struct_utils.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/filter/table_filter_functions.hpp"
+#include "server/function/scalar/struct/utils.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/filter/functions.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {

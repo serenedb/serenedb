@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/inet_terms.h"
+#include "server/optimizer/search/inet_terms.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -28,11 +28,11 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/inet/inet_ipaddress.hpp>
-#include <iresearch/inet/inet_type.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/types/value.hpp"
+#include "server/function/types/ip_address.hpp"
+#include "server/function/types/inet_type.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include <utility>
 
 namespace sdb::connector::inet_terms {

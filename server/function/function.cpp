@@ -1,13 +1,13 @@
-#include "iresearch/function/function.hpp"
+#include "server/function/function.hpp"
 
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/function/function_binder.hpp"
-#include "iresearch/function/function_list.hpp"
+#include "iresearch/types/hash.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/binder.hpp"
+#include "server/function/list.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression/cast.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

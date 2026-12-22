@@ -3,10 +3,10 @@
 // Copyright (C) 2016 and later: Unicode, Inc. and others.
 // License & terms of use: http://www.unicode.org/copyright.html
 
-#include "iresearch/icu/text/text_dictionary.hpp"
+#include "iresearch/utils/icu/dictionary.hpp"
 
-#include "iresearch/icu/text/text_normalizer.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/normalizer.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <algorithm>
 #include <limits>

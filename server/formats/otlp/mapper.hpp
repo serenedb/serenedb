@@ -25,7 +25,7 @@
 #include <string_view>
 #include <vector>
 
-#include "otel/model.h"
+#include "server/formats/otlp/model.hpp"
 
 namespace sdb::otel {
 

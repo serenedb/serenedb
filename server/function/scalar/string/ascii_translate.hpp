@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 
 namespace duckdb {
 

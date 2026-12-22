@@ -18,27 +18,27 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "index/merge/support/segment_gen.hpp"
+#include "tests/iresearch/index/merge/support/segment_gen.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/merge/doc_map.hpp>
-#include <iresearch/index/merge_writer.hpp>
-#include <iresearch/index/segment_meta.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/merge/doc_map.hpp"
+#include "iresearch/index/merge/writer.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <memory>
 
-#include "index/doc_generator.hpp"
-#include "index/merge/support/parallel_merge.hpp"
-#include "insert_field.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/index/merge/support/parallel_merge.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace tests::merge {
 namespace {

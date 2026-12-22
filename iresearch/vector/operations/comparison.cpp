@@ -4,19 +4,19 @@
 // operations == != >= <= > <
 //===--------------------------------------------------------------------===//
 
-#include "iresearch/common/operator/comparison_operators.hpp"
+#include "iresearch/types/operator/comparison.hpp"
 
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/types/variant.hpp"
-#include "iresearch/common/vector/array_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/vector_operations/binary_executor.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
-#include "iresearch/common/likely.hpp"
+#include "iresearch/utils/likely.hpp"
 
 namespace duckdb {
 

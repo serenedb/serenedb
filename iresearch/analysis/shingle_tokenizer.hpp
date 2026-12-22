@@ -21,17 +21,17 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/storage/arena_allocator.hpp>
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include <memory>
 #include <string>
 #include <tuple>
 #include <vector>
 
-#include "iresearch/analysis/text/dict/string_table.hpp"
+#include "iresearch/analysis/dict/string_table.hpp"
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/serializer.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace duckdb {
 

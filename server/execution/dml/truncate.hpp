@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <iresearch/duckdb.hpp>
-#include <iresearch/execution/physical_operator.hpp>
+#include "server/database/engine.hpp"
+#include "server/execution/operator.hpp"
 
-#include "catalog/entry/search_table.h"
+#include "server/catalog/entry/search_table.hpp"
 
 namespace sdb::connector {
 

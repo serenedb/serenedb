@@ -20,11 +20,11 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "filter.hpp"
+#include "iresearch/search/filters/filter.hpp"
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/queries/query_builder_impl.tpp"
-#include "iresearch/utils/singleton.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/queries/builder_impl.tpp"
+#include "iresearch/utils/meta/singleton.hpp"
 
 namespace irs {
 

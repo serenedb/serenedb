@@ -1,19 +1,19 @@
 #pragma once
 
 #include <optional>
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/function/copy_function.hpp"
+#include "server/session/client_context.hpp"
+#include "server/function/copy_function.hpp"
 
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
-#include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
+#include "server/remote/iceberg/metadata/snapshot.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/add_snapshot_update.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_table_update.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_table_requirement.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_add_snapshot.hpp"
-#include "iresearch/iceberg/catalog/rest/api/table_update.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_create_table_request.hpp"
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_metadata.hpp"
+#include "server/remote/iceberg/rest/metadata_update.hpp"
+#include "server/remote/iceberg/rest/table_requirement.hpp"
+#include "server/remote/iceberg/rest/add_snapshot.hpp"
+#include "server/remote/iceberg/rest/table_update.hpp"
+#include "server/remote/iceberg/rest/create_table_request.hpp"
+#include "server/remote/iceberg/transaction/metadata.hpp"
 
 namespace duckdb {
 

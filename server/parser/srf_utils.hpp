@@ -10,14 +10,14 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
-#include "iresearch/parser/expression/subquery_expression.hpp"
-#include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/parser/tableref/subqueryref.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/star.hpp"
+#include "server/parser/expression/subquery.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/statement/select.hpp"
+#include "server/parser/tableref/subquery.hpp"
+#include "server/parser/tableref/table_function.hpp"
 
 namespace duckdb {
 

@@ -20,31 +20,31 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/catalog/dependency.hpp>
-#include <iresearch/parser/constraints/list.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/expression/star_expression.hpp>
-#include <iresearch/parser/expression/subquery_expression.hpp>
-#include <iresearch/parser/parsed_expression_iterator.hpp>
-#include <iresearch/parser/qualified_name.hpp>
-#include <iresearch/parser/statement/select_statement.hpp>
-#include <iresearch/parser/tableref/basetableref.hpp>
-#include <iresearch/parser/tableref/joinref.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/macro.hpp"
+#include "server/catalog/entry/sequence.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/trigger.hpp"
+#include "server/catalog/entry/type.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/catalog/dependency.hpp"
+#include "server/parser/constraints/list.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/star.hpp"
+#include "server/parser/expression/subquery.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "server/parser/statement/select.hpp"
+#include "server/parser/tableref/base_table.hpp"
+#include "server/parser/tableref/join.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/array_table.hpp"
+#include "server/catalog/system/columns.hpp"
+#include "server/catalog/system/lookup.hpp"
 
 using irs::pg::TypeArrayOid;
 

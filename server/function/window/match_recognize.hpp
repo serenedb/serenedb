@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/function/window/window_executor.hpp"
-#include "iresearch/function/window_function.hpp"
+#include "server/function/window/executor.hpp"
+#include "server/function/window_function.hpp"
 
 namespace duckdb {
 

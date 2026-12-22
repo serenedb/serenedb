@@ -1,6 +1,6 @@
-#include "iresearch/parquet/reader/byte_array_length_column_reader.hpp"
+#include "server/formats/parquet/reader/byte_array_length.hpp"
 
-#include "iresearch/parquet/parquet_column_schema.hpp"
+#include "server/formats/parquet/column_schema.hpp"
 
 namespace duckdb {
 

@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/vector/vector.hpp"
 
-#include "iresearch/iceberg/core/expression/iceberg_transform.hpp"
+#include "server/remote/iceberg/expression/transform.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/sort_order.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/sort_field.hpp"
 

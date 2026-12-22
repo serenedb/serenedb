@@ -28,9 +28,9 @@
 #include <string_view>
 #include <vector>
 
-#include "network/http/common.h"
-#include "network/http/request.h"
-#include "server/utils/message_buffer.h"
+#include "server/network/http/common.hpp"
+#include "server/network/http/request.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace sdb::network {
 

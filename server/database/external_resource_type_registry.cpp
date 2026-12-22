@@ -1,10 +1,10 @@
-#include "iresearch/main/external_resource_type_registry.hpp"
+#include "server/database/external_resource_type_registry.hpp"
 
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "server/parser/qualified_name.hpp"
 
 namespace duckdb {
 

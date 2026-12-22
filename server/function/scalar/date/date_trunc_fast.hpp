@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/operator/date_trunc_operators.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/function/scalar_function.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/function/scalar_function.hpp"
 
 namespace duckdb {
 

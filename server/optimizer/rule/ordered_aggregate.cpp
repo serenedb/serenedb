@@ -1,10 +1,10 @@
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
-#include "iresearch/optimizer/aggregate_rewrite.hpp"
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/planner/operator/logical_aggregate.hpp"
-#include "iresearch/optimizer/rule/ordered_aggregate_optimizer.hpp"
+#include "server/optimizer/matcher/expression.hpp"
+#include "server/optimizer/aggregate_rewrite.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/optimizer/rule/ordered_aggregate.hpp"
 
 #include <absl/algorithm/container.h>
 

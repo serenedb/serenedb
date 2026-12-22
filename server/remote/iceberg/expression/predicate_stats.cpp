@@ -1,11 +1,11 @@
-#include "iresearch/iceberg/core/expression/iceberg_predicate_stats.hpp"
+#include "server/remote/iceberg/expression/predicate_stats.hpp"
 
-#include "iresearch/iceberg/core/expression/iceberg_value.hpp"
-#include "iresearch/common/types/geometry.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/storage/statistics/geometry_stats.hpp"
-#include "iresearch/iceberg/iceberg_logging.hpp"
+#include "server/remote/iceberg/expression/value.hpp"
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/types/statistics/geometry.hpp"
+#include "server/remote/iceberg/logging.hpp"
 
 namespace duckdb {
 

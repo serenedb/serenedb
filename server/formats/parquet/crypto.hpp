@@ -12,13 +12,13 @@
 #include <string>
 
 #include "parquet_types.h"
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/storage/object_cache.hpp"
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include <memory>
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/value.hpp"
 
 namespace duckdb {
 class ParquetAdditionalAuthenticatedData;

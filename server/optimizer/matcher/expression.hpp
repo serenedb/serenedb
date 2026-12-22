@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/optimizer/matcher/expression_type_matcher.hpp"
-#include "iresearch/optimizer/matcher/set_matcher.hpp"
-#include "iresearch/optimizer/matcher/type_matcher.hpp"
-#include "iresearch/optimizer/matcher/function_matcher.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/optimizer/matcher/expression_type.hpp"
+#include "server/optimizer/matcher/set.hpp"
+#include "server/optimizer/matcher/type.hpp"
+#include "server/optimizer/matcher/function.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 

@@ -1,4 +1,4 @@
-#include "iresearch/planner/expression/bound_expanded_expression.hpp"
+#include "server/planner/expression/expanded.hpp"
 
 namespace duckdb {
 

@@ -23,7 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 
 #if defined(__x86_64__)
 #include <cpuid.h>

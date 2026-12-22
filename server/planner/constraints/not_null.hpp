@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/planner/bound_constraint.hpp"
+#include "server/planner/bound_constraint.hpp"
 
 namespace duckdb {
 

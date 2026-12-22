@@ -27,14 +27,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/file_system.hpp>
+#include "iresearch/io/files/file_system.hpp"
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::shapefile {
 

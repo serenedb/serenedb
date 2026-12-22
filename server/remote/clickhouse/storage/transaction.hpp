@@ -22,9 +22,9 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/common/reference_map.hpp>
-#include <iresearch/transaction/transaction.hpp>
-#include <iresearch/transaction/transaction_manager.hpp>
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "server/session/transaction/transaction.hpp"
+#include "server/session/transaction/manager.hpp"
 #include <memory>
 
 namespace duckdb {

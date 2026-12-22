@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/enums/subquery_type.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
+#include "server/parser/subquery_type.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/statement/select.hpp"
 
 namespace duckdb {
 

@@ -19,7 +19,7 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "task.h"
+#include "server/storage/task.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/thread_annotations.h>
@@ -33,12 +33,12 @@
 #include <cstdint>
 #include <deque>
 #include <exception>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/index_utils.hpp>
-#include <iresearch/utils/log.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/index/compaction_policy.hpp"
+#include "iresearch/utils/log/log.hpp"
 #include <memory>
 #include <vector>
 #include <yaclib/async/contract.hpp>
@@ -49,13 +49,13 @@
 #include <yaclib/coro/on.hpp>
 #include <yaclib/util/result.hpp>
 
-#include "catalog/catalog.h"
-#include "catalog/entry/inverted_index.h"
-#include "catalog/transaction.h"
-#include "search/engine.h"
-#include "search/store.h"
-#include "server/utils/lifecycle.h"
-#include "server/utils/metrics.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/store/transaction.hpp"
+#include "server/storage/engine.hpp"
+#include "server/storage/store.hpp"
+#include "server/app/lifecycle.hpp"
+#include "server/app/metrics.hpp"
 
 namespace sdb::search {
 namespace {

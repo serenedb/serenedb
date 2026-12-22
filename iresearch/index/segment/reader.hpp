@@ -22,30 +22,30 @@
 
 #include <cstdint>
 #include <deque>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include <memory>
 #include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/formats/index/index_meta.hpp"
-#include "iresearch/formats/index/term_dict_format.hpp"
-#include "iresearch/formats/index/term_dict_reader.hpp"
-#include "iresearch/formats/index/term_dict_single.hpp"
-#include "iresearch/formats/index/term_dict_store.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/formats/index/meta.hpp"
+#include "iresearch/formats/index/term_dict/format.hpp"
+#include "iresearch/formats/index/term_dict/reader.hpp"
+#include "iresearch/formats/index/term_dict/single.hpp"
+#include "iresearch/formats/index/term_dict/store.hpp"
 #include "iresearch/formats/piece_fields.hpp"
 #include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/index/segment_meta.hpp"
-#include "iresearch/types.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs {

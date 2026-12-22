@@ -1,10 +1,10 @@
-#include "iresearch/function/table/summary.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/vector/vector_writer.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "server/function/table/summary.hpp"
+#include "server/function/table_function.hpp"
+#include "server/function/set.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 #include <absl/strings/str_cat.h>
 

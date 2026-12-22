@@ -20,13 +20,13 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/utils/levenshtein_acceptor.hpp>
-#include <iresearch/utils/levenshtein_utils.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/utils/automaton/levenshtein_acceptor.hpp"
+#include "iresearch/utils/automaton/levenshtein_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <optional>
 
-#include "tests_shared.hpp"
-#include "utils/edit_distance.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/utils/automaton/edit_distance.hpp"
 
 using namespace std::literals;
 

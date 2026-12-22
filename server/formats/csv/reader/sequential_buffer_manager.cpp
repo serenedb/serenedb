@@ -1,5 +1,5 @@
-#include "iresearch/execution/operator/csv_scanner/csv_sequential_buffer_manager.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_buffer.hpp"
+#include "server/formats/csv/reader/sequential_buffer_manager.hpp"
+#include "server/formats/csv/reader/buffer.hpp"
 
 namespace duckdb {
 

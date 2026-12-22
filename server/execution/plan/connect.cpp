@@ -1,6 +1,6 @@
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_connect.hpp"
-#include "iresearch/execution/operator/helper/physical_connect.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/connect.hpp"
+#include "server/execution/command/connect.hpp"
 
 namespace duckdb {
 

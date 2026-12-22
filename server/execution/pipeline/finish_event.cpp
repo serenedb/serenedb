@@ -1,7 +1,7 @@
-#include "iresearch/parallel/pipeline_finish_event.hpp"
-#include "iresearch/execution/executor.hpp"
+#include "server/execution/pipeline/finish_event.hpp"
+#include "server/execution/pipeline/executor.hpp"
 #include "iresearch/parallel/interrupt.hpp"
-#include "iresearch/parallel/executor_task.hpp"
+#include "server/execution/pipeline/executor_task.hpp"
 
 namespace duckdb {
 

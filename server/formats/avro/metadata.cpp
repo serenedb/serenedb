@@ -1,9 +1,9 @@
-#include "iresearch/avro/avro_metadata.hpp"
+#include "server/formats/avro/metadata.hpp"
 
-#include "iresearch/avro/avro_reader.hpp"
-#include "iresearch/common/vector/vector_writer.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "server/formats/avro/reader.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace duckdb {
 

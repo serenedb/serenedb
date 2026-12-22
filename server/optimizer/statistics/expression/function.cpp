@@ -1,15 +1,15 @@
-#include "iresearch/optimizer/statistics_propagator.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
 
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/arg_properties.hpp"
-#include "iresearch/function/lambda_functions.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/function/arg_properties.hpp"
+#include "server/function/lambda_functions.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_lambda_expression.hpp"
-#include "iresearch/storage/statistics/numeric_stats.hpp"
-#include "iresearch/storage/statistics/string_stats.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/lambda.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/statistics/string.hpp"
 
 namespace duckdb {
 

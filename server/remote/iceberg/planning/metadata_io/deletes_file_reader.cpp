@@ -1,12 +1,12 @@
-#include "iresearch/iceberg/planning/metadata_io/deletes/iceberg_deletes_file_reader.hpp"
+#include "server/remote/iceberg/planning/metadata_io/deletes_file_reader.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/database.hpp"
+#include "server/catalog/entry/table_function.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/database/database.hpp"
 
-#include "iresearch/iceberg/function/iceberg_functions.hpp"
+#include "server/remote/iceberg/function/functions.hpp"
 
 namespace duckdb {
 

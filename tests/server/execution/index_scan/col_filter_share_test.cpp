@@ -18,19 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/planner/expression/bound_between_expression.hpp>
-#include <iresearch/planner/expression/bound_comparison_expression.hpp>
-#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/expression/bound_operator_expression.hpp>
-#include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/storage/statistics/numeric_stats.hpp>
-#include <iresearch/storage/statistics/string_stats.hpp>
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression/between.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/statistics/string.hpp"
 #include <vector>
 
-#include "connector/scan/col_filter_share.h"
+#include "server/execution/index_scan/col_filter_share.hpp"
 #include "gtest/gtest.h"
 
 namespace sdb::connector {

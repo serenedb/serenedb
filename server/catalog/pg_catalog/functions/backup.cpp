@@ -18,28 +18,28 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/backup.h"
+#include "server/catalog/pg_catalog/functions/backup.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/common/vector/struct_vector.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_context_state.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/function/table_function.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/client_context_state.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "backup/backup_label.h"
-#include "backup/backup_session.h"
-#include "pg/connection_context.h"
+#include "server/storage/backup/label.hpp"
+#include "server/storage/backup/session.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {

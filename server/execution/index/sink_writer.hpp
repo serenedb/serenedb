@@ -24,33 +24,33 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/enums/compression_type.hpp>
-#include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/index/column_info.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/json_leaf.hpp>
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/compression/type.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/formats/column/writer.hpp"
+#include "iresearch/index/column_info.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/json/leaf.hpp"
 #include <memory>
 #include <optional>
 #include <span>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "connector/constraint_keys.h"
-#include "connector/duckdb_sink_writer_base.h"
-#include "connector/index_expression.hpp"
-#include "connector/inet_terms.h"
-#include "connector/primary_key.h"
-#include "search/search_analyzer_impl.h"
-#include "search/store.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/storage/constraint_keys.hpp"
+#include "server/execution/index/sink_writer_base.hpp"
+#include "server/planner/index/expression.hpp"
+#include "server/optimizer/search/inet_terms.hpp"
+#include "server/storage/primary_key.hpp"
+#include "server/catalog/tokenizer/features.hpp"
+#include "server/storage/store.hpp"
 
 namespace duckdb {
 

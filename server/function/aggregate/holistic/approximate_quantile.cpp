@@ -1,13 +1,13 @@
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/list.hpp"
+#include "server/execution/expression/executor.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 #include "t_digest.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 #include <stdlib.h>
 

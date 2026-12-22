@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/formats/byte_escaper.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
 
 #include <absl/strings/ascii.h>
 #include <string_view>

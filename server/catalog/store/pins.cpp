@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/pins.h"
+#include "server/catalog/store/pins.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 
-#include <iresearch/common/path.hpp>
-#include <iresearch/store/storage.hpp>
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/index/files.hpp"
 #include <utility>
 
-#include "catalog/database_directory.h"
-#include "catalog/log.h"
+#include "server/catalog/store/database_directory.hpp"
+#include "server/catalog/store/log.hpp"
 
 namespace sdb::catalog {
 

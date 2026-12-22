@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <iresearch/function/macro_function.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
+#include "server/catalog/entry/macro.hpp"
+#include "server/function/macro_function.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include <ranges>
 
-#include "pg/catalog/engine/builtin_functions.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/sql_utils.h"
+#include "server/catalog/system/builtin_functions.hpp"
+#include "server/catalog/pg_catalog/functions/regproc.hpp"
+#include "server/catalog/system/array_table.hpp"
+#include "server/catalog/system/lookup.hpp"
+#include "server/parser/sql_utils.hpp"
 
 using irs::pg::CatalogTypeOid;
 

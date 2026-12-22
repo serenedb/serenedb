@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/server.h"
+#include "server/network/server.hpp"
 
 #include <absl/flags/declare.h>
 #include <absl/flags/flag.h>
@@ -27,29 +27,29 @@
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
-#include <iresearch/catalog/catalog_entry/role_entry.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/entry/role.hpp"
+#include "server/catalog/transaction.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/database/config.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <memory>
 #include <utility>
 
-#include "backup/backup_session.h"
-#include "backup/pg_control.h"
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "network/credentials.h"
-#include "network/listen_protocol.h"
-#include "network/pg/login.h"
-#include "network/pg/oauth.h"
-#include "network/tls_context.h"
+#include "server/storage/backup/session.hpp"
+#include "server/storage/backup/pg_control.hpp"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/network/credentials.hpp"
+#include "server/network/listen_protocol.hpp"
+#include "server/network/pg/auth/login.hpp"
+#include "server/network/pg/auth/oauth.hpp"
+#include "server/network/tls_context.hpp"
 
 ABSL_FLAG(
   std::vector<std::string>, listen, {"postgres://127.0.0.1:7890"},

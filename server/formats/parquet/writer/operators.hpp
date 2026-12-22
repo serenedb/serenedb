@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/parquet/writer/parquet_write_stats.hpp"
-#include "iresearch/parquet/parquet_interval.hpp"
-#include "iresearch/parquet/parquet_timestamp.hpp"
+#include "server/formats/parquet/writer/stats.hpp"
+#include "server/formats/parquet/interval.hpp"
+#include "server/formats/parquet/timestamp.hpp"
 #include "common/xxhash.h"
-#include "iresearch/common/types/time.hpp"
-#include "iresearch/common/types/uhugeint.hpp"
-#include "iresearch/common/types/uuid.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/types/uuid.hpp"
 
 namespace duckdb {
 

@@ -1,9 +1,9 @@
-#include "iresearch/parser/parsed_data/alter_tablespace_info.hpp"
-#include "iresearch/parser/parsed_data/create_tablespace_info.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/statement/alter_statement.hpp"
-#include "iresearch/parser/statement/create_statement.hpp"
-#include "iresearch/parser/statement/drop_statement.hpp"
+#include "server/parser/parsed_data/alter_tablespace_info.hpp"
+#include "server/parser/parsed_data/create_tablespace_info.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/alter.hpp"
+#include "server/parser/statement/create.hpp"
+#include "server/parser/statement/drop.hpp"
 
 namespace duckdb {
 

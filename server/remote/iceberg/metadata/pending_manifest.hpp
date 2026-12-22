@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
 
 namespace duckdb {
 

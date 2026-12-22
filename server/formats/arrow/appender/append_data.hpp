@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/arrow/arrow.hpp"
-#include "iresearch/common/arrow/arrow_buffer.hpp"
-#include "iresearch/main/client_properties.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/formats/arrow/arrow.hpp"
+#include "server/formats/arrow/buffer.hpp"
+#include "server/session/client_properties.hpp"
 #include <array>
-#include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
+#include "server/formats/arrow/table_schema.hpp"
 
 namespace duckdb {
 

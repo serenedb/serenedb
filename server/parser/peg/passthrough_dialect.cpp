@@ -1,8 +1,8 @@
-#include "iresearch/parser/peg/passthrough_dialect.hpp"
+#include "server/parser/peg/passthrough_dialect.hpp"
 
-#include "iresearch/parser/peg/parsed_grammar.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/statement/passthrough_statement.hpp"
+#include "server/parser/peg/parsed_grammar.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/passthrough.hpp"
 
 namespace duckdb {
 

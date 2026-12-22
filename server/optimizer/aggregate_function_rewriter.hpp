@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/planner/logical_operator_visitor.hpp"
+#include "server/planner/operator/visitor.hpp"
 
 namespace duckdb {
 

@@ -1,13 +1,13 @@
-#include "iresearch/planner/logical_operator_repeatability.hpp"
+#include "server/planner/operator/repeatability.hpp"
 
-#include "iresearch/function/window_function.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_lookup_join.hpp"
-#include "iresearch/planner/operator/logical_sample.hpp"
+#include "server/function/window_function.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/window.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/visitor.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/lookup_join.hpp"
+#include "server/planner/operator/sample.hpp"
 
 namespace duckdb {
 

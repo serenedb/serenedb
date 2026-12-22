@@ -18,48 +18,48 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/search.h"
+#include "server/function/search/search.hpp"
 
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/catalog/entry_lookup_info.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/extension_type_info.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/common/vector/struct_vector.hpp>
-#include <iresearch/execution/expression_executor_state.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/cast/bound_cast_data.hpp>
-#include <iresearch/function/cast/default_casts.hpp>
-#include <iresearch/function/function_set.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/optimizer/optimizer_pass.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/logical_operator_visitor.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/string.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/analysis/keyword_tokenizer.hpp"
+#include "iresearch/analysis/token_attributes.hpp"
+#include "server/catalog/entry_retriever.hpp"
+#include "server/catalog/entry_lookup_info.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/extension_type_info.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "iresearch/types/cast/bound_data.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "server/function/set.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/optimizer/pass.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/operator/visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/tokenizer.h"
-#include "connector/explain_output.h"
-#include "connector/functions/minhash.h"
-#include "connector/functions/tokenizer_functions.h"
-#include "connector/functions/ts_common.hpp"
-#include "connector/functions/ts_highlight.h"
-#include "connector/functions/ts_lexize.h"
-#include "connector/functions/ts_offsets.h"
-#include "connector/functions/ts_query.h"
-#include "connector/functions/ts_query_codec.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/entry/tokenizer.hpp"
+#include "server/execution/explain/output.hpp"
+#include "server/function/search/minhash.hpp"
+#include "server/function/search/tokenizer_functions.hpp"
+#include "server/function/search/ts_common.hpp"
+#include "server/function/search/ts_highlight.hpp"
+#include "server/function/search/ts_lexize.hpp"
+#include "server/function/search/ts_offsets.hpp"
+#include "server/function/search/ts_query.hpp"
+#include "server/function/search/ts_query_codec.hpp"
 
 namespace sdb::connector {
 

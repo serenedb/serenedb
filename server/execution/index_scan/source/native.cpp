@@ -18,23 +18,23 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/index_source_native.h"
+#include "server/execution/index_scan/source/native.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/common/hive_partitioning.hpp>
-#include <iresearch/common/multi_file/multi_file_reader.hpp>
-#include <iresearch/common/multi_file/multi_file_states.hpp>
-#include <iresearch/common/vector/struct_vector.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/execution/execution_context.hpp>
-#include <iresearch/parallel/thread_context.hpp>
-#include <iresearch/transaction/transaction.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/formats/multi_file/hive_partitioning.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "server/formats/multi_file/states.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/context.hpp"
+#include "server/execution/thread_context.hpp"
+#include "server/session/transaction/transaction.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace sdb::connector {
 

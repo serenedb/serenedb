@@ -21,13 +21,13 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/database/engine.hpp"
+#include "server/database/runtime.hpp"
 #include <memory>
 #include <thread>
 
-#include "pg/connection_context.h"
-#include "pg/progress_registry.h"
+#include "server/session/connection_context.hpp"
+#include "server/session/progress/registry.hpp"
 
 namespace sdb::pg {
 namespace {

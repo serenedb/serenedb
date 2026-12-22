@@ -29,19 +29,19 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/bitset_of.hpp"
-#include "iresearch/search/detail/boolean_bitset.hpp"
-#include "iresearch/search/detail/boolean_groups.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/conjunction.hpp"
-#include "iresearch/search/detail/exclusion_of.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/posting_count.hpp"
-#include "iresearch/search/detail/posting_fill.hpp"
-#include "iresearch/search/detail/window.hpp"
-#include "iresearch/search/detail/window_set.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/of.hpp"
+#include "iresearch/search/boolean/bitset.hpp"
+#include "iresearch/search/boolean/groups.hpp"
+#include "iresearch/search/plan/collect.hpp"
+#include "iresearch/search/boolean/conjunction.hpp"
+#include "iresearch/search/boolean/exclusion_of.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/leaf/posting_count.hpp"
+#include "iresearch/search/leaf/posting_fill.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/search/bitset/window_set.hpp"
+#include "iresearch/search/bitset/with_mask.hpp"
 #include "iresearch/search/fill/all_docs.hpp"
 #include "iresearch/search/fill/impl.hpp"
 #include "iresearch/search/fill/leaves.hpp"
@@ -50,8 +50,8 @@
 #include "iresearch/search/lead/make.hpp"
 #include "iresearch/search/lead/posting_docs.hpp"
 #include "iresearch/search/probe/plan.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/search/queries/boolean.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::detail::builder {
 

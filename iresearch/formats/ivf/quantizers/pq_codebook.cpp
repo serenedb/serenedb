@@ -27,12 +27,12 @@
 #include <cstring>
 
 #include "iresearch/formats/ivf/kmeans.hpp"
-#include "iresearch/index/vector_kernels.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/blas.hpp"
-#include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/math/blas.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 namespace irs::quantizers {
 namespace {

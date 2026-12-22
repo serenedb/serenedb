@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/optimizer/column_binding_replacer.hpp"
-#include "iresearch/optimizer/remove_unused_columns.hpp"
-#include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/common/enums/order_type.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
+#include "server/optimizer/remove_unused_columns.hpp"
+#include "server/optimizer/optimizer.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
 
 namespace duckdb {
 class ClientContext;

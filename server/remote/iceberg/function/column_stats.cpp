@@ -1,17 +1,17 @@
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/common/file_opener.hpp"
-#include "iresearch/common/file_system.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/binder.hpp"
+#include "iresearch/io/files/opener.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include <string>
-#include "iresearch/storage/statistics/geometry_stats.hpp"
+#include "iresearch/types/statistics/geometry.hpp"
 
-#include "iresearch/iceberg/function/iceberg_functions.hpp"
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
-#include "iresearch/iceberg/storage/statistics/iceberg_variant_statistics.hpp"
+#include "server/remote/iceberg/function/functions.hpp"
+#include "server/remote/iceberg/utils.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
+#include "server/remote/iceberg/statistics/variant_statistics.hpp"
 
 #include <absl/strings/str_cat.h>
 

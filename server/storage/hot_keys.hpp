@@ -26,10 +26,10 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <iresearch/common/types/string_heap.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/types.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "iresearch/types/string_heap.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <string_view>
 
 namespace sdb::search {

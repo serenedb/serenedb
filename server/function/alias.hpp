@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/function/built_in_functions.hpp>
+#include "server/function/built_in_functions.hpp"
 #include <string_view>
 
 namespace sdb::connector {

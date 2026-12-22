@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 #include <absl/synchronization/mutex.h>
 
 namespace duckdb {

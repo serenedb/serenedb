@@ -8,14 +8,14 @@
 // https://iceberg.apache.org/spec/#appendix-b-32-bit-hash-requirements
 //===----------------------------------------------------------------------===//
 
-#include "iresearch/iceberg/function/iceberg_functions.hpp"
-#include "iresearch/iceberg/core/expression/iceberg_hash.hpp"
+#include "server/remote/iceberg/function/functions.hpp"
+#include "server/remote/iceberg/expression/hash.hpp"
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/common/vector_operations/binary_executor.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/common/types/hugeint.hpp"
+#include "server/database/engine.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "iresearch/types/hugeint.hpp"
 
 namespace duckdb {
 

@@ -1,7 +1,7 @@
-#include "iresearch/parser/expression/conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression_binder.hpp"
+#include "server/parser/expression/conjunction.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
 

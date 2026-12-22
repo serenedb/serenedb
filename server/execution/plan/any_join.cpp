@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/join/physical_blockwise_nl_join.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_any_join.hpp"
+#include "server/execution/join/blockwise_nl_join.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/any_join.hpp"
 
 namespace duckdb {
 

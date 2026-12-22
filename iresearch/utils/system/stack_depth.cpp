@@ -1,8 +1,8 @@
-#include "iresearch/common/stack_depth.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/query_location.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/query_location.hpp"
 
 #include <algorithm>
 #include <pthread.h>

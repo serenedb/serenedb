@@ -1,8 +1,8 @@
-#include "iresearch/parser/statement/export_statement.hpp"
+#include "server/parser/statement/export.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/parser/parsed_data/copy_info.hpp"
+#include "server/parser/parsed_data/copy_info.hpp"
 
 namespace duckdb {
 

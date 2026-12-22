@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include "iresearch/analysis/text/segment/options.hpp"
-#include "iresearch/utils/locale_serde.hpp"
+#include "iresearch/analysis/segment/options.hpp"
+#include "iresearch/utils/icu/locale_serde.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "tokenizer.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
 
 namespace irs::analysis {
 

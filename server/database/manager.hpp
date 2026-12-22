@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/parser/parsed_data/attach_info.hpp"
-#include "iresearch/common/enums/on_entry_not_found.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/database/config.hpp"
+#include "server/parser/parsed_data/attach_info.hpp"
+#include "server/catalog/on_entry_not_found.hpp"
 
 namespace duckdb {
 class AttachedDatabase;

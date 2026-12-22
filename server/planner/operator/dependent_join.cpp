@@ -1,4 +1,4 @@
-#include "iresearch/planner/operator/logical_dependent_join.hpp"
+#include "server/planner/operator/dependent_join.hpp"
 
 namespace duckdb {
 

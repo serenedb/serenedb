@@ -1,6 +1,6 @@
 #include "iresearch/parallel/interrupt.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/parallel/interrupt_listeners.hpp"

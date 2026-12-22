@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "iresearch/types/logical_type.hpp"
 namespace duckdb {
 
 using named_parameter_type_map_t = identifier_map_t<LogicalType>;

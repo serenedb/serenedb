@@ -1,12 +1,12 @@
-#include "iresearch/iceberg/core/expression/iceberg_hash.hpp"
+#include "server/remote/iceberg/expression/hash.hpp"
 
-#include "iresearch/iceberg/common/iceberg_math.hpp"
+#include "server/remote/iceberg/math.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/types/uuid.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/uuid.hpp"
 
 namespace duckdb {
 

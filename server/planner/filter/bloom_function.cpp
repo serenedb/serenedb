@@ -6,21 +6,21 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "iresearch/planner/filter/table_filter_functions.hpp"
-#include "iresearch/planner/filter/table_filter_function_helpers.hpp"
+#include "server/planner/filter/functions.hpp"
+#include "server/planner/filter/function_helpers.hpp"
 
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/operator/subtract.hpp"
-#include "iresearch/common/type_util.hpp"
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/vector_size.hpp"
-#include "iresearch/execution/expression_executor_state.hpp"
-#include "iresearch/execution/ht_entry.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/storage/statistics/numeric_stats.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/type_util.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/size.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/execution/aggregate/ht_entry.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <bit>

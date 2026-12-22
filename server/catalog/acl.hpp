@@ -1,12 +1,12 @@
 #pragma once
 
-#include "iresearch/catalog/privileges.hpp"
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
+#include "server/catalog/privileges.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "server/catalog/type.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
 #include <vector>
 
 #include <span>

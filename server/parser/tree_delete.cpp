@@ -1,10 +1,10 @@
-#include "iresearch/common/tree_delete.hpp"
+#include "server/parser/tree_delete.hpp"
 
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/query_node.hpp"
-#include "iresearch/parser/tableref.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/query_node.hpp"
+#include "server/parser/tableref.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 

@@ -1,13 +1,13 @@
-#include "iresearch/parquet/writer/boolean_column_writer.hpp"
+#include "server/formats/parquet/writer/boolean.hpp"
 
 #include <stdint.h>
 #include <utility>
 
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/serializer/write_stream.hpp"
-#include "iresearch/common/types/validity_mask.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/parquet/parquet_column_schema.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/formats/parquet/column_schema.hpp"
 
 namespace duckdb {
 class ParquetWriter;

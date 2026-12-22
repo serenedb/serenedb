@@ -24,7 +24,7 @@
 
 #include <span>
 
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 
 namespace irs {

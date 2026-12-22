@@ -1,14 +1,14 @@
-#include "iresearch/optimizer/rule/list_transform_unrolling.hpp"
+#include "server/optimizer/rule/list_transform_unrolling.hpp"
 
-#include "iresearch/function/builtin_function_lookup.hpp"
-#include "iresearch/function/lambda_functions.hpp"
+#include "server/function/builtin_function_lookup.hpp"
+#include "server/function/lambda_functions.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_lambda_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/optimizer/matcher/expression.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/lambda.hpp"
+#include "server/planner/expression/iterator.hpp"
 
 #include <absl/algorithm/container.h>
 

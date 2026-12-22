@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/read_within_page.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/bits/read_within_page.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include <string>
 #include <memory>
 #include <vector>
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
 #include <cstring>
 #include <functional>

@@ -40,8 +40,8 @@
 
 #pragma once
 
-#include "iresearch/common/helper.hpp"
-#include "iresearch/formats/arrow_ipc.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "server/formats/arrow/ipc/metadata.hpp"
 
 #include <bit>
 #include <cstring>

@@ -24,11 +24,11 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstring>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 

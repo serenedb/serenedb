@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include <absl/base/no_destructor.h>
 #include <queue>
 #include "terminal.hpp"

@@ -18,19 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/search/filters/levenshtein_filter.hpp>
-#include <iresearch/search/filters/prefix_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/filters/wildcard_filter.hpp>
-#include <iresearch/search/scorers/constant_score.hpp>
-#include <iresearch/search/scorers/raw_tf.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/search/scorers/unscored.hpp>
-#include <iresearch/utils/down_cast.hpp>
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/filters/levenshtein.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/filters/wildcard.hpp"
+#include "iresearch/search/scorers/constant_score.hpp"
+#include "iresearch/search/scorers/raw_tf.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/search/scorers/unscored.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

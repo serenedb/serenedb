@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/utils/jaro_winkler.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/utils/distance/jaro_winkler.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <random>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

@@ -1,10 +1,10 @@
-#include "iresearch/function/scalar/string_common.hpp"
+#include "server/function/scalar/string/string_common.hpp"
 
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/storage/statistics/string_stats.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/string.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <absl/strings/match.h>
 

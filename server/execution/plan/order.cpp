@@ -1,7 +1,7 @@
-#include "iresearch/execution/operator/order/physical_order.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_order.hpp"
-#include "iresearch/execution/operator/join/physical_join.hpp"
+#include "server/execution/order/order.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/order.hpp"
+#include "server/execution/join/join.hpp"
 
 namespace duckdb {
 

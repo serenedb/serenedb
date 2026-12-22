@@ -18,29 +18,29 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/column/hot_column_reader.hpp"
+#include "iresearch/formats/column/hot_reader.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/common/operator/comparison_operators.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/immutable_strings.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/common/vector/struct_vector.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
-#include <iresearch/storage/statistics/stats_writer.hpp>
-#include <iresearch/storage/statistics/string_stats.hpp>
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/immutable_strings.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/writer.hpp"
+#include "iresearch/types/statistics/string.hpp"
 #include <optional>
 #include <utility>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {

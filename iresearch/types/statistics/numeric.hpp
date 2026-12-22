@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/enums/filter_propagate_result.hpp"
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/type_util.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/storage/statistics/numeric_stats_union.hpp"
-#include "iresearch/common/array_ptr.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "iresearch/types/statistics/propagate_result.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/type_util.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/types/statistics/numeric_union.hpp"
+#include "iresearch/utils/containers/array_ptr.hpp"
 
 #include <cmath>
 #include <type_traits>

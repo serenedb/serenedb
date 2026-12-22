@@ -18,47 +18,47 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_offsets.h"
+#include "server/function/search/ts_offsets.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
-#include <iresearch/analysis/sparse_ngram_tokenizer.hpp>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/analysis/typed_tokenizer_impl.hpp>
-#include <iresearch/analysis/union_tokenizer.hpp>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/execution/expression_executor_state.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/expression/bound_columnref_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/analysis/sparse_ngram_tokenizer.hpp"
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/analysis/union_tokenizer.hpp"
+#include "server/catalog/catalog.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <limits>
 #include <memory>
 #include <numeric>
 #include <span>
 #include <vector>
 
-#include "catalog/catalog.h"
-#include "connector/common.h"
-#include "connector/functions/search.h"
-#include "connector/functions/tokenizer_functions.h"
-#include "connector/highlight/highlight_types.h"
-#include "connector/highlight/memory_index.h"
-#include "connector/offsets_collector.hpp"
-#include "connector/offsets_writer.hpp"
-#include "connector/search_filter_builder.hpp"
-#include "pg/connection_context.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/execution/dml/insert_limits.hpp"
+#include "server/function/search/search.hpp"
+#include "server/function/search/tokenizer_functions.hpp"
+#include "server/function/search/highlight/types.hpp"
+#include "server/function/search/highlight/memory_index.hpp"
+#include "server/execution/index_scan/offsets_collector.hpp"
+#include "server/execution/index_scan/offsets_writer.hpp"
+#include "server/optimizer/search/filter_builder.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 

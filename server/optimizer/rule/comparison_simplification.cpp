@@ -1,14 +1,14 @@
-#include "iresearch/planner/expression/list.hpp"
-#include "iresearch/optimizer/rule/comparison_simplification.hpp"
+#include "server/planner/expression/list.hpp"
+#include "server/optimizer/rule/comparison_simplification.hpp"
 
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/operator.hpp"
 
 namespace duckdb {
 

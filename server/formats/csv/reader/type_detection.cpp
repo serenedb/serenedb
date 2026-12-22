@@ -1,13 +1,13 @@
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/operator/decimal_cast_operators.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/types/operator/decimal_cast.hpp"
 #include <string>
-#include "iresearch/common/types/bignum.hpp"
-#include "iresearch/common/types/time.hpp"
-#include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
-#include "iresearch/formats/csv_grammar.hpp"
-#include "iresearch/formats/value_parsers.hpp"
+#include "iresearch/types/bignum.hpp"
+#include "iresearch/types/time.hpp"
+#include "server/formats/csv/reader/sniffer.hpp"
+#include "server/formats/csv/grammar.hpp"
+#include "server/formats/values/parsers.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_replace.h>

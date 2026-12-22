@@ -1,4 +1,4 @@
-#include "iresearch/json/json_merge.hpp"
+#include "server/function/scalar/json/merge.hpp"
 
 namespace duckdb {
 

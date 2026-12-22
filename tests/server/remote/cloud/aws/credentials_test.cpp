@@ -26,19 +26,19 @@
 
 #include <atomic>
 #include <chrono>
-#include <iresearch/cloud/aws/credentials.hpp>
-#include <iresearch/cloud/command.hpp>
-#include <iresearch/cloud/json.hpp>
-#include <iresearch/cloud/refresh.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/remote/cloud/aws/credentials.hpp"
+#include "server/remote/cloud/command.hpp"
+#include "iresearch/utils/json/object.hpp"
+#include "server/remote/cloud/refresh.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/runtime.hpp"
 #include <mutex>
 #include <string>
 #include <vector>
 
-#include "network/http/test_server.h"
-#include "remote/cloud/environment.h"
+#include "tests/server/network/http/test_server.hpp"
+#include "tests/server/remote/cloud/environment.hpp"
 
 namespace irs::aws {
 namespace {

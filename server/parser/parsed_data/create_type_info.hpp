@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/parser/parsed_data/domain_info.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
+#include "server/parser/parsed_data/domain_info.hpp"
+#include "server/parser/statement/select.hpp"
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/function/type_constructor.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/function/type_constructor.hpp"
 
 namespace duckdb {
 

@@ -1,7 +1,7 @@
-#include "iresearch/catalog/catalog_transaction.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/transaction/transaction.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/database/database.hpp"
+#include "server/session/transaction/transaction.hpp"
 
 namespace duckdb {
 

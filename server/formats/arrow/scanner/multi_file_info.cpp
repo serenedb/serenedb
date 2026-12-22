@@ -1,6 +1,6 @@
-#include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
+#include "server/formats/arrow/scanner/file_scan.hpp"
 
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "server/formats/multi_file/reader.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {

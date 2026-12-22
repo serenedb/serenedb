@@ -1,7 +1,7 @@
-#include "iresearch/icu/collation/collation_data.hpp"
+#include "iresearch/utils/icu/collation/data.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
 #include <absl/synchronization/mutex.h>
 #include <memory>
 #include "iresearch/utils/containers/node_hash_map.hpp"

@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
-#include "iresearch/iceberg/function/ducklake/ducklake_snapshot.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "server/remote/iceberg/metadata/column_definition.hpp"
+#include "server/remote/iceberg/ducklake/snapshot.hpp"
 
 namespace duckdb {
 

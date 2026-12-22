@@ -7,7 +7,7 @@
 //===----------------------------------------------------------------------===//
 #pragma once
 
-#include "iresearch/common/types.hpp"
+#include "iresearch/types/logical_type.hpp"
 
 namespace duckdb {
 //! This represents the data related to columns that have been set by the user

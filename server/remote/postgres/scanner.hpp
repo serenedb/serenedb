@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/database/engine.hpp"
+#include "server/session/client_context.hpp"
 
-#include "iresearch/database_connector/bind_data.hpp"
+#include "server/remote/common/bind_data.hpp"
 
-#include "iresearch/postgres/postgres_utils.hpp"
-#include "iresearch/postgres/postgres_connection.hpp"
-#include "iresearch/postgres/postgres_parameters.hpp"
-#include "iresearch/postgres/storage/postgres_connection_pool.hpp"
+#include "server/remote/postgres/utils.hpp"
+#include "server/remote/postgres/connection.hpp"
+#include "server/remote/postgres/parameters.hpp"
+#include "server/remote/postgres/storage/connection_pool.hpp"
 
 namespace duckdb {
 class PostgresCatalog;

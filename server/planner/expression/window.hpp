@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/parser/expression/window_expression.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/expression/window_range_info.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/planner/bound_result_modifier.hpp"
+#include "server/parser/expression/window.hpp"
+#include "server/function/function.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/window_range_info.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/planner/result_modifier.hpp"
 
 namespace duckdb {
 

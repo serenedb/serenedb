@@ -22,7 +22,7 @@
 
 #include <re2/re2.h>
 
-#include "iresearch/analysis/text/delim/finders.hpp"
+#include "iresearch/analysis/delim/finders.hpp"
 
 namespace irs::analysis::delim {
 

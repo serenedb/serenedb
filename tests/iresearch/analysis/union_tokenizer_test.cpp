@@ -18,22 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/analysis/ngram_tokenizer.hpp>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/analysis/typed_tokenizer_impl.hpp>
-#include <iresearch/analysis/union_tokenizer.hpp>
+#include "iresearch/analysis/keyword_tokenizer.hpp"
+#include "iresearch/analysis/ngram_tokenizer.hpp"
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/analysis/union_tokenizer.hpp"
 #include <vector>
 
 #include "gtest/gtest.h"
-#include "mock_tokenizer.hpp"
-#include "test_resources.hpp"
+#include "tests/iresearch/mock_tokenizer.hpp"
+#include "tests/iresearch/test_resources.hpp"
 #include "tests_config.hpp"
-#include "text_chain.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/text_chain.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 

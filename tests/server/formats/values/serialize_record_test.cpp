@@ -25,13 +25,13 @@
 
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/pg/deserialize.hpp>
-#include <iresearch/pg/serialize.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/formats/values/deserialize.hpp"
+#include "server/formats/values/serialize.hpp"
 #include <memory>
 #include <optional>
 #include <random>
@@ -40,7 +40,7 @@
 #include <utility>
 #include <vector>
 
-#include "server/utils/message_buffer.h"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace {
 

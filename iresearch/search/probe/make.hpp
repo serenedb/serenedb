@@ -25,12 +25,12 @@
 #include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/probe/node.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::probe {
 

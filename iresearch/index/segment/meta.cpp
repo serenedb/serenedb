@@ -18,22 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/segment_meta.hpp"
+#include "iresearch/index/segment/meta.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/crc/crc32c.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/common/serializer/binary_deserializer.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <string>
 
 #include "iresearch/formats/column/norms_writer.hpp"
-#include "iresearch/formats/format_utils.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/formats/utils.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {

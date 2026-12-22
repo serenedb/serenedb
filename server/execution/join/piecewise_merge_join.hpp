@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/execution/operator/join/physical_range_join.hpp"
-#include "iresearch/planner/bound_result_modifier.hpp"
+#include "server/execution/join/range_join.hpp"
+#include "server/planner/result_modifier.hpp"
 
 namespace duckdb {
 

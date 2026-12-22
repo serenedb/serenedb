@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/utils/acl.h"
+#include "server/catalog/system/acl.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -27,26 +27,26 @@
 #include <absl/strings/strip.h>
 
 #include <array>
-#include <iresearch/catalog/catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/common/sql_identifier.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/entry.hpp"
+#include "server/catalog/entry/macro.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/catalog/entry_retriever.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/manager.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <optional>
 #include <ranges>
 #include <span>
 #include <tuple>
 
-#include "catalog/base_catalog.h"
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "pg/catalog/functions/pg_catalog/objectaddress.h"
-#include "pg/catalog/utils/columns.h"
+#include "server/catalog/store/base_catalog.hpp"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/pg_catalog/functions/objectaddress.hpp"
+#include "server/catalog/system/columns.hpp"
 
 using irs::pg::kInvalidOid;
 

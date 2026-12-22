@@ -1,5 +1,5 @@
-#include "iresearch/common/enums/compression_type.hpp"
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/compression/type.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

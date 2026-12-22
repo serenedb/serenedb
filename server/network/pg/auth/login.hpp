@@ -24,8 +24,8 @@
 #include <openssl/ssl.h>
 
 #include <cstdint>
-#include <iresearch/network/asio_ns.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "server/network/asio_ns.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include <limits>
 #include <optional>
 #include <string>
@@ -35,10 +35,10 @@
 #include <yaclib/coro/coro.hpp>
 #include <yaclib/coro/task.hpp>
 
-#include "network/pg/hba.h"
-#include "network/pg/ident_map.h"
-#include "network/pg/oauth.h"
-#include "network/pg/tls_peer.h"
+#include "server/network/pg/auth/hba.hpp"
+#include "server/network/pg/auth/ident_map.hpp"
+#include "server/network/pg/auth/oauth.hpp"
+#include "server/network/pg/auth/tls_peer.hpp"
 
 namespace sdb::network::pg {
 

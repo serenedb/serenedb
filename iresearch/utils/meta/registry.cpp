@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/registry.hpp"
+#include "iresearch/utils/meta/registry.hpp"
 
 #include <absl/strings/str_cat.h>
 

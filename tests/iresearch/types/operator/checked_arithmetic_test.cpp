@@ -18,22 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/exception/conversion_exception.hpp>
-#include <iresearch/common/limits.hpp>
-#include <iresearch/common/operator/add.hpp>
-#include <iresearch/common/operator/cast_operators.hpp>
-#include <iresearch/common/operator/multiply.hpp>
-#include <iresearch/common/operator/subtract.hpp>
-#include <iresearch/common/types/date.hpp>
-#include <iresearch/common/types/datetime.hpp>
-#include <iresearch/common/types/hugeint.hpp>
-#include <iresearch/common/types/interval.hpp>
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/common/types/uhugeint.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/datetime.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include <limits>
 #include <random>
 #include <string>
@@ -41,7 +41,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

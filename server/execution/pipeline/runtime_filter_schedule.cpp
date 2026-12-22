@@ -1,11 +1,11 @@
-#include "iresearch/parallel/pipeline_schedule.hpp"
+#include "server/execution/pipeline/schedule.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include "iresearch/execution/operator/join/physical_comparison_join.hpp"
-#include "iresearch/execution/operator/scan/physical_table_scan.hpp"
-#include "iresearch/parallel/pipeline.hpp"
-#include "iresearch/storage/storage_info.hpp"
+#include "server/execution/join/comparison_join.hpp"
+#include "server/execution/scan/table_scan.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 
 namespace duckdb {
 

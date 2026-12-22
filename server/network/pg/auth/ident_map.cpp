@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/ident_map.h"
+#include "server/network/pg/auth/ident_map.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/utils/log.hpp>
+#include "iresearch/utils/log/log.hpp"
 
 namespace sdb::network::pg::hba {
 namespace {

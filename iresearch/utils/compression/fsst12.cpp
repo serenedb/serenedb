@@ -18,15 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/fsst12.hpp"
+#include "iresearch/utils/compression/fsst12.hpp"
 
 #include <algorithm>
 #include <bit>
 #include <vector>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/fsst_detail.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/compression/fsst_detail.hpp"
 
 namespace irs::fsst12 {
 namespace {

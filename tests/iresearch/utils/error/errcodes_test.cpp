@@ -19,14 +19,14 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cerrno>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
 #include <string>
 #include <utility>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 TEST(pg_errcodes_test, file_access_errors_map_as_postgres_maps_them) {
   const std::pair<int, int> expected[] = {

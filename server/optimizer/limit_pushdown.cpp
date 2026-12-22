@@ -1,7 +1,7 @@
-#include "iresearch/optimizer/limit_pushdown.hpp"
+#include "server/optimizer/limit_pushdown.hpp"
 
-#include "iresearch/planner/operator/logical_limit.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/projection.hpp"
 
 namespace duckdb {
 

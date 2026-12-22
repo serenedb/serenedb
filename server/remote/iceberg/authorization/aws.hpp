@@ -1,9 +1,9 @@
 #pragma once
 
-#include "iresearch/http/client.hpp"
+#include "server/network/http/client.hpp"
 #include <string>
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/iceberg/catalog/rest/storage/iceberg_authorization.hpp"
+#include "server/session/client_context.hpp"
+#include "server/remote/iceberg/authorization/authorization.hpp"
 
 namespace duckdb {
 

@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/function/scalar/string_common.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "server/function/function.hpp"
+#include "server/function/scalar/string/string_common.hpp"
 #include "re2/literal_finder.h"
 #include "re2/segment_plan.h"
 

@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <iresearch/planner/expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/function.hpp"
 
-#include "comparison_op.hpp"
-#include "search_filter_builder.hpp"
+#include "server/optimizer/search/comparison_op.hpp"
+#include "server/optimizer/search/filter_builder.hpp"
 
 namespace sdb::connector {
 

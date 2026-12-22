@@ -1,4 +1,4 @@
-#include "iresearch/parallel/base_pipeline_event.hpp"
+#include "server/execution/pipeline/base_event.hpp"
 
 namespace duckdb {
 

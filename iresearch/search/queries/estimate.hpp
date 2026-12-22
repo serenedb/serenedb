@@ -22,7 +22,7 @@
 
 #include <cstdint>
 
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 
 namespace irs {
 

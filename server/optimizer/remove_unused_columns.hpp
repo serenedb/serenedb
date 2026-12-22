@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
+#include "server/planner/operator/visitor.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include <vector>
-#include "iresearch/common/column_index.hpp"
-#include "iresearch/common/column_index_map.hpp"
+#include "iresearch/types/column_index.hpp"
+#include "server/optimizer/column_index_map.hpp"
 
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/optimizer/column_binding_replacer.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
 
 namespace duckdb {
 class Binder;

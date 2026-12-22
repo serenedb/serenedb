@@ -1,6 +1,6 @@
-#include "iresearch/common/arrow/schema_metadata.hpp"
-#include "iresearch/common/arrow/arrow_schema_util.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "server/formats/arrow/schema_metadata.hpp"
+#include "server/formats/arrow/schema_util.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 

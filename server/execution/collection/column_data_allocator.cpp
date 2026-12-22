@@ -1,14 +1,14 @@
-#include "iresearch/common/types/column/column_data_allocator.hpp"
+#include "server/execution/collection/column_data_allocator.hpp"
 
-#include "iresearch/main/client_context.hpp"
+#include "server/session/client_context.hpp"
 
-#include "iresearch/common/radix_partitioning.hpp"
-#include "iresearch/common/types/column/column_data_collection_segment.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/result_set_manager.hpp"
-#include "iresearch/storage/buffer/block_handle.hpp"
-#include "iresearch/storage/buffer/buffer_pool.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "server/execution/collection/radix_partitioning.hpp"
+#include "server/execution/collection/column_data_collection_segment.hpp"
+#include "server/database/database.hpp"
+#include "server/session/result/set_manager.hpp"
+#include "iresearch/io/buffer/block_handle.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 #include <absl/algorithm/container.h>
 

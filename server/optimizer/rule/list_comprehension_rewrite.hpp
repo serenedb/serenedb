@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include "iresearch/optimizer/rule.hpp"
+#include "server/optimizer/rule.hpp"
 
 namespace duckdb {
 

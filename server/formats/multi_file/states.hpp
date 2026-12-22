@@ -8,18 +8,18 @@
 
 #pragma once
 
-#include "iresearch/common/multi_file/multi_file_data.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "server/formats/multi_file/data.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/multi_file/multi_file_options.hpp"
-#include "iresearch/common/multi_file/base_file_reader.hpp"
-#include "iresearch/common/multi_file/multi_file_list.hpp"
-#include "iresearch/common/windows_undefs.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/common/table_column.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/parallel/scan_read_ahead.hpp"
-#include "iresearch/storage/table/row_group_order_options.hpp"
+#include "server/formats/multi_file/options.hpp"
+#include "server/formats/multi_file/base_file_reader.hpp"
+#include "server/formats/multi_file/list.hpp"
+#include "iresearch/utils/system/windows_undefs.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/catalog/table_column.hpp"
+#include "server/function/table_function.hpp"
+#include "server/formats/multi_file/scan_read_ahead.hpp"
+#include "server/execution/scan/row_group_order_options.hpp"
 
 namespace duckdb {
 struct MultiFileReader;

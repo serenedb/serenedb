@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 #include "iresearch/formats/column/col_file_writer.hpp"
 

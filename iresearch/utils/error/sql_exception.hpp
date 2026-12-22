@@ -24,7 +24,7 @@
 #include <source_location>
 #include <string>
 
-#include "iresearch/utils/pg/sql_error.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 
 namespace irs {
 

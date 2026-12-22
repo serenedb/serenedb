@@ -1,8 +1,8 @@
-#include "iresearch/common/sorting/partition_key_tracker.hpp"
+#include "server/execution/sort/partition_key_tracker.hpp"
 
-#include "iresearch/common/radix_partitioning.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
+#include "server/execution/collection/radix_partitioning.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/flat.hpp"
 
 namespace duckdb {
 

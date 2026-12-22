@@ -23,10 +23,10 @@
 #include <span>
 
 #include "iresearch/formats/column/norm_reader.hpp"
-#include "iresearch/index/document_mask.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/index/segment.hpp"
-#include "iresearch/index/segment_patches.hpp"
+#include "iresearch/index/segment/segment.hpp"
+#include "iresearch/index/segment/patches.hpp"
 
 namespace irs {
 

@@ -34,9 +34,9 @@
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting/iterator_pos.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/search/detail/phrase_matcher.hpp"
-#include "iresearch/search/detail/phrase_scaled_matcher.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/search/match/phrase_matcher.hpp"
+#include "iresearch/search/match/phrase_scaled_matcher.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 

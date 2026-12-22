@@ -1,5 +1,5 @@
-#include "iresearch/parser/statement/checkpoint_statement.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "server/parser/statement/checkpoint.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
 
 namespace duckdb {
 

@@ -6,7 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include <functional>
 
 #pragma once

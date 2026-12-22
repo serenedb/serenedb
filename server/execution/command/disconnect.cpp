@@ -1,8 +1,8 @@
-#include "iresearch/execution/operator/helper/physical_disconnect.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database_manager.hpp"
+#include "server/execution/command/disconnect.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/manager.hpp"
 
 namespace duckdb {
 

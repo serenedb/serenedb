@@ -38,7 +38,7 @@
 #include <array>
 #include <cstdint>
 #include <deque>
-#include <iresearch/utils/serializer.hpp>
+#include "iresearch/utils/serializer/serde.hpp"
 #include <limits>
 #include <list>
 #include <map>
@@ -53,7 +53,7 @@
 #include <variant>
 #include <vector>
 
-#include "server/utils/simdjson_sink.h"
+#include "iresearch/utils/json/simdjson_sink.hpp"
 
 namespace {
 

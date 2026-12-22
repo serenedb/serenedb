@@ -21,16 +21,16 @@
 #include <absl/strings/str_cat.h>
 
 #include <atomic>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/index/merge/merge_executor.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
+#include "iresearch/utils/error/exception.hpp"
+#include "server/storage/merge_executor.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include <stdexcept>
 #include <string>
 #include <tuple>
 #include <vector>
 
-#include "index/merge/support/term_split.hpp"
-#include "search/compaction/merge_session.h"
+#include "tests/iresearch/index/merge/support/term_split.hpp"
+#include "tests/server/storage/merge_session.hpp"
 
 namespace sdb::test {
 namespace {

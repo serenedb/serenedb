@@ -1,11 +1,11 @@
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/union_vector.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/function/cast/bound_cast_data.hpp"
-#include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/union.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/types/cast/bound_data.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/sql_identifier.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

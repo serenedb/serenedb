@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/log.hpp"
+#include "iresearch/utils/log/log.hpp"
 
 #include <absl/strings/str_format.h>
 #include <unistd.h>
@@ -26,7 +26,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
-#include <iresearch/logging/logger.hpp>
+#include "iresearch/utils/log/logger.hpp"
 
 namespace irs::log {
 namespace {

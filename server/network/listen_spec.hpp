@@ -21,15 +21,15 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/network/asio_ns.hpp>
+#include "server/network/asio_ns.hpp"
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "network/pg/hba.h"
-#include "network/proxy_protocol.h"
+#include "server/network/pg/auth/hba.hpp"
+#include "server/network/proxy_protocol.hpp"
 
 namespace sdb::network {
 

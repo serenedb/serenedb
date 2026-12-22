@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/sorting/sort.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/parallel/pipeline.hpp"
-#include "iresearch/planner/bound_query_node.hpp"
+#include "server/execution/sort/sort.hpp"
+#include "server/execution/operator.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+#include "server/planner/bound_query_node.hpp"
 
 namespace duckdb {
 

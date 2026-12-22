@@ -1,11 +1,11 @@
 
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/rule/in_clause_simplification.hpp"
-#include "iresearch/optimizer/matcher/type_matcher_id.hpp"
-#include "iresearch/planner/expression/list.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/common/string_map_set.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/optimizer/rule/in_clause_simplification.hpp"
+#include "server/optimizer/matcher/type_id.hpp"
+#include "server/planner/expression/list.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {

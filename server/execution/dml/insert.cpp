@@ -18,42 +18,42 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_physical_search_insert.h"
+#include "server/execution/dml/insert.hpp"
 
 #include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
 
 #include <bitset>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/types/column/column_data_collection.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/execution/physical_plan_generator.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/parser/parsed_data/drop_info.hpp>
-#include <iresearch/planner/operator/logical_insert.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/log.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/database/config.hpp"
+#include "server/parser/parsed_data/drop_info.hpp"
+#include "server/planner/operator/insert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/log/log.hpp"
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "catalog/catalog.h"
-#include "catalog/entry/search_table.h"
-#include "catalog/transaction.h"
-#include "connector/column_id.h"
-#include "connector/row_position.h"
-#include "connector/search_sink_rows.h"
-#include "connector/search_sink_writer.hpp"
-#include "search/search_table_changes.h"
-#include "search/store.h"
-#include "search/table_keys.h"
-#include "search/writes.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/store/transaction.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/storage/row_position.hpp"
+#include "server/execution/index/sink_rows.hpp"
+#include "server/execution/index/sink_writer.hpp"
+#include "server/storage/table_changes.hpp"
+#include "server/storage/store.hpp"
+#include "server/storage/table_keys.hpp"
+#include "server/storage/writes.hpp"
 
 namespace sdb::connector {
 namespace {

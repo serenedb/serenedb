@@ -24,12 +24,12 @@
 #include <limits>
 #include <utility>
 
-#include "iresearch/index/vector_kernels.hpp"
-#include "iresearch/utils/blas.hpp"
-#include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/math/blas.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wpsabi"

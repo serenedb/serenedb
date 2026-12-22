@@ -1,13 +1,13 @@
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression_binder.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
 
 namespace duckdb {
 

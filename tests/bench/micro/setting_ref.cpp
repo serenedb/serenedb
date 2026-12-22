@@ -20,12 +20,12 @@
 
 #include <benchmark/benchmark.h>
 
-#include <iresearch/duckdb.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/settings.hpp>
+#include "server/database/engine.hpp"
+#include "server/database/runtime.hpp"
+#include "server/session/settings/read.hpp"
 #include <string_view>
 
-#include "query/config.h"
+#include "server/session/settings/config.hpp"
 
 namespace {
 

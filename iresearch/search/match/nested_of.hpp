@@ -27,10 +27,10 @@
 #include <utility>
 #include <variant>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/make_query.hpp"
-#include "iresearch/search/detail/nested_slots.hpp"
-#include "iresearch/search/queries/nested_query.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/plan/make_query.hpp"
+#include "iresearch/search/match/nested_slots.hpp"
+#include "iresearch/search/queries/nested.hpp"
 
 namespace irs::detail {
 

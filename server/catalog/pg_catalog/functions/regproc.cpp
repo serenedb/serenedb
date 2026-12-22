@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "server/catalog/pg_catalog/functions/regproc.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -30,35 +30,35 @@
 
 #include <algorithm>
 #include <array>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/string_util.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/function/macro_function.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/macro.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry/type.hpp"
+#include "server/catalog/entry_retriever.hpp"
+#include "server/catalog/permissions.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/function/macro_function.hpp"
+#include "server/database/manager.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "connector/common.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/engine/builtin_functions.h"
-#include "pg/catalog/engine/registry.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/format_type.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/sql_utils.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/execution/dml/insert_limits.hpp"
+#include "server/catalog/system/builtin.hpp"
+#include "server/catalog/system/builtin_functions.hpp"
+#include "server/catalog/system/registry.hpp"
+#include "server/catalog/system/function_registry.hpp"
+#include "server/catalog/pg_catalog/functions/format_type.hpp"
+#include "server/catalog/system/lookup.hpp"
+#include "server/parser/sql_utils.hpp"
 
 using irs::pg::kBit;
 using irs::pg::kBpchar;

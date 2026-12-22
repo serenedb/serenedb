@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/wal_recovery.h"
+#include "server/storage/wal_recovery.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/any_invocable.h>
@@ -29,32 +29,32 @@
 
 #include <atomic>
 #include <chrono>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/parallel/task_executor.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/bit_utils.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/parallel_for.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/manager.hpp"
+#include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "search/engine.h"
-#include "search/store.h"
-#include "search/task.h"
-#include "server/utils/lifecycle.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/storage/engine.hpp"
+#include "server/storage/store.hpp"
+#include "server/storage/task.hpp"
+#include "server/app/lifecycle.hpp"
 
 namespace sdb::search {
 namespace {

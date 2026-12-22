@@ -1,5 +1,5 @@
-#include "iresearch/common/filename_pattern.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "server/formats/multi_file/filename_pattern.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

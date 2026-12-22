@@ -23,19 +23,19 @@
 #include <absl/container/flat_hash_map.h>
 
 #include <cstdio>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/detail/doc_collector.hpp>
-#include <iresearch/search/docs/root.hpp>
-#include <iresearch/search/filters/filter.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/top/doc_collector.hpp"
+#include "iresearch/search/docs/root.hpp"
+#include "iresearch/search/filters/filter.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "index_dir.hpp"
+#include "tests/iresearch/index_dir.hpp"
 
 namespace bench {
 

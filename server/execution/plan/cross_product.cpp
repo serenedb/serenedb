@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/join/physical_cross_product.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_cross_product.hpp"
+#include "server/execution/join/cross_product.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/cross_product.hpp"
 
 namespace duckdb {
 

@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/random_engine.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/parser/parsed_data/sample_options.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "server/parser/parsed_data/sample_options.hpp"
 
 namespace duckdb {
 

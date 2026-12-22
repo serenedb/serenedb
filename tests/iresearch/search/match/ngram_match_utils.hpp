@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs {
 

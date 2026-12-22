@@ -1,4 +1,4 @@
-#include "iresearch/parser/parsed_data/create_tokenizer_info.hpp"
+#include "server/parser/parsed_data/create_tokenizer_info.hpp"
 
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>

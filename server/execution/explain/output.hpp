@@ -20,14 +20,14 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/execution/expression_executor_state.hpp>
-#include <iresearch/search/explain/explanation.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/execution/expression/state.hpp"
+#include "iresearch/search/explain/explanation.hpp"
 #include <span>
 
-#include "connector/scan/scan_bind.h"
+#include "server/execution/index_scan/bind.hpp"
 
 namespace sdb::connector {
 

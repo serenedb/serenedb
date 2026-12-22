@@ -18,16 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "otel/protobuf.h"
+#include "server/formats/otlp/protobuf.hpp"
 
 #include <absl/strings/escaping.h>
 #include <simdutf.h>
 
 #include <cstdint>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/formats/protobuf.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "server/formats/protobuf.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <string>
 #include <string_view>
 #include <utility>

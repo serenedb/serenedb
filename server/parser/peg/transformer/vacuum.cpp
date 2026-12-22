@@ -1,5 +1,5 @@
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/statement/vacuum_statement.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/vacuum.hpp"
 
 #include <absl/strings/match.h>
 

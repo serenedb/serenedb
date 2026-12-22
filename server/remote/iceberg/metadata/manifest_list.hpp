@@ -1,15 +1,15 @@
 #pragma once
 
-#include "iresearch/common/types.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <string>
 #include <optional>
 #include <vector>
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/function/copy_function.hpp"
-#include "iresearch/execution/execution_context.hpp"
-#include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/function/copy_function.hpp"
+#include "server/execution/context.hpp"
+#include "server/execution/thread_context.hpp"
 
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
 
 namespace duckdb {
 

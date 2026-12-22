@@ -18,20 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/utils/session.h"
+#include "server/catalog/system/session.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/catalog/catalog_search_path.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/main/client_data.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry_retriever.hpp"
+#include "server/catalog/search_path.hpp"
+#include "server/catalog/permissions.hpp"
+#include "server/session/client_data.hpp"
+#include "server/catalog/static_strings.hpp"
 
-#include "catalog/catalog.h"
-#include "pg/catalog/oids.h"
-#include "pg/catalog/utils/lookup.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/system/oids.hpp"
+#include "server/catalog/system/lookup.hpp"
 
 namespace sdb::pg {
 

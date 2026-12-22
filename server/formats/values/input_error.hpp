@@ -21,11 +21,11 @@
 #pragma once
 
 #include <exception>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/exception/conversion_exception.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <string>
 #include <string_view>
 

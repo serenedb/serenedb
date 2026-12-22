@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/vector/array_vector.hpp"
-#include "iresearch/function/cast/variant/to_variant_fwd.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/types/cast/variant/to_variant_fwd.hpp"
 
 namespace duckdb {
 namespace variant {

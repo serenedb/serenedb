@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/file_open_flags.hpp"
+#include "iresearch/io/files/open_flags.hpp"
 #include <memory>
 #include <string>
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
 

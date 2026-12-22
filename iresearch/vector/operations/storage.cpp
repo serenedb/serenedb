@@ -1,8 +1,8 @@
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/null_value.hpp"
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/null_value.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/wire_frames.h"
+#include "server/network/pg/wire_frames.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -26,21 +26,21 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <iresearch/common/number_text.hpp>
-#include <iresearch/common/swar.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/pg/copy_binary.hpp>
-#include <iresearch/pg/protocol.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/pg/wire.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/shared.hpp>
+#include "iresearch/types/number_text.hpp"
+#include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/formats/binary/header.hpp"
+#include "server/network/pg/protocol.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "server/network/pg/wire.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/shared.hpp"
 #include <utility>
 #include <vector>
 
-#include "connector/duckdb_pg_text_copy.h"
-#include "pg/command_tag.h"
-#include "pg/sql_utils.h"
+#include "server/formats/csv/copy.hpp"
+#include "server/network/pg/command_tag.hpp"
+#include "server/parser/sql_utils.hpp"
 
 namespace sdb::network::pg {
 namespace {

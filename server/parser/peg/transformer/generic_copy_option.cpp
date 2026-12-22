@@ -1,10 +1,10 @@
-#include "iresearch/parser/peg/ast/generic_copy_option.hpp"
-#include "iresearch/parser/expression/cast_expression.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/operator_expression.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "server/parser/peg/ast/generic_copy_option.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/operator.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
 
 #include <absl/strings/ascii.h>
 

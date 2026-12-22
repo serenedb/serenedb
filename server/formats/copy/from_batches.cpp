@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/copy_from_batches.h"
+#include "server/formats/copy/from_batches.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>
@@ -29,24 +29,24 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/multi_file/table_function_multi_file.hpp>
-#include <iresearch/execution/operator/csv_scanner/csv_buffer_manager.hpp>
-#include <iresearch/execution/operator/csv_scanner/csv_reader_options.hpp>
-#include <iresearch/formats/copy_from.hpp>
-#include <iresearch/formats/range_lines.hpp>
-#include <iresearch/formats/row_chain.hpp>
-#include <iresearch/formats/row_input.hpp>
-#include <iresearch/formats/row_ranges.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/pg/binary_copy_decoder.hpp>
-#include <iresearch/pg/copy_batch_builder.hpp>
-#include <iresearch/pg/copy_binary.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "server/formats/multi_file/table_function.hpp"
+#include "server/formats/csv/reader/buffer_manager.hpp"
+#include "server/formats/csv/reader/options.hpp"
+#include "server/formats/copy/from.hpp"
+#include "server/formats/rows/range_lines.hpp"
+#include "server/formats/rows/chain.hpp"
+#include "server/formats/rows/input.hpp"
+#include "server/formats/rows/ranges.hpp"
+#include "server/function/table_function.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/formats/binary/decoder.hpp"
+#include "server/formats/copy/batch_builder.hpp"
+#include "server/formats/binary/header.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include <limits>
 #include <memory>
 #include <optional>

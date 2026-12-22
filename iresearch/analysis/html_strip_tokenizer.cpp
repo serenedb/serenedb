@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "html_strip_tokenizer.hpp"
+#include "iresearch/analysis/html_strip_tokenizer.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -29,10 +29,10 @@
 #include <array>
 #include <bit>
 #include <cstring>
-#include <iresearch/inet/inet_html_table.hpp>
+#include "iresearch/utils/string/html_entities.hpp"
 #include <string_view>
 
-#include "iresearch/analysis/text/classify/block_masks.hpp"
+#include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 
 namespace irs::analysis {

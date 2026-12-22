@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/hugeint.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/hugeint.hpp"
 
 #include <cstring>
 #include <type_traits>

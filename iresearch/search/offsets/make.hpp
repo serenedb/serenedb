@@ -21,8 +21,8 @@
 #pragma once
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/search/detail/make.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/search/plan/make.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/offsets/root.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 

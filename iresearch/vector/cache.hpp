@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/vector_buffer.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/buffer.hpp"
 #include <vector>
 
 namespace duckdb {

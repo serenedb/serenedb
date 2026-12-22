@@ -1,10 +1,10 @@
-#include "iresearch/logging/log_storage.hpp"
-#include "iresearch/logging/log_manager.hpp"
+#include "server/database/logging/log_storage.hpp"
+#include "server/database/logging/log_manager.hpp"
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/connection.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/parallel/thread_context.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/database.hpp"
+#include "server/execution/thread_context.hpp"
 
 namespace duckdb {
 

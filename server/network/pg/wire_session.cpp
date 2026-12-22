@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/pg_wire_session.h"
+#include "server/network/pg/wire_session.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -33,53 +33,53 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/catalog/default/default_types.hpp>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/formats/copy_fields.hpp>
-#include <iresearch/formats/copy_options.hpp>
-#include <iresearch/formats/row_stream.hpp>
-#include <iresearch/formats/value_codecs.hpp>
-#include <iresearch/main/client_data.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/parse_iterator.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/parser/parsed_data/create_table_info.hpp>
-#include <iresearch/parser/statement/create_statement.hpp>
-#include <iresearch/parser/statement/drop_statement.hpp>
-#include <iresearch/parser/statement/multi_statement.hpp>
-#include <iresearch/parser/statement/transaction_statement.hpp>
-#include <iresearch/pg/copy_batch_builder.hpp>
-#include <iresearch/pg/copy_in_stream.hpp>
-#include <iresearch/pg/input_error.hpp>
-#include <iresearch/pg/serialize.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/settings.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry_retriever.hpp"
+#include "server/catalog/system/default_types.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "server/formats/csv/fields.hpp"
+#include "server/formats/copy/options.hpp"
+#include "server/formats/rows/stream.hpp"
+#include "server/formats/values/codecs.hpp"
+#include "server/session/client_data.hpp"
+#include "server/database/manager.hpp"
+#include "server/session/parse_iterator.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
+#include "server/parser/statement/create.hpp"
+#include "server/parser/statement/drop.hpp"
+#include "server/parser/statement/multi.hpp"
+#include "server/parser/statement/transaction.hpp"
+#include "server/formats/copy/batch_builder.hpp"
+#include "server/formats/copy/in_stream.hpp"
+#include "server/formats/values/input_error.hpp"
+#include "server/formats/values/serialize.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "server/session/settings/read.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include <magic_enum/magic_enum.hpp>
 
-#include "catalog/cluster.h"
-#include "network/pg/bind_decoder.h"
-#include "network/pg/hba.h"
-#include "network/pg/ident_map.h"
-#include "network/pg/ldap_client.h"
-#include "network/pg/login.h"
-#include "network/pg/oauth.h"
-#include "network/pg/radius_client.h"
-#include "network/pg/scram_messages.h"
-#include "network/pg/simple_query.h"
-#include "network/pg/startup_request.h"
-#include "network/pg/tls_peer.h"
-#include "pg/catalog/utils/types.h"
-#include "query/config.h"
-#include "server/utils/lifecycle.h"
-#include "server/utils/metrics.h"
+#include "server/catalog/store/cluster.hpp"
+#include "server/network/pg/bind_decoder.hpp"
+#include "server/network/pg/auth/hba.hpp"
+#include "server/network/pg/auth/ident_map.hpp"
+#include "server/network/pg/auth/ldap_client.hpp"
+#include "server/network/pg/auth/login.hpp"
+#include "server/network/pg/auth/oauth.hpp"
+#include "server/network/pg/auth/radius_client.hpp"
+#include "server/network/pg/auth/scram_messages.hpp"
+#include "server/network/pg/simple_query.hpp"
+#include "server/network/pg/startup_request.hpp"
+#include "server/network/pg/auth/tls_peer.hpp"
+#include "server/catalog/system/types.hpp"
+#include "server/session/settings/config.hpp"
+#include "server/app/lifecycle.hpp"
+#include "server/app/metrics.hpp"
 
 namespace sdb::network::pg {
 

@@ -24,9 +24,9 @@
 #include <atomic>
 #include <chrono>
 #include <future>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "iresearch/utils/error/exception.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/runtime.hpp"
 
 namespace sdb {
 namespace {

@@ -21,12 +21,12 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/classification_tokenizer.hpp>
-#include <iresearch/analysis/token_batch.hpp>
+#include "iresearch/analysis/classification_tokenizer.hpp"
+#include "iresearch/analysis/token_batch.hpp"
 
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 

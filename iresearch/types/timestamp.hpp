@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/datetime.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/timestamp_base.hpp"
-#include "iresearch/common/winapi.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/datetime.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/timestamp_base.hpp"
+#include "iresearch/utils/system/winapi.hpp"
 
 #include <absl/strings/ascii.h>
 

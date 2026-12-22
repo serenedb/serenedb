@@ -1,5 +1,5 @@
-#include "iresearch/planner/bound_result_modifier.hpp"
-#include "iresearch/parser/expression_map.hpp"
+#include "server/planner/result_modifier.hpp"
+#include "server/parser/expression_map.hpp"
 
 #include <absl/strings/str_cat.h>
 

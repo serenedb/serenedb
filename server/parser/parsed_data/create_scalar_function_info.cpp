@@ -1,6 +1,6 @@
-#include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
-#include "iresearch/parser/parsed_data/alter_scalar_function_info.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/parser/parsed_data/create_scalar_function_info.hpp"
+#include "server/parser/parsed_data/alter_scalar_function_info.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

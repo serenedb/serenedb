@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/function/set.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

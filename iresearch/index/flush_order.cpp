@@ -23,15 +23,15 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/common/sorting/row_sort.hpp>
-#include <iresearch/common/sorting/sort_key.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/function/create_sort_key.hpp>
+#include "iresearch/utils/sort/rows.hpp"
+#include "iresearch/utils/sort/key.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
 #include <utility>
 
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 

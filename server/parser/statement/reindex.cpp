@@ -1,4 +1,4 @@
-#include "iresearch/parser/statement/reindex_statement.hpp"
+#include "server/parser/statement/reindex.hpp"
 
 #include <absl/strings/str_cat.h>
 

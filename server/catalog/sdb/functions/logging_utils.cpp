@@ -1,12 +1,12 @@
-#include "iresearch/function/table/system_functions.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
 
-#include "iresearch/catalog/catalog_entry/collate_catalog_entry.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/logging/log_manager.hpp"
-#include "iresearch/logging/logging.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "server/catalog/entry/collate.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/function/table_function.hpp"
+#include "server/database/logging/log_manager.hpp"
+#include "iresearch/utils/log/logging.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
 
 #include <absl/strings/ascii.h>
 

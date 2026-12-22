@@ -2,22 +2,22 @@
 #include <string>
 #include <utility>
 
-#include "iresearch/parquet/writer/variant_column_writer.hpp"
-#include "iresearch/parquet/parquet_writer.hpp"
-#include "iresearch/parquet/column_writer.hpp"
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/variant.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "server/formats/parquet/writer/variant.hpp"
+#include "server/formats/parquet/writer.hpp"
+#include "server/formats/parquet/column_writer.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/vector/vector.hpp"
 #include <memory>
 #include <vector>
-#include "iresearch/common/vector/unified_vector_format.hpp"
-#include "iresearch/function/scalar/variant_utils.hpp"
-#include "iresearch/parquet/parquet_column_schema.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/types/variant/utils.hpp"
+#include "server/formats/parquet/column_schema.hpp"
 
 namespace duckdb {
 

@@ -2,13 +2,13 @@
 
 #include <bit>
 
-#include "iresearch/common/swar.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/function/scalar_function.hpp"
+#include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "server/function/scalar_function.hpp"
 #include "re2/literal_finder.h"
-#include "iresearch/utils/simd.hpp"
-#include "iresearch/utils/utf8_grapheme.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace duckdb {
 

@@ -19,15 +19,15 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <array>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/parser/constraints/list.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/type.hpp"
+#include "server/parser/constraints/list.hpp"
 #include <optional>
 #include <ranges>
 
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
+#include "server/catalog/system/array_table.hpp"
+#include "server/catalog/system/columns.hpp"
+#include "server/catalog/system/lookup.hpp"
 
 namespace sdb::pg {
 namespace {

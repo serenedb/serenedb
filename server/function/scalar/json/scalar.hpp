@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/operator/decimal_cast_operators.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/decimal_cast.hpp"
 
 #include <string_view>
 

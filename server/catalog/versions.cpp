@@ -1,4 +1,4 @@
-#include "iresearch/catalog/catalog_versions.hpp"
+#include "server/catalog/versions.hpp"
 
 namespace duckdb {
 

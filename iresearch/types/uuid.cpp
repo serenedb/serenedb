@@ -1,7 +1,7 @@
-#include "iresearch/common/types/uuid.hpp"
+#include "iresearch/types/uuid.hpp"
 #include <chrono>
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/random_engine.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/escaping.h>

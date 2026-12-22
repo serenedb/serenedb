@@ -9,8 +9,8 @@
 #pragma once
 
 #include <vector>
-#include "iresearch/common/enums/order_type.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
+#include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
 class Deserializer;

@@ -28,14 +28,14 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/numeric_utils.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/storage/statistics/stats_writer.hpp>
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/types/statistics/writer.hpp"
 #include <limits>
 #include <memory>
 #include <span>
@@ -47,11 +47,11 @@
 #include "iresearch/formats/column/codecs/numeric/alp_primitives.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_scan.tpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::codecs {

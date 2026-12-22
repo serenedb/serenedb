@@ -1,4 +1,4 @@
-#include "iresearch/function/scalar/crypto_hash.hpp"
+#include "server/function/scalar/string/crypto_hash.hpp"
 
 #include "iresearch/function/scalar/string_functions.hpp"
 

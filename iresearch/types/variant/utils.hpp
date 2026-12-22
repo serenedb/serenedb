@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/serializer/encoding_util.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/common/types/validity_mask.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/types/variant.hpp"
-#include "iresearch/common/owning_string_map.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/containers/owning_string_map.hpp"
 
 namespace duckdb {
 class VariantIterator;

@@ -18,40 +18,40 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/base_catalog.h"
+#include "server/catalog/store/base_catalog.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/default/default_schemas.hpp>
-#include <iresearch/catalog/entry_lookup_info.hpp>
-#include <iresearch/common/enums/catalog_type.hpp>
-#include <iresearch/common/exception/catalog_exception.hpp>
-#include <iresearch/parser/parsed_data/alter_info.hpp>
-#include <iresearch/parser/parsed_data/alter_schema_info.hpp>
-#include <iresearch/parser/parsed_data/create_function_info.hpp>
-#include <iresearch/parser/parsed_data/create_index_info.hpp>
-#include <iresearch/parser/parsed_data/create_job_info.hpp>
-#include <iresearch/parser/parsed_data/create_schema_info.hpp>
-#include <iresearch/parser/parsed_data/create_sequence_info.hpp>
-#include <iresearch/parser/parsed_data/create_tokenizer_info.hpp>
-#include <iresearch/parser/parsed_data/create_type_info.hpp>
-#include <iresearch/parser/parsed_data/create_view_info.hpp>
-#include <iresearch/parser/parsed_data/drop_info.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
-#include <iresearch/storage/database_size.hpp>
-#include <iresearch/transaction/meta_transaction.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/system/default_schemas.hpp"
+#include "server/catalog/entry_lookup_info.hpp"
+#include "server/catalog/type.hpp"
+#include "server/database/catalog_exception.hpp"
+#include "server/parser/parsed_data/alter_info.hpp"
+#include "server/parser/parsed_data/alter_schema_info.hpp"
+#include "server/parser/parsed_data/create_function_info.hpp"
+#include "server/parser/parsed_data/create_index_info.hpp"
+#include "server/parser/parsed_data/create_job_info.hpp"
+#include "server/parser/parsed_data/create_schema_info.hpp"
+#include "server/parser/parsed_data/create_sequence_info.hpp"
+#include "server/parser/parsed_data/create_tokenizer_info.hpp"
+#include "server/parser/parsed_data/create_type_info.hpp"
+#include "server/parser/parsed_data/create_view_info.hpp"
+#include "server/parser/parsed_data/drop_info.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/parsed_data/create_table_info.hpp"
+#include "server/catalog/database_size.hpp"
+#include "server/session/transaction/meta.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
-#include "catalog/dependency.h"
-#include "catalog/entry/inverted_index.h"
-#include "catalog/record.h"
-#include "catalog/transaction.h"
+#include "server/catalog/store/dependency.hpp"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/store/record.hpp"
+#include "server/catalog/store/transaction.hpp"
 
 namespace sdb::catalog {
 namespace {

@@ -25,8 +25,8 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/message_buffer.hpp>
-#include <iresearch/pg/wire.hpp>
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "server/network/pg/wire.hpp"
 #include <optional>
 #include <string>
 #include <string_view>

@@ -22,24 +22,24 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <iresearch/common/allocator.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include "iresearch/index/norm.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/filters/boolean_filter.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
+#include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/search/queries/docs_mask_query.hpp"
+#include "iresearch/search/queries/docs_mask.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/top/make.hpp"
 #include "iresearch/search/top/root.hpp"
-#include "iresearch/types.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

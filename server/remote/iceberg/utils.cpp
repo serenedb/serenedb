@@ -1,19 +1,19 @@
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
+#include "server/remote/iceberg/utils.hpp"
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/gzip_file_system.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
-#include "iresearch/common/operator/add.hpp"
+#include "server/database/engine.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/database/files/gzip_file_system.hpp"
+#include "server/database/manager.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/catalog/entry/copy_function.hpp"
+#include "server/session/transaction/meta.hpp"
+#include "iresearch/types/operator/add.hpp"
 
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/catalog/catalog_entry_retriever.hpp"
+#include "server/remote/iceberg/catalog/table_schema_version.hpp"
+#include "server/remote/iceberg/catalog/table.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/catalog/entry_retriever.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

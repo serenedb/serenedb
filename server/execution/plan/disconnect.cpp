@@ -1,6 +1,6 @@
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_disconnect.hpp"
-#include "iresearch/execution/operator/helper/physical_disconnect.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/disconnect.hpp"
+#include "server/execution/command/disconnect.hpp"
 
 namespace duckdb {
 

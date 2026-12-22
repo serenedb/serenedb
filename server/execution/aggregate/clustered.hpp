@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include <string>
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/common/vector_size.hpp"
+#include "iresearch/vector/size.hpp"
 
 namespace duckdb {
 

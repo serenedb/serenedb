@@ -23,9 +23,9 @@
 
 #include <bit>
 #include <climits>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/utils/string/string.hpp"
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 void ExpectSignEq(long double lhs, long double rhs) {
   EXPECT_TRUE((lhs == 0 && rhs == 0) || std::signbit(lhs) == std::signbit(rhs));

@@ -1,9 +1,9 @@
-#include "iresearch/parser/query_node/set_operation_node.hpp"
+#include "server/parser/query_node/set_operation.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/stack_depth.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {
 

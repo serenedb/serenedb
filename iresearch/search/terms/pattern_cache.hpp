@@ -34,9 +34,9 @@
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/regexp_acceptor.hpp"
-#include "iresearch/utils/regexp_utils.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/automaton/regexp_acceptor.hpp"
+#include "iresearch/utils/automaton/regexp_utils.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

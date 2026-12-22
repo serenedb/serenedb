@@ -22,7 +22,7 @@
 
 #include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/make.hpp"
-#include "iresearch/search/detail/exact_scan.hpp"
+#include "iresearch/search/ann/exact_scan.hpp"
 
 namespace irs::count {
 namespace {

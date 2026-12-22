@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/optimizer/optimizer.hpp"
+#include "server/optimizer/optimizer.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {

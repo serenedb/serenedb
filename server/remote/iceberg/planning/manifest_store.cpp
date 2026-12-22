@@ -1,14 +1,14 @@
-#include "iresearch/iceberg/planning/scan_plan/iceberg_manifest_store.hpp"
+#include "server/remote/iceberg/planning/manifest_store.hpp"
 
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
-#include "iresearch/common/multi_file/multi_file_states.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/logging/logger.hpp"
+#include "server/remote/iceberg/utils.hpp"
+#include "server/formats/multi_file/states.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/log/logger.hpp"
 #include "iresearch/parallel/task_executor.hpp"
-#include "iresearch/iceberg/iceberg_logging.hpp"
-#include "iresearch/iceberg/planning/metadata_io/avro/avro_scan.hpp"
-#include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
-#include "iresearch/iceberg/planning/metadata_io/manifest_list/iceberg_manifest_list_reader.hpp"
+#include "server/remote/iceberg/logging.hpp"
+#include "server/remote/iceberg/planning/metadata_io/avro_scan.hpp"
+#include "server/remote/iceberg/planning/metadata_io/manifest_reader.hpp"
+#include "server/remote/iceberg/planning/metadata_io/manifest_list_reader.hpp"
 
 namespace duckdb {
 

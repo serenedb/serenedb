@@ -23,17 +23,17 @@
 
 #pragma once
 
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
 
-#include "assert_format.hpp"
-#include "doc_generator.hpp"
-#include "hook_file_system.hpp"
-#include "postings_cursor.hpp"
-#include "tests_param.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/index/assert_format.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/hook_file_system.hpp"
+#include "tests/iresearch/postings_cursor.hpp"
+#include "tests/iresearch/tests_param.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace irs {
 

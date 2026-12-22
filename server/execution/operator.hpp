@@ -8,20 +8,20 @@
 
 #pragma once
 
-#include "iresearch/common/explain_value.hpp"
-#include "iresearch/common/arena_linked_list.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/main/profiler/profiler_print_format.hpp"
-#include "iresearch/common/enums/operator_result_type.hpp"
-#include "iresearch/common/enums/order_preservation_type.hpp"
-#include "iresearch/common/enums/physical_operator_type.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/execution/execution_context.hpp"
-#include "iresearch/execution/partition_info.hpp"
-#include "iresearch/execution/physical_operator_states.hpp"
-#include "iresearch/execution/progress_data.hpp"
+#include "server/execution/explain/value.hpp"
+#include "iresearch/utils/containers/arena_linked_list.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/session/profiler/print_format.hpp"
+#include "iresearch/parallel/operator_result_type.hpp"
+#include "server/execution/order_preservation_type.hpp"
+#include "server/execution/operator_type.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/execution/context.hpp"
+#include "server/execution/partition_info.hpp"
+#include "server/execution/operator_states.hpp"
+#include "server/execution/progress_data.hpp"
 
 namespace duckdb {
 

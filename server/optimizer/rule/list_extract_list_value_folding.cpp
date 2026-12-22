@@ -1,9 +1,9 @@
-#include "iresearch/optimizer/rule/list_extract_list_value_folding.hpp"
+#include "server/optimizer/rule/list_extract_list_value_folding.hpp"
 
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/optimizer/matcher/expression.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

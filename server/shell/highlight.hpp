@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/shell/shell_state.hpp"
+#include "server/shell/state.hpp"
 
 namespace duckdb_shell {
 

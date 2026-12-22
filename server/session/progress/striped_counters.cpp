@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/striped_counters.h"
+#include "server/session/progress/striped_counters.hpp"
 
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/number_of_cores.hpp>
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/system/number_of_cores.hpp"
 
 namespace sdb {
 

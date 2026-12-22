@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "otel/mapper.h"
+#include "server/formats/otlp/mapper.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
@@ -27,11 +27,11 @@
 #include <absl/time/time.h>
 #include <simdjson.h>
 
-#include <iresearch/utils/serializer.hpp>
+#include "iresearch/utils/serializer/serde.hpp"
 #include <optional>
 #include <variant>
 
-#include "server/utils/simdjson_sink.h"
+#include "iresearch/utils/json/simdjson_sink.hpp"
 
 // Enum members:  https://github.com/open-telemetry/opentelemetry-proto
 // Attribute keys (service.name, event.name) are semantic conventions:

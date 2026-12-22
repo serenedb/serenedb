@@ -1,18 +1,18 @@
 #pragma once
 
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/json_document.hpp"
-#include "iresearch/function/scalar/variant_utils.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/types/variant.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/common/owning_string_map.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/serializer/encoding_util.hpp"
-#include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/operator/add.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/types/variant/utils.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/utils/containers/owning_string_map.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/types/operator/add.hpp"
 
 namespace duckdb {
 namespace variant {

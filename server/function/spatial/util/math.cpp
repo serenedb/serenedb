@@ -1,5 +1,5 @@
-#include "iresearch/spatial/util/math.hpp"
-#include "iresearch/common/assert.hpp"
+#include "server/function/spatial/util/math.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>

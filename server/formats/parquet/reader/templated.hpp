@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/parquet/column_reader.hpp"
-#include "iresearch/common/helper.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
 

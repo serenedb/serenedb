@@ -1,4 +1,4 @@
-#include "iresearch/planner/operator/logical_trigger.hpp"
+#include "server/planner/operator/trigger.hpp"
 
 namespace duckdb {
 

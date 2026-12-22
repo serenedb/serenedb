@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/parser/peg/matcher/choice_matcher.hpp"
+#include "server/parser/peg/matcher/choice.hpp"
 
 namespace duckdb {
 

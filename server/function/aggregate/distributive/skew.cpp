@@ -1,8 +1,8 @@
 #include "iresearch/core_functions/aggregate/distributive_functions.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "iresearch/utils/algorithm.hpp"
 
 namespace duckdb {
 

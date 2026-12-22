@@ -1,7 +1,7 @@
 #pragma once
-#include "iresearch/parser/parsed_expression.hpp"
+#include "server/parser/parsed_expression.hpp"
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 struct MacroParameter {
 	std::unique_ptr<ParsedExpression> expression;

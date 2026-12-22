@@ -24,15 +24,15 @@
 #include <unistd.h>
 
 #include <cstdio>
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/utils/levenshtein_default_pdp.hpp>
-#include <iresearch/utils/remap_executable.hpp>
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/utils/automaton/levenshtein_default_pdp.hpp"
+#include "iresearch/utils/system/remap_executable.hpp"
 #include <string>
 #include <thread>
 
 #include "commands.h"
 #include "executor.h"
-#include "host.hpp"
+#include "tests/iresearch/host.hpp"
 #include "line_source.h"
 
 namespace {

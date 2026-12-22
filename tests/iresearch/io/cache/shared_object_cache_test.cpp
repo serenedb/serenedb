@@ -24,16 +24,16 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/shared_object_cache.hpp>
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
 
-#include "host.hpp"
+#include "tests/iresearch/host.hpp"
 
 namespace {
 

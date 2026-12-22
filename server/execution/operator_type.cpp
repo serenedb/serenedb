@@ -1,4 +1,4 @@
-#include "iresearch/common/enums/physical_operator_type.hpp"
+#include "server/execution/operator_type.hpp"
 
 namespace duckdb {
 

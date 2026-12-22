@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/string_map_set.hpp"
-#include "iresearch/common/allocator.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 #include <utility>
 #include <map>
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include <cstring>
 
 namespace duckdb {

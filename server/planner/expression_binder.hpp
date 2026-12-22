@@ -8,22 +8,22 @@
 
 #pragma once
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/lambda_expression.hpp"
-#include "iresearch/parser/expression/lambdaref_expression.hpp"
-#include "iresearch/parser/expression/type_expression.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/tableref.hpp"
-#include "iresearch/parser/tokens.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/catalog/catalog_entry_retriever.hpp"
-#include "iresearch/planner/expression/bound_lambda_expression.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/planner/column_binding.hpp"
-#include "iresearch/common/enums/collation_type.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/lambda.hpp"
+#include "server/parser/expression/lambdaref.hpp"
+#include "server/parser/expression/type.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/tableref.hpp"
+#include "server/parser/tokens.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/catalog/entry_retriever.hpp"
+#include "server/planner/expression/lambda.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/column_binding.hpp"
+#include "server/planner/collation_type.hpp"
 
 #include <optional>
 

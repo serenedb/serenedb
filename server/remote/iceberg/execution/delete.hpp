@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/planner/operator/logical_delete.hpp"
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "server/execution/operator.hpp"
+#include "server/planner/operator/delete.hpp"
+#include "server/formats/multi_file/reader.hpp"
 
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
+#include "server/remote/iceberg/catalog/table_schema_version.hpp"
+#include "server/remote/iceberg/catalog/schema_entry.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
 
 namespace duckdb {
 

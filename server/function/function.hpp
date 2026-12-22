@@ -8,19 +8,19 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/named_parameter_map.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/function/named_parameter_map.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/main/external_dependencies.hpp"
-#include "iresearch/common/enums/function_errors.hpp"
-#include "iresearch/common/enums/role_capability.hpp"
-#include "iresearch/common/optional_idx.hpp"
+#include "server/session/external_dependencies.hpp"
+#include "iresearch/vector/executor/errors.hpp"
+#include "iresearch/io/files/role_capability.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include <optional>
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/tree_delete.hpp"
-#include "iresearch/function/function_local_state.hpp"
-#include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/parser/tree_delete.hpp"
+#include "iresearch/types/cast/local_state.hpp"
+#include "server/parser/qualified_name.hpp"
 
 #include <absl/strings/str_cat.h>
 

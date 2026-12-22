@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/enums/file_compression_type.hpp"
-#include "iresearch/common/message_buffer.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/function/copy_function.hpp"
-#include "iresearch/function/encoding_function.hpp"
+#include "iresearch/io/files/compression_type.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/function/copy_function.hpp"
+#include "server/function/encoding_function.hpp"
 
 #include <optional>
 #include <string_view>

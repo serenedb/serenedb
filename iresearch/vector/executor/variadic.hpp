@@ -8,8 +8,8 @@
 #pragma once
 
 #include <optional>
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/vector_operations/scalar_executor.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/executor/scalar.hpp"
 
 #include <array>
 #include <functional>

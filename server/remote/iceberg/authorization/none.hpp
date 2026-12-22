@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/iceberg/catalog/rest/storage/iceberg_authorization.hpp"
+#include "server/remote/iceberg/authorization/authorization.hpp"
 
 namespace duckdb {
 

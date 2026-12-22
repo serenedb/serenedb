@@ -1,9 +1,9 @@
 
-#include "iresearch/optimizer/rule/conjunction_simplification.hpp"
+#include "server/optimizer/rule/conjunction_simplification.hpp"
 
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
 
 namespace duckdb {
 

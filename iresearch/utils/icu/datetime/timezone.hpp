@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <vector>
-#include "iresearch/icu/datetime/tz_data.hpp"
+#include "iresearch/utils/icu/datetime/tz_data.hpp"
 
 namespace duckdb {
 namespace datetime {

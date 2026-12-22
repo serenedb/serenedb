@@ -1,9 +1,9 @@
-#include "iresearch/execution/operator/aggregate/distinct_aggregate_data.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include "server/execution/aggregate/distinct_aggregate_data.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "iresearch/utils/algorithm.hpp"
 
 #include <absl/algorithm/container.h>
 

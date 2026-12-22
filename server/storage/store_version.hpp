@@ -20,24 +20,24 @@
 
 #pragma once
 
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/merge/key_merge.hpp>
-#include <iresearch/index/segment.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
-#include <iresearch/storage/statistics/distinct_statistics.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/lazy.hpp>
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/merge/key_merge.hpp"
+#include "iresearch/index/segment/segment.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/distinct.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 #include <memory>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "connector/file_manifest.h"
-#include "search/version_chain.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/storage/file_manifest.hpp"
+#include "server/storage/version_chain.hpp"
 
 namespace sdb::search {
 

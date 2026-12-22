@@ -1,7 +1,7 @@
-#include "iresearch/parquet/parquet_float16.hpp"
+#include "server/formats/parquet/float16.hpp"
 
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
 

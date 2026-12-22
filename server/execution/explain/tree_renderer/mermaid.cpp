@@ -1,15 +1,15 @@
-#include "iresearch/common/tree_renderer/mermaid_tree_renderer.hpp"
+#include "server/execution/explain/tree_renderer/mermaid.hpp"
 
 #include <utility>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
-#include "iresearch/execution/operator/join/physical_delim_join.hpp"
-#include "iresearch/execution/operator/scan/physical_positional_scan.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/parallel/pipeline.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/main/query_profiler.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/execution/aggregate/hash_aggregate.hpp"
+#include "server/execution/join/delim_join.hpp"
+#include "server/execution/scan/positional_scan.hpp"
+#include "server/execution/operator.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/session/profiler/query_profiler.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

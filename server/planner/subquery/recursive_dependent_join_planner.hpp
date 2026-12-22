@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/enums/join_type.hpp"
+#include "server/planner/join_type.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/optimizer/column_binding_replacer.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/common/reference_map.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/operator/visitor.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
 
 namespace duckdb {
 

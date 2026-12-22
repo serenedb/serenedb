@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/parse_info.hpp"
-#include "iresearch/parser/tableref.hpp"
+#include "server/parser/parsed_data/parse_info.hpp"
+#include "server/parser/tableref.hpp"
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 class Serializer;
 class Deserializer;

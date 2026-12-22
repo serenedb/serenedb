@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/highlight/memory_index.h"
+#include "server/function/search/highlight/memory_index.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/formats/hnsw/hnsw_bases.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "server/database/database.hpp"
+#include "server/database/runtime.hpp"
 
 namespace sdb::connector::highlight {
 

@@ -1,4 +1,4 @@
-#include "iresearch/postgres/storage/postgres_secret_storage.hpp"
+#include "server/remote/postgres/storage/secret_storage.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
@@ -7,18 +7,18 @@
 
 #include <string_view>
 
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/postgres/storage/postgres_catalog.hpp"
-#include "iresearch/postgres/storage/postgres_transaction.hpp"
-#include "iresearch/main/secret/secret.hpp"
-#include "iresearch/main/secret/secret_manager.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/serializer/binary_serializer.hpp"
-#include "iresearch/common/serializer/binary_deserializer.hpp"
-#include "iresearch/common/serializer/memory_stream.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "server/remote/postgres/storage/catalog.hpp"
+#include "server/remote/postgres/storage/transaction.hpp"
+#include "server/catalog/secret/secret.hpp"
+#include "server/catalog/secret/manager.hpp"
+#include "server/database/manager.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/catalog.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
 #include <atomic>
 
 namespace duckdb {

@@ -23,14 +23,14 @@
 
 #include <array>
 #include <cstring>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/utils/compression.hpp>
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/utils/compression/compression.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <random>
 #include <thread>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

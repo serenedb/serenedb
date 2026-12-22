@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "server/formats/multi_file/reader.hpp"
 #include <absl/synchronization/mutex.h>
 #include <utility>
-#include "iresearch/common/types/type_map.hpp"
-#include "iresearch/function/scalar/strftime_format.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/json/json_enums.hpp"
-#include "iresearch/json/json_reader_options.hpp"
-#include "iresearch/json/json_source.hpp"
-#include "iresearch/json/json_transform.hpp"
+#include "iresearch/types/type_map.hpp"
+#include "server/function/scalar/date/strftime_format.hpp"
+#include "server/function/table_function.hpp"
+#include "server/formats/json/enums.hpp"
+#include "server/formats/json/reader_options.hpp"
+#include "server/formats/json/source.hpp"
+#include "server/formats/json/transform.hpp"
 
 namespace duckdb {
 struct JSONStructureNode;

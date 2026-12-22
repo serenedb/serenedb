@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
-#include "iresearch/parser/peg/keyword_helper.hpp"
-#include "iresearch/parser/peg/matcher.hpp"
+#include "server/parser/peg/tokenizer/tokenizer.hpp"
+#include "server/parser/peg/keyword_helper/keyword_helper.hpp"
+#include "server/parser/peg/matcher/matcher.hpp"
 
 #include <absl/strings/match.h>
 

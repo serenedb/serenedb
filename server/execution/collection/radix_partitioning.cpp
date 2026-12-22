@@ -1,9 +1,9 @@
-#include "iresearch/common/radix_partitioning.hpp"
+#include "server/execution/collection/radix_partitioning.hpp"
 
-#include "iresearch/common/types/column/partitioned_column_data.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector_operations/binary_executor.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
+#include "server/execution/collection/partitioned_column_data.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "iresearch/vector/executor/unary.hpp"
 
 namespace duckdb {
 

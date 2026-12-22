@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/analysis/text/case/case.hpp"
+#include "iresearch/utils/icu/segment/case.hpp"
 
-#include <iresearch/icu/text/text_locale.hpp>
+#include "iresearch/utils/icu/locale.hpp"
 
 namespace irs::analysis::casing {
 

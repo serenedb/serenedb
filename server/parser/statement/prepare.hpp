@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/parser/sql_statement.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/parser/sql_statement.hpp"
 
 namespace duckdb {
 

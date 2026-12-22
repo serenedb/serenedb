@@ -1,4 +1,4 @@
-#include "iresearch/parser/parsed_data/create_foreign_data_wrapper_info.hpp"
+#include "server/parser/parsed_data/create_foreign_data_wrapper_info.hpp"
 
 namespace duckdb {
 

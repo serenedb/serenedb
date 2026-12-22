@@ -19,11 +19,11 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cmath>
-#include <iresearch/formats/ivf/quantizers/common.hpp>
+#include "iresearch/formats/ivf/quantizers/common.hpp"
 #include <random>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace irs::quantizers {
 namespace {

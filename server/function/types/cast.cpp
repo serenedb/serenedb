@@ -21,16 +21,16 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/operator/cast_operators.hpp>
-#include <iresearch/pg/types/cast.hpp>
-#include <iresearch/pg/types/geometric.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/pg/types/range.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "server/function/types/cast.hpp"
+#include "server/function/types/geometric.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/function/types/range.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <string>
 
 namespace irs::pg {

@@ -1,14 +1,14 @@
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/function/table/range.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/parser/tableref/subqueryref.hpp"
-#include "iresearch/parser/statement/multi_statement.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
+#include "server/parser/parser.hpp"
+#include "server/session/client_context.hpp"
+#include "server/function/table/range.hpp"
+#include "server/function/set.hpp"
+#include "server/parser/tableref/subquery.hpp"
+#include "server/parser/statement/multi.hpp"
+#include "server/parser/statement/select.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

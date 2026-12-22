@@ -1,12 +1,12 @@
-#include "iresearch/function/match_recognize.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/pattern_expression.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/tableref/match_recognize_ref.hpp"
+#include "server/function/match_recognize.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/pattern.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/tableref/match_recognize.hpp"
 
 #include <algorithm>
 

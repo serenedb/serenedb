@@ -1,14 +1,14 @@
-#include "iresearch/icu/datetime/calendar.hpp"
+#include "iresearch/utils/icu/datetime/calendar.hpp"
 
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/icu/datetime/grego.hpp"
-#include "iresearch/icu/datetime/coptic.hpp"
-#include "iresearch/icu/datetime/gregorian.hpp"
-#include "iresearch/icu/datetime/chinese.hpp"
-#include "iresearch/icu/datetime/hebrew.hpp"
-#include "iresearch/icu/datetime/islamic.hpp"
-#include "iresearch/icu/datetime/japanese.hpp"
-#include "iresearch/icu/datetime/persian.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/icu/datetime/grego.hpp"
+#include "iresearch/utils/icu/datetime/coptic.hpp"
+#include "iresearch/utils/icu/datetime/gregorian.hpp"
+#include "iresearch/utils/icu/datetime/chinese.hpp"
+#include "iresearch/utils/icu/datetime/hebrew.hpp"
+#include "iresearch/utils/icu/datetime/islamic.hpp"
+#include "iresearch/utils/icu/datetime/japanese.hpp"
+#include "iresearch/utils/icu/datetime/persian.hpp"
 
 #include <absl/strings/match.h>
 #include <chrono>

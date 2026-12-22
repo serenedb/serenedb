@@ -1,12 +1,12 @@
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/hugeint.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/types/decimal.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/hugeint_t.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "server/execution/expression/executor.hpp"
 #include "iresearch/function/scalar/operator_functions.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

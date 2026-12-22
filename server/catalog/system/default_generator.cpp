@@ -1,6 +1,6 @@
-#include "iresearch/catalog/default/default_generator.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_transaction.hpp"
+#include "server/catalog/system/default_generator.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/transaction.hpp"
 
 namespace duckdb {
 

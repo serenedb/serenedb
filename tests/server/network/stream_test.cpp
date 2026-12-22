@@ -25,8 +25,8 @@
 #include <unistd.h>
 
 #include <chrono>
-#include <iresearch/network/io_thread_pool.hpp>
-#include <iresearch/network/stream.hpp>
+#include "server/network/io_thread_pool.hpp"
+#include "server/network/stream.hpp"
 #include <thread>
 
 namespace irs::network {

@@ -33,15 +33,15 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/search/filters/automaton_filter.hpp"
-#include "iresearch/search/filters/levenshtein_filter.hpp"
-#include "iresearch/search/filters/prefix_filter.hpp"
-#include "iresearch/search/filters/range_filter.hpp"
-#include "iresearch/search/filters/regexp_filter.hpp"
-#include "iresearch/search/filters/term_filter.hpp"
-#include "iresearch/search/filters/wildcard_filter.hpp"
-#include "iresearch/utils/levenshtein_default_pdp.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/filters/automaton.hpp"
+#include "iresearch/search/filters/levenshtein.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/range.hpp"
+#include "iresearch/search/filters/regexp.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/filters/wildcard.hpp"
+#include "iresearch/utils/automaton/levenshtein_default_pdp.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

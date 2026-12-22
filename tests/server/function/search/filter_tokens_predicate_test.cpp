@@ -20,17 +20,17 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/analysis/filter_tokens_tokenizer.hpp>
-#include <iresearch/analysis/pipeline_tokenizer.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "iresearch/analysis/delimited_tokenizer.hpp"
+#include "iresearch/analysis/filter_tokens_tokenizer.hpp"
+#include "iresearch/analysis/pipeline_tokenizer.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <string>
 #include <vector>
 
-#include "connector/functions/sql_specs.h"
-#include "engine_context.h"
-#include "test_resources.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/server/function/search/sql_specs.hpp"
+#include "tests/server/engine_context.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace sdb::test {
 namespace {

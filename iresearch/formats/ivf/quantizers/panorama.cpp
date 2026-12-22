@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/core_functions/array_kernels.hpp>
+#include "iresearch/utils/distance/array_kernels.hpp"
 #include <limits>
 #include <optional>
 
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
-#include "iresearch/index/vector_distance.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::quantizers {
 namespace {

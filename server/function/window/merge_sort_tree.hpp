@@ -9,15 +9,15 @@
 #pragma once
 
 #include <array>
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/helper.hpp"
 #include <absl/synchronization/mutex.h>
 #include <utility>
-#include "iresearch/common/printer.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include <vector>
-#include "iresearch/common/vector_operations/aggregate_executor.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/function/aggregate/executor.hpp"
+#include "server/session/client_context.hpp"
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <thread>

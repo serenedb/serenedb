@@ -1,5 +1,5 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "iresearch/common/allocator.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 #include <vector>
 
 #include <algorithm>

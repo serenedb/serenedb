@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/optimizer/column_lifetime_analyzer.hpp>
-#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/planner/operator/logical_get.hpp>
+#include "server/optimizer/column_lifetime_analyzer.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/operator/get.hpp"
 
-#include "connector/scan/scan_bind.h"
-#include "connector/scan/scan_function.h"
+#include "server/execution/index_scan/bind.hpp"
+#include "server/execution/index_scan/function.hpp"
 
 namespace sdb::connector {
 namespace {

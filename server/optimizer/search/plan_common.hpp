@@ -23,16 +23,16 @@
 #include <absl/functional/any_invocable.h>
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/planner/expression.hpp>
-#include <iresearch/planner/expression/bound_columnref_expression.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include <optional>
 #include <utility>
 
-#include "catalog/entry/inverted_index.h"
-#include "connector/optimizer/plan_index.h"
-#include "connector/scan/scan_bind.h"
-#include "connector/search_filter_builder.hpp"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/optimizer/search/plan_index.hpp"
+#include "server/execution/index_scan/bind.hpp"
+#include "server/optimizer/search/filter_builder.hpp"
 
 namespace sdb::optimizer {
 

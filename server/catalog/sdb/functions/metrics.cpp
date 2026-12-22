@@ -1,6 +1,6 @@
-#include "iresearch/function/table/listing_function.hpp"
-#include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/main/profiler/metrics_manager.hpp"
+#include "server/function/table/listing_function.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
+#include "server/session/profiler/metrics_manager.hpp"
 
 namespace duckdb {
 namespace {

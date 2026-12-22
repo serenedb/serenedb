@@ -27,11 +27,11 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/typedefs.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/storage/object_cache.hpp>
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
 #include <limits>
 #include <optional>
 #include <string>
@@ -41,11 +41,11 @@
 #include "iresearch/formats/column/codecs/bytes/zstd.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/dictionary_cache.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_layout.hpp"
+#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
+#include "iresearch/formats/column/codecs/numeric/layout.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace irs::codecs::numeric {

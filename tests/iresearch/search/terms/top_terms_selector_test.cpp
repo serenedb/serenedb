@@ -21,18 +21,18 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cstdint>
-#include <iresearch/formats/empty_term_reader.hpp>
-#include <iresearch/index/field_meta.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/detail/collectors.hpp>
-#include <iresearch/search/detail/top_terms_selector.hpp>
-#include <iresearch/search/filters/filter.hpp>
-#include <iresearch/search/queries/multiterm_query.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/utils/down_cast.hpp>
+#include "tests/iresearch/formats/empty_term_reader.hpp"
+#include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/terms/top_terms_selector.hpp"
+#include "iresearch/search/filters/filter.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
-#include "index_dir.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

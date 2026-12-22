@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/operator/get.hpp"
 
 namespace duckdb {
 

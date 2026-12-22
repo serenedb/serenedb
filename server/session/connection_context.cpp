@@ -18,54 +18,54 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/connection_context.h"
+#include "server/session/connection_context.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/database_entry.hpp>
-#include <iresearch/catalog/catalog_entry/role_entry.hpp>
-#include <iresearch/catalog/catalog_search_path.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/execution/operator/helper/physical_set.hpp>
-#include <iresearch/formats/copy_from.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_data.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/network/io_thread_pool.hpp>
-#include <iresearch/parser/statement/discard_statement.hpp>
-#include <iresearch/planner/operator/logical_attach.hpp>
-#include <iresearch/planner/operator/logical_create.hpp>
-#include <iresearch/planner/operator/logical_discard.hpp>
-#include <iresearch/planner/operator/logical_execute.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/transaction/meta_transaction.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/database.hpp"
+#include "server/catalog/entry/role.hpp"
+#include "server/catalog/search_path.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/permissions.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/execution/command/set.hpp"
+#include "server/formats/copy/from.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_data.hpp"
+#include "server/database/config.hpp"
+#include "server/database/manager.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/network/io_thread_pool.hpp"
+#include "server/parser/statement/discard.hpp"
+#include "server/planner/operator/attach.hpp"
+#include "server/planner/operator/create.hpp"
+#include "server/planner/operator/discard.hpp"
+#include "server/planner/operator/execute.hpp"
+#include "server/database/runtime.hpp"
+#include "server/session/transaction/meta.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/static_strings.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
 
-#include "backup/backup_session.h"
-#include "backup/commit_gate.h"
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "connector/duckdb_copy_filesystem.h"
-#include "connector/iresearch_replacement_scan.h"
-#include "network/send_gate.h"
-#include "pg/catalog/oids.h"
-#include "pg/progress_registry.h"
+#include "server/storage/backup/session.hpp"
+#include "server/storage/backup/commit_gate.hpp"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/formats/copy/file_system.hpp"
+#include "server/planner/index/replacement_scan.hpp"
+#include "server/network/send_gate.hpp"
+#include "server/catalog/system/oids.hpp"
+#include "server/session/progress/registry.hpp"
 
 namespace sdb::pg {
 

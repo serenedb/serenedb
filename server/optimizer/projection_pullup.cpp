@@ -1,12 +1,12 @@
-#include "iresearch/optimizer/projection_pullup.hpp"
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_filter.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "server/optimizer/projection_pullup.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/optimizer/optimizer.hpp"
+#include "server/planner/binder.hpp"
 
 namespace duckdb {
 

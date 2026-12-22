@@ -28,7 +28,7 @@
 #include <vector>
 
 #include "iresearch/formats/ivf/quantizer.hpp"
-#include "iresearch/types.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs {

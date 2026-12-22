@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/multi_file/table_function_multi_file.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/function/replacement_scan.hpp"
-#include "iresearch/function/table_function.hpp"
+#include "server/formats/multi_file/table_function.hpp"
+#include "server/function/set.hpp"
+#include "server/function/replacement_scan.hpp"
+#include "server/function/table_function.hpp"
 
 namespace duckdb {
 

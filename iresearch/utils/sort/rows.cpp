@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/common/sorting/row_sort.hpp"
+#include "iresearch/utils/sort/rows.hpp"
 
 #include <array>
 #include <functional>
 #include <magic_enum/magic_enum.hpp>
 
-#include "iresearch/common/sorting/sort_key_range.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/utils/sort/key_range.hpp"
+#include "iresearch/vector/flat.hpp"
 
 namespace duckdb {
 

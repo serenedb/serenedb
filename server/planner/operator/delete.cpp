@@ -1,9 +1,9 @@
-#include "iresearch/planner/operator/logical_delete.hpp"
+#include "server/planner/operator/delete.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/database/config.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
+#include "server/planner/binder.hpp"
 
 #include <absl/strings/str_cat.h>
 

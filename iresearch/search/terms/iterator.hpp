@@ -27,10 +27,10 @@
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/search/detail/search_range.hpp"
-#include "iresearch/search/detail/term_predicate.hpp"
+#include "iresearch/search/filters/search_range.hpp"
+#include "iresearch/search/terms/predicate.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

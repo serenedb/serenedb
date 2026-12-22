@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/catalog/standard_entry.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/parser/parsed_data/create_collation_info.hpp"
+#include "server/catalog/standard_entry.hpp"
+#include "server/function/function.hpp"
+#include "server/parser/parsed_data/create_collation_info.hpp"
 
 namespace duckdb {
 

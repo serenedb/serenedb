@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/optimizer/optimizer_pass.hpp>
+#include "server/optimizer/pass.hpp"
 
 namespace duckdb {
 

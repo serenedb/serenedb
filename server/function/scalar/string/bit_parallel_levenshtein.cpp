@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/core_functions/scalar/bit_parallel_levenshtein.hpp"
+#include "server/function/scalar/string/bit_parallel_levenshtein.hpp"
 
-#include "iresearch/common/assert.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 
 namespace duckdb {
 

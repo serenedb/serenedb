@@ -1,7 +1,7 @@
-#include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
+#include "server/execution/aggregate/object.hpp"
 
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/window.hpp"
 
 namespace duckdb {
 

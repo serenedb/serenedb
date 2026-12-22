@@ -1,9 +1,9 @@
-#include "iresearch/parser/parsed_data/create_role_info.hpp"
+#include "server/parser/parsed_data/create_role_info.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "iresearch/types/value.hpp"
 
 namespace duckdb {
 

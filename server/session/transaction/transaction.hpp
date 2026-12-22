@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/transaction/transaction_data.hpp"
+#include "server/catalog/entry/sequence.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/session/transaction/data.hpp"
 #include <memory>
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
 class Catalog;

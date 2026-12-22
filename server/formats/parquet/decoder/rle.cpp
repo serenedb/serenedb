@@ -1,16 +1,16 @@
-#include "iresearch/parquet/decoder/rle_decoder.hpp"
+#include "server/formats/parquet/decoder/rle.hpp"
 
 #include <algorithm>
 #include <stdexcept>
 
-#include "iresearch/parquet/column_reader.hpp"
-#include "iresearch/parquet/parquet_reader.hpp"
-#include "iresearch/parquet/reader/templated_column_reader.hpp"
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/helper.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "server/formats/parquet/reader.hpp"
+#include "server/formats/parquet/reader/templated.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/helper.hpp"
 #include <memory>
-#include "iresearch/common/types.hpp"
-#include "iresearch/parquet/resizable_buffer.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
 
 namespace duckdb {
 class Vector;

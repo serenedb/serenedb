@@ -1,22 +1,22 @@
 #include <stdint.h>
 #include <utility>
 
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/immutable_strings.hpp"
-#include "iresearch/parquet/reader/list_column_reader.hpp"
-#include "iresearch/parquet/parquet_reader.hpp"
-#include "iresearch/parquet/column_reader.hpp"
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/validity_mask.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/immutable_strings.hpp"
+#include "server/formats/parquet/reader/list.hpp"
+#include "server/formats/parquet/reader.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/vector/vector.hpp"
 #include <memory>
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector_size.hpp"
-#include "iresearch/parquet/resizable_buffer.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/size.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
 
 namespace duckdb {
 struct ParquetColumnSchema;

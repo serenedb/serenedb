@@ -1,10 +1,10 @@
-#include "iresearch/execution/operator/helper/physical_external_resource.hpp"
+#include "server/execution/command/external_resource.hpp"
 
-#include "iresearch/execution/operator/helper/launch_external_resource.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/external_resources_manager.hpp"
+#include "server/execution/command/launch_external_resource.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "server/database/manager.hpp"
+#include "server/database/external_resources_manager.hpp"
 
 namespace duckdb {
 

@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <iresearch/planner/expression.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
+#include "server/planner/expression/expression.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 namespace sdb::connector {
 

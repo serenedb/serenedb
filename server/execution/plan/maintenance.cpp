@@ -1,12 +1,12 @@
-#include "iresearch/execution/operator/helper/physical_checkpoint.hpp"
-#include "iresearch/execution/operator/helper/physical_discard.hpp"
-#include "iresearch/execution/operator/helper/physical_execute_job.hpp"
-#include "iresearch/execution/operator/helper/physical_reindex.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_checkpoint.hpp"
-#include "iresearch/planner/operator/logical_discard.hpp"
-#include "iresearch/planner/operator/logical_execute_job.hpp"
-#include "iresearch/planner/operator/logical_reindex.hpp"
+#include "server/execution/command/checkpoint.hpp"
+#include "server/execution/command/discard.hpp"
+#include "server/execution/command/execute_job.hpp"
+#include "server/execution/command/reindex.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/checkpoint.hpp"
+#include "server/planner/operator/discard.hpp"
+#include "server/planner/operator/execute_job.hpp"
+#include "server/planner/operator/reindex.hpp"
 
 namespace duckdb {
 

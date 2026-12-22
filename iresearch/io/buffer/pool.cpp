@@ -1,12 +1,12 @@
-#include "iresearch/storage/buffer/buffer_pool.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/storage/block_allocator.hpp"
-#include "iresearch/storage/object_cache.hpp"
-#include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/io/buffer/block_allocator.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/io/buffer/temporary_memory_manager.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/optimization.h>

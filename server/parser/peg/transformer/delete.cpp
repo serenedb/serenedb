@@ -1,7 +1,7 @@
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/statement/delete_statement.hpp"
-#include "iresearch/parser/statement/multi_statement.hpp"
-#include "iresearch/parser/query_node/delete_query_node.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/delete.hpp"
+#include "server/parser/statement/multi.hpp"
+#include "server/parser/query_node/delete.hpp"
 
 namespace duckdb {
 

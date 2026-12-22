@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry/replication_lsn.h"
+#include "server/catalog/entry/replication_lsn.hpp"
 
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/utils/debug/assert.hpp"
 #include <utility>
 
 namespace sdb::catalog {

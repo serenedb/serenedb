@@ -20,39 +20,39 @@
 
 #pragma once
 
-#include <iresearch/analysis/classification_tokenizer.hpp>
-#include <iresearch/analysis/collation_tokenizer.hpp>
-#include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/analysis/filter_tokens_tokenizer.hpp>
-#include <iresearch/analysis/html_strip_tokenizer.hpp>
-#include <iresearch/analysis/icu_text_tokenizer.hpp>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/analysis/multi_delimited_tokenizer.hpp>
-#include <iresearch/analysis/nearest_neighbors_tokenizer.hpp>
-#include <iresearch/analysis/ngram_tokenizer.hpp>
-#include <iresearch/analysis/normalizing_tokenizer.hpp>
-#include <iresearch/analysis/path_hierarchy_tokenizer.hpp>
-#include <iresearch/analysis/pattern_tokenizer.hpp>
-#include <iresearch/analysis/pipeline_tokenizer.hpp>
-#include <iresearch/analysis/shingle_tokenizer.hpp>
-#include <iresearch/analysis/solr_synonyms_tokenizer.hpp>
-#include <iresearch/analysis/sparse_ngram_tokenizer.hpp>
-#include <iresearch/analysis/split_by_non_alpha_tokenizer.hpp>
-#include <iresearch/analysis/sql_tokenizer.hpp>
-#include <iresearch/analysis/stemming_tokenizer.hpp>
-#include <iresearch/analysis/stopwords_tokenizer.hpp>
-#include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/analysis/union_tokenizer.hpp>
-#include <iresearch/analysis/wildcard_tokenizer.hpp>
-#include <iresearch/analysis/wordnet_synonyms_tokenizer.hpp>
-#include <iresearch/index/norm.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/type_id.hpp>
+#include "iresearch/analysis/classification_tokenizer.hpp"
+#include "iresearch/analysis/collation_tokenizer.hpp"
+#include "iresearch/analysis/delimited_tokenizer.hpp"
+#include "iresearch/analysis/filter_tokens_tokenizer.hpp"
+#include "iresearch/analysis/html_strip_tokenizer.hpp"
+#include "iresearch/analysis/icu_text_tokenizer.hpp"
+#include "iresearch/analysis/keyword_tokenizer.hpp"
+#include "iresearch/analysis/multi_delimited_tokenizer.hpp"
+#include "iresearch/analysis/nearest_neighbors_tokenizer.hpp"
+#include "iresearch/analysis/ngram_tokenizer.hpp"
+#include "iresearch/analysis/normalizing_tokenizer.hpp"
+#include "iresearch/analysis/path_hierarchy_tokenizer.hpp"
+#include "iresearch/analysis/pattern_tokenizer.hpp"
+#include "iresearch/analysis/pipeline_tokenizer.hpp"
+#include "iresearch/analysis/shingle_tokenizer.hpp"
+#include "iresearch/analysis/solr_synonyms_tokenizer.hpp"
+#include "iresearch/analysis/sparse_ngram_tokenizer.hpp"
+#include "iresearch/analysis/split_by_non_alpha_tokenizer.hpp"
+#include "iresearch/analysis/sql_tokenizer.hpp"
+#include "iresearch/analysis/stemming_tokenizer.hpp"
+#include "iresearch/analysis/stopwords_tokenizer.hpp"
+#include "iresearch/analysis/text_tokenizer.hpp"
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/analysis/union_tokenizer.hpp"
+#include "iresearch/analysis/wildcard_tokenizer.hpp"
+#include "iresearch/analysis/wordnet_synonyms_tokenizer.hpp"
+#include "iresearch/index/norm.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/type_id.hpp"
 #include <variant>
 
-#include "pg/geo_tokenizer_options.h"
-#include "pg/option_help.h"
+#include "server/catalog/tokenizer/geo_options.hpp"
+#include "server/catalog/tokenizer/option_help.hpp"
 
 namespace sdb::pg::tokenizer_options {
 

@@ -26,11 +26,11 @@
 #include <utility>
 
 #include "iresearch/search/count/root.hpp"
-#include "iresearch/search/detail/fold_reach.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
+#include "iresearch/search/bitset/fold_reach.hpp"
+#include "iresearch/search/queries/boolean.hpp"
 #include "iresearch/search/queries/term_state.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::count {
 

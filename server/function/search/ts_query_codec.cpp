@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_query_codec.h"
+#include "server/function/search/ts_query_codec.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -29,37 +29,37 @@
 #include <charconv>
 #include <cmath>
 #include <exception>
-#include <iresearch/catalog/default/default_types.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/logical_type_info.hpp>
-#include <iresearch/common/number_text.hpp>
-#include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/expression/cast_expression.hpp>
-#include <iresearch/parser/expression/constant_expression.hpp>
-#include <iresearch/parser/expression/function_expression.hpp>
-#include <iresearch/parser/expression/operator_expression.hpp>
-#include <iresearch/parser/expression/type_expression.hpp>
-#include <iresearch/parser/keyword_helper.hpp>
-#include <iresearch/parser/parser.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/expression_binder/constant_binder.hpp>
-#include <iresearch/planner/expression_iterator.hpp>
-#include <iresearch/search/filters/phrase_filter.hpp>
-#include <iresearch/search/scorers/unscored.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/catalog/system/default_types.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/logical_type_info.hpp"
+#include "iresearch/types/number_text.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/operator.hpp"
+#include "server/parser/expression/type.hpp"
+#include "server/parser/keyword_helper.hpp"
+#include "server/parser/parser.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression_binder/constant.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/scorers/unscored.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <limits>
 #include <span>
 
-#include "connector/functions/search.h"
-#include "connector/functions/ts_common.hpp"
+#include "server/function/search/search.hpp"
+#include "server/function/search/ts_common.hpp"
 
 namespace sdb::connector {
 

@@ -21,12 +21,12 @@
 #pragma once
 
 #include <cmath>
-#include <iresearch/common/enums/order_type.hpp>
-#include <iresearch/index/column_info.hpp>
-#include <iresearch/planner/expression.hpp>
-#include <iresearch/search/filters/filter.hpp>
-#include <iresearch/types.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "iresearch/utils/sort/order_type.hpp"
+#include "iresearch/index/column_info.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "iresearch/search/filters/filter.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include <limits>
 #include <memory>
 #include <vector>

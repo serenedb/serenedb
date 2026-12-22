@@ -27,10 +27,10 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
-#include <iresearch/storage/statistics/stats_writer.hpp>
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/writer.hpp"
 #include <limits>
 #include <numeric>
 #include <span>
@@ -39,8 +39,8 @@
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/numeric/bitpacking_blocks.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::codecs::numeric {
 

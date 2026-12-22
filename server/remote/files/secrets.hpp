@@ -23,9 +23,9 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/secret/secret_manager.hpp>
+#include "server/function/built_in_functions.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/secret/manager.hpp"
 #include <string_view>
 
 namespace irs::httpfs {

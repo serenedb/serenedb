@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/serializer/encoding_util.hpp"
-#include "iresearch/formats/byte_cursor.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
+#include "server/formats/byte_cursor.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <cstring>

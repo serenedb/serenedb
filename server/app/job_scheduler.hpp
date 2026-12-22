@@ -23,20 +23,20 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <iresearch/catalog/catalog_search_path.hpp>
-#include <iresearch/catalog/job_schedule.hpp>
-#include <iresearch/catalog/schema_info.hpp>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/identifier.hpp>
-#include <iresearch/common/optional_ptr.hpp>
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/main/attached_database.hpp>
+#include "server/catalog/search_path.hpp"
+#include "server/catalog/job_schedule.hpp"
+#include "server/catalog/schema_info.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "server/database/attached_database.hpp"
 #include <memory>
 #include <string>
 #include <vector>
 #include <yaclib/algo/wait_group.hpp>
 
-#include "utils/run_history.h"
+#include "server/app/run_history.hpp"
 
 namespace duckdb {
 

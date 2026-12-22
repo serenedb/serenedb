@@ -23,25 +23,25 @@
 #include <absl/functional/function_ref.h>
 
 #include <atomic>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/manager.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "catalog/base_catalog.h"
-#include "catalog/database_directory.h"
-#include "catalog/entry/foreign_server.h"
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "catalog/entry/subscription.h"
-#include "catalog/snapshot.h"
-#include "utils/lockfile.h"
+#include "server/catalog/store/base_catalog.hpp"
+#include "server/catalog/store/database_directory.hpp"
+#include "server/catalog/entry/foreign_server.hpp"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/entry/subscription.hpp"
+#include "server/catalog/store/snapshot.hpp"
+#include "server/app/lockfile.hpp"
 
 namespace duckdb {
 

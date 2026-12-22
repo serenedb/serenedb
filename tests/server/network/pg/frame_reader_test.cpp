@@ -23,9 +23,9 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/common/message_buffer.hpp>
-#include <iresearch/pg/frame_reader.hpp>
-#include <iresearch/pg/protocol.hpp>
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "server/network/pg/frame_reader.hpp"
+#include "server/network/pg/protocol.hpp"
 #include <string>
 #include <string_view>
 

@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/common/enums/ordinality_request_type.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/table_filter_set.hpp"
-#include "iresearch/planner/tableref/bound_at_clause.hpp"
-#include "iresearch/common/extra_operator_info.hpp"
+#include "server/function/table_function.hpp"
+#include "server/parser/ordinality_request_type.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/filter/set.hpp"
+#include "server/planner/tableref/at_clause.hpp"
+#include "server/planner/extra_operator_info.hpp"
 
-#include "iresearch/storage/table/row_group_order_options.hpp"
+#include "server/execution/scan/row_group_order_options.hpp"
 
 namespace duckdb {
 class TableCatalogEntry;

@@ -8,7 +8,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "iresearch/icu/text/text_data.hpp"
+#include "iresearch/utils/icu/data.hpp"
 
 namespace duckdb {
 namespace text {

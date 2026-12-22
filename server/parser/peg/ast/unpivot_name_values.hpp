@@ -1,7 +1,7 @@
 #pragma once
-#include "iresearch/parser/tableref/pivotref.hpp"
+#include "server/parser/tableref/pivot.hpp"
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 struct UnpivotNameValues {
 	std::vector<Identifier> unpivot_names;

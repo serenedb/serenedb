@@ -18,16 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/shapefile.hpp"
+#include "server/formats/shapefile.hpp"
 
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <climits>
-#include <iresearch/common/file_open_flags.hpp>
+#include "iresearch/io/files/open_flags.hpp"
 
-#include "iresearch/utils/pg/errcodes.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::shapefile {

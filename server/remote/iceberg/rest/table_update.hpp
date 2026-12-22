@@ -2,17 +2,17 @@
 
 #include <vector>
 #include <string>
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/value.hpp"
 
-#include "iresearch/iceberg/catalog/rest/api/iceberg_table_update.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_table_requirement.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
-#include "iresearch/iceberg/core/metadata/partition/iceberg_partition_spec.hpp"
-#include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
-#include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
-#include "iresearch/iceberg/core/metadata/sort/iceberg_sort_order.hpp"
+#include "server/remote/iceberg/rest/metadata_update.hpp"
+#include "server/remote/iceberg/rest/table_requirement.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
+#include "server/remote/iceberg/metadata/partition_spec.hpp"
+#include "server/remote/iceberg/metadata/table_schema.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
+#include "server/remote/iceberg/metadata/snapshot.hpp"
+#include "server/remote/iceberg/metadata/sort_order.hpp"
 
 namespace duckdb {
 

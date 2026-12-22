@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/formats/byte_escaper.hpp"
-#include "iresearch/formats/csv_encoder.hpp"
-#include "iresearch/formats/text_rows.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
+#include "server/formats/csv/encoder.hpp"
+#include "server/formats/rows/writer.hpp"
 
 #include <string_view>
 

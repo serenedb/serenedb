@@ -6,15 +6,15 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "iresearch/planner/filter/table_filter_functions.hpp"
+#include "server/planner/filter/functions.hpp"
 #include <absl/strings/str_cat.h>
-#include "iresearch/planner/filter/table_filter_function_helpers.hpp"
+#include "server/planner/filter/function_helpers.hpp"
 
-#include "iresearch/execution/expression_executor_state.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/filter/zonemap_checker.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "iresearch/formats/column/zonemap_checker.hpp"
 
 namespace duckdb {
 

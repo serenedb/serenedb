@@ -1,24 +1,24 @@
-#include "iresearch/optimizer/grouping_sets_optimizer.hpp"
+#include "server/optimizer/grouping_sets.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include "iresearch/utils/algorithm.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
-#include "iresearch/function/function_binder.hpp"
-#include "iresearch/function/scalar/generic_common.hpp"
-#include "iresearch/optimizer/aggregate_rewrite_helper.hpp"
-#include "iresearch/function/builtin_function_lookup.hpp"
-#include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/operator/logical_aggregate.hpp"
-#include "iresearch/planner/operator/logical_cteref.hpp"
-#include "iresearch/planner/operator/logical_materialized_cte.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
-#include "iresearch/planner/operator/logical_set_operation.hpp"
+#include "server/function/binder.hpp"
+#include "server/function/scalar/generic/common.hpp"
+#include "server/optimizer/aggregate_rewrite_helper.hpp"
+#include "server/function/builtin_function_lookup.hpp"
+#include "server/optimizer/optimizer.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/materialized_cte.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/set_operation.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

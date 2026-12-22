@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/catalog/standard_entry.hpp"
+#include "server/catalog/standard_entry.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/parser/parsed_data/create_sequence_info.hpp"
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
-#include "iresearch/parser/parsed_data/alter_sequence_info.hpp"
+#include "server/parser/parsed_data/create_sequence_info.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
+#include "server/parser/parsed_data/alter_sequence_info.hpp"
 #include <optional>
 #include "iresearch/utils/containers/node_hash_map.hpp"
 

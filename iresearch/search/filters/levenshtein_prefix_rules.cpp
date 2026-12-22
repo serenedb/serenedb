@@ -25,14 +25,14 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/search/filters/boolean_filter.hpp"
+#include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/common.hpp"
-#include "iresearch/search/filters/filter_optimizer.hpp"
-#include "iresearch/search/filters/levenshtein_filter.hpp"
-#include "iresearch/search/filters/prefix_filter.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/filters/levenshtein.hpp"
+#include "iresearch/search/filters/prefix.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs::optimizer {
 namespace {

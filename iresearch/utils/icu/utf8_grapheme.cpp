@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/utf8_grapheme.hpp"
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
 
 #include <absl/algorithm/container.h>
 

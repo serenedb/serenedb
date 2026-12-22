@@ -20,18 +20,18 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/parquet/parquet_dbp_decoder.hpp>
-#include <iresearch/parquet/parquet_dbp_encoder.hpp>
-#include <iresearch/parquet/parquet_rle_bp_decoder.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "server/formats/parquet/encoding/dbp_decoder.hpp"
+#include "server/formats/parquet/encoding/dbp_encoder.hpp"
+#include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
 #include <limits>
 #include <random>
 #include <type_traits>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/execution/operator/join/physical_comparison_join.hpp"
+#include "server/execution/join/comparison_join.hpp"
 
 namespace duckdb {
 

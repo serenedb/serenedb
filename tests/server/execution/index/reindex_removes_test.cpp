@@ -22,15 +22,15 @@
 
 #include <cstdint>
 #include <initializer_list>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/struct_vector.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/index_utils.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/database/engine.hpp"
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/index/compaction_policy.hpp"
 #include <limits>
 #include <roaring/roaring.hh>
 #include <set>
@@ -39,9 +39,9 @@
 #include <utility>
 #include <vector>
 
-#include "../search_test_utils.h"
-#include "connector/reindex_removes.h"
-#include "connector/view_fast_path.h"
+#include "tests/server/storage/test_utils.hpp"
+#include "server/execution/index/reindex_removes.hpp"
+#include "server/planner/index/view_fast_path.hpp"
 #include "gtest/gtest.h"
 
 namespace {

@@ -1,4 +1,4 @@
-#include "iresearch/parser/statement/multi_statement.hpp"
+#include "server/parser/statement/multi.hpp"
 
 #include <absl/strings/str_join.h>
 

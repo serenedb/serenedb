@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "constant_score.hpp"
+#include "iresearch/search/scorers/constant_score.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/search/detail/scale_score.hpp"
+#include "iresearch/search/scorers/scale_score.hpp"
 #include "iresearch/search/explain/factors.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace irs {
 

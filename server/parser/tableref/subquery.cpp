@@ -1,9 +1,9 @@
-#include "iresearch/parser/tableref/subqueryref.hpp"
+#include "server/parser/tableref/subquery.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

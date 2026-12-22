@@ -20,27 +20,27 @@
 
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/enums/compression_type.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/planner/expression/bound_comparison_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/storage/statistics/numeric_stats.hpp>
+#include "iresearch/utils/compression/type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "server/session/connection.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/state.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "formats/column/support/flushed_blocks.hpp"
-#include "host.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/support/flushed_blocks.hpp"
+#include "tests/iresearch/host.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace sdb::test {
 namespace {

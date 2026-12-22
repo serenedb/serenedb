@@ -21,11 +21,11 @@
 #pragma once
 
 #include <cstddef>
-#include <iresearch/index/merge/merge_executor.hpp>
-#include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/main/client_config.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/storage/merge_executor.hpp"
+#include "iresearch/index/merge/plan.hpp"
+#include "server/session/client_config.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/runtime.hpp"
 
 namespace sdb::test {
 

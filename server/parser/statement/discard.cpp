@@ -1,4 +1,4 @@
-#include "iresearch/parser/statement/discard_statement.hpp"
+#include "server/parser/statement/discard.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>

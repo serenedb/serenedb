@@ -1,8 +1,8 @@
-#include "iresearch/json/json_common.hpp"
-#include "iresearch/json/json_functions.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/function/table_function.hpp"
+#include "iresearch/utils/json/common.hpp"
+#include "server/function/scalar/json/functions.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/function/table_function.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

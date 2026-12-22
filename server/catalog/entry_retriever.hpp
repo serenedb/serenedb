@@ -10,15 +10,15 @@
 
 #include <absl/functional/function_ref.h>
 #include <functional>
-#include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/common/enums/on_entry_not_found.hpp"
-#include "iresearch/common/exception.hpp"
+#include "server/catalog/type.hpp"
+#include "server/catalog/on_entry_not_found.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include <string>
 #include <string_view>
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/catalog/entry_lookup_info.hpp"
-#include "iresearch/catalog/permissions.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/search_path.hpp"
+#include "server/catalog/entry_lookup_info.hpp"
+#include "server/catalog/permissions.hpp"
 
 namespace duckdb {
 

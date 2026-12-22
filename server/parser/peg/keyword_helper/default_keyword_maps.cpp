@@ -1,5 +1,5 @@
-#include "iresearch/parser/peg/keyword_helper/default_keyword_maps.hpp"
-#include "iresearch/parser/peg/matcher.hpp"
+#include "server/parser/peg/keyword_helper/default_keyword_maps.hpp"
+#include "server/parser/peg/matcher/matcher.hpp"
 
 namespace duckdb {
 

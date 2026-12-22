@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
 

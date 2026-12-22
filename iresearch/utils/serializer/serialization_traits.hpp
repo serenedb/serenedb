@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <atomic>
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 #include <vector>
 #include <map>
 #include "iresearch/utils/containers/node_hash_map.hpp"
@@ -11,11 +11,11 @@
 #include <set>
 #include <memory>
 #include <queue>
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/optionally_owned_ptr.hpp"
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/optionally_owned_ptr.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include <optional>
-#include "iresearch/common/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 
 namespace duckdb {
 

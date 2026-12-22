@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/query_location.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/function/function_set_base.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/function/function.hpp"
+#include "server/function/set_base.hpp"
 
 #include <absl/strings/match.h>
 

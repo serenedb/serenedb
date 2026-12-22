@@ -23,7 +23,7 @@
 #include <bitset>
 #include <cstdint>
 #include <functional>
-#include <iresearch/analysis/tokenizer.hpp>
+#include "iresearch/analysis/tokenizer.hpp"
 #include <optional>
 #include <span>
 #include <string>

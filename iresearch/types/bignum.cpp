@@ -1,9 +1,9 @@
-#include "iresearch/common/bignum.hpp"
-#include "iresearch/common/types/bignum.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/types/bignum_t.hpp"
+#include "iresearch/types/bignum.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

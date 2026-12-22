@@ -1,11 +1,11 @@
-#include "iresearch/parquet/reader/decimal_column_reader.hpp"
+#include "server/formats/parquet/reader/decimal.hpp"
 
 #include <memory>
 #include <cmath>
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {

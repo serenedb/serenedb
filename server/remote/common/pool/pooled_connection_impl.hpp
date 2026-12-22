@@ -2,10 +2,10 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/database_connector/pool/pooled_connection.hpp"
+#include "server/remote/common/pool/pooled_connection.hpp"
 
-#include "iresearch/database_connector/pool/connection_pool.hpp"
-#include "iresearch/database_connector/pool/pool_exception.hpp"
+#include "server/remote/common/pool/connection_pool.hpp"
+#include "server/remote/common/pool/exception.hpp"
 
 namespace dbconnector {
 namespace pool {

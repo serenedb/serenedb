@@ -2,8 +2,8 @@
 
 #include <string>
 #include <optional>
-#include "iresearch/common/named_parameter_map.hpp"
-#include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_lookup.hpp"
+#include "server/function/named_parameter_map.hpp"
+#include "server/remote/iceberg/planning/snapshot_lookup.hpp"
 
 namespace duckdb {
 

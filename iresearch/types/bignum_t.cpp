@@ -1,6 +1,6 @@
-#include "iresearch/common/bignum.hpp"
-#include "iresearch/common/types/bignum.hpp"
-#include "iresearch/common/printer.hpp"
+#include "iresearch/types/bignum_t.hpp"
+#include "iresearch/types/bignum.hpp"
+#include "iresearch/utils/system/printer.hpp"
 #include <string>
 
 #include <absl/strings/str_cat.h>

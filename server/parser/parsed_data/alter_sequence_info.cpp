@@ -1,4 +1,4 @@
-#include "iresearch/parser/parsed_data/alter_sequence_info.hpp"
+#include "server/parser/parsed_data/alter_sequence_info.hpp"
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {

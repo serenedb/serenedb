@@ -29,7 +29,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::containers {

@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "drain_gate.h"
+#include "server/session/drain_gate.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/utils/debug/assert.hpp"
 #include <utility>
 
 namespace sdb::utils {

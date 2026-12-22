@@ -1,8 +1,8 @@
-#include "iresearch/common/serializer/buffered_file_writer.hpp"
+#include "iresearch/io/files/buffered_file_writer.hpp"
 
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 #include <absl/crc/crc32c.h>
 #include <cstring>

@@ -1,9 +1,9 @@
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
+#include "iresearch/vector/vector.hpp"
 #include "iresearch/function/scalar/compressed_materialization_functions.hpp"
-#include "iresearch/function/scalar/compressed_materialization_utils.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "server/function/scalar/compressed_materialization/utils.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 namespace duckdb {
 

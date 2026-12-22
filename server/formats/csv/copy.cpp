@@ -18,32 +18,32 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_pg_text_copy.h"
+#include "server/formats/csv/copy.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/formats/copy_encoding.hpp>
-#include <iresearch/formats/copy_from.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/copy_function.hpp>
-#include <iresearch/function/table/read_csv.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/parsed_data/create_copy_function_info.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/transaction.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/formats/copy/encoding.hpp"
+#include "server/formats/copy/from.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/copy_function.hpp"
+#include "server/formats/csv/read_csv.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/parsed_data/create_copy_function_info.hpp"
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "connector/copy_to_file.h"
-#include "connector/duckdb_copy_filesystem.h"
-#include "pg/connection_context.h"
-#include "server/utils/message_buffer.h"
+#include "server/formats/copy/to_file.hpp"
+#include "server/formats/copy/file_system.hpp"
+#include "server/session/connection_context.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace sdb::connector {
 namespace {

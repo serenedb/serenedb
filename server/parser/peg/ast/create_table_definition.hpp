@@ -1,12 +1,12 @@
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include <optional>
-#include "iresearch/parser/column_list.hpp"
-#include "iresearch/parser/constraint.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/result_modifier.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
+#include "server/parser/column_list.hpp"
+#include "server/parser/constraint.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/result_modifier.hpp"
+#include "server/parser/statement/select.hpp"
 
 namespace duckdb {
 struct CreateTableDefinition {

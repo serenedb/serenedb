@@ -20,16 +20,16 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/selection.hpp"
 #include <memory>
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::column_internal {
 

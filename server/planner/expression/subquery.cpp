@@ -1,7 +1,7 @@
-#include "iresearch/planner/expression/bound_subquery_expression.hpp"
+#include "server/planner/expression/subquery.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 

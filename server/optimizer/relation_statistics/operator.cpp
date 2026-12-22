@@ -1,7 +1,7 @@
-#include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
+#include "server/optimizer/relation_statistics/helper.hpp"
 
-#include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/planner/operator/list.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "server/planner/operator/list.hpp"
 
 namespace duckdb {
 

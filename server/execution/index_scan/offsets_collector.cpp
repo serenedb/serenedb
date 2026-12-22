@@ -18,18 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/offsets_collector.hpp"
+#include "server/execution/index_scan/offsets_collector.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/overload.h>
 
 #include <algorithm>
-#include <iresearch/search/queries/multiterm_state.hpp>
-#include <iresearch/search/queries/ngram_similarity_query.hpp>
-#include <iresearch/search/queries/phrase_query.hpp>
-#include <iresearch/search/queries/phrase_state.hpp>
-#include <iresearch/search/queries/term_state.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
+#include "iresearch/search/queries/multiterm_state.hpp"
+#include "iresearch/search/queries/ngram_similarity.hpp"
+#include "iresearch/search/queries/phrase.hpp"
+#include "iresearch/search/queries/phrase_state.hpp"
+#include "iresearch/search/queries/term_state.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include <span>
 
 namespace sdb::connector {

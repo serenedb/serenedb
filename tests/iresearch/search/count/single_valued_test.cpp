@@ -20,21 +20,21 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/search/count/make.hpp>
-#include <iresearch/search/count/root.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/granular_range_filter.hpp>
-#include <iresearch/search/queries/docs_mask_query.hpp>
-#include <iresearch/utils/numeric_utils.hpp>
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/search/count/make.hpp"
+#include "iresearch/search/count/root.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/granular_range.hpp"
+#include "iresearch/search/queries/docs_mask.hpp"
+#include "iresearch/analysis/numeric_term_encoding.hpp"
 #include <iterator>
 #include <memory>
 #include <vector>
 
-#include "filter_test_case_base.hpp"
-#include "index/index_tests.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

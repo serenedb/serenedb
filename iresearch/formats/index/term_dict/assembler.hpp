@@ -23,15 +23,15 @@
 #include <cstdint>
 
 #include "iresearch/formats/basic_term_reader.hpp"
-#include "iresearch/formats/index/term_dict_block_writer.hpp"
-#include "iresearch/formats/index/term_dict_records.hpp"
+#include "iresearch/formats/index/term_dict/block_writer.hpp"
+#include "iresearch/formats/index/term_dict/records.hpp"
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/field_meta.hpp"
-#include "iresearch/index/index_features.hpp"
+#include "iresearch/index/features.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs::term_dict {
 

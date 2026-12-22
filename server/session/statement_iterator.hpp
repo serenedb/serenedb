@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/profiler.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/system/profiler.hpp"
 #include <memory>
 #include <vector>
-#include "iresearch/main/parse_iterator.hpp"
+#include "server/session/parse_iterator.hpp"
 
 namespace duckdb {
 class ClientContext;

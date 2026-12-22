@@ -1,15 +1,15 @@
-#include "iresearch/duckdb.hpp"
+#include "server/database/engine.hpp"
 
-#include "iresearch/json/json_common.hpp"
-#include "iresearch/json/json_functions.hpp"
+#include "iresearch/utils/json/common.hpp"
+#include "server/function/scalar/json/functions.hpp"
 
-#include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
-#include "iresearch/catalog/default/default_functions.hpp"
-#include "iresearch/function/copy_function.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/main/builtins.hpp"
+#include "server/catalog/entry/macro.hpp"
+#include "server/catalog/system/default_functions.hpp"
+#include "server/function/copy_function.hpp"
+#include "server/database/database.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/database/builtins.hpp"
 
 namespace duckdb {
 

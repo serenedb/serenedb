@@ -1,7 +1,7 @@
-#include "iresearch/main/result_set_manager.hpp"
+#include "server/session/result/set_manager.hpp"
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
 
 namespace duckdb {
 

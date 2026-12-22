@@ -1,11 +1,11 @@
-#include "iresearch/execution/operator/join/physical_blockwise_nl_join.hpp"
+#include "server/execution/join/blockwise_nl_join.hpp"
 
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/execution/operator/join/outer_join_marker.hpp"
-#include "iresearch/execution/operator/join/physical_comparison_join.hpp"
-#include "iresearch/execution/operator/join/physical_cross_product.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/join/outer_join_marker.hpp"
+#include "server/execution/join/comparison_join.hpp"
+#include "server/execution/join/cross_product.hpp"
 #include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {

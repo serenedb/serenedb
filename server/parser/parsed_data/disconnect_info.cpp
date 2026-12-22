@@ -1,4 +1,4 @@
-#include "iresearch/parser/parsed_data/disconnect_info.hpp"
+#include "server/parser/parsed_data/disconnect_info.hpp"
 
 namespace duckdb {
 

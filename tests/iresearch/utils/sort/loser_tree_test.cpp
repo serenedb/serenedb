@@ -27,8 +27,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/sorting/loser_tree.hpp>
-#include <iresearch/index/iterators.hpp>
+#include "iresearch/utils/sort/loser_tree.hpp"
+#include "iresearch/index/iterators.hpp"
 #include <limits>
 #include <random>
 #include <vector>

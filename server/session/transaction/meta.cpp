@@ -1,14 +1,14 @@
-#include "iresearch/transaction/meta_transaction.hpp"
+#include "server/session/transaction/meta.hpp"
 
-#include "iresearch/common/exception/transaction_exception.hpp"
+#include "iresearch/utils/error/transaction_exception.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/transaction/transaction_manager.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/secret/secret_storage.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "server/database/manager.hpp"
+#include "server/session/transaction/manager.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/secret/storage.hpp"
 #include <mutex>
 
 namespace duckdb {

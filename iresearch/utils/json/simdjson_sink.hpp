@@ -26,15 +26,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
 
-#include "server/utils/json_builder.h"
+#include "iresearch/utils/json/builder.hpp"
 
 namespace sdb::utils {
 

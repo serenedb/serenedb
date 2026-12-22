@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/analysis/text/dict/stem_cache.hpp"
+#include "iresearch/analysis/dict/stem_cache.hpp"
 
 #include <libstemmer.h>
 

@@ -20,18 +20,18 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/entry/sequence.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <optional>
 
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/connection_context.h"
+#include "server/catalog/system/builtin.hpp"
+#include "server/catalog/system/function_registry.hpp"
+#include "server/catalog/system/lookup.hpp"
+#include "server/session/connection_context.hpp"
 
 using irs::pg::OID;
 

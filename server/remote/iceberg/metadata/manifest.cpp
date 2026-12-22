@@ -1,17 +1,17 @@
-#include "iresearch/iceberg/core/metadata/partition/iceberg_partition_constants.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_avro_codec.hpp"
+#include "server/remote/iceberg/metadata/partition_constants.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
+#include "server/remote/iceberg/metadata/avro_codec.hpp"
 
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
-#include "iresearch/iceberg/catalog/rest/iceberg_table_set.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_create_table_request.hpp"
-#include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
-#include "iresearch/iceberg/core/expression/iceberg_value.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
+#include "server/remote/iceberg/catalog/table_set.hpp"
+#include "server/remote/iceberg/rest/create_table_request.hpp"
+#include "server/remote/iceberg/rest/catalog_utils.hpp"
+#include "server/remote/iceberg/expression/value.hpp"
+#include "server/remote/iceberg/catalog/table.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>

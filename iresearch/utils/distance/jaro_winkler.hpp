@@ -25,7 +25,7 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs {
 

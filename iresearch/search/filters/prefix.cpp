@@ -20,7 +20,7 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "prefix_filter.hpp"
+#include "iresearch/search/filters/prefix.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -31,12 +31,12 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/multiterm_collector.hpp"
-#include "iresearch/search/detail/term_iterator.hpp"
-#include "iresearch/search/filters/all_filter.hpp"
-#include "iresearch/search/filters/filter_visitor.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/terms/multiterm_collector.hpp"
+#include "iresearch/search/terms/iterator.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/visitor.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {

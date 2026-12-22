@@ -18,16 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/store_replay.h"
+#include "server/storage/store_replay.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/common/vector_size.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/vector/size.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <utility>
 
-#include "search/store.h"
+#include "server/storage/store.hpp"
 
 namespace sdb::search {
 namespace {

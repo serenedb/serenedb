@@ -20,21 +20,21 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/search/detail/term_acceptor.hpp>
-#include <iresearch/search/detail/term_iterator.hpp>
-#include <iresearch/search/detail/term_predicate.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/automaton_filter.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/levenshtein_filter.hpp>
-#include <iresearch/search/filters/prefix_filter.hpp>
-#include <iresearch/search/filters/range_filter.hpp>
-#include <iresearch/search/filters/regexp_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/filters/wildcard_filter.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
-#include <iresearch/utils/regexp_utils.hpp>
-#include <iresearch/utils/wildcard_utils.hpp>
+#include "iresearch/search/terms/acceptor.hpp"
+#include "iresearch/search/terms/iterator.hpp"
+#include "iresearch/search/terms/predicate.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/automaton.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/levenshtein.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/range.hpp"
+#include "iresearch/search/filters/regexp.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/filters/wildcard.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/automaton/regexp_utils.hpp"
+#include "iresearch/utils/automaton/wildcard_utils.hpp"
 #include <string>
 #include <string_view>
 

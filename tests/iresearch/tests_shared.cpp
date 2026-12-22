@@ -21,7 +21,7 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -32,7 +32,7 @@
 #include <ctime>
 #include <filesystem>
 #include <iostream>
-#include <iresearch/common/memory_file_system.hpp>
+#include "iresearch/io/files/memory_file_system.hpp"
 #include <iterator>
 #include <limits>
 #include <string_view>

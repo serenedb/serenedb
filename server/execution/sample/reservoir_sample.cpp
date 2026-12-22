@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/helper/physical_reservoir_sample.hpp"
-#include "iresearch/execution/reservoir_sample.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "server/execution/sample/reservoir_sample.hpp"
+#include "server/execution/sample/reservoir.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 #include <absl/strings/str_cat.h>
 

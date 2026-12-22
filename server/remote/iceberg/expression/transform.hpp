@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/iceberg/common/iceberg_math.hpp"
-#include "iresearch/iceberg/core/expression/iceberg_predicate_stats.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
+#include "server/remote/iceberg/math.hpp"
+#include "server/remote/iceberg/expression/predicate_stats.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/interval.hpp"
+#include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
 

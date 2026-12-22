@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -26,9 +26,9 @@
 #include <cmath>
 #include <utility>
 
-#include "iresearch/formats/hnsw/hnsw_graph.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/formats/hnsw/graph.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 namespace irs {
 namespace {

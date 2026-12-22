@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/settings.h"
+#include "server/replication/settings.hpp"
 
 #include <algorithm>
-#include <iresearch/main/config.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/database/config.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/database/runtime.hpp"
 #include <string_view>
 #include <thread>
 
-#include "query/config.h"
-#include "query/config_variable_names.h"
+#include "server/session/settings/config.hpp"
+#include "server/session/settings/config_variable_names.hpp"
 
 namespace sdb::replication {
 namespace {

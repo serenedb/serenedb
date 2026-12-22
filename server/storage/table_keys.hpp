@@ -23,12 +23,12 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/common/identifier.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/formats/term_reader.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/segment_view.hpp>
+#include "server/catalog/transaction.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/formats/term_reader.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include <memory>
 #include <optional>
 #include <span>
@@ -36,12 +36,12 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "connector/column_id.h"
-#include "search/hot_keys.h"
-#include "search/key_spec.h"
-#include "search/store_commit.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/storage/hot_keys.hpp"
+#include "server/storage/key_spec.hpp"
+#include "server/storage/store_commit.hpp"
 
 namespace sdb::search {
 

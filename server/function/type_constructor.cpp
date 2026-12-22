@@ -1,8 +1,8 @@
-#include "iresearch/function/type_constructor.hpp"
+#include "server/function/type_constructor.hpp"
 
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/function/function_binder.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "server/function/binder.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

@@ -24,7 +24,7 @@
 #include <string>
 
 #include "gtest/gtest.h"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace tests {
 

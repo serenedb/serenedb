@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/column_index.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/types/value_map.hpp"
+#include "iresearch/types/column_index.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/types/value_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/parser/expression_map.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/table_filter_set.hpp"
+#include "server/parser/expression_map.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/filter/set.hpp"
 
 #include <functional>
 #include <map>

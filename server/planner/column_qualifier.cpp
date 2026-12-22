@@ -1,16 +1,16 @@
-#include "iresearch/planner/column_qualifier.hpp"
+#include "server/planner/column_qualifier.hpp"
 
-#include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/lambda_expression.hpp"
-#include "iresearch/parser/expression/operator_expression.hpp"
-#include "iresearch/parser/expression/positional_reference_expression.hpp"
-#include "iresearch/main/builtins.hpp"
-#include "iresearch/planner/expression_binder/having_binder.hpp"
-#include "iresearch/planner/planner_pass.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/lambda.hpp"
+#include "server/parser/expression/operator.hpp"
+#include "server/parser/expression/positional_reference.hpp"
+#include "server/database/builtins.hpp"
+#include "server/planner/expression_binder/having.hpp"
+#include "server/planner/pass.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 
 #include <absl/algorithm/container.h>
 

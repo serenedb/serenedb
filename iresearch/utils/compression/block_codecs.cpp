@@ -1,15 +1,15 @@
-#include "iresearch/formats/block_codecs.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/enums/file_compression_type.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/message_buffer.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
+#include "iresearch/io/files/compression_type.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 
 #include "brotli/decode.h"
 #include "brotli/encode.h"

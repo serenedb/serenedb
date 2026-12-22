@@ -20,13 +20,13 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/analysis/multi_delimited_tokenizer.hpp>
-#include <iresearch/analysis/token_batch.hpp>
+#include "iresearch/analysis/multi_delimited_tokenizer.hpp"
+#include "iresearch/analysis/token_batch.hpp"
 
 #include "gtest/gtest.h"
-#include "test_resources.hpp"
+#include "tests/iresearch/test_resources.hpp"
 #include "tests_config.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 using namespace irs::analysis;
 

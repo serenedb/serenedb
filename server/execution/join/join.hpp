@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "server/execution/operator.hpp"
+#include "server/planner/operator/comparison_join.hpp"
 
 namespace duckdb {
 

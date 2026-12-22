@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/common/number_text.hpp"
+#include "iresearch/types/number_text.hpp"
 
 #ifndef FMT_ZMIJ_ONLY
 #define FMT_ZMIJ_ONLY

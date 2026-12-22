@@ -20,12 +20,12 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/session/connection.hpp"
+#include "server/database/runtime.hpp"
 
-#include "network/pg/protocol_state.h"
-#include "network/pg/simple_query.h"
-#include "pg/connection_context.h"
+#include "server/network/pg/protocol_state.hpp"
+#include "server/network/pg/simple_query.hpp"
+#include "server/session/connection_context.hpp"
 
 using namespace sdb::network::pg;
 

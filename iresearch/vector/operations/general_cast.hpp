@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 

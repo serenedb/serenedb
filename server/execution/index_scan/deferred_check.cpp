@@ -18,18 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/deferred_check.h"
+#include "server/execution/index_scan/deferred_check.hpp"
 
 #include <algorithm>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/search/filters/geo_filter.hpp>
-#include <iresearch/utils/down_cast.hpp>
+#include "iresearch/index/segment/view.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "iresearch/search/filters/geo.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include <utility>
 
-#include "connector/scan/scan_state.h"
+#include "server/execution/index_scan/state.hpp"
 
 namespace sdb::connector {
 

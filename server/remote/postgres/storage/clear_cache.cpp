@@ -1,12 +1,12 @@
-#include "iresearch/duckdb.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/database/engine.hpp"
+#include "server/session/client_context.hpp"
 
-#include "iresearch/parser/parsed_data/create_table_function_info.hpp"
-#include "iresearch/postgres/postgres_scanner.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/setting_info.hpp"
-#include "iresearch/postgres/storage/postgres_catalog.hpp"
+#include "server/parser/parsed_data/create_table_function_info.hpp"
+#include "server/remote/postgres/scanner.hpp"
+#include "server/database/manager.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/settings/info.hpp"
+#include "server/remote/postgres/storage/catalog.hpp"
 
 namespace duckdb {
 

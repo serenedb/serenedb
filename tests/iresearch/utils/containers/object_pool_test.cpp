@@ -24,8 +24,8 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
-#include <iresearch/utils/misc.hpp>
-#include <iresearch/utils/object_pool.hpp>
+#include "iresearch/utils/misc.hpp"
+#include "iresearch/utils/containers/object_pool.hpp"
 #include <shared_mutex>
 #include <thread>
 

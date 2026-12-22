@@ -1,5 +1,5 @@
-#include "iresearch/optimizer/statistics_propagator.hpp"
-#include "iresearch/planner/operator/logical_secure_view.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
+#include "server/planner/operator/secure_view.hpp"
 
 namespace duckdb {
 

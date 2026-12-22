@@ -23,19 +23,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/query_result.hpp>
+#include "server/session/client_context.hpp"
+#include "server/session/result/query_result.hpp"
 #include <memory>
 #include <optional>
 
 #include "iresearch/index/merge/doc_map.hpp"
-#include "iresearch/index/merge/merge_plan.hpp"
-#include "iresearch/index/merge/merge_profile.hpp"
-#include "iresearch/index/merge/merge_progress.hpp"
-#include "iresearch/index/merge/merge_work.hpp"
-#include "iresearch/index/segment_directory.hpp"
-#include "iresearch/index/segment_writer.hpp"
-#include "iresearch/store/storage.hpp"
+#include "iresearch/index/merge/plan.hpp"
+#include "iresearch/index/merge/profile.hpp"
+#include "iresearch/index/merge/progress.hpp"
+#include "iresearch/index/merge/work.hpp"
+#include "iresearch/index/segment/directory.hpp"
+#include "iresearch/index/segment/writer.hpp"
+#include "iresearch/index/files.hpp"
 
 namespace irs {
 

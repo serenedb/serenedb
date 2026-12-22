@@ -22,8 +22,8 @@
 #include <utility>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/with_mask.hpp"
 #include "iresearch/search/fill/all_docs.hpp"
 #include "iresearch/search/fill/family.hpp"
 #include "iresearch/search/fill/impl.hpp"

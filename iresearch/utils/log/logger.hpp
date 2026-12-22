@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/logging/logging.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/log/logging.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 #include <atomic>
 

@@ -24,10 +24,10 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/plan/collect.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/lead/boolean_sparse.hpp"
 #include "iresearch/search/lead/boolean_window.hpp"
@@ -38,7 +38,7 @@
 #include "iresearch/search/lead/two_phase.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_policy.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::lead {
 

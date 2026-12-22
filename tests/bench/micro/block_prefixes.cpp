@@ -24,8 +24,8 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
-#include <iresearch/formats/index/term_dict_prefixes.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/formats/index/term_dict/prefixes.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <random>
 #include <string>
 #include <vector>

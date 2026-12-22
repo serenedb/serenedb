@@ -28,7 +28,7 @@
 #include <string_view>
 
 #include "iresearch/formats/column/codecs/bytes/segment_dictionary.hpp"
-#include "iresearch/formats/column/codecs/codec_type.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
 
 namespace irs::codecs {
 

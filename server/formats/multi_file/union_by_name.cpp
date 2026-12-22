@@ -1,7 +1,7 @@
-#include "iresearch/common/multi_file/union_by_name.hpp"
-#include "iresearch/common/enums/role_capability.hpp"
-#include "iresearch/common/multi_file/table_function_multi_file.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/formats/multi_file/union_by_name.hpp"
+#include "iresearch/io/files/role_capability.hpp"
+#include "server/formats/multi_file/table_function.hpp"
+#include "server/session/client_context.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 
 namespace duckdb {

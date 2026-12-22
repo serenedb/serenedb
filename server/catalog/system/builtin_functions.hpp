@@ -20,17 +20,17 @@
 
 #pragma once
 
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/common/enums/role_capability.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "server/catalog/permissions.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/io/files/role_capability.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <memory>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "pg/catalog/builtin/builtin.h"
+#include "server/catalog/system/builtin.hpp"
 
 namespace sdb::pg {
 

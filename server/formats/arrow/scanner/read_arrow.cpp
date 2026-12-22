@@ -1,23 +1,23 @@
-#include "iresearch/arrow/table_function/read_arrow.hpp"
+#include "server/formats/arrow/scanner/read_arrow.hpp"
 
 #include <inttypes.h>
 
-#include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
+#include "server/formats/arrow/scanner/file_scan.hpp"
 #include "zstd.h"
 
-#include "iresearch/common/radix.hpp"
-#include "iresearch/common/serializer/buffered_file_reader.hpp"
-#include "iresearch/function/table/arrow.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
+#include "iresearch/utils/sort/radix.hpp"
+#include "iresearch/io/files/buffered_file_reader.hpp"
+#include "server/formats/arrow/scan.hpp"
+#include "server/function/table_function.hpp"
+#include "server/database/database.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/tableref/table_function.hpp"
 
-#include "iresearch/arrow/ipc/stream_factory.hpp"
-#include "iresearch/arrow/ipc/stream_reader/base_stream_reader.hpp"
-#include "iresearch/arrow/table_function/arrow_ipc_function_data.hpp"
+#include "server/formats/arrow/ipc/stream_factory.hpp"
+#include "server/formats/arrow/ipc/base_stream_reader.hpp"
+#include "server/formats/arrow/scanner/ipc_function_data.hpp"
 
 namespace duckdb {
 

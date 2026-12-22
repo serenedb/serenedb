@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/parser/tableref.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/types.hpp"
+#include "server/parser/tableref.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <vector>
-#include "iresearch/parser/query_node.hpp"
+#include "server/parser/query_node.hpp"
 
 namespace duckdb {
 

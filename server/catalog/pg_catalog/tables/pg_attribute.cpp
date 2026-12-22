@@ -18,21 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <iresearch/parser/constraints/unique_constraint.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/sequence.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/type.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/parser/constraints/unique.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <limits>
 #include <optional>
 
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/catalog/utils/types.h"
+#include "server/catalog/system/array_table.hpp"
+#include "server/catalog/system/columns.hpp"
+#include "server/catalog/system/lookup.hpp"
+#include "server/catalog/system/types.hpp"
 
 namespace sdb::pg {
 namespace {

@@ -44,14 +44,14 @@
 #endif
 
 #include <stdlib.h>
-#include "iresearch/logging/log_storage.hpp"
-#include "iresearch/logging/log_manager.hpp"
-#include "iresearch/main/statement_iterator.hpp"
+#include "server/database/logging/log_storage.hpp"
+#include "server/database/logging/log_manager.hpp"
+#include "server/session/statement_iterator.hpp"
 #include <string.h>
 #include <stdio.h>
 #include <assert.h>
 
-#include "iresearch/common/string_format.hpp"
+#include "iresearch/utils/error/string_format.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -66,25 +66,25 @@
 
 #include <span>
 
-#include "iresearch/utils/utf8_utils.hpp"
-#include "iresearch/common/time_point.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/statement/explain_statement.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/parser/statement/alter_statement.hpp"
-#include "iresearch/parser/statement/attach_statement.hpp"
-#include "iresearch/parser/statement/copy_statement.hpp"
-#include "iresearch/parser/statement/create_statement.hpp"
-#include "iresearch/parser/statement/drop_statement.hpp"
-#include "iresearch/common/local_file_system.hpp"
-#include "iresearch/shell/shell_progress_bar.hpp"
-#include "iresearch/shell/shell_prompt.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/system/time_point.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/statement/explain.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/parser/statement/alter.hpp"
+#include "server/parser/statement/attach.hpp"
+#include "server/parser/statement/copy.hpp"
+#include "server/parser/statement/create.hpp"
+#include "server/parser/statement/drop.hpp"
+#include "iresearch/io/files/local_file_system.hpp"
+#include "server/shell/progress_bar.hpp"
+#include "server/shell/prompt.hpp"
 #include "linenoise/highlighting.hpp"
-#include "iresearch/shell/shell_extension.hpp"
+#include "server/shell/functions.hpp"
 #include <ctype.h>
 #include <fast_float/fast_float.h>
 #include <algorithm>
@@ -117,16 +117,16 @@
 #endif
 #include "linenoise/terminal.hpp"
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/shell/shell_renderer.hpp"
-#include "iresearch/shell/shell_highlight.hpp"
-#include "iresearch/shell/shell_manual.hpp"
-#include "iresearch/shell/shell_state.hpp"
-#include "iresearch/shell/shell_docs.hpp"
-#include "iresearch/main/error_manager.hpp"
-#include "iresearch/main/client_config.hpp"
+#include "server/database/engine.hpp"
+#include "server/shell/renderer.hpp"
+#include "server/shell/highlight.hpp"
+#include "server/shell/manual.hpp"
+#include "server/shell/state.hpp"
+#include "server/shell/docs.hpp"
+#include "server/database/error_manager.hpp"
+#include "server/session/client_config.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/utils/posix.hpp"
+#include "iresearch/utils/system/posix.hpp"
 
 #include <tuple>
 #include <utility>

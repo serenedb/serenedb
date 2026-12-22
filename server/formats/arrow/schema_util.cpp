@@ -1,6 +1,6 @@
-#include "iresearch/common/arrow/arrow_schema_util.hpp"
+#include "server/formats/arrow/schema_util.hpp"
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 #include <cstring>
 

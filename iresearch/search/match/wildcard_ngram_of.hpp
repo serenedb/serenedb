@@ -20,26 +20,26 @@
 
 #pragma once
 
-#include "iresearch/search/detail/boolean_groups.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/make.hpp"
-#include "iresearch/search/detail/make_query.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/verified_slots.hpp"
+#include "iresearch/search/boolean/groups.hpp"
+#include "iresearch/search/plan/collect.hpp"
+#include "iresearch/search/plan/make.hpp"
+#include "iresearch/search/plan/make_query.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/match/verified_slots.hpp"
 #include "iresearch/search/fill/all_docs.hpp"
 #include "iresearch/search/fill/set_leaves.hpp"
 #include "iresearch/search/fill/walk.hpp"
-#include "iresearch/search/filters/wildcard_ngram_filter.hpp"
+#include "iresearch/search/filters/wildcard_ngram.hpp"
 #include "iresearch/search/lead/all_docs.hpp"
 #include "iresearch/search/lead/boolean_window.hpp"
 #include "iresearch/search/lead/two_phase.hpp"
 #include "iresearch/search/probe/all_docs.hpp"
 #include "iresearch/search/probe/leaves.hpp"
 #include "iresearch/search/probe/two_phase.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
-#include "iresearch/search/queries/term_query.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
+#include "iresearch/search/queries/term.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::detail {
 

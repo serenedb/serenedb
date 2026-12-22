@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/execution/grouping_set_table.hpp"
+#include "server/execution/aggregate/grouping_set_table.hpp"
 
 namespace duckdb {
 class GlobalSinkState;

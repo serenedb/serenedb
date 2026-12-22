@@ -1,6 +1,6 @@
-#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/function/table/catalog_listing.hpp"
+#include "server/catalog/entry/type.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/function/table/catalog_listing.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
 #include <magic_enum/magic_enum.hpp>

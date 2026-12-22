@@ -1,13 +1,13 @@
-#include "iresearch/planner/subquery/rewrite_correlated_expressions.hpp"
+#include "server/planner/subquery/rewrite_correlated_expressions.hpp"
 
-#include "iresearch/planner/expression/bound_case_expression.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/expression/bound_subquery_expression.hpp"
-#include "iresearch/planner/query_node/bound_select_node.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/logical_dependent_join.hpp"
-#include "iresearch/optimizer/column_binding_replacer.hpp"
+#include "server/planner/expression/case.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/subquery.hpp"
+#include "server/planner/query_node/select.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/dependent_join.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
 
 namespace duckdb {
 

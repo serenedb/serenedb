@@ -26,8 +26,8 @@
 #include <tuple>
 #include <utility>
 
-#include "iresearch/search/detail/exclusion_of.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
+#include "iresearch/search/boolean/exclusion_of.hpp"
+#include "iresearch/search/bitset/with_mask.hpp"
 #include "iresearch/search/probe/all_docs.hpp"
 #include "iresearch/search/probe/boolean_planner.hpp"
 

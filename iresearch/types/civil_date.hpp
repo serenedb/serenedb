@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include "fmt/format.h"
 
 #include <cstdint>

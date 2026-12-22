@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/on_create_conflict.hpp"
-#include "iresearch/common/enums/on_entry_not_found.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/catalog/on_create_conflict.hpp"
+#include "server/catalog/on_entry_not_found.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 
 namespace duckdb {
 

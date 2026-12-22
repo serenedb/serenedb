@@ -1,6 +1,6 @@
-#include "iresearch/formats/byte_escaper.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

@@ -1,6 +1,6 @@
-#include "iresearch/arrow/ipc/array_stream.hpp"
+#include "server/formats/arrow/ipc/array_stream.hpp"
 
-#include "iresearch/common/arrow/arrow_schema_util.hpp"
+#include "server/formats/arrow/schema_util.hpp"
 
 namespace duckdb {
 namespace ext_arrow {

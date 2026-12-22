@@ -1,12 +1,12 @@
-#include "iresearch/json/json_geojson.hpp"
+#include "server/function/scalar/json/geojson.hpp"
 
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/common/types/geometry.hpp"
-#include "iresearch/common/types/string_heap.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/json/json_functions.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/string_heap.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/function/scalar/json/functions.hpp"
 
 #include <cmath>
 #include <limits>

@@ -18,24 +18,24 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/inet_filter_builder.hpp"
+#include "server/optimizer/search/inet_filter_builder.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/planner/expression/bound_between_expression.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/expression/bound_operator_expression.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/prefix_filter.hpp>
-#include <iresearch/search/filters/range_filter.hpp>
-#include <iresearch/search/scorers/constant_score.hpp>
+#include "server/catalog/types/logical.hpp"
+#include "server/planner/expression/between.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/range.hpp"
+#include "iresearch/search/scorers/constant_score.hpp"
 #include <string_view>
 #include <vector>
 
-#include "connector/functions/ts_common.hpp"
-#include "connector/inet_terms.h"
+#include "server/function/search/ts_common.hpp"
+#include "server/optimizer/search/inet_terms.hpp"
 
 namespace sdb::connector {
 namespace {

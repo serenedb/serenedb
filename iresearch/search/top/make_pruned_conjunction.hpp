@@ -25,16 +25,16 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/exclusion_of.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/boolean/exclusion_of.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/bitset/with_mask.hpp"
 #include "iresearch/search/top/make.hpp"
 #include "iresearch/search/top/posting_pruned_clause.hpp"
 #include "iresearch/search/top/posting_pruned_lead.hpp"
 #include "iresearch/search/top/pruned_conjunction.hpp"
 #include "iresearch/search/top/pruned_leaves.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::top {
 

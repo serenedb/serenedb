@@ -1,8 +1,8 @@
-#include "iresearch/execution/operator/helper/physical_vacuum.hpp"
+#include "server/execution/command/vacuum.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database_manager.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/manager.hpp"
 
 namespace duckdb {
 

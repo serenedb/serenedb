@@ -28,7 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::utf8_utils {

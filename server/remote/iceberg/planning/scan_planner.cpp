@@ -1,14 +1,14 @@
-#include "iresearch/iceberg/planning/scan_plan/iceberg_scan_planner.hpp"
+#include "server/remote/iceberg/planning/scan_planner.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/iceberg/core/metadata/partition/iceberg_partition_constants.hpp"
-#include "iresearch/iceberg/planning/pruning/iceberg_file_pruner.hpp"
-#include "iresearch/iceberg/planning/scan_plan/iceberg_scan_plan_provider.hpp"
-#include "iresearch/iceberg/planning/scan_plan/iceberg_scan_statistics.hpp"
-#include "iresearch/storage/table/row_group_reorderer.hpp"
+#include "server/remote/iceberg/catalog/table_schema_version.hpp"
+#include "server/remote/iceberg/utils.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/metadata/partition_constants.hpp"
+#include "server/remote/iceberg/planning/file_pruner.hpp"
+#include "server/remote/iceberg/planning/scan_plan_provider.hpp"
+#include "server/remote/iceberg/planning/scan_statistics.hpp"
+#include "server/execution/scan/row_group_reorderer.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>

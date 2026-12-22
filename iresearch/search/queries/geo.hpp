@@ -25,12 +25,12 @@
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/geo_parsers.hpp"
-#include "iresearch/search/filters/geo_filter.hpp"
-#include "iresearch/search/queries/query_builder_impl.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/match/geo_parsers.hpp"
+#include "iresearch/search/filters/geo.hpp"
+#include "iresearch/search/queries/builder_impl.hpp"
 
 namespace irs {
 

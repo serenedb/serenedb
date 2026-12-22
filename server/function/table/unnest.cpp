@@ -1,9 +1,9 @@
-#include "iresearch/function/table/range.hpp"
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/expression/bound_unnest_expression.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/execution/operator/projection/physical_unnest.hpp"
+#include "server/function/table/range.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/unnest.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/execution/projection/unnest.hpp"
 
 #include <absl/strings/str_cat.h>
 

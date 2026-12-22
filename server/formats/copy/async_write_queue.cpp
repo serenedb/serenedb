@@ -1,13 +1,13 @@
-#include "iresearch/common/serializer/async_write_queue.hpp"
+#include "server/formats/copy/async_write_queue.hpp"
 
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "server/session/client_context.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 #include <cstring>
 #include <exception>

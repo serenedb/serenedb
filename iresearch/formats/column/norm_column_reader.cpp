@@ -28,7 +28,7 @@
 
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {

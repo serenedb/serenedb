@@ -1,18 +1,18 @@
-#include "iresearch/execution/operator/scan/physical_column_data_scan.hpp"
+#include "server/execution/scan/column_data_scan.hpp"
 
-#include "iresearch/logging/log_type.hpp"
-#include "iresearch/logging/logger.hpp"
+#include "server/database/logging/log_type.hpp"
+#include "iresearch/utils/log/logger.hpp"
 
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/column/column_data_collection_segment.hpp"
-#include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
-#include "iresearch/execution/operator/join/physical_delim_join.hpp"
-#include "iresearch/execution/operator/set/physical_cte.hpp"
-#include "iresearch/main/client_config.hpp"
-#include "iresearch/parallel/meta_pipeline.hpp"
-#include "iresearch/parallel/pipeline.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/collection/column_data_collection_segment.hpp"
+#include "server/execution/aggregate/hash_aggregate.hpp"
+#include "server/execution/join/delim_join.hpp"
+#include "server/execution/set/cte.hpp"
+#include "server/session/client_config.hpp"
+#include "server/execution/pipeline/meta_pipeline.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 
 #include <absl/strings/str_cat.h>
 

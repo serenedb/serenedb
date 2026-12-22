@@ -1,15 +1,15 @@
-#include "iresearch/parser/query_node.hpp"
+#include "server/parser/query_node.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/parser/query_node/set_operation_node.hpp"
-#include "iresearch/parser/query_node/recursive_cte_node.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/stack_depth.hpp"
+#include "server/parser/keyword_helper.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/query_node/set_operation.hpp"
+#include "server/parser/query_node/recursive_cte.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 namespace duckdb {
 
 CommonTableExpressionMap::CommonTableExpressionMap() {

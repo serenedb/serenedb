@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/planner/table_filter.hpp"
+#include "server/planner/filter/table_filter.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <map>
 
 namespace duckdb {

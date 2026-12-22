@@ -1,5 +1,5 @@
-#include "iresearch/execution/operator/schema/physical_create_sequence.hpp"
-#include "iresearch/catalog/catalog.hpp"
+#include "server/execution/command/create_sequence.hpp"
+#include "server/catalog/catalog.hpp"
 
 namespace duckdb {
 

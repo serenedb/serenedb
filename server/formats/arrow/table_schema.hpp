@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/types/validity_mask.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 
-#include "iresearch/common/types.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include <memory>
-#include "iresearch/function/table/arrow/arrow_type_info.hpp"
-#include "iresearch/common/arrow/arrow.hpp"
+#include "server/formats/arrow/type_info.hpp"
+#include "server/formats/arrow/arrow.hpp"
 
 namespace duckdb {
 struct DBConfig;

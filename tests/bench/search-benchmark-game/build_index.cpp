@@ -25,16 +25,16 @@
 #include <unistd.h>
 
 #include <cstdio>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/utils/misc.hpp>
-#include <iresearch/utils/remap_executable.hpp>
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/misc.hpp"
+#include "iresearch/utils/system/remap_executable.hpp"
 #include <thread>
 
 #include "commands.h"
 #include "executor.h"
-#include "host.hpp"
+#include "tests/iresearch/host.hpp"
 #include "index_builder.h"
-#include "insert_field.hpp"
+#include "tests/iresearch/insert_field.hpp"
 
 int bench::BuildIndex(int argc, const char* argv[]) {
   size_t threads = 1;

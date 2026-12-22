@@ -1,6 +1,6 @@
-#include "iresearch/common/storage_compatibility.hpp"
-#include "iresearch/storage/storage_info.hpp"
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/utils/serializer/storage_compatibility.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 
 #include <absl/strings/str_join.h>
 

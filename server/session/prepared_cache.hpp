@@ -24,9 +24,9 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/main/prepared_statement.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include "server/session/prepared_statement.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include <utility>
 
 namespace sdb::query {

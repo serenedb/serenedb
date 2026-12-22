@@ -20,9 +20,9 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/common/tree_renderer/base_tree_renderer.hpp>
-#include <iresearch/common/tree_renderer/text_tree_renderer.hpp>
-#include <iresearch/main/profiler/profiling_node.hpp>
+#include "server/execution/explain/tree_renderer/base.hpp"
+#include "server/execution/explain/tree_renderer/text.hpp"
+#include "server/session/profiler/profiling_node.hpp"
 #include <string>
 
 namespace sdb {

@@ -8,19 +8,19 @@
 
 #pragma once
 
-#include "iresearch/common/operator/coarsen_timestamp.hpp"
-#include "iresearch/common/operator/decimal_cast_operators.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/swar.hpp"
-#include "iresearch/common/types/blob.hpp"
-#include "iresearch/common/text_form.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/time.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/formats/byte_escaper.hpp"
+#include "iresearch/types/operator/coarsen_timestamp.hpp"
+#include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/types/blob.hpp"
+#include "iresearch/types/text_form.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
 #include "fast_float/fast_float.h"
 
 #include <absl/base/internal/endian.h>

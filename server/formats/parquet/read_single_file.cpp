@@ -1,13 +1,13 @@
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/multi_file/multi_file_list.hpp"
-#include "iresearch/common/multi_file/table_function_multi_file.hpp"
-#include "iresearch/main/profiler/profiling_node.hpp"
-#include "iresearch/parquet/parquet_multi_file_info.hpp"
+#include "server/formats/multi_file/list.hpp"
+#include "server/formats/multi_file/table_function.hpp"
+#include "server/session/profiler/profiling_node.hpp"
+#include "server/formats/parquet/multi_file_info.hpp"
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/parquet/parquet_reader.hpp"
+#include "server/formats/parquet/reader.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/operator/get.hpp"
 
 #include <absl/algorithm/container.h>
 

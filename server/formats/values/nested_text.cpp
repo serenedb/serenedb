@@ -1,7 +1,7 @@
-#include "iresearch/formats/nested_text.hpp"
+#include "server/formats/values/nested_text.hpp"
 
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

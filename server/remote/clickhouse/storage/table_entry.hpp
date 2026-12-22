@@ -22,11 +22,11 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/clickhouse/clickhouse_connection.hpp>
-#include <iresearch/clickhouse/clickhouse_scanner.hpp>
-#include <iresearch/clickhouse/clickhouse_types.hpp>
-#include <iresearch/parser/parsed_data/create_table_info.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "server/remote/clickhouse/connection.hpp"
+#include "server/remote/clickhouse/scanner.hpp"
+#include "server/remote/clickhouse/types.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
 #include <string>
 #include <string_view>
 

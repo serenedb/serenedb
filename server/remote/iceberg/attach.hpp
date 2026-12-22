@@ -2,10 +2,10 @@
 
 #include <string>
 #include <optional>
-#include "iresearch/common/named_parameter_map.hpp"
-#include "iresearch/storage/storage_extension.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/function/named_parameter_map.hpp"
+#include "server/catalog/storage_extension.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/auth.h"
+#include "server/network/http/auth.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -29,7 +29,7 @@
 #include <utility>
 #include <yaclib/coro/coro.hpp>
 
-#include "utils/json_builder.h"
+#include "iresearch/utils/json/builder.hpp"
 
 namespace sdb::network::http {
 namespace {

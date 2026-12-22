@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "server/planner/operator/visitor.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
 class ClientContext;

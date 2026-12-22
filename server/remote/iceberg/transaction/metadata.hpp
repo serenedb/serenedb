@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/iceberg/core/metadata/iceberg_file_identity.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "server/remote/iceberg/metadata/file_identity.hpp"
 #include <string>
 #include "iresearch/utils/containers/node_hash_map.hpp"
 

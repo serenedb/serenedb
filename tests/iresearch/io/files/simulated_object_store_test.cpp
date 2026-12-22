@@ -24,21 +24,21 @@
 #include <atomic>
 #include <cerrno>
 #include <functional>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/parallel_for.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/query_context.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "index_dir.hpp"
-#include "store/simulated_object_store.hpp"
-#include "tests_param.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/io/files/simulated_object_store.hpp"
+#include "tests/iresearch/tests_param.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

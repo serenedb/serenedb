@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include "iresearch/planner/expression.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 

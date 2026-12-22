@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include <vector>
 
 #include <absl/strings/match.h>

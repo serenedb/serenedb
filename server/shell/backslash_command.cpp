@@ -1,11 +1,11 @@
-#include "iresearch/shell/shell_state.hpp"
+#include "server/shell/state.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/file_system.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include <cerrno>
 #include <cstdio>
 #include <cstring>

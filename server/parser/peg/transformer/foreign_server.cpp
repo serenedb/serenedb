@@ -1,9 +1,9 @@
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/parsed_data/create_foreign_server_info.hpp"
-#include "iresearch/parser/statement/create_statement.hpp"
-#include "iresearch/parser/statement/drop_statement.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/parsed_data/create_foreign_server_info.hpp"
+#include "server/parser/statement/create.hpp"
+#include "server/parser/statement/drop.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 #include <absl/strings/ascii.h>
 

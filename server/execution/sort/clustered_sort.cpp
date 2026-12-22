@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/common/sorting/clustered_sort.hpp"
+#include "server/execution/sort/clustered_sort.hpp"
 
-#include "iresearch/common/sorting/sorted_run.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
+#include "server/execution/sort/sorted_run.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/settings/settings.hpp"
 #include "iresearch/parallel/task_executor.hpp"
-#include "iresearch/parallel/thread_context.hpp"
+#include "server/execution/thread_context.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 #include <absl/algorithm/container.h>

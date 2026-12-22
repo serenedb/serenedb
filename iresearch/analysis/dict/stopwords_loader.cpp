@@ -18,19 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/analysis/text/dict/stopwords_loader.hpp"
+#include "iresearch/analysis/dict/stopwords_loader.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_split.h>
 
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/query_context.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/query_context.hpp"
 #include <string>
 
-#include "iresearch/store/storage.hpp"
-#include "iresearch/utils/pg/errcodes.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::analysis::dict {
 namespace {

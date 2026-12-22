@@ -20,16 +20,16 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/search/offsets/make.hpp>
-#include <iresearch/search/offsets/root.hpp>
-#include <iresearch/search/queries/prepared_state_visitor.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/search/offsets/make.hpp"
+#include "iresearch/search/offsets/root.hpp"
+#include "iresearch/search/queries/prepared_state_visitor.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include <span>
 #include <variant>
 #include <vector>
 
-#include "connector/highlight/highlight_types.h"
+#include "server/function/search/highlight/types.hpp"
 
 namespace irs {
 

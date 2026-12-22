@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/column_index_map.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
+#include "server/optimizer/column_index_map.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 
 namespace duckdb {
 

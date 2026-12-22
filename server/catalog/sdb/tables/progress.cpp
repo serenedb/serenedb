@@ -23,10 +23,10 @@
 #include <string_view>
 #include <tuple>
 
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/progress_registry.h"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/array_table.hpp"
+#include "server/catalog/system/lookup.hpp"
+#include "server/session/progress/registry.hpp"
 
 using irs::pg::kInt4;
 using irs::pg::kInt8;

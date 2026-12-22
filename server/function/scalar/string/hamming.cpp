@@ -1,5 +1,5 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 #include <ctype.h>
 #include <algorithm>

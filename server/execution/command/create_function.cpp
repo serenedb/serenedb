@@ -1,7 +1,7 @@
-#include "iresearch/execution/operator/schema/physical_create_function.hpp"
+#include "server/execution/command/create_function.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/scalar_macro_catalog_entry.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/scalar_macro.hpp"
 
 namespace duckdb {
 

@@ -22,7 +22,7 @@
 
 #include <cstdint>
 
-#include "iresearch/formats/column/codecs/codec_type.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
 
 namespace irs::codecs {
 

@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/postgres/postgres_utils.hpp"
-#include "iresearch/postgres/postgres_version.hpp"
+#include "server/database/engine.hpp"
+#include "server/remote/postgres/utils.hpp"
+#include "server/remote/postgres/version.hpp"
 
 namespace duckdb {
 

@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/common/index_vector.hpp"
-#include "iresearch/postgres/storage/postgres_catalog.hpp"
+#include "server/execution/operator.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/planner/parsed_data/create_table_info.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/index_vector.hpp"
+#include "server/remote/postgres/storage/catalog.hpp"
 
 namespace duckdb {
 

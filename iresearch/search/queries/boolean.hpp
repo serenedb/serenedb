@@ -27,12 +27,12 @@
 #include <utility>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/filters/boolean_filter.hpp"
-#include "iresearch/search/queries/query_builder_impl.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/queries/builder_impl.hpp"
 #include "iresearch/search/queries/term_state.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

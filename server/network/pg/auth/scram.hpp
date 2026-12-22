@@ -25,7 +25,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/utils/pg/sql_error.hpp>
+#include "iresearch/utils/error/sql_error.hpp"
 #include <optional>
 #include <span>
 #include <string>

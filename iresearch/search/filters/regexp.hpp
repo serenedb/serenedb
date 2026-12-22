@@ -23,9 +23,9 @@
 #include <memory>
 
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/utils/regexp_utils.hpp"
+#include "iresearch/utils/automaton/regexp_utils.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace irs {

@@ -26,20 +26,20 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <iresearch/common/serializer/read_stream.hpp>
-#include <iresearch/common/serializer/write_stream.hpp>
+#include "iresearch/utils/serializer/read_stream.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
 #include <iterator>
 #include <limits>
 #include <string_view>
 #include <type_traits>
 
 #include "iresearch/formats/posting/block_codec.hpp"
-#include "iresearch/index/index_features.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs::term_dict {
 

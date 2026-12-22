@@ -18,15 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/mcp/handlers.h"
+#include "server/network/http/mcp/handlers.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 
 #include <cstdint>
 #include <exception>
-#include <iresearch/utils/serializer.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "iresearch/utils/serializer/serde.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include <memory>
 #include <optional>
 #include <string>
@@ -36,12 +36,12 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "network/http/common.h"
-#include "network/http/handler.h"
-#include "network/http/mcp/tools.h"
-#include "network/http/mcp/wire.h"
+#include "server/network/http/common.hpp"
+#include "server/network/http/handler.hpp"
+#include "server/network/http/mcp/tools.hpp"
+#include "server/network/http/mcp/wire.hpp"
 #include "server/utils/build.h"
-#include "server/utils/simdjson_sink.h"
+#include "iresearch/utils/json/simdjson_sink.hpp"
 
 namespace sdb::network::http::mcp {
 namespace {

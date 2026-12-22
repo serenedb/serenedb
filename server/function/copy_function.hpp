@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/parser/parsed_data/copy_info.hpp"
-#include "iresearch/parser/statement/copy_statement.hpp"
-#include "iresearch/common/enums/copy_option_mode.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "server/function/function.hpp"
+#include "server/function/table_function.hpp"
+#include "server/parser/parsed_data/copy_info.hpp"
+#include "server/parser/statement/copy.hpp"
+#include "server/formats/copy/option_mode.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
 

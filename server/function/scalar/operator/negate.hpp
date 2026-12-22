@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/exception.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

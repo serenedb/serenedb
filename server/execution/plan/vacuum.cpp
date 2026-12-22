@@ -1,8 +1,8 @@
-#include "iresearch/execution/operator/helper/physical_vacuum.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/operator/logical_vacuum.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/execution/command/vacuum.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/operator/vacuum.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

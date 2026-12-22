@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/perfect_map_set.hpp"
+#include "iresearch/utils/containers/perfect_map_set.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <vector>
-#include "iresearch/storage/buffer/buffer_handle.hpp"
-#include "iresearch/common/arena_containers/arena_vector.hpp"
+#include "iresearch/io/buffer/handle.hpp"
+#include "iresearch/utils/containers/arena_vector.hpp"
 
 namespace duckdb {
 

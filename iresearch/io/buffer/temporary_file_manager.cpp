@@ -1,15 +1,15 @@
-#include "iresearch/storage/temporary_file_manager.hpp"
+#include "iresearch/io/buffer/temporary_file_manager.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/common/process_util.hpp"
+#include "iresearch/utils/system/process_util.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/storage/block_copy_store.hpp"
-#include "iresearch/storage/buffer/temporary_file_information.hpp"
+#include "iresearch/io/buffer/block_copy_store.hpp"
+#include "iresearch/io/buffer/temporary_file_information.hpp"
 #include "zstd.h"
 
 namespace duckdb {

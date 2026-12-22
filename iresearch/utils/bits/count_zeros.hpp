@@ -9,9 +9,9 @@
 #pragma once
 
 #include <array>
-#include "iresearch/common/hugeint.hpp"
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/types/hugeint_t.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 
 #include <bit>
 

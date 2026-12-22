@@ -1,9 +1,9 @@
-#include "iresearch/common/sorting/sort_strategy.hpp"
-#include "iresearch/common/sorting/clustered_sort.hpp"
-#include "iresearch/common/sorting/full_sort.hpp"
-#include "iresearch/common/sorting/hashed_sort.hpp"
-#include "iresearch/common/sorting/natural_sort.hpp"
-#include "iresearch/common/sorting/partitioned_sort.hpp"
+#include "server/execution/sort/strategy.hpp"
+#include "server/execution/sort/clustered_sort.hpp"
+#include "server/execution/sort/full_sort.hpp"
+#include "server/execution/sort/hashed_sort.hpp"
+#include "server/execution/sort/natural_sort.hpp"
+#include "server/execution/sort/partitioned_sort.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
 namespace duckdb {

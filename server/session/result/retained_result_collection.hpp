@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/enums/query_result_memory_type.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/types/column/column_data_scan_states.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "server/session/result/query_result_memory_type.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "server/execution/collection/column_data_scan_states.hpp"
 #include <memory>
 #include <vector>
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/main/result_format.hpp"
-#include "iresearch/main/result_unit.hpp"
+#include "iresearch/utils/system/winapi.hpp"
+#include "server/session/result/format.hpp"
+#include "server/session/result/unit.hpp"
 
 #include <absl/algorithm/container.h>
 

@@ -1,12 +1,12 @@
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/function/cast/bound_cast_data.hpp"
-#include "iresearch/function/cast/vector_cast_helpers.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/cast/bound_data.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
 
 namespace duckdb {
 

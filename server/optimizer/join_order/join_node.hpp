@@ -7,7 +7,7 @@
 //===----------------------------------------------------------------------===//
 #pragma once
 
-#include "iresearch/optimizer/join_order/join_relation_set.hpp"
+#include "server/optimizer/join_order/join_relation_set.hpp"
 
 namespace duckdb {
 

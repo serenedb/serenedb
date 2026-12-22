@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/core_functions/aggregate/quantile_sort_tree.hpp"
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/operator/negate.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/list_segment.hpp"
-#include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/function/aggregate/list_aggregate.hpp"
+#include "server/function/aggregate/quantile_sort_tree.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
+#include "server/function/scalar/operator/negate.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/function/aggregate/list_segment.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "server/function/aggregate/list_aggregate.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/utils/ranked_multiset.hpp"
+#include "iresearch/utils/containers/ranked_multiset.hpp"
 
 #include <absl/synchronization/mutex.h>
 

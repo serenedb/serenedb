@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/catalog/standard_entry.hpp"
+#include "server/catalog/standard_entry.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/function/copy_function.hpp"
+#include "server/function/copy_function.hpp"
 
 namespace duckdb {
 

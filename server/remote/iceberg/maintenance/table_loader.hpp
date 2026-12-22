@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/qualified_name.hpp"
 
 namespace duckdb {
 

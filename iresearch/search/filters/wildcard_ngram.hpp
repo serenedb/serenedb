@@ -30,16 +30,16 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/search/filters/phrase_filter.hpp"
-#include "iresearch/search/queries/query_builder_impl.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/regexp_ngram.hpp"
-#include "iresearch/utils/regexp_utils.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/queries/builder_impl.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/automaton/regexp_ngram.hpp"
+#include "iresearch/utils/automaton/regexp_utils.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include "re2/re2.h"
 
 namespace irs {

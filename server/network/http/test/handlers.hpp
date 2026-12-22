@@ -23,7 +23,7 @@
 #include <cstdint>
 #include <memory>
 
-#include "network/http/handler.h"
+#include "server/network/http/handler.hpp"
 
 namespace sdb::network::http::test {
 

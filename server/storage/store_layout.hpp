@@ -25,11 +25,11 @@
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/column_list.hpp>
-#include <iresearch/search/scorers/scorer_options.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include "iresearch/utils/constants.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/column_list.hpp"
+#include "iresearch/search/scorers/options.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include <limits>
 #include <memory>
 #include <optional>
@@ -37,9 +37,9 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "search/key_spec.h"
-#include "search/store_version.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/storage/key_spec.hpp"
+#include "server/storage/store_version.hpp"
 
 namespace sdb::search {
 

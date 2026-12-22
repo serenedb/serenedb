@@ -1,11 +1,11 @@
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/execution/expression/executor.hpp"
 #include "iresearch/function/scalar/struct_functions.hpp"
-#include "iresearch/function/scalar/list/contains_or_position.hpp"
+#include "server/function/scalar/list/contains_or_position.hpp"
 
 namespace duckdb {
 

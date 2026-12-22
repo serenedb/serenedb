@@ -20,15 +20,15 @@
 
 #pragma once
 
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/main/client_context.hpp>
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "server/session/client_context.hpp"
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "analysis/tokenizer_fuzz_specs.hpp"
-#include "engine_context.h"
+#include "tests/iresearch/analysis/tokenizer_fuzz_specs.hpp"
+#include "tests/server/engine_context.hpp"
 
 namespace sdb::test {
 

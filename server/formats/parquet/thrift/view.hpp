@@ -8,5 +8,5 @@
 
 #pragma once
 
-#include "iresearch/formats/arena_span.hpp"
-#include "iresearch/parquet/thrift_compact_reader.hpp"
+#include "server/formats/arena_span.hpp"
+#include "server/formats/parquet/thrift/compact_reader.hpp"

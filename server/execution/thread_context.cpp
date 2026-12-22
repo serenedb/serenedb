@@ -1,9 +1,9 @@
-#include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/logging/log_manager.hpp"
+#include "server/execution/thread_context.hpp"
+#include "server/session/transaction/meta.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/database/database.hpp"
+#include "server/database/logging/log_manager.hpp"
 
 namespace duckdb {
 

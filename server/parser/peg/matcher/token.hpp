@@ -9,8 +9,8 @@
 #pragma once
 
 #include <string>
-#include "iresearch/parser/peg/token_type.hpp"
-#include "iresearch/parser/peg/grammar_literal_table.hpp"
+#include "server/parser/peg/token_type.hpp"
+#include "server/parser/peg/keyword_helper/grammar_literal_table.hpp"
 
 namespace duckdb {
 

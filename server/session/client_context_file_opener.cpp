@@ -1,10 +1,10 @@
-#include "iresearch/main/client_context_file_opener.hpp"
-#include "iresearch/catalog/catalog_transaction.hpp"
+#include "server/session/client_context_file_opener.hpp"
+#include "server/catalog/transaction.hpp"
 
-#include "iresearch/main/database.hpp"
-#include "iresearch/common/file_opener.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/logging/log_manager.hpp"
+#include "server/database/database.hpp"
+#include "iresearch/io/files/opener.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/logging/log_manager.hpp"
 
 namespace duckdb {
 

@@ -18,24 +18,24 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "tokenizer_fuzz_checks.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_checks.hpp"
 
 #include <simdutf.h>
 
 #include <algorithm>
 #include <cstdlib>
 #include <format>
-#include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <set>
 
-#include "tests_shared.hpp"
-#include "tokenizer_fuzz_corpus.hpp"
-#include "tokenizer_fuzz_mutator.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_corpus.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_mutator.hpp"
 
 namespace tests::fuzz {
 namespace {

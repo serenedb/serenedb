@@ -21,13 +21,13 @@
 #include <absl/strings/str_cat.h>
 #include <benchmark/benchmark.h>
 
-#include <iresearch/duckdb.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/database/engine.hpp"
+#include "server/database/runtime.hpp"
 #include <string>
 #include <vector>
 
-#include "network/pg/wire_frames.h"
-#include "server/utils/message_buffer.h"
+#include "server/network/pg/wire_frames.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace {
 

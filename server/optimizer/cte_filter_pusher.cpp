@@ -1,14 +1,14 @@
-#include "iresearch/optimizer/cte_filter_pusher.hpp"
-#include "iresearch/optimizer/cte_join_filter_pusher.hpp"
+#include "server/optimizer/cte_filter_pusher.hpp"
+#include "server/optimizer/cte_join_filter_pusher.hpp"
 
-#include "iresearch/optimizer/column_binding_replacer.hpp"
-#include "iresearch/optimizer/filter_pushdown.hpp"
-#include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/expression_barrier.hpp"
-#include "iresearch/planner/operator/logical_cteref.hpp"
-#include "iresearch/planner/operator/logical_filter.hpp"
-#include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
+#include "server/optimizer/filter_pushdown.hpp"
+#include "server/optimizer/optimizer.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/barrier.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/materialized_cte.hpp"
 
 namespace duckdb {
 

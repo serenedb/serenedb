@@ -25,7 +25,7 @@
 #include <vector>
 #include <yaclib/async/future.hpp>
 
-#include "search/store.h"
+#include "server/storage/store.hpp"
 
 namespace sdb::search {
 

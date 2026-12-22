@@ -22,26 +22,26 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/catalog/catalog_entry/database_entry.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
-#include <iresearch/parser/parsed_data/create_replication_origin_info.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/entry/database.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/permissions.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
+#include "server/parser/parsed_data/create_replication_origin_info.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "catalog/base_catalog.h"
-#include "catalog/boot.h"
-#include "catalog/database_directory.h"
-#include "catalog/entry/role.h"
-#include "catalog/entry/tablespace.h"
-#include "catalog/snapshot.h"
-#include "catalog/transaction.h"
+#include "server/catalog/store/base_catalog.hpp"
+#include "server/catalog/store/boot.hpp"
+#include "server/catalog/store/database_directory.hpp"
+#include "server/catalog/entry/role_helpers.hpp"
+#include "server/catalog/entry/tablespace.hpp"
+#include "server/catalog/store/snapshot.hpp"
+#include "server/catalog/store/transaction.hpp"
 
 namespace sdb::catalog {
 

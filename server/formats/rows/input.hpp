@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/compressed_file_system.hpp"
-#include "iresearch/common/query_context.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_buffer_manager.hpp"
-#include "iresearch/formats/block_codecs.hpp"
-#include "iresearch/formats/row_ranges.hpp"
-#include "iresearch/common/error_data.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "server/database/files/compressed_file_system.hpp"
+#include "iresearch/io/files/query_context.hpp"
+#include "server/formats/csv/reader/buffer_manager.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
+#include "server/formats/rows/ranges.hpp"
+#include "iresearch/utils/error/data.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/formats/row_remote.hpp"
-#include "iresearch/storage/statistics/node_statistics.hpp"
+#include "server/formats/rows/remote.hpp"
+#include "server/planner/node_statistics.hpp"
 
 namespace duckdb {
 

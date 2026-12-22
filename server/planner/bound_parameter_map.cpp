@@ -1,6 +1,6 @@
-#include "iresearch/planner/bound_parameter_map.hpp"
-#include "iresearch/parser/expression/parameter_expression.hpp"
-#include "iresearch/planner/expression/bound_parameter_expression.hpp"
+#include "server/planner/bound_parameter_map.hpp"
+#include "server/parser/expression/parameter.hpp"
+#include "server/planner/expression/parameter.hpp"
 
 namespace duckdb {
 

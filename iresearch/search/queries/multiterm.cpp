@@ -20,7 +20,7 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "multiterm_query.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -34,10 +34,10 @@
 
 #include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/filters/all_filter.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/filters/all.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
-#include "iresearch/search/queries/term_query.hpp"
+#include "iresearch/search/queries/term.hpp"
 #include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/shared.hpp"

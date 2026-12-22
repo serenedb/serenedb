@@ -24,25 +24,25 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/col_writer.hpp>
-#include <iresearch/formats/column/column_patch.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/planner/expression/bound_comparison_expression.hpp>
-#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_operator_expression.hpp>
-#include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/col_writer.hpp"
+#include "iresearch/formats/column/patch.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/database.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/state.hpp"
 #include <iterator>
 #include <memory>
 #include <numeric>
@@ -52,9 +52,9 @@
 #include <utility>
 #include <vector>
 
-#include "app/embedded.h"
-#include "database_dir.h"
-#include "formats/column/support/column_values.hpp"
+#include "server/app/embedded.hpp"
+#include "tests/server/database_dir.hpp"
+#include "tests/iresearch/formats/column/support/column_values.hpp"
 
 namespace sdb::test {
 namespace {

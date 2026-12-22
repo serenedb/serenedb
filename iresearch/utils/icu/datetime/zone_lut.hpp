@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/operator/date_trunc_operators.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
 #include <memory>
 #include <vector>
 

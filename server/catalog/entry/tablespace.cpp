@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry/tablespace.h"
+#include "server/catalog/entry/tablespace.hpp"
 
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <utility>
 
-#include "catalog/database_directory.h"
+#include "server/catalog/store/database_directory.hpp"
 
 namespace sdb::catalog {
 

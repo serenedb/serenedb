@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/function/window/window_sliding_aggregator.hpp"
+#include "server/function/window/sliding_aggregator.hpp"
 
-#include "iresearch/function/aggregate_frame_kernels.hpp"
-#include "iresearch/function/window/window_collection.hpp"
+#include "server/function/aggregate_frame_kernels.hpp"
+#include "server/function/window/collection.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "server/planner/expression/window.hpp"
 
 #include <algorithm>
 #include <array>

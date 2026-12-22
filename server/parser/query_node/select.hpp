@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/query_node.hpp"
-#include "iresearch/parser/tableref.hpp"
-#include "iresearch/parser/parsed_data/sample_options.hpp"
-#include "iresearch/parser/group_by_node.hpp"
-#include "iresearch/common/enums/aggregate_handling.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/query_node.hpp"
+#include "server/parser/tableref.hpp"
+#include "server/parser/parsed_data/sample_options.hpp"
+#include "server/parser/group_by_node.hpp"
+#include "server/parser/aggregate_handling.hpp"
 
 namespace duckdb {
 

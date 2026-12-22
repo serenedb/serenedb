@@ -1,12 +1,12 @@
-#include "iresearch/storage/buffer/block_handle.hpp"
+#include "iresearch/io/buffer/block_handle.hpp"
 
-#include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/file_buffer.hpp"
-#include "iresearch/storage/block.hpp"
-#include "iresearch/storage/block_manager.hpp"
-#include "iresearch/storage/buffer/buffer_handle.hpp"
-#include "iresearch/storage/buffer/buffer_pool.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/io/files/file_buffer.hpp"
+#include "iresearch/io/buffer/block.hpp"
+#include "iresearch/io/buffer/block_manager.hpp"
+#include "iresearch/io/buffer/handle.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
@@ -14,7 +14,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/escaping.h>
 #include <tuple>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

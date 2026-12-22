@@ -18,44 +18,44 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/view_index_bind.h"
+#include "server/planner/index/view_bind.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/multi_file/multi_file_reader.hpp>
-#include <iresearch/common/multi_file/multi_file_states.hpp>
-#include <iresearch/main/builtins.hpp>
-#include <iresearch/parser/parsed_data/create_view_info.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/planner/expression/bound_columnref_expression.hpp>
-#include <iresearch/planner/expression_binder/index_binder.hpp>
-#include <iresearch/planner/expression_iterator.hpp>
-#include <iresearch/planner/logical_operator_visitor.hpp>
-#include <iresearch/planner/operator/logical_create_index.hpp>
-#include <iresearch/planner/operator/logical_empty_result.hpp>
-#include <iresearch/planner/operator/logical_filter.hpp>
-#include <iresearch/planner/operator/logical_get.hpp>
-#include <iresearch/planner/operator/logical_projection.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "server/formats/multi_file/states.hpp"
+#include "server/database/builtins.hpp"
+#include "server/parser/parsed_data/create_view_info.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression_binder/index.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/visitor.hpp"
+#include "server/planner/operator/create_index.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "connector/duckdb_physical_create_index.h"
-#include "connector/duckdb_reindex_function.h"
-#include "connector/file_manifest.h"
-#include "connector/inverted_index_bind.h"
-#include "connector/view_fast_path.h"
-#include "iresearch/utils/down_cast.hpp"
-#include "pg/connection_context.h"
-#include "query/config_variable_names.h"
-#include "search/store.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/execution/index/create_index.hpp"
+#include "server/execution/index/reindex.hpp"
+#include "server/storage/file_manifest.hpp"
+#include "server/planner/index/bind.hpp"
+#include "server/planner/index/view_fast_path.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/config_variable_names.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::connector {
 namespace {

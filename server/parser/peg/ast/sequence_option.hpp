@@ -1,6 +1,6 @@
 #pragma once
-#include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/parser/parsed_data/create_sequence_info.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "server/parser/parsed_data/create_sequence_info.hpp"
 
 namespace duckdb {
 

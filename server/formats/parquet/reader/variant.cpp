@@ -4,21 +4,21 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/parquet/reader/variant_column_reader.hpp"
-#include "iresearch/common/types/variant/parquet_variant_iterator.hpp"
-#include "iresearch/parquet/column_reader.hpp"
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/formats/parquet/reader/variant.hpp"
+#include "server/formats/parquet/variant_iterator.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/vector.hpp"
 #include <memory>
-#include "iresearch/function/scalar/variant_utils.hpp"
-#include "iresearch/parquet/parquet_column_schema.hpp"
+#include "iresearch/types/variant/utils.hpp"
+#include "server/formats/parquet/column_schema.hpp"
 
 namespace duckdb_parquet {
 struct ColumnChunk;

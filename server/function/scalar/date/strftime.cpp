@@ -1,11 +1,11 @@
-#include "iresearch/function/scalar/strftime_format.hpp"
-#include "iresearch/function/scalar/date_bucket_rewrite.hpp"
-#include "iresearch/function/scalar/fast_strftime.hpp"
+#include "server/function/scalar/date/strftime_format.hpp"
+#include "server/function/scalar/date/date_bucket_rewrite.hpp"
+#include "server/function/scalar/date/fast_strftime.hpp"
 
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_parameter_expression.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/parameter.hpp"
 #include "iresearch/function/scalar/date_functions.hpp"
 
 #include <cctype>

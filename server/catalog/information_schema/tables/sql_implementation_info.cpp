@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/tables/tables.h"
+#include "server/catalog/system/array_table.hpp"
 #include "server/utils/build.h"
 
 namespace sdb::pg {

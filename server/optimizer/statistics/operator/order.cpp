@@ -1,6 +1,6 @@
 
-#include "iresearch/optimizer/statistics_propagator.hpp"
-#include "iresearch/planner/operator/logical_order.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
+#include "server/planner/operator/order.hpp"
 
 namespace duckdb {
 

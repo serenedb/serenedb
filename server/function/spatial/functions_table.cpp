@@ -1,10 +1,10 @@
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/spatial/geometry/bbox.hpp"
-#include "iresearch/spatial/modules/main/spatial_functions.hpp"
-#include "iresearch/spatial/spatial_types.hpp"
-#include "iresearch/spatial/util/function_builder.hpp"
-#include "iresearch/common/random_engine.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/function/spatial/geometry/bbox.hpp"
+#include "server/function/spatial/functions.hpp"
+#include "server/function/spatial/types.hpp"
+#include "server/function/spatial/util/function_builder.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
 
 namespace duckdb {
 

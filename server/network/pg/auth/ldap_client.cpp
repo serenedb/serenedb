@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/ldap_client.h"
+#include "server/network/pg/auth/ldap_client.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
@@ -26,8 +26,8 @@
 #include <absl/strings/str_split.h>
 
 #include <array>
-#include <iresearch/network/stream.hpp>
-#include <iresearch/utils/log.hpp>
+#include "server/network/stream.hpp"
+#include "iresearch/utils/log/log.hpp"
 #include <tuple>
 #include <vector>
 

@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/parser/parsed_data/alter_info.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/catalog/type.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/parser/parsed_data/alter_info.hpp"
 
 namespace duckdb {
 class ClientContext;

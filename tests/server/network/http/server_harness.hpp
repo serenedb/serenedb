@@ -21,15 +21,15 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/network/asio_ns.hpp>
-#include <iresearch/network/io_thread_pool.hpp>
+#include "server/network/asio_ns.hpp"
+#include "server/network/io_thread_pool.hpp"
 #include <memory>
 #include <yaclib/algo/wait_group.hpp>
 
-#include "network/acceptor.h"
-#include "network/cancel_registry.h"
-#include "network/http/router.h"
-#include "network/http/session.h"
+#include "server/network/acceptor.hpp"
+#include "server/network/cancel_registry.hpp"
+#include "server/network/http/router.hpp"
+#include "server/network/http/session.hpp"
 
 namespace sdb::test {
 

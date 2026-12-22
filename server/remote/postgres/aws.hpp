@@ -9,11 +9,11 @@
 #pragma once
 
 #include <cstdint>
-#include "iresearch/main/attached_database.hpp"
+#include "server/database/attached_database.hpp"
 #include <string>
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/main/secret/secret_manager.hpp"
+#include "server/database/engine.hpp"
+#include "server/catalog/secret/manager.hpp"
 
 namespace duckdb {
 

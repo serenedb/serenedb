@@ -1,9 +1,9 @@
 #pragma once
 
 #include <string>
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/parser/constraint.hpp"
-#include "iresearch/parser/peg/ast/column_constraint_entry.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/parser/constraint.hpp"
+#include "server/parser/peg/ast/column_constraint_entry.hpp"
 
 namespace duckdb {
 

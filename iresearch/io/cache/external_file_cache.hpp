@@ -8,25 +8,25 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/memory_mapped_file.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
 #include <absl/synchronization/mutex.h>
 #include <optional>
-#include "iresearch/common/page_residency.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/io/files/page_residency.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include <memory>
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include <vector>
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/storage/buffer/buffer_handle.hpp"
-#include "iresearch/storage/buffer/temporary_file_information.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/storage/external_file_cache/cache_validation.hpp"
+#include "iresearch/io/buffer/handle.hpp"
+#include "iresearch/io/buffer/temporary_file_information.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/cache/validation.hpp"
 
 #include <span>
 

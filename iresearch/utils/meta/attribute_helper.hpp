@@ -22,7 +22,7 @@
 
 #pragma once
 
-#include "attribute_provider.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
 
 namespace irs {
 

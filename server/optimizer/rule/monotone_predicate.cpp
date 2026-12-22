@@ -18,26 +18,26 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/optimizer/rule/monotone_predicate.hpp"
+#include "server/optimizer/rule/monotone_predicate.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/types/vector_cache.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/optimizer/bucket_composition.hpp"
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/planner/expression/bound_between_expression.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/optimizer/compressed_materialization/bucket_composition.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/planner/expression/between.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/reference.hpp"
 
 #include <cmath>
 #include <cstring>

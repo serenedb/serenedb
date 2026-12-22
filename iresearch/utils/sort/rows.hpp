@@ -20,14 +20,14 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/sorting/loser_tree.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/sort/loser_tree.hpp"
+#include "iresearch/utils/sort/key.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 #include <vector>
-#include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
 #include <memory>
 #include <span>

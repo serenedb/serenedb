@@ -1,9 +1,9 @@
 #pragma once
 
-#include "iresearch/common/enums/set_scope.hpp"
+#include "server/session/settings/set_scope.hpp"
 #include <string>
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 
 struct SettingInfo {

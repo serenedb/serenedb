@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/common/operator/multiply.hpp"
+#include "server/function/set.hpp"
+#include "iresearch/types/operator/multiply.hpp"
 
 namespace duckdb {
 

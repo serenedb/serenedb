@@ -26,14 +26,14 @@
 #include <algorithm>
 #include <cstring>
 #include <functional>
-#include <iresearch/common/memory_mapped_file.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <vector>
 
 #include "gtest/gtest.h"
-#include "hook_file_system.hpp"
+#include "tests/iresearch/hook_file_system.hpp"
 
 namespace tests {
 

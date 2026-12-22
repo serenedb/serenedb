@@ -1,13 +1,13 @@
 #include <new>
 
-#include "iresearch/execution/perfect_hash_join_table.hpp"
+#include "server/execution/join/perfect_hash_join_table.hpp"
 
 #include <array>
 #include <bit>
-#include "iresearch/common/types/row/key_type_axis.hpp"
-#include "iresearch/common/types/row/tuple_data_layout.hpp"
-#include "iresearch/execution/ht_entry.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "server/execution/collection/key_type_axis.hpp"
+#include "server/execution/collection/tuple_data_layout.hpp"
+#include "server/execution/aggregate/ht_entry.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace duckdb {
 

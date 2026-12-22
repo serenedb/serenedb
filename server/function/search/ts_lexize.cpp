@@ -18,36 +18,36 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_lexize.h"
+#include "server/function/search/ts_lexize.hpp"
 
-#include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/execution/expression_executor_state.hpp>
-#include <iresearch/function/function_set.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/string.hpp>
+#include "server/catalog/entry/scalar_function.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/permissions.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/set.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/parser/parsed_data/create_scalar_function_info.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <magic_enum/magic_enum.hpp>
 
-#include "catalog/catalog.h"
-#include "catalog/entry/tokenizer.h"
-#include "connector/common.h"
-#include "connector/functions/list_token_sink.hpp"
-#include "connector/functions/search.h"
-#include "connector/functions/tokenizer_functions.h"
-#include "connector/functions/ts_common.hpp"
-#include "connector/geo_validate.h"
-#include "pg/connection_context.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/entry/tokenizer.hpp"
+#include "server/execution/dml/insert_limits.hpp"
+#include "server/function/search/list_token_sink.hpp"
+#include "server/function/search/search.hpp"
+#include "server/function/search/tokenizer_functions.hpp"
+#include "server/function/search/ts_common.hpp"
+#include "server/optimizer/search/geo_validate.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {

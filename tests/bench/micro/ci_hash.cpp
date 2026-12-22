@@ -51,8 +51,8 @@
 #include <unordered_set>
 #include <vector>
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 namespace {
 

@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/tokens.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/tokens.hpp"
 
 #include <functional>
 

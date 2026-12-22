@@ -1,15 +1,15 @@
 
-#include "iresearch/arrow/write_arrow_stream.hpp"
+#include "server/formats/arrow/writer/write_arrow_stream.hpp"
 
-#include "iresearch/common/arrow/arrow_appender.hpp"
-#include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
+#include "server/formats/arrow/appender.hpp"
+#include "server/formats/arrow/scanner/file_scan.hpp"
 
-#include "iresearch/formats/copy_options.hpp"
-#include "iresearch/function/copy_function.hpp"
-#include "iresearch/function/built_in_functions.hpp"
+#include "server/formats/copy/options.hpp"
+#include "server/function/copy_function.hpp"
+#include "server/function/built_in_functions.hpp"
 
-#include "iresearch/arrow/table_function/read_arrow.hpp"
-#include "iresearch/arrow/writer/arrow_stream_writer.hpp"
+#include "server/formats/arrow/scanner/read_arrow.hpp"
+#include "server/formats/arrow/writer/stream_writer.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>

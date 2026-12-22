@@ -25,12 +25,12 @@
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/search/detail/make.hpp"
-#include "iresearch/search/detail/make_query.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/token_phrase_slots.hpp"
-#include "iresearch/search/queries/token_phrase_query.hpp"
+#include "iresearch/search/plan/make.hpp"
+#include "iresearch/search/plan/make_query.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/match/token_phrase_slots.hpp"
+#include "iresearch/search/queries/token_phrase.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 
 namespace irs::detail {

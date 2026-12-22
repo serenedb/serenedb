@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/json_document.hpp"
-#include "iresearch/common/json_parser_buffers.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/parser_buffers.hpp"
 #include "simdjson.h"
 
 #include <absl/algorithm/container.h>

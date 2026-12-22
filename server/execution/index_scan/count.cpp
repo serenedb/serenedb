@@ -19,12 +19,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/count/make.hpp>
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/count/make.hpp"
 #include <utility>
 
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
+#include "server/execution/index_scan/plan.hpp"
+#include "server/execution/index_scan/state.hpp"
 
 namespace sdb::connector {
 namespace {

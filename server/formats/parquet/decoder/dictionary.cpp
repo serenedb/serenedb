@@ -1,28 +1,28 @@
-#include "iresearch/parquet/decoder/dictionary_decoder.hpp"
+#include "server/formats/parquet/decoder/dictionary.hpp"
 
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
 
-#include "iresearch/parquet/column_reader.hpp"
-#include "iresearch/parquet/parquet_reader.hpp"
-#include "iresearch/common/vector/immutable_strings.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/planner/table_filter_state.hpp"
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "server/formats/parquet/reader.hpp"
+#include "iresearch/vector/immutable_strings.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/state.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include <memory>
-#include "iresearch/common/types/validity_mask.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
 #include <vector>
-#include "iresearch/common/vector/dictionary_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/unified_vector_format.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/vector_size.hpp"
-#include "iresearch/parquet/resizable_buffer.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/size.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
 
 namespace duckdb {
 

@@ -1,6 +1,6 @@
 #include "iresearch/core_functions/scalar/bit_functions.hpp"
-#include "iresearch/common/types/bit.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
+#include "iresearch/types/bit.hpp"
+#include "iresearch/types/cast_helpers.hpp"
 
 namespace duckdb {
 

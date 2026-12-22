@@ -1,8 +1,8 @@
-#include "iresearch/common/vector_operations/binary_executor.hpp"
-#include "iresearch/common/vector_operations/ternary_executor.hpp"
-#include "iresearch/json/json_common.hpp"
-#include "iresearch/json/json_functions.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "iresearch/vector/executor/ternary.hpp"
+#include "iresearch/utils/json/common.hpp"
+#include "server/function/scalar/json/functions.hpp"
+#include "server/planner/expression/function.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {

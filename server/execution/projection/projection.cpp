@@ -1,7 +1,7 @@
-#include "iresearch/execution/operator/projection/physical_projection.hpp"
-#include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "server/execution/projection/projection.hpp"
+#include "server/execution/thread_context.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/reference.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

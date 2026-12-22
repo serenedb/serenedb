@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/schema/physical_create_schema.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "server/execution/command/create_schema.hpp"
+#include "server/catalog/catalog.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
 
 namespace duckdb {
 

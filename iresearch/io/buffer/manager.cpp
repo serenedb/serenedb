@@ -1,6 +1,6 @@
-#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

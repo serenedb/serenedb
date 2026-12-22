@@ -1,10 +1,10 @@
 #include "iresearch/core_functions/scalar/map_functions.hpp"
-#include "iresearch/planner/expression/bound_case_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "server/planner/expression/case.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/execution/expression/executor.hpp"
 
 namespace duckdb {
 namespace {

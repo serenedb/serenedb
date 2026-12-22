@@ -18,10 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/parallel/interrupt.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
+#include "iresearch/parallel/interrupt.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 
-#include "connector/scan/scan_state.h"
+#include "server/execution/index_scan/state.hpp"
 
 namespace sdb::connector {
 

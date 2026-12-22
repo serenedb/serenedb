@@ -22,13 +22,13 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/common/constants.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/parser/column_definition.hpp>
-#include <iresearch/planner/column_binding.hpp>
-#include <iresearch/types.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/parser/column_definition.hpp"
+#include "server/planner/column_binding.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <string>
 #include <string_view>
 #include <utility>

@@ -23,20 +23,20 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/compiled_phrase.hpp"
-#include "iresearch/search/filters/all_filter.hpp"
-#include "iresearch/search/filters/boolean_filter.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/match/compiled_phrase.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/common.hpp"
-#include "iresearch/search/filters/filter_optimizer.hpp"
-#include "iresearch/search/filters/phrase_filter.hpp"
-#include "iresearch/search/filters/wildcard_ngram_filter.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/filters/wildcard_ngram.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 #ifndef IRESEARCH_NO_GEO
-#include "iresearch/search/filters/geo_filter.hpp"
+#include "iresearch/search/filters/geo.hpp"
 #endif
 
 namespace irs::optimizer {

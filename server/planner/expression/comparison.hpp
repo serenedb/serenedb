@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 //! The BoundComparisonExpression has been moved to a function expression

@@ -21,18 +21,18 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include "iresearch/io/cache/input_file_reader.hpp"
 #include <memory>
 #include <vector>
 
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/formats/hnsw/hnsw_graph.hpp"
-#include "iresearch/formats/index/index_meta.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/formats/hnsw/graph.hpp"
+#include "iresearch/formats/index/meta.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
-#include "iresearch/search/detail/vector_filter_options.hpp"
-#include "iresearch/utils/huge_page_allocator.hpp"
-#include "iresearch/utils/lazy.hpp"
-#include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/search/filters/vector_options.hpp"
+#include "iresearch/utils/memory/huge_page_allocator.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 
 namespace irs {
 

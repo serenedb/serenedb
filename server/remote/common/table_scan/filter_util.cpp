@@ -1,6 +1,6 @@
-#include "iresearch/database_connector/table_scan/filter_util.hpp"
+#include "server/remote/common/table_scan/filter_util.hpp"
 
-#include "iresearch/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 
 namespace dbconnector {
 namespace table_scan {

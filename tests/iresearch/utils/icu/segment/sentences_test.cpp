@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/text/segment/sentences.hpp>
+#include "iresearch/utils/icu/segment/sentences.hpp"
 #include <iterator>
 #include <random>
 #include <string>
@@ -26,9 +26,9 @@
 #include <utility>
 #include <vector>
 
-#include "break_test_utils.hpp"
+#include "tests/iresearch/utils/icu/break_test_utils.hpp"
 #include "gtest/gtest.h"
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

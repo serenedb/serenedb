@@ -33,10 +33,10 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/utils/byte_set.hpp"
+#include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/regexp_utils.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/automaton/regexp_utils.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include "re2/prog.h"
 
 namespace irs {

@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/progress_bar/display/terminal_progress_bar_display.hpp"
-#include "iresearch/shell/shell_prompt.hpp"
+#include "server/session/progress/terminal_bar_display.hpp"
+#include "server/shell/prompt.hpp"
 
 namespace duckdb_shell {
 struct ProgressBarPrompt;

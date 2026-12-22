@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/catalog/standard_entry.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/common/types.hpp"
+#include "server/catalog/standard_entry.hpp"
+#include "server/parser/statement/select.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <vector>
 #include <thread>
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/enums/view_security_type.hpp"
+#include "server/catalog/view_security_type.hpp"
 
 namespace duckdb {
 

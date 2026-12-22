@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/utils/command.hpp>
+#include "server/app/command_registry.hpp"
 
 namespace sdb::app {
 

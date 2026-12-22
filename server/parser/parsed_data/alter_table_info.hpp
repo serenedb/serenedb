@@ -8,19 +8,19 @@
 
 #pragma once
 
-#include "iresearch/catalog/acl.hpp"
-#include "iresearch/catalog/role_graph.hpp"
-#include "iresearch/common/enums/trigger_type.hpp"
+#include "server/catalog/acl.hpp"
+#include "server/catalog/role_graph.hpp"
+#include "server/catalog/trigger_type.hpp"
 #include <optional>
-#include "iresearch/parser/parsed_data/alter_info.hpp"
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/parser/column_definition.hpp"
-#include "iresearch/parser/column_list.hpp"
-#include "iresearch/parser/constraint.hpp"
-#include "iresearch/parser/result_modifier.hpp"
-#include "iresearch/parser/role_spec.hpp"
+#include "server/parser/parsed_data/alter_info.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
+#include "server/parser/column_definition.hpp"
+#include "server/parser/column_list.hpp"
+#include "server/parser/constraint.hpp"
+#include "server/parser/result_modifier.hpp"
+#include "server/parser/role_spec.hpp"
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 
 enum class AlterForeignKeyType : uint8_t { AFT_ADD = 0, AFT_DELETE = 1 };

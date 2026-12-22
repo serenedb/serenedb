@@ -21,9 +21,9 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/utils/containers/bitset.hpp>
+#include "iresearch/utils/containers/bitset.hpp"
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 using namespace irs;
 

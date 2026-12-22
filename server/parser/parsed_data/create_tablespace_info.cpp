@@ -1,8 +1,8 @@
-#include "iresearch/parser/parsed_data/create_tablespace_info.hpp"
+#include "server/parser/parsed_data/create_tablespace_info.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/types/sql_identifier.hpp"
 
 namespace duckdb {
 

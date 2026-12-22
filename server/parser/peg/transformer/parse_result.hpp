@@ -1,19 +1,19 @@
 #pragma once
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/arena_linked_list.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/containers/arena_linked_list.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include <string>
-#include "iresearch/common/types/blob.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/parser/expression/cast_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/peg/special_string_utils.hpp"
-#include "iresearch/parser/peg/token_type.hpp"
+#include "iresearch/types/blob.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/peg/special_string_utils.hpp"
+#include "server/parser/peg/token_type.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/common/windows_undefs.hpp"
+#include "iresearch/utils/system/windows_undefs.hpp"
 
 #include <span>
 #include <string_view>

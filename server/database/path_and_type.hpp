@@ -9,7 +9,7 @@
 #pragma once
 
 #include <string>
-#include "iresearch/main/config.hpp"
+#include "server/database/config.hpp"
 
 namespace duckdb {
 

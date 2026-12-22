@@ -10,9 +10,9 @@
 
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/optimizer/join_order/query_graph_manager.hpp"
-#include "iresearch/parser/expression_map.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/optimizer/join_order/query_graph_manager.hpp"
+#include "server/parser/expression_map.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 

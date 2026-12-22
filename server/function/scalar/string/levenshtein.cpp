@@ -1,8 +1,8 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "iresearch/core_functions/scalar/bit_parallel_levenshtein.hpp"
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "server/function/scalar/string/bit_parallel_levenshtein.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 #include <ctype.h>
 #include <algorithm>

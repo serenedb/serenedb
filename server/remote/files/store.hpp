@@ -21,11 +21,11 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/open_file_info.hpp>
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/http/client.hpp>
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "server/network/http/client.hpp"
 #include <memory>
 #include <optional>
 #include <span>

@@ -1,13 +1,13 @@
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/operator/subtract.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/icu/icu-datefunc.hpp"
-#include "iresearch/icu/tz_calendar.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/interval.hpp"
+#include "server/session/client_context.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/set.hpp"
+#include "server/function/table_function.hpp"
+#include "server/function/scalar/timestamptz/date_func.hpp"
+#include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 
 namespace duckdb {
 

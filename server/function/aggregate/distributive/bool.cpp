@@ -1,5 +1,5 @@
 #include "iresearch/core_functions/aggregate/distributive_functions.hpp"
-#include "iresearch/common/operator/aggregate_operators.hpp"
+#include "server/function/aggregate/operators.hpp"
 
 namespace duckdb {
 

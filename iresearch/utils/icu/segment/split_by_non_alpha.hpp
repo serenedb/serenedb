@@ -28,13 +28,13 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <iresearch/common/types/string_type.hpp>
+#include "iresearch/types/string_type.hpp"
 
-#include "iresearch/analysis/text/classify/block_masks.hpp"
-#include "iresearch/analysis/text/words/masks.hpp"
+#include "iresearch/utils/icu/segment/block_masks.hpp"
+#include "iresearch/utils/icu/segment/masks.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/utf8_character_utils.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs::analysis::words {
 namespace detail {

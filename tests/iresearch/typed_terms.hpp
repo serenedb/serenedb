@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <iresearch/types.hpp>
-#include <iresearch/utils/numeric_utils.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/analysis/numeric_term_encoding.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <string_view>
 #include <type_traits>
 

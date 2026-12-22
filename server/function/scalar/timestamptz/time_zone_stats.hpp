@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/function/scalar/date_bucket_rewrite.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/types/interval.hpp"
+#include "server/function/scalar/date/date_bucket_rewrite.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
 
 namespace duckdb {
 

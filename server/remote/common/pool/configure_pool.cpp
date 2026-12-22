@@ -1,4 +1,4 @@
-#include "iresearch/database_connector/functions/configure_pool.hpp"
+#include "server/remote/common/pool/configure_pool.hpp"
 
 namespace dbconnector {
 namespace functions {

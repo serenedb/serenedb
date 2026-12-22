@@ -27,7 +27,7 @@
 #include <cstring>
 
 #include "iresearch/utils/containers/small_vector.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs::term_dict {
 

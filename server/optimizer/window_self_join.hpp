@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/optimizer/optimizer.hpp"
+#include "server/optimizer/optimizer.hpp"
 
-#include "iresearch/optimizer/column_binding_replacer.hpp"
-#include "iresearch/planner/bound_parameter_map.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
+#include "server/planner/bound_parameter_map.hpp"
 
 namespace duckdb {
 

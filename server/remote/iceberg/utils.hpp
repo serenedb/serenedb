@@ -10,14 +10,14 @@
 
 #include <optional>
 
-#include "iresearch/common/printer.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/catalog/catalog_entry_retriever.hpp"
-#include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
-#include "iresearch/storage/external_file_cache/caching_file_system.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/catalog/entry_retriever.hpp"
+#include "server/catalog/entry/copy_function.hpp"
+#include "server/database/files/caching_file_system.hpp"
 
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
+#include "server/remote/iceberg/catalog/table_schema_version.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
 
 namespace duckdb {
 

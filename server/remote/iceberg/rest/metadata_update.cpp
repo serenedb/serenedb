@@ -1,12 +1,12 @@
-#include "iresearch/iceberg/catalog/rest/api/iceberg_table_update.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_manifest_merge.hpp"
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_data.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
-#include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
-#include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/iceberg/planning/metadata_io/avro/avro_scan.hpp"
-#include "iresearch/iceberg/planning/metadata_io/manifest_list/iceberg_manifest_list_reader.hpp"
+#include "server/remote/iceberg/rest/metadata_update.hpp"
+#include "server/remote/iceberg/rest/manifest_merge.hpp"
+#include "server/remote/iceberg/transaction/data.hpp"
+#include "server/remote/iceberg/catalog/table.hpp"
+#include "server/catalog/entry/copy_function.hpp"
+#include "server/catalog/type.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/planning/metadata_io/avro_scan.hpp"
+#include "server/remote/iceberg/planning/metadata_io/manifest_list_reader.hpp"
 
 namespace duckdb {
 

@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/database_connector/storage/transaction_manager.hpp"
+#include "server/remote/common/transaction_manager.hpp"
 
-#include "iresearch/postgres/storage/postgres_catalog.hpp"
-#include "iresearch/postgres/storage/postgres_transaction.hpp"
+#include "server/remote/postgres/storage/catalog.hpp"
+#include "server/remote/postgres/storage/transaction.hpp"
 
 namespace duckdb {
 

@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/logging/log_type.hpp>
-#include <iresearch/logging/logging.hpp>
+#include "server/database/logging/log_type.hpp"
+#include "iresearch/utils/log/logging.hpp"
 #include <string>
 #include <string_view>
 

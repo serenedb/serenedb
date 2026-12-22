@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "tokenizer_fuzz_oracles.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_oracles.hpp"
 
 #include <algorithm>
 #include <cctype>
-#include <iresearch/analysis/text/case/case.hpp>
+#include "iresearch/utils/icu/segment/case.hpp"
 
-#include "pipeline_reference.hpp"
+#include "tests/iresearch/analysis/pipeline_reference.hpp"
 
 namespace tests::fuzz {
 namespace {

@@ -22,10 +22,10 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/message_buffer.hpp>
-#include <iresearch/pg/conninfo.hpp>
-#include <iresearch/pg/scram.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "server/network/pg/conninfo.hpp"
+#include "server/network/pg/auth/scram.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include <optional>
 #include <span>
 #include <string>

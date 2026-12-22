@@ -24,8 +24,8 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/helper.hpp>
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/helper.hpp"
 #include <limits>
 #include <span>
 #include <string>
@@ -33,9 +33,9 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_layout.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
+#include "iresearch/formats/column/codecs/numeric/layout.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::codecs::numeric {
 

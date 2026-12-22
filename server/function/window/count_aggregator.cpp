@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/function/window/window_count_aggregator.hpp"
+#include "server/function/window/count_aggregator.hpp"
 
-#include "iresearch/function/aggregate/distributive_function_utils.hpp"
+#include "server/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
-#include "iresearch/function/window/window_shared_expressions.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
-#include "iresearch/utils/wavelet_matrix.hpp"
+#include "server/function/window/shared_expressions.hpp"
+#include "server/planner/expression/window.hpp"
+#include "iresearch/utils/containers/wavelet_matrix.hpp"
 
 #include <array>
 

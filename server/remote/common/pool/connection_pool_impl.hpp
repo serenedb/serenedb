@@ -9,9 +9,9 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/database_connector/pool/connection_pool.hpp"
-#include "iresearch/database_connector/pool/connection_pool_config.hpp"
-#include "iresearch/database_connector/pool/pool_exception.hpp"
+#include "server/remote/common/pool/connection_pool.hpp"
+#include "server/remote/common/pool/connection_pool_config.hpp"
+#include "server/remote/common/pool/exception.hpp"
 
 namespace dbconnector {
 namespace pool {

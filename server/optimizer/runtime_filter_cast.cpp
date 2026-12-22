@@ -1,10 +1,10 @@
-#include "iresearch/optimizer/runtime_filter_cast.hpp"
+#include "server/optimizer/runtime_filter_cast.hpp"
 
-#include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
-#include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
+#include "server/execution/join/filter_pushdown.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/iterator.hpp"
 
 namespace duckdb {
 

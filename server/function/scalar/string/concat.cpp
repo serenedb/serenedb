@@ -1,15 +1,15 @@
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector_operations/binary_executor.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression_binder.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression_binder.hpp"
 
 #include <absl/strings/str_cat.h>
 

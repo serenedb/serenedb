@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/types/row/block_iterator.hpp"
-#include "iresearch/execution/operator/join/physical_comparison_join.hpp"
-#include "iresearch/common/sorting/sort.hpp"
-#include "iresearch/common/sorting/sorted_run.hpp"
+#include "server/execution/collection/block_iterator.hpp"
+#include "server/execution/join/comparison_join.hpp"
+#include "server/execution/sort/sort.hpp"
+#include "server/execution/sort/sorted_run.hpp"
 
 namespace duckdb {
 

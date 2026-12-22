@@ -23,17 +23,17 @@
 #include <absl/base/internal/endian.h>
 
 #include <cstring>
-#include <iresearch/common/type_visitor.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/storage/block.hpp>
-#include <iresearch/storage/buffer/block_handle.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/storage/storage_info.hpp>
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/io/buffer/block.hpp"
+#include "iresearch/io/buffer/block_handle.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {

@@ -1,10 +1,10 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/function/scalar/string_common.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/types/limits.hpp"
+#include "server/function/scalar/string/string_common.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 #include <ctype.h>
 #include <algorithm>

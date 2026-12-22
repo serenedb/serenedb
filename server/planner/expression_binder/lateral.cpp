@@ -1,10 +1,10 @@
-#include "iresearch/planner/expression_binder/lateral_binder.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_subquery_expression.hpp"
-#include "iresearch/planner/operator/logical_cte.hpp"
-#include "iresearch/planner/operator/logical_dependent_join.hpp"
+#include "server/planner/expression_binder/lateral.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/visitor.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/subquery.hpp"
+#include "server/planner/operator/cte.hpp"
+#include "server/planner/operator/dependent_join.hpp"
 
 #include <absl/algorithm/container.h>
 

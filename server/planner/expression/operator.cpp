@@ -1,6 +1,6 @@
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/expression/operator_expression.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/parser/expression/operator.hpp"
 
 namespace duckdb {
 

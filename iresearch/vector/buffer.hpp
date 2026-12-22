@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/common/types/string_heap.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/storage/buffer/buffer_handle.hpp"
-#include "iresearch/common/enums/vector_type.hpp"
-#include "iresearch/common/types/size.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/types/string_heap.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/io/buffer/handle.hpp"
+#include "iresearch/vector/type.hpp"
+#include "iresearch/types/size.hpp"
 
 namespace duckdb {
 

@@ -1,5 +1,5 @@
-#include "iresearch/planner/operator/logical_alter.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/planner/operator/alter.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

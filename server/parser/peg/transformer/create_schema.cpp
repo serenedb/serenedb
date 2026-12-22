@@ -1,5 +1,5 @@
-#include "iresearch/parser/parsed_data/create_schema_info.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "server/parser/parsed_data/create_schema_info.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
 
 namespace duckdb {
 std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateSchemaStmt(

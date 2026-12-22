@@ -29,22 +29,22 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include <iterator>
 #include <memory>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "backup/backup_label.h"
-#include "backup/backup_session.h"
-#include "backup/pg_control.h"
-#include "backup/restore.h"
-#include "catalog/boot.h"
-#include "catalog/log.h"
-#include "catalog/pins.h"
+#include "server/storage/backup/label.hpp"
+#include "server/storage/backup/session.hpp"
+#include "server/storage/backup/pg_control.hpp"
+#include "server/storage/backup/restore.hpp"
+#include "server/catalog/store/boot.hpp"
+#include "server/catalog/store/log.hpp"
+#include "server/catalog/store/pins.hpp"
 
 namespace sdb::backup {
 namespace {

@@ -1,13 +1,13 @@
-#include "iresearch/common/types/row/tuple_data_allocator.hpp"
+#include "server/execution/collection/tuple_data_allocator.hpp"
 
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
-#include "iresearch/common/radix_partitioning.hpp"
-#include "iresearch/common/types/row/tuple_data_segment.hpp"
-#include "iresearch/common/types/row/tuple_data_states.hpp"
-#include "iresearch/storage/buffer/block_handle.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
+#include "server/execution/collection/radix_partitioning.hpp"
+#include "server/execution/collection/tuple_data_segment.hpp"
+#include "server/execution/collection/tuple_data_states.hpp"
+#include "iresearch/io/buffer/block_handle.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/sort/key.hpp"
 
 #include <absl/cleanup/cleanup.h>
 

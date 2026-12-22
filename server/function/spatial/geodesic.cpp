@@ -1,13 +1,13 @@
-#include "iresearch/spatial/modules/geodesic/geodesic_module.hpp"
-#include "iresearch/spatial/spatial_types.hpp"
-#include "iresearch/spatial/spatial_settings.hpp"
-#include "iresearch/spatial/util/function_builder.hpp"
-#include "iresearch/spatial/geometry/sgl.hpp"
-#include "iresearch/spatial/geometry/geometry_serialization.hpp"
+#include "server/function/spatial/geodesic.hpp"
+#include "server/function/spatial/types.hpp"
+#include "server/function/spatial/settings.hpp"
+#include "server/function/spatial/util/function_builder.hpp"
+#include "server/function/spatial/geometry/allocator.hpp"
+#include "server/function/spatial/geometry/serialization.hpp"
 
-#include "iresearch/common/vector_operations/generic_executor.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/vector/executor/generic.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/function.hpp"
 
 #include <absl/strings/str_cat.h>
 

@@ -18,20 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ai/chat.h"
+#include "server/function/ai/chat.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 
 #include <cmath>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <tuple>
 
-#include "connector/functions/ai/common.h"
-#include "utils/json_builder.h"
+#include "server/function/ai/common.hpp"
+#include "iresearch/utils/json/builder.hpp"
 
 namespace sdb::connector::ai {
 namespace {

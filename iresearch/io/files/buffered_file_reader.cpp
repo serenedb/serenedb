@@ -1,6 +1,6 @@
-#include "iresearch/common/serializer/buffered_file_reader.hpp"
+#include "iresearch/io/files/buffered_file_reader.hpp"
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 #include <algorithm>
 #include <cstring>

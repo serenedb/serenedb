@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/compression.h"
+#include "server/network/http/compression.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -32,17 +32,17 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <iresearch/formats/block_codecs.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/compression/block_codecs.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <memory>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <utility>
 
-#include "network/http/codecs/codec.h"
+#include "server/network/http/codec.hpp"
 
 namespace sdb::network::http {
 namespace {

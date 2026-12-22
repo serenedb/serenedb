@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/bswap.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/string_type.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
 
 #include <compare>
 

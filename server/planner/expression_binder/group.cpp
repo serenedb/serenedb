@@ -1,12 +1,12 @@
-#include "iresearch/planner/expression_binder/group_binder.hpp"
+#include "server/planner/expression_binder/group.hpp"
 
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression_binder/select_bind_state.hpp"
-#include "iresearch/planner/query_node/bound_select_node.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression_binder/select_bind_state.hpp"
+#include "server/planner/query_node/select.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 #include <absl/strings/str_cat.h>
 

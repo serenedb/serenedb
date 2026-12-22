@@ -10,7 +10,7 @@
 
 #include <optional>
 #include <string>
-#include "iresearch/function/table_function.hpp"
+#include "server/function/table_function.hpp"
 
 namespace duckdb {
 

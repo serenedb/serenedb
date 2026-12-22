@@ -1,6 +1,6 @@
 #pragma once
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/types/timestamp.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/types/timestamp.hpp"
 
 namespace duckdb {
 struct IcebergSchemaInformation {

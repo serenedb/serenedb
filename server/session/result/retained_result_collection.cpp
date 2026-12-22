@@ -1,11 +1,11 @@
-#include "iresearch/main/retained_result_collection.hpp"
+#include "server/session/result/retained_result_collection.hpp"
 
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/types/batched_data_collection.hpp"
-#include "iresearch/common/types/column/column_data_allocator.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "server/session/result/batched_data_collection.hpp"
+#include "server/execution/collection/column_data_allocator.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
 
 namespace duckdb {
 

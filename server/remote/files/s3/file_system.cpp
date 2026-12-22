@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/httpfs/s3/file_system.hpp"
+#include "server/remote/files/s3/file_system.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/common/exception.hpp>
-#include <iresearch/httpfs/glob.hpp>
-#include <iresearch/httpfs/settings.hpp>
-#include <iresearch/httpfs/upload.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "iresearch/utils/error/exception.hpp"
+#include "server/remote/files/glob.hpp"
+#include "server/remote/files/settings.hpp"
+#include "server/remote/files/upload.hpp"
+#include "server/database/config.hpp"
+#include "server/database/database.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs::httpfs::s3 {
 namespace {

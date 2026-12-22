@@ -1,8 +1,8 @@
-#include "iresearch/parser/expression_depth_check.hpp"
+#include "server/parser/expression_depth_check.hpp"
 
-#include "iresearch/parser/expression/subquery_expression.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
+#include "server/parser/expression/subquery.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
+#include "server/parser/statement/select.hpp"
 
 namespace duckdb {
 

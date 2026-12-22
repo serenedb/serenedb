@@ -1,8 +1,8 @@
-#include "iresearch/parser/peg/ast/insert_values.hpp"
-#include "iresearch/parser/peg/ast/on_conflict_expression_target.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/statement/insert_statement.hpp"
-#include "iresearch/parser/query_node/insert_query_node.hpp"
+#include "server/parser/peg/ast/insert_values.hpp"
+#include "server/parser/peg/ast/on_conflict_expression_target.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/insert.hpp"
+#include "server/parser/query_node/insert.hpp"
 
 namespace duckdb {
 

@@ -1,14 +1,14 @@
-#include "iresearch/parser/qualified_name.hpp"
+#include "server/parser/qualified_name.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
-#include "iresearch/parser/parsed_data/parse_info.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/planner/binding_alias.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "server/parser/parsed_data/parse_info.hpp"
+#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/hash.hpp"
+#include "server/planner/binding_alias.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 namespace duckdb {
 

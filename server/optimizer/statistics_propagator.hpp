@@ -8,17 +8,17 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/filter_propagate_result.hpp"
-#include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/common/table_index.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/statistics/propagate_result.hpp"
+#include "server/planner/join_type.hpp"
+#include "server/planner/table_index.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/planner/bound_tokens.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/logical_tokens.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/storage/statistics/node_statistics.hpp"
+#include "server/planner/bound_tokens.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/operator/tokens.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "server/planner/node_statistics.hpp"
 
 namespace duckdb {
 

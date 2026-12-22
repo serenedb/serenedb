@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "ngram_tokenizer.hpp"
+#include "iresearch/analysis/ngram_tokenizer.hpp"
 
 #include <simdutf.h>
 
 #include <cstring>
 
-#include "iresearch/analysis/text/classify/block_masks.hpp"
+#include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 

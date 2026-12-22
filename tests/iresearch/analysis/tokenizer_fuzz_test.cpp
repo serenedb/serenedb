@@ -21,13 +21,13 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <iresearch/analysis/tokenizer_config.hpp>
+#include "iresearch/analysis/tokenizer_config.hpp"
 #include <variant>
 #include <vector>
 
-#include "tokenizer_fuzz_cases.hpp"
-#include "tokenizer_fuzz_checks.hpp"
-#include "tokenizer_fuzz_specs.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_cases.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_checks.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_specs.hpp"
 
 namespace {
 

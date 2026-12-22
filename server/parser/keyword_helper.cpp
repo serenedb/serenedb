@@ -1,6 +1,6 @@
-#include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/parser/peg/keyword_helper/duckdb_keyword_helper.hpp"
+#include "server/parser/keyword_helper.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "server/parser/peg/keyword_helper/sql.hpp"
 
 namespace duckdb {
 

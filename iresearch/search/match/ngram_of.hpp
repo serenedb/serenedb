@@ -24,15 +24,15 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/make.hpp"
-#include "iresearch/search/detail/make_query.hpp"
-#include "iresearch/search/detail/ngram_all_slots.hpp"
-#include "iresearch/search/detail/ngram_slots.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/posting_pos.hpp"
-#include "iresearch/search/queries/ngram_similarity_query.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/plan/collect.hpp"
+#include "iresearch/search/plan/make.hpp"
+#include "iresearch/search/plan/make_query.hpp"
+#include "iresearch/search/match/ngram_all_slots.hpp"
+#include "iresearch/search/match/ngram_slots.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/leaf/posting_pos.hpp"
+#include "iresearch/search/queries/ngram_similarity.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 
 namespace irs::detail {

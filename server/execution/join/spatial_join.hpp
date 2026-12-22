@@ -1,7 +1,7 @@
 #pragma once
-#include "iresearch/execution/operator/join/physical_join.hpp"
-#include "iresearch/planner/operator/logical_join.hpp"
-#include "iresearch/common/types/row/tuple_data_layout.hpp"
+#include "server/execution/join/join.hpp"
+#include "server/planner/operator/join.hpp"
+#include "server/execution/collection/tuple_data_layout.hpp"
 
 namespace duckdb {
 

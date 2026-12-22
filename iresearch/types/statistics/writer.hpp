@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/storage/statistics/numeric_stats.hpp"
-#include "iresearch/storage/statistics/string_stats.hpp"
-#include "iresearch/storage/statistics/geometry_stats.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/statistics/string.hpp"
+#include "iresearch/types/statistics/geometry.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <limits>
 #include <type_traits>

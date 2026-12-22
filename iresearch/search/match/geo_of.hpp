@@ -24,10 +24,10 @@
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/search/detail/make.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/verified_slots.hpp"
-#include "iresearch/search/queries/geo_query.hpp"
+#include "iresearch/search/plan/make.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/match/verified_slots.hpp"
+#include "iresearch/search/queries/geo.hpp"
 
 namespace irs::detail {
 

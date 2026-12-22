@@ -20,15 +20,15 @@
 
 #pragma once
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/operator/coarsen_timestamp.hpp"
-#include "iresearch/common/operator/date_trunc_operators.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/time.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/storage/statistics/numeric_stats.hpp"
-#include "iresearch/icu/icu-zone-lut.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/types/operator/coarsen_timestamp.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
 
 namespace duckdb {
 

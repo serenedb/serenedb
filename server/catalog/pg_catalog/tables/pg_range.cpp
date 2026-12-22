@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/tables/tables.h"
+#include "server/catalog/system/array_table.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -34,7 +34,7 @@ struct Range {
 };
 
 constexpr Range kRanges[] = {
-#include "pg/catalog/generated/builtin_ranges.gen.inc"
+#include "server/catalog/system/generated/builtin_ranges.gen.inc"
 };
 
 constexpr auto kRange = Shape<kPgRangeSql, const Range>(

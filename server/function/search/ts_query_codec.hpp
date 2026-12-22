@@ -22,9 +22,9 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/planner/expression/function.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>

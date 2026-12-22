@@ -1,19 +1,19 @@
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/optimizer/expression_heuristics.hpp"
-#include "iresearch/execution/adaptive_filter.hpp"
-#include "iresearch/logging/log_type.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/planner/table_filter.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/optimizer/expression_heuristics.hpp"
+#include "server/execution/expression/adaptive_filter.hpp"
+#include "server/database/logging/log_type.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/planner/filter/table_filter.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include <vector>
-#include "iresearch/planner/table_filter_set.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/planner/expression/expression_barrier.hpp"
+#include "server/planner/filter/set.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/expression/barrier.hpp"
 
 namespace duckdb {
 

@@ -21,12 +21,12 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/entry_lookup_info.hpp>
-#include <iresearch/common/case_insensitive_map.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/planner/operator/logical_get.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry_lookup_info.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/function/table_function.hpp"
+#include "server/planner/operator/get.hpp"
 #include <memory>
 #include <optional>
 #include <span>

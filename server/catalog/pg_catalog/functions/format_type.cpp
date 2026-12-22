@@ -18,20 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/functions/pg_catalog/format_type.h"
+#include "server/catalog/pg_catalog/functions/format_type.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/types/logical.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/static_strings.hpp"
 
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "server/catalog/system/function_registry.hpp"
+#include "server/catalog/pg_catalog/functions/regproc.hpp"
 
 using irs::pg::kInt2;
 using irs::pg::kInt4;

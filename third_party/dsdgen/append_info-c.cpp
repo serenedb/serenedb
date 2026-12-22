@@ -2,12 +2,12 @@
 
 #include "append_info.h"
 #include "config.h"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/planner/binder.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 #include "porting.h"
 
 #include <cstring>

@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/vector.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/vector.hpp"
 #include <span>
 
 namespace irs {

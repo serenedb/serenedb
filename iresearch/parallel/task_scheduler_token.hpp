@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/basics.hpp"
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include <absl/synchronization/mutex.h>
 

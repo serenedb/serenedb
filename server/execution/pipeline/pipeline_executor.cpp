@@ -1,11 +1,11 @@
-#include "iresearch/parallel/pipeline_executor.hpp"
+#include "server/execution/pipeline/pipeline_executor.hpp"
 
-#include "iresearch/common/limits.hpp"
+#include "iresearch/types/limits.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/main/client_context.hpp"
+#include "server/session/client_context.hpp"
 
-#include "iresearch/main/settings.hpp"
-#include "iresearch/parallel/progress_verifier.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/execution/pipeline/progress_verifier.hpp"
 
 #ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
 #include <chrono>

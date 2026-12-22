@@ -19,19 +19,19 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cstdint>
-#include <iresearch/common/serializer/binary_deserializer.hpp>
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/value_operations/value_operations.hpp>
-#include <iresearch/parser/expression/constant_expression.hpp>
-#include <iresearch/parser/literal.hpp>
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/types/value_operations.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/literal.hpp"
 #include <limits>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

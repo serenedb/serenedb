@@ -23,11 +23,11 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/types.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/string/string.hpp"
 
-#include "server/utils/message_buffer.h"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace sdb::message {
 

@@ -1,10 +1,10 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "iresearch/core_functions/scalar/fast_reverse.hpp"
+#include "server/function/scalar/string/fast_reverse.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 #include <array>
 #include <bit>

@@ -25,11 +25,11 @@
 #include <algorithm>
 #include <cstdint>
 #include <initializer_list>
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include <limits>
 #include <map>
 #include <memory>
@@ -40,10 +40,10 @@
 #include <utility>
 #include <vector>
 
-#include "index/doc_generator.hpp"
-#include "index/index_tests.hpp"
-#include "index_dir.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

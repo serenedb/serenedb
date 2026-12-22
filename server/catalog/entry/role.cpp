@@ -1,10 +1,10 @@
-#include "iresearch/catalog/catalog_entry/role_entry.hpp"
+#include "server/catalog/entry/role.hpp"
 
-#include "iresearch/catalog/acl.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
+#include "server/catalog/acl.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

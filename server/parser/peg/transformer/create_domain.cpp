@@ -1,9 +1,9 @@
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/parsed_data/create_type_info.hpp"
-#include "iresearch/parser/constraints/check_constraint.hpp"
-#include "iresearch/parser/constraints/not_null_constraint.hpp"
-#include "iresearch/parser/parsed_data/alter_domain_info.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/parsed_data/create_type_info.hpp"
+#include "server/parser/constraints/check.hpp"
+#include "server/parser/constraints/not_null.hpp"
+#include "server/parser/parsed_data/alter_domain_info.hpp"
+#include "server/parser/expression/constant.hpp"
 
 namespace duckdb {
 

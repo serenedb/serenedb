@@ -1,9 +1,9 @@
-#include "iresearch/parser/parsed_data/attach_info.hpp"
+#include "server/parser/parsed_data/attach_info.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/main/config.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "server/database/config.hpp"
 
 namespace duckdb {
 

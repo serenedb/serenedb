@@ -23,7 +23,7 @@
 #include <cstddef>
 #include <string>
 
-#include "tokenizer.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
 
 namespace irs::analysis {
 

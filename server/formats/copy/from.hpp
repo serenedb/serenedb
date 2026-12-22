@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/formats/copy_options.hpp"
-#include "iresearch/function/copy_function.hpp"
-#include "iresearch/main/client_context_state.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "server/formats/copy/options.hpp"
+#include "server/function/copy_function.hpp"
+#include "server/session/client_context_state.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 

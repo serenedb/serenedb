@@ -24,24 +24,24 @@
 #include <bit>
 #include <cstdlib>
 #include <cstring>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/common/types/hugeint.hpp>
-#include <iresearch/common/types/interval.hpp>
-#include <iresearch/common/types/null_value.hpp>
-#include <iresearch/common/types/uhugeint.hpp>
-#include <iresearch/common/types/validity_mask.hpp>
-#include <iresearch/common/types/validity_range.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/storage/statistics/stats_writer.hpp>
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/null_value.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/vector/validity_range.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/types/statistics/writer.hpp"
 #include <limits>
 #include <span>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::codecs {

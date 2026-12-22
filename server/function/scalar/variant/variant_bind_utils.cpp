@@ -1,5 +1,5 @@
-#include "iresearch/function/scalar/variant_path_function.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "server/function/scalar/variant/path_function.hpp"
+#include "server/execution/expression/executor.hpp"
 
 namespace duckdb {
 

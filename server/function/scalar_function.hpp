@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/vector_operations/binary_executor.hpp"
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/vector_operations/ternary_executor.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/expression_executor_state.hpp"
-#include "iresearch/function/arg_properties.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/enums/filter_propagate_result.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "iresearch/vector/executor/ternary.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/arg_properties.hpp"
+#include "server/function/function.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/types/statistics/propagate_result.hpp"
 
 namespace duckdb {
 class BaseStatistics;

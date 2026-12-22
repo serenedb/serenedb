@@ -2,7 +2,7 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/parser/peg/matcher.hpp"
+#include "server/parser/peg/matcher/matcher.hpp"
 #include <string>
 
 namespace duckdb {

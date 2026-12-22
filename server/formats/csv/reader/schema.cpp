@@ -1,4 +1,4 @@
-#include "iresearch/execution/operator/csv_scanner/csv_schema.hpp"
+#include "server/formats/csv/reader/schema.hpp"
 
 #include <array>
 

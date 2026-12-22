@@ -1,11 +1,11 @@
-#include "iresearch/main/profiler/gathered_metrics.hpp"
+#include "server/session/profiler/gathered_metrics.hpp"
 
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/function/scalar/string_common.hpp"
-#include "iresearch/main/profiler/profiling_utils.hpp"
-#include "iresearch/main/query_profiler.hpp"
-#include "iresearch/logging/log_manager.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/function/scalar/string/string_common.hpp"
+#include "server/session/profiler/profiling_utils.hpp"
+#include "server/session/profiler/query_profiler.hpp"
+#include "server/database/logging/log_manager.hpp"
 
 namespace duckdb {
 

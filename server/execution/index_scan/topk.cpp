@@ -21,18 +21,18 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/parallel/task_executor.hpp>
-#include <iresearch/search/top/make.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/search/top/make.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <numeric>
 
-#include "connector/index_source_factory.h"
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
+#include "server/execution/index_scan/source/factory.hpp"
+#include "server/execution/index_scan/plan.hpp"
+#include "server/execution/index_scan/state.hpp"
 
 namespace sdb::connector {
 namespace {

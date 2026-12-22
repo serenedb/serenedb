@@ -1,8 +1,8 @@
 #pragma once
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/basics.hpp"
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/tree_delete.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/parser/tree_delete.hpp"
 namespace duckdb {
 struct AnalyzeTarget {
 	std::unique_ptr<TableRef> ref;

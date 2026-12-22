@@ -24,16 +24,16 @@
 
 #include <array>
 #include <functional>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <iresearch/catalog/standard_entry.hpp>
-#include <iresearch/common/enums/on_create_conflict.hpp>
-#include <iresearch/function/macro_function.hpp>
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/entry/sequence.hpp"
+#include "server/catalog/standard_entry.hpp"
+#include "server/catalog/on_create_conflict.hpp"
+#include "server/function/macro_function.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
 #include <memory>
 #include <span>
 
-#include "catalog/entry_set.h"
+#include "server/catalog/store/entry_set.hpp"
 
 namespace sdb::catalog {
 

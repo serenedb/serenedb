@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "server/formats/multi_file/reader.hpp"
 
 namespace duckdb {
 

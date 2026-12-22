@@ -1,10 +1,10 @@
-#include "iresearch/execution/perfect_aggregate_hashtable.hpp"
+#include "server/execution/aggregate/perfect_hashtable.hpp"
 
-#include "iresearch/common/clustered_aggregate.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/row_operations/row_operations.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "server/execution/aggregate/clustered.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "server/execution/collection/row_operations.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/execution/expression/executor.hpp"
 
 namespace duckdb {
 

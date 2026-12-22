@@ -24,7 +24,7 @@
 #include <string>
 #include <string_view>
 
-#include "server/utils/message_buffer.h"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace sdb::network::http {
 

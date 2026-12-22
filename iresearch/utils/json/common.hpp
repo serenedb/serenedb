@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/json_document.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/operator/decimal_cast_operators.hpp"
-#include "iresearch/common/operator/string_cast.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/types/operator/string_cast.hpp"
 #include <optional>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/vector.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>

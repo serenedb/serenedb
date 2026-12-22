@@ -1,7 +1,7 @@
-#include "iresearch/planner/operator/logical_create_table.hpp"
+#include "server/planner/operator/create_table.hpp"
 
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/planner/binder.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

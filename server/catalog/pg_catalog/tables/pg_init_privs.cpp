@@ -18,10 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/static_strings.hpp"
 
-#include "pg/catalog/engine/registry.h"
-#include "pg/catalog/tables/tables.h"
+#include "server/catalog/system/registry.hpp"
+#include "server/catalog/system/array_table.hpp"
 
 namespace sdb::pg {
 namespace {

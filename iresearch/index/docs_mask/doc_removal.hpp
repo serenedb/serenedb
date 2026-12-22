@@ -29,12 +29,12 @@
 #include <tuple>
 #include <vector>
 
-#include "iresearch/index/document_mask.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/parallel_for.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

@@ -30,17 +30,17 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/search/detail/search_range.hpp"
-#include "iresearch/search/filters/boolean_filter.hpp"
+#include "iresearch/search/filters/search_range.hpp"
+#include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/common.hpp"
-#include "iresearch/search/filters/filter_optimizer.hpp"
-#include "iresearch/search/filters/granular_range_filter.hpp"
-#include "iresearch/search/filters/levenshtein_filter.hpp"
-#include "iresearch/search/filters/prefix_filter.hpp"
-#include "iresearch/search/filters/range_filter.hpp"
-#include "iresearch/search/filters/term_filter.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/filters/granular_range.hpp"
+#include "iresearch/search/filters/levenshtein.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/range.hpp"
+#include "iresearch/search/filters/term.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace irs::optimizer {
 namespace {

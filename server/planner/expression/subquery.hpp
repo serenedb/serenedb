@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/enums/subquery_type.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/bound_query_node.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "server/parser/subquery_type.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/bound_query_node.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/tls_context.h"
+#include "server/network/tls_context.hpp"
 
 #include <absl/base/no_destructor.h>
 #include <absl/strings/str_cat.h>
@@ -27,10 +27,10 @@
 
 #include <array>
 #include <exception>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <string_view>
 #include <utility>
 

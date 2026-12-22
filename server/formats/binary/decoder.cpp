@@ -22,12 +22,12 @@
 
 #include <algorithm>
 #include <bit>
-#include <iresearch/formats/copy_fields.hpp>
-#include <iresearch/pg/binary_copy_decoder.hpp>
-#include <iresearch/pg/copy_batch_builder.hpp>
-#include <iresearch/pg/copy_binary.hpp>
-#include <iresearch/pg/input_error.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
+#include "server/formats/csv/fields.hpp"
+#include "server/formats/binary/decoder.hpp"
+#include "server/formats/copy/batch_builder.hpp"
+#include "server/formats/binary/header.hpp"
+#include "server/formats/values/input_error.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include <utility>
 
 namespace irs::pg {

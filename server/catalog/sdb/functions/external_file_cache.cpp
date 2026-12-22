@@ -1,6 +1,6 @@
-#include "iresearch/function/table/listing_function.hpp"
-#include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/storage/external_file_cache/external_file_cache.hpp"
+#include "server/function/table/listing_function.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 
 namespace duckdb {
 namespace {

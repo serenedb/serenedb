@@ -1,9 +1,9 @@
-#include "iresearch/parser/expression/parameter_expression.hpp"
+#include "server/parser/expression/parameter.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/hash.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/hash.hpp"
 
 namespace duckdb {
 

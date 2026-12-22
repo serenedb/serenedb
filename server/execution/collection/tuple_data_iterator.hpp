@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/types/row/tuple_data_collection.hpp"
+#include "server/execution/collection/tuple_data_collection.hpp"
 
 namespace duckdb {
 

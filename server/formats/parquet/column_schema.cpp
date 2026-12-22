@@ -1,15 +1,15 @@
-#include "iresearch/parquet/parquet_column_schema.hpp"
+#include "server/formats/parquet/column_schema.hpp"
 
 #include <utility>
 
-#include "iresearch/parquet/parquet_reader.hpp"
-#include "iresearch/parquet/column_reader.hpp"
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/storage/statistics/numeric_stats.hpp"
-#include "iresearch/parquet/parquet_statistics.hpp"
+#include "server/formats/parquet/reader.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "server/formats/parquet/statistics.hpp"
 
 namespace duckdb {
 

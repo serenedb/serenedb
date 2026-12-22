@@ -21,7 +21,7 @@
 #include <absl/strings/str_format.h>
 
 #include <cstdio>
-#include <iresearch/utils/command.hpp>
+#include "server/app/command_registry.hpp"
 #include <string_view>
 
 #include "examples.h"

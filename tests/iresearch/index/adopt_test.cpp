@@ -23,9 +23,9 @@
 
 #include <algorithm>
 #include <filesystem>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/utils/index_utils.hpp>
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/compaction_policy.hpp"
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -34,10 +34,10 @@
 #include <string>
 #include <vector>
 
-#include "index/doc_generator.hpp"
-#include "index/index_tests.hpp"
-#include "index_dir.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

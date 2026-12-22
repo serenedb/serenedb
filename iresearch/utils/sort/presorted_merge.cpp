@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/common/sorting/presorted_merge.hpp"
+#include "iresearch/utils/sort/presorted_merge.hpp"
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/vector/flat.hpp"
 
 #include <absl/algorithm/container.h>
 

@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/common/sorting/hash_grouping.hpp"
+#include "server/execution/sort/hash_grouping.hpp"
 
-#include "iresearch/common/radix_partitioning.hpp"
-#include "iresearch/common/sorting/hashed_sort.hpp"
-#include "iresearch/common/sorting/scalar_sort_key.hpp"
-#include "iresearch/common/types/row/tuple_data_iterator.hpp"
-#include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "server/execution/collection/radix_partitioning.hpp"
+#include "server/execution/sort/hashed_sort.hpp"
+#include "server/execution/sort/scalar_sort_key.hpp"
+#include "server/execution/collection/tuple_data_iterator.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 #include <absl/algorithm/container.h>
 #include <pdqsort.h>

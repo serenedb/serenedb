@@ -21,19 +21,19 @@
 #pragma once
 
 #include <array>
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/common/case_insensitive_map.hpp>
-#include <iresearch/common/identifier.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/index/column_info.hpp>
-#include <iresearch/parser/qualified_name.hpp>
-#include <iresearch/search/scorers/scorer_options.hpp>
-#include <iresearch/types.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/transaction.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/index/column_info.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "iresearch/search/scorers/options.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include <limits>
 #include <memory>
 #include <optional>
@@ -41,11 +41,11 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/base_catalog.h"
-#include "catalog/entry/tokenizer.h"
-#include "catalog/persistence/inverted_index.h"
-#include "query/config_variable_names.h"
-#include "search/search_analyzer_impl.h"
+#include "server/catalog/store/base_catalog.hpp"
+#include "server/catalog/entry/tokenizer.hpp"
+#include "server/catalog/store/inverted_index_record.hpp"
+#include "server/session/settings/config_variable_names.hpp"
+#include "server/catalog/tokenizer/features.hpp"
 
 namespace duckdb {
 

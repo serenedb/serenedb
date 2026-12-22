@@ -1,5 +1,5 @@
-#include "iresearch/common/vector/unified_vector_format.hpp"
-#include "iresearch/common/types/vector_buffer.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/buffer.hpp"
 
 namespace duckdb {
 

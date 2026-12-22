@@ -1,4 +1,4 @@
-#include "iresearch/function/table/catalog_listing.hpp"
+#include "server/function/table/catalog_listing.hpp"
 
 namespace duckdb {
 namespace {

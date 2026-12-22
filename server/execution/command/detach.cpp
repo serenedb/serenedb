@@ -1,12 +1,12 @@
-#include "iresearch/execution/operator/schema/physical_detach.hpp"
-#include "iresearch/parser/parsed_data/detach_info.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/exception/transaction_exception.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/storage/storage_extension.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
+#include "server/execution/command/detach.hpp"
+#include "server/parser/parsed_data/detach_info.hpp"
+#include "server/catalog/catalog.hpp"
+#include "iresearch/utils/error/transaction_exception.hpp"
+#include "server/database/manager.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/database.hpp"
+#include "server/catalog/storage_extension.hpp"
+#include "server/session/transaction/meta.hpp"
 
 namespace duckdb {
 

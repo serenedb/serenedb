@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/parser/tableref.hpp"
+#include "server/parser/statement/select.hpp"
+#include "server/parser/tableref.hpp"
 
 namespace duckdb {
 //! Represents a subquery

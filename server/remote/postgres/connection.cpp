@@ -1,16 +1,16 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/storage/table_storage_info.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/column_list.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/postgres/postgres_connection.hpp"
-#include "iresearch/postgres/postgres_logging.hpp"
-#include "iresearch/common/types/uuid.hpp"
+#include "server/catalog/table_storage_info.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/column_list.hpp"
+#include "server/parser/parser.hpp"
+#include "server/remote/postgres/connection.hpp"
+#include "server/remote/postgres/logging.hpp"
+#include "iresearch/types/uuid.hpp"
 #include <memory>
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/helper.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
 namespace duckdb {

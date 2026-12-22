@@ -1,5 +1,5 @@
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/json/json_executors.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "server/function/scalar/json/executors.hpp"
 
 namespace duckdb {
 

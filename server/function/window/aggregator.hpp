@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
-#include "iresearch/function/window/window_boundaries_state.hpp"
+#include "server/execution/aggregate/object.hpp"
+#include "server/function/window/boundaries_state.hpp"
 
 namespace duckdb {
 

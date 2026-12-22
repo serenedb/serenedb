@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/parquet/parquet_dbp_encoder.hpp"
-#include "iresearch/common/serializer/memory_stream.hpp"
+#include "server/formats/parquet/encoding/dbp_encoder.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
 
 namespace duckdb {
 

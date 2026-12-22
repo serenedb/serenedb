@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/httpfs/http_file_system.hpp>
-#include <iresearch/httpfs/s3/file_system.hpp>
-#include <iresearch/httpfs/secrets.hpp>
-#include <iresearch/httpfs/settings.hpp>
-#include <iresearch/main/builtins.hpp>
-#include <iresearch/main/database.hpp>
+#include "server/remote/files/http_file_system.hpp"
+#include "server/remote/files/s3/file_system.hpp"
+#include "server/remote/files/secrets.hpp"
+#include "server/remote/files/settings.hpp"
+#include "server/database/builtins.hpp"
+#include "server/database/database.hpp"
 
 namespace duckdb {
 

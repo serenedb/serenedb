@@ -1,2 +1,2 @@
-#include "iresearch/planner/tableref/bound_joinref.hpp"
-#include "iresearch/planner/tableref/bound_pivotref.hpp"
+#include "server/planner/tableref/join.hpp"
+#include "server/planner/tableref/pivot.hpp"

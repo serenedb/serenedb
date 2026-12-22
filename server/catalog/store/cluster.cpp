@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/cluster.h"
+#include "server/catalog/store/cluster.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
@@ -27,55 +27,55 @@
 #include <absl/time/time.h>
 
 #include <cstdlib>
-#include <iresearch/catalog/default/default_coordinate_systems.hpp>
-#include <iresearch/catalog/default/default_functions.hpp>
-#include <iresearch/catalog/default/default_table_functions.hpp>
-#include <iresearch/catalog/default/default_types.hpp>
-#include <iresearch/catalog/default/default_views.hpp>
-#include <iresearch/catalog/entry_lookup_info.hpp>
-#include <iresearch/catalog/role_graph.hpp>
-#include <iresearch/common/enums/database_modification_type.hpp>
-#include <iresearch/common/exception/catalog_exception.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/function_list.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/parsed_data/alter_info.hpp>
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
-#include <iresearch/parser/parsed_data/attach_info.hpp>
-#include <iresearch/parser/parsed_data/create_database_info.hpp>
-#include <iresearch/parser/parsed_data/create_role_info.hpp>
-#include <iresearch/parser/parsed_data/create_schema_info.hpp>
-#include <iresearch/parser/parsed_data/drop_info.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/system/default_coordinate_systems.hpp"
+#include "server/catalog/system/default_functions.hpp"
+#include "server/catalog/system/default_table_functions.hpp"
+#include "server/catalog/system/default_types.hpp"
+#include "server/catalog/system/default_views.hpp"
+#include "server/catalog/entry_lookup_info.hpp"
+#include "server/catalog/role_graph.hpp"
+#include "server/database/modification_type.hpp"
+#include "server/database/catalog_exception.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/list.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/manager.hpp"
+#include "server/parser/parsed_data/alter_info.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
+#include "server/parser/parsed_data/attach_info.hpp"
+#include "server/parser/parsed_data/create_database_info.hpp"
+#include "server/parser/parsed_data/create_role_info.hpp"
+#include "server/parser/parsed_data/create_schema_info.hpp"
+#include "server/parser/parsed_data/drop_info.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "backup/pg_control.h"
-#include "catalog/boot.h"
-#include "catalog/catalog.h"
-#include "catalog/database_directory.h"
-#include "catalog/dependency.h"
-#include "catalog/entry/foreign_server.h"
-#include "catalog/entry/job.h"
-#include "catalog/entry/replication_lsn.h"
-#include "catalog/schema.h"
-#include "network/credentials.h"
-#include "pg/catalog/oids.h"
-#include "pg/catalog/utils/acl.h"
-#include "pg/connection_context.h"
-#include "pg/progress_registry.h"
-#include "query/config.h"
+#include "server/storage/backup/pg_control.hpp"
+#include "server/catalog/store/boot.hpp"
+#include "server/catalog/store/catalog.hpp"
+#include "server/catalog/store/database_directory.hpp"
+#include "server/catalog/store/dependency.hpp"
+#include "server/catalog/entry/foreign_server.hpp"
+#include "server/catalog/entry/job.hpp"
+#include "server/catalog/entry/replication_lsn.hpp"
+#include "server/catalog/store/schema.hpp"
+#include "server/network/credentials.hpp"
+#include "server/catalog/system/oids.hpp"
+#include "server/catalog/system/acl.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/progress/registry.hpp"
+#include "server/session/settings/config.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -89,7 +89,7 @@ struct PredefinedRole {
   std::span<const duckdb::idx_t> member_of;
 };
 
-#include "pg/catalog/generated/predefined_roles.gen.inc"
+#include "server/catalog/system/generated/predefined_roles.gen.inc"
 
 void RefuseDependents(duckdb::ClientContext& context, ClusterCatalog& cluster,
                       const duckdb::CatalogEntry& role) {

@@ -24,7 +24,7 @@
 #include "iresearch/formats/column/codecs/text/blob.hpp"
 #include "iresearch/formats/column/codecs/text/dictionary_scan.tpp"
 #include "iresearch/formats/column/codecs/text/plain_scan.tpp"
-#include "iresearch/formats/column/codecs/text/text_function.hpp"
+#include "iresearch/formats/column/codecs/text/function.hpp"
 
 /*
 zstd frames in Data (string_layout.hpp draws the segments): frame 0 holds up

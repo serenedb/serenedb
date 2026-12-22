@@ -29,12 +29,12 @@
 #include <variant>
 #include <vector>
 
-#include "iresearch/search/detail/search_range.hpp"
+#include "iresearch/search/filters/search_range.hpp"
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/coding.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

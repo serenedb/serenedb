@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/function/encoding_function.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/function/encoding_function.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 

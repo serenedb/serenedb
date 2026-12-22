@@ -1,6 +1,6 @@
-#include "iresearch/parser/tableref/emptytableref.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/operator/logical_dummy_scan.hpp"
+#include "server/parser/tableref/empty.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/operator/dummy_scan.hpp"
 
 namespace duckdb {
 

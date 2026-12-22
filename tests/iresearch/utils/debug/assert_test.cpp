@@ -21,7 +21,7 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/utils/debug/assert.hpp"
 
 TEST(Assertions, sdb_assert) {
   EXPECT_EXIT(SDB_ASSERT(false, "BOOM"), testing::KilledBySignal(SIGABRT),

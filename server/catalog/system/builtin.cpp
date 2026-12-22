@@ -18,23 +18,23 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/builtin/builtin.h"
+#include "server/catalog/system/builtin.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/collate_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/collate.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include <vector>
 
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/views/system_views.h"
+#include "server/catalog/system/array_table.hpp"
+#include "server/catalog/system/views.hpp"
 
 using irs::pg::BuiltinType;
 using irs::pg::FindByOid;
@@ -44,11 +44,11 @@ namespace sdb::pg {
 namespace {
 
 constexpr BuiltinProc kProcs[] = {
-#include "pg/catalog/generated/builtin_procs.gen.inc"
+#include "server/catalog/system/generated/builtin_procs.gen.inc"
 };
 
 constexpr BuiltinCollation kCollations[] = {
-#include "pg/catalog/generated/builtin_collations.gen.inc"
+#include "server/catalog/system/generated/builtin_collations.gen.inc"
 };
 
 static_assert(absl::c_is_sorted(kProcs, kByOid) &&

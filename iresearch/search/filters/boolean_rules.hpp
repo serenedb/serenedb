@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include "iresearch/search/filters/boolean_filter.hpp"
-#include "iresearch/search/filters/filter_optimizer.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
 
 namespace irs::optimizer {
 

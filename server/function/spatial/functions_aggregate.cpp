@@ -1,9 +1,9 @@
-#include "iresearch/spatial/geometry/bbox.hpp"
-#include "iresearch/spatial/geometry/geometry_serialization.hpp"
-#include "iresearch/spatial/geometry/sgl.hpp"
-#include "iresearch/spatial/modules/main/spatial_functions.hpp"
-#include "iresearch/spatial/spatial_types.hpp"
-#include "iresearch/spatial/util/function_builder.hpp"
+#include "server/function/spatial/geometry/bbox.hpp"
+#include "server/function/spatial/geometry/serialization.hpp"
+#include "server/function/spatial/geometry/allocator.hpp"
+#include "server/function/spatial/functions.hpp"
+#include "server/function/spatial/types.hpp"
+#include "server/function/spatial/util/function_builder.hpp"
 
 namespace duckdb {
 

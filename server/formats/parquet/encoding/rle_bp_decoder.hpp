@@ -7,8 +7,8 @@
 //===----------------------------------------------------------------------===//
 
 #pragma once
-#include "iresearch/parquet/decode_utils.hpp"
-#include "iresearch/parquet/resizable_buffer.hpp"
+#include "server/formats/parquet/decode_utils.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
 
 namespace duckdb {
 

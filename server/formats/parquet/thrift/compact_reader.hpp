@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/formats/byte_cursor.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/formats/byte_cursor.hpp"
 
 #include <absl/strings/str_cat.h>
 

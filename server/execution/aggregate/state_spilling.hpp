@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/row/partitioned_tuple_data.hpp"
-#include "iresearch/function/aggregate_state_layout.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/collection/partitioned_tuple_data.hpp"
+#include "server/function/aggregate_state_layout.hpp"
 
 #include <functional>
 

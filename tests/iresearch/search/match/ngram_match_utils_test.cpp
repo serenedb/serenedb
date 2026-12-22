@@ -20,8 +20,8 @@
 /// @author Andrei Lobov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "tests_shared.hpp"
-#include "utils/ngram_match_utils.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/search/match/ngram_match_utils.hpp"
 
 TEST(ngram_match_utils_test, test_similarity_empty_left) {
   const std::string_view lhs = "";

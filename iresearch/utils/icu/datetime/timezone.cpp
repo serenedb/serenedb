@@ -1,9 +1,9 @@
-#include "iresearch/icu/datetime/timezone.hpp"
+#include "iresearch/utils/icu/datetime/timezone.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/icu/datetime/grego.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/icu/datetime/grego.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>

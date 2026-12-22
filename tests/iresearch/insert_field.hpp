@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/index/inverter/fields_inverter.hpp>
-#include <iresearch/index/segment_writer.hpp>
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/index/inverter/fields_inverter.hpp"
+#include "iresearch/index/segment/writer.hpp"
 #include <memory>
 #include <vector>
 
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace tests {
 

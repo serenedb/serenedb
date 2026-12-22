@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <iresearch/formats/row_input.hpp>
-#include <iresearch/function/copy_function.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/pg/copy_in_batches.hpp>
+#include "server/formats/rows/input.hpp"
+#include "server/function/copy_function.hpp"
+#include "server/function/table_function.hpp"
+#include "server/session/client_context.hpp"
+#include "server/formats/copy/in_batches.hpp"
 #include <memory>
 #include <string>
 

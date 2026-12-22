@@ -1,9 +1,9 @@
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/parsed_data/create_job_info.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/statement/create_statement.hpp"
-#include "iresearch/parser/statement/multi_statement.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/parsed_data/create_job_info.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/create.hpp"
+#include "server/parser/statement/multi.hpp"
 
 namespace duckdb {
 

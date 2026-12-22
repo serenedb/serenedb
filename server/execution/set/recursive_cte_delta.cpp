@@ -1,10 +1,10 @@
-#include "iresearch/execution/operator/set/physical_recursive_cte_delta.hpp"
+#include "server/execution/set/recursive_cte_delta.hpp"
 
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/operator/set/physical_recursive_cte_state.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/types/hash.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/set/recursive_cte_state.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 

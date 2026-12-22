@@ -25,14 +25,14 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/search/filters/all_filter.hpp"
+#include "iresearch/search/filters/all.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/query_profile.hpp"
-#include "iresearch/search/queries/docs_mask_query.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/queries/docs_mask.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

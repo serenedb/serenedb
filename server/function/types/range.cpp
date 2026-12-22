@@ -23,11 +23,11 @@
 #include <absl/strings/match.h>
 
 #include <array>
-#include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/pg/types/cast.hpp>
-#include <iresearch/pg/types/range.hpp>
-#include <iresearch/pg/types/range_ops.hpp>
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "server/function/types/cast.hpp"
+#include "server/function/types/range.hpp"
+#include "server/function/types/range_ops.hpp"
 
 namespace irs::pg {
 namespace ranges {

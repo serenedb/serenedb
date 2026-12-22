@@ -1,4 +1,4 @@
-#include "iresearch/common/types/column/column_data_consumer.hpp"
+#include "server/execution/collection/column_data_consumer.hpp"
 
 #include <absl/algorithm/container.h>
 

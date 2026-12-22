@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/function/function.hpp"
-#include "iresearch/parser/tableref/match_recognize_ref.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "server/function/function.hpp"
+#include "server/parser/tableref/match_recognize.hpp"
+#include "server/planner/expression/expression.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

@@ -1,13 +1,13 @@
 
 #pragma once
 
-#include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_information.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/common/enums/on_entry_not_found.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "server/remote/iceberg/catalog/schema_information.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/on_entry_not_found.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
-#include "iresearch/iceberg/catalog/rest/api/catalog_api.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_table_set.hpp"
+#include "server/remote/iceberg/rest/catalog_api.hpp"
+#include "server/remote/iceberg/catalog/table_set.hpp"
 
 #include <absl/strings/str_cat.h>
 

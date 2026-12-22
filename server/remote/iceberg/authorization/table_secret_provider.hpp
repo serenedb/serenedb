@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/main/secret/secret.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/catalog/secret/secret.hpp"
 
 namespace duckdb {
 class BuiltinFunctions;

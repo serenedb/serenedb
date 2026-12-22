@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/types/hash.hpp"
+#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/planner/column_binding.hpp"
+#include "server/planner/column_binding.hpp"
 
 namespace duckdb {
 

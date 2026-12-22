@@ -1,14 +1,14 @@
-#include "iresearch/iceberg/storage/statistics/iceberg_data_file_stats.hpp"
+#include "server/remote/iceberg/statistics/data_file_stats.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/types/geometry.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/types/geometry.hpp"
 
-#include "iresearch/iceberg/core/expression/iceberg_metrics.hpp"
-#include "iresearch/iceberg/core/expression/iceberg_value.hpp"
-#include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
-#include "iresearch/iceberg/storage/statistics/iceberg_statistics.hpp"
-#include "iresearch/iceberg/storage/statistics/iceberg_variant_statistics.hpp"
+#include "server/remote/iceberg/expression/metrics.hpp"
+#include "server/remote/iceberg/expression/value.hpp"
+#include "server/remote/iceberg/metadata/table_schema.hpp"
+#include "server/remote/iceberg/statistics/statistics.hpp"
+#include "server/remote/iceberg/statistics/variant_statistics.hpp"
 
 #include <absl/strings/str_join.h>
 

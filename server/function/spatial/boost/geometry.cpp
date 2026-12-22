@@ -1,4 +1,4 @@
-#include "iresearch/spatial/modules/boost/boost_geometry.hpp"
+#include "server/function/spatial/boost/geometry.hpp"
 
 #include <cmath>
 #include <stdexcept>

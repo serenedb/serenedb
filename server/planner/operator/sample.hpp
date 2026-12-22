@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/parser/parsed_data/sample_options.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/parser/parsed_data/sample_options.hpp"
 
 namespace duckdb {
 

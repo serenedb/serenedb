@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <iresearch/cloud/token.hpp>
-#include <iresearch/common/file_opener.hpp>
-#include <iresearch/http/client.hpp>
+#include "server/remote/cloud/token.hpp"
+#include "iresearch/io/files/opener.hpp"
+#include "server/network/http/client.hpp"
 #include <memory>
 #include <string>
 #include <string_view>

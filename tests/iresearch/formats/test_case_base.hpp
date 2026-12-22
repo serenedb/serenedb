@@ -25,23 +25,23 @@
 
 #include <algorithm>
 #include <deque>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/formats/basic_term_reader.hpp>
-#include <iresearch/formats/posting/block_codec.hpp>
-#include <iresearch/formats/posting/reader.hpp>
-#include <iresearch/formats/posting/writer.hpp>
-#include <iresearch/formats/term_reader.hpp>
-#include <iresearch/index/field_meta.hpp>
-#include <iresearch/index/iterators.hpp>
-#include <iresearch/search/detail/posting_pos.hpp>
-#include <iresearch/search/detail/resolve.hpp>
-#include <iresearch/search/lead/node.hpp>
-#include <iresearch/search/lead/posting_docs.hpp>
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/formats/basic_term_reader.hpp"
+#include "iresearch/formats/posting/block_codec.hpp"
+#include "iresearch/formats/posting/reader.hpp"
+#include "iresearch/formats/posting/writer.hpp"
+#include "iresearch/formats/term_reader.hpp"
+#include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/iterators.hpp"
+#include "iresearch/search/leaf/posting_pos.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/lead/node.hpp"
+#include "iresearch/search/lead/posting_docs.hpp"
 #include <memory>
 #include <unordered_set>
 
-#include "index/index_tests.hpp"
-#include "index_dir.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/index_dir.hpp"
 
 namespace tests {
 

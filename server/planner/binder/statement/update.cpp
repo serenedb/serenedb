@@ -1,25 +1,25 @@
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/parser/statement/update_statement.hpp"
-#include "iresearch/parser/query_node/update_query_node.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/tableref/bound_joinref.hpp"
-#include "iresearch/planner/constraints/bound_check_constraint.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_default_expression.hpp"
-#include "iresearch/planner/expression_binder/update_binder.hpp"
-#include "iresearch/planner/expression_binder/where_binder.hpp"
-#include "iresearch/planner/operator/logical_filter.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
-#include "iresearch/planner/operator/logical_update.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
+#include "server/parser/statement/update.hpp"
+#include "server/parser/query_node/update.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/tableref/join.hpp"
+#include "server/planner/constraints/check.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/default.hpp"
+#include "server/planner/expression_binder/update.hpp"
+#include "server/planner/expression_binder/where.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/update.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <ranges>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

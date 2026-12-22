@@ -22,16 +22,16 @@
 
 #include <array>
 #include <functional>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/execution/physical_operator.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/planner/operator/logical_get.hpp>
-#include <iresearch/planner/table_filter.hpp>
-#include <iresearch/search/filters/filter.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/storage/storage_info.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "server/database/engine.hpp"
+#include "server/execution/operator.hpp"
+#include "server/function/table_function.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/filter/table_filter.hpp"
+#include "iresearch/search/filters/filter.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <map>
@@ -43,12 +43,12 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "connector/column_id.h"
-#include "connector/functions/ts_offsets.h"
-#include "connector/score_emit.h"
-#include "connector/view_fast_path.h"
-#include "search/store.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/function/search/ts_offsets.hpp"
+#include "server/optimizer/search/score_emit.hpp"
+#include "server/planner/index/view_fast_path.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::catalog {
 

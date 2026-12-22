@@ -1,5 +1,5 @@
-#include "iresearch/formats/json_ranges.hpp"
-#include "iresearch/json/json_executors.hpp"
+#include "iresearch/utils/json/ranges.hpp"
+#include "server/function/scalar/json/executors.hpp"
 
 namespace duckdb {
 

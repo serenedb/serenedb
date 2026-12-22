@@ -1,12 +1,12 @@
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/parser/statement/pragma_statement.hpp"
-#include "iresearch/planner/operator/logical_pragma.hpp"
-#include "iresearch/catalog/catalog_entry/pragma_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/function/function_binder.hpp"
-#include "iresearch/planner/expression_binder/constant_binder.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "server/planner/binder.hpp"
+#include "server/parser/statement/pragma.hpp"
+#include "server/planner/operator/pragma.hpp"
+#include "server/catalog/entry/pragma_function.hpp"
+#include "server/catalog/entry/table_function.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/function/binder.hpp"
+#include "server/planner/expression_binder/constant.hpp"
+#include "server/execution/expression/executor.hpp"
 
 namespace duckdb {
 

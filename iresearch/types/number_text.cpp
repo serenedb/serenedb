@@ -1,8 +1,8 @@
-#include "iresearch/common/number_text.hpp"
+#include "iresearch/types/number_text.hpp"
 
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/number_text_float.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "iresearch/types/number_text_float.hpp"
 
 #include <absl/strings/numbers.h>
 #include <bit>

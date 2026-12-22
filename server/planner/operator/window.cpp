@@ -1,6 +1,6 @@
-#include "iresearch/planner/operator/logical_window.hpp"
+#include "server/planner/operator/window.hpp"
 
-#include "iresearch/main/config.hpp"
+#include "server/database/config.hpp"
 
 #include <absl/strings/str_cat.h>
 

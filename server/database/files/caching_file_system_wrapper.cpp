@@ -1,12 +1,12 @@
-#include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
+#include "server/database/files/caching_file_system_wrapper.hpp"
 
-#include "iresearch/common/compressed_file_system.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/multi_file/multi_file_list.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/formats/row_remote.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/database/files/compressed_file_system.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/formats/multi_file/list.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "server/formats/rows/remote.hpp"
+#include "server/session/client_context.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
 namespace duckdb {

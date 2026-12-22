@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <iresearch/storage/shared_object_cache.hpp>
+#include "iresearch/io/cache/shared_object_cache.hpp"
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "iresearch/analysis/expand_tokens.hpp"
-#include "iresearch/analysis/text/dict/string_table.hpp"
+#include "iresearch/analysis/dict/string_table.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 
 namespace irs::analysis {

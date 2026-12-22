@@ -1,12 +1,12 @@
-#include "iresearch/catalog/catalog_entry/scalar_macro_catalog_entry.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/table_macro_catalog_entry.hpp"
-#include "iresearch/function/scalar_macro_function.hpp"
-#include "iresearch/common/exception/catalog_exception.hpp"
-#include "iresearch/common/fault_points.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
+#include "server/catalog/entry/scalar_macro.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/table_macro.hpp"
+#include "server/function/scalar_macro_function.hpp"
+#include "server/database/catalog_exception.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/database/database.hpp"
+#include "server/database/manager.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

@@ -23,7 +23,7 @@
 #include <memory>
 
 #include "iresearch/search/ann/collector.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 
 namespace irs::ann {
 

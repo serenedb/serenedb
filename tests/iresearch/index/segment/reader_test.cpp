@@ -22,15 +22,15 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <initializer_list>
-#include <iresearch/formats/hnsw/hnsw_bases.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment.hpp>
-#include <iresearch/index/segment_list.hpp>
-#include <iresearch/index/segment_meta.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/index/storage_versions.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment/segment.hpp"
+#include "iresearch/index/segment/list.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/index/storage_versions.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <iterator>
 #include <optional>
 #include <set>
@@ -38,14 +38,14 @@
 #include <string_view>
 #include <utility>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "hook_file_system.hpp"
-#include "index/doc_generator.hpp"
-#include "index_dir.hpp"
-#include "insert_field.hpp"
-#include "postings_cursor.hpp"
-#include "storage_versions.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/hook_file_system.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/postings_cursor.hpp"
+#include "tests/iresearch/storage_versions.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

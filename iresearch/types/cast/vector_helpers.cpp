@@ -1,8 +1,8 @@
-#include "iresearch/function/cast/vector_cast_helpers.hpp"
-#include "iresearch/formats/array_tokenizer.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/formats/byte_escaper.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/cast/array_tokenizer.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
 
 #include <absl/strings/match.h>
 

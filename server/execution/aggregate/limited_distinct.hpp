@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/tree_delete.hpp"
-#include "iresearch/execution/physical_operator.hpp"
+#include "server/parser/tree_delete.hpp"
+#include "server/execution/operator.hpp"
 
 namespace duckdb {
 

@@ -1,6 +1,6 @@
 #define DUCKDB_JEMALLOC_DECAY 1
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 
 #include <absl/strings/str_cat.h>
 

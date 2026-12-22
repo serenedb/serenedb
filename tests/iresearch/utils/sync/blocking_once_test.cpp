@@ -20,7 +20,7 @@
 
 #include <atomic>
 #include <chrono>
-#include <iresearch/utils/blocking_once.hpp>
+#include "iresearch/utils/sync/blocking_once.hpp"
 #include <stdexcept>
 #include <thread>
 #include <vector>

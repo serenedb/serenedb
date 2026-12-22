@@ -1,6 +1,6 @@
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/types/variant_iterator.hpp"
-#include "iresearch/function/scalar/variant_path_function.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/types/variant/iterator.hpp"
+#include "server/function/scalar/variant/path_function.hpp"
 #include "iresearch/function/scalar/variant_functions.hpp"
 
 namespace duckdb {

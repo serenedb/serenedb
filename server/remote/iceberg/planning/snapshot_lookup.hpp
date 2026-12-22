@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/planner/tableref/bound_at_clause.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "server/planner/tableref/at_clause.hpp"
 
 #include <variant>
 

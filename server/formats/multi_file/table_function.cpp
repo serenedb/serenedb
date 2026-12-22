@@ -1,16 +1,16 @@
-#include "iresearch/common/multi_file/table_function_multi_file.hpp"
+#include "server/formats/multi_file/table_function.hpp"
 
-#include "iresearch/common/bind_helpers.hpp"
-#include "iresearch/common/multi_file/union_by_name.hpp"
+#include "server/planner/bind_helpers.hpp"
+#include "server/formats/multi_file/union_by_name.hpp"
 
-#include "iresearch/common/enums/role_capability.hpp"
-#include "iresearch/execution/execution_context.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/profiler/profiling_node.hpp"
-#include "iresearch/parallel/async_result.hpp"
-#include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/io/files/role_capability.hpp"
+#include "server/execution/context.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/profiler/profiling_node.hpp"
+#include "server/execution/async_result.hpp"
+#include "server/execution/thread_context.hpp"
+#include "server/parser/tableref/table_function.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 namespace duckdb {
 

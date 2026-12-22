@@ -1,11 +1,11 @@
 
-#include "iresearch/parallel/scan_read_ahead.hpp"
+#include "server/formats/multi_file/scan_read_ahead.hpp"
 
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/logging/log_type.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
+#include "server/function/table_function.hpp"
+#include "server/database/logging/log_type.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/settings/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
 namespace duckdb {

@@ -21,8 +21,8 @@
 #pragma once
 
 #include <chrono>
-#include <iresearch/network/asio_ns.hpp>
-#include <iresearch/network/io_executor.hpp>
+#include "server/network/asio_ns.hpp"
+#include "server/network/io_executor.hpp"
 #include <string>
 #include <string_view>
 

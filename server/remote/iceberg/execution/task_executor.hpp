@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/iceberg/iceberg_options.hpp"
-#include "iresearch/planner/table_filter_set.hpp"
-#include "iresearch/iceberg/planning/deletes/iceberg_delete_file_scanner.hpp"
-#include "iresearch/iceberg/planning/scan_plan/iceberg_scan_task.hpp"
+#include "server/function/table_function.hpp"
+#include "server/remote/iceberg/options.hpp"
+#include "server/planner/filter/set.hpp"
+#include "server/remote/iceberg/planning/delete_file_scanner.hpp"
+#include "server/remote/iceberg/planning/scan_task.hpp"
 
 namespace duckdb {
 

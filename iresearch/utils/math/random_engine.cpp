@@ -1,5 +1,5 @@
-#include "iresearch/common/random_engine.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 
 #include <absl/random/internal/pcg_engine.h>
 

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <thread>
 
-#include "iresearch/database_connector/pool/acquire_mode.hpp"
+#include "server/remote/common/pool/acquire_mode.hpp"
 
 namespace dbconnector {
 namespace pool {

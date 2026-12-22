@@ -8,17 +8,17 @@
 
 #pragma once
 
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/types/identifier.hpp"
 #include <utility>
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/main/query_parameters.hpp"
-#include "iresearch/main/query_result.hpp"
-#include "iresearch/main/client_config.hpp"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/planner/expression/bound_parameter_data.hpp"
+#include "iresearch/utils/system/winapi.hpp"
+#include "server/session/query_parameters.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/client_config.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/planner/bound_parameter_data.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

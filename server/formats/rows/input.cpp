@@ -1,14 +1,14 @@
-#include "iresearch/formats/row_input.hpp"
+#include "server/formats/rows/input.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_buffer.hpp"
-#include "iresearch/formats/row_stream.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/formats/csv/reader/buffer.hpp"
+#include "server/formats/rows/stream.hpp"
+#include "server/session/settings/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
+#include "server/database/files/caching_file_system_wrapper.hpp"
 
 namespace duckdb {
 

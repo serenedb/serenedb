@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/function/scalar_function.hpp"
+#include "server/database/engine.hpp"
+#include "server/function/scalar_function.hpp"
 
 namespace duckdb {
 

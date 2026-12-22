@@ -1,9 +1,9 @@
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/value_operations/value_operations.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/types/value_operations.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/types/variant/utils.hpp"
 
 namespace duckdb {
 

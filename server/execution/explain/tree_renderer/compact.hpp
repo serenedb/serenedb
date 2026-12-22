@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/tree_renderer.hpp"
-#include "iresearch/common/render_tree.hpp"
+#include "server/execution/explain/tree_renderer/tree_renderer.hpp"
+#include "server/execution/explain/render_tree.hpp"
 
 namespace duckdb {
 class LogicalOperator;

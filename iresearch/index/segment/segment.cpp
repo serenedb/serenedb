@@ -18,26 +18,26 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/segment.hpp"
+#include "iresearch/index/segment/segment.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/format_utils.hpp"
-#include "iresearch/index/segment_writer.hpp"
+#include "iresearch/formats/utils.hpp"
+#include "iresearch/index/segment/writer.hpp"
 #include "iresearch/index/storage_versions.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/group_commit.hpp"
-#include "iresearch/utils/log.hpp"
+#include "iresearch/utils/sync/group_commit.hpp"
+#include "iresearch/utils/log/log.hpp"
 
 namespace irs {
 namespace {

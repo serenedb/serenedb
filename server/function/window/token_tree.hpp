@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/function/window/window_merge_sort_tree.hpp"
+#include "server/function/window/window_merge_sort_tree.hpp"
 
 namespace duckdb {
 

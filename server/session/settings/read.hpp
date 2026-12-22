@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/types/value.hpp>
+#include "iresearch/types/value.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <span>
 #include <string_view>

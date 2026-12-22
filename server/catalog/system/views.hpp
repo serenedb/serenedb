@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <iresearch/common/constants.hpp>
+#include "iresearch/utils/constants.hpp"
 #include <string_view>
 
-#include "pg/catalog/oids.h"
+#include "server/catalog/system/oids.hpp"
 
 namespace sdb::pg {
 
@@ -46,9 +46,9 @@ struct SystemViewSql {
 };
 
 inline constexpr SystemView kExternalViews[] = {
-#include "pg/catalog/generated/system_views.gen.inc"
+#include "server/catalog/system/generated/system_views.gen.inc"
 };
 
-#include "pg/catalog/generated/view_declarations.gen.inc"
+#include "server/catalog/system/generated/view_declarations.gen.inc"
 
 }  // namespace sdb::pg

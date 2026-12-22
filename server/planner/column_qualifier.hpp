@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/catalog/entry_lookup_info.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "server/catalog/entry_lookup_info.hpp"
+#include "server/planner/binder.hpp"
 
 namespace duckdb {
 class ColumnAliasBinder;

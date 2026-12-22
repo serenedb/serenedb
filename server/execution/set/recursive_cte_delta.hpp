@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/execution/aggregate_hashtable.hpp"
-#include "iresearch/execution/operator/set/physical_recursive_cte.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/aggregate/hashtable.hpp"
+#include "server/execution/set/recursive_cte.hpp"
 
 namespace duckdb {
 

@@ -7,12 +7,12 @@
 
 #pragma once
 
-#include "iresearch/common/enums/function_errors.hpp"
+#include "iresearch/vector/executor/errors.hpp"
 #include <optional>
-#include "iresearch/common/vector/dictionary_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/vector_operations/scalar_executor.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/executor/scalar.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 #include <functional>
 #include <type_traits>

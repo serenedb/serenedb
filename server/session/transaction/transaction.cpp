@@ -1,7 +1,7 @@
-#include "iresearch/transaction/transaction.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
-#include "iresearch/transaction/transaction_manager.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/session/transaction/transaction.hpp"
+#include "server/session/transaction/meta.hpp"
+#include "server/session/transaction/manager.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 

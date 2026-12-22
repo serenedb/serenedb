@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/function/table/arrow.hpp"
-#include "iresearch/function/built_in_functions.hpp"
+#include "server/formats/arrow/scan.hpp"
+#include "server/function/built_in_functions.hpp"
 
-#include "iresearch/duckdb.hpp"
+#include "server/database/engine.hpp"
 
 namespace duckdb {
 namespace ext_arrow {

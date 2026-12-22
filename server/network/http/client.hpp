@@ -28,7 +28,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/parallel/interrupt_listeners.hpp>
+#include "iresearch/parallel/interrupt_listeners.hpp"
 #include <limits>
 #include <memory>
 #include <optional>

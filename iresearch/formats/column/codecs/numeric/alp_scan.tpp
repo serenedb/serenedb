@@ -22,12 +22,12 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/common/enums/scan_vector_type.hpp>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/vector/scan_type.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
 #include <memory>
 #include <span>
 #include <string_view>
@@ -35,7 +35,7 @@
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_primitives.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::codecs::alp {

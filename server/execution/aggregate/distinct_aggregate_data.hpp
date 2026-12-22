@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
-#include "iresearch/execution/radix_partitioned_hashtable.hpp"
+#include "server/execution/aggregate/grouped_aggregate_data.hpp"
+#include "server/execution/aggregate/radix_partitioned_hashtable.hpp"
 
 namespace duckdb {
 

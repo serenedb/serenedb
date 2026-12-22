@@ -1,18 +1,18 @@
 
-#include "iresearch/duckdb.hpp"
+#include "server/database/engine.hpp"
 
-#include "iresearch/spatial/modules/boost/boost_module.hpp"
-#include "iresearch/spatial/modules/geodesic/geodesic_module.hpp"
-#include "iresearch/spatial/modules/mvt/mvt_module.hpp"
-#include "iresearch/spatial/modules/main/spatial_functions.hpp"
-#include "iresearch/spatial/modules/osm/osm_module.hpp"
-#include "iresearch/spatial/modules/shapefile/shapefile_module.hpp"
-#include "iresearch/spatial/modules/wkb/wkb_module.hpp"
-#include "iresearch/spatial/operators/spatial_operator_extension.hpp"
-#include "iresearch/spatial/operators/spatial_join_optimizer.hpp"
-#include "iresearch/spatial/spatial_types.hpp"
-#include "iresearch/spatial/spatial_settings.hpp"
-#include "iresearch/main/builtins.hpp"
+#include "server/function/spatial/boost/module.hpp"
+#include "server/function/spatial/geodesic.hpp"
+#include "server/function/spatial/mvt.hpp"
+#include "server/function/spatial/functions.hpp"
+#include "server/function/spatial/osm.hpp"
+#include "server/function/spatial/shapefile.hpp"
+#include "server/function/spatial/wkb.hpp"
+#include "server/planner/operator/spatial_operator.hpp"
+#include "server/optimizer/spatial_join.hpp"
+#include "server/function/spatial/types.hpp"
+#include "server/function/spatial/settings.hpp"
+#include "server/database/builtins.hpp"
 
 namespace duckdb {
 

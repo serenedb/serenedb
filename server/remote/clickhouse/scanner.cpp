@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/clickhouse/clickhouse_scanner.hpp"
+#include "server/remote/clickhouse/scanner.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -27,16 +27,16 @@
 
 #include <atomic>
 
-#include "iresearch/clickhouse/clickhouse_filter_pushdown.hpp"
-#include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
-#include "iresearch/common/random_engine.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/formats/pushed_filters.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database_manager.hpp"
+#include "server/remote/clickhouse/filter_pushdown.hpp"
+#include "server/remote/clickhouse/storage/catalog.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/formats/pushed_filters.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {

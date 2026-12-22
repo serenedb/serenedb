@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pipeline_tokenizer.hpp"
+#include "iresearch/analysis/pipeline_tokenizer.hpp"
 
 #include <absl/cleanup/cleanup.h>
 
@@ -30,7 +30,7 @@
 #include "iresearch/analysis/tokenizer_config.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/misc.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::analysis {
 namespace {

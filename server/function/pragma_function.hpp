@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/function/function.hpp"
-#include "iresearch/parser/parsed_data/pragma_info.hpp"
+#include "server/function/function.hpp"
+#include "server/parser/parsed_data/pragma_info.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {

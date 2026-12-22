@@ -1,7 +1,7 @@
-#include "iresearch/function/combine_types_rule.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
+#include "iresearch/types/cast/combine_types.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 
 namespace duckdb {
 

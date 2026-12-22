@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 #include <string>
 #include <memory>
 #include <vector>
-#include "iresearch/common/enums/set_operation_type.hpp"
-#include "iresearch/common/tree_delete.hpp"
+#include "server/parser/set_operation_type.hpp"
+#include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
 

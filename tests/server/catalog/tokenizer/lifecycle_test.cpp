@@ -19,20 +19,20 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <atomic>
-#include <iresearch/analysis/tokenizer_pool.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/catalog/tokenizer/pool.hpp"
+#include "server/database/engine.hpp"
+#include "server/database/runtime.hpp"
 #include <span>
 #include <string>
 #include <thread>
 #include <vector>
 
-#include "analysis/tokenizer_fuzz_checks.hpp"
-#include "analysis/tokenizer_fuzz_corpus.hpp"
-#include "analysis/tokenizer_fuzz_specs.hpp"
-#include "app/embedded.h"
-#include "connector/functions/sql_specs.h"
-#include "tests_shared.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_checks.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_corpus.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_specs.hpp"
+#include "server/app/embedded.hpp"
+#include "tests/server/function/search/sql_specs.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

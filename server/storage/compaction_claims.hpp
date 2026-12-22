@@ -25,9 +25,9 @@
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/index_utils.hpp>
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/index/compaction_policy.hpp"
 #include <limits>
 #include <span>
 #include <utility>

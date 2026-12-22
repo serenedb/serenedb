@@ -1,6 +1,6 @@
-#include "iresearch/planner/expression_iterator.hpp"
+#include "server/planner/expression/iterator.hpp"
 
-#include "iresearch/planner/expression/bound_lambda_expression.hpp"
+#include "server/planner/expression/lambda.hpp"
 
 namespace duckdb {
 

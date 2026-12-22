@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/radius_client.h"
+#include "server/network/pg/auth/radius_client.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
@@ -26,12 +26,12 @@
 #include <array>
 #include <chrono>
 #include <cstring>
-#include <iresearch/network/await.hpp>
-#include <iresearch/network/stream.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/pg/scram.hpp>
-#include <iresearch/utils/crypto_hash.hpp>
-#include <iresearch/utils/log.hpp>
+#include "server/network/await.hpp"
+#include "server/network/stream.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/network/pg/auth/scram.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
+#include "iresearch/utils/log/log.hpp"
 #include <string>
 
 namespace sdb::network::pg {

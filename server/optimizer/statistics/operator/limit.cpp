@@ -1,8 +1,8 @@
-#include "iresearch/optimizer/statistics_propagator.hpp"
-#include "iresearch/planner/operator/logical_aggregate.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_limit.hpp"
-#include "iresearch/planner/operator/logical_order.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/order.hpp"
 
 namespace duckdb {
 

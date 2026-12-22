@@ -1,14 +1,14 @@
-#include "iresearch/planner/expression/bound_window_expression.hpp"
-#include "iresearch/catalog/catalog_entry/window_function_catalog_entry.hpp"
-#include "iresearch/parser/expression/window_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/parser/expression_map.hpp"
+#include "server/planner/expression/window.hpp"
+#include "server/catalog/entry/window_function.hpp"
+#include "server/parser/expression/window.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/parser/expression_map.hpp"
 
-#include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/function/function_serialization.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "server/function/serialization.hpp"
+#include "server/catalog/entry/aggregate_function.hpp"
+#include "server/planner/binder.hpp"
 
 namespace duckdb {
 

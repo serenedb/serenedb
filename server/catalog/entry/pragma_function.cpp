@@ -1,5 +1,5 @@
-#include "iresearch/catalog/catalog_entry/pragma_function_catalog_entry.hpp"
-#include "iresearch/parser/parsed_data/create_pragma_function_info.hpp"
+#include "server/catalog/entry/pragma_function.hpp"
+#include "server/parser/parsed_data/create_pragma_function_info.hpp"
 
 namespace duckdb {
 constexpr const char *PragmaFunctionCatalogEntry::Name;

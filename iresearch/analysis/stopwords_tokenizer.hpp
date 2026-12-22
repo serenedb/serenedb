@@ -25,7 +25,7 @@
 
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/analysis/stopword_set.hpp"
-#include "tokenizer.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
 
 namespace duckdb {
 

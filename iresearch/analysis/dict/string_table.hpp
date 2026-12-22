@@ -26,7 +26,7 @@
 #include <array>
 #include <bit>
 #include <cstring>
-#include <iresearch/utils/crypto_hash.hpp>
+#include "iresearch/utils/hash/crypto.hpp"
 #include <iterator>
 #include <ranges>
 #include <span>
@@ -36,7 +36,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/analysis/text/term_view.hpp"
+#include "iresearch/utils/string/term_view.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/shared.hpp"

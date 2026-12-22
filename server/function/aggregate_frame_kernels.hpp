@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector_operations/aggregate_executor.hpp"
-#include "iresearch/function/aggregate_state.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/function/aggregate/executor.hpp"
+#include "server/function/aggregate_state.hpp"
 
 #include <cstring>
 

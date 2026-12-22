@@ -1,6 +1,6 @@
-#include "iresearch/parser/statement/discard_statement.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/operator/logical_discard.hpp"
+#include "server/parser/statement/discard.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/operator/discard.hpp"
 
 namespace duckdb {
 

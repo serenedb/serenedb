@@ -21,12 +21,12 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/database/engine.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/database/runtime.hpp"
 
-#include "query/server_engine.h"
+#include "server/database/server_engine.hpp"
 
 namespace {
 

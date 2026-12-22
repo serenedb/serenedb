@@ -20,5 +20,5 @@
 
 #pragma once
 
-#include "iresearch/common/types/zone_lut.hpp"
-#include "iresearch/icu/tz_calendar.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
+#include "iresearch/utils/icu/datetime/tz_calendar.hpp"

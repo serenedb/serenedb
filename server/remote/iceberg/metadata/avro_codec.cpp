@@ -1,7 +1,7 @@
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_avro_codec.hpp"
+#include "server/remote/iceberg/metadata/avro_codec.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 #include <absl/strings/match.h>
 

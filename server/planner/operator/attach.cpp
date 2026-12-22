@@ -1,5 +1,5 @@
-#include "iresearch/planner/operator/logical_attach.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "server/planner/operator/attach.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

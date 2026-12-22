@@ -1,4 +1,4 @@
-#include "iresearch/parser/statement/vacuum_statement.hpp"
+#include "server/parser/statement/vacuum.hpp"
 
 namespace duckdb {
 

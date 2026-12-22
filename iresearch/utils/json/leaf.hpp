@@ -25,7 +25,7 @@
 
 #include <cstdint>
 #include <cstring>
-#include <iresearch/storage/arena_allocator.hpp>
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include <string_view>
 
 namespace irs {

@@ -1,14 +1,14 @@
-#include "iresearch/function/window/window_distinct_aggregator.hpp"
+#include "server/function/window/distinct_aggregator.hpp"
 
-#include "iresearch/common/sorting/scalar_sort_key.hpp"
-#include "iresearch/common/sorting/sort.hpp"
-#include "iresearch/execution/merge_sort_tree.hpp"
-#include "iresearch/function/window/window_aggregate_states.hpp"
-#include "iresearch/function/window/window_count_aggregator.hpp"
+#include "server/execution/sort/scalar_sort_key.hpp"
+#include "server/execution/sort/sort.hpp"
+#include "server/function/window/merge_sort_tree.hpp"
+#include "server/function/window/aggregate_states.hpp"
+#include "server/function/window/count_aggregator.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
-#include "iresearch/planner/bound_result_modifier.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "server/planner/result_modifier.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/window.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_map.h>

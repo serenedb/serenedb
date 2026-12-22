@@ -1,9 +1,9 @@
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/function/function_set.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "server/function/set.hpp"
 #include "iresearch/function/scalar/compressed_materialization_functions.hpp"
-#include "iresearch/function/scalar/compressed_materialization_utils.hpp"
+#include "server/function/scalar/compressed_materialization/utils.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

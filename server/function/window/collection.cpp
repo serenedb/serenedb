@@ -1,6 +1,6 @@
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/function/window/window_collection.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/function/window/collection.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

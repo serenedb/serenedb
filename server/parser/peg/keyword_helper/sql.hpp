@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/parser/peg/keyword_helper.hpp"
-#include "iresearch/parser/peg/keyword_helper/default_keyword_maps.hpp"
+#include "server/parser/peg/keyword_helper/keyword_helper.hpp"
+#include "server/parser/peg/keyword_helper/default_keyword_maps.hpp"
 
 namespace duckdb {
 

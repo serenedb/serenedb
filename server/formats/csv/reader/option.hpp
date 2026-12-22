@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/function/scalar/strftime_format.hpp"
+#include "server/function/scalar/date/strftime_format.hpp"
 
 #include <absl/strings/str_cat.h>
 

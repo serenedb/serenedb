@@ -22,12 +22,12 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/http/settings.hpp>
-#include <iresearch/logging/log_manager.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/network/http/client_settings.hpp"
+#include "server/database/logging/log_manager.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
 

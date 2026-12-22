@@ -9,20 +9,20 @@
 #pragma once
 
 #include "iresearch/parallel/interrupt.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 #include <queue>
 #include <vector>
-#include "iresearch/common/vector_size.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/execution/physical_operator_states.hpp"
-#include "iresearch/common/enums/query_result_state.hpp"
-#include "iresearch/common/enums/result_lifetime.hpp"
+#include "iresearch/vector/size.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "server/execution/operator_states.hpp"
+#include "server/session/result/query_result_state.hpp"
+#include "server/session/result/lifetime.hpp"
 #include <absl/synchronization/mutex.h>
 #include <memory>
 #include <absl/base/thread_annotations.h>
-#include "iresearch/main/result_format.hpp"
-#include "iresearch/main/result_unit.hpp"
+#include "server/session/result/format.hpp"
+#include "server/session/result/unit.hpp"
 
 namespace duckdb {
 

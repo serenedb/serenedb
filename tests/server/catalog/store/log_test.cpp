@@ -27,11 +27,11 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/local_file_system.hpp>
-#include <iresearch/storage/storage_info.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/local_file_system.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <iterator>
 #include <memory>
 #include <span>
@@ -41,8 +41,8 @@
 #include <tuple>
 #include <vector>
 
-#include "catalog/log.h"
-#include "storage_versions.hpp"
+#include "server/catalog/store/log.hpp"
+#include "tests/iresearch/storage_versions.hpp"
 
 namespace sdb::catalog {
 namespace {

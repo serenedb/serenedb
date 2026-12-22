@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/function/scalar/variant_utils.hpp"
-#include "iresearch/common/serializer/encoding_util.hpp"
+#include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
 
 namespace duckdb {
 

@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/enums/set_operation_type.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/bound_query_node.hpp"
+#include "server/parser/set_operation_type.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/bound_query_node.hpp"
 
 namespace duckdb {
 

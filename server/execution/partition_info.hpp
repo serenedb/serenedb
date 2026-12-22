@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 
 namespace duckdb {
 

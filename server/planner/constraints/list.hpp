@@ -1,4 +1,4 @@
-#include "iresearch/planner/constraints/bound_check_constraint.hpp"
-#include "iresearch/planner/constraints/bound_not_null_constraint.hpp"
-#include "iresearch/planner/constraints/bound_unique_constraint.hpp"
-#include "iresearch/planner/constraints/bound_foreign_key_constraint.hpp"
+#include "server/planner/constraints/check.hpp"
+#include "server/planner/constraints/not_null.hpp"
+#include "server/planner/constraints/unique.hpp"
+#include "server/planner/constraints/foreign_key.hpp"

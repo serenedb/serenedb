@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/exception_format_value.hpp"
-#include "iresearch/common/query_location.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/exception_format_value.hpp"
+#include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 #include <absl/strings/str_cat.h>
 

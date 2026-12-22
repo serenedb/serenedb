@@ -21,12 +21,12 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/tokenizer.hpp>
+#include "iresearch/analysis/tokenizer.hpp"
 
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
-#include "text_chain.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/text_chain.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace tests {
 

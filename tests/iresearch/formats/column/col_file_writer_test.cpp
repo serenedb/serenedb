@@ -30,11 +30,11 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/formats/column/col_file_writer.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/formats/column/col_file_writer.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/error/mapping.hpp"
 #include <iterator>
 #include <latch>
 #include <new>
@@ -44,9 +44,9 @@
 #include <utility>
 #include <vector>
 
-#include "host.hpp"
-#include "tests_param.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/host.hpp"
+#include "tests/iresearch/tests_param.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

@@ -22,24 +22,24 @@
 #include <cstdio>
 #include <cstdlib>
 #include <format>
-#include <iresearch/analysis/sql_tokenizer.hpp>
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "iresearch/analysis/sql_tokenizer.hpp"
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "server/database/engine.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include <map>
 #include <random>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "analysis/tokenizer_fuzz_cases.hpp"
-#include "analysis/tokenizer_fuzz_checks.hpp"
-#include "analysis/tokenizer_fuzz_corpus.hpp"
-#include "analysis/tokenizer_fuzz_mutator.hpp"
-#include "connector/functions/sql_oracle.h"
-#include "connector/functions/sql_specs.h"
-#include "engine_context.h"
-#include "tests_shared.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_cases.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_checks.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_corpus.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_mutator.hpp"
+#include "tests/server/function/search/sql_oracle.hpp"
+#include "tests/server/function/search/sql_specs.hpp"
+#include "tests/server/engine_context.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

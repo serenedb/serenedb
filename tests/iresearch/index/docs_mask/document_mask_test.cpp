@@ -25,14 +25,14 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/index/docs_mask/docs_mask.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/search/count/live_count.hpp>
-#include <iresearch/search/detail/exclude_block.hpp>
-#include <iresearch/search/detail/with_mask.hpp>
-#include <iresearch/utils/bit_utils.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/index/docs_mask/docs_mask.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/search/count/live_count.hpp"
+#include "iresearch/search/bitset/exclude_block.hpp"
+#include "iresearch/search/bitset/with_mask.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <iterator>
 #include <memory>
 #include <new>
@@ -45,7 +45,7 @@
 #include <utility>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

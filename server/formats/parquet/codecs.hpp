@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/formats/block_codecs.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {

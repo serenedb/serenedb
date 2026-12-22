@@ -24,9 +24,9 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <iresearch/pg/scram.hpp>
-#include <iresearch/utils/crypto_hash.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
+#include "server/network/pg/auth/scram.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include <string>
 #include <string_view>
 

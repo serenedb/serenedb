@@ -26,15 +26,15 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/formats/hnsw/hnsw_reader.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/formats/hnsw/reader.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/table_filter.hpp"
-#include "iresearch/search/queries/query_builder_impl.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
+#include "iresearch/search/queries/builder_impl.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/lazy.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 
 namespace irs {
 

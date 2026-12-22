@@ -20,11 +20,11 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/pg/types/cast.hpp>
-#include <iresearch/pg/types/char.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/function/types/cast.hpp"
+#include "server/function/types/char.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <limits>
 
 namespace irs::pg {

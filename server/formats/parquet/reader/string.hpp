@@ -11,17 +11,17 @@
 #include <stdint.h>
 #include <string>
 
-#include "iresearch/parquet/column_reader.hpp"
-#include "iresearch/parquet/reader/templated_column_reader.hpp"
-#include "iresearch/common/exception.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "server/formats/parquet/reader/templated.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include <memory>
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/formats/raw_predicates.hpp"
-#include "iresearch/formats/utf8_validation.hpp"
-#include "iresearch/formats/value_parsers.hpp"
-#include "iresearch/parquet/resizable_buffer.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "server/formats/raw_predicates.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
+#include "server/formats/values/parsers.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
 
 namespace duckdb {
 class ParquetReader;

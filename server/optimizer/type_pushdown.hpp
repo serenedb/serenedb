@@ -8,12 +8,12 @@
 
 #pragma once
 #include <optional>
-#include "iresearch/common/projection_index.hpp"
+#include "server/planner/projection_index.hpp"
 #include <memory>
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/operator/get.hpp"
 
 namespace duckdb {
 class ClientContext;

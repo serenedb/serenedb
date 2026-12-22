@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/parsed_data/attach_info.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/parsed_data/attach_info.hpp"
 
-#include "catalog/catalog.h"
+#include "server/catalog/store/catalog.hpp"
 
 namespace sdb::catalog {
 

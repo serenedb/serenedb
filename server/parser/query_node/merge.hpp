@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/query_node.hpp"
-#include "iresearch/parser/tableref.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/parser/query_node.hpp"
+#include "server/parser/tableref.hpp"
+#include "server/parser/parsed_expression.hpp"
 #include <map>
 #include <vector>
-#include "iresearch/common/enums/merge_action_type.hpp"
+#include "server/parser/merge_action_type.hpp"
 
 namespace duckdb {
 class Serializer;

@@ -3,7 +3,7 @@
 // REGR_SYY(y, x)
 // Returns REGR_COUNT(y, x) * VAR_POP(y) for non-null pairs.
 
-#include "iresearch/core_functions/aggregate/regression/regr_count.hpp"
+#include "server/function/aggregate/regression/regr_count.hpp"
 #include "iresearch/core_functions/aggregate/algebraic_functions.hpp"
 #include "iresearch/core_functions/aggregate/regression_functions.hpp"
 

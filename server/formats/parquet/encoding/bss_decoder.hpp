@@ -8,7 +8,7 @@
 
 #pragma once
 #include "parquet_types.h"
-#include "iresearch/parquet/resizable_buffer.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
 
 #include <absl/strings/str_cat.h>
 

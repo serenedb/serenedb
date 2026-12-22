@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/sorting/sort.hpp"
+#include "server/execution/sort/sort.hpp"
 
 namespace duckdb {
 

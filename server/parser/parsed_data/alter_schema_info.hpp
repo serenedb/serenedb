@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/alter_info.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "server/parser/parsed_data/alter_info.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 
 namespace duckdb {
 

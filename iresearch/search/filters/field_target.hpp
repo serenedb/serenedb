@@ -22,9 +22,9 @@
 
 #include <memory>
 
-#include "iresearch/search/filters/automaton_filter.hpp"
-#include "iresearch/search/filters/prefix_filter.hpp"
-#include "iresearch/search/filters/term_filter.hpp"
+#include "iresearch/search/filters/automaton.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/term.hpp"
 
 namespace irs {
 

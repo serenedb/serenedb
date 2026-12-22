@@ -1,6 +1,6 @@
-#include "iresearch/main/settings.hpp"
-#include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/formats/csv/reader/sniffer.hpp"
+#include "iresearch/types/value.hpp"
 
 #include <absl/strings/str_cat.h>
 

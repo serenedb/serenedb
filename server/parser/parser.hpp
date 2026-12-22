@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/parser/sql_statement.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/query_node.hpp"
-#include "iresearch/parser/column_list.hpp"
-#include "iresearch/parser/simplified_token.hpp"
-#include "iresearch/parser/parser_options.hpp"
-#include "iresearch/parser/peg/matcher.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "server/parser/sql_statement.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/query_node.hpp"
+#include "server/parser/column_list.hpp"
+#include "server/parser/simplified_token.hpp"
+#include "server/parser/options.hpp"
+#include "server/parser/peg/matcher/matcher.hpp"
+#include "iresearch/utils/error/parser_exception.hpp"
 
 namespace duckdb {
 

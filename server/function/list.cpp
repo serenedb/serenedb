@@ -1,4 +1,4 @@
-#include "iresearch/function/function_list.hpp"
+#include "server/function/list.hpp"
 
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/scalar/compressed_materialization_functions.hpp"
@@ -19,8 +19,8 @@
 #include "iresearch/function/window/rows_functions.hpp"
 #include "iresearch/function/window/value_functions.hpp"
 #include "iresearch/function/scalar/comparison_functions.hpp"
-#include "iresearch/parser/parsed_data/create_aggregate_function_info.hpp"
-#include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
+#include "server/parser/parsed_data/create_aggregate_function_info.hpp"
+#include "server/parser/parsed_data/create_scalar_function_info.hpp"
 
 namespace duckdb {
 

@@ -1,11 +1,11 @@
-#include "iresearch/main/client_context.hpp"
+#include "server/session/client_context.hpp"
 
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/parser/expression/list.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/parser/expression_util.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "iresearch/types/hash.hpp"
+#include "server/parser/expression/list.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "server/parser/expression_util.hpp"
 
 namespace duckdb {
 

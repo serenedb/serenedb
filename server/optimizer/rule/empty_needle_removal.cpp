@@ -1,15 +1,15 @@
 
-#include "iresearch/optimizer/rule/empty_needle_removal.hpp"
+#include "server/optimizer/rule/empty_needle_removal.hpp"
 
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/expression/bound_case_expression.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/function/function_binder.hpp"
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/rule/concat_flattening.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/case.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/function/binder.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/optimizer/rule/concat_flattening.hpp"
 
 namespace duckdb {
 

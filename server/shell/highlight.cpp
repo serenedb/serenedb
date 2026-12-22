@@ -1,10 +1,10 @@
-#include "iresearch/shell/shell_highlight.hpp"
+#include "server/shell/highlight.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/shell/shell_state.hpp"
-#include "iresearch/parser/parser.hpp"
+#include "server/shell/state.hpp"
+#include "server/parser/parser.hpp"
 
 #if defined(_WIN32) || defined(WIN32)
 #include <windows.h>

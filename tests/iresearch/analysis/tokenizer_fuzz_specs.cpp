@@ -18,20 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "tokenizer_fuzz_specs.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_specs.hpp"
 
 #include <filesystem>
 #include <fstream>
-#include <iresearch/analysis/geo_tokenizer.hpp>
+#include "iresearch/analysis/geo_tokenizer.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <utility>
 
-#include "bound_config.hpp"
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
-#include "text_chain.hpp"
-#include "tokenizer_fuzz_corpus.hpp"
+#include "tests/iresearch/bound_config.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/text_chain.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_corpus.hpp"
 
 namespace tests::fuzz {
 namespace {

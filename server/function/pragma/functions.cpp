@@ -1,16 +1,16 @@
-#include "iresearch/function/pragma/pragma_functions.hpp"
+#include "server/function/pragma/functions.hpp"
 
-#include "iresearch/common/enums/output_type.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/query_profiler.hpp"
-#include "iresearch/main/secret/secret_manager.hpp"
+#include "server/session/output_type.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "server/function/set.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "server/session/profiler/query_profiler.hpp"
+#include "server/catalog/secret/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/main/settings.hpp"
+#include "server/planner/expression_binder.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "server/session/settings/settings.hpp"
 
 #include <cctype>
 

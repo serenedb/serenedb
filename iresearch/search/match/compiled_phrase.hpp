@@ -22,20 +22,20 @@
 
 #include <absl/container/inlined_vector.h>
 
-#include <iresearch/common/types/string_type.hpp>
+#include "iresearch/types/string_type.hpp"
 #include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/analysis/text/dict/string_table.hpp"
-#include "iresearch/analysis/text/term_view.hpp"
+#include "iresearch/analysis/dict/string_table.hpp"
+#include "iresearch/utils/string/term_view.hpp"
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/phrase_slop_matcher.hpp"
-#include "iresearch/search/detail/term_predicate.hpp"
-#include "iresearch/search/filters/phrase_filter.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/match/phrase_slop_matcher.hpp"
+#include "iresearch/search/terms/predicate.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

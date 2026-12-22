@@ -1,9 +1,9 @@
 #pragma once
 
-#include "iresearch/catalog/acl.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/parser/column_list.hpp"
+#include "server/catalog/acl.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/parser/column_list.hpp"
 
 #include <absl/algorithm/container.h>
 #include <span>

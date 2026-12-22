@@ -1,4 +1,4 @@
-#include "iresearch/optimizer/relation_statistics/relation_statistics.hpp"
+#include "server/optimizer/relation_statistics/relation_statistics.hpp"
 
 namespace duckdb {
 

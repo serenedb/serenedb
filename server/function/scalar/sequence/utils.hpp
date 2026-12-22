@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/function/built_in_functions.hpp"
+#include "server/catalog/entry/sequence.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/function/set.hpp"
+#include "server/function/built_in_functions.hpp"
 
 namespace duckdb {
 

@@ -18,25 +18,25 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/search/filters/ngram_similarity_filter.hpp>
-#include <iresearch/search/filters/phrase_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/filters/wildcard_filter.hpp>
-#include <iresearch/search/scorers/constant_score.hpp>
-#include <iresearch/search/scorers/raw_boost.hpp>
-#include <iresearch/search/scorers/raw_tf.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/search/scorers/unscored.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/filters/ngram_similarity.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/filters/wildcard.hpp"
+#include "iresearch/search/scorers/constant_score.hpp"
+#include "iresearch/search/scorers/raw_boost.hpp"
+#include "iresearch/search/scorers/raw_tf.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/search/scorers/unscored.hpp"
 #include <map>
 
-#include "filter_test_case_base.hpp"
-#include "index/index_tests.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

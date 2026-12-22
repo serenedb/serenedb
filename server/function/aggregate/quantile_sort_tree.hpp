@@ -8,19 +8,19 @@
 
 #pragma once
 
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/core_functions/aggregate/quantile_helpers.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/operator/interpolate.hpp"
-#include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/function/window/window_collection.hpp"
-#include "iresearch/function/window/window_merge_sort_tree.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "server/function/aggregate/quantile_helpers.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "server/function/scalar/operator/interpolate.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/function/window/collection.hpp"
+#include "server/function/window/window_merge_sort_tree.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/system_compiler.hpp"
-#include "iresearch/utils/wavelet_matrix.hpp"
+#include "iresearch/utils/containers/wavelet_matrix.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>

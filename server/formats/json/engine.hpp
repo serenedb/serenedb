@@ -8,19 +8,19 @@
 
 #pragma once
 
-#include "iresearch/common/json_document.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/formats/json_ranges.hpp"
-#include "iresearch/formats/pushed_filters.hpp"
-#include "iresearch/formats/range_lines.hpp"
-#include "iresearch/formats/row_chain.hpp"
-#include "iresearch/planner/table_filter.hpp"
-#include "iresearch/planner/table_filter_state.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
-#include "iresearch/json/json_direct.hpp"
-#include "iresearch/json/json_scan.hpp"
-#include "iresearch/json/json_source.hpp"
-#include "iresearch/json/json_transform.hpp"
+#include "iresearch/utils/json/ranges.hpp"
+#include "server/formats/pushed_filters.hpp"
+#include "server/formats/rows/range_lines.hpp"
+#include "server/formats/rows/chain.hpp"
+#include "server/planner/filter/table_filter.hpp"
+#include "server/planner/filter/state.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "server/formats/json/direct.hpp"
+#include "server/formats/json/scan.hpp"
+#include "server/formats/json/source.hpp"
+#include "server/formats/json/transform.hpp"
 
 namespace duckdb {
 

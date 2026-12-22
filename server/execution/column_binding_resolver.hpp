@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
+#include "server/planner/operator/visitor.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include <vector>
 
 namespace duckdb {

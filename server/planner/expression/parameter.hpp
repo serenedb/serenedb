@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/bound_parameter_map.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/bound_parameter_map.hpp"
 
 namespace duckdb {
 

@@ -1,10 +1,10 @@
-#include "iresearch/shell/shell_state.hpp"
+#include "server/shell/state.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/file_opener.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/multi_file/multi_file_list.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/io/files/opener.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/formats/multi_file/list.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb_shell {
 

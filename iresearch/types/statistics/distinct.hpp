@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/types/hyperloglog.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/types/statistics/hyperloglog.hpp"
 
 namespace duckdb {
 class Vector;

@@ -10,12 +10,12 @@
 
 #include <stdint.h>
 
-#include "iresearch/parquet/column_reader.hpp"
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <memory>
-#include "iresearch/parquet/resizable_buffer.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
 
 namespace duckdb {
 class Vector;

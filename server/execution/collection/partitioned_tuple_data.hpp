@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/types/row/tuple_data_allocator.hpp"
-#include "iresearch/common/types/row/tuple_data_collection.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/execution/collection/tuple_data_allocator.hpp"
+#include "server/execution/collection/tuple_data_collection.hpp"
 
 namespace duckdb {
 

@@ -23,7 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include "iresearch/io/cache/input_file_reader.hpp"
 #include <limits>
 #include <memory>
 #include <span>
@@ -32,28 +32,28 @@
 #include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/ivf/ivf_reader.hpp"
+#include "iresearch/formats/ivf/reader.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
-#include "iresearch/search/detail/window.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
+#include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/lead/posting_docs.hpp"
 #include "iresearch/search/probe/impl.hpp"
-#include "iresearch/search/queries/vector_similarity_query.hpp"
+#include "iresearch/search/queries/vector_similarity.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

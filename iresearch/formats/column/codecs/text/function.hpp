@@ -22,8 +22,8 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/vector/vector_iterator.hpp>
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/vector/iterator.hpp"
 #include <limits>
 #include <memory>
 #include <span>
@@ -37,7 +37,7 @@
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/text/values.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::codecs::text {

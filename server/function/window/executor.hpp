@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/execution/physical_operator_states.hpp"
-#include "iresearch/function/window/window_boundaries_state.hpp"
-#include "iresearch/function/window/window_collection.hpp"
+#include "server/execution/operator_states.hpp"
+#include "server/function/window/boundaries_state.hpp"
+#include "server/function/window/collection.hpp"
 
 namespace duckdb {
 

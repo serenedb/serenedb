@@ -23,33 +23,33 @@
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/catalog/role_graph.hpp>
-#include <iresearch/planner/column_binding_map.hpp>
-#include <iresearch/planner/expression/bound_columnref_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/levenshtein_filter.hpp>
-#include <iresearch/search/filters/phrase_filter.hpp>
-#include <iresearch/search/filters/range_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/scorers/constant_score.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/types.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/wildcard_utils.hpp>
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "server/catalog/permissions.hpp"
+#include "server/catalog/role_graph.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/levenshtein.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/filters/range.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/scorers/constant_score.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/automaton/wildcard_utils.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
 
-#include "connector/functions/ts_query_codec.h"
-#include "connector/search_filter_builder.hpp"
-#include "connector/term_dict.h"
+#include "server/function/search/ts_query_codec.hpp"
+#include "server/optimizer/search/filter_builder.hpp"
+#include "server/optimizer/search/term_dict.hpp"
 
 namespace irs::analysis {
 

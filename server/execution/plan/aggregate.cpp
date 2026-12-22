@@ -1,21 +1,21 @@
 #include <absl/algorithm/container.h>
 
-#include "iresearch/main/settings.hpp"
-#include "iresearch/execution/perfect_hash_budget.hpp"
-#include "iresearch/function/partition_stats.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/execution/aggregate/perfect_hash_budget.hpp"
+#include "server/function/partition_stats.hpp"
 
-#include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
-#include "iresearch/execution/operator/aggregate/physical_perfecthash_aggregate.hpp"
-#include "iresearch/execution/operator/aggregate/physical_ungrouped_aggregate.hpp"
-#include "iresearch/execution/operator/aggregate/physical_partitioned_aggregate.hpp"
-#include "iresearch/execution/operator/projection/physical_projection.hpp"
-#include "iresearch/execution/operator/scan/physical_table_scan.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/function/function_binder.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/expression_map.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/operator/logical_aggregate.hpp"
+#include "server/execution/aggregate/hash_aggregate.hpp"
+#include "server/execution/aggregate/perfect_hash_aggregate.hpp"
+#include "server/execution/aggregate/ungrouped_aggregate.hpp"
+#include "server/execution/aggregate/partitioned_aggregate.hpp"
+#include "server/execution/projection/projection.hpp"
+#include "server/execution/scan/table_scan.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/function/binder.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/expression_map.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/operator/aggregate.hpp"
 
 namespace duckdb {
 

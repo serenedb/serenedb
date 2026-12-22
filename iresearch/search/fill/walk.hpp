@@ -23,17 +23,17 @@
 #include <span>
 #include <utility>
 
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/detail/erasure.hpp"
-#include "iresearch/search/detail/window.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
+#include "iresearch/search/plan/erasure.hpp"
+#include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/fill/impl.hpp"
 #include "iresearch/search/lead/concept.hpp"
 #include "iresearch/search/lead/constant_scored.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::fill {
 

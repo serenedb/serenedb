@@ -29,16 +29,16 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_extract.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/token_phrase.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/match/token_phrase.hpp"
 #include "iresearch/search/probe/posting_scored.hpp"
-#include "iresearch/search/queries/token_phrase_query.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/queries/token_phrase.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

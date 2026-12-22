@@ -1,11 +1,11 @@
-#include "iresearch/logging/log_manager.hpp"
-#include "iresearch/logging/log_storage.hpp"
-#include "iresearch/logging/file_system_logger.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/common/local_file_system.hpp"
+#include "server/database/logging/log_manager.hpp"
+#include "server/database/logging/log_storage.hpp"
+#include "iresearch/io/files/logger.hpp"
+#include "server/database/database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/client_data.hpp"
+#include "server/session/settings/settings.hpp"
+#include "iresearch/io/files/local_file_system.hpp"
 
 #include <absl/strings/ascii.h>
 

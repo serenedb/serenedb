@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/highlight/highlight_options.h"
+#include "server/function/search/highlight/options.hpp"
 
 #include <array>
 #include <span>
 
-#include "pg/option_help.h"
-#include "pg/options_parser.h"
+#include "server/catalog/tokenizer/option_help.hpp"
+#include "server/catalog/tokenizer/options_parser.hpp"
 
 namespace sdb::connector::highlight {
 namespace {

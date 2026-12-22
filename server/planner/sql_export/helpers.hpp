@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/expression/cast_expression.hpp"
-#include "iresearch/parser/expression/collate_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/common/type_visitor.hpp"
-#include "iresearch/planner/logical_plan_verification_result.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/collate.hpp"
+#include "server/parser/expression/function.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "server/planner/plan_verification_result.hpp"
 
 #include <absl/strings/str_cat.h>
 

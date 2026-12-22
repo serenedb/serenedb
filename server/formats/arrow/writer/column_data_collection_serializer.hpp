@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/arrow/arrow_batch_stats.h"
-#include "iresearch/common/arrow/arrow_converter.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/formats/copy_file_writer.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/formats/arrow_ipc.hpp"
-#include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
-#include "iresearch/main/client_properties.hpp"
-#include "iresearch/arrow/ipc/codecs.hpp"
+#include "server/formats/arrow/batch_stats.hpp"
+#include "server/formats/arrow/converter.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/formats/copy/file_writer.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/formats/arrow/ipc/metadata.hpp"
+#include "server/formats/arrow/table_schema.hpp"
+#include "server/session/client_properties.hpp"
+#include "server/formats/arrow/ipc/codecs.hpp"
 
 namespace duckdb {
 class ArrowAppender;

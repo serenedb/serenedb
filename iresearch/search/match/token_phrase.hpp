@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include <limits>
 #include <memory>
 #include <span>
@@ -31,11 +31,11 @@
 
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/search/detail/compiled_phrase.hpp"
-#include "iresearch/search/detail/phrase_open_gap_matcher.hpp"
-#include "iresearch/search/detail/phrase_slop_matcher.hpp"
-#include "iresearch/search/detail/row_values.hpp"
-#include "iresearch/search/filters/phrase_filter.hpp"
+#include "iresearch/search/match/compiled_phrase.hpp"
+#include "iresearch/search/match/phrase_open_gap_matcher.hpp"
+#include "iresearch/search/match/phrase_slop_matcher.hpp"
+#include "iresearch/search/match/row_values.hpp"
+#include "iresearch/search/filters/phrase.hpp"
 
 namespace irs {
 

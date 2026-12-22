@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/httpfs/file_system.hpp>
+#include "server/remote/files/file_system.hpp"
 #include <string>
 
 namespace irs::httpfs {

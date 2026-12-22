@@ -27,12 +27,12 @@
 #include <s2/s2polygon.h>
 #include <s2/s2polyline.h>
 
-#include "iresearch/utils/application_exit.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/system/application_exit.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/geo_json.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
-#include "iresearch/utils/log.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::geo {
 

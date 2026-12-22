@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/main/config.hpp"
+#include "server/database/config.hpp"
 
 #include <absl/strings/str_cat.h>
 

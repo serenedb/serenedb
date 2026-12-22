@@ -22,18 +22,18 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/types/statistics/base.hpp"
 #include <memory>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
-#include "iresearch/index/document_mask.hpp"
-#include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 
 namespace irs {
 

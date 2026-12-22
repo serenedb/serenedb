@@ -22,18 +22,18 @@
 
 #include <array>
 #include <fstream>
-#include <iresearch/analysis/classification_tokenizer.hpp>
-#include <iresearch/analysis/fast_text/model.hpp>
-#include <iresearch/analysis/nearest_neighbors_tokenizer.hpp>
+#include "iresearch/analysis/classification_tokenizer.hpp"
+#include "iresearch/analysis/fast_text/model.hpp"
+#include "iresearch/analysis/nearest_neighbors_tokenizer.hpp"
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "fast_text_writer.hpp"
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/analysis/fast_text/writer.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 

@@ -26,10 +26,10 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/column_patch.hpp"
-#include "iresearch/index/segment.hpp"
+#include "iresearch/formats/column/patch.hpp"
+#include "iresearch/index/segment/segment.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/lazy.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 
 namespace irs {
 

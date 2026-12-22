@@ -1,15 +1,15 @@
-#include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
-#include "iresearch/iceberg/planning/iceberg_multi_file_reader.hpp"
+#include "server/remote/iceberg/planning/multi_file_list.hpp"
+#include "server/remote/iceberg/planning/multi_file_reader.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/optimizer/filter_combiner.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/planner/table_filter_set.hpp"
-#include "iresearch/storage/table/row_group_reorderer.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "server/optimizer/filter_combiner.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/set.hpp"
+#include "server/execution/scan/row_group_reorderer.hpp"
 
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
+#include "server/remote/iceberg/utils.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {

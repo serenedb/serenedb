@@ -9,7 +9,7 @@
 //===----------------------------------------------------------------------===//
 
 
-#include "iresearch/icu/collation/collation_data.hpp"
+#include "iresearch/utils/icu/collation/data.hpp"
 
 namespace duckdb {
 namespace collation {

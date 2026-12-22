@@ -21,11 +21,11 @@
 #pragma once
 
 #include <exception>
-#include <iresearch/common/error_data.hpp>
+#include "iresearch/utils/error/data.hpp"
 #include <source_location>
 #include <string_view>
 
-#include "iresearch/utils/pg/sql_error.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 
 namespace irs::pg {
 

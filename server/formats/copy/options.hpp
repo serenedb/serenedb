@@ -8,17 +8,17 @@
 
 #pragma once
 
-#include "iresearch/common/enums/file_compression_type.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/io/files/compression_type.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/identifier.hpp"
 #include <optional>
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/postgres_bool.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
-#include "iresearch/formats/block_codecs.hpp"
-#include "iresearch/formats/utf8_validation.hpp"
-#include "iresearch/formats/value_codecs.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/formats/values/postgres_bool.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/formats/csv/reader/option.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
+#include "server/formats/values/codecs.hpp"
 
 #include <absl/strings/match.h>
 

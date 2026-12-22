@@ -2,7 +2,7 @@
 
 #include <memory>
 
-#include "iresearch/database_connector/pool/cached_connection.hpp"
+#include "server/remote/common/pool/cached_connection.hpp"
 
 namespace dbconnector {
 namespace pool {

@@ -9,8 +9,8 @@
 #pragma once
 
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 
 namespace duckdb {
 

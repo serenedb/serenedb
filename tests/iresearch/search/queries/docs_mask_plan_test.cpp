@@ -24,22 +24,22 @@
 #include <atomic>
 #include <cmath>
 #include <functional>
-#include <iresearch/formats/term_reader.hpp>
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/search/count/root.hpp>
-#include <iresearch/search/detail/doc_collector.hpp>
-#include <iresearch/search/detail/window.hpp>
-#include <iresearch/search/docs/make.hpp>
-#include <iresearch/search/docs/root.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/prefix_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/queries/boolean_query.hpp>
-#include <iresearch/search/queries/docs_mask_query.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/utils/bit_utils.hpp>
+#include "iresearch/formats/term_reader.hpp"
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/search/count/root.hpp"
+#include "iresearch/search/top/doc_collector.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/search/docs/make.hpp"
+#include "iresearch/search/docs/root.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/queries/boolean.hpp"
+#include "iresearch/search/queries/docs_mask.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include <limits>
 #include <memory>
 #include <optional>
@@ -49,9 +49,9 @@
 #include <utility>
 #include <vector>
 
-#include "index/index_tests.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

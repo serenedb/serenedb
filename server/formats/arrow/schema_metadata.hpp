@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/arrow/arrow_wrapper.hpp"
-#include "iresearch/common/arrow/arrow_type_extension.hpp"
+#include "server/formats/arrow/wrapper.hpp"
+#include "server/formats/arrow/type_extension.hpp"
 
 namespace duckdb {
 class ArrowSchemaMetadata {

@@ -22,16 +22,16 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/automaton_filter.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/search/filters/prefix_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/filters/wildcard_filter.hpp>
-#include <iresearch/search/queries/multiterm_query.hpp>
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/automaton.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/filters/wildcard.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
 
-#include "filter_test_case_base.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

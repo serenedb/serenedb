@@ -22,11 +22,11 @@
 
 #include <absl/numeric/bits.h>
 
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/function/aggregate_state.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/limits.hpp"
+#include "server/function/aggregate_state.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/planner/expression/aggregate.hpp"
 
 namespace duckdb {
 

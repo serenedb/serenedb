@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/main/table_description.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/utils/system/winapi.hpp"
+#include "server/session/table_description.hpp"
 
 namespace duckdb {
 

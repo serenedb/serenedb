@@ -1,10 +1,10 @@
-#include "iresearch/parser/statement/merge_into_statement.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/parser/query_node/merge_query_node.hpp"
+#include "server/parser/statement/merge_into.hpp"
+#include "server/parser/keyword_helper.hpp"
+#include "server/parser/query_node/merge.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

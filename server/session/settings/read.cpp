@@ -20,9 +20,9 @@
 
 #include <absl/strings/match.h>
 
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/settings.hpp>
+#include "server/session/client_context.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "server/session/settings/read.hpp"
 
 namespace irs {
 

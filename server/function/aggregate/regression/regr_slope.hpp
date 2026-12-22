@@ -7,8 +7,8 @@
 //! Output : Double
 
 #pragma once
-#include "iresearch/core_functions/aggregate/algebraic/stddev.hpp"
-#include "iresearch/core_functions/aggregate/algebraic/covar.hpp"
+#include "server/function/aggregate/algebraic/stddev.hpp"
+#include "server/function/aggregate/algebraic/covar.hpp"
 
 namespace duckdb {
 

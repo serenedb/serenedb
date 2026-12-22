@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/parser/constraint.hpp"
-#include "iresearch/parser/result_modifier.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/parser/column_list.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
+#include "server/parser/constraint.hpp"
+#include "server/parser/result_modifier.hpp"
+#include "server/parser/statement/select.hpp"
+#include "server/parser/column_list.hpp"
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 namespace duckdb {
 class SchemaCatalogEntry;
 

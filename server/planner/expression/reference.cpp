@@ -1,7 +1,7 @@
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "server/planner/expression/reference.hpp"
 
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/main/config.hpp"
+#include "iresearch/types/hash.hpp"
+#include "server/database/config.hpp"
 
 #include <absl/strings/str_cat.h>
 

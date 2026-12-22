@@ -1,19 +1,19 @@
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_data.hpp"
+#include "server/remote/iceberg/transaction/data.hpp"
 
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction.hpp"
+#include "server/remote/iceberg/transaction/transaction.hpp"
 
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/common/types/uuid.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "iresearch/types/uuid.hpp"
 
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
-#include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_table_set.hpp"
-#include "iresearch/iceberg/catalog/rest/api/table_update.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
-#include "iresearch/iceberg/planning/metadata_io/avro/avro_scan.hpp"
-#include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
-#include "iresearch/iceberg/planning/metadata_io/manifest_list/iceberg_manifest_list_reader.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
+#include "server/remote/iceberg/metadata/snapshot.hpp"
+#include "server/remote/iceberg/catalog/table_set.hpp"
+#include "server/remote/iceberg/rest/table_update.hpp"
+#include "server/remote/iceberg/catalog/table.hpp"
+#include "server/remote/iceberg/planning/metadata_io/avro_scan.hpp"
+#include "server/remote/iceberg/planning/metadata_io/manifest_reader.hpp"
+#include "server/remote/iceberg/planning/metadata_io/manifest_list_reader.hpp"
 
 namespace duckdb {
 

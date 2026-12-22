@@ -1,7 +1,7 @@
-#include "iresearch/execution/operator/helper/physical_streaming_limit.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/execution/operator/helper/physical_limit.hpp"
-#include "iresearch/parallel/pipeline.hpp"
+#include "server/execution/filter/streaming_limit.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/filter/limit.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>

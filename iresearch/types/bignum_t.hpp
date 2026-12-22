@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/winapi.hpp"
+#include "iresearch/utils/system/winapi.hpp"
 #include <string>
 #include <stdint.h>
-#include "iresearch/common/types/string_type.hpp"
+#include "iresearch/types/string_type.hpp"
 
 namespace duckdb {
 class StringHeap;

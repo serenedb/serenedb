@@ -23,13 +23,13 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <iresearch/main/client_context.hpp>
+#include "server/session/client_context.hpp"
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "pg/progress_registry.h"
+#include "server/session/progress/registry.hpp"
 
 namespace sdb::backup {
 

@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/create_info.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
 #include <optional>
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 
 enum class SequenceInfo : uint8_t {

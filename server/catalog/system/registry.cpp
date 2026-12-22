@@ -18,45 +18,45 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/engine/registry.h"
+#include "server/catalog/system/registry.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <array>
 #include <deque>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/default/default_functions.hpp>
-#include <iresearch/catalog/default/default_table_functions.hpp>
-#include <iresearch/catalog/default/default_types.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/optimizer/expression_rewriter.hpp>
-#include <iresearch/parser/parsed_data/create_macro_info.hpp>
-#include <iresearch/parser/parsed_data/create_view_info.hpp>
-#include <iresearch/parser/parser.hpp>
-#include <iresearch/parser/statement/create_statement.hpp>
-#include <iresearch/parser/statement/select_statement.hpp>
-#include <iresearch/parser/unbound_type.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/system/default_functions.hpp"
+#include "server/catalog/system/default_table_functions.hpp"
+#include "server/catalog/system/default_types.hpp"
+#include "server/database/manager.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/parser/parsed_data/create_macro_info.hpp"
+#include "server/parser/parsed_data/create_view_info.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/statement/create.hpp"
+#include "server/parser/statement/select.hpp"
+#include "server/parser/unbound_type.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <ranges>
 
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/views/system_views.h"
+#include "server/catalog/system/builtin.hpp"
+#include "server/catalog/system/table.hpp"
+#include "server/catalog/system/function_registry.hpp"
+#include "server/catalog/system/array_table.hpp"
+#include "server/catalog/system/views.hpp"
 
 namespace sdb::pg {
 
-#include "pg/catalog/generated/registry.gen.inc"
+#include "server/catalog/system/generated/registry.gen.inc"
 
 namespace {
 
@@ -159,12 +159,12 @@ struct ScalarStub {
 };
 
 constexpr ScalarStub kScalarStubs[] = {
-#include "pg/catalog/generated/scalar_stubs.gen.inc"
+#include "server/catalog/system/generated/scalar_stubs.gen.inc"
 };
 
 constexpr SystemMacro kTableStubs[] = {
-#include "iresearch/utils/down_cast.hpp"
-#include "pg/catalog/generated/function_stubs.gen.inc"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/system/generated/function_stubs.gen.inc"
 };
 
 static_assert(absl::c_is_sorted(kScalarStubs,

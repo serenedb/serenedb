@@ -1,9 +1,9 @@
-#include "iresearch/storage/statistics/geometry_stats.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/types/statistics/geometry.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 #include <absl/strings/str_cat.h>
 

@@ -1,9 +1,9 @@
-#include "iresearch/parser/expression/case_expression.hpp"
-#include "iresearch/planner/expression/bound_case_expression.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "server/parser/expression/case.hpp"
+#include "server/planner/expression/case.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression_binder.hpp"
+#include "server/planner/binder.hpp"
 
 namespace duckdb {
 

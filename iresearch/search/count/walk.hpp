@@ -26,10 +26,10 @@
 #include <utility>
 
 #include "iresearch/search/count/root.hpp"
-#include "iresearch/search/detail/table_filter.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
 #include "iresearch/search/lead/concept.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::count {
 

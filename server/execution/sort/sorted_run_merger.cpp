@@ -1,16 +1,16 @@
-#include "iresearch/common/sorting/sorted_run_merger.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/execution/sort/sorted_run_merger.hpp"
+#include "server/session/client_context.hpp"
 
 #include <absl/synchronization/mutex.h>
 #include <mutex>
-#include "iresearch/common/sorting/sort.hpp"
+#include "server/execution/sort/sort.hpp"
 #include <absl/base/thread_annotations.h>
-#include "iresearch/common/sorting/sorted_run.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/common/types/row/block_iterator.hpp"
-#include "iresearch/common/types/row/tuple_data_collection.hpp"
-#include "iresearch/parallel/parallel_destroy_task.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "server/execution/sort/sorted_run.hpp"
+#include "iresearch/utils/sort/key.hpp"
+#include "server/execution/collection/block_iterator.hpp"
+#include "server/execution/collection/tuple_data_collection.hpp"
+#include "iresearch/parallel/destroy_task.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 #include "vergesort.h"
 #include "pdqsort.h"

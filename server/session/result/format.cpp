@@ -1,8 +1,8 @@
-#include "iresearch/main/result_format.hpp"
+#include "server/session/result/format.hpp"
 
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/main/buffered_data/buffered_data.hpp"
-#include "iresearch/main/retained_result_collection.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/session/result/buffered_data.hpp"
+#include "server/session/result/retained_result_collection.hpp"
 
 namespace duckdb {
 

@@ -18,47 +18,47 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/repl_source.h"
+#include "server/replication/repl_source.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/types/column/column_data_collection.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/parser/expression/cast_expression.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/expression/comparison_expression.hpp>
-#include <iresearch/parser/expression/conjunction_expression.hpp>
-#include <iresearch/parser/expression/constant_expression.hpp>
-#include <iresearch/parser/expression/function_expression.hpp>
-#include <iresearch/parser/expression/star_expression.hpp>
-#include <iresearch/parser/expression/subquery_expression.hpp>
-#include <iresearch/parser/parsed_data/copy_info.hpp>
-#include <iresearch/parser/query_node/select_node.hpp>
-#include <iresearch/parser/query_node/update_query_node.hpp>
-#include <iresearch/parser/statement/copy_statement.hpp>
-#include <iresearch/parser/statement/delete_statement.hpp>
-#include <iresearch/parser/statement/insert_statement.hpp>
-#include <iresearch/parser/statement/select_statement.hpp>
-#include <iresearch/parser/statement/update_statement.hpp>
-#include <iresearch/parser/tableref/basetableref.hpp>
-#include <iresearch/parser/tableref/column_data_ref.hpp>
-#include <iresearch/parser/tableref/joinref.hpp>
-#include <iresearch/parser/tableref/subqueryref.hpp>
-#include <iresearch/parser/tableref/table_function_ref.hpp>
-#include <iresearch/pg/deserialize.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/table_function.hpp"
+#include "server/database/database.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/comparison.hpp"
+#include "server/parser/expression/conjunction.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/star.hpp"
+#include "server/parser/expression/subquery.hpp"
+#include "server/parser/parsed_data/copy_info.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/query_node/update.hpp"
+#include "server/parser/statement/copy.hpp"
+#include "server/parser/statement/delete.hpp"
+#include "server/parser/statement/insert.hpp"
+#include "server/parser/statement/select.hpp"
+#include "server/parser/statement/update.hpp"
+#include "server/parser/tableref/base_table.hpp"
+#include "server/parser/tableref/column_data.hpp"
+#include "server/parser/tableref/join.hpp"
+#include "server/parser/tableref/subquery.hpp"
+#include "server/parser/tableref/table_function.hpp"
+#include "server/formats/values/deserialize.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <stdexcept>
 #include <utility>
 
-#include "pg/connection_context.h"
-#include "replication/repl_stream.h"
+#include "server/session/connection_context.hpp"
+#include "server/replication/repl_stream.hpp"
 
 namespace sdb::replication {
 namespace {

@@ -1,9 +1,9 @@
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/function/table/listing_function.hpp"
-#include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/main/prepared_statement_data.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/function/table/listing_function.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/client_data.hpp"
+#include "server/session/prepared_statement_data.hpp"
 
 namespace duckdb {
 namespace {

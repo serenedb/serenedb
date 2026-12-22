@@ -22,7 +22,7 @@
 
 #include <simdjson.h>
 
-#include <iresearch/common/json_document.hpp>
+#include "iresearch/utils/json/document.hpp"
 #include <string_view>
 
 namespace irs::pg {

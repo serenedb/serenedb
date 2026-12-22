@@ -28,8 +28,8 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/storage/object_cache.hpp"
-#include "iresearch/storage/shared_object_cache.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs::fast_text {

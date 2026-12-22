@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/core_functions/scalar/fast_reverse.hpp"
+#include "server/function/scalar/string/fast_reverse.hpp"
 
-#include "iresearch/common/helper.hpp"
-#include "iresearch/function/scalar/string_common.hpp"
-#include "iresearch/utils/simd.hpp"
-#include "iresearch/utils/utf8_grapheme.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "server/function/scalar/string/string_common.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
 
 #include <cstring>
 #include <utility>

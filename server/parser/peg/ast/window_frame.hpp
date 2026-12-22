@@ -1,5 +1,5 @@
 #pragma once
-#include "iresearch/parser/expression/window_expression.hpp"
+#include "server/parser/expression/window.hpp"
 
 namespace duckdb {
 

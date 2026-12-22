@@ -4,9 +4,9 @@
 #include <stdlib.h>
 #include <string>
 
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include <vector>
 
 namespace duckdb {

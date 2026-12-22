@@ -27,8 +27,8 @@
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/ann/shared_floor.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::ann {
 

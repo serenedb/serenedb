@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/parser/column_definition.hpp"
-#include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/common/index_map.hpp"
-#include "iresearch/parser/column_list.hpp"
+#include "server/parser/column_definition.hpp"
+#include "server/planner/expression_binder.hpp"
+#include "iresearch/utils/containers/index_map.hpp"
+#include "server/parser/column_list.hpp"
 
 namespace duckdb {
 //! The CHECK binder is responsible for binding an expression within a CHECK constraint

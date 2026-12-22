@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include "iresearch/common/enums/window_aggregation_mode.hpp"
-#include "iresearch/function/window/window_aggregator.hpp"
+#include "server/function/window/aggregation_mode.hpp"
+#include "server/function/window/aggregator.hpp"
 
 namespace duckdb {
 

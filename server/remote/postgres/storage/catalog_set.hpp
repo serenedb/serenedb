@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/transaction/transaction.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "server/session/transaction/transaction.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/catalog.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include <absl/synchronization/mutex.h>
 #include <mutex>
 #include <memory>

@@ -31,10 +31,10 @@
 #include <cstdlib>
 #include <functional>
 #include <future>
-#include <iresearch/pg/client.hpp>
-#include <iresearch/pg/conninfo.hpp>
-#include <iresearch/pg/protocol.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
+#include "server/network/pg/client.hpp"
+#include "server/network/pg/conninfo.hpp"
+#include "server/network/pg/protocol.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include <string>
 #include <string_view>
 #include <thread>

@@ -1,14 +1,14 @@
-#include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/execution/operator/projection/physical_unnest.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "server/execution/projection/unnest.hpp"
 
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/expression/bound_unnest_expression.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/unnest.hpp"
 
 namespace duckdb {
 

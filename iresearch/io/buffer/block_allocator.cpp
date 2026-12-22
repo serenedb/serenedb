@@ -1,16 +1,16 @@
-#include "iresearch/storage/block_allocator.hpp"
+#include "iresearch/io/buffer/block_allocator.hpp"
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/types/uuid.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector_size.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/size.hpp"
 #include "iresearch/parallel/concurrentqueue.hpp"
-#include "iresearch/common/bit_utils.hpp"
+#include "iresearch/utils/bits/count_zeros.hpp"
 
 #include <absl/algorithm/container.h>
 
 #if defined(_WIN32)
-#include "iresearch/common/windows.hpp"
+#include "iresearch/utils/system/windows.hpp"
 #else
 #include <sys/mman.h>
 #endif

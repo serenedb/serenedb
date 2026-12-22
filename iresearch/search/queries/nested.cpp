@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/search/queries/nested_query.hpp"
+#include "iresearch/search/queries/nested.hpp"
 
 #include <memory>
 #include <utility>
 
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 namespace {

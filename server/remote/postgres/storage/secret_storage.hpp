@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/main/secret/secret_storage.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/secret/secret_manager.hpp"
-#include "iresearch/postgres/storage/postgres_connection_pool.hpp"
+#include "server/catalog/secret/storage.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/secret/manager.hpp"
+#include "server/remote/postgres/storage/connection_pool.hpp"
 
 namespace duckdb {
 

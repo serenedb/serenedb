@@ -24,12 +24,12 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/common/serializer/write_stream.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
 #include <span>
 
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

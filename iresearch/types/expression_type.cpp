@@ -1,6 +1,6 @@
-#include "iresearch/common/enums/expression_type.hpp"
+#include "iresearch/types/expression_type.hpp"
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/execution/operator.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 

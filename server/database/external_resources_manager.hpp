@@ -9,7 +9,7 @@
 #pragma once
 
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/value.hpp"
 #include <vector>
 
 namespace duckdb {

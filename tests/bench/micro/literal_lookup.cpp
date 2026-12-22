@@ -38,9 +38,9 @@
 #include <unordered_set>
 #include <vector>
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/string_map_set.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/string/util.hpp"
 #ifdef SDB_ENABLE_TRIVIAL_BIMAP
 #include "duckdb/common/trivial_map.hpp"
 #endif  // SDB_ENABLE_TRIVIAL_BIMAP

@@ -9,8 +9,8 @@
 #pragma once
 
 #include <map>
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/types/hash.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {

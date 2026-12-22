@@ -1,19 +1,19 @@
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
-#include "iresearch/common/query_location.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/exception/transaction_exception.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/error/transaction_exception.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #ifdef DUCKDB_CRASH_ON_ASSERT
-#include "iresearch/common/printer.hpp"
+#include "iresearch/utils/system/printer.hpp"
 #include <stdio.h>
 #include <stdlib.h>
 #endif
-#include "iresearch/common/stacktrace.hpp"
+#include "iresearch/utils/system/stacktrace.hpp"
 
 namespace duckdb {
 

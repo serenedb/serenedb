@@ -9,9 +9,9 @@
 #pragma once
 
 #include <string>
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/formats/byte_escaper.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <magic_enum/magic_enum.hpp>
 #include <string_view>

@@ -28,11 +28,11 @@
 #include <climits>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/bswap.hpp>
-#include <iresearch/common/operator/comparison_operators.hpp>
-#include <iresearch/common/radix.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/types/value.hpp>
+#include "iresearch/utils/bits/bswap.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/utils/sort/radix.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/value.hpp"
 #include <limits>
 #include <random>
 #include <span>
@@ -42,7 +42,7 @@
 #include <vector>
 
 #include "iresearch/analysis/numeric_terms.hpp"
-#include "iresearch/utils/numeric_utils.hpp"
+#include "iresearch/analysis/numeric_term_encoding.hpp"
 
 namespace {
 

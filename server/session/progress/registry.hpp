@@ -25,14 +25,14 @@
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "server/session/client_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "server/utils/striped_counters.h"
+#include "server/session/progress/striped_counters.hpp"
 
 namespace sdb::pg {
 

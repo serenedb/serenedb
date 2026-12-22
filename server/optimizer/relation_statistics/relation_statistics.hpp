@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/planner/column_binding.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/planner/column_binding.hpp"
 
 namespace duckdb {
 

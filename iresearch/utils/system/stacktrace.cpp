@@ -1,5 +1,5 @@
-#include "iresearch/common/stacktrace.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/system/stacktrace.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

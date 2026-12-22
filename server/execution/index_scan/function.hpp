@@ -24,16 +24,16 @@
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
-#include <iresearch/common/explain_value.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/storage/table/row_group_reorderer.hpp>
+#include "server/execution/explain/value.hpp"
+#include "server/database/engine.hpp"
+#include "server/function/table_function.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "server/execution/scan/row_group_reorderer.hpp"
 #include <span>
 #include <vector>
 
-#include "connector/scan/scan_plan.h"
-#include "connector/search_filter_printer.hpp"
+#include "server/execution/index_scan/plan.hpp"
+#include "server/optimizer/search/filter_printer.hpp"
 
 namespace sdb::connector {
 

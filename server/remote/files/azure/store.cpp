@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/httpfs/azure/store.hpp"
+#include "server/remote/files/azure/store.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -29,12 +29,12 @@
 #include <absl/time/clock.h>
 #include <absl/time/time.h>
 
-#include <iresearch/cloud/aws/sigv4.hpp>
-#include <iresearch/cloud/json.hpp>
-#include <iresearch/cloud/xml_reader.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/types/uuid.hpp>
-#include <iresearch/main/database_file_opener.hpp>
+#include "server/remote/cloud/aws/sigv4.hpp"
+#include "iresearch/utils/json/object.hpp"
+#include "server/remote/cloud/xml_reader.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "server/database/files/opener.hpp"
 
 namespace irs::httpfs::azure {
 namespace {

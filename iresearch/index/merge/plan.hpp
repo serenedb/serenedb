@@ -26,7 +26,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/storage/object_cache.hpp>
+#include "iresearch/io/cache/object_cache.hpp"
 #include <limits>
 #include <memory>
 #include <optional>
@@ -37,26 +37,26 @@
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/norms_writer.hpp"
-#include "iresearch/formats/index/index_writer.hpp"
+#include "iresearch/formats/index/writer.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/key_merge.hpp"
-#include "iresearch/index/merge/merge_item.hpp"
-#include "iresearch/index/merge/merge_memory.hpp"
-#include "iresearch/index/merge/merge_profile.hpp"
-#include "iresearch/index/merge/merge_progress.hpp"
+#include "iresearch/index/merge/item.hpp"
+#include "iresearch/index/merge/memory.hpp"
+#include "iresearch/index/merge/profile.hpp"
+#include "iresearch/index/merge/progress.hpp"
 #include "iresearch/index/merge/norms_unit.hpp"
 #include "iresearch/index/merge/postings_unit.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
-#include "iresearch/index/segment_directory.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/index/segment_writer.hpp"
-#include "iresearch/store/storage.hpp"
-#include "iresearch/types.hpp"
+#include "iresearch/index/segment/directory.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/writer.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/parallel_for.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

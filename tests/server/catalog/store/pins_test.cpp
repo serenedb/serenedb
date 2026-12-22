@@ -25,13 +25,13 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <iresearch/common/file_system.hpp>
+#include "iresearch/io/files/file_system.hpp"
 #include <span>
 #include <string>
 #include <vector>
 
-#include "catalog/log.h"
-#include "catalog/pins.h"
+#include "server/catalog/store/log.hpp"
+#include "server/catalog/store/pins.hpp"
 
 namespace sdb::catalog {
 namespace {

@@ -1,10 +1,10 @@
-#include "iresearch/planner/operator/logical_column_data_get.hpp"
+#include "server/planner/operator/column_data_get.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/main/config.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/database/config.hpp"
 
 #include <absl/strings/str_cat.h>
 

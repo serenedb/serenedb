@@ -1,11 +1,11 @@
-#include "iresearch/icu/icu-dateadd.hpp"
+#include "server/function/scalar/timestamptz/date_add.hpp"
 
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/common/types/time.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
-#include "iresearch/icu/icu-current.hpp"
-#include "iresearch/icu/icu-casts.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "server/session/transaction/meta.hpp"
+#include "server/function/scalar/timestamptz/current.hpp"
+#include "server/function/scalar/timestamptz/casts.hpp"
 
 namespace duckdb {
 

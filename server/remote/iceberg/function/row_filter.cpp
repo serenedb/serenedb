@@ -1,11 +1,11 @@
-#include "iresearch/iceberg/function/scan_planning/iceberg_row_filter.hpp"
+#include "server/remote/iceberg/function/row_filter.hpp"
 
-#include "iresearch/optimizer/filter_combiner.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/operator/logical_filter.hpp"
-#include "iresearch/planner/expression_binder/where_binder.hpp"
+#include "server/optimizer/filter_combiner.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/expression_binder/where.hpp"
 
 namespace duckdb {
 

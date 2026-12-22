@@ -35,11 +35,11 @@
 #endif
 
 #include "iresearch/formats/ivf/quantizer.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 namespace irs::quantizers {
 

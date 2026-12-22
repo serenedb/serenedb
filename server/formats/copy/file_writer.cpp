@@ -1,8 +1,8 @@
-#include "iresearch/formats/copy_file_writer.hpp"
+#include "server/formats/copy/file_writer.hpp"
 
-#include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/session/client_context.hpp"
 
 #include <cstring>
 #include <mutex>

@@ -25,7 +25,7 @@
 
 #include <absl/base/optimization.h>
 
-#include "iresearch/types.hpp"
+#include "iresearch/utils/basic_types.hpp"
 
 // TODO(mbkkt) Make constant instead of function
 // TODO(mbkkt) rename to irs::limits::some

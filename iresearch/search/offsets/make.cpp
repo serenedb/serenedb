@@ -21,9 +21,9 @@
 #include "iresearch/search/offsets/make.hpp"
 
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/search/detail/make.hpp"
-#include "iresearch/search/queries/ngram_similarity_query.hpp"
-#include "iresearch/search/queries/phrase_query.hpp"
+#include "iresearch/search/plan/make.hpp"
+#include "iresearch/search/queries/ngram_similarity.hpp"
+#include "iresearch/search/queries/phrase.hpp"
 
 namespace irs::offsets {
 

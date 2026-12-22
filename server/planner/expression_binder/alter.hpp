@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/parser/column_definition.hpp"
-#include "iresearch/planner/expression_binder.hpp"
+#include "server/parser/column_definition.hpp"
+#include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
 class TableCatalogEntry;

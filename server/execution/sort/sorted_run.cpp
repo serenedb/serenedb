@@ -1,15 +1,15 @@
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/sorting/sorted_run.hpp"
-#include "iresearch/common/enums/memory_tag.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/execution/sort/sorted_run.hpp"
+#include "iresearch/io/buffer/memory_tag.hpp"
 
-#include "iresearch/common/types/row/tuple_data_collection.hpp"
-#include "iresearch/common/sorting/sort.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/common/sorting/sort_key_range.hpp"
-#include "iresearch/common/types/row/block_iterator.hpp"
+#include "server/execution/collection/tuple_data_collection.hpp"
+#include "server/execution/sort/sort.hpp"
+#include "iresearch/utils/sort/key.hpp"
+#include "iresearch/utils/sort/key_range.hpp"
+#include "server/execution/collection/block_iterator.hpp"
 
 namespace duckdb {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/clickhouse/clickhouse_connection.hpp"
+#include "server/remote/clickhouse/connection.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -30,15 +30,15 @@
 #include <chrono>
 #include <cstring>
 
-#include "iresearch/clickhouse/clickhouse_logging.hpp"
-#include "iresearch/common/arrow/arrow_schema_util.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/http/settings.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/main/client_context_file_opener.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "server/remote/clickhouse/logging.hpp"
+#include "server/formats/arrow/schema_util.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/network/http/client_settings.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "server/session/client_context_file_opener.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 namespace duckdb {
 namespace {

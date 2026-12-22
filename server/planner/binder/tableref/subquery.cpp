@@ -1,5 +1,5 @@
-#include "iresearch/parser/tableref/subqueryref.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "server/parser/tableref/subquery.hpp"
+#include "server/planner/binder.hpp"
 
 #include <absl/strings/str_cat.h>
 

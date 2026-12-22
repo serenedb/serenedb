@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 
 namespace irs {
 

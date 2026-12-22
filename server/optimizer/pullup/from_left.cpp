@@ -1,6 +1,6 @@
-#include "iresearch/optimizer/filter_pullup.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_join.hpp"
+#include "server/optimizer/filter_pullup.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/join.hpp"
 
 namespace duckdb {
 

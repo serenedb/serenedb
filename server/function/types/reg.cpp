@@ -18,19 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/types/reg.h"
+#include "server/function/types/reg.hpp"
 
-#include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/function/cast/default_casts.hpp>
-#include <iresearch/pg/types/cast.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "server/function/types/cast.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include <optional>
 #include <string_view>
 
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/utils/session.h"
+#include "server/catalog/pg_catalog/functions/regproc.hpp"
+#include "server/catalog/system/session.hpp"
 
 using irs::pg::RegKind;
 

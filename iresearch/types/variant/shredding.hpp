@@ -1,13 +1,13 @@
 #pragma once
 
-#include "iresearch/common/types/variant.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/types/uuid.hpp"
+#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/function/scalar/variant_utils.hpp"
-#include "iresearch/storage/statistics/variant_stats.hpp"
+#include "iresearch/types/variant/utils.hpp"
+#include "iresearch/types/statistics/variant.hpp"
 
 namespace duckdb {
 

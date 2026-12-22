@@ -23,10 +23,10 @@
 #include <span>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/subtract.hpp"
-#include "iresearch/search/detail/boolean_builder.hpp"
+#include "iresearch/search/boolean/builder.hpp"
 
 namespace irs::count {
 

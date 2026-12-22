@@ -1,14 +1,14 @@
 #pragma once
 
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <optional>
 #include <string>
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/value.hpp"
 #include <vector>
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/qualified_name.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/qualified_name.hpp"
 
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
 
 namespace duckdb {
 

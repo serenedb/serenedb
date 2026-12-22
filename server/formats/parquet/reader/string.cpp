@@ -1,19 +1,19 @@
-#include "iresearch/parquet/reader/string_column_reader.hpp"
+#include "server/formats/parquet/reader/string.hpp"
 
 #include <stddef.h>
 #include <utility>
 
-#include "iresearch/formats/utf8_validation.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
-#include "iresearch/parquet/parquet_reader.hpp"
-#include "iresearch/common/types/blob.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/vector_buffer.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "server/formats/parquet/reader.hpp"
+#include "iresearch/types/blob.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/buffer.hpp"
 #include <memory>
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/parquet/parquet_column_schema.hpp"
+#include "iresearch/vector/string.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/formats/parquet/column_schema.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {

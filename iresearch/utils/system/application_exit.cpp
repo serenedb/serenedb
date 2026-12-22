@@ -19,14 +19,14 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/application_exit.hpp"
+#include "iresearch/utils/system/application_exit.hpp"
 
 #include <unistd.h>
 
 #include <cstdio>
 #include <cstdlib>
 
-#include "iresearch/utils/log.hpp"
+#include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 #ifdef SDB_COVERAGE

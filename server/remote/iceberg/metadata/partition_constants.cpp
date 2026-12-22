@@ -1,5 +1,5 @@
-#include "iresearch/iceberg/core/metadata/partition/iceberg_partition_constants.hpp"
-#include "iresearch/iceberg/core/expression/iceberg_value.hpp"
+#include "server/remote/iceberg/metadata/partition_constants.hpp"
+#include "server/remote/iceberg/expression/value.hpp"
 
 namespace duckdb {
 

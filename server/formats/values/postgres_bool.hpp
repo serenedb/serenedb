@@ -26,8 +26,8 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/common/exception/parser_exception.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/types/value.hpp"
 
 namespace duckdb {
 

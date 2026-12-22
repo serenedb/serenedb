@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/sort/key.hpp"
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "ska_sort.hpp"
 #include "vergesort.h"

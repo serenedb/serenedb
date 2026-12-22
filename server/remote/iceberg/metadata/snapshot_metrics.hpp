@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 
 namespace duckdb {
 

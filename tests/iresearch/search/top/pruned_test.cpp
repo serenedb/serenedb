@@ -30,22 +30,22 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/page_residency.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/search/detail/doc_collector.hpp>
-#include <iresearch/search/detail/exclusion_of.hpp>
-#include <iresearch/search/detail/table_filter.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/phrase_filter.hpp>
-#include <iresearch/search/filters/prefix_filter.hpp>
-#include <iresearch/search/filters/query_profile.hpp>
-#include <iresearch/search/queries/docs_mask_query.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/search/scorers/constant_score.hpp>
-#include <iresearch/search/scorers/indri_dirichlet.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/io/files/page_residency.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/search/top/doc_collector.hpp"
+#include "iresearch/search/boolean/exclusion_of.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/query_profile.hpp"
+#include "iresearch/search/queries/docs_mask.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
+#include "iresearch/search/scorers/constant_score.hpp"
+#include "iresearch/search/scorers/indri_dirichlet.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
@@ -56,10 +56,10 @@
 #include <type_traits>
 #include <vector>
 
-#include "index/index_tests.hpp"
-#include "scripted_file_system.hpp"
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/scripted_file_system.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

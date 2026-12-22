@@ -23,17 +23,17 @@
 #include <roaring/bitset_util.h>
 
 #include <cstring>
-#include <iresearch/common/serializer/write_stream.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
 #include <string_view>
 
 #include "iresearch/formats/posting/block_codec.hpp"
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/system_compiler.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::block_io {
 

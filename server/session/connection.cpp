@@ -1,19 +1,19 @@
-#include "iresearch/main/connection.hpp"
+#include "server/session/connection.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/function/table/read_csv.hpp"
-#include "iresearch/main/appender.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/connection_manager.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/query_profiler.hpp"
-#include "iresearch/parser/parsed_data/transaction_info.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/main/statement_iterator.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/formats/csv/read_csv.hpp"
+#include "server/session/appender.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/connection_manager.hpp"
+#include "server/database/database.hpp"
+#include "server/session/profiler/query_profiler.hpp"
+#include "server/parser/parsed_data/transaction_info.hpp"
+#include "server/parser/parser.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/session/statement_iterator.hpp"
+#include "server/parser/statement/select.hpp"
 
 namespace duckdb {
 

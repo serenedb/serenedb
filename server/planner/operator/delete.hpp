@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/enums/row_id_handling.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/bound_constraint.hpp"
+#include "server/planner/row_id_handling.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/bound_constraint.hpp"
 
 namespace duckdb {
 struct CreateInfo;

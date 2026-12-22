@@ -1,9 +1,9 @@
-#include "iresearch/common/types/variant_iterator.hpp"
-#include "iresearch/common/vector/shredded_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/array_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/vector/shredded.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/types/variant/utils.hpp"
 
 #include <absl/algorithm/container.h>
 

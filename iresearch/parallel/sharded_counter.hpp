@@ -9,8 +9,8 @@
 #pragma once
 
 #include <array>
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/basics.hpp"
 
 namespace duckdb {
 

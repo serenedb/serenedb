@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/search/detail/token_phrase.hpp"
+#include "iresearch/search/match/token_phrase.hpp"
 
 #include <absl/algorithm/container.h>
 

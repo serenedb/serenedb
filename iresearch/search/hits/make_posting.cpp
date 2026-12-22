@@ -20,8 +20,8 @@
 
 #include <memory>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/hits/family.hpp"
 #include "iresearch/search/hits/posting.hpp"
 #include "iresearch/search/hits/single_posting.hpp"

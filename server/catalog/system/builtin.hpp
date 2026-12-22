@@ -22,11 +22,11 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/pg/catalog/builtin_types.hpp>
+#include "server/catalog/types/builtin.hpp"
 #include <span>
 #include <string_view>
 
-#include "pg/catalog/oids.h"
+#include "server/catalog/system/oids.hpp"
 
 namespace sdb::pg {
 

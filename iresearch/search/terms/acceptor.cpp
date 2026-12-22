@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/search/detail/term_acceptor.hpp"
+#include "iresearch/search/terms/acceptor.hpp"
 
 #include <algorithm>
 #include <memory>
@@ -27,13 +27,13 @@
 #include <utility>
 
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/search/detail/term_iterator.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/lazy.hpp"
-#include "iresearch/utils/pg/errcodes.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/regexp_acceptor.hpp"
+#include "iresearch/search/terms/iterator.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/automaton/regexp_acceptor.hpp"
 
 namespace irs {
 namespace {

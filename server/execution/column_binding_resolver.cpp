@@ -1,13 +1,13 @@
-#include "iresearch/execution/column_binding_resolver.hpp"
+#include "server/execution/column_binding_resolver.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/operator/logical_any_join.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_create_index.hpp"
-#include "iresearch/planner/operator/logical_extension_operator.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/operator/any_join.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/create_index.hpp"
+#include "server/planner/operator/extension_operator.hpp"
 
 namespace duckdb {
 

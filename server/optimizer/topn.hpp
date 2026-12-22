@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/filter/table_filter_functions.hpp"
-#include "iresearch/planner/operator/logical_limit.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/execution/join/filter_pushdown.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/filter/functions.hpp"
+#include "server/planner/operator/limit.hpp"
 
 namespace duckdb {
 class ClientContext;

@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <iresearch/clickhouse/clickhouse_types.hpp>
-#include <iresearch/planner/table_filter_set.hpp>
+#include "server/remote/clickhouse/types.hpp"
+#include "server/planner/filter/set.hpp"
 #include <string>
 
 namespace duckdb {

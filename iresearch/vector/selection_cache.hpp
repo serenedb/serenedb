@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/types/vector_buffer.hpp"
+#include "iresearch/vector/buffer.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {

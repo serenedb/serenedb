@@ -1,6 +1,6 @@
-#include "iresearch/optimizer/join_order/join_relation_set.hpp"
-#include "iresearch/common/printer.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "server/optimizer/join_order/join_relation_set.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include <string>
 
 #include <absl/algorithm/container.h>

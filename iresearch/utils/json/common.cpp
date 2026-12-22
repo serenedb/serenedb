@@ -1,5 +1,5 @@
-#include "iresearch/json/json_common.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/utils/json/common.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

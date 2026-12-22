@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/parser/column_definition.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/planner/column_binding.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "server/function/table_function.hpp"
+#include "server/parser/column_definition.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/planner/column_binding.hpp"
+#include "server/planner/expression/expression.hpp"
 
 #include <functional>
 

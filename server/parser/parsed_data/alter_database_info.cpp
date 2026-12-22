@@ -1,6 +1,6 @@
-#include "iresearch/parser/parsed_data/alter_database_info.hpp"
+#include "server/parser/parsed_data/alter_database_info.hpp"
 #include <absl/strings/str_cat.h>
-#include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
 
 namespace duckdb {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/hba.h"
+#include "server/network/pg/auth/hba.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -38,10 +38,10 @@
 
 #include <atomic>
 #include <cstring>
-#include <iresearch/common/string_util.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <iterator>
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>

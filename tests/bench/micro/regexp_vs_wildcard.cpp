@@ -32,30 +32,30 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/search/count/make.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/search/filters/regexp_filter.hpp>
-#include <iresearch/search/filters/wildcard_filter.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/search/count/make.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/filters/regexp.hpp"
+#include "iresearch/search/filters/wildcard.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "database_dir.h"
-#include "index_dir.hpp"
-#include "insert_field.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
-#include "test_resources.hpp"
-#include "text_chain.hpp"
+#include "tests/server/database_dir.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/text_chain.hpp"
 
 namespace bench_regexp {
 

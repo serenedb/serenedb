@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/hot_keys.h"
+#include "server/storage/hot_keys.hpp"
 
 #include <absl/cleanup/cleanup.h>
 
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace sdb::search {
 

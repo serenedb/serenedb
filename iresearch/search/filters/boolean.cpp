@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "boolean_filter.hpp"
+#include "iresearch/search/filters/boolean.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -27,11 +27,11 @@
 
 #include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/search/filters/query_profile.hpp"
-#include "iresearch/search/filters/term_filter.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/queries/boolean.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace irs {
 namespace {

@@ -1,11 +1,11 @@
-#include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/execution/operator/helper/physical_set.hpp"
-#include "iresearch/main/profiler/gathered_metrics.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/catalog/permissions.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/settings/settings.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/execution/command/set.hpp"
+#include "server/session/profiler/gathered_metrics.hpp"
+#include "server/function/set.hpp"
+#include "server/catalog/permissions.hpp"
 
 #include <absl/strings/ascii.h>
 

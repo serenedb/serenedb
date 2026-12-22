@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
+#include "iresearch/utils/constants.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/execution/operator/csv_scanner/csv_file_handle.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/storage/block_manager.hpp"
-#include "iresearch/storage/buffer/block_handle.hpp"
+#include "server/formats/csv/reader/file_handle.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/buffer/block_manager.hpp"
+#include "iresearch/io/buffer/block_handle.hpp"
 
 namespace duckdb {
 

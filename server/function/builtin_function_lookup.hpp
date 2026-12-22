@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/tree_delete.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/parser/tree_delete.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <vector>
 
 namespace duckdb {

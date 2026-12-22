@@ -20,7 +20,7 @@
 
 #include <string_view>
 
-#include "pg/catalog/views/system_views.h"
+#include "server/catalog/system/views.hpp"
 
 namespace sdb::pg {
 

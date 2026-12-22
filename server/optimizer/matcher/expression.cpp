@@ -1,7 +1,7 @@
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
+#include "server/optimizer/matcher/expression.hpp"
 
-#include "iresearch/planner/expression/list.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include "server/planner/expression/list.hpp"
+#include "server/planner/expression/comparison.hpp"
 
 namespace duckdb {
 

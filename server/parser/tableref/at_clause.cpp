@@ -1,4 +1,4 @@
-#include "iresearch/parser/tableref/at_clause.hpp"
+#include "server/parser/tableref/at_clause.hpp"
 
 #include <absl/strings/str_cat.h>
 

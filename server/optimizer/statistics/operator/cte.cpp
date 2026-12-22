@@ -1,6 +1,6 @@
-#include "iresearch/optimizer/statistics_propagator.hpp"
-#include "iresearch/planner/operator/logical_cteref.hpp"
-#include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/materialized_cte.hpp"
 
 namespace duckdb {
 

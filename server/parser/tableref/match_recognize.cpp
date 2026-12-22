@@ -1,11 +1,11 @@
-#include "iresearch/parser/tableref/match_recognize_ref.hpp"
+#include "server/parser/tableref/match_recognize.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/parser/expression_util.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "server/parser/expression_util.hpp"
+#include "server/parser/keyword_helper.hpp"
 
 namespace duckdb {
 

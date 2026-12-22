@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/types/hash.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/types/hash.hpp"
 
 #include <limits>
 #include <memory>

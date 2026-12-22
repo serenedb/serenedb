@@ -1,11 +1,11 @@
-#include "iresearch/icu/text/text_normalizer.hpp"
+#include "iresearch/utils/icu/normalizer.hpp"
 
-#include "iresearch/analysis/text/case/case.hpp"
-#include "iresearch/analysis/text/classify/block_masks.hpp"
-#include "iresearch/icu/text/generated/text_tables.hpp"
-#include "iresearch/icu/text/text_data.hpp"
-#include "iresearch/utils/utf8_character_utils.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/segment/case.hpp"
+#include "iresearch/utils/icu/segment/block_masks.hpp"
+#include "iresearch/utils/icu/text_tables.hpp"
+#include "iresearch/utils/icu/data.hpp"
+#include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>

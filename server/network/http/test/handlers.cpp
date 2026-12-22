@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/test/handlers.h"
+#include "server/network/http/test/handlers.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
@@ -27,9 +27,9 @@
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -40,11 +40,11 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "connector/duckdb_copy_filesystem.h"
-#include "network/http/common.h"
-#include "network/http/copy_response.h"
-#include "network/http/handler.h"
-#include "pg/connection_context.h"
+#include "server/formats/copy/file_system.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/copy_response.hpp"
+#include "server/network/http/handler.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::network::http::test {
 namespace {

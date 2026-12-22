@@ -24,14 +24,14 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/pg/catalog/oids.hpp>
+#include "server/catalog/types/oids.hpp"
 #include <iterator>
 #include <string_view>
 
 namespace irs::pg {
 
 enum PgTypeOID : int32_t {
-#include <iresearch/pg/catalog/generated/builtin_type_oids.gen.inc>
+#include "server/catalog/types/generated/builtin_type_oids.gen.inc"
   kVariant = kMinSystem + 100,
   kVariantArray = kMinSystem + 101,
   kTsquery = kMinSystem + 102,
@@ -107,7 +107,7 @@ struct BuiltinType {
 };
 
 inline constexpr BuiltinType kPgTypes[] = {
-#include <iresearch/pg/catalog/generated/builtin_types.gen.inc>
+#include "server/catalog/types/generated/builtin_types.gen.inc"
 };
 
 consteval BuiltinType SdbType(int32_t oid, std::string_view name, int32_t array,

@@ -1,7 +1,7 @@
-#include "iresearch/iceberg/core/expression/iceberg_metrics.hpp"
+#include "server/remote/iceberg/expression/metrics.hpp"
 
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/common/exception.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

@@ -1,8 +1,8 @@
-#include "iresearch/parser/expression/subquery_expression.hpp"
+#include "server/parser/expression/subquery.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

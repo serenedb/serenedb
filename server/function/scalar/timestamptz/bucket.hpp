@@ -21,10 +21,10 @@
 #pragma once
 
 #include <memory>
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/session/client_context.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

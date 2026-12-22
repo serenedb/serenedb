@@ -18,19 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/pg/error_mapping.hpp"
+#include "iresearch/utils/error/mapping.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
 
-#include <iresearch/common/exception.hpp>
+#include "iresearch/utils/error/exception.hpp"
 #include <string_view>
 #include <system_error>
 
-#include "iresearch/utils/pg/errcodes.hpp"
-#include "iresearch/utils/pg/sql_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 
 namespace irs::pg {
 namespace {

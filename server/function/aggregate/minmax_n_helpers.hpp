@@ -1,19 +1,19 @@
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
-#include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/operator/comparison_operators.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/types/operator/comparison.hpp"
 #include <utility>
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/enums/order_type.hpp"
-#include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/function/create_sort_key.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
 #include "pdqsort.h"
 #include <new>
 

@@ -1,12 +1,12 @@
 
 #pragma once
 
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/transaction/transaction.hpp"
-#include "iresearch/parser/parsed_data/create_view_info.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_schema_set.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_retry.hpp"
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_update.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "server/session/transaction/transaction.hpp"
+#include "server/parser/parsed_data/create_view_info.hpp"
+#include "server/remote/iceberg/catalog/schema_set.hpp"
+#include "server/remote/iceberg/rest/retry.hpp"
+#include "server/remote/iceberg/transaction/update.hpp"
 
 namespace duckdb {
 class IcebergCatalog;

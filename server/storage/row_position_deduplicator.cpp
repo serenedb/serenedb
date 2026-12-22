@@ -18,15 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/row_position_deduplicator.h"
+#include "server/storage/row_position_deduplicator.hpp"
 
 #include <bit>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/bit_utils.hpp>
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include <limits>
 
-#include "connector/row_position.h"
+#include "server/storage/row_position.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -27,9 +27,9 @@
 #include <algorithm>
 
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/utf8_case_tables.hpp"
-#include "iresearch/utils/utf8_character_tables.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/utf8_case_tables.hpp"
+#include "iresearch/utils/icu/utf8_character_tables.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs::utf8_utils {
 

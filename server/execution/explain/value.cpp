@@ -1,6 +1,6 @@
-#include "iresearch/common/explain_value.hpp"
+#include "server/execution/explain/value.hpp"
 
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

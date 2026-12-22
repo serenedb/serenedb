@@ -2,8 +2,8 @@
 // clang-format off
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/enums/catalog_type.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "server/catalog/type.hpp"
 
 #include <array>
 #include <limits>

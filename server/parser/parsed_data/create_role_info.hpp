@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/catalog/role_graph.hpp"
-#include "iresearch/parser/role_spec.hpp"
-#include "iresearch/parser/parsed_data/create_info.hpp"
+#include "server/catalog/role_graph.hpp"
+#include "server/parser/role_spec.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
 
 namespace duckdb {
 

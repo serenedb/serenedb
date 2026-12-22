@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/enums/query_result_memory_type.hpp"
-#include "iresearch/common/enums/result_ordering.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/identifier.hpp"
+#include "server/session/result/query_result_memory_type.hpp"
+#include "server/session/result/ordering.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/identifier.hpp"
 #include <memory>
-#include "iresearch/common/types.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <vector>
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/main/client_properties.hpp"
-#include "iresearch/main/result_unit.hpp"
+#include "iresearch/utils/system/winapi.hpp"
+#include "server/session/client_properties.hpp"
+#include "server/session/result/unit.hpp"
 
 namespace duckdb {
 

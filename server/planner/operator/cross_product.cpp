@@ -1,4 +1,4 @@
-#include "iresearch/planner/operator/logical_cross_product.hpp"
+#include "server/planner/operator/cross_product.hpp"
 
 namespace duckdb {
 

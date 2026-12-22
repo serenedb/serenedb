@@ -1,5 +1,5 @@
-#include "iresearch/parser/tableref/column_data_ref.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "server/parser/tableref/column_data.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 

@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/arrow/arrow.hpp"
-#include "iresearch/common/arrow/arrow_schema_util.hpp"
-#include "iresearch/common/arrow/arrow_wrapper.hpp"
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "server/formats/arrow/arrow.hpp"
+#include "server/formats/arrow/schema_util.hpp"
+#include "server/formats/arrow/wrapper.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <memory>
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/formats/flatbuffer.hpp"
+#include "server/formats/arrow/flatbuffer.hpp"
 
 #include <string_view>
 

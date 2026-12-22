@@ -22,12 +22,12 @@
 
 #include <benchmark/benchmark.h>
 
-#include <iresearch/formats/empty_term_reader.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/detail/top_terms_selector.hpp>
-#include <iresearch/utils/string.hpp>
+#include "tests/iresearch/formats/empty_term_reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/terms/top_terms_selector.hpp"
+#include "iresearch/utils/string/string.hpp"
 
-#include "index_dir.hpp"
+#include "tests/iresearch/index_dir.hpp"
 
 namespace {
 

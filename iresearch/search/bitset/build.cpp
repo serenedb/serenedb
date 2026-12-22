@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/search/detail/bitset_build.hpp"
+#include "iresearch/search/bitset/build.hpp"
 
 namespace irs::detail {
 

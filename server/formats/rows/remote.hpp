@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/query_context.hpp"
-#include "iresearch/formats/row_ranges.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/query_context.hpp"
+#include "server/formats/rows/ranges.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 
 namespace duckdb {

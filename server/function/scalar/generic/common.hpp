@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/function/set.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 namespace duckdb {
 class BoundFunctionExpression;

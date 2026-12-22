@@ -1,7 +1,7 @@
-#include "iresearch/catalog/catalog_entry/index_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/function/table/catalog_listing.hpp"
-#include "iresearch/parser/parsed_data/create_index_info.hpp"
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/function/table/catalog_listing.hpp"
+#include "server/parser/parsed_data/create_index_info.hpp"
 
 namespace duckdb {
 namespace {

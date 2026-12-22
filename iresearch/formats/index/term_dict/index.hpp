@@ -23,18 +23,18 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
 #include <vector>
 
-#include "iresearch/formats/index/term_dict_format.hpp"
-#include "iresearch/formats/index/term_dict_key.hpp"
-#include "iresearch/formats/index/term_dict_meta.hpp"
-#include "iresearch/formats/index/term_dict_prefixes.hpp"
-#include "iresearch/formats/index/term_dict_separators.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/byte_set.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/formats/index/term_dict/format.hpp"
+#include "iresearch/formats/index/term_dict/key.hpp"
+#include "iresearch/formats/index/term_dict/meta.hpp"
+#include "iresearch/formats/index/term_dict/prefixes.hpp"
+#include "iresearch/formats/index/term_dict/separators.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/bits/byte_set.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs::term_dict {
 

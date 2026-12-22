@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_transaction.hpp"
-#include "iresearch/common/constants.hpp"
-#include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/main/profiler/metric_info.hpp"
-#include "iresearch/main/secret/secret.hpp"
-#include "iresearch/parser/parsed_data/create_type_info.hpp"
+#include "server/catalog/entry/aggregate_function.hpp"
+#include "server/catalog/transaction.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "server/function/function.hpp"
+#include "server/function/set.hpp"
+#include "server/session/profiler/metric_info.hpp"
+#include "server/catalog/secret/secret.hpp"
+#include "server/parser/parsed_data/create_type_info.hpp"
 
 namespace duckdb {
 class DatabaseInstance;

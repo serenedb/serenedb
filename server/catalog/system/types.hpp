@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/main/client_context.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "server/session/client_context.hpp"
 
 namespace sdb::pg {
 

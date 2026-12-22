@@ -29,11 +29,11 @@
 #include "iresearch/search/count/make.hpp"
 #include "iresearch/search/count/plan.hpp"
 #include "iresearch/search/count/walk.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/root_family.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/plan/root_family.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/lead/boolean_sparse.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::count {
 

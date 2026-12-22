@@ -34,11 +34,11 @@
 #include <utility>
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/geo/s2/multi_point_region.hpp"
 #include "iresearch/utils/geo/s2/multi_polyline_region.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::geo {
 namespace {

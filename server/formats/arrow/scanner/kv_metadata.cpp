@@ -1,15 +1,15 @@
-#include "iresearch/arrow/table_function/arrow_kv_metadata.hpp"
+#include "server/formats/arrow/scanner/kv_metadata.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/arrow/arrow_schema_util.hpp"
+#include "server/formats/arrow/schema_util.hpp"
 
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "server/formats/multi_file/reader.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/vector/vector_writer.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/arrow/ipc/stream_factory.hpp"
-#include "iresearch/arrow/ipc/stream_reader/ipc_file_stream_reader.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "server/function/table_function.hpp"
+#include "server/formats/arrow/ipc/stream_factory.hpp"
+#include "server/formats/arrow/ipc/file_stream_reader.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace duckdb {
 namespace ext_arrow {

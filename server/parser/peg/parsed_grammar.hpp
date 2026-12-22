@@ -7,11 +7,11 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/types/string_heap.hpp"
-#include "iresearch/parser/peg/peg_parser.hpp"
-#include "iresearch/parser/peg/transformer/transform_result.hpp"
-#include "iresearch/common/arena_containers/arena_ptr.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/types/string_heap.hpp"
+#include "server/parser/peg/parser.hpp"
+#include "server/parser/peg/transformer/result.hpp"
+#include "iresearch/utils/containers/arena_ptr.hpp"
 
 #include <functional>
 

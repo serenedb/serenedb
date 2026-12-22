@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/function/encoding_function.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/function/encoding_function.hpp"
 
 #include <optional>
 #include <string_view>

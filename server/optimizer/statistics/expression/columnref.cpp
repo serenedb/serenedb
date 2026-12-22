@@ -1,5 +1,5 @@
-#include "iresearch/optimizer/statistics_propagator.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
+#include "server/planner/expression/columnref.hpp"
 
 namespace duckdb {
 

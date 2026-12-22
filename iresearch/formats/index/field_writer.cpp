@@ -24,15 +24,15 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
 #include <span>
 #include <utility>
 
-#include "iresearch/formats/index/index_writer.hpp"
+#include "iresearch/formats/index/writer.hpp"
 #include "iresearch/formats/posting/block_index.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::term_dict {
 

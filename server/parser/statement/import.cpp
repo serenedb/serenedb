@@ -1,5 +1,5 @@
-#include "iresearch/parser/statement/import_statement.hpp"
-#include "iresearch/common/sql_identifier.hpp"
+#include "server/parser/statement/import.hpp"
+#include "iresearch/types/sql_identifier.hpp"
 
 #include <absl/strings/str_cat.h>
 

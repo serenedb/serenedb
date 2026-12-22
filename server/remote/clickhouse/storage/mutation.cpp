@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/clickhouse/storage/clickhouse_mutation.hpp"
+#include "server/remote/clickhouse/storage/mutation.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/clickhouse/clickhouse_types.hpp"
-#include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
-#include "iresearch/clickhouse/storage/clickhouse_table_entry.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/operator/logical_delete.hpp"
-#include "iresearch/planner/operator/logical_update.hpp"
+#include "server/remote/clickhouse/types.hpp"
+#include "server/remote/clickhouse/storage/catalog.hpp"
+#include "server/remote/clickhouse/storage/table_entry.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/operator/delete.hpp"
+#include "server/planner/operator/update.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 

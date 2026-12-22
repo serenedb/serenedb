@@ -23,15 +23,15 @@
 #include <span>
 
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/count/disjoint.hpp"
 #include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/subtract.hpp"
-#include "iresearch/search/detail/fold_reach.hpp"
-#include "iresearch/search/detail/make_term.hpp"
+#include "iresearch/search/bitset/fold_reach.hpp"
+#include "iresearch/search/plan/make_term.hpp"
 #include "iresearch/search/filters/query_profile.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::count {
 namespace {

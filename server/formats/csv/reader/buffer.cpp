@@ -1,7 +1,7 @@
-#include "iresearch/execution/operator/csv_scanner/csv_buffer.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/formats/row_remote.hpp"
+#include "server/formats/csv/reader/buffer.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/session/client_context.hpp"
+#include "server/formats/rows/remote.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include <mutex>
 

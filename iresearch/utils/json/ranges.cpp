@@ -1,6 +1,6 @@
-#include "iresearch/formats/json_ranges.hpp"
+#include "iresearch/utils/json/ranges.hpp"
 
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 

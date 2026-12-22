@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/parser/constraint.hpp"
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/parser/constraint.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 //! Bound equivalent of Constraint

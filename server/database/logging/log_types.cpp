@@ -1,11 +1,11 @@
-#include "iresearch/logging/log_type.hpp"
+#include "server/database/logging/log_type.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/execution/operator.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

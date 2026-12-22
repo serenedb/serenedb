@@ -1,9 +1,9 @@
-#include "iresearch/spatial/util/function_builder.hpp"
+#include "server/function/spatial/util/function_builder.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/function_entry.hpp"
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/function.hpp"
+#include "server/catalog/entry/table_function.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

@@ -1,6 +1,6 @@
-#include "iresearch/formats/row_remote.hpp"
+#include "server/formats/rows/remote.hpp"
 
-#include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
+#include "server/database/files/caching_file_system_wrapper.hpp"
 
 #include <cstring>
 

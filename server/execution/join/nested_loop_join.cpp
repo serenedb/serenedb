@@ -1,13 +1,13 @@
-#include "iresearch/execution/operator/join/physical_nested_loop_join.hpp"
-#include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/execution/nested_loop_join.hpp"
-#include "iresearch/execution/mark_join_row_comparison.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/execution/operator/join/outer_join_marker.hpp"
-#include "iresearch/common/types/vector_cache.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/constant_vector.hpp"
+#include "server/execution/join/nested_loop_join.hpp"
+#include "server/execution/thread_context.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/join/nested_loop.hpp"
+#include "server/execution/join/mark_join_row_comparison.hpp"
+#include "server/session/client_context.hpp"
+#include "server/execution/join/outer_join_marker.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/constant.hpp"
 
 namespace duckdb {
 

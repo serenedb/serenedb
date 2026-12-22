@@ -20,10 +20,10 @@
 
 #include <algorithm>
 #include <array>
-#include <iresearch/formats/posting/block_codec.hpp>
-#include <iresearch/formats/posting/block_encode.hpp>
-#include <iresearch/formats/posting/block_io.hpp>
-#include <iresearch/formats/posting/block_kernels.hpp>
+#include "iresearch/formats/posting/block_codec.hpp"
+#include "iresearch/formats/posting/block_encode.hpp"
+#include "iresearch/formats/posting/block_io.hpp"
+#include "iresearch/formats/posting/block_kernels.hpp"
 #include <random>
 #include <utility>
 #include <vector>

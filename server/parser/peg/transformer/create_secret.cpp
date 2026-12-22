@@ -1,6 +1,6 @@
-#include "iresearch/parser/parsed_data/create_secret_info.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "server/parser/parsed_data/create_secret_info.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

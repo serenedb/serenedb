@@ -22,15 +22,15 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/common/page_residency.hpp>
-#include <iresearch/storage/external_file_cache/read_ahead_window.hpp>
+#include "iresearch/io/files/page_residency.hpp"
+#include "iresearch/io/cache/read_ahead_window.hpp"
 #include <utility>
 
-#include "iresearch/formats/index/term_dict_block.hpp"
-#include "iresearch/formats/index/term_dict_format.hpp"
-#include "iresearch/formats/index/term_dict_records.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/formats/index/term_dict/block.hpp"
+#include "iresearch/formats/index/term_dict/format.hpp"
+#include "iresearch/formats/index/term_dict/records.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs::term_dict {
 

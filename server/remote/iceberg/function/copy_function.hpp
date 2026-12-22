@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/function/copy_function.hpp"
-#include "iresearch/common/file_system.hpp"
+#include "server/function/copy_function.hpp"
+#include "iresearch/io/files/file_system.hpp"
 
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/metadata/table_schema.hpp"
 
 namespace duckdb {
 

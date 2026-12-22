@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/parallel/pipeline.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "server/execution/operator.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
 
 namespace duckdb {
 

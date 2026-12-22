@@ -1,5 +1,5 @@
-#include "iresearch/function/window/window_index_tree.hpp"
-#include "iresearch/function/window/window_collection.hpp"
+#include "server/function/window/index_tree.hpp"
+#include "server/function/window/collection.hpp"
 
 #include <absl/algorithm/container.h>
 

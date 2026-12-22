@@ -1,11 +1,11 @@
-#include "iresearch/iceberg/iceberg_attach.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
+#include "server/remote/iceberg/attach.hpp"
+#include "server/remote/iceberg/catalog/catalog.hpp"
 
-#include "iresearch/iceberg/catalog/rest/storage/iceberg_authorization.hpp"
-#include "iresearch/iceberg/catalog/rest/storage/authorization/oauth2.hpp"
-#include "iresearch/iceberg/catalog/rest/storage/authorization/sigv4.hpp"
-#include "iresearch/iceberg/catalog/rest/storage/authorization/none.hpp"
-#include "iresearch/logging/logger.hpp"
+#include "server/remote/iceberg/authorization/authorization.hpp"
+#include "server/remote/iceberg/authorization/oauth2.hpp"
+#include "server/remote/iceberg/authorization/sigv4.hpp"
+#include "server/remote/iceberg/authorization/none.hpp"
+#include "iresearch/utils/log/logger.hpp"
 #include "re2/re2.h"
 
 #include <absl/base/attributes.h>

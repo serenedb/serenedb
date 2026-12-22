@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
+#include "server/parser/statement/select.hpp"
 
-#include "iresearch/common/enums/view_security_type.hpp"
-#include "iresearch/common/identifier.hpp"
+#include "server/catalog/view_security_type.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 class Parser;
 class SchemaCatalogEntry;

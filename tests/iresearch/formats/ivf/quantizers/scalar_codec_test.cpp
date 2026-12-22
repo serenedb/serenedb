@@ -22,12 +22,12 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
-#include <iresearch/formats/ivf/quantizers/scalar_codec.hpp>
+#include "iresearch/formats/ivf/quantizers/scalar_codec.hpp"
 #include <limits>
 #include <random>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

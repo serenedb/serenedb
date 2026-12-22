@@ -36,14 +36,14 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/network/await.hpp>
-#include <iresearch/network/io_thread_pool.hpp>
-#include <iresearch/network/stream.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/posix.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/network/await.hpp"
+#include "server/network/io_thread_pool.hpp"
+#include "server/network/stream.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/system/posix.hpp"
 #include <string>
 #include <vector>
 

@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/type_util.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/uhugeint.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/type_util.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/uhugeint.hpp"
 
 namespace duckdb {
 

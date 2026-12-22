@@ -1,10 +1,10 @@
-#include "iresearch/avro/avro_binary.hpp"
+#include "server/formats/avro/binary.hpp"
 
-#include "iresearch/formats/byte_cursor.hpp"
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "server/formats/byte_cursor.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 
 #include <absl/base/attributes.h>
 

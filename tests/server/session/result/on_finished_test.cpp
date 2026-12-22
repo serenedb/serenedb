@@ -24,21 +24,21 @@
 
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/execution/executor.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/table_function.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/main/query_parameters.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/parallel/interrupt.hpp>
+#include "iresearch/utils/error/exception.hpp"
+#include "server/execution/pipeline/executor.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/table_function.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/database.hpp"
+#include "server/session/query_parameters.hpp"
+#include "server/session/result/query_result.hpp"
+#include "iresearch/parallel/interrupt.hpp"
 #include <string>
 #include <string_view>
 #include <thread>
 
-#include "app/embedded.h"
+#include "server/app/embedded.hpp"
 
 namespace sdb {
 namespace {

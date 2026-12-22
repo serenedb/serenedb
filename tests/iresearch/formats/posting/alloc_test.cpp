@@ -30,11 +30,11 @@
 // per iterator and only fails on something that cannot be a measurement
 // artefact -- a path that allocates without bound, or one that leaks.
 
-#include <iresearch/formats/term_reader.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/lead/make.hpp>
+#include "iresearch/formats/term_reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/lead/make.hpp"
 
-#include "index/index_tests.hpp"
+#include "tests/iresearch/index/index_test.hpp"
 
 #ifdef SERENEDB_HAVE_JEMALLOC
 #include <jemalloc/jemalloc.h>

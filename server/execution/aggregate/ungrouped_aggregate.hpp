@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
-#include "iresearch/execution/operator/aggregate/distinct_aggregate_data.hpp"
-#include "iresearch/parser/group_by_node.hpp"
-#include "iresearch/execution/radix_partitioned_hashtable.hpp"
+#include "server/execution/operator.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/execution/aggregate/grouped_aggregate_data.hpp"
+#include "server/execution/aggregate/distinct_aggregate_data.hpp"
+#include "server/parser/group_by_node.hpp"
+#include "server/execution/aggregate/radix_partitioned_hashtable.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {

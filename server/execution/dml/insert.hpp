@@ -20,16 +20,16 @@
 
 #pragma once
 
-#include <iresearch/duckdb.hpp>
-#include <iresearch/execution/physical_operator.hpp>
-#include <iresearch/planner/bound_constraint.hpp>
-#include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
+#include "server/database/engine.hpp"
+#include "server/execution/operator.hpp"
+#include "server/planner/bound_constraint.hpp"
+#include "server/planner/parsed_data/create_table_info.hpp"
 #include <memory>
 #include <vector>
 
-#include "catalog/entry/search_table.h"
-#include "connector/column_id.h"
-#include "search/writes.h"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/storage/writes.hpp"
 
 namespace sdb::connector {
 

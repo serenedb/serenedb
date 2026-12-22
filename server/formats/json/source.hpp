@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/enums/file_compression_type.hpp"
-#include "iresearch/common/open_file_info.hpp"
-#include "iresearch/formats/row_input.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "iresearch/io/files/compression_type.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
+#include "server/formats/rows/input.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 

@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/exception/transaction_exception.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/main/valid_checker.hpp"
-#include "iresearch/planner/expression/bound_parameter_data.hpp"
+#include "iresearch/utils/error/transaction_exception.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/database/valid_checker.hpp"
+#include "server/planner/bound_parameter_data.hpp"
 #include <mutex>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 class ClientContext;

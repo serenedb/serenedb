@@ -1,17 +1,17 @@
-#include "iresearch/avro/read_avro.hpp"
+#include "server/formats/avro/read_avro.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/avro/avro_reader.hpp"
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/common/multi_file/table_function_multi_file.hpp"
-#include "iresearch/common/file_system.hpp"
+#include "server/formats/avro/reader.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "server/formats/multi_file/table_function.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "server/function/set.hpp"
+#include "server/function/table_function.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/tableref/table_function.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace duckdb {
 

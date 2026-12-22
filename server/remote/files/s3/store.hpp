@@ -22,11 +22,11 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/cloud/aws/sigv4.hpp>
-#include <iresearch/httpfs/s3/config.hpp>
-#include <iresearch/httpfs/store.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
+#include "server/remote/cloud/aws/sigv4.hpp"
+#include "server/remote/files/s3/config.hpp"
+#include "server/remote/files/store.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
 #include <memory>
 #include <string>
 

@@ -18,25 +18,25 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "sql_utils.h"
+#include "server/parser/sql_utils.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/strip.h>
 
-#include <iresearch/common/sql_identifier.hpp>
-#include <iresearch/function/scalar_macro_function.hpp>
-#include <iresearch/function/table_macro_function.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/keyword_helper.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/types/sql_identifier.hpp"
+#include "server/function/scalar_macro_function.hpp"
+#include "server/function/table_macro_function.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/keyword_helper.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace sdb::pg {
 namespace {
 
 constexpr std::string_view kQuotedKeywords[] = {
-#include "pg/catalog/generated/keywords.gen.inc"
+#include "server/catalog/system/generated/keywords.gen.inc"
 };
 
 bool ReservedKeyword(std::string_view ident) {

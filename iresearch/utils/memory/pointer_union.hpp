@@ -22,7 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/utils/debug/assert.hpp"
 #include <type_traits>
 
 namespace sdb {

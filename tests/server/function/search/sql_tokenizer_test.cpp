@@ -18,20 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/analysis/ngram_tokenizer.hpp>
-#include <iresearch/analysis/pipeline_tokenizer.hpp>
-#include <iresearch/analysis/sql_tokenizer.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include "iresearch/analysis/delimited_tokenizer.hpp"
+#include "iresearch/analysis/ngram_tokenizer.hpp"
+#include "iresearch/analysis/pipeline_tokenizer.hpp"
+#include "iresearch/analysis/sql_tokenizer.hpp"
+#include "server/database/engine.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 
-#include "catalog/persistence/blob.h"
-#include "connector/functions/sql_specs.h"
-#include "engine_context.h"
+#include "server/catalog/store/blob.hpp"
+#include "tests/server/function/search/sql_specs.hpp"
+#include "tests/server/engine_context.hpp"
 #include "gtest/gtest.h"
-#include "test_resources.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 

@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
-#include "iresearch/execution/operator/csv_scanner/header_value.hpp"
-#include "iresearch/execution/operator/csv_scanner/set_columns.hpp"
-#include "iresearch/formats/range_lines.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "server/formats/csv/reader/options.hpp"
+#include "server/formats/csv/reader/header_value.hpp"
+#include "server/formats/csv/reader/set_columns.hpp"
+#include "server/formats/rows/range_lines.hpp"
 
 namespace duckdb {
 class InternalAppender;

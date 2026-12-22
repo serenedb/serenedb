@@ -26,13 +26,13 @@
 
 #include <bit>
 #include <cmath>
-#include <iresearch/utils/numeric_utils.hpp>
+#include "iresearch/analysis/numeric_term_encoding.hpp"
 #include <limits>
 #include <random>
 #include <span>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_extension_operator.hpp"
+#include "server/execution/operator.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/extension_operator.hpp"
 
-#include "iresearch/iceberg/maintenance/rewrite_data_files_planner.hpp"
+#include "server/remote/iceberg/maintenance/rewrite_data_files_planner.hpp"
 
 namespace duckdb {
 

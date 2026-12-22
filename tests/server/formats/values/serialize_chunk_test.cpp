@@ -27,15 +27,15 @@
 #include <bit>
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/icu/icu-helpers.hpp>
-#include <iresearch/icu/icu-zone-lut.hpp>
-#include <iresearch/pg/serialize.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/utils/icu/datetime/helpers.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "server/formats/values/serialize.hpp"
 #include <limits>
 #include <memory>
 #include <optional>
@@ -46,7 +46,7 @@
 #include <utility>
 #include <vector>
 
-#include "server/utils/message_buffer.h"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace {
 

@@ -30,14 +30,14 @@
 #include <type_traits>
 #include <vector>
 
-#include "iresearch/common/read_within_page.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/bits/read_within_page.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs::analysis::classify {
 

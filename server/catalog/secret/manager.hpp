@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/catalog/default/default_generator.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/main/secret/secret.hpp"
-#include "iresearch/main/secret/secret_manager.hpp"
-#include "iresearch/main/secret/secret_storage.hpp"
-#include "iresearch/parser/parsed_data/create_secret_info.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/catalog/system/default_generator.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/catalog/secret/secret.hpp"
+#include "server/catalog/secret/manager.hpp"
+#include "server/catalog/secret/storage.hpp"
+#include "server/parser/parsed_data/create_secret_info.hpp"
 
 namespace duckdb {
 

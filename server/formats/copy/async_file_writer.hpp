@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/serializer/async_write_queue.hpp"
-#include "iresearch/common/serializer/write_stream.hpp"
-#include "iresearch/common/query_context.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/formats/copy/async_write_queue.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/io/files/query_context.hpp"
 
 #include <exception>
 

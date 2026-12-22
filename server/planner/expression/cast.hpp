@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "server/planner/binder.hpp"
 
 namespace duckdb {
 

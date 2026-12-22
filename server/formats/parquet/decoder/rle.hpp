@@ -10,9 +10,9 @@
 
 #include <stdint.h>
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/parquet/parquet_rle_bp_decoder.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "server/database/engine.hpp"
+#include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include <memory>
 
 namespace duckdb {

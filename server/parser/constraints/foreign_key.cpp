@@ -1,9 +1,9 @@
-#include "iresearch/parser/constraints/foreign_key_constraint.hpp"
+#include "server/parser/constraints/foreign_key.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/parser/keyword_helper.hpp"
+#include "server/parser/keyword_helper.hpp"
 
 namespace duckdb {
 

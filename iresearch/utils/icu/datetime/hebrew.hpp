@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/icu/datetime/calendar.hpp"
+#include "iresearch/utils/icu/datetime/calendar.hpp"
 
 namespace duckdb {
 namespace datetime {

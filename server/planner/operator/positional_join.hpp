@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/planner/operator/logical_unconditional_join.hpp"
+#include "server/planner/operator/unconditional_join.hpp"
 
 namespace duckdb {
 

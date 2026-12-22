@@ -1,5 +1,5 @@
 #include "iresearch/core_functions/scalar/blob_functions.hpp"
-#include "iresearch/common/types/blob.hpp"
+#include "iresearch/types/blob.hpp"
 
 namespace duckdb {
 

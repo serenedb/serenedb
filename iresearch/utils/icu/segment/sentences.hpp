@@ -25,9 +25,9 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "iresearch/analysis/text/classify/block_masks.hpp"
-#include "iresearch/analysis/text/segment/sentence_tables.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/segment/block_masks.hpp"
+#include "iresearch/utils/icu/segment/sentence_tables.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs::analysis::segment {
 namespace sentence {

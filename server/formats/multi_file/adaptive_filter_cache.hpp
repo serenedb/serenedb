@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/multi_file/multi_file_data.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/execution/adaptive_filter.hpp"
+#include "server/formats/multi_file/data.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/execution/expression/adaptive_filter.hpp"
 
 namespace duckdb {
 class BaseFileReader;

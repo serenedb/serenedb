@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/database_connector/attached.hpp"
+#include "server/remote/common/attached.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/postgres/postgres_utils.hpp"
+#include "server/remote/postgres/utils.hpp"
 
 namespace duckdb {
 

@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/enums/join_type.hpp"
+#include "server/planner/join_type.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 

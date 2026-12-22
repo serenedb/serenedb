@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/utils/system_compiler.hpp>
+#include "iresearch/utils/system_compiler.hpp"
 
 namespace sdb::connector {
 

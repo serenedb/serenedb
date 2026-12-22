@@ -1,9 +1,9 @@
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/common.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <string>
-#include "iresearch/parser/tableref/basetableref.hpp"
+#include "server/parser/tableref/base_table.hpp"
 
 namespace duckdb {
 

@@ -1,7 +1,7 @@
-#include "iresearch/function/table/listing_function.hpp"
-#include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/secret/secret_manager.hpp"
+#include "server/function/table/listing_function.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
+#include "server/session/client_context.hpp"
+#include "server/catalog/secret/manager.hpp"
 
 #include <magic_enum/magic_enum.hpp>
 

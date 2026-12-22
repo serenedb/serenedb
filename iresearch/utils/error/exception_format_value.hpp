@@ -9,8 +9,8 @@
 #pragma once
 
 #include <string>
-#include "iresearch/common/hugeint.hpp"
-#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/types/hugeint_t.hpp"
+#include "iresearch/types/sql_identifier.hpp"
 
 #include <ostream>
 #include <vector>

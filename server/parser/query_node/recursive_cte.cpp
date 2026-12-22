@@ -1,7 +1,7 @@
-#include "iresearch/parser/query_node/recursive_cte_node.hpp"
+#include "server/parser/query_node/recursive_cte.hpp"
 
 #include <absl/strings/str_cat.h>
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 namespace duckdb {
 

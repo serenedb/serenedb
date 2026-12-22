@@ -1,8 +1,8 @@
-#include "iresearch/iceberg/planning/deletes/iceberg_delete_planner.hpp"
+#include "server/remote/iceberg/planning/delete_planner.hpp"
 
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/iceberg/planning/pruning/iceberg_file_pruner.hpp"
-#include "iresearch/iceberg/planning/scan_plan/iceberg_scan_plan_provider.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/planning/file_pruner.hpp"
+#include "server/remote/iceberg/planning/scan_plan_provider.hpp"
 
 namespace duckdb {
 

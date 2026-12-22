@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "host.hpp"
+#include "tests/iresearch/host.hpp"
 
 #include <algorithm>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/storage/storage_info.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/serializer/storage_info.hpp"
 
 namespace tests {
 namespace {

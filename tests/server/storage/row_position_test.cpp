@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/duckdb.hpp>
+#include "server/database/engine.hpp"
 #include <limits>
 #include <vector>
 
-#include "connector/row_position.h"
+#include "server/storage/row_position.hpp"
 #include "gtest/gtest.h"
 
 namespace {

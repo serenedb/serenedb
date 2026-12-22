@@ -8,25 +8,25 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/profiling_coverage.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/session/profiler/profiling_coverage.hpp"
 #include <deque>
-#include "iresearch/common/enums/metric_type.hpp"
-#include "iresearch/main/profiler/profiler_print_format.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "server/session/profiler/metric_type.hpp"
+#include "server/session/profiler/print_format.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include <utility>
-#include "iresearch/common/profiler.hpp"
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/utils/system/profiler.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/execution/expression_executor_state.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/main/profiler/profiling_node.hpp"
-#include "iresearch/main/profiler/profiling_utils.hpp"
+#include "iresearch/utils/system/winapi.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/execution/operator.hpp"
+#include "server/session/profiler/profiling_node.hpp"
+#include "server/session/profiler/profiling_utils.hpp"
 
 namespace duckdb {
 

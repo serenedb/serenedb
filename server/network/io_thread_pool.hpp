@@ -25,9 +25,9 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <iresearch/network/asio_ns.hpp>
-#include <iresearch/network/io_executor.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include "server/network/asio_ns.hpp"
+#include "server/network/io_executor.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include <memory>
 #include <thread>
 #include <vector>

@@ -1,16 +1,16 @@
 #include "iresearch/function/scalar/variant_functions.hpp"
-#include "iresearch/common/radix.hpp"
-#include "iresearch/common/types/datetime.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/bit.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/types/variant.hpp"
+#include "iresearch/utils/sort/radix.hpp"
+#include "iresearch/types/datetime.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/bit.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/types/variant/variant.hpp"
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/types/variant_iterator.hpp"
-#include "iresearch/common/types/variant_comparison.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/types/variant/comparison.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 namespace duckdb {
 

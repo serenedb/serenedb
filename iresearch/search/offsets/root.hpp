@@ -24,8 +24,8 @@
 #include <memory>
 #include <span>
 
-#include "iresearch/types.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::offsets {
 

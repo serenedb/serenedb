@@ -1,8 +1,8 @@
-#include "iresearch/optimizer/rule/distinct_aggregate_optimizer.hpp"
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
-#include "iresearch/planner/operator/logical_aggregate.hpp"
+#include "server/optimizer/rule/distinct_aggregate.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/window.hpp"
+#include "server/planner/operator/aggregate.hpp"
 
 namespace duckdb {
 

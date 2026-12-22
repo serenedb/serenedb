@@ -8,19 +8,19 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/column_index.hpp"
-#include "iresearch/planner/table_filter_set.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/multi_file/multi_file_data.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/common/open_file_info.hpp"
-#include "iresearch/function/partition_stats.hpp"
-#include "iresearch/parser/parsed_data/sample_options.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/types/column_index.hpp"
+#include "server/planner/filter/set.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "server/formats/multi_file/data.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
+#include "server/function/partition_stats.hpp"
+#include "server/parser/parsed_data/sample_options.hpp"
 #include <optional>
-#include "iresearch/storage/table/scan_state.hpp"
+#include "server/execution/scan/state.hpp"
 
 namespace duckdb {
 

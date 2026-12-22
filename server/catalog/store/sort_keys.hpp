@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/index/merge/sort_spec.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/column_list.hpp>
-#include <iresearch/parser/result_modifier.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/index/merge/sort_spec.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/column_list.hpp"
+#include "server/parser/result_modifier.hpp"
 #include <span>
 #include <vector>
 

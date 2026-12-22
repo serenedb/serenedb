@@ -1,11 +1,11 @@
-#include "iresearch/parser/peg/ast/sequence_option.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/unbound_type.hpp"
+#include "server/parser/peg/ast/sequence_option.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/unbound_type.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

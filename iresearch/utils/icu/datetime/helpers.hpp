@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/icu/tz_calendar.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 
 namespace duckdb {
 

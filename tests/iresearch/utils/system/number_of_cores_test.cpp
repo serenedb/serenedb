@@ -21,9 +21,9 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/number_of_cores.hpp>
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/system/number_of_cores.hpp"
 #include <thread>
 #include <utility>
 

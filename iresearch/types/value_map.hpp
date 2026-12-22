@@ -10,7 +10,7 @@
 
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/value.hpp"
 
 namespace duckdb {
 

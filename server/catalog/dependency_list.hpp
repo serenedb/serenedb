@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry_map.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/catalog/dependency.hpp"
+#include "server/catalog/entry_map.hpp"
+#include "iresearch/types/hash.hpp"
+#include "server/catalog/type.hpp"
+#include "server/catalog/dependency.hpp"
 
 namespace duckdb {
 class Catalog;

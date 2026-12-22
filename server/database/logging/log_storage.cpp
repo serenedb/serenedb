@@ -1,28 +1,28 @@
-#include "iresearch/logging/log_storage.hpp"
-#include "iresearch/function/table_function.hpp"
+#include "server/database/logging/log_storage.hpp"
+#include "server/function/table_function.hpp"
 
-#include "iresearch/common/csv_writer.hpp"
-#include "iresearch/common/local_file_system.hpp"
-#include "iresearch/function/table/read_csv.hpp"
-#include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/main/database_file_opener.hpp"
-#include "iresearch/logging/logging.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/tableref.hpp"
-#include "iresearch/parser/tableref/subqueryref.hpp"
-#include "iresearch/function/cast/vector_cast_helpers.hpp"
-#include "iresearch/common/operator/string_cast.hpp"
-#include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
-#include "iresearch/common/printer.hpp"
+#include "server/formats/csv/writer.hpp"
+#include "iresearch/io/files/local_file_system.hpp"
+#include "server/formats/csv/read_csv.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "server/database/files/opener.hpp"
+#include "iresearch/utils/log/logging.hpp"
+#include "server/database/database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/tableref.hpp"
+#include "server/parser/tableref/subquery.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/operator/string_cast.hpp"
+#include "server/formats/csv/reader/sniffer.hpp"
+#include "iresearch/utils/system/printer.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <complex>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

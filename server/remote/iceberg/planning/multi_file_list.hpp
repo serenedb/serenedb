@@ -7,12 +7,12 @@
 
 #pragma once
 
-#include "iresearch/common/multi_file/multi_file_list.hpp"
-#include "iresearch/common/multi_file/multi_file_data.hpp"
-#include "iresearch/planner/table_filter.hpp"
+#include "server/formats/multi_file/list.hpp"
+#include "server/formats/multi_file/data.hpp"
+#include "server/planner/filter/table_filter.hpp"
 
-#include "iresearch/iceberg/planning/deletes/iceberg_delete_file_scanner.hpp"
-#include "iresearch/iceberg/planning/scan_plan/iceberg_scan_planner.hpp"
+#include "server/remote/iceberg/planning/delete_file_scanner.hpp"
+#include "server/remote/iceberg/planning/scan_planner.hpp"
 
 namespace duckdb {
 

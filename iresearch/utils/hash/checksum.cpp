@@ -1,6 +1,6 @@
-#include "iresearch/common/checksum.hpp"
+#include "iresearch/utils/hash/checksum.hpp"
 
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
 

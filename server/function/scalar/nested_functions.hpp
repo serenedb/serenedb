@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/function/function_set.hpp"
-#include "iresearch/function/scalar_function.hpp"
+#include "iresearch/vector/list.hpp"
+#include "server/function/set.hpp"
+#include "server/function/scalar_function.hpp"
 #include <map>
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 namespace duckdb {
 

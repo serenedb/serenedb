@@ -1,9 +1,9 @@
-#include "iresearch/common/exception/catalog_exception.hpp"
-#include "iresearch/common/query_location.hpp"
+#include "server/database/catalog_exception.hpp"
+#include "iresearch/utils/error/query_location.hpp"
 #include <string>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/catalog/entry_lookup_info.hpp"
-#include "iresearch/planner/tableref/bound_at_clause.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/catalog/entry_lookup_info.hpp"
+#include "server/planner/tableref/at_clause.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

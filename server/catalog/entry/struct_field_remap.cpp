@@ -1,10 +1,10 @@
-#include "iresearch/catalog/catalog_entry/struct_field_remap.hpp"
+#include "server/catalog/entry/struct_field_remap.hpp"
 
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/exception/catalog_exception.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "server/database/catalog_exception.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
 
 namespace duckdb {
 

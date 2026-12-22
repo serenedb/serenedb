@@ -1,12 +1,12 @@
-#include "iresearch/iceberg/function/copy/iceberg_copy_function.hpp"
+#include "server/remote/iceberg/function/copy_function.hpp"
 
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/path.hpp"
-#include "iresearch/common/types/uuid.hpp"
-#include "iresearch/parser/column_list.hpp"
+#include "iresearch/utils/algorithm.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "server/parser/column_list.hpp"
 
-#include "iresearch/iceberg/execution/operator/copy/iceberg_copy.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_create_table_request.hpp"
+#include "server/remote/iceberg/execution/copy.hpp"
+#include "server/remote/iceberg/rest/create_table_request.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>

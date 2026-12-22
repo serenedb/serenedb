@@ -1,11 +1,11 @@
-#include "iresearch/parser/parsed_data/alter_info.hpp"
-#include "iresearch/catalog/dependency_list.hpp"
+#include "server/parser/parsed_data/alter_info.hpp"
+#include "server/catalog/dependency_list.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
-#include "iresearch/parser/constraints/unique_constraint.hpp"
-#include "iresearch/common/sql_identifier.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
+#include "server/parser/constraints/unique.hpp"
+#include "iresearch/types/sql_identifier.hpp"
 
 namespace duckdb {
 

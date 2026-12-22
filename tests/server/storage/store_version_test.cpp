@@ -21,23 +21,23 @@
 #include <gtest/gtest.h>
 
 #include <initializer_list>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_writer.hpp>
-#include <iresearch/utils/string.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/analysis/keyword_tokenizer.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/writer.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <set>
 #include <string>
 #include <string_view>
 
-#include "hook_file_system.hpp"
-#include "insert_field.hpp"
-#include "search/store_version.h"
-#include "search_test_utils.h"
+#include "tests/iresearch/hook_file_system.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "server/storage/store_version.hpp"
+#include "tests/server/storage/test_utils.hpp"
 
 namespace sdb::test {
 namespace {

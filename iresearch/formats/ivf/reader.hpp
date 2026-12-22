@@ -23,20 +23,20 @@
 #include <absl/base/internal/endian.h>
 
 #include <cstdint>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/types/vector_cache.hpp>
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/cache.hpp"
 #include <memory>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/search/detail/vector_filter_options.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
+#include "iresearch/search/filters/vector_options.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
 
 namespace irs {
 

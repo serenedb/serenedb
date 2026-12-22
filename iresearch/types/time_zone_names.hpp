@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/winapi.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/system/winapi.hpp"
 
 #include <cstdint>
 #include <string_view>

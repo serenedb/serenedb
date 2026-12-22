@@ -18,31 +18,31 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search_sink_writer.hpp"
+#include "server/execution/index/sink_writer.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <cstdio>
-#include <iresearch/analysis/geo_tokenizer.hpp>
-#include <iresearch/analysis/token_type.hpp>
-#include <iresearch/analysis/wildcard_tokenizer.hpp>
-#include <iresearch/common/enum_util.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/vector/struct_vector.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/analysis/geo_tokenizer.hpp"
+#include "iresearch/analysis/token_type.hpp"
+#include "iresearch/analysis/wildcard_tokenizer.hpp"
+#include "iresearch/utils/meta/enum_util.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <iterator>
 #include <span>
 
-#include "catalog/catalog.h"
-#include "connector/common.h"
-#include "connector/constraint_keys.h"
-#include "connector/inet_terms.h"
-#include "connector/primary_key.h"
-#include "connector/term_dict.h"
+#include "server/catalog/store/catalog.hpp"
+#include "server/execution/dml/insert_limits.hpp"
+#include "server/storage/constraint_keys.hpp"
+#include "server/optimizer/search/inet_terms.hpp"
+#include "server/storage/primary_key.hpp"
+#include "server/optimizer/search/term_dict.hpp"
 
 namespace sdb::connector {
 namespace {

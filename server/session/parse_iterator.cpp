@@ -1,15 +1,15 @@
-#include "iresearch/main/parse_iterator.hpp"
-#include "iresearch/main/database.hpp"
+#include "server/session/parse_iterator.hpp"
+#include "server/database/database.hpp"
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/token_iterator.hpp"
-#include "iresearch/parser/peg/matcher.hpp"
-#include "iresearch/parser/peg/compiled_grammar.hpp"
-#include "iresearch/parser/peg/tokenizer/parser_tokenizer.hpp"
-#include "iresearch/parser/sql_statement.hpp"
-#include "iresearch/parser/statement/create_statement.hpp"
-#include "iresearch/parser/parsed_data/create_info.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/token_iterator.hpp"
+#include "server/parser/peg/matcher/matcher.hpp"
+#include "server/parser/peg/compiled_grammar.hpp"
+#include "server/parser/peg/tokenizer/parser.hpp"
+#include "server/parser/sql_statement.hpp"
+#include "server/parser/statement/create.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
 
 namespace duckdb {
 

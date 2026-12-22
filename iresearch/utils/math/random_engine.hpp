@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/limits.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/limits.hpp"
 #include <absl/synchronization/mutex.h>
 
 #include <random>

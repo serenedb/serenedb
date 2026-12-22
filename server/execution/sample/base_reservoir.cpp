@@ -1,4 +1,4 @@
-#include "iresearch/execution/reservoir_sample.hpp"
+#include "server/execution/sample/reservoir.hpp"
 #include <absl/algorithm/container.h>
 #include <limits>
 #include <math.h>

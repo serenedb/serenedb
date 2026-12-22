@@ -1,4 +1,4 @@
-#include "iresearch/parser/tableref/table_function_ref.hpp"
+#include "server/parser/tableref/table_function.hpp"
 #include <vector>
 
 namespace duckdb {

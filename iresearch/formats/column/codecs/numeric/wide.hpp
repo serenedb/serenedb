@@ -28,14 +28,14 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/hugeint.hpp>
-#include <iresearch/common/insertion_order_preserving_map.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/uhugeint.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/storage/statistics/stats_writer.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/hugeint_t.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/types/statistics/writer.hpp"
 #include <limits>
 #include <memory>
 #include <optional>
@@ -46,8 +46,8 @@
 #include <vector>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_layout.hpp"
+#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
+#include "iresearch/formats/column/codecs/numeric/layout.hpp"
 #include "iresearch/formats/column/codecs/numeric/runs.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/formats/column/internal/write_chunk.hpp"
@@ -55,7 +55,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace irs::codecs::numeric {

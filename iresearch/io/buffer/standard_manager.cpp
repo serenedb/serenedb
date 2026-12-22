@@ -1,14 +1,14 @@
-#include "iresearch/storage/standard_buffer_manager.hpp"
+#include "iresearch/io/buffer/standard_manager.hpp"
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/enums/memory_tag.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/random_engine.hpp"
-#include "iresearch/storage/block_copy_store.hpp"
-#include "iresearch/storage/buffer/buffer_pool.hpp"
-#include "iresearch/storage/in_memory_block_manager.hpp"
-#include "iresearch/storage/temporary_file_manager.hpp"
-#include "iresearch/storage/block_allocator.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/io/buffer/memory_tag.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/io/buffer/block_copy_store.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/buffer/in_memory_block_manager.hpp"
+#include "iresearch/io/buffer/temporary_file_manager.hpp"
+#include "iresearch/io/buffer/block_allocator.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>

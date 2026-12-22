@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/enums/memory_tag.hpp"
+#include "iresearch/io/buffer/memory_tag.hpp"
 
 namespace duckdb {
 

@@ -1,6 +1,6 @@
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/peg/compiled_grammar.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/peg/compiled_grammar.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 

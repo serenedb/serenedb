@@ -1,5 +1,5 @@
 #pragma once
-#include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
+#include "server/parser/peg/tokenizer/tokenizer.hpp"
 
 namespace duckdb {
 

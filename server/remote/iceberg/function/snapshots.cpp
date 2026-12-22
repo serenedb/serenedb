@@ -1,14 +1,14 @@
-#include "iresearch/common/file_opener.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "iresearch/io/files/opener.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/database/files/caching_file_system_wrapper.hpp"
+#include "server/planner/binder.hpp"
 
-#include "iresearch/iceberg/function/iceberg_functions.hpp"
-#include "iresearch/iceberg/iceberg_options.hpp"
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
+#include "server/remote/iceberg/function/functions.hpp"
+#include "server/remote/iceberg/options.hpp"
+#include "server/remote/iceberg/utils.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/metadata/snapshot.hpp"
 
 #include <absl/strings/ascii.h>
 #include <string>

@@ -9,12 +9,12 @@
 #pragma once
 
 #include <optional>
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/json/json_functions.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/function/scalar/json/functions.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

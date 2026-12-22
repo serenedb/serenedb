@@ -1,9 +1,9 @@
-#include "iresearch/iceberg/catalog/rest/storage/authorization/none.hpp"
+#include "server/remote/iceberg/authorization/none.hpp"
 
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/value.hpp"
 
-#include "iresearch/iceberg/catalog/rest/api/api_utils.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
+#include "server/remote/iceberg/rest/api_utils.hpp"
+#include "server/remote/iceberg/catalog/catalog.hpp"
 
 namespace duckdb {
 

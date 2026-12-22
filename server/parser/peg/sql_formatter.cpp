@@ -7,7 +7,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "iresearch/parser/peg/sql_formatter.hpp"
+#include "server/parser/peg/sql_formatter.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/attributes.h>
@@ -16,13 +16,13 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/parser/peg/keyword_helper/duckdb_keyword_helper.hpp"
-#include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
-#include "iresearch/parser/peg/compiled_grammar.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/utils/utf8_grapheme.hpp"
+#include "server/parser/peg/keyword_helper/sql.hpp"
+#include "server/parser/peg/tokenizer/highlight.hpp"
+#include "server/parser/peg/compiled_grammar.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
 
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 
 namespace duckdb {
 

@@ -23,10 +23,10 @@
 
 #pragma once
 
-#include "iresearch/search/detail/search_range.hpp"
+#include "iresearch/search/filters/search_range.hpp"
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/utils/numeric_utils.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/analysis/numeric_term_encoding.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

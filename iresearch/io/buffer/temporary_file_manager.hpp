@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 #include <array>
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/enum_class_hash.hpp"
-#include "iresearch/common/file_system.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/hash/enum_class.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/random_engine.hpp"
-#include "iresearch/common/time_point.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/utils/system/time_point.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 
 namespace duckdb {
 

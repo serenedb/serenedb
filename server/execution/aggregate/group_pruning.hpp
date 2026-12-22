@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/enums/order_type.hpp"
-#include "iresearch/common/random_engine.hpp"
-#include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/row/key_type_axis.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/execution/aggregate_hashtable.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "server/execution/collection/key_type_axis.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/execution/aggregate/hashtable.hpp"
 
 #include <atomic>
 #include <bit>

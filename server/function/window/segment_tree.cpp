@@ -1,8 +1,8 @@
-#include "iresearch/function/window/window_segment_tree.hpp"
+#include "server/function/window/segment_tree.hpp"
 
-#include "iresearch/function/window/window_aggregate_states.hpp"
+#include "server/function/window/aggregate_states.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "server/planner/expression/window.hpp"
 
 namespace duckdb {
 

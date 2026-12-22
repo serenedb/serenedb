@@ -18,30 +18,30 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/utils/columns.h"
+#include "server/catalog/system/columns.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/parser/constraint.hpp>
-#include <iresearch/parser/constraints/not_null_constraint.hpp>
-#include <iresearch/parser/expression/cast_expression.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/expression/constant_expression.hpp>
-#include <iresearch/parser/expression/function_expression.hpp>
-#include <iresearch/parser/parsed_expression_iterator.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/expression_binder/index_binder.hpp>
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/type.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/parser/constraint.hpp"
+#include "server/parser/constraints/not_null.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression_binder/index.hpp"
 #include <ranges>
 #include <vector>
 
-#include "catalog/base_catalog.h"
-#include "catalog/dependency.h"
-#include "catalog/entry/inverted_index.h"
-#include "pg/catalog/utils/lookup.h"
+#include "server/catalog/store/base_catalog.hpp"
+#include "server/catalog/store/dependency.hpp"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/system/lookup.hpp"
 
 namespace sdb::pg {
 namespace {

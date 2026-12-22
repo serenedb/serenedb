@@ -1,15 +1,15 @@
-#include "iresearch/execution/operator/aggregate/physical_streaming_window.hpp"
+#include "server/execution/window/streaming_window.hpp"
 
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/execution/aggregate_hashtable.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/aggregate_frame_kernels.hpp"
-#include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/function/window_function.hpp"
-#include "iresearch/function/window/window_count_aggregator.hpp"
-#include "iresearch/function/window/window_executor.hpp"
-#include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/execution/aggregate/hashtable.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/function/aggregate_frame_kernels.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "server/function/window_function.hpp"
+#include "server/function/window/count_aggregator.hpp"
+#include "server/function/window/executor.hpp"
+#include "server/execution/thread_context.hpp"
+#include "server/planner/expression/window.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

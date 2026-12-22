@@ -1,4 +1,4 @@
-#include "iresearch/execution/operator/helper/physical_pragma.hpp"
+#include "server/execution/command/pragma.hpp"
 
 namespace duckdb {
 

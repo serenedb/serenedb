@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/analysis/tokenizer_pool.hpp"
+#include "server/catalog/tokenizer/pool.hpp"
 
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <iresearch/storage/buffer_manager.hpp>
+#include "iresearch/io/buffer/manager.hpp"
 #include <thread>
 
 namespace irs::analysis {

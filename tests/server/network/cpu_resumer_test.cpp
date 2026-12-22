@@ -21,18 +21,18 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/prepared_statement.hpp>
-#include <iresearch/main/query_parameters.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/session/connection.hpp"
+#include "server/session/prepared_statement.hpp"
+#include "server/session/query_parameters.hpp"
+#include "server/session/result/query_result.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/database/runtime.hpp"
 #include <thread>
 #include <yaclib/async/future.hpp>
 #include <yaclib/coro/coro.hpp>
 #include <yaclib/coro/future.hpp>
 
-#include "network/cpu_resumer.h"
+#include "server/network/cpu_resumer.hpp"
 
 using namespace sdb;
 

@@ -1,9 +1,9 @@
 #pragma once
 
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/iceberg/function/ducklake/ducklake_metadata_serializer.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "server/remote/iceberg/ducklake/metadata_serializer.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 
 namespace duckdb {
 

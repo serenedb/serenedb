@@ -1,12 +1,12 @@
-#include "iresearch/formats/csv_sniff.hpp"
+#include "server/formats/csv/sniff.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
 #include <bit>
 
-#include "iresearch/formats/byte_escaper.hpp"
-#include "iresearch/formats/csv_simd.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
+#include "iresearch/utils/bits/csv_simd.hpp"
 
 namespace duckdb {
 

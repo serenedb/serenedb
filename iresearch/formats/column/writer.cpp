@@ -18,22 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/column/column_writer.hpp"
+#include "iresearch/formats/column/writer.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/common/vector/immutable_strings.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/common/vector/struct_vector.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/function/variant/variant_shredding.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/immutable_strings.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/types/variant/shredding.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include <limits>
 #include <memory>
 #include <span>
@@ -43,9 +43,9 @@
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/math_utils.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {

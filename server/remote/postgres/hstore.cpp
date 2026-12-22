@@ -1,12 +1,12 @@
-#include "iresearch/postgres/postgres_hstore.hpp"
+#include "server/remote/postgres/hstore.hpp"
 
 #include <absl/strings/match.h>
 
 #include <string_view>
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/json_document.hpp"
-#include "iresearch/function/scalar_function.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "server/function/scalar_function.hpp"
 
 namespace duckdb {
 

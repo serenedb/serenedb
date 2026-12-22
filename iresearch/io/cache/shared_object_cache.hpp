@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <string>
-#include "iresearch/storage/object_cache.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
 
 #include <functional>
 #include <string_view>
 #include <type_traits>
 #include <utility>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 

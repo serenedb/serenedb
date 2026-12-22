@@ -1,14 +1,14 @@
-#include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot_metrics.hpp"
-#include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
+#include "server/remote/iceberg/metadata/snapshot_metrics.hpp"
+#include "server/remote/iceberg/metadata/snapshot.hpp"
 
-#include "iresearch/common/types/uuid.hpp"
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/operator/subtract.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/subtract.hpp"
 
-#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
-#include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
+#include "server/remote/iceberg/catalog/table.hpp"
+#include "server/remote/iceberg/utils.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

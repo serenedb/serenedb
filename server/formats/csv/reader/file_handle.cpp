@@ -1,10 +1,10 @@
-#include "iresearch/execution/operator/csv_scanner/csv_file_handle.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/compressed_file_system.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
-#include "iresearch/formats/copy_options.hpp"
+#include "server/formats/csv/reader/file_handle.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "server/database/files/compressed_file_system.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/formats/csv/reader/options.hpp"
+#include "server/formats/copy/options.hpp"
 
 #include <absl/strings/str_cat.h>
 

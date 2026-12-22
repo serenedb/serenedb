@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/enums/statement_type.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/parser/statement_type.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/planner/expression/bound_parameter_data.hpp"
-#include "iresearch/planner/bound_parameter_map.hpp"
+#include "iresearch/utils/system/winapi.hpp"
+#include "server/planner/bound_parameter_data.hpp"
+#include "server/planner/bound_parameter_map.hpp"
 
 namespace duckdb {
 class CatalogEntry;

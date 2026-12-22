@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/common/enum_util.hpp"
-#include "iresearch/common/serializer/serialization_traits.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/uhugeint.hpp"
+#include "iresearch/utils/meta/enum_util.hpp"
+#include "iresearch/utils/serializer/serialization_traits.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/utils/type_id.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/utils/meta/type_id.hpp"
+#include "iresearch/utils/error/parser_exception.hpp"
 
 namespace duckdb {
 

@@ -1,14 +1,14 @@
-#include "iresearch/optimizer/join_order/join_order_optimizer.hpp"
+#include "server/optimizer/join_order/optimizer.hpp"
 
-#include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/common/limits.hpp"
+#include "server/planner/join_type.hpp"
+#include "iresearch/types/limits.hpp"
 #include <utility>
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/optimizer/join_order/cardinality_estimator.hpp"
-#include "iresearch/optimizer/join_order/cost_model.hpp"
-#include "iresearch/optimizer/join_order/plan_enumerator.hpp"
-#include "iresearch/planner/expression/list.hpp"
-#include "iresearch/planner/operator/list.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "server/optimizer/join_order/cardinality_estimator.hpp"
+#include "server/optimizer/join_order/cost_model.hpp"
+#include "server/optimizer/join_order/plan_enumerator.hpp"
+#include "server/planner/expression/list.hpp"
+#include "server/planner/operator/list.hpp"
 
 #include <absl/strings/str_cat.h>
 

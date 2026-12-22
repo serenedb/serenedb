@@ -22,14 +22,14 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/logging/logging.hpp>
+#include "iresearch/utils/log/logging.hpp"
 #include <string>
 #include <string_view>
 
-#include "iresearch/utils/application_exit.hpp"
+#include "iresearch/utils/system/application_exit.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/topic.hpp"
+#include "iresearch/utils/log/topic.hpp"
 
 namespace duckdb {
 

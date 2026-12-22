@@ -8,17 +8,17 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <deque>
-#include "iresearch/common/enums/operator_result_type.hpp"
-#include "iresearch/common/enums/order_preservation_type.hpp"
+#include "iresearch/parallel/operator_result_type.hpp"
+#include "server/execution/order_preservation_type.hpp"
 #include <map>
 #include <absl/synchronization/mutex.h>
 #include <set>
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/execution/partition_info.hpp"
-#include "iresearch/execution/progress_data.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/execution/partition_info.hpp"
+#include "server/execution/progress_data.hpp"
 #include "iresearch/parallel/interrupt.hpp"
 
 namespace duckdb {

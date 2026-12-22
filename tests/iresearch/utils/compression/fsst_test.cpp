@@ -20,8 +20,8 @@
 
 #include <array>
 #include <cstring>
-#include <iresearch/utils/fsst.hpp>
-#include <iresearch/utils/fsst12.hpp>
+#include "iresearch/utils/compression/fsst.hpp"
+#include "iresearch/utils/compression/fsst12.hpp"
 #include <memory>
 #include <random>
 #include <span>
@@ -29,7 +29,7 @@
 #include <string_view>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

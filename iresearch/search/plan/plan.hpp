@@ -26,8 +26,8 @@
 #include <span>
 #include <type_traits>
 
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/window.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/fill/impl.hpp"
 #include "iresearch/search/fill/node.hpp"
 #include "iresearch/search/filters/filter.hpp"

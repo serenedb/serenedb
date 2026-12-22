@@ -18,16 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/foreign_database.h"
+#include "server/catalog/store/foreign_database.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <filesystem>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/parallel/task_executor.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <memory>
 #include <span>
 #include <string>
@@ -35,14 +35,14 @@
 #include <system_error>
 #include <utility>
 
-#include "backup/pg_control.h"
-#include "backup/restore.h"
-#include "catalog/boot.h"
-#include "catalog/database_directory.h"
-#include "catalog/log.h"
-#include "catalog/record.h"
-#include "catalog/schema.h"
-#include "search/store.h"
+#include "server/storage/backup/pg_control.hpp"
+#include "server/storage/backup/restore.hpp"
+#include "server/catalog/store/boot.hpp"
+#include "server/catalog/store/database_directory.hpp"
+#include "server/catalog/store/log.hpp"
+#include "server/catalog/store/record.hpp"
+#include "server/catalog/store/schema.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::catalog {
 namespace {

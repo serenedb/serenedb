@@ -1,14 +1,14 @@
-#include "iresearch/storage/external_file_cache/caching_file_system.hpp"
+#include "server/database/files/caching_file_system.hpp"
 
 #include <chrono>
-#include "iresearch/common/enums/cache_validation_mode.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/memory_mapped_file.hpp"
-#include "iresearch/formats/row_input.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/storage/external_file_cache/external_file_cache_util.hpp"
+#include "iresearch/io/cache/validation_mode.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "server/formats/rows/input.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/database/files/external_file_cache_util.hpp"
 
 namespace duckdb {
 

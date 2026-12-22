@@ -1,9 +1,9 @@
-#include "iresearch/postgres/postgres_connection.hpp"
+#include "server/remote/postgres/connection.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/postgres/postgres_binary_reader.hpp"
+#include "server/session/client_context.hpp"
+#include "server/remote/postgres/binary_reader.hpp"
 
 namespace duckdb {
 

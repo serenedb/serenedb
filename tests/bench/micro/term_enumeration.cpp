@@ -23,25 +23,25 @@
 
 #include <array>
 #include <filesystem>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/formats/term_reader.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/search/detail/term_acceptor.hpp>
-#include <iresearch/search/detail/term_iterator.hpp>
-#include <iresearch/search/detail/term_predicate.hpp>
-#include <iresearch/search/filters/prefix_filter.hpp>
-#include <iresearch/search/filters/range_filter.hpp>
-#include <iresearch/search/filters/regexp_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/utils/levenshtein_acceptor.hpp>
-#include <iresearch/utils/levenshtein_utils.hpp>
-#include <iresearch/utils/regexp_acceptor.hpp>
-#include <iresearch/utils/regexp_utils.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/analysis/keyword_tokenizer.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/formats/term_reader.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/search/terms/acceptor.hpp"
+#include "iresearch/search/terms/iterator.hpp"
+#include "iresearch/search/terms/predicate.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/range.hpp"
+#include "iresearch/search/filters/regexp.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/utils/automaton/levenshtein_acceptor.hpp"
+#include "iresearch/utils/automaton/levenshtein_utils.hpp"
+#include "iresearch/utils/automaton/regexp_acceptor.hpp"
+#include "iresearch/utils/automaton/regexp_utils.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <map>
 #include <memory>
 #include <random>
@@ -52,9 +52,9 @@
 #include <vector>
 
 #include "absl/strings/str_format.h"
-#include "database_dir.h"
-#include "index_dir.hpp"
-#include "insert_field.hpp"
+#include "tests/server/database_dir.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/insert_field.hpp"
 
 namespace {
 

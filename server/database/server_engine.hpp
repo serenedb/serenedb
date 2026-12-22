@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <iresearch/main/database.hpp>
-#include <iresearch/utils/registry.hpp>
+#include "server/database/database.hpp"
+#include "iresearch/utils/meta/registry.hpp"
 #include <string_view>
 
 namespace duckdb {

@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/parsed_data/parse_info.hpp"
-#include "iresearch/common/enums/on_entry_not_found.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/parser/parsed_data/parse_info.hpp"
+#include "server/catalog/on_entry_not_found.hpp"
 
 namespace duckdb {
 

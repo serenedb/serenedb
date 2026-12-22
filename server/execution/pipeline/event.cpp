@@ -1,8 +1,8 @@
-#include "iresearch/parallel/event.hpp"
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/exception.hpp"
+#include "server/execution/pipeline/event.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/execution/executor.hpp"
+#include "server/execution/pipeline/executor.hpp"
 
 namespace duckdb {
 

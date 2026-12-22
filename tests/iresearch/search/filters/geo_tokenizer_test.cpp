@@ -24,23 +24,23 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
-#include <iresearch/analysis/geo_tokenizer.hpp>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/search/filters/geo_filter.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/geo/coding.hpp>
-#include <iresearch/utils/geo/geo_json.hpp>
-#include <iresearch/utils/geo/shape_container.hpp>
+#include "iresearch/analysis/geo_tokenizer.hpp"
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/search/filters/geo.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/geo/coding.hpp"
+#include "iresearch/utils/geo/geo_json.hpp"
+#include "iresearch/utils/geo/shape_container.hpp"
 #include <memory>
 #include <optional>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "geo_test_helpers.hpp"
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/search/filters/geo_test_helpers.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace irs::tests {
 

@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/progress_bar/progress_bar_display.hpp"
-#include "iresearch/common/unicode_bar.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "server/session/progress/bar_display.hpp"
+#include "iresearch/utils/icu/bar.hpp"
 #include <chrono>
 
 namespace duckdb {

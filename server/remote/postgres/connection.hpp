@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/postgres/postgres_utils.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/postgres/postgres_parameters.hpp"
-#include "iresearch/postgres/postgres_result.hpp"
+#include "server/remote/postgres/utils.hpp"
+#include "server/session/client_context.hpp"
+#include "server/remote/postgres/parameters.hpp"
+#include "server/remote/postgres/result.hpp"
 #include <memory>
 
 #include <chrono>

@@ -1,9 +1,9 @@
-#include "iresearch/optimizer/rule/contains_to_in_clause.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "server/optimizer/rule/contains_to_in_clause.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
 
 namespace duckdb {
 

@@ -1,10 +1,10 @@
-#include "iresearch/parser/statement/connect_statement.hpp"
-#include "iresearch/parser/statement/disconnect_statement.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/operator/logical_connect.hpp"
-#include "iresearch/planner/operator/logical_disconnect.hpp"
-#include "iresearch/planner/expression_binder/table_function_binder.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "server/parser/statement/connect.hpp"
+#include "server/parser/statement/disconnect.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/operator/connect.hpp"
+#include "server/planner/operator/disconnect.hpp"
+#include "server/planner/expression_binder/table_function.hpp"
+#include "server/execution/expression/executor.hpp"
 
 #include <absl/strings/str_cat.h>
 

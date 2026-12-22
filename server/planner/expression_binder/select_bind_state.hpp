@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/planner/bound_query_node.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/parser/expression_map.hpp"
-#include "iresearch/parser/parsed_data/sample_options.hpp"
-#include "iresearch/parser/group_by_node.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/planner/bound_query_node.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/parser/expression_map.hpp"
+#include "server/parser/parsed_data/sample_options.hpp"
+#include "server/parser/group_by_node.hpp"
 
 namespace duckdb {
 

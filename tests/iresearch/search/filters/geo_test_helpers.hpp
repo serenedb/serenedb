@@ -26,10 +26,10 @@
 #include <simdjson.h>
 
 #include <algorithm>
-#include <iresearch/search/detail/geo_terms.hpp>
-#include <iresearch/utils/geo/geo_json.hpp>
-#include <iresearch/utils/geo/geo_params.hpp>
-#include <iresearch/utils/geo/shape_container.hpp>
+#include "iresearch/search/terms/geo.hpp"
+#include "iresearch/utils/geo/geo_json.hpp"
+#include "iresearch/utils/geo/params.hpp"
+#include "iresearch/utils/geo/shape_container.hpp"
 #include <string>
 #include <string_view>
 #include <vector>

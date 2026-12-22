@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/planner/bound_query_node.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "server/planner/bound_query_node.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 namespace duckdb {
 

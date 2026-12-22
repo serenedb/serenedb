@@ -1,13 +1,13 @@
-#include "iresearch/iceberg/catalog/rest/iceberg_schema_set.hpp"
+#include "server/remote/iceberg/catalog/schema_set.hpp"
 
-#include "iresearch/parser/parsed_data/create_schema_info.hpp"
-#include "iresearch/parser/parsed_data/drop_info.hpp"
-#include "iresearch/catalog/catalog.hpp"
+#include "server/parser/parsed_data/create_schema_info.hpp"
+#include "server/parser/parsed_data/drop_info.hpp"
+#include "server/catalog/catalog.hpp"
 
-#include "iresearch/iceberg/catalog/rest/api/catalog_api.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_request_executor.hpp"
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction.hpp"
+#include "server/remote/iceberg/rest/catalog_api.hpp"
+#include "server/remote/iceberg/catalog/catalog.hpp"
+#include "server/remote/iceberg/catalog/request_executor.hpp"
+#include "server/remote/iceberg/transaction/transaction.hpp"
 
 #include <absl/strings/str_join.h>
 

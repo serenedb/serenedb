@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/planner/operator/logical_extension_operator.hpp"
+#include "server/planner/operator/extension_operator.hpp"
 
-#include "iresearch/spatial/operators/spatial_join_physical.hpp"
+#include "server/execution/join/spatial_join.hpp"
 
 namespace duckdb {
 

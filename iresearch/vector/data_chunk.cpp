@@ -1,22 +1,22 @@
-#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 
 #include <array>
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/printer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/sel_cache.hpp"
-#include "iresearch/common/types/vector_cache.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/vector/selection_cache.hpp"
+#include "iresearch/vector/cache.hpp"
 #include <vector>
-#include "iresearch/common/enums/debug_verification_mode.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/debug/verification_mode.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
-#include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/common/serializer/binary_serializer.hpp"
-#include "iresearch/common/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

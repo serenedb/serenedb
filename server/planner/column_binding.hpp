@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/basics.hpp"
 #include <string>
-#include "iresearch/common/table_index.hpp"
-#include "iresearch/common/projection_index.hpp"
-#include "iresearch/common/tree_delete.hpp"
+#include "server/planner/table_index.hpp"
+#include "server/planner/projection_index.hpp"
+#include "server/parser/tree_delete.hpp"
 
 #include <functional>
 

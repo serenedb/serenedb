@@ -29,10 +29,10 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/index/index_features.hpp"
-#include "iresearch/utils/attributes.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/utils/meta/attributes.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

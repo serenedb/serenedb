@@ -34,24 +34,24 @@
 #include <chrono>
 #include <fstream>
 #include <functional>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parallel/task.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/parallel/task_scheduler_queue.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/parallel_for.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/database/engine.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/parallel/task.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/parallel/task_scheduler_queue.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include <limits>
 #include <map>
 #include <string>
 #include <thread>
 #include <vector>
 
-#include "app/embedded.h"
-#include "search/engine.h"
+#include "server/app/embedded.hpp"
+#include "server/storage/engine.hpp"
 
 namespace {
 

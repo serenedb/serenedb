@@ -24,8 +24,8 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <span>
 #include <string>
 #include <string_view>

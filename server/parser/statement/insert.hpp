@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/parser/query_node.hpp"
-#include "iresearch/parser/statement/update_statement.hpp"
-#include "iresearch/parser/query_node/insert_query_node.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/statement/select.hpp"
+#include "server/parser/query_node.hpp"
+#include "server/parser/statement/update.hpp"
+#include "server/parser/query_node/insert.hpp"
 
 namespace duckdb {
 class ExpressionListRef;

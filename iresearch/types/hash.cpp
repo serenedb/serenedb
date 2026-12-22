@@ -1,9 +1,9 @@
-#include "iresearch/common/types/hash.hpp"
+#include "iresearch/types/hash.hpp"
 
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/uhugeint.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/uhugeint.hpp"
 
 #include <functional>
 #include <cmath>

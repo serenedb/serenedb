@@ -1,6 +1,6 @@
-#include "iresearch/common/page_residency.hpp"
+#include "iresearch/io/files/page_residency.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include "iresearch/utils/algorithm.hpp"
 
 #include <absl/algorithm/container.h>
 #include <span>

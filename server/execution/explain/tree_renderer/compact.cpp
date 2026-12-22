@@ -1,11 +1,11 @@
-#include "iresearch/common/tree_renderer/compact_tree_renderer.hpp"
+#include "server/execution/explain/tree_renderer/compact.hpp"
 
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/main/profiler/profiling_node.hpp"
-#include "iresearch/main/query_profiler.hpp"
-#include "iresearch/parallel/pipeline.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/execution/operator.hpp"
+#include "server/session/profiler/profiling_node.hpp"
+#include "server/session/profiler/query_profiler.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+#include "server/planner/operator/operator.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>

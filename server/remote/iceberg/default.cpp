@@ -1,12 +1,12 @@
-#include "iresearch/iceberg/common/iceberg_default.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/scalar/generic_common.hpp"
+#include "server/remote/iceberg/default.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/function/scalar/generic/common.hpp"
 #include "iresearch/function/scalar/struct_functions.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_type.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/remote/iceberg/rest/type.hpp"
 
 namespace duckdb {
 

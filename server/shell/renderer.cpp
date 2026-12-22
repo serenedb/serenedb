@@ -1,16 +1,16 @@
-#include "iresearch/shell/shell_renderer.hpp"
+#include "server/shell/renderer.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/shell/shell_state.hpp"
-#include "iresearch/common/box_renderer.hpp"
-#include "iresearch/shell/shell_highlight.hpp"
-#include "iresearch/logging/log_storage.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/json_document.hpp"
-#include "iresearch/formats/byte_escaper.hpp"
-#include "iresearch/formats/csv_encoder.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "server/shell/state.hpp"
+#include "server/session/result/box_renderer.hpp"
+#include "server/shell/highlight.hpp"
+#include "server/database/logging/log_storage.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/hash.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
+#include "server/formats/csv/encoder.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_replace.h>

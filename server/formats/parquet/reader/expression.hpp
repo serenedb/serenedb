@@ -10,15 +10,15 @@
 
 #include <stdint.h>
 
-#include "iresearch/parquet/column_reader.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 #include <memory>
 #include <vector>
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/parquet/parquet_column_schema.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/formats/parquet/column_schema.hpp"
 
 namespace duckdb_parquet {
 struct ColumnChunk;

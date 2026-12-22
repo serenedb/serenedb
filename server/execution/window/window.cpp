@@ -1,16 +1,16 @@
-#include "iresearch/execution/operator/aggregate/physical_window.hpp"
+#include "server/execution/window/window.hpp"
 
-#include "iresearch/common/sorting/sort_strategy.hpp"
-#include "iresearch/common/types/row/tuple_data_collection.hpp"
-#include "iresearch/common/types/row/tuple_data_iterator.hpp"
-#include "iresearch/function/window/window_aggregate_function.hpp"
-#include "iresearch/function/window/window_executor.hpp"
-#include "iresearch/function/window/window_shared_expressions.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "server/execution/sort/strategy.hpp"
+#include "server/execution/collection/tuple_data_collection.hpp"
+#include "server/execution/collection/tuple_data_iterator.hpp"
+#include "server/function/window/aggregate_function.hpp"
+#include "server/function/window/executor.hpp"
+#include "server/function/window/shared_expressions.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/window.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>

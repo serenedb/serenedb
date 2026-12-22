@@ -1,9 +1,9 @@
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/vector_operations/binary_executor.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
 

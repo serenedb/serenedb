@@ -1,8 +1,8 @@
-#include "iresearch/planner/operator/logical_explain.hpp"
-#include "iresearch/planner/logical_plan_sql_exporter.hpp"
-#include "iresearch/planner/operator/logical_column_data_get.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
+#include "server/planner/operator/explain.hpp"
+#include "server/planner/sql_export/plan_exporter.hpp"
+#include "server/planner/operator/column_data_get.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 
 #include <absl/strings/str_cat.h>
 

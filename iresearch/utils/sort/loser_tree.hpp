@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <vector>
 #include "iresearch/utils/shared.hpp"
 

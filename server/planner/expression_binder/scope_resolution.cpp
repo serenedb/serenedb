@@ -1,15 +1,15 @@
-#include "iresearch/planner/expression_binder.hpp"
+#include "server/planner/expression_binder.hpp"
 
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/lambda_expression.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/column_qualifier.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/lambda.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/column_qualifier.hpp"
 
 #include <absl/strings/str_split.h>
 

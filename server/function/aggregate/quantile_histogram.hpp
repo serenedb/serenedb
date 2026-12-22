@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include <vector>
 
 #include <type_traits>

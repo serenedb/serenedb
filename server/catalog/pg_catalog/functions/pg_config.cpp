@@ -25,10 +25,10 @@
 #include <string>
 #include <string_view>
 
-#include "pg/catalog/tables/tables.h"
-#include "pg/version.h"
+#include "server/catalog/system/array_table.hpp"
+#include "server/app/version.hpp"
 #include "server/utils/build.h"
-#include "server/utils/build_info.h"
+#include "server/app/build_info.hpp"
 #include "server/utils/build_options.h"
 
 namespace sdb::pg {

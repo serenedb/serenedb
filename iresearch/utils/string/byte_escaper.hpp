@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/read_within_page.hpp"
-#include "iresearch/formats/csv_simd.hpp"
+#include "iresearch/utils/bits/read_within_page.hpp"
+#include "iresearch/utils/bits/csv_simd.hpp"
 
 #include <array>
 #include <bit>

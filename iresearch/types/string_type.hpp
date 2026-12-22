@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/char_traits_u8.hpp"
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/read_within_page.hpp"
-#include "iresearch/common/types/hash.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
+#include "iresearch/utils/string/char_traits_u8.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/bits/read_within_page.hpp"
+#include "iresearch/types/hash.hpp"
 
 #include <absl/base/attributes.h>
 #include <absl/base/internal/endian.h>

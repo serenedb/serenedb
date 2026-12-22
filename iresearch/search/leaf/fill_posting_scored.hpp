@@ -22,9 +22,9 @@
 
 #include <utility>
 
-#include "iresearch/search/detail/plain_scored.hpp"
-#include "iresearch/search/detail/posting_window_scored.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/search/leaf/plain_scored.hpp"
+#include "iresearch/search/leaf/posting_window_scored.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 
 namespace irs::detail {

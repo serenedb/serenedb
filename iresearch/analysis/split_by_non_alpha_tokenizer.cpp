@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "split_by_non_alpha_tokenizer.hpp"
+#include "iresearch/analysis/split_by_non_alpha_tokenizer.hpp"
 
-#include "iresearch/analysis/text/words/split_fill.hpp"
+#include "iresearch/analysis/segment/split_fill.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 
 namespace irs::analysis {

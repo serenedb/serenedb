@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/enums/task_scheduler_type.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/parallel/task_scheduler_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 
 #include <functional>
 

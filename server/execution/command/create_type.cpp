@@ -1,11 +1,11 @@
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/execution/operator/schema/physical_create_type.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "server/execution/command/create_type.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/common/string_map_set.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/catalog/entry/type.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
 
 namespace duckdb {
 

@@ -1,12 +1,12 @@
-#include "iresearch/parser/expression/lambda_expression.hpp"
+#include "server/parser/expression/lambda.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/types/hash.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/function.hpp"
 
 namespace duckdb {
 

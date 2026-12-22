@@ -1,9 +1,9 @@
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/function/cast/vector_cast_helpers.hpp"
-#include "iresearch/common/types/bignum.hpp"
-#include "iresearch/common/bignum.hpp"
-#include "iresearch/common/bit_utils.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/bignum.hpp"
+#include "iresearch/types/bignum_t.hpp"
+#include "iresearch/utils/bits/count_zeros.hpp"
 
 namespace duckdb {
 

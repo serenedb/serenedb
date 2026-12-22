@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/planner/logical_operator.hpp>
+#include "server/session/client_context.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace sdb::connector {
 

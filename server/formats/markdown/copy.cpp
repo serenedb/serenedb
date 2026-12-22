@@ -1,24 +1,24 @@
-#include "iresearch/markdown/markdown_copy.hpp"
+#include "server/formats/markdown/copy.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/markdown/markdown_utils.hpp"
-#include "iresearch/markdown/md_block_vocabulary.hpp"
-#include "iresearch/markdown/md_block_functions.hpp"
-#include "iresearch/markdown/markdown_types.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/uuid.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/formats/copy_options.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/parsed_data/copy_info.hpp"
+#include "server/formats/markdown/utils.hpp"
+#include "server/function/scalar/markdown/block_vocabulary.hpp"
+#include "server/function/scalar/markdown/block_functions.hpp"
+#include "server/formats/markdown/types.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/formats/copy/options.hpp"
+#include "server/session/client_context.hpp"
+#include "server/parser/parsed_data/copy_info.hpp"
 
 namespace duckdb {
 

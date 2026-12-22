@@ -21,9 +21,9 @@
 #pragma once
 
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::detail {
 

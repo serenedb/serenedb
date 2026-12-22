@@ -10,15 +10,15 @@
 
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/optimizer/join_order/join_relation_set.hpp"
-#include "iresearch/optimizer/join_order/cardinality_estimator.hpp"
-#include "iresearch/optimizer/join_order/query_graph.hpp"
-#include "iresearch/optimizer/join_order/join_node.hpp"
-#include "iresearch/optimizer/join_order/cost_model.hpp"
-#include "iresearch/parser/expression_map.hpp"
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/logical_operator_visitor.hpp"
+#include "server/optimizer/join_order/join_relation_set.hpp"
+#include "server/optimizer/join_order/cardinality_estimator.hpp"
+#include "server/optimizer/join_order/query_graph.hpp"
+#include "server/optimizer/join_order/join_node.hpp"
+#include "server/optimizer/join_order/cost_model.hpp"
+#include "server/parser/expression_map.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/operator/visitor.hpp"
 
 #include <functional>
 

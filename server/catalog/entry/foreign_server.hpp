@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <iresearch/catalog/catalog_entry.hpp>
-#include <iresearch/catalog/role_graph.hpp>
-#include <iresearch/common/case_insensitive_map.hpp>
-#include <iresearch/common/enums/on_create_conflict.hpp>
-#include <iresearch/parser/parsed_data/create_foreign_server_info.hpp>
-#include <iresearch/storage/storage_extension.hpp>
+#include "server/catalog/entry.hpp"
+#include "server/catalog/role_graph.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/catalog/on_create_conflict.hpp"
+#include "server/parser/parsed_data/create_foreign_server_info.hpp"
+#include "server/catalog/storage_extension.hpp"
 #include <string>
 
 namespace sdb::catalog {

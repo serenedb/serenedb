@@ -1,4 +1,4 @@
-#include "iresearch/common/column_index.hpp"
+#include "iresearch/types/column_index.hpp"
 
 #include <absl/strings/str_cat.h>
 

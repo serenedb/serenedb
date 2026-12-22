@@ -25,8 +25,8 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/utils/regexp_utils.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/automaton/regexp_utils.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include "re2/re2.h"
 
 namespace irs {

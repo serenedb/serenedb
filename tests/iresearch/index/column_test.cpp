@@ -38,21 +38,21 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/types.hpp>
-#include <iresearch/utils/string.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/writer.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index_dir.hpp"
-#include "tests_shared.hpp"
-#include "utils/write_helpers.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/utils/write_helpers.hpp"
 
 namespace {
 

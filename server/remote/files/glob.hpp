@@ -22,10 +22,10 @@
 
 #include <exception>
 #include <functional>
-#include <iresearch/common/file_opener.hpp>
-#include <iresearch/common/multi_file/multi_file_list.hpp>
-#include <iresearch/common/open_file_info.hpp>
-#include <iresearch/httpfs/store.hpp>
+#include "iresearch/io/files/opener.hpp"
+#include "server/formats/multi_file/list.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
+#include "server/remote/files/store.hpp"
 #include <memory>
 #include <optional>
 #include <string>

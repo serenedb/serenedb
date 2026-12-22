@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/pg/client.hpp"
-#include "iresearch/postgres/postgres_version.hpp"
-#include "iresearch/main/secret/secret_manager.hpp"
+#include "server/database/engine.hpp"
+#include "server/session/client_context.hpp"
+#include "server/network/pg/client.hpp"
+#include "server/remote/postgres/version.hpp"
+#include "server/catalog/secret/manager.hpp"
 
 namespace irs::pg {
 struct RemoteType;

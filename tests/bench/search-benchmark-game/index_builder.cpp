@@ -26,19 +26,19 @@
 
 #include <atomic>
 #include <cstdio>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_list.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/index_utils.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment/list.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/index/compaction_policy.hpp"
 #include <memory>
 #include <optional>
 #include <thread>
 #include <vector>
 
-#include "host.hpp"
+#include "tests/iresearch/host.hpp"
 
 namespace bench {
 

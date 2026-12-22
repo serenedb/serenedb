@@ -1,8 +1,8 @@
-#include "iresearch/planner/operator/logical_merge_into.hpp"
+#include "server/planner/operator/merge_into.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
+#include "server/planner/binder.hpp"
 
 namespace duckdb {
 

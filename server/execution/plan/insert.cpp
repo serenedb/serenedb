@@ -1,13 +1,13 @@
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_insert.hpp"
-#include "iresearch/main/config.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/insert.hpp"
+#include "server/database/config.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/execution/operator/projection/physical_projection.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/catalog/catalog.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/execution/projection/projection.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/catalog/catalog.hpp"
 
 namespace duckdb {
 

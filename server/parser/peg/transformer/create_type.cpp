@@ -1,9 +1,9 @@
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/parser/expression/type_expression.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/parsed_data/create_type_info.hpp"
-#include "iresearch/parser/unbound_type.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "server/parser/expression/type.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/parsed_data/create_type_info.hpp"
+#include "server/parser/unbound_type.hpp"
 
 namespace duckdb {
 

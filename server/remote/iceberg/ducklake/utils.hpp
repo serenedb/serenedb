@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/common/constants.hpp"
+#include "iresearch/utils/constants.hpp"
 #include <string>
-#include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
+#include "server/remote/iceberg/metadata/column_definition.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

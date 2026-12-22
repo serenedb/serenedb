@@ -19,16 +19,16 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/norm.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/scorers/raw_tf.hpp>
-#include <iresearch/search/scorers/scorer.hpp>
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/norm.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/scorers/raw_tf.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
 #include <map>
 
-#include "filter_test_case_base.hpp"
-#include "index/index_tests.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

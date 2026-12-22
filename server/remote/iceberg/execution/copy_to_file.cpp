@@ -1,13 +1,13 @@
-#include "iresearch/iceberg/execution/operator/iceberg_copy_to_file.hpp"
+#include "server/remote/iceberg/execution/copy_to_file.hpp"
 
 #include <absl/synchronization/mutex.h>
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
 
-#include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
-#include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
-#include "iresearch/iceberg/execution/operator/iceberg_insert.hpp"
+#include "server/remote/iceberg/catalog/schema_entry.hpp"
+#include "server/remote/iceberg/catalog/table_schema_version.hpp"
+#include "server/remote/iceberg/catalog/catalog.hpp"
+#include "server/remote/iceberg/execution/insert.hpp"
 
 namespace duckdb {
 

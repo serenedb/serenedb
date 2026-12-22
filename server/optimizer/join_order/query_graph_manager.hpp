@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/reference_map.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
 #include <vector>
-#include "iresearch/optimizer/join_order/join_node.hpp"
-#include "iresearch/optimizer/join_order/join_predicate.hpp"
-#include "iresearch/optimizer/join_order/join_relation_set.hpp"
-#include "iresearch/optimizer/join_order/query_graph.hpp"
-#include "iresearch/optimizer/join_order/relation_manager.hpp"
-#include "iresearch/optimizer/join_order/join_order_operator.hpp"
+#include "server/optimizer/join_order/join_node.hpp"
+#include "server/optimizer/join_order/join_predicate.hpp"
+#include "server/optimizer/join_order/join_relation_set.hpp"
+#include "server/optimizer/join_order/query_graph.hpp"
+#include "server/optimizer/join_order/relation_manager.hpp"
+#include "server/optimizer/join_order/operator.hpp"
 
 namespace duckdb {
 

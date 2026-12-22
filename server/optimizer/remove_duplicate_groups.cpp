@@ -1,13 +1,13 @@
-#include "iresearch/optimizer/remove_duplicate_groups.hpp"
+#include "server/optimizer/remove_duplicate_groups.hpp"
 
-#include "iresearch/common/type_visitor.hpp"
-#include "iresearch/optimizer/column_binding_replacer.hpp"
-#include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/logical_aggregate.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
+#include "server/optimizer/optimizer.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/projection.hpp"
 
 namespace duckdb {
 

@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/operator/subtract.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/operator/subtract.hpp"
 
 namespace duckdb {
 

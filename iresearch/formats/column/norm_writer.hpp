@@ -22,12 +22,12 @@
 
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/serializer/write_stream.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
 #include <limits>
 #include <span>
 #include <vector>
 
-#include "iresearch/types.hpp"
+#include "iresearch/utils/basic_types.hpp"
 
 namespace irs {
 

@@ -1,6 +1,6 @@
-#include "iresearch/iceberg/iceberg_options.hpp"
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "server/remote/iceberg/options.hpp"
+#include "server/remote/iceberg/utils.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 #include <absl/strings/ascii.h>
 

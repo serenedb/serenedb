@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/time_point.hpp"
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/system/time_point.hpp"
+#include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
 

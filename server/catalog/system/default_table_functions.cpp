@@ -1,11 +1,11 @@
-#include "iresearch/catalog/default/default_table_functions.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/catalog/catalog_entry/table_macro_catalog_entry.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/parsed_data/create_macro_info.hpp"
-#include "iresearch/function/table_macro_function.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/catalog/system/default_table_functions.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/catalog/entry/table_macro.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/parsed_data/create_macro_info.hpp"
+#include "server/function/table_macro_function.hpp"
+#include "server/session/client_context.hpp"
 
 #include <absl/strings/ascii.h>
 

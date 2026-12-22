@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/constants.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/bits/bswap.hpp"
+#include "iresearch/utils/constants.hpp"
 
 #include <functional>
 #include <memory>

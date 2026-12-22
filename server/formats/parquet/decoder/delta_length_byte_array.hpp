@@ -10,11 +10,11 @@
 
 #include <stdint.h>
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/parquet/parquet_dbp_decoder.hpp"
-#include "iresearch/parquet/resizable_buffer.hpp"
+#include "server/database/engine.hpp"
+#include "server/formats/parquet/encoding/dbp_decoder.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
 #include <memory>
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
 class ColumnReader;

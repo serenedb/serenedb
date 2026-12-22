@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/common/serializer/deserializer.hpp>
-#include <iresearch/common/serializer/serializer.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/serializer.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
 

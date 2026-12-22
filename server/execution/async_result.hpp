@@ -10,9 +10,9 @@
 
 #include <memory>
 #include <vector>
-#include "iresearch/common/enums/operator_result_type.hpp"
-#include "iresearch/common/enums/task_scheduler_type.hpp"
-#include "iresearch/execution/physical_table_scan_enum.hpp"
+#include "iresearch/parallel/operator_result_type.hpp"
+#include "iresearch/parallel/task_scheduler_type.hpp"
+#include "iresearch/parallel/scan_execution_strategy.hpp"
 
 namespace duckdb {
 

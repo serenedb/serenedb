@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/common/optionally_owned_ptr.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "iresearch/utils/memory/optionally_owned_ptr.hpp"
 
 namespace duckdb {
 

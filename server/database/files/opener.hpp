@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/file_opener.hpp"
-#include "iresearch/common/local_file_system.hpp"
-#include "iresearch/common/opener_file_system.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/logging/log_manager.hpp"
+#include "iresearch/io/files/opener.hpp"
+#include "iresearch/io/files/local_file_system.hpp"
+#include "server/database/files/opener_file_system.hpp"
+#include "server/database/config.hpp"
+#include "server/database/database.hpp"
+#include "server/database/logging/log_manager.hpp"
 
 namespace duckdb {
 class DatabaseInstance;

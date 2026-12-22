@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "docs/docs_shell_backend.h"
+#include "server/app/docs/shell_backend.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -32,14 +32,14 @@
 #include <algorithm>
 #include <exception>
 #include <initializer_list>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/logging/log_manager.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/markdown/markdown_utils.hpp>
-#include <iresearch/shell/shell_docs.hpp>
-#include <iresearch/utils/log.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/database/logging/log_manager.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "server/formats/markdown/utils.hpp"
+#include "server/shell/docs.hpp"
+#include "iresearch/utils/log/log.hpp"
 #include <iterator>
 #include <map>
 #include <memory>
@@ -52,10 +52,10 @@
 #include <utility>
 #include <vector>
 
-#include "connector/functions/markdown_render.h"
-#include "docs/docs_functions.h"
-#include "docs/docs_index_data.h"
-#include "docs/docs_search.h"
+#include "server/function/scalar/markdown/render.hpp"
+#include "server/catalog/sdb/functions/docs.hpp"
+#include "server/app/docs/index_data.hpp"
+#include "server/app/docs/search.hpp"
 
 namespace sdb::docs {
 namespace {

@@ -1,7 +1,7 @@
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/planner/operator/logical_pragma.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/planner/operator/pragma.hpp"
 
-#include "iresearch/execution/operator/helper/physical_pragma.hpp"
+#include "server/execution/command/pragma.hpp"
 namespace duckdb {
 
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalPragma &op) {

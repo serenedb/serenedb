@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/iceberg/core/expression/iceberg_predicate_stats.hpp"
+#include "server/remote/iceberg/expression/predicate_stats.hpp"
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/iceberg/function/ducklake/ducklake_column.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/remote/iceberg/ducklake/column.hpp"
 
 namespace duckdb {
 

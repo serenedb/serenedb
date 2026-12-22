@@ -24,25 +24,25 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/analysis/solr_synonyms_tokenizer.hpp>
-#include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/parser/query_parser.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/levenshtein_filter.hpp>
-#include <iresearch/search/filters/phrase_filter.hpp>
-#include <iresearch/search/filters/prefix_filter.hpp>
-#include <iresearch/search/filters/range_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/filters/wildcard_filter.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/analysis/solr_synonyms_tokenizer.hpp"
+#include "iresearch/analysis/text_tokenizer.hpp"
+#include "iresearch/search/parser/query_parser.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/levenshtein.hpp"
+#include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/range.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/filters/wildcard.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
 
-#include "test_resources.hpp"
+#include "tests/iresearch/test_resources.hpp"
 
 namespace {
 

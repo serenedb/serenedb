@@ -1,4 +1,4 @@
-#include "iresearch/iceberg/function/ducklake/ducklake_partition_column.hpp"
+#include "server/remote/iceberg/ducklake/partition_column.hpp"
 
 #include <absl/strings/str_cat.h>
 

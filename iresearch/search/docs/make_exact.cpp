@@ -20,7 +20,7 @@
 
 #include <memory>
 
-#include "iresearch/search/detail/exact_scan.hpp"
+#include "iresearch/search/ann/exact_scan.hpp"
 #include "iresearch/search/docs/family.hpp"
 #include "iresearch/search/docs/make.hpp"
 

@@ -3,10 +3,10 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/synchronization/mutex.h>
 
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/transaction/transaction_manager.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/transaction/manager.hpp"
 
 namespace dbconnector {
 namespace storage {

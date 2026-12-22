@@ -20,9 +20,9 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/analysis/text/dict/stem_cache.hpp>
-#include <iresearch/analysis/text/term_view.hpp>
-#include <iresearch/utils/snowball_stemmer.hpp>
+#include "iresearch/analysis/dict/stem_cache.hpp"
+#include "iresearch/utils/string/term_view.hpp"
+#include "iresearch/analysis/snowball_stemmer.hpp"
 #include <optional>
 #include <string>
 #include <string_view>

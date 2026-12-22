@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/storage_compatibility.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/winapi.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/serializer/storage_compatibility.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/utils/system/winapi.hpp"
 
 namespace duckdb {
 class Allocator;

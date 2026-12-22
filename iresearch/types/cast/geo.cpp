@@ -1,9 +1,9 @@
-#include "iresearch/common/types/geometry.hpp"
-#include "iresearch/common/types/geometry_crs.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/function/cast/vector_cast_helpers.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/error_data.hpp"
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/data.hpp"
 
 #include <absl/strings/str_cat.h>
 

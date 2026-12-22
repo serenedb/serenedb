@@ -1,11 +1,11 @@
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/permissions.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/parser/statement/checkpoint_statement.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/operator/logical_checkpoint.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/permissions.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/manager.hpp"
+#include "server/parser/statement/checkpoint.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/operator/checkpoint.hpp"
 
 namespace duckdb {
 

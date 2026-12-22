@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/storage/versions/storage_version.hpp>
+#include "iresearch/utils/serializer/storage_version.hpp"
 #include <string_view>
 #include <utility>
 

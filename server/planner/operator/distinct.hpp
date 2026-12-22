@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/planner/group_limit.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/bound_result_modifier.hpp"
+#include "server/planner/group_limit.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/result_modifier.hpp"
 
 namespace duckdb {
 

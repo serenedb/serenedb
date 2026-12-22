@@ -25,14 +25,14 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include <optional>
 #include <string>
 #include <string_view>
 
-#include "replication/pg_replication_client.h"
+#include "server/replication/client.hpp"
 
 namespace sdb {
 namespace replication {

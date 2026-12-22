@@ -1,7 +1,7 @@
 #include "iresearch/core_functions/scalar/operators_functions.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/types/bit.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/types/cast_helpers.hpp"
+#include "iresearch/types/bit.hpp"
 
 namespace duckdb {
 template <class OP>

@@ -18,20 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/hnsw/hnsw_graph.hpp"
+#include "iresearch/formats/hnsw/graph.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/random/distributions.h>
 
 #include <cmath>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
 #include <iterator>
 #include <string_view>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {

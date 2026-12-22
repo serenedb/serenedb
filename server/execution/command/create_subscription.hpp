@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/parser/parsed_data/create_subscription_info.hpp"
+#include "server/execution/operator.hpp"
+#include "server/parser/parsed_data/create_subscription_info.hpp"
 
 namespace duckdb {
 

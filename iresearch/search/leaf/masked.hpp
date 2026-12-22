@@ -25,9 +25,9 @@
 
 #include "iresearch/formats/posting/block_io.hpp"
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

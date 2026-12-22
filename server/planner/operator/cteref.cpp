@@ -1,6 +1,6 @@
-#include "iresearch/planner/operator/logical_cteref.hpp"
+#include "server/planner/operator/cteref.hpp"
 
-#include "iresearch/main/config.hpp"
+#include "server/database/config.hpp"
 
 #include <absl/strings/str_cat.h>
 

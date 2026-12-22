@@ -1,5 +1,5 @@
-#include "iresearch/planner/expression_binder/constant_binder.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
+#include "server/planner/expression_binder/constant.hpp"
+#include "server/parser/expression/columnref.hpp"
 
 #include <absl/strings/str_cat.h>
 

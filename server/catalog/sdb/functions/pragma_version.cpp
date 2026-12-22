@@ -1,7 +1,7 @@
-#include "iresearch/function/table/listing_function.hpp"
-#include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/common/platform.hpp"
+#include "server/function/table/listing_function.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
+#include "server/database/database.hpp"
+#include "iresearch/utils/system/platform.hpp"
 
 #include <cstdint>
 

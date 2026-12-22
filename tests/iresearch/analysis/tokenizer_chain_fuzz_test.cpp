@@ -19,10 +19,10 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <iresearch/analysis/pipeline_tokenizer.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/analysis/union_tokenizer.hpp>
+#include "iresearch/analysis/pipeline_tokenizer.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/analysis/union_tokenizer.hpp"
 #include <memory>
 #include <optional>
 #include <random>
@@ -30,13 +30,13 @@
 #include <string>
 #include <vector>
 
-#include "bound_config.hpp"
-#include "pipeline_reference.hpp"
-#include "tests_shared.hpp"
-#include "tokenizer_fuzz_checks.hpp"
-#include "tokenizer_fuzz_corpus.hpp"
-#include "tokenizer_fuzz_mutator.hpp"
-#include "tokenizer_fuzz_specs.hpp"
+#include "tests/iresearch/bound_config.hpp"
+#include "tests/iresearch/analysis/pipeline_reference.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_checks.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_corpus.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_mutator.hpp"
+#include "tests/iresearch/analysis/tokenizer_fuzz_specs.hpp"
 
 namespace {
 

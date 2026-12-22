@@ -23,13 +23,13 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/file_opener.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/httpfs/store.hpp>
-#include <iresearch/main/client_context_state.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/io/files/opener.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/remote/files/store.hpp"
+#include "server/session/client_context_state.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include <memory>
 #include <string>
 

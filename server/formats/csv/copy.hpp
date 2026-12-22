@@ -20,18 +20,18 @@
 
 #pragma once
 
-#include <iresearch/common/identifier.hpp>
-#include <iresearch/formats/copy_options.hpp>
-#include <iresearch/formats/copy_rows_writer.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/pg/serialize.hpp>
+#include "iresearch/types/identifier.hpp"
+#include "server/formats/copy/options.hpp"
+#include "server/formats/copy/rows_writer.hpp"
+#include "server/database/database.hpp"
+#include "server/formats/values/serialize.hpp"
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "connector/copy_options.h"
-#include "server/utils/message_buffer.h"
+#include "server/formats/copy/bind_options.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace sdb::connector {
 

@@ -1,12 +1,12 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "iresearch/core_functions/scalar/ascii_translate.hpp"
+#include "server/function/scalar/string/ascii_translate.hpp"
 
 #include <array>
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/vector_operations/ternary_executor.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/executor/ternary.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <absl/container/flat_hash_map.h>
 

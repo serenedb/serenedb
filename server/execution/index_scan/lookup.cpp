@@ -20,20 +20,20 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/index/index_source.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/planner/operator/logical_get.hpp>
-#include <iresearch/utils/settings.hpp>
+#include "server/execution/index_scan/source/index_source.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/session/settings/read.hpp"
 
-#include "connector/column_id.h"
-#include "connector/index_source_factory.h"
-#include "connector/row_position.h"
-#include "connector/scan/scan_bind.h"
-#include "connector/scan/scan_function.h"
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
-#include "connector/view_fast_path.h"
-#include "query/config.h"
+#include "server/catalog/column_id.hpp"
+#include "server/execution/index_scan/source/factory.hpp"
+#include "server/storage/row_position.hpp"
+#include "server/execution/index_scan/bind.hpp"
+#include "server/execution/index_scan/function.hpp"
+#include "server/execution/index_scan/plan.hpp"
+#include "server/execution/index_scan/state.hpp"
+#include "server/planner/index/view_fast_path.hpp"
+#include "server/session/settings/config.hpp"
 
 namespace sdb::connector {
 namespace {

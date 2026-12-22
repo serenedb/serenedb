@@ -25,10 +25,10 @@
 #include <optional>
 #include <string>
 
-#include "catalog/boot.h"
-#include "catalog/database_directory.h"
-#include "search/engine.h"
-#include "server/utils/lockfile.h"
+#include "server/catalog/store/boot.hpp"
+#include "server/catalog/store/database_directory.hpp"
+#include "server/storage/engine.hpp"
+#include "server/app/lockfile.hpp"
 
 namespace irs {
 

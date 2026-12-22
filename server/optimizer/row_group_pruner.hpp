@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/operator/logical_order.hpp"
-#include "iresearch/storage/table/scan_state.hpp"
+#include "server/execution/join/filter_pushdown.hpp"
+#include "server/function/table_function.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/operator/order.hpp"
+#include "server/execution/scan/state.hpp"
 
-#include "iresearch/storage/table/row_group_order_options.hpp"
+#include "server/execution/scan/row_group_order_options.hpp"
 
 namespace duckdb {
 class ClientContext;

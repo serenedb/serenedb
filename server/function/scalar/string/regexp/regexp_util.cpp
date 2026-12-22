@@ -1,8 +1,8 @@
-#include "iresearch/function/scalar/regexp.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "server/function/scalar/string/regexp.hpp"
+#include "server/execution/expression/executor.hpp"
 #include "re2/re2.h"
 #include "re2/stringpiece.h"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 #include <absl/strings/str_cat.h>
 

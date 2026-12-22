@@ -1,14 +1,14 @@
 #pragma once
 
-#include "iresearch/function/function.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "server/function/function.hpp"
+#include "server/execution/expression/executor.hpp"
 
-#include "iresearch/common/types/geometry.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/storage/statistics/geometry_stats.hpp"
+#include "iresearch/types/geometry.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/geometry.hpp"
 
 namespace duckdb {
 

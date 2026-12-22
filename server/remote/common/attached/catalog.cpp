@@ -1,6 +1,6 @@
-#include "iresearch/database_connector/attached/attached_catalog.hpp"
+#include "server/remote/common/attached/catalog.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
+#include "server/catalog/catalog.hpp"
 
 namespace dbconnector {
 namespace attached {

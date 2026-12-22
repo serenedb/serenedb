@@ -18,19 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/store_layout.h"
+#include "server/storage/store_layout.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/formats/column/codecs/codec_type.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
 
-#include "catalog/transaction.h"
-#include "connector/column_id.h"
-#include "pg/connection_context.h"
-#include "search/store.h"
-#include "search/writes.h"
+#include "server/catalog/store/transaction.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/storage/store.hpp"
+#include "server/storage/writes.hpp"
 
 namespace sdb::search {
 namespace {

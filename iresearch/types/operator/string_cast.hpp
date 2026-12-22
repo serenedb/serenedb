@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/timestamp.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/timestamp.hpp"
 
 namespace duckdb {
 

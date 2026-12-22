@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/parser/peg/ast/generated_column_definition.hpp"
+#include "server/parser/peg/ast/generated_column_definition.hpp"
 
 namespace duckdb {
 struct CreateTableColumnElement {

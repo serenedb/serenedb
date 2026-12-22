@@ -1,6 +1,6 @@
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/arrow/arrow_appender.hpp"
-#include "iresearch/common/arrow/appender/union_data.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "server/formats/arrow/appender.hpp"
+#include "server/formats/arrow/appender/union_data.hpp"
 
 namespace duckdb {
 

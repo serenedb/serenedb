@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 

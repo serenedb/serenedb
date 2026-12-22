@@ -1,7 +1,7 @@
-#include "iresearch/common/types/variant.hpp"
-#include "iresearch/function/cast/variant/variant_json_writer.hpp"
+#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/types/cast/variant/json_writer.hpp"
 #include "iresearch/function/scalar/variant_functions.hpp"
-#include "iresearch/function/scalar/variant_path_function.hpp"
+#include "server/function/scalar/variant/path_function.hpp"
 
 namespace duckdb {
 

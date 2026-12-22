@@ -1,5 +1,5 @@
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_update.hpp"
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction.hpp"
+#include "server/remote/iceberg/transaction/update.hpp"
+#include "server/remote/iceberg/transaction/transaction.hpp"
 
 namespace duckdb {
 

@@ -1,22 +1,22 @@
-#include "iresearch/execution/expression_executor.hpp"
+#include "server/execution/expression/executor.hpp"
 
 #include <absl/cleanup/cleanup.h>
 
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/common/vector/array_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/execution_context.hpp"
-#include "iresearch/function/scalar/struct_utils.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/planner/expression/list.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/common/type_visitor.hpp"
-#include "iresearch/function/variant/variant_shredding.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/context.hpp"
+#include "server/function/scalar/struct/utils.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "server/planner/expression/list.hpp"
+#include "server/session/settings/settings.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/types/variant/shredding.hpp"
 
 namespace duckdb {
 

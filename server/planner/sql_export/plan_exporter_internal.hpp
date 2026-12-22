@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/planner/logical_plan_sql_export_context.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/sql_export_helpers.hpp"
-#include "iresearch/parser/query_node/select_node.hpp"
+#include "server/planner/sql_export/context.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/sql_export/helpers.hpp"
+#include "server/parser/query_node/select.hpp"
 
 namespace duckdb {
 

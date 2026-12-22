@@ -1,29 +1,29 @@
 // Spatial
-#include "iresearch/spatial/modules/main/spatial_functions.hpp"
-#include "iresearch/spatial/geometry/geometry_serialization.hpp"
-#include "iresearch/spatial/geometry/vertex.hpp"
-#include "iresearch/spatial/geometry/sgl.hpp"
-#include "iresearch/spatial/spatial_types.hpp"
-#include "iresearch/spatial/util/binary_reader.hpp"
-#include "iresearch/spatial/util/function_builder.hpp"
-#include "iresearch/spatial/util/geometry_predicate_stats.hpp"
-#include "iresearch/spatial/util/math.hpp"
+#include "server/function/spatial/functions.hpp"
+#include "server/function/spatial/geometry/serialization.hpp"
+#include "server/function/spatial/geometry/vertex.hpp"
+#include "server/function/spatial/geometry/allocator.hpp"
+#include "server/function/spatial/types.hpp"
+#include "server/function/spatial/util/binary_reader.hpp"
+#include "server/function/spatial/util/function_builder.hpp"
+#include "server/function/spatial/util/geometry_predicate_stats.hpp"
+#include "server/function/spatial/util/math.hpp"
 
 // DuckDB
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/types/blob.hpp"
-#include "iresearch/common/vector_operations/generic_executor.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/types/blob.hpp"
+#include "iresearch/vector/executor/generic.hpp"
 
 #include <absl/strings/escaping.h>
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/common/vector_operations/variadic_executor.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/vector/executor/variadic.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
-#include "iresearch/spatial/util/distance_extract.hpp"
-#include "iresearch/spatial/spatial_settings.hpp"
+#include "server/function/spatial/util/distance_extract.hpp"
+#include "server/function/spatial/settings.hpp"
 
 #include <absl/strings/str_cat.h>
 

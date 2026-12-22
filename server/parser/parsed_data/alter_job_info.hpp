@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/catalog/job_schedule.hpp"
-#include "iresearch/parser/parsed_data/alter_info.hpp"
-#include "iresearch/parser/parsed_data/job_schedule_info.hpp"
+#include "server/catalog/job_schedule.hpp"
+#include "server/parser/parsed_data/alter_info.hpp"
+#include "server/parser/parsed_data/job_schedule_info.hpp"
 
 namespace duckdb {
 

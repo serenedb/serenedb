@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/parallel/event.hpp"
+#include "server/execution/pipeline/event.hpp"
 
 namespace duckdb {
 class Executor;

@@ -1,4 +1,4 @@
-#include "iresearch/parser/statement/drop_statement.hpp"
+#include "server/parser/statement/drop.hpp"
 
 namespace duckdb {
 

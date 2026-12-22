@@ -1,9 +1,9 @@
-#include "iresearch/main/buffered_data/simple_buffered_data.hpp"
+#include "server/session/result/simple_buffered_data.hpp"
 #include <vector>
-#include "iresearch/execution/executor.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/query_result.hpp"
-#include "iresearch/common/helper.hpp"
+#include "server/execution/pipeline/executor.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/result/query_result.hpp"
+#include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
 

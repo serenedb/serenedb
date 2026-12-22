@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/column/column_data_collection_segment.hpp"
-#include "iresearch/common/types/column/column_data_scan_states.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/collection/column_data_collection_segment.hpp"
+#include "server/execution/collection/column_data_scan_states.hpp"
 
 namespace duckdb {
 

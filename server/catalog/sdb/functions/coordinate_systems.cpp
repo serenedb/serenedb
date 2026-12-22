@@ -1,5 +1,5 @@
-#include "iresearch/catalog/catalog_entry/coordinate_system_catalog_entry.hpp"
-#include "iresearch/function/table/catalog_listing.hpp"
+#include "server/catalog/entry/coordinate_system.hpp"
+#include "server/function/table/catalog_listing.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {

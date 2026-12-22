@@ -26,18 +26,18 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/serializer/read_stream.hpp>
+#include "iresearch/utils/serializer/read_stream.hpp"
 #include <memory>
 #include <roaring/roaring.hh>
 #include <span>
 #include <vector>
 
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

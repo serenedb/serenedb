@@ -1,9 +1,9 @@
-#include "iresearch/catalog/permissions.hpp"
-#include "iresearch/function/table/listing_function.hpp"
-#include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/settings.hpp"
+#include "server/catalog/permissions.hpp"
+#include "server/function/table/listing_function.hpp"
+#include "server/catalog/sdb/functions/system_functions.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/config.hpp"
+#include "server/session/settings/settings.hpp"
 
 #include <absl/algorithm/container.h>
 #include <magic_enum/magic_enum.hpp>

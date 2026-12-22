@@ -1,11 +1,11 @@
-#include "iresearch/common/types/variant/parquet_variant_iterator.hpp"
-#include "iresearch/parquet/reader/variant_column_reader.hpp"
+#include "server/formats/parquet/variant_iterator.hpp"
+#include "server/formats/parquet/reader/variant.hpp"
 
-#include "iresearch/common/types/variant/variant_builder.hpp"
-#include "iresearch/function/variant/variant_shredding.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/types/variant/builder.hpp"
+#include "iresearch/types/variant/shredding.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/flat.hpp"
 
 #include <cstring>
 

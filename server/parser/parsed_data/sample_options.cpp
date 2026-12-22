@@ -1,4 +1,4 @@
-#include "iresearch/parser/parsed_data/sample_options.hpp"
+#include "server/parser/parsed_data/sample_options.hpp"
 #include <string>
 
 namespace duckdb {

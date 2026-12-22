@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/types/list_segment.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/function/aggregate_function.hpp"
+#include "server/function/aggregate/list_segment.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/function/aggregate_function.hpp"
 
 namespace duckdb {
 

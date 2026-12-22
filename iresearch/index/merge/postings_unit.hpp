@@ -29,15 +29,15 @@
 
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/index/index_meta.hpp"
+#include "iresearch/formats/index/meta.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/field_meta.hpp"
-#include "iresearch/index/index_features.hpp"
+#include "iresearch/index/features.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
-#include "iresearch/index/merge/merge_progress.hpp"
+#include "iresearch/index/merge/progress.hpp"
 #include "iresearch/index/merge/merged_terms.hpp"
 #include "iresearch/index/merge/term_split.hpp"
-#include "iresearch/types.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs {

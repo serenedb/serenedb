@@ -1,8 +1,8 @@
-#include "iresearch/optimizer/relation_statistics/relation_statistics_extractor.hpp"
+#include "server/optimizer/relation_statistics/extractor.hpp"
 
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
-#include "iresearch/planner/operator/logical_cteref.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "server/optimizer/relation_statistics/helper.hpp"
+#include "server/planner/operator/cteref.hpp"
 
 namespace duckdb {
 

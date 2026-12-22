@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/multi_file/multi_file_options.hpp"
-#include "iresearch/common/extra_operator_info.hpp"
-#include "iresearch/common/open_file_info.hpp"
-#include "iresearch/common/column_index.hpp"
-#include "iresearch/common/table_index.hpp"
-#include "iresearch/common/enums/file_glob_options.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/formats/multi_file/options.hpp"
+#include "server/planner/extra_operator_info.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/types/column_index.hpp"
+#include "server/planner/table_index.hpp"
+#include "server/formats/multi_file/glob_options.hpp"
 
 namespace duckdb {
 class MultiFileList;

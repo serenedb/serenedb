@@ -22,12 +22,12 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/utils/bit_utils.hpp>
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include <span>
 #include <string_view>
 
-#include "catalog/entry/search_table.h"
+#include "server/catalog/entry/search_table.hpp"
 
 namespace sdb::connector {
 

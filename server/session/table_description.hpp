@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/parser/column_definition.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/qualified_name.hpp"
+#include "server/parser/column_definition.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/parser/qualified_name.hpp"
 
 namespace duckdb {
 

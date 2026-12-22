@@ -1,13 +1,13 @@
-#include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/function/cast/cast_statistics.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/cast/statistics.hpp"
 
 #include <array>
 #include <bitset>
 #include <utility>
-#include "iresearch/common/extension_type_info.hpp"
-#include "iresearch/common/type_visitor.hpp"
-#include "iresearch/common/types/type_map.hpp"
-#include "iresearch/function/cast_rules.hpp"
+#include "iresearch/types/extension_type_info.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/types/type_map.hpp"
+#include "iresearch/types/cast/rules.hpp"
 
 namespace duckdb {
 

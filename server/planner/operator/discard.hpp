@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/parser/statement/discard_statement.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "server/parser/statement/discard.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 

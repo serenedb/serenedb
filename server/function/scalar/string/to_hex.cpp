@@ -1,5 +1,5 @@
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
+#include "iresearch/utils/bits/count_zeros.hpp"
+#include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 
 #include <absl/base/internal/endian.h>

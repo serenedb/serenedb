@@ -1,13 +1,13 @@
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/pragma_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/window_function_catalog_entry.hpp"
-#include "iresearch/function/scalar_macro_function.hpp"
-#include "iresearch/function/table/catalog_listing.hpp"
-#include "iresearch/function/table_macro_function.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
+#include "server/catalog/entry/aggregate_function.hpp"
+#include "server/catalog/entry/macro.hpp"
+#include "server/catalog/entry/pragma_function.hpp"
+#include "server/catalog/entry/scalar_function.hpp"
+#include "server/catalog/entry/table_function.hpp"
+#include "server/catalog/entry/window_function.hpp"
+#include "server/function/scalar_macro_function.hpp"
+#include "server/function/table/catalog_listing.hpp"
+#include "server/function/table_macro_function.hpp"
+#include "server/parser/expression/columnref.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

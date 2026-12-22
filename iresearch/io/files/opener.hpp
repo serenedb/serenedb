@@ -9,10 +9,10 @@
 #pragma once
 
 #include <string>
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/logging/logging.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/system/winapi.hpp"
+#include "iresearch/utils/log/logging.hpp"
 
 namespace duckdb {
 

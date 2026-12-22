@@ -22,7 +22,7 @@
 
 #include <string_view>
 
-#include "iresearch/analysis/text/dict/string_table.hpp"
+#include "iresearch/analysis/dict/string_table.hpp"
 
 namespace irs::analysis::dict {
 

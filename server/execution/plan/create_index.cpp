@@ -1,11 +1,11 @@
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/execution/index/index_type.hpp"
-#include "iresearch/main/builtins.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/planner/operator/logical_create_index.hpp"
-#include "iresearch/execution/operator/scan/physical_dummy_scan.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/execution/index/type.hpp"
+#include "server/database/builtins.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
+#include "server/planner/operator/create_index.hpp"
+#include "server/execution/scan/dummy_scan.hpp"
 
 #include <absl/strings/str_cat.h>
 

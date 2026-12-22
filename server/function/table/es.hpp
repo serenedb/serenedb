@@ -22,7 +22,7 @@
 
 #include <array>
 #include <cstddef>
-#include <iresearch/main/database.hpp>
+#include "server/database/database.hpp"
 #include <string>
 #include <string_view>
 #include <vector>

@@ -1,7 +1,7 @@
-#include "iresearch/optimizer/join_order/join_predicate.hpp"
+#include "server/optimizer/join_order/join_predicate.hpp"
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "server/planner/expression/comparison.hpp"
 
 #include <absl/algorithm/container.h>
 

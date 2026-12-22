@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/planner/operator/logical_extension_operator.hpp"
+#include "server/planner/operator/extension_operator.hpp"
 
 namespace duckdb {
 

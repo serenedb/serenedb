@@ -1,13 +1,13 @@
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/execution/reservoir_sample.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/sample/reservoir.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "server/planner/expression/expression.hpp"
 #include <queue>
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 #include <algorithm>
 #include <cstdint>

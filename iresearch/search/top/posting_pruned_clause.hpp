@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include "iresearch/search/detail/masked_leaf.hpp"
-#include "iresearch/search/detail/window.hpp"
+#include "iresearch/search/leaf/masked.hpp"
+#include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/top/pruned_leaf.hpp"
 
 namespace irs::top {

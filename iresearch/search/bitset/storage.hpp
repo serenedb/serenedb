@@ -25,10 +25,10 @@
 #include <cstdlib>
 #include <memory>
 
-#include "iresearch/search/detail/window.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/memory.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/memory/memory.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

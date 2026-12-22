@@ -32,11 +32,11 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/byte_set.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/levenshtein_utils.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/bits/byte_set.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/automaton/levenshtein_utils.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs {
 

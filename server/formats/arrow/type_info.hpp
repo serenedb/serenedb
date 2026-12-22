@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include <vector>
 #include <memory>
-#include "iresearch/function/table/arrow/enum/arrow_type_info_type.hpp"
-#include "iresearch/function/table/arrow/enum/arrow_datetime_type.hpp"
-#include "iresearch/function/table/arrow/enum/arrow_variable_size_type.hpp"
+#include "server/formats/arrow/type_info_type.hpp"
+#include "server/formats/arrow/datetime_type.hpp"
+#include "server/formats/arrow/variable_size_type.hpp"
 #include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {

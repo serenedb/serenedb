@@ -1,11 +1,11 @@
-#include "iresearch/parser/expression/function_expression.hpp"
+#include "server/parser/expression/function.hpp"
 #include "iresearch/function/scalar/system_functions.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/logging/log_manager.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/common/sql_identifier.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/session/client_data.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/database/logging/log_manager.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/types/sql_identifier.hpp"
 
 #include <absl/strings/str_cat.h>
 

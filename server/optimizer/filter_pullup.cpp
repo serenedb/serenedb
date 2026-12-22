@@ -1,18 +1,18 @@
-#include "iresearch/optimizer/filter_pullup.hpp"
+#include "server/optimizer/filter_pullup.hpp"
 
 #include <absl/algorithm/container.h>
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/planner/operator/logical_any_join.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_cross_product.hpp"
-#include "iresearch/planner/operator/logical_join.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
-#include "iresearch/planner/subquery/column_binding_layout.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/visitor.hpp"
+#include "server/planner/operator/any_join.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cross_product.hpp"
+#include "server/planner/operator/join.hpp"
+#include "server/planner/operator/distinct.hpp"
+#include "server/planner/subquery/column_binding_layout.hpp"
 
 namespace duckdb {
 

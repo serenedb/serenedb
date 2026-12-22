@@ -1,18 +1,18 @@
 
-#include "iresearch/arrow/table_function/scan_arrow_ipc.hpp"
-#include "iresearch/arrow/ipc/stream_factory.hpp"
-#include "iresearch/arrow/table_function/arrow_ipc_function_data.hpp"
+#include "server/formats/arrow/scanner/scan_arrow_ipc.hpp"
+#include "server/formats/arrow/ipc/stream_factory.hpp"
+#include "server/formats/arrow/scanner/ipc_function_data.hpp"
 
-#include "iresearch/function/table/arrow.hpp"
+#include "server/formats/arrow/scan.hpp"
 
-#include "iresearch/arrow/ipc/stream_reader/base_stream_reader.hpp"
+#include "server/formats/arrow/ipc/base_stream_reader.hpp"
 
-#include "iresearch/function/function.hpp"
-#include "iresearch/function/table/arrow.hpp"
-#include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/function/built_in_functions.hpp"
+#include "server/function/function.hpp"
+#include "server/formats/arrow/scan.hpp"
+#include "server/formats/arrow/table_schema.hpp"
+#include "server/function/table_function.hpp"
+#include "server/database/config.hpp"
+#include "server/function/built_in_functions.hpp"
 
 namespace duckdb {
 

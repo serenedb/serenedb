@@ -1,6 +1,6 @@
-#include "iresearch/function/table/catalog_listing.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database_manager.hpp"
+#include "server/function/table/catalog_listing.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/database/manager.hpp"
 
 namespace duckdb {
 namespace {

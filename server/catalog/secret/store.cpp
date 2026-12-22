@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/secret_store.h"
+#include "server/catalog/secret/store.hpp"
 
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/main/secret/secret_manager.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/catalog/secret/manager.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <type_traits>
 #include <utility>
 
-#include "catalog/base_catalog.h"
+#include "server/catalog/store/base_catalog.hpp"
 
 namespace sdb::catalog {
 namespace {

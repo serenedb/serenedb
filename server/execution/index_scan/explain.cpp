@@ -22,23 +22,23 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <iresearch/common/multi_file/multi_file_reader.hpp>
-#include <iresearch/common/string_util.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
+#include "server/formats/multi_file/reader.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include <ranges>
 #include <span>
 #include <string_view>
 
-#include "connector/column_id.h"
-#include "connector/functions/vector.h"
-#include "connector/scan/scan_bind.h"
-#include "connector/scan/scan_function.h"
-#include "connector/scan/scan_state.h"
-#include "connector/search_filter_printer.hpp"
-#include "connector/term_dict.h"
-#include "search/scorer_options.h"
+#include "server/catalog/column_id.hpp"
+#include "server/function/scalar/list/vector_function_names.hpp"
+#include "server/execution/index_scan/bind.hpp"
+#include "server/execution/index_scan/function.hpp"
+#include "server/execution/index_scan/state.hpp"
+#include "server/optimizer/search/filter_printer.hpp"
+#include "server/optimizer/search/term_dict.hpp"
+#include "server/optimizer/search/scorer_options.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/enums/role_capability.hpp"
-#include "iresearch/common/file_system.hpp"
+#include "iresearch/io/files/role_capability.hpp"
+#include "iresearch/io/files/file_system.hpp"
 
 #include <absl/strings/str_cat.h>
 

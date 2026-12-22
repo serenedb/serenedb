@@ -4,8 +4,8 @@
 // operations AND OR !
 //===--------------------------------------------------------------------===//
 
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
 

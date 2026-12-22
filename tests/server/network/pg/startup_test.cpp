@@ -23,12 +23,12 @@
 
 #include <algorithm>
 #include <initializer_list>
-#include <iresearch/pg/protocol.hpp>
+#include "server/network/pg/protocol.hpp"
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "network/pg/startup_request.h"
+#include "server/network/pg/startup_request.hpp"
 
 using namespace sdb::network::pg;
 

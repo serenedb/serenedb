@@ -1,4 +1,4 @@
-#include "iresearch/iceberg/function/ducklake/ducklake_snapshot.hpp"
+#include "server/remote/iceberg/ducklake/snapshot.hpp"
 
 #include <absl/strings/str_cat.h>
 

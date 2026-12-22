@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "text_tokenizer.hpp"
+#include "iresearch/analysis/text_tokenizer.hpp"
 
 #include <memory>
 
-#include "iresearch/analysis/text/segment/fill.hpp"
+#include "iresearch/analysis/segment/fill.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::analysis {
 namespace {

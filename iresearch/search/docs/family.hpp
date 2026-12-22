@@ -25,15 +25,15 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/root_family.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/plan/root_family.hpp"
 #include "iresearch/search/docs/boolean_window.hpp"
 #include "iresearch/search/docs/make.hpp"
 #include "iresearch/search/docs/plan.hpp"
 #include "iresearch/search/docs/walk.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/lead/boolean_sparse.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::docs {
 

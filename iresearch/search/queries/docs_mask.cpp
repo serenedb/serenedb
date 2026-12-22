@@ -18,19 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/search/queries/docs_mask_query.hpp"
+#include "iresearch/search/queries/docs_mask.hpp"
 
 #include <memory>
 #include <utility>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/fill/impl.hpp"
-#include "iresearch/search/filters/all_filter.hpp"
+#include "iresearch/search/filters/all.hpp"
 #include "iresearch/search/probe/impl.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/search/queries/boolean.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace irs {
 namespace {

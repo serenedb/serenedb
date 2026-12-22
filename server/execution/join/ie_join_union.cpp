@@ -1,9 +1,9 @@
-#include "iresearch/execution/ie_join_union.hpp"
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "server/execution/join/ie_join_union.hpp"
+#include "iresearch/utils/bits/count_zeros.hpp"
+#include "iresearch/utils/sort/key.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
 

@@ -1,7 +1,7 @@
-#include "iresearch/parser/peg/parsed_grammar.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/peg/matcher.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "server/parser/peg/parsed_grammar.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/parser/peg/matcher/matcher.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
 #include "iresearch/parser/peg/inlined_grammar.hpp"
 
 namespace duckdb {

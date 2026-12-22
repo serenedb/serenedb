@@ -27,8 +27,8 @@
 #include <bit>
 #include <cstdint>
 #include <functional>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
-#include <iresearch/storage/external_file_cache/memory_reader.hpp>
+#include "iresearch/io/cache/input_file_reader.hpp"
+#include "iresearch/io/cache/memory_reader.hpp"
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -36,13 +36,13 @@
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting/block_codec.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_features.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

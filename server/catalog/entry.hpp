@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/catalog/dependency_list.hpp"
-#include "iresearch/catalog/acl.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/exception/catalog_exception.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "server/catalog/type.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/catalog/dependency_list.hpp"
+#include "server/catalog/acl.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/database/catalog_exception.hpp"
+#include "iresearch/types/value.hpp"
 #include <memory>
 
 namespace duckdb {

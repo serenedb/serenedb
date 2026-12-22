@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/function/copy_function.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
+#include "server/function/copy_function.hpp"
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 
 struct CreateCopyFunctionInfo : public CreateInfo {

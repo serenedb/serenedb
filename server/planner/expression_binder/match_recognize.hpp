@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/function/match_recognize.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/window_expression.hpp"
-#include "iresearch/planner/expression_binder/select_binder.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/function/match_recognize.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/window.hpp"
+#include "server/planner/expression_binder/select.hpp"
 
 #include <absl/strings/str_cat.h>
 

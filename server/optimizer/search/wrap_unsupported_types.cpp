@@ -18,16 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/optimizer/wrap_unsupported_types.h"
+#include "server/optimizer/search/wrap_unsupported_types.hpp"
 
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/bound_statement.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/planner/expression/bound_columnref_expression.hpp>
-#include <iresearch/planner/operator/logical_explain.hpp>
-#include <iresearch/planner/operator/logical_projection.hpp>
-#include <iresearch/planner/planner_pass.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "server/planner/binder.hpp"
+#include "server/planner/bound_statement.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/operator/explain.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/pass.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace sdb::optimizer {
 

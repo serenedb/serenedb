@@ -1,7 +1,7 @@
-#include "iresearch/planner/operator/logical_projection.hpp"
+#include "server/planner/operator/projection.hpp"
 
-#include "iresearch/main/config.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
+#include "server/database/config.hpp"
+#include "server/planner/operator/get.hpp"
 
 #include <absl/strings/str_cat.h>
 

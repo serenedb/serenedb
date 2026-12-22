@@ -20,18 +20,18 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iresearch/common/fault_points.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
 #include <memory>
 
 #include "iresearch/search/ann/family.hpp"
 #include "iresearch/search/ann/route.hpp"
-#include "iresearch/search/detail/bitset_build.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/score_filter.hpp"
-#include "iresearch/search/detail/vector_of.hpp"
+#include "iresearch/search/bitset/build.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/top/score_filter.hpp"
+#include "iresearch/search/match/vector_of.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::ann {
 namespace {

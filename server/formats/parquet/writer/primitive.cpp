@@ -1,27 +1,27 @@
-#include "iresearch/parquet/writer/primitive_column_writer.hpp"
+#include "server/formats/parquet/writer/primitive.hpp"
 
 #include <functional>
 #include <utility>
 #include <vector>
 
-#include "iresearch/parquet/parquet_rle_bp_decoder.hpp"
-#include "iresearch/parquet/parquet_rle_bp_encoder.hpp"
-#include "iresearch/parquet/parquet_writer.hpp"
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/primitive_dictionary.hpp"
-#include "iresearch/common/serializer/write_stream.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/types/validity_mask.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/parquet/parquet_column_schema.hpp"
-#include "iresearch/parquet/parquet_geometry.hpp"
+#include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
+#include "server/formats/parquet/encoding/rle_bp_encoder.hpp"
+#include "server/formats/parquet/writer.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/containers/primitive_dictionary.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/formats/parquet/column_schema.hpp"
+#include "server/formats/parquet/geometry.hpp"
 
 namespace duckdb {
 using duckdb_parquet::Encoding;

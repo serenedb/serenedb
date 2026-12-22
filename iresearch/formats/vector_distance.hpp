@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <iresearch/core_functions/array_kernels.hpp>
+#include "iresearch/utils/distance/array_kernels.hpp"
 
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/index/vector_kernels.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
 
 namespace irs {
 

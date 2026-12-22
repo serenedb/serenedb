@@ -8,19 +8,19 @@
 
 #pragma once
 
-#include "iresearch/common/enums/cache_validation_mode.hpp"
-#include "iresearch/common/file_open_flags.hpp"
-#include "iresearch/common/file_opener.hpp"
-#include "iresearch/common/file_system.hpp"
+#include "iresearch/io/cache/validation_mode.hpp"
+#include "iresearch/io/files/open_flags.hpp"
+#include "iresearch/io/files/opener.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include <absl/base/call_once.h>
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/open_file_info.hpp"
-#include "iresearch/common/query_context.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/io/files/query_context.hpp"
 #include <memory>
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/storage/external_file_cache/cache_validation.hpp"
-#include "iresearch/storage/external_file_cache/external_file_cache.hpp"
-#include "iresearch/storage/external_file_cache/file_buffer_handle_group.hpp"
+#include "iresearch/utils/system/winapi.hpp"
+#include "iresearch/io/cache/validation.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/io/cache/file_buffer_handle_group.hpp"
 
 namespace duckdb {
 

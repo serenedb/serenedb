@@ -1,6 +1,6 @@
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/uhugeint.hpp"
-#include "iresearch/execution/nested_loop_join.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "server/execution/join/nested_loop.hpp"
 
 namespace duckdb {
 

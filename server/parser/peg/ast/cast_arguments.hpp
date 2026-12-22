@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
 

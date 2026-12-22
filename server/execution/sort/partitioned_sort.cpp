@@ -1,7 +1,7 @@
-#include "iresearch/common/sorting/partitioned_sort.hpp"
-#include "iresearch/common/types/value_map.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/sorting/sorted_run.hpp"
+#include "server/execution/sort/partitioned_sort.hpp"
+#include "iresearch/types/value_map.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/sort/sorted_run.hpp"
 
 #include <absl/strings/str_cat.h>
 

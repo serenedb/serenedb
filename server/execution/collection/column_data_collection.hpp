@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/types/column/column_data_collection_iterators.hpp"
+#include "server/execution/collection/column_data_collection_iterators.hpp"
 
 namespace duckdb {
 

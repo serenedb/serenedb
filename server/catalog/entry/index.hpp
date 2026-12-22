@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/catalog/standard_entry.hpp"
-#include "iresearch/common/query_context.hpp"
-#include "iresearch/parser/parsed_data/create_index_info.hpp"
-#include "iresearch/storage/table_storage_info.hpp"
+#include "server/catalog/standard_entry.hpp"
+#include "iresearch/io/files/query_context.hpp"
+#include "server/parser/parsed_data/create_index_info.hpp"
+#include "server/catalog/table_storage_info.hpp"
 
 namespace duckdb {
 

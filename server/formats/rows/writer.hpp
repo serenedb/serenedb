@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include <vector>
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
 #include <string_view>
 

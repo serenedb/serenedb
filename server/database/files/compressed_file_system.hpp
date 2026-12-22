@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/file_system.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include <optional>
-#include "iresearch/common/query_context.hpp"
-#include "iresearch/common/serializer/async_write_queue.hpp"
+#include "iresearch/io/files/query_context.hpp"
+#include "server/formats/copy/async_write_queue.hpp"
 
 #include <span>
 

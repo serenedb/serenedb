@@ -1,9 +1,9 @@
-#include "iresearch/storage/shared_object_cache.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
+#include "iresearch/io/buffer/pool_reservation.hpp"
 
 #include "absl/hash/hash.h"
 

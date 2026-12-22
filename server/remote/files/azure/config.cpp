@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/httpfs/azure/config.hpp"
+#include "server/remote/files/azure/config.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
@@ -28,12 +28,12 @@
 #include <absl/strings/str_split.h>
 
 #include <cstdlib>
-#include <iresearch/cloud/azure/credentials.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/http/settings.hpp>
-#include <iresearch/httpfs/settings.hpp>
-#include <iresearch/main/secret/secret_manager.hpp>
-#include <iresearch/utils/crypto_hash.hpp>
+#include "server/remote/cloud/azure/credentials.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/network/http/client_settings.hpp"
+#include "server/remote/files/settings.hpp"
+#include "server/catalog/secret/manager.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 
 namespace irs::httpfs::azure {
 namespace {

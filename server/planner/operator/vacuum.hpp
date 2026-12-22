@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/enums/statement_type.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/parser/parsed_data/parse_info.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/parser/parsed_data/vacuum_info.hpp"
+#include "server/parser/statement_type.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/parser/parsed_data/parse_info.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/parser/parsed_data/vacuum_info.hpp"
 
 namespace duckdb {
 class Catalog;

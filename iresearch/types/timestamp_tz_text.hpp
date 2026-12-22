@@ -22,9 +22,9 @@
 
 #include <memory>
 
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/types/zone_lut.hpp"
-#include "iresearch/icu/datetime/calendar.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
+#include "iresearch/utils/icu/datetime/calendar.hpp"
 
 namespace duckdb {
 

@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/json/json_common.hpp"
-#include "iresearch/json/json_functions.hpp"
+#include "iresearch/utils/json/common.hpp"
+#include "server/function/scalar/json/functions.hpp"
 
 namespace duckdb {
 

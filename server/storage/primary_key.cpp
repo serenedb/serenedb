@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/primary_key.h"
+#include "server/storage/primary_key.hpp"
 
-#include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/parser/constraints/unique_constraint.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/vector/unified_format.hpp"
+#include "server/parser/constraints/unique.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
-#include "connector/term_dict.h"
+#include "server/optimizer/search/term_dict.hpp"
 
 namespace sdb::connector::primary_key {
 

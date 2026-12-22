@@ -27,12 +27,12 @@
 #include <vector>
 
 #include "iresearch/formats/column/merge.hpp"
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/formats/hnsw/hnsw_graph.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/formats/hnsw/graph.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 
 namespace irs {
 

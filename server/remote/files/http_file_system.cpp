@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/httpfs/http_file_system.hpp"
+#include "server/remote/files/http_file_system.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -26,14 +26,14 @@
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
-#include <iresearch/cloud/command.hpp>
-#include <iresearch/cloud/json.hpp>
-#include <iresearch/common/enums/http_status_code.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/exception/http_exception.hpp>
-#include <iresearch/httpfs/glob.hpp>
-#include <iresearch/httpfs/settings.hpp>
-#include <iresearch/main/secret/secret_manager.hpp>
+#include "server/remote/cloud/command.hpp"
+#include "iresearch/utils/json/object.hpp"
+#include "server/network/http/status_code.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/http_exception.hpp"
+#include "server/remote/files/glob.hpp"
+#include "server/remote/files/settings.hpp"
+#include "server/catalog/secret/manager.hpp"
 
 namespace irs::httpfs {
 namespace {

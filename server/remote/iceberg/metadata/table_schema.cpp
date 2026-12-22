@@ -1,11 +1,11 @@
-#include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
+#include "server/remote/iceberg/metadata/table_schema.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_create_table_request.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
+#include "server/remote/iceberg/rest/create_table_request.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/remote/iceberg/utils.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_type.hpp"
+#include "server/remote/iceberg/rest/type.hpp"
 
 #include <absl/strings/str_join.h>
 

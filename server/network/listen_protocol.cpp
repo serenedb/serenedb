@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/listen_protocol.h"
+#include "server/network/listen_protocol.hpp"
 
 #include <absl/flags/flag.h>
 #include <absl/time/time.h>
 
-#include <iresearch/utils/log.hpp>
+#include "iresearch/utils/log/log.hpp"
 #include <memory>
 #include <utility>
 

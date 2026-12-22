@@ -1,30 +1,30 @@
-#include "iresearch/execution/join_hashtable.hpp"
+#include "server/execution/join/hashtable.hpp"
 
-#include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/common/vector/dictionary_vector.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/radix_partitioning.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/execution/ht_entry.hpp"
-#include "iresearch/logging/log_manager.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/execution/mark_join_row_comparison.hpp"
-#include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
-#include "iresearch/execution/operator/join/physical_hash_join.hpp"
-#include "iresearch/execution/perfect_hash_join_table.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/planner/joinside.hpp"
+#include "server/planner/join_type.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/execution/collection/radix_partitioning.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/aggregate/ht_entry.hpp"
+#include "server/database/logging/log_manager.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/join/mark_join_row_comparison.hpp"
+#include "server/execution/join/filter_pushdown.hpp"
+#include "server/execution/join/hash_join.hpp"
+#include "server/execution/join/perfect_hash_join_table.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "server/planner/joinside.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
 
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace duckdb {
 

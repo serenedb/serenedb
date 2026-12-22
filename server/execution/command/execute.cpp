@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/helper/physical_execute.hpp"
+#include "server/execution/command/execute.hpp"
 
-#include "iresearch/parallel/meta_pipeline.hpp"
+#include "server/execution/pipeline/meta_pipeline.hpp"
 
 namespace duckdb {
 

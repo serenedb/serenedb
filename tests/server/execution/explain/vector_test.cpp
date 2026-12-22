@@ -20,13 +20,13 @@
 
 #include <array>
 #include <cmath>
-#include <iresearch/search/explain/explanation.hpp>
+#include "iresearch/search/explain/explanation.hpp"
 #include <limits>
 #include <optional>
 #include <string_view>
 
-#include "connector/score_emit.h"
-#include "connector/vector_explain.h"
+#include "server/optimizer/search/score_emit.hpp"
+#include "server/execution/explain/vector.hpp"
 #include "gtest/gtest.h"
 
 namespace sdb::connector {

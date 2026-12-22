@@ -27,9 +27,9 @@
 #include <cstring>
 #include <memory>
 
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/math_utils.hpp"
-#include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/memory/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {

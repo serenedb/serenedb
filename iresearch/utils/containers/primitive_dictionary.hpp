@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/serializer/memory_stream.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
 
 namespace duckdb {
 

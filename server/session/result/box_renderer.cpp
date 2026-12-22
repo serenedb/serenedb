@@ -1,12 +1,12 @@
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/box_renderer.hpp"
-#include "iresearch/common/box_renderer_context.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "server/session/result/box_renderer.hpp"
+#include "server/session/result/box_renderer_context.hpp"
 
-#include "iresearch/common/printer.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/utils/utf8_grapheme.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

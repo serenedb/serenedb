@@ -22,13 +22,13 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/clickhouse/clickhouse_connection.hpp>
-#include <iresearch/clickhouse/clickhouse_types.hpp>
-#include <iresearch/clickhouse/storage/clickhouse_schema_entry.hpp>
-#include <iresearch/common/case_insensitive_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include "server/catalog/catalog.hpp"
+#include "server/remote/clickhouse/connection.hpp"
+#include "server/remote/clickhouse/types.hpp"
+#include "server/remote/clickhouse/storage/schema_entry.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include <memory>
 #include <string>
 #include <string_view>

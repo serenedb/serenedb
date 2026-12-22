@@ -1,13 +1,13 @@
-#include "iresearch/optimizer/column_binding_replacer.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_subquery_expression.hpp"
-#include "iresearch/planner/operator/logical_cte.hpp"
-#include "iresearch/planner/operator/logical_dependent_join.hpp"
-#include "iresearch/planner/operator/logical_secure_view.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/subquery/column_binding_layout.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/subquery.hpp"
+#include "server/planner/operator/cte.hpp"
+#include "server/planner/operator/dependent_join.hpp"
+#include "server/planner/operator/secure_view.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/subquery/column_binding_layout.hpp"
 
 namespace duckdb {
 

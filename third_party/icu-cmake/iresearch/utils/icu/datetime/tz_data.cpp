@@ -7,7 +7,7 @@
 // Source: Unicode Consortium time zone dataset (IANA release 2026e)
 //===----------------------------------------------------------------------===//
 
-#include "iresearch/icu/datetime/tz_data.hpp"
+#include "iresearch/utils/icu/datetime/tz_data.hpp"
 
 namespace duckdb {
 namespace datetime {

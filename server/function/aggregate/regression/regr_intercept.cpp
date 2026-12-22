@@ -1,7 +1,7 @@
 //! AVG(y)-REGR_SLOPE(y,x)*AVG(x)
 
 #include "iresearch/core_functions/aggregate/regression_functions.hpp"
-#include "iresearch/core_functions/aggregate/regression/regr_slope.hpp"
+#include "server/function/aggregate/regression/regr_slope.hpp"
 #include "iresearch/core_functions/aggregate/algebraic_functions.hpp"
 
 namespace duckdb {

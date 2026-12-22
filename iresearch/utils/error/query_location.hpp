@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 
 namespace duckdb {
 

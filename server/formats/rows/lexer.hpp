@@ -10,7 +10,7 @@
 
 #include <memory>
 #include <vector>
-#include "iresearch/formats/csv_grammar.hpp"
+#include "server/formats/csv/grammar.hpp"
 
 namespace duckdb {
 

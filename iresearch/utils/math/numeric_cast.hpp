@@ -11,9 +11,9 @@
 #include <cmath>
 #include <type_traits>
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/hugeint.hpp"
-#include "iresearch/common/limits.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/hugeint_t.hpp"
+#include "iresearch/types/limits.hpp"
 
 namespace duckdb {
 

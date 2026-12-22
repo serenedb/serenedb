@@ -1,9 +1,9 @@
-#include "iresearch/optimizer/join_order/plan_enumerator.hpp"
+#include "server/optimizer/join_order/plan_enumerator.hpp"
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/optimizer/join_order/join_node.hpp"
-#include "iresearch/optimizer/join_order/query_graph_manager.hpp"
-#include "iresearch/main/settings.hpp"
+#include "server/session/client_context.hpp"
+#include "server/optimizer/join_order/join_node.hpp"
+#include "server/optimizer/join_order/query_graph_manager.hpp"
+#include "server/session/settings/settings.hpp"
 
 #include <absl/algorithm/container.h>
 #include <cmath>

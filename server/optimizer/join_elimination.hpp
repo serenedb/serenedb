@@ -8,18 +8,18 @@
 
 #pragma once
 
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include <memory>
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/planner/column_binding.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/logical_operator_visitor.hpp"
+#include "server/planner/column_binding.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/operator/operator.hpp"
+#include "server/planner/operator/visitor.hpp"
 
 namespace duckdb {
 class JoinElimination;

@@ -23,10 +23,10 @@
 #include <algorithm>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/posting_batch.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/leaf/posting_batch.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::top {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/metrics.h"
+#include "server/app/metrics.hpp"
 
 #include <array>
 #include <atomic>

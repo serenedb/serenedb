@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/mcp/tools.h"
+#include "server/network/http/mcp/tools.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -29,15 +29,15 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/parser/sql_statement.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/connection.hpp"
+#include "server/database/database.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/parser/sql_statement.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <optional>
 #include <string>
 #include <string_view>
@@ -45,10 +45,10 @@
 #include <vector>
 #include <yaclib/lazy/make.hpp>
 
-#include "connector/functions/markdown_render.h"
-#include "docs/docs_search.h"
-#include "network/http/common.h"
-#include "network/http/result_texts.h"
+#include "server/function/scalar/markdown/render.hpp"
+#include "server/app/docs/search.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/result_texts.hpp"
 
 namespace sdb::network::http::mcp {
 namespace {

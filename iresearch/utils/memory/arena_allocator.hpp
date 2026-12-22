@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/types/string.hpp"
-#include "iresearch/common/arena_containers/arena_ptr.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/string.hpp"
+#include "iresearch/utils/containers/arena_ptr.hpp"
 
 namespace duckdb {
 

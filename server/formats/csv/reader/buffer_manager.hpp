@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_file_handle.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
+#include "server/session/client_context.hpp"
+#include "server/formats/csv/reader/file_handle.hpp"
+#include "server/formats/csv/reader/options.hpp"
 
 namespace duckdb {
 class CSVBuffer;

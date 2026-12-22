@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/index/term_dict_store.hpp"
+#include "iresearch/formats/index/term_dict/store.hpp"
 
 #include <limits>
 #include <string_view>

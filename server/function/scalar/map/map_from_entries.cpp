@@ -1,9 +1,9 @@
-#include "iresearch/common/vector/map_vector.hpp"
+#include "iresearch/vector/map.hpp"
 #include "iresearch/core_functions/scalar/map_functions.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/function/scalar/nested_functions.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/function/scalar/nested_functions.hpp"
 
 namespace duckdb {
 

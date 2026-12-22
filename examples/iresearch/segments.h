@@ -21,13 +21,13 @@
 #pragma once
 
 #include <atomic>
-#include <iresearch/index/column_info.hpp>
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/segment.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/index/segment_writer.hpp>
-#include <iresearch/utils/index_utils.hpp>
+#include "iresearch/index/column_info.hpp"
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/segment/segment.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/index/segment/writer.hpp"
+#include "iresearch/index/compaction_policy.hpp"
 #include <memory>
 #include <span>
 #include <string_view>

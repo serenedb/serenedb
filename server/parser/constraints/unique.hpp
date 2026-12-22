@@ -9,10 +9,10 @@
 #pragma once
 
 #include <vector>
-#include "iresearch/common/enums/constraint_check_mode.hpp"
-#include "iresearch/common/enums/index_constraint_type.hpp"
-#include "iresearch/parser/column_list.hpp"
-#include "iresearch/parser/constraint.hpp"
+#include "server/parser/constraint_check_mode.hpp"
+#include "server/parser/index_constraint_type.hpp"
+#include "server/parser/column_list.hpp"
+#include "server/parser/constraint.hpp"
 
 namespace duckdb {
 

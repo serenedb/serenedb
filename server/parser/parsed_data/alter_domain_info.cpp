@@ -1,7 +1,7 @@
-#include "iresearch/parser/parsed_data/alter_domain_info.hpp"
+#include "server/parser/parsed_data/alter_domain_info.hpp"
 
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/parser/constraints/check_constraint.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "server/parser/constraints/check.hpp"
 
 namespace duckdb {
 

@@ -1,6 +1,6 @@
-#include "iresearch/execution/operator/order/physical_order.hpp"
+#include "server/execution/order/order.hpp"
 
-#include "iresearch/common/sorting/sort.hpp"
+#include "server/execution/sort/sort.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

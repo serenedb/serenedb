@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/parser/parsed_data/create_type_info.hpp"
-#include "iresearch/postgres/postgres_utils.hpp"
+#include "server/catalog/entry/type.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/parser/parsed_data/create_type_info.hpp"
+#include "server/remote/postgres/utils.hpp"
 
 namespace duckdb {
 

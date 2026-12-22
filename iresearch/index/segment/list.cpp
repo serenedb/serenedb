@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/segment_list.hpp"
+#include "iresearch/index/segment/list.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/common/json_document.hpp>
-#include <iresearch/json/json_deserializer.hpp>
-#include <iresearch/json/json_serializer.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/deserializer.hpp"
+#include "iresearch/utils/json/serializer.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
-#include "iresearch/utils/pg/errcodes.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {

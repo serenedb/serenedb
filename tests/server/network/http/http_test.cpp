@@ -30,8 +30,8 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "http_server_harness.h"
-#include "network/http/handler.h"
+#include "tests/server/network/http/server_harness.hpp"
+#include "server/network/http/handler.hpp"
 
 using namespace sdb;
 using test::HttpServerHarness;

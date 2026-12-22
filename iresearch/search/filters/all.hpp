@@ -24,9 +24,9 @@
 
 #include <memory>
 
-#include "iresearch/search/detail/term_iterator.hpp"
-#include "iresearch/search/queries/query_builder_impl.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/search/terms/iterator.hpp"
+#include "iresearch/search/queries/builder_impl.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

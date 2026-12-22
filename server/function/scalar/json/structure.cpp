@@ -1,15 +1,15 @@
-#include "iresearch/json/json_structure.hpp"
+#include "server/formats/json/structure.hpp"
 
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/logical_type_info.hpp"
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/formats/value_parsers.hpp"
-#include "iresearch/json/json_executors.hpp"
-#include "iresearch/json/json_geojson.hpp"
-#include "iresearch/json/json_scan.hpp"
-#include "iresearch/json/json_transform.hpp"
-#include "iresearch/common/types/timestamp.hpp"
+#include "iresearch/types/logical_type_info.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "server/formats/values/parsers.hpp"
+#include "server/function/scalar/json/executors.hpp"
+#include "server/function/scalar/json/geojson.hpp"
+#include "server/formats/json/scan.hpp"
+#include "server/formats/json/transform.hpp"
+#include "iresearch/types/timestamp.hpp"
 
 namespace duckdb {
 

@@ -1,4 +1,4 @@
-#include "iresearch/postgres/storage/postgres_type_set.hpp"
+#include "server/remote/postgres/storage/type_set.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -6,17 +6,17 @@
 
 #include <ranges>
 
-#include "iresearch/main/client_context.hpp"
+#include "server/session/client_context.hpp"
 
-#include "iresearch/parser/parsed_data/create_type_info.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/parser.hpp"
+#include "server/parser/parsed_data/create_type_info.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/parser.hpp"
 
-#include "iresearch/postgres/postgres_utils.hpp"
-#include "iresearch/postgres/storage/postgres_catalog.hpp"
-#include "iresearch/postgres/storage/postgres_schema_entry.hpp"
-#include "iresearch/postgres/storage/postgres_type_entry.hpp"
-#include "iresearch/postgres/storage/postgres_transaction.hpp"
+#include "server/remote/postgres/utils.hpp"
+#include "server/remote/postgres/storage/catalog.hpp"
+#include "server/remote/postgres/storage/schema_entry.hpp"
+#include "server/remote/postgres/storage/type_entry.hpp"
+#include "server/remote/postgres/storage/transaction.hpp"
 
 namespace duckdb {
 namespace {

@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include <vector>
-#include "iresearch/storage/external_file_cache/external_file_cache.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 
 namespace duckdb {
 

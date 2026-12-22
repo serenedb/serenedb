@@ -1,10 +1,10 @@
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
+#include "server/catalog/entry/scalar_function.hpp"
 
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
+#include "server/catalog/entry/schema.hpp"
 #include <vector>
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/parser/parsed_data/alter_scalar_function_info.hpp"
-#include "iresearch/catalog/catalog.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/parser/parsed_data/alter_scalar_function_info.hpp"
+#include "server/catalog/catalog.hpp"
 
 namespace duckdb {
 

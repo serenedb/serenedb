@@ -18,23 +18,23 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/runtime/runtime.hpp"
+#include "server/database/runtime.hpp"
 
 #include <absl/flags/declare.h>
 #include <absl/flags/flag.h>
 #include <absl/strings/ascii.h>
 
 #include <algorithm>
-#include <iresearch/common/case_insensitive_map.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/logging/log_manager.hpp>
-#include <iresearch/logging/logger.hpp>
-#include <iresearch/logging/logging.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/database/logging/log_manager.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "iresearch/utils/log/logging.hpp"
+#include "server/session/connection.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 
-#include "iresearch/utils/log.hpp"
-#include "iresearch/utils/number_of_cores.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/system/number_of_cores.hpp"
 
 ABSL_DECLARE_FLAG(std::string, log_storage);
 ABSL_DECLARE_FLAG(std::string, log_path);

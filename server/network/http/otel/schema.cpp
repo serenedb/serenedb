@@ -18,29 +18,29 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/otel/schema.h"
+#include "server/network/http/otel/schema.hpp"
 
 #include <absl/status/status.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include "server/session/client_context.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/catalog/static_strings.hpp"
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "catalog/cluster.h"
-#include "connector/functions/otel.h"
-#include "network/http/common.h"
+#include "server/catalog/store/cluster.hpp"
+#include "server/function/table/otel.hpp"
+#include "server/network/http/common.hpp"
 #include "otel/schema_sql.h"
-#include "pg/catalog/oids.h"
-#include "pg/connection_context.h"
+#include "server/catalog/system/oids.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::otel {
 namespace {

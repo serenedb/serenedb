@@ -21,11 +21,11 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
-#include <iresearch/utils/lower_bound.hpp>
+#include "iresearch/utils/math/lower_bound.hpp"
 #include <random>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

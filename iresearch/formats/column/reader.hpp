@@ -23,13 +23,13 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/common/enums/scan_vector_type.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/types/vector_cache.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
-#include <iresearch/storage/statistics/distinct_statistics.hpp>
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/vector/scan_type.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/distinct.hpp"
 #include <limits>
 #include <memory>
 #include <span>
@@ -38,9 +38,9 @@
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

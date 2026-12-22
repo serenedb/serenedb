@@ -1,6 +1,6 @@
-#include "iresearch/iceberg/function/scan_planning/iceberg_scan_task_codec.hpp"
+#include "server/remote/iceberg/function/scan_task_codec.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/iceberg/core/metadata/partition/iceberg_partition_constants.hpp"
+#include "server/remote/iceberg/metadata/partition_constants.hpp"
 
 #include <absl/strings/match.h>
 

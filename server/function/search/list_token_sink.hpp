@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/vector/constant_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include <limits>
 #include <vector>
 

@@ -27,7 +27,7 @@
 #include <string_view>
 #include <vector>
 
-#include "docs/docs_index_data.h"
+#include "server/app/docs/index_data.hpp"
 
 namespace duckdb {
 

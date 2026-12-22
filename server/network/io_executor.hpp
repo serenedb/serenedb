@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/network/asio_ns.hpp>
+#include "server/network/asio_ns.hpp"
 #include <yaclib/exe/executor.hpp>
 #include <yaclib/exe/job.hpp>
 

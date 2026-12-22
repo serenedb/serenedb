@@ -1,13 +1,13 @@
-#include "iresearch/optimizer/join_order/join_order_operator.hpp"
+#include "server/optimizer/join_order/operator.hpp"
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/expression_nullability.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression_nullability.hpp"
 
 namespace duckdb {
 

@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/reference_map.hpp"
-#include "iresearch/optimizer/remove_unused_columns.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "server/optimizer/remove_unused_columns.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 

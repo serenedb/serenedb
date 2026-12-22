@@ -24,31 +24,31 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/norm.hpp>
-#include <iresearch/search/detail/column_collector.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/search/filters/levenshtein_filter.hpp>
-#include <iresearch/search/filters/prefix_filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/queries/boolean_query.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/levenshtein_default_pdp.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/norm.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
+#include "iresearch/search/filters/levenshtein.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/queries/boolean.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/automaton/levenshtein_default_pdp.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <map>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "filter_test_case_base.hpp"
-#include "formats/column/test_cs_helpers.hpp"
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
-#include "text_chain.hpp"
-#include "utils/edit_distance.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/text_chain.hpp"
+#include "tests/iresearch/utils/automaton/edit_distance.hpp"
 
 namespace {
 

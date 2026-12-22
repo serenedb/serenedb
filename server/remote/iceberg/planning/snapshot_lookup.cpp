@@ -1,4 +1,4 @@
-#include "iresearch/iceberg/iceberg_options.hpp"
+#include "server/remote/iceberg/options.hpp"
 
 namespace duckdb {
 

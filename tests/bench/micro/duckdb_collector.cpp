@@ -30,12 +30,12 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/main/query_result_stream.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include "server/database/engine.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/database/runtime.hpp"
 #include <memory>
 #include <string>
 

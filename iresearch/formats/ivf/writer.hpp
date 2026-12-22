@@ -35,10 +35,10 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/types.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace duckdb {
 

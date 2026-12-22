@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/aggregate_function.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/function/aggregate_function.hpp"
 
 namespace duckdb {
 

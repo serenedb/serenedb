@@ -25,7 +25,7 @@
 #include <string_view>
 
 #include "iresearch/utils/shared.hpp"
-#include "type_info.hpp"
+#include "iresearch/utils/meta/type_info.hpp"
 
 namespace irs {
 

@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/parser/expression/window_expression.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "server/parser/expression/window.hpp"
 
 namespace duckdb {
 class Expression;

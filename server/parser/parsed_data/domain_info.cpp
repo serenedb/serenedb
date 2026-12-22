@@ -1,4 +1,4 @@
-#include "iresearch/parser/parsed_data/domain_info.hpp"
+#include "server/parser/parsed_data/domain_info.hpp"
 
 namespace duckdb {
 

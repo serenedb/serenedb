@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/random_engine.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/windows_undefs.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/utils/system/windows_undefs.hpp"
 
 #include <queue>
 

@@ -1,14 +1,14 @@
-#include "iresearch/planner/expression_nullability.hpp"
+#include "server/planner/expression_nullability.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/planner/operator/list.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/operator/list.hpp"
+#include "iresearch/types/statistics/base.hpp"
 
 #include <absl/algorithm/container.h>
 

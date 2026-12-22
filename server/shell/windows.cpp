@@ -15,7 +15,7 @@
 
 #if defined(_WIN32) || defined(WIN32)
 #include <windows.h>
-#include "iresearch/shell/shell_state.hpp"
+#include "server/shell/state.hpp"
 #include "linenoise/linenoise.hpp"
 
 namespace duckdb_shell {

@@ -1,15 +1,15 @@
-#include "iresearch/execution/operator/helper/physical_result_sink.hpp"
+#include "server/execution/result/sink.hpp"
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include <absl/synchronization/mutex.h>
 #include <absl/base/thread_annotations.h>
-#include "iresearch/main/buffered_data/batched_buffered_data.hpp"
-#include "iresearch/main/buffered_data/simple_buffered_data.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/query_result.hpp"
-#include "iresearch/main/result_format.hpp"
-#include "iresearch/main/result_unit.hpp"
-#include "iresearch/main/retained_result_collection.hpp"
+#include "server/session/result/batched_buffered_data.hpp"
+#include "server/session/result/simple_buffered_data.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/format.hpp"
+#include "server/session/result/unit.hpp"
+#include "server/session/result/retained_result_collection.hpp"
 
 namespace duckdb {
 

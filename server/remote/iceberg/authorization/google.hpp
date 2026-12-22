@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/cloud/token.hpp"
-#include "iresearch/iceberg/catalog/rest/storage/authorization/oauth2.hpp"
+#include "server/remote/cloud/token.hpp"
+#include "server/remote/iceberg/authorization/oauth2.hpp"
 
 #include <memory>
 

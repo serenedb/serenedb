@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include "iresearch/common/sorting/full_sort.hpp"
-#include "iresearch/common/sorting/hashed_sort.hpp"
+#include "server/execution/sort/full_sort.hpp"
+#include "server/execution/sort/hashed_sort.hpp"
 
 #include <span>
 

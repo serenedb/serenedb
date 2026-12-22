@@ -21,18 +21,18 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/formats/column/norm_column_reader.hpp>
-#include <iresearch/formats/column/norm_writer.hpp>
-#include <iresearch/formats/column/norms_writer.hpp>
-#include <iresearch/formats/column/segment_norms.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/merge/key_merge.hpp>
-#include <iresearch/index/merge/merge_order.hpp>
-#include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/index/merge/norms_unit.hpp>
-#include <iresearch/index/merge/sort_spec.hpp>
-#include <iresearch/index/segment.hpp>
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/formats/column/norm_column_reader.hpp"
+#include "iresearch/formats/column/norm_writer.hpp"
+#include "iresearch/formats/column/norms_writer.hpp"
+#include "iresearch/formats/column/segment_norms.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/merge/key_merge.hpp"
+#include "iresearch/index/merge/order.hpp"
+#include "iresearch/index/merge/plan.hpp"
+#include "iresearch/index/merge/norms_unit.hpp"
+#include "iresearch/index/merge/sort_spec.hpp"
+#include "iresearch/index/segment/segment.hpp"
 #include <memory>
 #include <numeric>
 #include <random>
@@ -40,13 +40,13 @@
 #include <string>
 #include <vector>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index/doc_generator.hpp"
-#include "index/merge/support/live_bytes.hpp"
-#include "index/merge/support/parallel_merge.hpp"
-#include "index/merge/support/segment_gen.hpp"
-#include "insert_field.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/index/merge/support/live_bytes.hpp"
+#include "tests/iresearch/index/merge/support/parallel_merge.hpp"
+#include "tests/iresearch/index/merge/support/segment_gen.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

@@ -26,19 +26,19 @@
 #include <array>
 #include <bitset>
 #include <cstdint>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/identifier.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/string_heap.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/vector_size.hpp>
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include "server/catalog/permissions.hpp"
+#include "iresearch/types/identifier.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/types/string_heap.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/vector/size.hpp"
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "server/session/client_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include <memory>
 #include <optional>
 #include <span>
@@ -47,17 +47,17 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "connector/column_id.h"
-#include "connector/constraint_keys.h"
-#include "connector/search_sink_writer.hpp"
-#include "search/hot_keys.h"
-#include "search/search_table_changes.h"
-#include "search/store.h"
-#include "search/store_commit.h"
-#include "search/store_version.h"
-#include "search/table_keys.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/storage/constraint_keys.hpp"
+#include "server/execution/index/sink_writer.hpp"
+#include "server/storage/hot_keys.hpp"
+#include "server/storage/table_changes.hpp"
+#include "server/storage/store.hpp"
+#include "server/storage/store_commit.hpp"
+#include "server/storage/store_version.hpp"
+#include "server/storage/table_keys.hpp"
 
 namespace sdb::search {
 

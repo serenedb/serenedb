@@ -1,10 +1,10 @@
-#include "iresearch/catalog/dependency_list.hpp"
-#include "iresearch/catalog/catalog_entry.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/privileges.hpp"
+#include "server/catalog/dependency_list.hpp"
+#include "server/catalog/entry.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/privileges.hpp"
 
 namespace duckdb {
 

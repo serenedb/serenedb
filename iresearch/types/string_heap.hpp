@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
 namespace duckdb {
 //! A string heap is the owner of a set of strings, strings can be inserted into

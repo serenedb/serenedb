@@ -20,21 +20,21 @@
 
 #pragma once
 
-#include <iresearch/catalog/catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/common/optional_ptr.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/planner/expression.hpp>
+#include "server/catalog/entry.hpp"
+#include "server/catalog/entry/index.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/session/client_context.hpp"
+#include "server/planner/expression/expression.hpp"
 #include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/tokenizer.h"
-#include "connector/column_id.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/entry/tokenizer.hpp"
+#include "server/catalog/column_id.hpp"
 
 namespace sdb::connector {
 

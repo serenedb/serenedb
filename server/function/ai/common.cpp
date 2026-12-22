@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ai/common.h"
+#include "server/function/ai/common.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
@@ -28,32 +28,32 @@
 
 #include <algorithm>
 #include <chrono>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/execution/expression_executor_state.hpp>
-#include <iresearch/http/settings.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_context_file_opener.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/main/secret/secret.hpp>
-#include <iresearch/main/secret/secret_manager.hpp>
-#include <iresearch/parallel/task.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/parallel/task_scheduler_token.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
+#include "server/catalog/transaction.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/network/http/client_settings.hpp"
+#include "server/session/client_context.hpp"
+#include "server/session/client_context_file_opener.hpp"
+#include "server/database/database.hpp"
+#include "server/catalog/secret/secret.hpp"
+#include "server/catalog/secret/manager.hpp"
+#include "iresearch/parallel/task.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/parallel/task_scheduler_token.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/session/settings/read.hpp"
 #include <tuple>
 #include <utility>
 
-#include "query/config.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "server/session/settings/config.hpp"
+#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/json/builder.hpp"
 
 namespace sdb::connector::ai {
 namespace {

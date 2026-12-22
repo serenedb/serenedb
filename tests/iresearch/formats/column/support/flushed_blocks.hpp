@@ -24,21 +24,21 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/list_ingest.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/list_ingest.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/types/statistics/base.hpp"
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "index_dir.hpp"
+#include "tests/iresearch/index_dir.hpp"
 
 namespace tests::flushed_blocks {
 

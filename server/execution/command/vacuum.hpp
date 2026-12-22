@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/parser/parsed_data/vacuum_info.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/execution/operator.hpp"
+#include "server/parser/parsed_data/vacuum_info.hpp"
 
 namespace duckdb {
 class Catalog;

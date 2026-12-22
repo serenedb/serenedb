@@ -9,9 +9,9 @@
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
+#include "server/database/engine.hpp"
+#include "server/catalog/catalog.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 
 namespace duckdb {
 class ClientContext;

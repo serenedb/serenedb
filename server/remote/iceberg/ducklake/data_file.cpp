@@ -1,5 +1,5 @@
-#include "iresearch/iceberg/function/ducklake/ducklake_data_file.hpp"
-#include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
+#include "server/remote/iceberg/ducklake/data_file.hpp"
+#include "server/remote/iceberg/ducklake/utils.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

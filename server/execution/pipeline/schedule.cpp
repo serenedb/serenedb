@@ -1,7 +1,7 @@
-#include "iresearch/parallel/pipeline_schedule.hpp"
+#include "server/execution/pipeline/schedule.hpp"
 
-#include "iresearch/execution/operator/scan/physical_table_scan.hpp"
-#include "iresearch/parallel/meta_pipeline.hpp"
+#include "server/execution/scan/table_scan.hpp"
+#include "server/execution/pipeline/meta_pipeline.hpp"
 
 namespace duckdb {
 

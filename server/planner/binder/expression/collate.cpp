@@ -1,10 +1,10 @@
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/enums/sql_compatibility.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/parser/expression/collate_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_parameter_expression.hpp"
-#include "iresearch/planner/expression_binder.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/session/settings/sql_compatibility.hpp"
+#include "server/database/manager.hpp"
+#include "server/parser/expression/collate.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/parameter.hpp"
+#include "server/planner/expression_binder.hpp"
 
 #include <absl/strings/match.h>
 

@@ -1,9 +1,9 @@
-#include "iresearch/parser/constraints/unique_constraint.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include "server/parser/constraints/unique.hpp"
+#include "server/parser/keyword_helper.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/enums/index_constraint_type.hpp"
+#include "server/parser/index_constraint_type.hpp"
 
 namespace duckdb {
 

@@ -1,8 +1,8 @@
-#include "iresearch/execution/row_id_deduplicator.hpp"
+#include "server/execution/row_id_deduplicator.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/execution/aggregate_hashtable.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/execution/aggregate/hashtable.hpp"
+#include "server/session/client_context.hpp"
 
 namespace duckdb {
 

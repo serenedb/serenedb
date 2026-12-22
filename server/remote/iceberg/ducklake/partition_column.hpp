@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/constants.hpp"
-#include "iresearch/iceberg/core/metadata/partition/iceberg_partition_spec.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "server/remote/iceberg/metadata/partition_spec.hpp"
 
 namespace duckdb {
 

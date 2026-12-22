@@ -10,14 +10,14 @@
 
 #include <type_traits>
 
-#include "iresearch/main/profiler/profiler_print_format.hpp"
-#include "iresearch/common/serializer/buffered_file_writer.hpp"
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/main/prepared_statement.hpp"
-#include "iresearch/main/query_result.hpp"
-#include "iresearch/main/query_result_stream.hpp"
-#include "iresearch/main/table_description.hpp"
-#include "iresearch/parser/sql_statement.hpp"
+#include "server/session/profiler/print_format.hpp"
+#include "iresearch/io/files/buffered_file_writer.hpp"
+#include "iresearch/utils/system/winapi.hpp"
+#include "server/session/prepared_statement.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
+#include "server/session/table_description.hpp"
+#include "server/parser/sql_statement.hpp"
 
 namespace duckdb {
 

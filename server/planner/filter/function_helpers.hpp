@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/planner/filter/table_filter_functions.hpp"
+#include "server/planner/filter/functions.hpp"
 
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/planner/table_filter_state.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/planner/filter/state.hpp"
 
 #include <absl/strings/str_cat.h>
 

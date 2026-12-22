@@ -20,7 +20,7 @@
 
 #include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/make.hpp"
-#include "iresearch/search/queries/hnsw_query.hpp"
+#include "iresearch/search/queries/hnsw.hpp"
 
 namespace irs::count {
 

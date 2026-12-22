@@ -1,8 +1,8 @@
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/function/table/catalog_listing.hpp"
-#include "iresearch/parser/constraint.hpp"
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/storage/table_storage_info.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/function/table/catalog_listing.hpp"
+#include "server/parser/constraint.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
+#include "server/catalog/table_storage_info.hpp"
 
 #include <absl/algorithm/container.h>
 

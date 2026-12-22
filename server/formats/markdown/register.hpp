@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/function/copy_function.hpp"
+#include "server/database/engine.hpp"
+#include "server/function/copy_function.hpp"
 
 namespace duckdb {
 

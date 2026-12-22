@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/main/secret/secret.hpp"
-#include "iresearch/parser/parsed_data/parse_info.hpp"
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/common/named_parameter_map.hpp"
+#include "server/catalog/secret/secret.hpp"
+#include "server/parser/parsed_data/parse_info.hpp"
+#include "server/parser/parsed_data/create_info.hpp"
+#include "server/function/named_parameter_map.hpp"
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 namespace duckdb {
 
 struct CreateSecretInfo : public CreateInfo { // NOLINT: work-around bug in clang-tidy

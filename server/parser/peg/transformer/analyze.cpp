@@ -1,7 +1,7 @@
-#include "iresearch/parser/peg/ast/analyze_target.hpp"
-#include "iresearch/parser/parsed_data/vacuum_info.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/statement/vacuum_statement.hpp"
+#include "server/parser/peg/ast/analyze_target.hpp"
+#include "server/parser/parsed_data/vacuum_info.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/vacuum.hpp"
 
 namespace duckdb {
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAnalyzeStatement(PEGTransformer &transformer,

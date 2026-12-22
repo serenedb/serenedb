@@ -1,6 +1,6 @@
-#include "iresearch/common/vector_operations/unary_executor.hpp"
+#include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 

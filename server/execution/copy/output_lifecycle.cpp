@@ -1,7 +1,7 @@
-#include "iresearch/execution/operator/persistent/copy_output_lifecycle.hpp"
+#include "server/execution/copy/output_lifecycle.hpp"
 
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/session/client_context.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
 #include <absl/algorithm/container.h>

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/inverted_index_bind.h"
+#include "server/planner/index/bind.hpp"
 
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
@@ -27,49 +27,49 @@
 #include <absl/strings/str_join.h>
 
 #include <array>
-#include <iresearch/analysis/geo_tokenizer.hpp>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/analysis/token_type.hpp>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/common/enum_util.hpp>
-#include <iresearch/common/string_util.hpp>
-#include <iresearch/common/type_visitor.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/formats/column/codecs/codec_type.hpp>
-#include <iresearch/formats/hnsw/hnsw_graph.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/pg/types/logical.hpp>
-#include <iresearch/planner/expression/bound_columnref_expression.hpp>
-#include <iresearch/planner/expression/bound_lambda_expression.hpp>
-#include <iresearch/planner/expression_iterator.hpp>
-#include <iresearch/types.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/attribute_provider.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
+#include "iresearch/analysis/geo_tokenizer.hpp"
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/analysis/token_type.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry_retriever.hpp"
+#include "iresearch/utils/meta/enum_util.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
+#include "iresearch/formats/hnsw/graph.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/manager.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/lambda.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/session/settings/read.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include <span>
 #include <string>
 #include <utility>
 
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "catalog/entry/tokenizer.h"
-#include "connector/column_id.h"
-#include "connector/geo_validate.h"
-#include "connector/index_expression.hpp"
-#include "connector/term_dict.h"
-#include "connector/view_fast_path.h"
-#include "pg/connection_context.h"
-#include "query/config.h"
-#include "query/config_variable_names.h"
+#include "server/catalog/entry/inverted_index.hpp"
+#include "server/catalog/entry/search_table.hpp"
+#include "server/catalog/entry/tokenizer.hpp"
+#include "server/catalog/column_id.hpp"
+#include "server/optimizer/search/geo_validate.hpp"
+#include "server/planner/index/expression.hpp"
+#include "server/optimizer/search/term_dict.hpp"
+#include "server/planner/index/view_fast_path.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/config.hpp"
+#include "server/session/settings/config_variable_names.hpp"
 
 namespace sdb::connector {
 namespace {

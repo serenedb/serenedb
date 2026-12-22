@@ -1,7 +1,7 @@
-#include "iresearch/execution/operator/aggregate/physical_partitioned_aggregate.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/execution/operator/aggregate/ungrouped_aggregate_state.hpp"
-#include "iresearch/common/types/value_map.hpp"
+#include "server/execution/aggregate/partitioned_aggregate.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/aggregate/ungrouped_aggregate_state.hpp"
+#include "iresearch/types/value_map.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

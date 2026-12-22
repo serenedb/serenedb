@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/optimizer/rule.hpp"
-#include "iresearch/parser/expression_map.hpp"
-#include "iresearch/parser/group_by_node.hpp"
+#include "server/optimizer/rule.hpp"
+#include "server/parser/expression_map.hpp"
+#include "server/parser/group_by_node.hpp"
 
 namespace duckdb {
 

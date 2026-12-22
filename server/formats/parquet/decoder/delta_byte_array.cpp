@@ -1,20 +1,20 @@
-#include "iresearch/parquet/decoder/delta_byte_array_decoder.hpp"
+#include "server/formats/parquet/decoder/delta_byte_array.hpp"
 
 #include <string.h>
 #include <stdexcept>
 #include <utility>
 
-#include "iresearch/parquet/column_reader.hpp"
-#include "iresearch/parquet/parquet_reader.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/operator/multiply.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "server/formats/parquet/reader.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/operator/multiply.hpp"
 #include <memory>
 #include <vector>
-#include "iresearch/parquet/parquet_column_schema.hpp"
-#include "iresearch/parquet/parquet_dbp_decoder.hpp"
+#include "server/formats/parquet/column_schema.hpp"
+#include "server/formats/parquet/encoding/dbp_decoder.hpp"
 #include "parquet_types.h"
-#include "iresearch/parquet/resizable_buffer.hpp"
+#include "server/formats/parquet/resizable_buffer.hpp"
 
 namespace duckdb {
 class Allocator;

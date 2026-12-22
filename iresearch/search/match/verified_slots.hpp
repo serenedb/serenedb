@@ -23,9 +23,9 @@
 #include <tuple>
 #include <utility>
 
-#include "iresearch/search/detail/verified_batch.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/match/verified_batch.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 

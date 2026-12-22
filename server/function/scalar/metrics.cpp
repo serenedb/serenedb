@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/metrics.h"
+#include "server/function/scalar/metrics.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/numeric/int128.h>
@@ -27,19 +27,19 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <iresearch/common/types/interval.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector/struct_vector.hpp>
-#include <iresearch/common/vector_operations/aggregate_executor.hpp>
-#include <iresearch/core_functions/aggregate/sum_helpers.hpp>
-#include <iresearch/function/aggregate_function.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/function_set.hpp>
-#include <iresearch/function/scalar/nested_functions.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/function/aggregate/executor.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/set.hpp"
+#include "server/function/scalar/nested_functions.hpp"
+#include "server/function/scalar_function.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <limits>
 #include <optional>
 #include <span>

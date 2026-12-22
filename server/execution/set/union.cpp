@@ -1,9 +1,9 @@
-#include "iresearch/execution/operator/set/physical_union.hpp"
+#include "server/execution/set/union.hpp"
 
-#include "iresearch/main/settings.hpp"
-#include "iresearch/parallel/meta_pipeline.hpp"
-#include "iresearch/parallel/pipeline.hpp"
-#include "iresearch/parallel/thread_context.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/execution/pipeline/meta_pipeline.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+#include "server/execution/thread_context.hpp"
 
 namespace duckdb {
 

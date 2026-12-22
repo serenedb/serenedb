@@ -1,7 +1,7 @@
-#include "iresearch/function/window/window_merge_sort_tree.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
+#include "server/function/window/window_merge_sort_tree.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
 
 #include <thread>
 #include <utility>

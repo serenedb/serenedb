@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/function/function_set.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "server/function/set.hpp"
 
 namespace duckdb {
 

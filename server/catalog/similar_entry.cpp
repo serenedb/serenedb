@@ -1,6 +1,6 @@
-#include "iresearch/catalog/similar_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog.hpp"
+#include "server/catalog/similar_entry.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "server/catalog/catalog.hpp"
 
 #include <absl/strings/str_cat.h>
 

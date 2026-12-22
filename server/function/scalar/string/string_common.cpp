@@ -1,13 +1,13 @@
-#include "iresearch/function/scalar/string_common.hpp"
+#include "server/function/scalar/string/string_common.hpp"
 
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/execution/expression_executor_state.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/string.hpp"
 
 namespace duckdb {
 

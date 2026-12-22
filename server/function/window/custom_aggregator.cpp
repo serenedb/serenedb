@@ -1,6 +1,6 @@
-#include "iresearch/function/window/window_custom_aggregator.hpp"
-#include "iresearch/planner/expression/bound_window_expression.hpp"
-#include "iresearch/common/enums/window_aggregation_mode.hpp"
+#include "server/function/window/custom_aggregator.hpp"
+#include "server/planner/expression/window.hpp"
+#include "server/function/window/aggregation_mode.hpp"
 
 namespace duckdb {
 

@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/common/types/time_zone_names.hpp>
+#include "iresearch/types/time_zone_names.hpp"
 #include <span>
 
 namespace irs::pg {

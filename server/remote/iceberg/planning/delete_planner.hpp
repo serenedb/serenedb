@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/iceberg/planning/metadata_io/manifest_list/bound_iceberg_manifest_list_entry.hpp"
-#include "iresearch/iceberg/planning/pruning/iceberg_table_filter.hpp"
+#include "server/remote/iceberg/planning/metadata_io/bound_manifest_list_entry.hpp"
+#include "server/remote/iceberg/planning/table_filter.hpp"
 
 namespace duckdb {
 

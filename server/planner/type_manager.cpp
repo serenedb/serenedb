@@ -1,10 +1,10 @@
-#include "iresearch/common/types/type_manager.hpp"
-#include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "server/planner/type_manager.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "server/parser/parser.hpp"
+#include "server/planner/binder.hpp"
+#include "server/database/config.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/database.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

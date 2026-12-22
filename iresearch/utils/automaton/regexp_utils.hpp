@@ -22,7 +22,7 @@
 
 #include <util/utf.h>
 
-#include "string.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

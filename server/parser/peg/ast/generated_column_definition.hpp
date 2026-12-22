@@ -1,8 +1,8 @@
 #pragma once
-#include "iresearch/common/common.hpp"
-#include "iresearch/parser/column_definition.hpp"
-#include "iresearch/parser/constraint.hpp"
-#include "iresearch/parser/peg/ast/column_constraint_entry.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/parser/column_definition.hpp"
+#include "server/parser/constraint.hpp"
+#include "server/parser/peg/ast/column_constraint_entry.hpp"
 
 namespace duckdb {
 struct GeneratedColumnDefinition {

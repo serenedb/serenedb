@@ -19,12 +19,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cmath>
-#include <iresearch/formats/ivf/quantizers/pq_codebook.hpp>
+#include "iresearch/formats/ivf/quantizers/pq_codebook.hpp"
 #include <limits>
 #include <random>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

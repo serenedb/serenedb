@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/array_ptr.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/containers/array_ptr.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include <optional>
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/vector_size.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/size.hpp"
 
 namespace duckdb {
 class VectorBuffer;

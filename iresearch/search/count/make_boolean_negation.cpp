@@ -24,15 +24,15 @@
 #include <utility>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/count/disjoint.hpp"
 #include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/live_count.hpp"
 #include "iresearch/search/count/make.hpp"
 #include "iresearch/search/count/subtract.hpp"
-#include "iresearch/search/detail/boolean_builder.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
+#include "iresearch/search/boolean/builder.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/bitset/with_mask.hpp"
 
 namespace irs::count {
 namespace {

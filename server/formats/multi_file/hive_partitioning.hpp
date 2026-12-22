@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/types/column/partitioned_column_data.hpp"
-#include "iresearch/common/open_file_info.hpp"
-#include "iresearch/common/tree_delete.hpp"
+#include "server/execution/collection/partitioned_column_data.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
+#include "server/parser/tree_delete.hpp"
 
 #include <absl/container/btree_map.h>
 

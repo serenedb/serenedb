@@ -22,13 +22,13 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/storage/buffer_manager.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include <vector>
 
-#include "iresearch/formats/index/term_dict_format.hpp"
-#include "iresearch/formats/index/term_dict_meta.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/formats/index/term_dict/format.hpp"
+#include "iresearch/formats/index/term_dict/meta.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs::term_dict {
 

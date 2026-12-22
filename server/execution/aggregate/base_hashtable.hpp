@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/types/row/tuple_data_layout.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/execution/collection/tuple_data_layout.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/execution/aggregate/object.hpp"
 
 namespace duckdb {
 class BufferManager;

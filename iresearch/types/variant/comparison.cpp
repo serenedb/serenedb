@@ -1,8 +1,8 @@
-#include "iresearch/common/types/uhugeint.hpp"
-#include "iresearch/common/types/bignum.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/types/bignum.hpp"
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/types/variant_iterator.hpp"
-#include "iresearch/common/types/variant_comparison.hpp"
+#include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/types/variant/comparison.hpp"
 
 #include <absl/strings/str_cat.h>
 

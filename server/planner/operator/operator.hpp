@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/tree_delete.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/logical_operator_type.hpp"
-#include "iresearch/main/profiler/profiler_print_format.hpp"
-#include "iresearch/planner/column_binding.hpp"
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/common/explain_value.hpp"
+#include "server/parser/tree_delete.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/planner/operator/type.hpp"
+#include "server/session/profiler/print_format.hpp"
+#include "server/planner/column_binding.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/operator/visitor.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "server/execution/explain/value.hpp"
 
 #include <algorithm>
 #include <functional>

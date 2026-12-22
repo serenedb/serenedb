@@ -1,12 +1,12 @@
-#include "iresearch/planner/logical_plan_verifier.hpp"
+#include "server/planner/plan_verifier.hpp"
 
-#include "iresearch/common/reference_map.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/operator/logical_extension_operator.hpp"
-#include "iresearch/common/sql_identifier.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/extension_operator.hpp"
+#include "iresearch/types/sql_identifier.hpp"
 
 #include <absl/strings/str_cat.h>
 

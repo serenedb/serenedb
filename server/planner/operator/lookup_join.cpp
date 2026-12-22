@@ -1,4 +1,4 @@
-#include "iresearch/planner/operator/logical_lookup_join.hpp"
+#include "server/planner/operator/lookup_join.hpp"
 
 namespace duckdb {
 

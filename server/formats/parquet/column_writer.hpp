@@ -13,17 +13,17 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/duckdb.hpp"
+#include "server/database/engine.hpp"
 #include "parquet_types.h"
-#include "iresearch/parquet/parquet_column_schema.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types.hpp"
+#include "server/formats/parquet/column_schema.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <memory>
 
 namespace duckdb_parquet {

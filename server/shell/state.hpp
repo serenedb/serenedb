@@ -16,13 +16,13 @@
 #include <optional>
 #include <thread>
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/parser/sql_statement.hpp"
-#include "iresearch/main/query_result.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/duckdb.hpp"
-#include "iresearch/shell/duckdb_shell.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/parser/sql_statement.hpp"
+#include "server/session/result/query_result.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "server/database/engine.hpp"
+#include "server/shell/api.hpp"
 
 namespace duckdb_shell {
 using duckdb::QueryResult;

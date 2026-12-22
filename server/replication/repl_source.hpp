@@ -22,8 +22,8 @@
 
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/types.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include <memory>
 #include <optional>
 #include <span>
@@ -32,8 +32,8 @@
 #include <utility>
 #include <vector>
 
-#include "replication/pgoutput.h"
-#include "server/utils/message_buffer.h"
+#include "server/replication/pgoutput.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace duckdb {
 

@@ -25,9 +25,9 @@
 #include <cmath>
 #include <cstring>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wpsabi"

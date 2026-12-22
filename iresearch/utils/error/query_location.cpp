@@ -1,11 +1,11 @@
-#include "iresearch/common/query_location.hpp"
+#include "iresearch/utils/error/query_location.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/utils/utf8_grapheme.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace duckdb {
 

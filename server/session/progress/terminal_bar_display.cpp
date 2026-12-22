@@ -1,5 +1,5 @@
-#include "iresearch/common/progress_bar/display/terminal_progress_bar_display.hpp"
-#include "iresearch/common/printer.hpp"
+#include "server/session/progress/terminal_bar_display.hpp"
+#include "iresearch/utils/system/printer.hpp"
 
 #include <absl/strings/str_cat.h>
 

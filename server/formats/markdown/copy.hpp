@@ -1,13 +1,13 @@
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/function/copy_function.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/formats/copy_rows_writer.hpp"
-#include "iresearch/formats/csv_encoder.hpp"
-#include "iresearch/formats/value_text.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
-#include "iresearch/markdown/md_block_functions.hpp"
+#include "server/database/engine.hpp"
+#include "server/function/copy_function.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/formats/copy/rows_writer.hpp"
+#include "server/formats/csv/encoder.hpp"
+#include "server/formats/values/text.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "server/function/scalar/markdown/block_functions.hpp"
 #include <string>
 #include <vector>
 

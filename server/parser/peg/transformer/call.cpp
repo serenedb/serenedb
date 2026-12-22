@@ -1,7 +1,7 @@
-#include "iresearch/function/function.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/statement/call_statement.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "server/function/function.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/statement/call.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
 
 namespace duckdb {
 

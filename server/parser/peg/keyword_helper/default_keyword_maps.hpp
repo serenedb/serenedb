@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/parser/peg/literal_info.hpp"
-#include "iresearch/parser/simplified_token.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "server/parser/peg/literal_info.hpp"
+#include "server/parser/simplified_token.hpp"
 
 namespace duckdb {
 

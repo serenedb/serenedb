@@ -30,7 +30,7 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 namespace {
 

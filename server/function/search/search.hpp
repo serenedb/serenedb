@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/database/database.hpp"
+#include "server/planner/expression/function.hpp"
 
-#include "catalog/entry/tokenizer.h"
+#include "server/catalog/entry/tokenizer.hpp"
 
 namespace sdb::connector {
 

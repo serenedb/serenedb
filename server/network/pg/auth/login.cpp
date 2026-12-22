@@ -18,27 +18,27 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/login.h"
+#include "server/network/pg/auth/login.hpp"
 
 #include <absl/functional/function_ref.h>
 #include <pwd.h>
 #include <unistd.h>
 
 #include <cerrno>
-#include <iresearch/catalog/catalog_entry/role_entry.hpp>
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/log.hpp>
+#include "server/catalog/entry/role.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "server/database/config.hpp"
+#include "server/database/database.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/log/log.hpp"
 #include <span>
 #if !defined(__APPLE__)
 #include <sys/socket.h>
 #endif
 
-#include "catalog/cluster.h"
-#include "network/credentials.h"
-#include "network/pg/ident_map.h"
+#include "server/catalog/store/cluster.hpp"
+#include "server/network/credentials.hpp"
+#include "server/network/pg/auth/ident_map.hpp"
 
 namespace sdb::network::pg {
 

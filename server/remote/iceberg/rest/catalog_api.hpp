@@ -1,15 +1,15 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <optional>
-#include "iresearch/common/enums/http_status_code.hpp"
-#include "iresearch/http/client.hpp"
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/parser/parsed_data/create_secret_info.hpp"
+#include "server/network/http/status_code.hpp"
+#include "server/network/http/client.hpp"
+#include "server/parser/parsed_data/create_table_info.hpp"
+#include "server/parser/parsed_data/create_secret_info.hpp"
 
-#include "iresearch/iceberg/catalog/rest/api/url_utils.hpp"
-#include "iresearch/iceberg/iceberg_attach.hpp"
+#include "server/remote/iceberg/rest/url_utils.hpp"
+#include "server/remote/iceberg/attach.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/load_view_result.hpp"
 

@@ -18,20 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/icu/icu-helpers.hpp"
+#include "iresearch/utils/icu/datetime/helpers.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/types/time_zone_names.hpp"
-#include "iresearch/icu/datetime/timezone.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/time_zone_names.hpp"
+#include "iresearch/utils/icu/datetime/timezone.hpp"
 
 namespace duckdb {
 

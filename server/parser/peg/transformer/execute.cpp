@@ -1,6 +1,6 @@
-#include "iresearch/parser/statement/execute_job_statement.hpp"
-#include "iresearch/parser/statement/execute_statement.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "server/parser/statement/execute_job.hpp"
+#include "server/parser/statement/execute.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
 
 #include <absl/strings/str_cat.h>
 

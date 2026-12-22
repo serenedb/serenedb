@@ -1,6 +1,6 @@
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/number_text.hpp"
-#include "iresearch/formats/row_lexer.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/types/number_text.hpp"
+#include "server/formats/rows/lexer.hpp"
 
 #include <bit>
 #include <cstring>
@@ -12,7 +12,7 @@
 DUCKDB_AVX512_REGION_BEGIN
 
 #define DUCKDB_ROW_RUN_BMI2 1
-#include "iresearch/formats/row_run.hpp"
+#include "server/formats/rows/run.hpp"
 
 namespace duckdb {
 

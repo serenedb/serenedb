@@ -1,13 +1,13 @@
-#include "iresearch/parser/expression/star_expression.hpp"
+#include "server/parser/expression/star.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/types/sql_identifier.hpp"
 
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
-#include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
 
 namespace duckdb {
 

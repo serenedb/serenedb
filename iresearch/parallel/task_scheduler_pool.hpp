@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/thread_pin_mode.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/parallel/thread_pin_mode.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 #include <vector>
 
 namespace duckdb {

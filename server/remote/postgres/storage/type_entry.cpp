@@ -1,6 +1,6 @@
-#include "iresearch/postgres/storage/postgres_type_entry.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
+#include "server/remote/postgres/storage/type_entry.hpp"
+#include "server/catalog/catalog.hpp"
+#include "server/catalog/entry/schema.hpp"
 
 namespace duckdb {
 

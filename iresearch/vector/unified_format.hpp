@@ -9,13 +9,13 @@
 #pragma once
 
 #include <bitset>
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/vector_type.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/vector/type.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/common/types/validity_mask.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/type_util.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/types/type_util.hpp"
 
 namespace duckdb {
 

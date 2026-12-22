@@ -18,38 +18,38 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/transaction.h"
+#include "server/catalog/store/transaction.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/sql_identifier.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/external_resources_manager.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/transaction/meta_transaction.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/types/sql_identifier.hpp"
+#include "server/database/attached_database.hpp"
+#include "server/session/client_context.hpp"
+#include "server/database/config.hpp"
+#include "server/database/manager.hpp"
+#include "server/database/external_resources_manager.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/database/runtime.hpp"
+#include "server/session/transaction/meta.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <limits>
 #include <string>
 
-#include "catalog/base_catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/record.h"
-#include "iresearch/utils/log.hpp"
-#include "pg/connection_context.h"
-#include "search/engine.h"
-#include "search/task.h"
-#include "search/wal_recovery.h"
-#include "server/utils/lifecycle.h"
+#include "server/catalog/store/base_catalog.hpp"
+#include "server/catalog/store/cluster.hpp"
+#include "server/catalog/store/record.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/storage/engine.hpp"
+#include "server/storage/task.hpp"
+#include "server/storage/wal_recovery.hpp"
+#include "server/app/lifecycle.hpp"
 
 namespace sdb::catalog {
 namespace {

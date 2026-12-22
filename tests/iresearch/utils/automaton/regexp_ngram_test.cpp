@@ -22,15 +22,15 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstddef>
-#include <iresearch/utils/regexp_acceptor.hpp>
-#include <iresearch/utils/regexp_ngram.hpp>
+#include "iresearch/utils/automaton/regexp_acceptor.hpp"
+#include "iresearch/utils/automaton/regexp_ngram.hpp"
 #include <random>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

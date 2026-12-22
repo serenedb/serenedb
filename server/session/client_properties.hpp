@@ -9,8 +9,8 @@
 #pragma once
 
 #include <string>
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/enums/arrow_format_version.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/formats/arrow/version.hpp"
 
 namespace duckdb {
 

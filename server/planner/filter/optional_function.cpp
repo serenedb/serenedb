@@ -6,10 +6,10 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "iresearch/planner/filter/table_filter_functions.hpp"
-#include "iresearch/planner/filter/table_filter_function_helpers.hpp"
+#include "server/planner/filter/functions.hpp"
+#include "server/planner/filter/function_helpers.hpp"
 
-#include "iresearch/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 
 namespace duckdb {
 

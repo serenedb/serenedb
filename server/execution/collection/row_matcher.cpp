@@ -1,10 +1,10 @@
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/row_operations/row_matcher.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/execution/collection/row_matcher.hpp"
 
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/row/tuple_data_collection.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "server/execution/collection/tuple_data_collection.hpp"
 
 #include <absl/algorithm/container.h>
 

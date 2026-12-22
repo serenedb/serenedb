@@ -23,11 +23,11 @@
 #include <absl/algorithm/container.h>
 
 #include <functional>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/formats/hnsw/hnsw_bases.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/merge_writer.hpp>
-#include <iresearch/store/storage.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/merge/writer.hpp"
+#include "iresearch/index/files.hpp"
 #include <string>
 #include <utility>
 

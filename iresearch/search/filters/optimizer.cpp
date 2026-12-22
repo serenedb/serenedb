@@ -18,23 +18,23 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "filter_optimizer.hpp"
+#include "iresearch/search/filters/optimizer.hpp"
 
 #include <cstdlib>
 #include <string>
 #include <string_view>
 
-#include "iresearch/search/filters/boolean_filter.hpp"
+#include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/boolean_rules.hpp"
 #include "iresearch/search/filters/deferral.hpp"
 #include "iresearch/search/filters/levenshtein_prefix_rules.hpp"
 #include "iresearch/search/filters/lowering_rules.hpp"
 #include "iresearch/search/filters/range_rules.hpp"
-#include "iresearch/search/filters/term_filter.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 #ifndef IRESEARCH_NO_GEO
-#include "iresearch/search/filters/geo_filter.hpp"
+#include "iresearch/search/filters/geo.hpp"
 #endif
 
 namespace irs {

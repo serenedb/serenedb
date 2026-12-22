@@ -18,45 +18,45 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/scan_plan.h"
+#include "server/execution/index_scan/plan.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
 #include <cmath>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/multi_file/multi_file_reader.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/function/scalar/generic_common.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/planner/expression/bound_comparison_expression.hpp>
-#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/expression/bound_operator_expression.hpp>
-#include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/planner/expression_iterator.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/planner/filter/table_filter_functions.hpp>
-#include <iresearch/planner/table_filter_set.hpp>
-#include <iresearch/search/explain/plan.hpp>
-#include <iresearch/search/filters/all_filter.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/function/scalar/generic/common.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/functions.hpp"
+#include "server/planner/filter/set.hpp"
+#include "iresearch/search/explain/plan.hpp"
+#include "iresearch/search/filters/all.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
-#include "connector/column_id.h"
-#include "connector/explain_output.h"
-#include "connector/index_source_factory.h"
-#include "connector/offsets_writer.hpp"
-#include "connector/row_position.h"
-#include "connector/scan/deferred_check.h"
-#include "connector/scan/scan_state.h"
-#include "connector/term_dict.h"
-#include "connector/vector_explain.h"
+#include "server/catalog/column_id.hpp"
+#include "server/execution/explain/output.hpp"
+#include "server/execution/index_scan/source/factory.hpp"
+#include "server/execution/index_scan/offsets_writer.hpp"
+#include "server/storage/row_position.hpp"
+#include "server/execution/index_scan/deferred_check.hpp"
+#include "server/execution/index_scan/state.hpp"
+#include "server/optimizer/search/term_dict.hpp"
+#include "server/execution/explain/vector.hpp"
 
 namespace sdb::connector {
 namespace {

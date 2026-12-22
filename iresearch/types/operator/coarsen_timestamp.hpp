@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include "iresearch/common/types/timestamp_base.hpp"
+#include "iresearch/types/timestamp_base.hpp"
 
 namespace duckdb {
 

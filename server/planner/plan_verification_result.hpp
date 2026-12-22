@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/enums/logical_operator_type.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "server/planner/operator/type.hpp"
 #include <optional>
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/planner/operator/operator.hpp"
 
 #include <absl/algorithm/container.h>
 

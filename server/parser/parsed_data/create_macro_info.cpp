@@ -1,8 +1,8 @@
-#include "iresearch/parser/parsed_data/create_macro_info.hpp"
+#include "server/parser/parsed_data/create_macro_info.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
+#include "server/catalog/entry/table.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
 
 namespace duckdb {
 

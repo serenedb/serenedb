@@ -25,15 +25,15 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/bitset_of.hpp"
-#include "iresearch/search/detail/boolean_builder.hpp"
-#include "iresearch/search/detail/make.hpp"
-#include "iresearch/search/detail/make_query.hpp"
-#include "iresearch/search/detail/plan.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/of.hpp"
+#include "iresearch/search/boolean/builder.hpp"
+#include "iresearch/search/plan/make.hpp"
+#include "iresearch/search/plan/make_query.hpp"
+#include "iresearch/search/plan/plan.hpp"
 #include "iresearch/search/probe/plan.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
-#include "iresearch/search/queries/term_query.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
+#include "iresearch/search/queries/term.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/constant_score.hpp"
 

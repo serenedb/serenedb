@@ -1,12 +1,12 @@
-#include "iresearch/execution/operator/join/physical_left_delim_join.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
+#include "server/execution/join/left_delim_join.hpp"
+#include "server/execution/plan_generator.hpp"
 
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
-#include "iresearch/execution/operator/join/physical_join.hpp"
-#include "iresearch/execution/operator/scan/physical_column_data_scan.hpp"
-#include "iresearch/parallel/meta_pipeline.hpp"
-#include "iresearch/parallel/pipeline.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/aggregate/hash_aggregate.hpp"
+#include "server/execution/join/join.hpp"
+#include "server/execution/scan/column_data_scan.hpp"
+#include "server/execution/pipeline/meta_pipeline.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
 
 namespace duckdb {
 

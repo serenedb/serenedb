@@ -24,8 +24,8 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs::term_dict {
 

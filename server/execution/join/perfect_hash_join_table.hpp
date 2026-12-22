@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/array_ptr.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/types/row/tuple_data_layout.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/containers/array_ptr.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
+#include "server/execution/collection/tuple_data_layout.hpp"
+#include "iresearch/vector/vector.hpp"
 #include <memory>
 
 namespace duckdb {

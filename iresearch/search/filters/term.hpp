@@ -24,7 +24,7 @@
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

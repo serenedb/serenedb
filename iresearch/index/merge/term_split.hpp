@@ -25,7 +25,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/file_system.hpp>
+#include "iresearch/io/files/file_system.hpp"
 #include <memory>
 #include <optional>
 #include <span>
@@ -34,19 +34,19 @@
 
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/column/segment_norms.hpp"
-#include "iresearch/formats/index/term_dict_block_writer.hpp"
-#include "iresearch/formats/index/term_dict_part.hpp"
+#include "iresearch/formats/index/term_dict/block_writer.hpp"
+#include "iresearch/formats/index/term_dict/part.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
-#include "iresearch/index/merge/merge_item.hpp"
-#include "iresearch/index/merge/merge_memory.hpp"
-#include "iresearch/index/merge/merge_progress.hpp"
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/merge/item.hpp"
+#include "iresearch/index/merge/memory.hpp"
+#include "iresearch/index/merge/progress.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/store/storage.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

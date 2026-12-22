@@ -29,13 +29,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <iresearch/common/serializer/buffered_file_writer.hpp>
+#include "iresearch/io/files/buffered_file_writer.hpp"
 #include <memory>
 #include <span>
 #include <string_view>
 #include <utility>
 
-#include "iresearch/types.hpp"
+#include "iresearch/utils/basic_types.hpp"
 
 namespace irs {
 

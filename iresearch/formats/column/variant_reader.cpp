@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/column/variant_column_reader.hpp"
+#include "iresearch/formats/column/variant_reader.hpp"
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/vector/struct_vector.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/function/scalar/variant_utils.hpp>
-#include <iresearch/storage/statistics/variant_stats.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/types/variant/utils.hpp"
+#include "iresearch/types/statistics/variant.hpp"
 #include <memory>
 #include <utility>
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace irs {

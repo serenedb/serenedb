@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/parallel/task.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
 class Event;

@@ -11,16 +11,16 @@
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/operator/subtract.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/types/time.hpp"
-#include "iresearch/common/types/hugeint.hpp"
+#include "server/database/engine.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/types/hugeint.hpp"
 
 #include <type_traits>
 

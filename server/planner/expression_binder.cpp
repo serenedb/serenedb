@@ -1,19 +1,19 @@
-#include "iresearch/planner/expression_binder.hpp"
+#include "server/planner/expression_binder.hpp"
 
 #include <absl/time/clock.h>
 
-#include "iresearch/common/fault_points.hpp"
-#include "iresearch/function/match_recognize.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/function/match_recognize.hpp"
 
-#include "iresearch/parser/expression/list.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression/list.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/main/client_config.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "server/parser/expression/list.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/list.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "server/session/client_config.hpp"
+#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 

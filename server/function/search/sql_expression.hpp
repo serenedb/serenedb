@@ -22,10 +22,10 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/analysis/sql_tokenizer.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/common/optional_ptr.hpp>
-#include <iresearch/main/client_context.hpp>
+#include "iresearch/analysis/sql_tokenizer.hpp"
+#include "server/catalog/entry/schema.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/session/client_context.hpp"
 #include <string_view>
 
 namespace sdb::connector {

@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "iresearch/function/function_set_base.hpp"
-#include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/function/scalar_function.hpp"
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/function/pragma_function.hpp"
-#include "iresearch/function/window_function.hpp"
+#include "server/function/set_base.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/function/table_function.hpp"
+#include "server/function/pragma_function.hpp"
+#include "server/function/window_function.hpp"
 
 namespace duckdb {
 

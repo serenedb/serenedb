@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/winapi.hpp"
+#include "iresearch/utils/system/winapi.hpp"
 
 #include <memory>
 

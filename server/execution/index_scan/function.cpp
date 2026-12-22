@@ -18,40 +18,40 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/scan_function.h"
+#include "server/execution/index_scan/function.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <cmath>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/multi_file/multi_file_reader.hpp>
-#include <iresearch/common/time_point.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/execution/operator/helper/physical_limit.hpp>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/profiler/profiling_node.hpp>
-#include <iresearch/main/query_profiler.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/planner/bound_result_modifier.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/search/filters/nested_filter.hpp>
-#include <iresearch/search/scorers/vector_similarity_scorer.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
+#include "server/catalog/entry/table.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "iresearch/utils/system/time_point.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/filter/limit.hpp"
+#include "server/function/built_in_functions.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "server/session/profiler/profiling_node.hpp"
+#include "server/session/profiler/query_profiler.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "server/planner/result_modifier.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "iresearch/search/filters/nested.hpp"
+#include "iresearch/search/scorers/vector_similarity.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/session/settings/read.hpp"
 #include <magic_enum/magic_enum.hpp>
 
-#include "connector/column_id.h"
-#include "connector/optimizer/iresearch_plan.h"
-#include "connector/scan/scan_state.h"
-#include "query/config.h"
-#include "search/scorer_options.h"
+#include "server/catalog/column_id.hpp"
+#include "server/optimizer/search/plan.hpp"
+#include "server/execution/index_scan/state.hpp"
+#include "server/session/settings/config.hpp"
+#include "server/optimizer/search/scorer_options.hpp"
 
 namespace sdb::connector {
 namespace {

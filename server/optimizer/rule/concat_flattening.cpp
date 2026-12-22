@@ -1,10 +1,10 @@
-#include "iresearch/optimizer/rule/concat_flattening.hpp"
+#include "server/optimizer/rule/concat_flattening.hpp"
 
-#include "iresearch/function/function_binder.hpp"
+#include "server/function/binder.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
-#include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

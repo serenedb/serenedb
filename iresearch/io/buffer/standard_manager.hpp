@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/storage/buffer/block_handle.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/io/buffer/block_handle.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 #include <array>
 
 #include <absl/base/optimization.h>

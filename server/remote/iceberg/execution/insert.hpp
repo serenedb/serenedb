@@ -8,16 +8,16 @@
 
 #pragma once
 
-#include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/execution/operator/persistent/physical_copy_to_file.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/common/index_vector.hpp"
+#include "server/execution/plan_generator.hpp"
+#include "server/execution/copy/copy_to_file.hpp"
+#include "server/execution/operator.hpp"
+#include "server/planner/index_vector.hpp"
 
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
-#include "iresearch/iceberg/core/metadata/partition/iceberg_partition_spec.hpp"
-#include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
-#include "iresearch/iceberg/execution/operator/iceberg_copy_to_file.hpp"
+#include "server/remote/iceberg/catalog/table_schema_version.hpp"
+#include "server/remote/iceberg/catalog/schema_entry.hpp"
+#include "server/remote/iceberg/metadata/partition_spec.hpp"
+#include "server/remote/iceberg/metadata/table_schema.hpp"
+#include "server/remote/iceberg/execution/copy_to_file.hpp"
 
 namespace duckdb {
 

@@ -21,12 +21,12 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "attributes.hpp"
+#include "iresearch/utils/meta/attributes.hpp"
 
 #include "absl/strings/str_cat.h"
-#include "iresearch/utils/log.hpp"
-#include "iresearch/utils/register.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/meta/register.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 namespace {

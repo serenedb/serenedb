@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/main/query_profiler.hpp"
+#include "server/session/profiler/query_profiler.hpp"
 
 namespace duckdb {
 class ClientContext;

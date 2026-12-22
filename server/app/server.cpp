@@ -19,33 +19,33 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "app/server.h"
+#include "server/app/server.hpp"
 
 #include <absl/flags/flag.h>
 
 #include <cstddef>
 #include <cstdlib>
 #include <exception>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/crash_handler.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/number_of_cores.hpp>
-#include <iresearch/utils/remap_executable.hpp>
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/system/crash_handler.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/system/number_of_cores.hpp"
+#include "iresearch/utils/system/remap_executable.hpp"
 #include <utility>
 
-#include "app/command.h"
-#include "app/process.h"
-#include "connector/duckdb_copy_filesystem.h"
-#include "jobs/scheduler.h"
-#include "network/server.h"
-#include "query/server_engine.h"
-#include "replication/subscription_engine.h"
+#include "server/app/command.hpp"
+#include "server/app/process.hpp"
+#include "server/formats/copy/file_system.hpp"
+#include "server/app/job_scheduler.hpp"
+#include "server/network/server.hpp"
+#include "server/database/server_engine.hpp"
+#include "server/replication/subscription_engine.hpp"
 #include "server/utils/build.h"
-#include "server/utils/init.h"
-#include "server/utils/signals.h"
-#include "storage/storage.h"
+#include "server/app/init.hpp"
+#include "server/app/signals.hpp"
+#include "server/storage/storage.hpp"
 
 ABSL_FLAG(bool, remap_executable, SDB_REMAP_EXECUTABLE,
           "Copy the server's machine code into anonymous huge-page memory at "

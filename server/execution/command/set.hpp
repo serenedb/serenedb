@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/catalog/role_graph.hpp"
-#include "iresearch/common/enums/set_scope.hpp"
-#include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/parser/parsed_data/vacuum_info.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
+#include "server/catalog/role_graph.hpp"
+#include "server/session/settings/set_scope.hpp"
+#include "server/execution/operator.hpp"
+#include "server/parser/parsed_data/vacuum_info.hpp"
+#include "server/execution/plan_generator.hpp"
 
 namespace duckdb {
 

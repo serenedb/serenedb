@@ -1,4 +1,4 @@
-#include "iresearch/planner/operator/logical_positional_join.hpp"
+#include "server/planner/operator/positional_join.hpp"
 
 namespace duckdb {
 

@@ -18,26 +18,26 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/engine/scan_function.h"
+#include "server/catalog/system/scan_function.hpp"
 
 #include <algorithm>
-#include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/parsed_data/create_table_function_info.hpp>
-#include <iresearch/planner/expression/bound_columnref_expression.hpp>
-#include <iresearch/planner/expression_iterator.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/planner/operator/logical_get.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
-#include <iresearch/storage/statistics/node_statistics.hpp>
-#include <iresearch/storage/statistics/numeric_stats.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "server/function/built_in_functions.hpp"
+#include "server/database/manager.hpp"
+#include "server/parser/parsed_data/create_table_function_info.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "server/planner/node_statistics.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
-#include "catalog/entry/system_table.h"
-#include "pg/catalog/engine/registry.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/connection_context.h"
+#include "server/catalog/entry/system_table.hpp"
+#include "server/catalog/system/registry.hpp"
+#include "server/catalog/system/table.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::pg {
 namespace {

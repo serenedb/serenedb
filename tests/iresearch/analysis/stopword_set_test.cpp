@@ -20,12 +20,12 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/analysis/stopword_set.hpp>
-#include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/shared_object_cache.hpp>
+#include "iresearch/analysis/stopword_set.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
 #include <vector>
 
-#include "host.hpp"
+#include "tests/iresearch/host.hpp"
 
 namespace {
 

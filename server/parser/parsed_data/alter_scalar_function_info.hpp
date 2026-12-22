@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/types.hpp"
-#include "iresearch/function/function.hpp"
-#include "iresearch/parser/parsed_data/alter_info.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/function/function.hpp"
+#include "server/parser/parsed_data/alter_info.hpp"
 
 namespace duckdb {
 struct CreateScalarFunctionInfo;

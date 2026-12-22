@@ -1,15 +1,15 @@
-#include "iresearch/optimizer/rule/move_constants.hpp"
+#include "server/optimizer/rule/move_constants.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/value_operations/value_operations.hpp"
-#include "iresearch/function/function_binder.hpp"
-#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/optimizer/expression_rewriter.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/value_operations.hpp"
+#include "server/function/binder.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
 
 namespace duckdb {
 

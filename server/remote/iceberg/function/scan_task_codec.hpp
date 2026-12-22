@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/iceberg/planning/scan_plan/iceberg_scan_task.hpp"
-#include "iresearch/function/table_function.hpp"
+#include "server/remote/iceberg/planning/scan_task.hpp"
+#include "server/function/table_function.hpp"
 
 namespace duckdb {
 

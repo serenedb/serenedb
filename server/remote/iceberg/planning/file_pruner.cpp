@@ -1,12 +1,12 @@
-#include "iresearch/iceberg/planning/pruning/iceberg_file_pruner.hpp"
+#include "server/remote/iceberg/planning/file_pruner.hpp"
 
-#include "iresearch/iceberg/core/expression/iceberg_predicate_stats.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/storage/statistics/geometry_stats.hpp"
-#include "iresearch/iceberg/iceberg_logging.hpp"
-#include "iresearch/iceberg/planning/pruning/iceberg_predicate.hpp"
-#include "iresearch/iceberg/storage/statistics/iceberg_variant_statistics.hpp"
+#include "server/remote/iceberg/expression/predicate_stats.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/log/logger.hpp"
+#include "iresearch/types/statistics/geometry.hpp"
+#include "server/remote/iceberg/logging.hpp"
+#include "server/remote/iceberg/planning/predicate.hpp"
+#include "server/remote/iceberg/statistics/variant_statistics.hpp"
 
 namespace duckdb {
 

@@ -23,8 +23,8 @@
 #include <tuple>
 
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/serializer.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace duckdb {

@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/planner/operator/comparison_join.hpp"
 
 namespace duckdb {
 class ColumnDataCollection;

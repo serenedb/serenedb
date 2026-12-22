@@ -23,11 +23,11 @@
 #include <atomic>
 #include <coroutine>
 #include <cstdint>
-#include <iresearch/network/asio_ns.hpp>
+#include "server/network/asio_ns.hpp"
 #include <memory>
 #include <yaclib/exe/job.hpp>
 
-#include "network/cpu_resumer.h"
+#include "server/network/cpu_resumer.hpp"
 
 namespace sdb::network {
 

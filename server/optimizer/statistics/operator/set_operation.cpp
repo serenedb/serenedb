@@ -1,5 +1,5 @@
-#include "iresearch/optimizer/statistics_propagator.hpp"
-#include "iresearch/planner/operator/logical_set_operation.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
+#include "server/planner/operator/set_operation.hpp"
 
 namespace duckdb {
 

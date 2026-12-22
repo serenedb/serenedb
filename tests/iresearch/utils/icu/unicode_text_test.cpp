@@ -24,23 +24,23 @@
 
 #include <algorithm>
 #include <fstream>
-#include <iresearch/icu/properties/unicode_properties.hpp>
-#include <iresearch/icu/text/text_break_iterator.hpp>
-#include <iresearch/icu/text/text_casing.hpp>
-#include <iresearch/icu/text/text_locale.hpp>
-#include <iresearch/icu/text/text_normalizer.hpp>
-#include <iresearch/icu/text/text_transform.hpp>
-#include <iresearch/utils/utf8_character_utils.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
+#include "iresearch/utils/icu/properties.hpp"
+#include "iresearch/utils/icu/break_iterator.hpp"
+#include "iresearch/utils/icu/casing.hpp"
+#include "iresearch/utils/icu/locale.hpp"
+#include "iresearch/utils/icu/normalizer.hpp"
+#include "iresearch/utils/icu/transform.hpp"
+#include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "break_test_utils.hpp"
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
+#include "tests/iresearch/utils/icu/break_test_utils.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

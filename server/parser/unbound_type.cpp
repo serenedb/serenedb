@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/parser/unbound_type.hpp"
+#include "server/parser/unbound_type.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -26,14 +26,14 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/catalog/default/default_types.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/parser/column_list.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/type_expression.hpp"
-#include "iresearch/parser/parser.hpp"
+#include "server/catalog/system/default_types.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/parser/column_list.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/type.hpp"
+#include "server/parser/parser.hpp"
 
 namespace duckdb {
 namespace {

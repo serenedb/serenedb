@@ -1,12 +1,12 @@
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/parsed_data/create_view_info.hpp"
-#include "iresearch/parser/query_node/recursive_cte_node.hpp"
-#include "iresearch/parser/query_node/set_operation_node.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/parsed_data/create_view_info.hpp"
+#include "server/parser/query_node/recursive_cte.hpp"
+#include "server/parser/query_node/set_operation.hpp"
 
 #include <absl/strings/match.h>
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
 std::unique_ptr<QueryNode> PEGTransformerFactory::ToRecursiveCTE(std::unique_ptr<QueryNode> node, const Identifier &name,

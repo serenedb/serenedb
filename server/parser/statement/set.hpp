@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/enums/set_scope.hpp"
-#include "iresearch/common/enums/set_type.hpp"
-#include "iresearch/parser/sql_statement.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
+#include "server/session/settings/set_scope.hpp"
+#include "server/parser/set_type.hpp"
+#include "server/parser/sql_statement.hpp"
+#include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
 

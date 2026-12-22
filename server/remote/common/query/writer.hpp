@@ -3,9 +3,9 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/value.hpp"
 
-#include "iresearch/database_connector/query/query_writer_exception.hpp"
+#include "server/remote/common/query/writer_exception.hpp"
 
 namespace dbconnector {
 namespace query {

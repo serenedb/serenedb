@@ -1,5 +1,5 @@
 #pragma once
-#include "iresearch/common/enums/joinref_type.hpp"
+#include "server/parser/joinref_type.hpp"
 
 namespace duckdb {
 struct KeyActions {

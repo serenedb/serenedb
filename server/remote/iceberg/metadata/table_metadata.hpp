@@ -1,17 +1,17 @@
 #pragma once
 
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "server/database/files/caching_file_system_wrapper.hpp"
 
-#include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
-#include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
-#include "iresearch/iceberg/core/metadata/schema/iceberg_field_mapping.hpp"
-#include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
-#include "iresearch/iceberg/core/metadata/partition/iceberg_partition_spec.hpp"
-#include "iresearch/iceberg/core/metadata/sort/iceberg_sort_order.hpp"
-#include "iresearch/iceberg/iceberg_options.hpp"
+#include "server/remote/iceberg/metadata/column_definition.hpp"
+#include "server/remote/iceberg/metadata/table_schema.hpp"
+#include "server/remote/iceberg/metadata/field_mapping.hpp"
+#include "server/remote/iceberg/metadata/snapshot.hpp"
+#include "server/remote/iceberg/metadata/partition_spec.hpp"
+#include "server/remote/iceberg/metadata/sort_order.hpp"
+#include "server/remote/iceberg/options.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
-#include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_scan_info.hpp"
+#include "server/remote/iceberg/planning/snapshot_scan_info.hpp"
 
 namespace duckdb {
 

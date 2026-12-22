@@ -1,10 +1,10 @@
-#include "iresearch/parser/peg/matcher_stack.hpp"
-#include "iresearch/common/exception.hpp"
+#include "server/parser/peg/matcher/stack.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <optional>
-#include "iresearch/common/stack_depth.hpp"
-#include "iresearch/parser/peg/matcher/literal_choice_matcher.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
+#include "server/parser/peg/matcher/literal_choice.hpp"
 
 namespace duckdb {
 

@@ -20,14 +20,14 @@
 
 #pragma once
 
-#include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/operator/date_trunc_operators.hpp"
-#include "iresearch/common/operator/subtract.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/icu/icu-constant-args.hpp"
-#include "iresearch/icu/icu-origin-day.hpp"
-#include "iresearch/icu/icu-zone-lut.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/function/scalar/timestamptz/constant_args.hpp"
+#include "server/function/scalar/timestamptz/origin_day.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
 
 namespace duckdb {
 

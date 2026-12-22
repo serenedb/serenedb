@@ -20,18 +20,18 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/analysis/shingle_tokenizer.hpp>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/parser/query_parser.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/string.hpp>
+#include "iresearch/analysis/shingle_tokenizer.hpp"
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/search/parser/query_parser.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/string.hpp"
 #include <optional>
 #include <vector>
 
-#include "ts_common.hpp"
+#include "server/function/search/ts_common.hpp"
 
 namespace sdb::connector {
 namespace {

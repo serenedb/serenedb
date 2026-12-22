@@ -8,12 +8,12 @@
 #pragma once
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/enums/order_type.hpp"
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
+#include "iresearch/utils/helper.hpp"
 #include <map>
-#include "iresearch/common/type_util.hpp"
-#include "iresearch/common/types/list_segment.hpp"
-#include "iresearch/common/types/value.hpp"
+#include "iresearch/types/type_util.hpp"
+#include "server/function/aggregate/list_segment.hpp"
+#include "iresearch/types/value.hpp"
 
 namespace duckdb {
 

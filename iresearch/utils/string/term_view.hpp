@@ -25,13 +25,13 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/types/string_type.hpp>
+#include "iresearch/types/string_type.hpp"
 #include <string_view>
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

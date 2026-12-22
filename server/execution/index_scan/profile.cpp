@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/scan_profile.h"
+#include "server/execution/index_scan/profile.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/debugging/internal/demangle.h>
@@ -27,8 +27,8 @@
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
-#include <iresearch/common/string_format.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
+#include "iresearch/utils/error/string_format.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include <iterator>
 #include <string>
 #include <utility>

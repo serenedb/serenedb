@@ -1,5 +1,5 @@
-#include "iresearch/storage/block.hpp"
-#include "iresearch/common/assert.hpp"
+#include "iresearch/io/buffer/block.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 
 namespace duckdb {
 

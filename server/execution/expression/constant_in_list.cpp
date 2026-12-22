@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/execution/constant_in_list.hpp"
+#include "server/execution/expression/constant_in_list.hpp"
 
-#include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/vector_writer.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/operator.hpp"
 
 namespace duckdb {
 

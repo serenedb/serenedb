@@ -23,14 +23,14 @@
 #include <absl/functional/any_invocable.h>
 
 #include <atomic>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "server/utils/lockfile.h"
+#include "server/app/lockfile.hpp"
 
 namespace sdb::catalog {
 

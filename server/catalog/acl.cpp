@@ -1,9 +1,9 @@
-#include "iresearch/catalog/acl.hpp"
+#include "server/catalog/acl.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/column_list.hpp"
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/parser/column_list.hpp"
+#include "server/parser/parsed_data/alter_table_info.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>

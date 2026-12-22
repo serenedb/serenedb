@@ -20,14 +20,14 @@
 
 #pragma once
 
-#include <iresearch/analysis/tokenizer.hpp>
+#include "iresearch/analysis/tokenizer.hpp"
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace tests {
 

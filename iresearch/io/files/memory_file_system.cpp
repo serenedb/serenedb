@@ -1,14 +1,14 @@
-#include "iresearch/common/memory_file_system.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/timestamp.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <vector>
-#include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/storage/external_file_cache/external_file_cache.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

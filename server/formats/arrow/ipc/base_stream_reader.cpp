@@ -1,6 +1,6 @@
-#include "iresearch/arrow/ipc/stream_reader/base_stream_reader.hpp"
+#include "server/formats/arrow/ipc/base_stream_reader.hpp"
 
-#include "iresearch/common/arrow/arrow_schema_util.hpp"
+#include "server/formats/arrow/schema_util.hpp"
 
 #include <absl/strings/str_join.h>
 

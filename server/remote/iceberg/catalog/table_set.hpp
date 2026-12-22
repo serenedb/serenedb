@@ -1,15 +1,15 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry.hpp"
+#include "server/catalog/entry.hpp"
 #include <absl/synchronization/mutex.h>
 #include <absl/base/thread_annotations.h>
-#include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/parser/parsed_data/create_view_info.hpp"
+#include "server/catalog/entry/view.hpp"
+#include "server/parser/parsed_data/create_view_info.hpp"
 
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
-#include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_data.hpp"
+#include "server/remote/iceberg/catalog/table_schema_version.hpp"
+#include "server/remote/iceberg/catalog/table.hpp"
+#include "server/remote/iceberg/transaction/data.hpp"
 
 namespace duckdb {
 struct CreateTableInfo;

@@ -18,26 +18,26 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/index/index_writer.hpp"
+#include "iresearch/formats/index/writer.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/common/types.hpp>
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/format_utils.hpp"
+#include "iresearch/formats/utils.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 #ifndef IRESEARCH_NO_VECTOR
-#include "iresearch/formats/hnsw/hnsw_writer.hpp"
-#include "iresearch/formats/ivf/ivf_writer.hpp"
+#include "iresearch/formats/hnsw/writer.hpp"
+#include "iresearch/formats/ivf/writer.hpp"
 #endif
 
 namespace irs {

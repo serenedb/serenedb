@@ -18,21 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/store_version.h"
+#include "server/storage/store_version.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <iresearch/common/operator/comparison_operators.hpp>
-#include <iresearch/common/type_util.hpp>
-#include <iresearch/common/types/hyperloglog.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/storage/statistics/numeric_stats.hpp>
-#include <iresearch/storage/statistics/string_stats.hpp>
-#include <iresearch/utils/parallel_for.hpp>
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/type_util.hpp"
+#include "iresearch/types/statistics/hyperloglog.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/statistics/string.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 
 namespace sdb::search {
 namespace {

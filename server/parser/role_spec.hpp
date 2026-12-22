@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/types/identifier.hpp"
 #include <vector>
 
 namespace duckdb {

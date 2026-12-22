@@ -1,13 +1,13 @@
-#include "iresearch/common/types/geometry_crs.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/utils/basics.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 #include <array>
-#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/helper.hpp"
 
-#include "iresearch/common/json_document.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include "fast_float/fast_float.h"
 
 #include <absl/strings/ascii.h>

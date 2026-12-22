@@ -1,6 +1,6 @@
-#include "iresearch/icu/datetime/persian.hpp"
+#include "iresearch/utils/icu/datetime/persian.hpp"
 
-#include "iresearch/icu/datetime/grego.hpp"
+#include "iresearch/utils/icu/datetime/grego.hpp"
 
 #include <absl/algorithm/container.h>
 

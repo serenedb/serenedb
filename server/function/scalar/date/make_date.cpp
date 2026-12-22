@@ -1,11 +1,11 @@
 #include "iresearch/core_functions/scalar/date_functions.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/time.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/vector_operations/ternary_executor.hpp"
-#include "iresearch/common/vector_operations/variadic_executor.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/vector/executor/ternary.hpp"
+#include "iresearch/vector/executor/variadic.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
 
 #include <cmath>
 

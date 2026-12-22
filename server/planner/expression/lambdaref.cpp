@@ -1,6 +1,6 @@
-#include "iresearch/planner/expression/bound_lambdaref_expression.hpp"
+#include "server/planner/expression/lambdaref.hpp"
 
-#include "iresearch/common/types/hash.hpp"
+#include "iresearch/types/hash.hpp"
 
 #include <absl/strings/str_cat.h>
 

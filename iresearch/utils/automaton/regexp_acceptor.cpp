@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/regexp_acceptor.hpp"
+#include "iresearch/utils/automaton/regexp_acceptor.hpp"
 
 #include <absl/algorithm/container.h>
 #include <simdutf.h>
@@ -32,10 +32,10 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/log.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
-#include "iresearch/utils/wildcard_utils.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/automaton/wildcard_utils.hpp"
 #include "re2/prog.h"
 #include "re2/regexp.h"
 #include "re2/walker-inl.h"

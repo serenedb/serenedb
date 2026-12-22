@@ -24,14 +24,14 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
-#include <iresearch/analysis/numeric_terms.hpp>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/analysis/typed_tokenizer_impl.hpp>
-#include <iresearch/index/inverter/columnar_readers.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
+#include "iresearch/analysis/numeric_terms.hpp"
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/index/inverter/columnar_readers.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include <limits>
 #include <numeric>
 #include <random>
@@ -39,16 +39,16 @@
 #include <string>
 #include <vector>
 
-#include "bound_config.hpp"
-#include "formats/column/test_cs_helpers.hpp"
-#include "index_dir.hpp"
-#include "insert_field.hpp"
-#include "mock_tokenizer.hpp"
-#include "postings_cursor.hpp"
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
-#include "token_sink_utils.hpp"
-#include "typed_terms.hpp"
+#include "tests/iresearch/bound_config.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/mock_tokenizer.hpp"
+#include "tests/iresearch/postings_cursor.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
+#include "tests/iresearch/typed_terms.hpp"
 
 namespace {
 

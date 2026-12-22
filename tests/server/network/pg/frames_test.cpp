@@ -21,16 +21,16 @@
 #include <absl/base/internal/endian.h>
 #include <gtest/gtest.h>
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/pg/protocol.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include "iresearch/types/logical_type.hpp"
+#include "server/network/pg/protocol.hpp"
+#include "server/database/runtime.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include <string>
 #include <vector>
 
-#include "network/pg/wire_frames.h"
-#include "server/utils/message_buffer.h"
+#include "server/network/pg/wire_frames.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 using namespace sdb;
 using namespace sdb::network::pg;

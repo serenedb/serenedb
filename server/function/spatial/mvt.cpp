@@ -1,18 +1,18 @@
 // Mapbox Vector Tiles (MVT) implementation
 
-#include "iresearch/spatial/modules/mvt/mvt_module.hpp"
+#include "server/function/spatial/mvt.hpp"
 
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/vector_operations/generic_executor.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/spatial/geometry/geometry_serialization.hpp"
-#include "iresearch/spatial/geometry/sgl.hpp"
-#include "iresearch/spatial/spatial_types.hpp"
-#include "iresearch/spatial/util/function_builder.hpp"
+#include "iresearch/types/hash.hpp"
+#include "iresearch/vector/executor/generic.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "server/function/spatial/geometry/serialization.hpp"
+#include "server/function/spatial/geometry/allocator.hpp"
+#include "server/function/spatial/types.hpp"
+#include "server/function/spatial/util/function_builder.hpp"
 
-#include "iresearch/formats/protobuf.hpp"
-#include "iresearch/spatial/util/binary_reader.hpp"
+#include "server/formats/protobuf.hpp"
+#include "server/function/spatial/util/binary_reader.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {

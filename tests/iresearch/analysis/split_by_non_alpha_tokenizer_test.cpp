@@ -25,20 +25,20 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <iresearch/analysis/split_by_non_alpha_tokenizer.hpp>
-#include <iresearch/analysis/text/case/case.hpp>
-#include <iresearch/analysis/text/words/masks.hpp>
-#include <iresearch/analysis/text/words/split_by_non_alpha.hpp>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/utils/byte_set.hpp>
+#include "iresearch/analysis/split_by_non_alpha_tokenizer.hpp"
+#include "iresearch/utils/icu/segment/case.hpp"
+#include "iresearch/utils/icu/segment/masks.hpp"
+#include "iresearch/utils/icu/segment/split_by_non_alpha.hpp"
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/utils/bits/byte_set.hpp"
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
-#include "token_sink_utils.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 

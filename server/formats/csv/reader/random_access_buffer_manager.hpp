@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/execution/operator/csv_scanner/csv_buffer_manager.hpp"
+#include "server/formats/csv/reader/buffer_manager.hpp"
 
 namespace duckdb {
 

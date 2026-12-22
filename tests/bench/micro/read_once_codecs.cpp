@@ -32,15 +32,15 @@
 #include <cstring>
 #include <deque>
 #include <filesystem>
-#include <iresearch/common/file_system.hpp>
+#include "iresearch/io/files/file_system.hpp"
 #include <map>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/store/storage.hpp"
-#include "iresearch/utils/compression.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/utils/compression/compression.hpp"
 
 namespace sdb::bench {
 namespace {

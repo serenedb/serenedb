@@ -21,22 +21,22 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/common/types/hugeint.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/types/uhugeint.hpp>
-#include <iresearch/common/vector/constant_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/storage/statistics/numeric_stats.hpp>
-#include <iresearch/storage/statistics/stats_writer.hpp>
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/statistics/writer.hpp"
 #include <span>
 #include <type_traits>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/formats/column/filter_selection.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::codecs {
 namespace {

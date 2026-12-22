@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/arrow/arrow.hpp"
-#include "iresearch/main/client_properties.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/formats/arrow/arrow.hpp"
+#include "server/session/client_properties.hpp"
 #include <list>
 
 namespace duckdb {

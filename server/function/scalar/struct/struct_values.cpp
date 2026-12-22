@@ -1,8 +1,8 @@
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/types/vector.hpp"
-#include "iresearch/execution/expression_executor_state.hpp"
-#include "iresearch/function/scalar/nested_functions.hpp" // VariableReturnBindData
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/scalar/nested_functions.hpp" // VariableReturnBindData
 #include "iresearch/core_functions/scalar/struct_functions.hpp"
 
 namespace duckdb {

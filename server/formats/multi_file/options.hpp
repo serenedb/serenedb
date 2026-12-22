@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/common/hive_partitioning.hpp"
-#include "iresearch/common/multi_file/multi_file_data.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/formats/multi_file/hive_partitioning.hpp"
+#include "server/formats/multi_file/data.hpp"
 
 #include <absl/container/btree_map.h>
 

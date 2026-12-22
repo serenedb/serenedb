@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/function/macro_function.hpp"
-#include "iresearch/parser/query_node.hpp"
-#include "iresearch/function/function.hpp"
+#include "server/function/macro_function.hpp"
+#include "server/parser/query_node.hpp"
+#include "server/function/function.hpp"
 
 namespace duckdb {
 

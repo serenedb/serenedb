@@ -21,11 +21,11 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/count/term_counts.hpp"
 #include "iresearch/search/count/term_counts_of.hpp"
-#include "iresearch/search/detail/lazy_bitset.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/search/bitset/lazy.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/filters/filter.hpp"
 
 namespace irs::count {

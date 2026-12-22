@@ -1,11 +1,11 @@
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/hugeint.hpp"
-#include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/types/uhugeint.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/hugeint_t.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/uhugeint.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
-#include "iresearch/function/aggregate/distributive_function_utils.hpp"
-#include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "server/function/aggregate/distributive_function_utils.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 

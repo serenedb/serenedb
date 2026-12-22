@@ -1,21 +1,21 @@
-#include "iresearch/database_connector/optimizer/order_by_and_limit_optimizer.hpp"
+#include "server/remote/common/optimizer/order_by_and_limit.hpp"
 
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_limit.hpp"
-#include "iresearch/planner/operator/logical_order.hpp"
-#include "iresearch/planner/operator/logical_top_n.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/order.hpp"
+#include "server/planner/operator/top_n.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 
-#include "iresearch/database_connector/bind_data.hpp"
-#include "iresearch/database_connector/optimizer/optimizer_util.hpp"
-#include "iresearch/database_connector/query/query_writer.hpp"
+#include "server/remote/common/bind_data.hpp"
+#include "server/remote/common/optimizer/util.hpp"
+#include "server/remote/common/query/writer.hpp"
 
 namespace dbconnector {
 namespace optimizer {

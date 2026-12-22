@@ -22,10 +22,10 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/main/database.hpp>
-#include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
-#include <iresearch/storage/object_cache.hpp>
-#include <iresearch/storage/shared_object_cache.hpp>
+#include "server/database/database.hpp"
+#include "iresearch/io/buffer/pool_reservation.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
 #include <memory>
 #include <string>
 #include <string_view>

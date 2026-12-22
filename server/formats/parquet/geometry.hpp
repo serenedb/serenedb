@@ -11,17 +11,17 @@
 #include <stdint.h>
 #include <string>
 
-#include "iresearch/parquet/column_writer.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
+#include "server/formats/parquet/column_writer.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "parquet_types.h"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include <memory>
-#include "iresearch/storage/statistics/geometry_stats.hpp"
+#include "iresearch/types/statistics/geometry.hpp"
 
 namespace duckdb_parquet {
 struct FileMetaData;

@@ -2255,6 +2255,11 @@ struct LineRange {
 	idx_t end;
 };
 
+static bool MayHoldCodeBlock(std::string_view text) {
+	return absl::StrContains(text, "```") || absl::StrContains(text, "~~~") || absl::StrContains(text, "    ") ||
+	       absl::StrContains(text, '\t');
+}
+
 static std::vector<LineRange> CodeBlockLines(std::string_view markdown_str) {
 	std::vector<LineRange> blocks;
 	const CmarkArenaScope arena;
@@ -2302,18 +2307,12 @@ std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
 	std::string_view line;
 	std::string scrubbed;
 	size_t line_position = 0;
-	const auto code_blocks = CodeBlockLines(markdown_str);
-	auto code = code_blocks.begin();
-	idx_t body_line = 0;
+	idx_t line_number = body.LineOffset();
 	while (NextLine(markdown_str, line_position, line)) {
-		body_line++;
-		while (code != code_blocks.end() && code->end <= body_line) {
-			++code;
-		}
-		if (code != code_blocks.end() && code->begin <= body_line) {
+		line_number++;
+		if (!absl::StrContains(line, '#')) {
 			continue;
 		}
-		const idx_t line_number = body_line + body.LineOffset();
 		ScrubInlineCode(line, scrubbed);
 		for (size_t k = 0; k < scrubbed.size(); k++) {
 			if (scrubbed[k] != '#') {
@@ -2346,6 +2345,17 @@ std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
 			tags.push_back(std::move(tag));
 			k = t - 1; // resume after the tag (the for-loop's ++ advances to t)
 		}
+	}
+	if (!tags.empty() && MayHoldCodeBlock(markdown_str)) {
+		const auto code_blocks = CodeBlockLines(markdown_str);
+		auto code = code_blocks.begin();
+		std::erase_if(tags, [&](const MarkdownTag &tag) {
+			const auto body_line = tag.line_number - body.LineOffset();
+			while (code != code_blocks.end() && code->end <= body_line) {
+				++code;
+			}
+			return code != code_blocks.end() && code->begin <= body_line;
+		});
 	}
 	return tags;
 }

@@ -37,6 +37,17 @@ SELECT 1_a, 1__0, 1_
 _a	__0	_
 1	1	1
 
+# an exponent without digits starts an alias, at the end of the text too
+query
+SELECT 1e, .5E, 2ee5, 1e5, 1.e+5, 1_0e-1_0, 1e
+----
+e	E	ee5	?column?	?column?	?column?	e
+1	0.5	2	100000	100000	1e-09	1
+
+
+statement error syntax error at or near "+"
+SELECT 1e+
+
 # a multi-dot literal without an underscore is a syntax error
 statement error
 SELECT 1.2.3;

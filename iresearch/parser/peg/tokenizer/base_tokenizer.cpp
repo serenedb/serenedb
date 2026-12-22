@@ -66,6 +66,14 @@ bool Tokenizer::IsCompoundColonToken(std::string_view sql, idx_t pos, idx_t &tok
 	return true;
 }
 
+bool Tokenizer::IsExponent(std::string_view sql, idx_t pos) {
+	auto digit = pos + 1;
+	if (digit < sql.size() && (sql[digit] == '+' || sql[digit] == '-')) {
+		digit++;
+	}
+	return digit < sql.size() && absl::ascii_isdigit(sql[digit]);
+}
+
 bool Tokenizer::IsHashOperatorToken(std::string_view sql, idx_t pos, idx_t &token_length) {
 	const auto rest = sql.substr(pos);
 	switch (rest[0]) {
@@ -437,11 +445,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 				} else if (CharacterIsScientific(sql[i + 1])) {
 					// Only when a real exponent follows, so `1.e5` is a number while
 					// `1.exp` stays a field access.
-					idx_t j = i + 2;
-					if (j < sql.size() && (sql[j] == '+' || sql[j] == '-')) {
-						j++;
-					}
-					dot_is_part_of_number = j < sql.size() && absl::ascii_isdigit(sql[j]);
+					dot_is_part_of_number = IsExponent(sql, i + 1);
 				} else {
 					dot_is_part_of_number = !absl::ascii_isalpha(sql[i + 1]) && sql[i + 1] != '_';
 				}
@@ -463,34 +467,13 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 				break;
 			}
 
-			// Check for scientific notation marker
-			if (CharacterIsScientific(c)) {
-				// (e.g., "1ee5" is invalid)
-				if (!CharacterIsScientific(sql[i - 1])) {
-					// Require at least one digit before 'e'/'E' (e.g., ".e100" is not a number)
-					if (absl::ascii_isdigit(sql[last_pos])) {
-						break; // Number starts with a digit (e.g., "1e5", "1.e5")
-					}
-					if (absl::ascii_isdigit(sql[i - 1])) {
-						break; // Digit immediately before 'e' (e.g., ".1e5")
-					}
-				}
-			}
-
-			// Check for '+' or '-'
-			if (c == '+' || c == '-') {
-				if (CharacterIsScientific(sql[i - 1])) {
-					break; // Valid, e.g., "1e-5". Continue.
-				}
-				// Invalid, e.g., "1+5" or "1e5+5". Fall through to stop.
+			if (CharacterIsScientific(c) && IsExponent(sql, i)) {
+				i++;
+				break;
 			}
 
 			// --- End of number ---
 			// The character 'c' is not a valid part of the number.
-			// Stop tokenizing and backtrack as per your original logic.
-			while (!CharacterIsInitialNumber(sql[i - 1])) {
-				i--;
-			}
 			behavior.PushToken(last_pos, i, TokenType::NUMBER_LITERAL);
 			state = TokenizeState::STANDARD;
 			last_pos = i;

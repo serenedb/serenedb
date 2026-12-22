@@ -50,6 +50,7 @@
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/comparison_expression.hpp>
 #include <iresearch/parser/expression/conjunction_expression.hpp>
@@ -994,7 +995,14 @@ class ReindexSession {
 
   duckdb::ClientContext& Context() { return *_system.conn->context; }
   ConnectionContext& Conn() { return ConnectionContext::Get(Context()); }
-  void Begin() { _system.conn->BeginTransaction(); }
+  void Begin() {
+    auto& context = Context();
+    duckdb::Settings::Set<duckdb::EnableHTTPMetadataCacheSetting>(
+      context, duckdb::SetScope::SESSION, duckdb::Value::BOOLEAN(false));
+    duckdb::Settings::Set<duckdb::ValidateExternalFileCacheSetting>(
+      context, duckdb::SetScope::SESSION, duckdb::Value{"VALIDATE_ALL"});
+    _system.conn->BeginTransaction();
+  }
 
  private:
   SystemConnection _system;

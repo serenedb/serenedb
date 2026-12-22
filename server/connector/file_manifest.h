@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <iresearch/common/open_file_info.hpp>
 #include <iresearch/search/filters/filter.hpp>
+#include <iresearch/storage/external_file_cache/cache_validation.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -49,10 +50,20 @@ namespace sdb::search {
 struct FileManifestEntry {
   uint64_t file_id = 0;
   std::string path;
-  // etag for object stores (their mtime is whole-second), mtime for the
-  // rest; both empty on the iceberg road (the version diffs it).
+  // Only the id and the path on the iceberg road (the version diffs it).
   std::string etag;
   int64_t mtime_micros = 0;
+  std::optional<uint64_t> size;
+  int64_t observed_micros = 0;
+
+  duckdb::FileVersion Version() const {
+    return {
+      .version_tag = etag,
+      .last_modified = duckdb::timestamp_t{mtime_micros},
+      .observed_at = duckdb::timestamp_t{observed_micros},
+      .file_size = size ? duckdb::optional_idx{*size} : duckdb::optional_idx{},
+    };
+  }
 
   bool operator==(const FileManifestEntry&) const = default;
 };
@@ -181,7 +192,8 @@ struct StatObserve {
 
   static bool Same(const search::FileManifestEntry& entry,
                    const search::FileManifestEntry& live) {
-    return entry.etag == live.etag && entry.mtime_micros == live.mtime_micros;
+    return duckdb::CacheValidation::Compare(entry.Version(), live.Version()) ==
+           duckdb::FileVersionMatch::SAME;
   }
 
   static bool TryMask(size_t, const search::FileManifestEntry&,

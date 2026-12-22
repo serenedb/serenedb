@@ -28,6 +28,14 @@ CacheValidationInfo ExternalFileCacheUtil::GetValidationInfo(FileHandle &handle,
 	return result;
 }
 
+CacheValidationInfo ExternalFileCacheUtil::GetValidationInfo(const ExtendedOpenFileInfo &listed) {
+	CacheValidationInfo result;
+	result.file_size = listed.file_size;
+	result.last_modified = listed.last_modified.value_or(timestamp_t(0));
+	result.version_tag = listed.etag.value_or(std::string());
+	return result;
+}
+
 CacheValidationMode ExternalFileCacheUtil::GetCacheValidationMode(const OpenFileInfo &info,
                                                                   optional_ptr<ClientContext> client_context,
                                                                   DatabaseInstance &db) {

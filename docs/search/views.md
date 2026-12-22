@@ -215,7 +215,10 @@ What a pass detects — and how much work it does — depends on the source:
 | --- | --- | --- |
 | **Iceberg table** | the diff between the indexed snapshot and the table's current one, including row-level deletes | **delta** — only the difference is indexed |
 | **File glob** (Parquet/CSV/JSON/Avro, local or S3) | files that appeared, changed or disappeared | **delta** — unchanged files are not re-read |
+| **One file** | whether the file changed | **full rebuild** if it did, otherwise the file is not read |
 | **Everything else** (base tables, attached databases, generic views) | any change | **full rebuild** each pass |
+
+A file is unchanged when its size and its ETag are the ones it was indexed with. Without an ETag its modification time decides, and for a local file its device and inode as well. A pass that cannot tell reads the file again: when a server sends neither an ETag nor a modification time, and when a file without an ETag was indexed less than 10 seconds after it was modified, since a file written twice in that time can keep its modification time. A pass asks the store for these values even when [`enable_http_metadata_cache`](../reference/settings.md#other) or [`validate_external_file_cache`](../reference/settings.md#other) lets queries do without asking.
 
 Two caveats:
 

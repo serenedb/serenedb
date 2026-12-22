@@ -14,6 +14,7 @@
 
 namespace duckdb {
 
+struct ExtendedOpenFileInfo;
 struct OpenFileInfo;
 struct FileHandle;
 class DatabaseInstance;
@@ -23,6 +24,7 @@ struct ExternalFileCacheUtil {
 	//! What tells the versions of an open file apart, from one stat of its handle: every way into the cache records
 	//! it, so that a later open of the same version asks the store nothing
 	DUCKDB_API static CacheValidationInfo GetValidationInfo(FileHandle &handle, timestamp_t observed_at);
+	DUCKDB_API static CacheValidationInfo GetValidationInfo(const ExtendedOpenFileInfo &listed);
 
 	//! Get the cache validation mode in order of file open info, client context (for client-local settings), or
 	//! database config.

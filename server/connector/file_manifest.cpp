@@ -28,6 +28,8 @@
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache_util.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/serializer.hpp>
 
@@ -70,24 +72,24 @@ const std::vector<duckdb::MultiFileColumnDefinition>& GlobalScanColumns(
 void FillFileIdentity(duckdb::ClientContext& context,
                       const duckdb::OpenFileInfo& file,
                       search::FileManifestEntry& entry) {
-  if (const auto& ext = file.extended_info) {
-    if (ext->etag) {
-      entry.etag = *ext->etag;
-      if (!entry.etag.empty()) {
-        return;
-      }
-    }
-    if (ext->last_modified) {
-      entry.mtime_micros = ext->last_modified->value;
-      return;
-    }
+  const auto observed_at =
+    duckdb::MetaTransaction::Get(context).GetCurrentTransactionStartTimestamp();
+  duckdb::CacheValidationInfo version;
+  if (const auto& listed = file.extended_info) {
+    version = duckdb::ExternalFileCacheUtil::GetValidationInfo(*listed);
   }
-  auto& fs = duckdb::FileSystem::GetFileSystem(context);
-  auto handle = fs.OpenFile(file.path, duckdb::FileFlags::FILE_FLAGS_READ);
-  entry.etag = fs.GetVersionTag(*handle);
-  if (entry.etag.empty()) {
-    entry.mtime_micros = fs.GetLastModifiedTime(*handle).value;
+  if (!duckdb::CacheValidation::HasValidationMetadata(version)) {
+    auto& fs = duckdb::FileSystem::GetFileSystem(context);
+    auto handle = fs.OpenFile(file.path, duckdb::FileFlags::FILE_FLAGS_READ);
+    version =
+      duckdb::ExternalFileCacheUtil::GetValidationInfo(*handle, observed_at);
   }
+  entry.etag = std::move(version.version_tag);
+  entry.mtime_micros = version.last_modified.value;
+  if (version.file_size.IsValid()) {
+    entry.size = version.file_size.GetIndex();
+  }
+  entry.observed_micros = observed_at.value;
 }
 
 std::vector<duckdb::OpenFileInfo> ListSourceFiles(

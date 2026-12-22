@@ -1,10 +1,13 @@
-"""Files a web server replaces under the file cache: what the server sends about a
-version (an ETag, only a Last-Modified, nothing) decides what SereneDB can tell
-about it and how many requests that takes.
+"""Files a web server or an object store replaces under the file cache and under an
+index: what the server sends about a version (an ETag, only a Last-Modified, nothing)
+decides what SereneDB can tell about it and how many requests that takes.
 """
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
+import itertools
 import time
 from collections.abc import Iterator
 
@@ -12,6 +15,10 @@ import psycopg
 import pytest
 from fake_store import FakeStore, Handler, byte_range, http_date
 from test_tablespaces import _Server, pytestmark  # noqa: F401
+
+LONG_AGO = 1_000_000_000
+FOX = b"id,body\n1,red fox\n2,blue dog\n"
+OWL = b"id,body\n3,red owl\n4,blue fox\n"
 
 
 class _WebHandler(Handler):
@@ -52,8 +59,13 @@ class Web(FakeStore):
         super().__init__(_WebHandler)
         self.files: dict[str, tuple[bytes, dict[str, str]]] = {}
 
-    def put(self, name: str, body: bytes, modified: float) -> str:
-        headers = {"Last-Modified": http_date(modified)}
+    def put(self, name: str, body: bytes, modified: float | None = None,
+            etag: bool = False) -> str:
+        headers = {}
+        if modified is not None:
+            headers["Last-Modified"] = http_date(modified)
+        if etag:
+            headers["ETag"] = f'"{hashlib.md5(body).hexdigest()}"'
         with self.lock:
             self.files[name] = (body, headers)
         return f"http://127.0.0.1:{self.server.server_address[1]}/{name}"
@@ -76,8 +88,14 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Server]:
 
 
 @pytest.fixture
-def conn(server: _Server) -> Iterator[psycopg.Connection]:
-    with server.connect() as conn:
+def conn(server: _Server, _names: Iterator[int] = itertools.count()
+         ) -> Iterator[psycopg.Connection]:
+    database = f"versions_{next(_names)}"
+    with server.connect() as admin:
+        admin.execute(f"CREATE DATABASE {database}")
+    with server.connect(database) as conn:
+        conn.execute("CREATE TEXT SEARCH DICTIONARY words AS "
+                     "split_text(case := 'lower') WITH (frequency, position)")
         yield conn
 
 
@@ -85,6 +103,34 @@ def conn(server: _Server) -> Iterator[psycopg.Connection]:
 def web() -> Iterator[Web]:
     with Web() as web:
         yield web
+
+
+@contextlib.contextmanager
+def _globally(conn: psycopg.Connection, setting: str,
+              value: str) -> Iterator[None]:
+    conn.execute(f"SET GLOBAL {setting} = {value}")
+    try:
+        yield
+    finally:
+        conn.execute(f"RESET GLOBAL {setting}")
+
+
+def _index(conn: psycopg.Connection, source: str) -> None:
+    conn.execute(f"CREATE VIEW v AS SELECT * FROM {source}")
+    conn.execute("CREATE INDEX vi ON v USING inverted(id, body words)")
+
+
+def _search(conn: psycopg.Connection, word: str) -> list[tuple[int, str]]:
+    return conn.execute(
+        f"SELECT id, body FROM vi WHERE body @@ '{word}' ORDER BY id").fetchall()
+
+
+def _reindex(conn: psycopg.Connection) -> str:
+    conn.execute("REINDEX INDEX vi")
+    return conn.execute(
+        "SELECT action FROM sdb_reindex_runs() "
+        "WHERE database_name = current_database() "
+        "ORDER BY start_time DESC LIMIT 1").fetchone()[0]
 
 
 def test_a_file_replaced_in_the_second_it_was_cached_is_read_again(
@@ -100,3 +146,48 @@ def test_a_file_replaced_in_the_second_it_was_cached_is_read_again(
     web.taken()
     assert conn.execute(query).fetchall() == [(2,)]
     assert web.taken() == {"HEAD": 1}
+
+
+@pytest.mark.parametrize("etag", [True, False])
+def test_reindex_of_an_unchanged_file_costs_one_request(
+        web: Web, conn: psycopg.Connection, etag: bool) -> None:
+    _index(conn, f"read_csv('{web.put('d.csv', FOX, LONG_AGO, etag)}')")
+    web.taken()
+    assert _reindex(conn) == "up_to_date"
+    assert web.taken() == {"HEAD": 1}
+
+
+@pytest.mark.parametrize("modified", [
+    pytest.param(lambda: LONG_AGO, id="the size tells"),
+    pytest.param(lambda: None, id="nothing tells"),
+])
+def test_reindex_reads_a_file_again_unless_it_is_known_to_be_the_same(
+        web: Web, conn: psycopg.Connection, modified) -> None:
+    _index(conn, f"read_csv('{web.put('d.csv', FOX, modified())}')")
+    replaced = OWL + b"5,old fox\n" if modified() else OWL
+    web.put("d.csv", replaced, modified())
+    assert _reindex(conn) == "rebuild"
+    assert _search(conn, "owl") == [(3, "red owl")]
+
+
+def test_reindex_reads_a_file_again_that_was_indexed_right_after_it_changed(
+        web: Web, conn: psycopg.Connection) -> None:
+    changed = time.time()
+    _index(conn, f"read_csv('{web.put('d.csv', FOX, changed)}')")
+    web.put("d.csv", OWL, changed)
+    assert _reindex(conn) == "rebuild"
+    assert _search(conn, "owl") == [(3, "red owl")]
+
+
+@pytest.mark.parametrize("setting, value", [
+    ("enable_http_metadata_cache", "true"),
+    ("validate_external_file_cache", "'NO_VALIDATION'"),
+])
+def test_reindex_asks_the_server_whatever_the_caches_may_answer(
+        web: Web, conn: psycopg.Connection, setting: str, value: str) -> None:
+    with _globally(conn, setting, value):
+        _index(conn, f"read_csv('{web.put('d.csv', FOX, LONG_AGO, True)}')")
+        web.put("d.csv", OWL, LONG_AGO, True)
+        assert _reindex(conn) == "rebuild"
+        assert conn.execute(
+            "SELECT count(*) FROM vi WHERE body @@ 'owl'").fetchone() == (1,)

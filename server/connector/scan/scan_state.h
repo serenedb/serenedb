@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
@@ -195,7 +196,7 @@ class ScanUnits {
   template<typename KeysOf, typename Unknown, typename Pruned>
   bool ClaimOrdered(Range& range, uint32_t& run, KeysOf&& keys_of,
                     Unknown&& unknown, Pruned&& pruned) {
-    _order_mutex.Lock();
+    const absl::MutexLock lock{&_order_mutex};
     for (;;) {
       if (!_heap.empty() && !unknown(_heap.front().key) &&
           pruned(_heap.front().key)) {
@@ -204,37 +205,28 @@ class ScanUnits {
         absl::c_make_heap(_heap, std::greater{});
       }
       if (_heap.empty()) {
-        _order_mutex.Unlock();
-        return false;
+        if (_sorting == 0) {
+          return false;
+        }
+        _order_mutex.Await(absl::Condition(this, &ScanUnits::SortedRun));
+        continue;
       }
       absl::c_pop_heap(_heap, std::greater{});
       const auto popped = _heap.back().run;
       _heap.pop_back();
-      const auto& span = _runs[popped];
-      auto& order = _orders[popped];
       auto& next = _run_next[popped];
       if (next == kUnsorted) {
-        _order_mutex.Unlock();
-        std::vector<ScanUnit> units(span.count);
-        for (uint32_t i = 0; i != span.count; ++i) {
-          units[i] = Unit(span, i);
-        }
-        order.keys.resize(span.count);
-        keys_of(_run_keys[popped], std::span<const ScanUnit>{units},
-                std::span<duckdb::RowGroupOrderKey>{order.keys});
-        SortRun(units, order);
-        _order_mutex.Lock();
-        next = 0;
-        Push(popped, order.keys.front());
+        OrderRun(popped, keys_of);
         continue;
       }
+      const auto& span = _runs[popped];
+      const auto& order = _orders[popped];
       const auto unit = span.first + order.offsets[next];
       range = {unit, unit + 1};
       run = popped;
       if (++next < span.count) {
         Push(popped, order.keys[next]);
       }
-      _order_mutex.Unlock();
       return true;
     }
   }
@@ -298,10 +290,37 @@ class ScanUnits {
   }
   bool Steal(Slot& own, uint32_t& run) noexcept;
   static void SortRun(std::span<const ScanUnit> units, RunOrder& order);
+  template<typename KeysOf>
+  void OrderRun(uint32_t run, KeysOf&& keys_of)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_order_mutex) ABSL_NO_THREAD_SAFETY_ANALYSIS {
+    const auto& span = _runs[run];
+    auto& order = _orders[run];
+    ++_sorting;
+    {
+      _order_mutex.Unlock();
+      const absl::Cleanup relock = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
+        _order_mutex.Lock();
+        --_sorting;
+      };
+      std::vector<ScanUnit> units(span.count);
+      for (uint32_t i = 0; i != span.count; ++i) {
+        units[i] = Unit(span, i);
+      }
+      order.keys.resize(span.count);
+      keys_of(_run_keys[run], std::span<const ScanUnit>{units},
+              std::span<duckdb::RowGroupOrderKey>{order.keys});
+      SortRun(units, order);
+    }
+    _run_next[run] = 0;
+    Push(run, order.keys.front());
+  }
   void Push(uint32_t run, const duckdb::RowGroupOrderKey& key)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_order_mutex) {
     _heap.push_back({key, run});
     absl::c_push_heap(_heap, std::greater{});
+  }
+  bool SortedRun() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_order_mutex) {
+    return !_heap.empty() || _sorting == 0;
   }
 
   std::vector<Run> _runs;
@@ -317,6 +336,7 @@ class ScanUnits {
   absl::Mutex _order_mutex;
   std::vector<OrderEntry> _heap ABSL_GUARDED_BY(_order_mutex);
   std::vector<uint32_t> _run_next ABSL_GUARDED_BY(_order_mutex);
+  uint32_t _sorting ABSL_GUARDED_BY(_order_mutex) = 0;
   uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};

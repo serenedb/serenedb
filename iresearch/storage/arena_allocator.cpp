@@ -57,6 +57,10 @@ ArenaAllocator::ArenaAllocator(Allocator &allocator, idx_t initial_capacity)
 	tail = nullptr;
 }
 
+ArenaAllocator::ArenaAllocator(ArenaAllocator &&other) : ArenaAllocator(other.allocator, other.initial_capacity) {
+	other.Move(*this);
+}
+
 ArenaAllocator::~ArenaAllocator() {
 }
 

@@ -3242,7 +3242,7 @@ PartitionDirectory PartitionFileRequestBuilder::BuildDirectory(std::string path)
 	}
 	auto &context = partitioned_copy.context;
 	auto &fs = FileSystem::GetFileSystem(context);
-	auto partition_path = EvaluatePartitionPath(context, partitioned_copy.op, *partitioned_copy.partition_path, values);
+	const auto partition_path = EvaluatePartitionPath(context, partitioned_copy.op, *partitioned_copy.partition_path, values);
 	// This is a relative path fragment, not a file to resolve through the VFS. Resolving it
 	// would require the local filesystem even when the COPY target is remote.
 	auto parsed_path = Path::FromString(partition_path);
@@ -3250,12 +3250,8 @@ PartitionDirectory PartitionFileRequestBuilder::BuildDirectory(std::string path)
 		throw InvalidInputException("PARTITION_PATH must be relative to the COPY target, but got \"%s\"",
 		                            partition_path);
 	}
-	auto separator = fs.PathSeparator(result.path);
-	if (!FileSystem::IsRemoteFile(result.path)) {
-		partition_path = fs.ConvertSeparators(partition_path);
-	}
 	std::vector<std::string_view> components;
-	for (const std::string_view component : absl::StrSplit(partition_path, separator, absl::SkipEmpty())) {
+	for (const std::string_view component : absl::StrSplit(partition_path, absl::ByAnyChar("/\\"), absl::SkipEmpty())) {
 		if (component == ".") {
 			continue;
 		}

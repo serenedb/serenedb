@@ -62,6 +62,7 @@ add_library(
     stack_trace_test.cpp
     striped_counters_test.cpp
     text_tree_renderer_test.cpp
+    variant_cast_test.cpp
     catalog/log_test.cpp
     catalog/pins_test.cpp
     catalog/entry/tokenizer_test.cpp

@@ -654,7 +654,8 @@ void IResearchSetScanOrder(
   }
   const auto col_id = bd.columns.ids[order_col];
   if (col_id != kInvertedIndexScoreId) {
-    if (bd.relation.Stores(col_id) && !bd.scan_order) {
+    if (bd.relation.Stores(col_id) && !options->column_idx.HasChildren() &&
+        !bd.scan_order) {
       bd.scan_order = order();
     }
     return;

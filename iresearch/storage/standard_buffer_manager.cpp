@@ -69,6 +69,7 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ConstructManagedBuffer(idx_t 
 		// non re-usable buffer (or mmap-backed, which we cannot rewrite): allocate a new buffer
 		result = std::make_unique<FileBuffer>(BlockAllocator::Get(), type, size, block_header_size);
 	}
+	ABSL_ANNOTATE_MEMORY_IS_UNINITIALIZED(result->InternalBuffer(), result->AllocSize());
 	result->Initialize(DBConfig::GetConfig(db).options.debug_initialize);
 	return result;
 }

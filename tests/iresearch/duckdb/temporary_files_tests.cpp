@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/base/config.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -37,7 +38,9 @@
 #include <iresearch/common/types/row/tuple_data_layout.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/main/config.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/main/database.hpp>
+#include <iresearch/main/query_profiler.hpp>
 #include <iresearch/storage/buffer/temporary_file_information.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/storage_info.hpp>
@@ -48,6 +51,10 @@
 #include <vector>
 
 #include "tests_shared.hpp"
+
+#ifdef ABSL_HAVE_MEMORY_SANITIZER
+#include <sanitizer/msan_interface.h>
+#endif
 
 namespace {
 
@@ -156,6 +163,37 @@ TEST_F(TemporaryFilesTest, CompactedMemoryFileSpillsOnlyItsBytes) {
   std::vector<uint8_t> read(data.size());
   handle->Read(read.data(), read.size(), 0);
   EXPECT_EQ(read, data);
+}
+
+TEST_F(TemporaryFilesTest, BlockFileCountsAsSpilledByItsQuery) {
+  constexpr duckdb::idx_t kSize = 40000;
+  constexpr duckdb::idx_t kUsed = 33000;
+  auto db = OpenDatabase(test_dir());
+  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
+  duckdb::Connection connection{*db};
+  auto pinned =
+    buffer_manager.Allocate(duckdb::MemoryTag::IN_MEMORY_TABLE, kSize, false);
+  const auto header = pinned.GetFileBuffer().GetHeaderSize();
+  std::memset(pinned.GetDataMutable(), 1, kUsed);
+  auto block = pinned.GetBlockHandle();
+  block->GetMemory().SetUsedSize(kUsed);
+  pinned.Destroy();
+
+  buffer_manager.SetMemoryLimit(buffer_manager.GetUsedMemory());
+  auto next =
+    buffer_manager.Allocate(duckdb::QueryContext{*connection.context},
+                            duckdb::MemoryTag::IN_MEMORY_TABLE, kSize, false);
+
+  const auto files = buffer_manager.GetTemporaryFiles();
+  ASSERT_EQ(files.size(), 1U);
+  EXPECT_EQ(files[0].size, 3 * sizeof(duckdb::idx_t) + header + kUsed);
+  EXPECT_EQ(duckdb::QueryProfiler::Get(*connection.context)
+              .GetQueryMetrics()
+              .GetBytesSpilled(),
+            files[0].size);
+#ifdef ABSL_HAVE_MEMORY_SANITIZER
+  EXPECT_EQ(__msan_test_shadow(next.GetDataMutable(), kSize), 0);
+#endif
 }
 
 TEST_F(TemporaryFilesTest, RejectsInconsistentBlockSize) {

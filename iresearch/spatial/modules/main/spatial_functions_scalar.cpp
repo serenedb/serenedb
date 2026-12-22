@@ -1226,78 +1226,24 @@ struct ST_CollectionExtract {
 		BinaryExecutor::Execute<string_t, int32_t, string_t>(
 		    args.data[0], args.data[1], result, args.size(), [&](const string_t &blob, int32_t requested_type) {
 			    sgl::geometry geom;
-			    lstate.Deserialize(blob, geom);
-
-			    const auto type = geom.get_type();
-			    const auto has_z = geom.has_z();
-			    const auto has_m = geom.has_m();
-
-			    // The output geometry to fill with the extracted geometries
-			    sgl::geometry output(sgl::geometry_type::INVALID, has_z, has_m);
-
-			    switch (requested_type) {
-			    case 1:
-				    switch (type) {
-				    case sgl::geometry_type::MULTI_POINT:
-				    case sgl::geometry_type::POINT:
-					    return blob;
-				    case sgl::geometry_type::GEOMETRY_COLLECTION: {
-					    // collect all points
-					    sgl::ops::extract_points(geom, output);
-					    return lstate.Serialize(result, output);
-				    }
-				    case sgl::geometry_type::MULTI_LINESTRING:
-				    case sgl::geometry_type::MULTI_POLYGON:
-					    output.set_type(sgl::geometry_type::MULTI_POINT);
-					    return lstate.Serialize(result, output);
-				    default:
-					    output.set_type(sgl::geometry_type::POINT);
-					    return lstate.Serialize(result, output);
-				    }
-				    break;
-			    case 2:
-				    switch (type) {
-				    case sgl::geometry_type::MULTI_LINESTRING:
-				    case sgl::geometry_type::LINESTRING:
-					    return blob;
-				    case sgl::geometry_type::GEOMETRY_COLLECTION: {
-					    // collect all lines
-					    sgl::ops::extract_linestrings(geom, output);
-					    return lstate.Serialize(result, output);
-				    }
-				    case sgl::geometry_type::MULTI_POINT:
-				    case sgl::geometry_type::MULTI_POLYGON:
-					    output.set_type(sgl::geometry_type::MULTI_LINESTRING);
-					    return lstate.Serialize(result, output);
-				    default:
-					    output.set_type(sgl::geometry_type::LINESTRING);
-					    return lstate.Serialize(result, output);
-				    }
-				    break;
-			    case 3:
-				    switch (type) {
-				    case sgl::geometry_type::MULTI_POLYGON:
-				    case sgl::geometry_type::POLYGON:
-					    return blob;
-				    case sgl::geometry_type::GEOMETRY_COLLECTION: {
-					    // collect all polygons
-					    sgl::ops::extract_polygons(geom, output);
-					    return lstate.Serialize(result, output);
-				    }
-				    case sgl::geometry_type::MULTI_POINT:
-				    case sgl::geometry_type::MULTI_LINESTRING:
-					    output.set_type(sgl::geometry_type::MULTI_POLYGON);
-					    return lstate.Serialize(result, output);
-				    default:
-					    output.set_type(sgl::geometry_type::POLYGON);
-					    return lstate.Serialize(result, output);
-				    }
-				    break;
-			    default:
+			    if (requested_type < 1 || requested_type > 3) {
 				    throw InvalidInputException("Invalid requested type parameter for collection extract, must be 1 "
 				                                "(POINT), 2 (LINESTRING) or 3 (POLYGON)");
 			    }
+			    const auto single_type = static_cast<sgl::geometry_type>(requested_type);
+			    const auto multi_type = sgl::get_multi_type(single_type);
+
+			    lstate.Deserialize(blob, geom);
+
+			    if (geom.get_type() == single_type || geom.get_type() == multi_type) {
+				    return blob;
+			    }
+			    sgl::geometry output(geom.is_multi_geom() ? multi_type : single_type, geom.has_z(), geom.has_m());
+			    if (geom.get_type() == sgl::geometry_type::GEOMETRY_COLLECTION) {
+				    sgl::ops::extract_parts(geom, single_type, output);
+			    }
 		    });
+			    return lstate.Serialize(result, output);
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -1321,36 +1267,12 @@ struct ST_CollectionExtract {
 			// Find the highest dimension of the geometries in the collection
 			// Empty geometries are ignored
 			const auto dim = sgl::ops::get_max_surface_dimension(geom, true);
-
-			switch (dim) {
-			// Empty GeometryCollection case
-			case -1: {
-				const sgl::geometry empty(sgl::geometry_type::GEOMETRY_COLLECTION, geom.has_z(), geom.has_m());
-				return lstate.Serialize(result, empty);
-			}
-			// Point case
-			case 0: {
-				sgl::geometry multi;
-				sgl::ops::extract_points(geom, multi);
-				return lstate.Serialize(result, multi);
-			}
-			// LineString case
-			case 1: {
-				sgl::geometry multi;
-				sgl::ops::extract_linestrings(geom, multi);
-				return lstate.Serialize(result, multi);
-			}
-			// Polygon case
-			case 2: {
-				sgl::geometry multi;
-				sgl::ops::extract_polygons(geom, multi);
-				return lstate.Serialize(result, multi);
-			}
-			default: {
-				throw InternalException("Invalid dimension in collection extract");
-			}
+			sgl::geometry output(sgl::geometry_type::GEOMETRY_COLLECTION, geom.has_z(), geom.has_m());
+			if (dim != -1) {
+				sgl::ops::extract_parts(geom, static_cast<sgl::geometry_type>(dim + 1), output);
 			}
 		});
+			return lstate.Serialize(result, output);
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -2112,56 +2034,27 @@ struct ST_Dump {
 			sgl::geometry geom;
 			lstate.Deserialize(blob, geom);
 
-			// Traverse the geometries
-			// TODO: Move this to SGL
-			const sgl::geometry *part = &geom;
-			const sgl::geometry *root = part->get_parent();
-
 			path.clear();
 			items.clear();
 
-			bool is_done = false;
-			while (!is_done) {
-				switch (part->get_type()) {
-				case sgl::geometry_type::POINT:
-				case sgl::geometry_type::LINESTRING:
-				case sgl::geometry_type::POLYGON: {
-					// Add the path
-					items.emplace_back(part, path);
-				} break;
-				case sgl::geometry_type::MULTI_POINT:
-				case sgl::geometry_type::MULTI_LINESTRING:
-				case sgl::geometry_type::MULTI_POLYGON:
-				case sgl::geometry_type::GEOMETRY_COLLECTION: {
-					if (!part->is_empty()) {
-						part = part->get_first_part();
-						path.push_back(1);
-						continue;
-					}
-				} break;
-				default: {
-					throw NotImplementedException("Unsupported geometry type in ST_Dump");
-				}
-				}
-
-				while (true) {
-					const auto parent = part->get_parent();
-
-					if (parent == root) {
-						is_done = true;
-						break;
-					}
-
-					if (part != parent->get_last_part()) {
-						path.back()++;
-						part = part->get_next();
-						break;
-					}
-
-					part = parent;
-					path.pop_back();
-				}
-			}
+			sgl::visit_parts(
+			    geom,
+			    [&](const sgl::geometry &part) {
+				    if (part.is_multi_geom()) {
+					    path.push_back(1);
+					    return true;
+				    }
+				    items.emplace_back(&part, path);
+				    return false;
+			    },
+			    [&](const sgl::geometry &part) {
+				    if (part.is_multi_geom()) {
+					    path.pop_back();
+				    }
+				    if (!path.empty()) {
+					    path.back()++;
+				    }
+			    });
 
 			// Push to the result vector
 			auto result_entries = FlatVector::GetDataMutable<list_entry_t>(result);

@@ -46,6 +46,10 @@ struct vertex_columns {
 		return {axes[0][index], axes[1][index]};
 	}
 
+	double get(const size_t index, const size_t axis) const {
+		return axes[axis][index];
+	}
+
 	size_t copy_to(const std::array<double *, AXES> &target) const {
 		for (size_t axis = 0; axis < AXES; axis++) {
 			std::copy_n(axes[axis], count, target[axis]);
@@ -91,6 +95,19 @@ public:
 		return vertex;
 	}
 
+	double get(const size_t index, const size_t axis) const {
+		double value;
+		memcpy(&value, data + index * width + axis * sizeof(double), sizeof(double));
+		return value;
+	}
+
+	vertex_rows slice(const size_t begin, const size_t end) const {
+		auto result = *this;
+		result.data += begin * width;
+		result.count = end - begin;
+		return result;
+	}
+
 	template <size_t AXES>
 	size_t copy_to(const std::array<double *, AXES> &target) const {
 		for (size_t i = 0; i < count; i++) {
@@ -113,7 +130,7 @@ private:
 			return;
 		}
 		for (size_t i = 0; i < count; i++) {
-			memcpy(target + i, data + i * width + axis * sizeof(double), sizeof(double));
+			target[i] = get(i, axis);
 		}
 	}
 
@@ -123,6 +140,16 @@ private:
 	bool has_z;
 	bool has_m;
 };
+
+inline void store_vertex(char *row, const size_t width, const vertex_xyzm &vertex) {
+	memcpy(row, &vertex, sizeof(vertex_xy));
+	if (width > sizeof(vertex_xy)) {
+		memcpy(row + sizeof(vertex_xy), &vertex.z, sizeof(double));
+	}
+	if (width > sizeof(vertex_xy) + sizeof(double)) {
+		memcpy(row + sizeof(vertex_xy) + sizeof(double), &vertex.m, sizeof(double));
+	}
+}
 
 template <typename VERTEX>
 class polygon_rows {
@@ -152,6 +179,73 @@ private:
 	size_t count;
 };
 
+template <typename GEOMETRY, typename ENTER, typename LEAVE>
+void visit_parts(GEOMETRY &geom, ENTER &&on_enter, LEAVE &&on_leave) {
+	const auto *root = geom.get_parent();
+	auto *part = &geom;
+	while (true) {
+		if (on_enter(*part) && !part->is_empty()) {
+			part = part->get_first_part();
+			continue;
+		}
+		while (true) {
+			on_leave(*part);
+			auto *parent = part->get_parent();
+			if (parent == root) {
+				return;
+			}
+			if (part != parent->get_last_part()) {
+				part = part->get_next();
+				break;
+			}
+			part = parent;
+		}
+	}
+}
+
+template <typename GEOMETRY, typename ENTER>
+void visit_parts(GEOMETRY &geom, ENTER &&on_enter) {
+	visit_parts(geom, on_enter, [](GEOMETRY &) {});
+}
+
+template <typename GEOMETRY, typename CALLBACK>
+void visit_vertex_arrays(GEOMETRY &geom, CALLBACK &&callback) {
+	visit_parts(geom, [&](GEOMETRY &part) {
+		if (part.is_multi_part()) {
+			return true;
+		}
+		callback(part);
+		return false;
+	});
+}
+
+template <typename CALLBACK>
+void visit_simple_parts(const geometry &geom, CALLBACK &&callback) {
+	visit_parts(geom, [&](const geometry &part) {
+		if (part.is_multi_geom()) {
+			return true;
+		}
+		callback(part);
+		return false;
+	});
+}
+
+constexpr geometry_type get_multi_type(const geometry_type type) {
+	SDB_ASSERT(type >= geometry_type::POINT && type <= geometry_type::POLYGON);
+	return static_cast<geometry_type>(static_cast<uint8_t>(type) + 3);
+}
+
+template <geometry_type TYPE, typename CALLBACK>
+void visit_parts_of(const geometry &geom, CALLBACK &&callback) {
+	visit_parts(geom, [&](const geometry &part) {
+		const auto type = part.get_type();
+		if (type == TYPE) {
+			callback(part);
+		}
+		return type == get_multi_type(TYPE) || type == geometry_type::GEOMETRY_COLLECTION;
+	});
+}
+
 template <typename VERTICES, typename CALLBACK>
 void visit_segments(const VERTICES &vertices, CALLBACK &&callback) {
 	if (vertices.size() < 2) {
@@ -165,6 +259,10 @@ void visit_segments(const VERTICES &vertices, CALLBACK &&callback) {
 	}
 }
 
+inline double vertex_distance_sq(const vertex_xy &lhs, const vertex_xy &rhs) {
+	return std::pow(lhs.x - rhs.x, 2) + std::pow(lhs.y - rhs.y, 2);
+}
+
 template <typename VERTEX>
 double vertex_distance(const VERTEX &lhs, const VERTEX &rhs) {
 	const auto dx = lhs.x - rhs.x;
@@ -172,20 +270,18 @@ double vertex_distance(const VERTEX &lhs, const VERTEX &rhs) {
 	return std::sqrt(dx * dx + dy * dy);
 }
 
+inline double get_segment_position(const vertex_xy &point, const vertex_xy &beg, const vertex_xy &end) {
+	const auto position = (point - beg).dot(end - beg) / vertex_distance_sq(end, beg);
+	return std::min(1.0, std::max(0.0, position));
+}
+
+template <typename VERTEX>
+VERTEX interpolate(const VERTEX &beg, const VERTEX &end, const double position) {
+	return (end - beg).multiply_add(position, beg);
+}
+
 inline double vertex_segment_distance_sq(const vertex_xy &point, const vertex_xy &beg, const vertex_xy &end) {
-	const auto segment = end - beg;
-	const auto length_sq = segment.norm_sq();
-	if (length_sq == 0) {
-		return (point - beg).norm_sq();
-	}
-	const auto position = (point - beg).dot(segment) / length_sq;
-	if (position <= 0) {
-		return (point - beg).norm_sq();
-	}
-	if (position >= 1) {
-		return (point - end).norm_sq();
-	}
-	return (point - (beg + segment * position)).norm_sq();
+	return (point - interpolate(beg, end, get_segment_position(point, beg, end))).norm_sq();
 }
 
 enum class raycast_result { NONE, UP, DOWN, BOUNDARY };
@@ -219,30 +315,49 @@ inline raycast_result raycast(const vertex_xy &prev, const vertex_xy &next, cons
 	return is_up ? raycast_result::UP : raycast_result::DOWN;
 }
 
+class ring_location {
+public:
+	explicit ring_location(const vertex_xy &vertex) : vertex(vertex) {
+	}
+
+	template <typename VERTICES>
+	bool try_add(const VERTICES &vertices) {
+		auto prev = vertices[0];
+		for (size_t i = 1; i < vertices.size(); i++) {
+			const auto next = vertices[i];
+			switch (raycast(prev, next, vertex)) {
+			case raycast_result::NONE:
+				break;
+			case raycast_result::UP:
+				winding++;
+				break;
+			case raycast_result::DOWN:
+				winding--;
+				break;
+			case raycast_result::BOUNDARY:
+				return false;
+			}
+			prev = next;
+		}
+		return true;
+	}
+
+	point_in_polygon_result get() const {
+		return winding == 0 ? point_in_polygon_result::EXTERIOR : point_in_polygon_result::INTERIOR;
+	}
+
+private:
+	vertex_xy vertex;
+	int64_t winding = 0;
+};
+
 template <typename VERTICES>
 point_in_polygon_result locate_in_ring(const vertex_xy &vertex, const VERTICES &ring) {
-	if (ring.size() == 0) {
+	if (ring.size() < 3) {
 		return point_in_polygon_result::EXTERIOR;
 	}
-	int64_t winding = 0;
-	auto prev = ring[0];
-	for (size_t i = 1; i < ring.size(); i++) {
-		const auto next = ring[i];
-		switch (raycast(prev, next, vertex)) {
-		case raycast_result::NONE:
-			break;
-		case raycast_result::UP:
-			winding++;
-			break;
-		case raycast_result::DOWN:
-			winding--;
-			break;
-		case raycast_result::BOUNDARY:
-			return point_in_polygon_result::BOUNDARY;
-		}
-		prev = next;
-	}
-	return winding == 0 ? point_in_polygon_result::EXTERIOR : point_in_polygon_result::INTERIOR;
+	ring_location location(vertex);
+	return location.try_add(ring) ? location.get() : point_in_polygon_result::BOUNDARY;
 }
 
 template <typename VERTICES>
@@ -276,14 +391,14 @@ double get_ring_signed_area(const VERTICES &ring) {
 	const auto x0 = ring[0].x;
 	double area = 0;
 	for (size_t i = 1; i < ring.size() - 1; i++) {
-		area += (ring[i].x - x0) * (ring[i - 1].y - ring[i + 1].y);
+		const auto part = (ring[i].x - x0) * (ring[i - 1].y - ring[i + 1].y);
+		area += part;
 	}
 	return area * 0.5;
 }
 
 template <typename POLYGON>
-double get_polygon_area(const POLYGON &polygon) {
-	double area = 0;
+double get_polygon_area(const POLYGON &polygon, double area = 0) {
 	polygon.visit_rings([&](const auto &ring, const bool is_shell) {
 		const auto ring_area = std::abs(get_ring_signed_area(ring));
 		area += is_shell ? ring_area : -ring_area;
@@ -292,8 +407,7 @@ double get_polygon_area(const POLYGON &polygon) {
 }
 
 template <typename POLYGON>
-double get_polygon_perimeter(const POLYGON &polygon) {
-	double perimeter = 0;
+double get_polygon_perimeter(const POLYGON &polygon, double perimeter = 0) {
 	polygon.visit_rings([&](const auto &ring, bool) { perimeter += get_line_length(ring); });
 	return perimeter;
 }
@@ -305,7 +419,7 @@ public:
 	void add_line(const VERTICES &line) {
 		visit_segments(line, [&](const VERTEX &prev, const VERTEX &next) {
 			const auto length = vertex_distance(prev, next);
-			sum = sum + (next + prev) * length;
+			sum = (next + prev).multiply_add(length, sum);
 			total_length += length;
 		});
 	}
@@ -336,14 +450,19 @@ public:
 			if (is_shell) {
 				base = ring[0];
 			}
-			const auto is_clock = get_ring_signed_area(ring) >= 0;
-			const auto sign = is_shell != is_clock ? -1.0 : 1.0;
-			visit_segments(ring, [&](const VERTEX &prev, const VERTEX &next) {
-				const auto area2 =
-				    sign * ((prev.x - base.x) * (next.y - base.y) - (next.x - base.x) * (prev.y - base.y));
-				sum = sum + (base + next + prev) * area2;
-				total_area2 += area2;
-			});
+			VERTEX ring_sum = {};
+			double ring_area2 = 0;
+			auto prev = ring[0] - base;
+			for (size_t i = 1; i < ring.size(); i++) {
+				const auto next = ring[i] - base;
+				const auto area2 = prev.x * next.y - next.x * prev.y;
+				ring_sum = ring_sum + (prev + next) * area2;
+				ring_area2 += area2;
+				prev = next;
+			}
+			const auto sign = is_shell == (ring_area2 > 0) ? -1.0 : 1.0;
+			sum = sum + (ring_sum + base * (3 * ring_area2)) * sign;
+			total_area2 += ring_area2 * sign;
 		});
 	}
 

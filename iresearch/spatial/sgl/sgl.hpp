@@ -4,6 +4,7 @@
 // Includes
 //======================================================================================================================
 
+#include <algorithm>
 #include <cstdint>
 #include <cstddef>
 #include <cmath>
@@ -38,27 +39,6 @@ public:
 
 } // namespace sgl
 
-//======================================================================================================================
-// Math
-//======================================================================================================================
-namespace sgl {
-namespace math {
-// Avoid including <algorithm> in the header to keep dependencies minimal
-template <class T>
-const T &max(const T &a, const T &b) {
-	return (a < b) ? b : a;
-}
-template <class T>
-const T &min(const T &a, const T &b) {
-	return !(b < a) ? a : b;
-}
-
-template <class T>
-T clamp(const T &value, const T &min_value, const T &max_value) {
-	return (value < min_value) ? min_value : (value > max_value ? max_value : value);
-}
-} // namespace math
-} // namespace sgl
 //======================================================================================================================
 // Vertex
 //======================================================================================================================
@@ -117,6 +97,12 @@ struct vertex_xyzm {
 		return {x / scalar, y / scalar, z / scalar, m / scalar};
 	}
 
+	double operator[](const size_t index) const {
+		return vertex_xyzm(*this)[index];
+	}
+
+	bool operator==(const vertex_xyzm &other) const = default;
+
 	double &operator[](const size_t index) {
 		switch (index) {
 		case 0:
@@ -156,6 +142,21 @@ struct extent_xy {
 		        {std::numeric_limits<double>::lowest(), std::numeric_limits<double>::lowest()}};
 	}
 
+	static extent_xy of_segment(const vertex_xy &beg, const vertex_xy &end) {
+		return {{std::min(beg.x, end.x), std::min(beg.y, end.y)}, {std::max(beg.x, end.x), std::max(beg.y, end.y)}};
+	}
+
+	void extend(const extent_xy &other) {
+		min.x = std::min(min.x, other.min.x);
+		min.y = std::min(min.y, other.min.y);
+		max.x = std::max(max.x, other.max.x);
+		max.y = std::max(max.y, other.max.y);
+	}
+
+	void extend(const vertex_xy &vertex) {
+		extend({vertex, vertex});
+	}
+
 	bool contains(const vertex_xy &other) const {
 		return (min.x <= other.x && max.x >= other.x && min.y <= other.y && max.y >= other.y);
 	}
@@ -169,14 +170,14 @@ struct extent_xy {
 			return 0.0;
 		}
 
-		const auto dx = math::max(min.x - other.x, other.x - max.x);
-		const auto dy = math::max(min.y - other.y, other.y - max.y);
+		const auto dx = std::max(min.x - other.x, other.x - max.x);
+		const auto dy = std::max(min.y - other.y, other.y - max.y);
 		return std::sqrt(dx * dx + dy * dy);
 	}
 
 	double distance_to_sq(const extent_xy &other) const {
-		const auto dx = math::max(0.0, math::max(min.x - other.max.x, other.min.x - max.x));
-		const auto dy = math::max(0.0, math::max(min.y - other.max.y, other.min.y - max.y));
+		const auto dx = std::max(0.0, std::max(min.x - other.max.x, other.min.x - max.x));
+		const auto dy = std::max(0.0, std::max(min.y - other.max.y, other.min.y - max.y));
 		return dx * dx + dy * dy;
 	}
 
@@ -189,22 +190,6 @@ struct extent_xy {
 			return 0.0;
 		}
 		return (max.x - min.x) * (max.y - min.y);
-	}
-};
-
-struct extent_xyzm {
-	vertex_xyzm min;
-	vertex_xyzm max;
-
-	static extent_xyzm smallest() {
-		return {{std::numeric_limits<double>::max(), std::numeric_limits<double>::max(),
-		         std::numeric_limits<double>::max(), std::numeric_limits<double>::max()},
-		        {std::numeric_limits<double>::lowest(), std::numeric_limits<double>::lowest(),
-		         std::numeric_limits<double>::lowest(), std::numeric_limits<double>::lowest()}};
-	}
-
-	static extent_xyzm zero() {
-		return {{0, 0, 0, 0}, {0, 0, 0, 0}};
 	}
 };
 
@@ -568,7 +553,6 @@ private:
 namespace sgl {
 
 enum class point_in_polygon_result {
-	INVALID = 0,
 	INTERIOR,
 	EXTERIOR,
 	BOUNDARY,
@@ -604,7 +588,7 @@ public:
 	}
 
 public:
-	bool try_get_distance_recursive(uint32_t depth, uint32_t entry, const vertex_xy &vertex, double &distance) const;
+	bool try_get_distance_recursive(uint32_t depth, uint32_t entry, const vertex_xy &vertex, double &distance_sq) const;
 
 	struct prepared_index {
 		static constexpr uint32_t NODE_SIZE = 32;
@@ -645,36 +629,13 @@ double get_perimeter(const geometry &geom);
 // Get the total number of vertices in all parts of the geometry
 uint32_t get_total_vertex_count(const geometry &geom);
 
-// Get the total extent of all parts of the geometry, and return the number of vertices
-uint32_t get_total_extent_xy(const geometry &geom, extent_xy &ext);
-
-// Get the total extent of all parts of the geometry, and return the number of vertices
-uint32_t get_total_extent_xyzm(const geometry &geom, extent_xyzm &ext);
-
 // Get the max surface dimension of the geometry, ignoring empty parts
 // Empty geometries are not counted, and if the whole geometry is empty, -1 is returned
 int32_t get_max_surface_dimension(const geometry &geom, bool ignore_empty);
 
 bool get_centroid(const geometry &geom, vertex_xyzm &centroid);
 
-bool get_centroid_from_polygons(const geometry &geom, vertex_xyzm &centroid);
-
-bool get_centroid_from_points(const geometry &geom, vertex_xyzm &centroid);
-
-bool get_centroid_from_linestrings(const geometry &geom, vertex_xyzm &centroid);
-
 bool get_euclidean_distance(const geometry &lhs_geom, const geometry &rhs_geom, double &result);
-
-// Visits all geometries in the geometry, calling the callback for each vertex
-void visit_vertices_xy(const geometry &geom, void *state, void (*callback)(void *state, const vertex_xy &vertex));
-void visit_vertices_xyzm(const geometry &geom, void *state, void (*callback)(void *state, const vertex_xyzm &vertex));
-void transform_vertices(allocator &allocator, geometry &geom, void *state,
-                        void (*callback)(void *state, vertex_xyzm &vertex));
-
-void visit_point_geometries(const geometry &geom, void *state, void (*callback)(void *state, const geometry &part));
-void visit_linestring_geometries(const geometry &geom, void *state,
-                                 void (*callback)(void *state, const geometry &part));
-void visit_polygon_geometries(const geometry &geom, void *state, void (*callback)(void *state, const geometry &part));
 
 // Flips vertices, by replacing the vertex arrays in each geometry with a newly allocated array where
 // the x and y coordinates are swapped.
@@ -695,9 +656,8 @@ void collect_vertices(allocator &alloc, const geometry &geom, geometry &result);
 
 bool is_closed(const geometry &geom);
 
-void extract_points(geometry &geom, geometry &result);
-void extract_linestrings(geometry &geom, geometry &result);
-void extract_polygons(geometry &geom, geometry &result);
+// Moves all parts of the type out of the geometry and into the result, which becomes a multi geometry of this type
+void extract_parts(geometry &geom, geometry_type type, geometry &result);
 
 void locate_along(allocator &alloc, const geometry &linear_geom, double measure, double offset, geometry &out_geom);
 void locate_between(allocator &alloc, const geometry &linear_geom, double measure_beg, double measure_end,

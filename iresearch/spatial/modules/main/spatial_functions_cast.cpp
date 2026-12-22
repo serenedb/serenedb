@@ -166,7 +166,8 @@ struct BoxCasts {
 		GenericExecutor::ExecuteUnary<BOX_TYPE, PrimitiveType<string_t>>(
 		    source, result, count, [&](const BOX_TYPE &box) {
 			    sgl::geometry polygon;
-			    sgl::polygon::init_from_bbox(lstate.GetAllocator(), box.a_val, box.b_val, box.c_val, box.d_val, polygon);
+			    sgl::polygon::init_from_bbox(lstate.GetAllocator(), box.a_val, box.b_val, box.c_val, box.d_val,
+			                                 polygon);
 			    return LocalState::Serialize(result, polygon);
 		    });
 		return true;

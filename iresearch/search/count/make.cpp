@@ -67,7 +67,7 @@ Root::ptr Family::Make(const MultiTermQuery& query, const Context& ctx) {
   const auto* const field = query.State().Reader();
   SDB_ASSERT(field);
   const auto& segment = query.Segment();
-  if (!ctx.table && field->single_valued &&
+  if (!query.Docs() && !ctx.table && field->single_valued &&
       segment.LiveDocs() == segment.Docs()) {
     return MakeWholeCount(query.Postings(), ctx, [&query, field, ctx] {
       return MakeTermsSum(std::span{query.State().Terms()}, field, ctx);

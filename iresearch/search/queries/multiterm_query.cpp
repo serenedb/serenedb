@@ -35,6 +35,7 @@
 #include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/detail/bitset_of.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/queries/term_query.hpp"
@@ -57,11 +58,57 @@ void PrefetchPostings(const TermReader& reader,
   }
 }
 
+bool CollectsOnce(uint64_t terms, uint64_t docs, doc_id_t docs_count) noexcept {
+  constexpr uint64_t kMinTerms = 64;
+  return terms >= kMinTerms &&
+         docs <= terms * detail::SegmentWindows(docs_count) &&
+         detail::FoldIsFaster(detail::kFoldPostings<detail::FillNode::ptr>,
+                              terms, docs, docs_count);
+}
+
 }  // namespace
+
+void MultiTermQuery::Collect() {
+  const auto docs_count = static_cast<doc_id_t>(_segment.Docs());
+  detail::BitsetStorage docs{docs_count};
+  const auto& field = *_state.Reader();
+  const auto* const doc = detail::DocOf(field);
+  auto& terms = _state.Terms();
+  detail::OrBits bits{docs.Words()};
+  Resolve(doc, [&]<typename Input> {
+    detail::PostingReader<Input> reader{doc};
+    detail::ReadTerms(std::span<const MultiTermState::Entry>{terms}, &field,
+                      reader, bits);
+  });
+  docs.Trim();
+  const auto count = static_cast<uint32_t>(
+    CountBits(std::as_const(docs).Words(), docs.WordCount()));
+  _docs = std::move(docs);
+  terms = std::vector<MultiTermState::Entry>{};
+  _estimate_min = count;
+  _estimate_max = count;
+  _estimate_matches = count;
+  _kind = QueryKind::CollectedTerms;
+}
 
 QueryBuilder::ptr MultiTermQuery::Finish(std::unique_ptr<MultiTermQuery> query,
                                          const PrepareContext& ctx) {
   auto& terms = query->_state.Terms();
+  uint64_t sum = 0;
+  for (const auto& entry : terms) {
+    sum += entry.cookie.docs_count;
+  }
+  if (sum == 0) {
+    return QueryBuilder::Empty();
+  }
+  query->_postings = sum;
+  query->_leaves = static_cast<uint32_t>(terms.size());
+  if (ctx.workers > 1 && !ctx.KeepsTerms() &&
+      CollectsOnce(terms.size(), sum,
+                   static_cast<doc_id_t>(query->_segment.Docs()))) {
+    query->Collect();
+    return query;
+  }
   const auto* const scorer = ctx.Record().scorer;
   if (IsConstantScore(scorer)) {
     for (auto& entry : terms) {
@@ -74,18 +121,9 @@ QueryBuilder::ptr MultiTermQuery::Finish(std::unique_ptr<MultiTermQuery> query,
     }
     return l.cookie.doc_start > r.cookie.doc_start;
   });
-  uint64_t sum = 0;
-  for (const auto& entry : terms) {
-    sum += entry.cookie.docs_count;
-  }
-  if (sum == 0) {
-    return QueryBuilder::Empty();
-  }
   query->_estimate_min = terms.front().cookie.docs_count;
   query->_estimate_max = ClampEstimate(sum, query->_segment);
   query->_estimate_matches = query->_estimate_max;
-  query->_postings = sum;
-  query->_leaves = static_cast<uint32_t>(terms.size());
   if (terms.size() > 1 && !scorer && query->_state.Reader() != nullptr) {
     PrefetchPostings(*query->_state.Reader(), terms);
   }

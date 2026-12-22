@@ -1,0 +1,101 @@
+# Several threads read one segment in parts. A pattern many rare words match
+# finds its rows once for all of the parts, and the answer and the posting lists
+# it reads stay those of one thread.
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY su_words AS split_text_csv(' ') WITH (frequency);
+
+statement ok
+CREATE TABLE su_docs (id INTEGER PRIMARY KEY, body TEXT)
+WITH (row_group_size = 4096);
+
+statement ok
+CREATE INDEX su_idx ON su_docs USING inverted (id, body su_words);
+
+statement ok
+SET threads = 1;
+
+statement ok
+INSERT INTO su_docs
+SELECT i, 'w' || lpad((i % 5120)::VARCHAR, 4, '0') || ' dog' || (i % 5)
+FROM generate_series(1, 61440) s(i);
+
+statement ok
+VACUUM (COMPACT_TABLE) su_docs;
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM su_docs WHERE body LIKE 'w%7% dog%';
+----
+n	ids
+16512	508245384
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM su_idx WHERE body @@ ts_like('w%7%');
+----
+n	ids
+16512	508245384
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM su_idx WHERE body @@ ts_like('w%7%');
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=12288, rows=16512, time=0.000000s) Index: su_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Automaton {Field: body(string); Pattern: w%7%; Posting Lists: 1,376; Estimated Matches: 16,512; Postings: 16,512; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 16,512
+          count::BooleanBitset {Plans: 1; Calls: 31; Plan: 0µs; Time: 0µs; Rows: 16,512}
+
+statement ok
+SET threads = 8;
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM su_idx WHERE body @@ ts_like('w%7%');
+----
+n	ids
+16512	508245384
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM su_idx WHERE body @@ ts_like('w%7%');
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=12288, rows=16512, time=0.000000s) Index: su_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Automaton {Field: body(string); Pattern: w%7%; Posting Lists: 1,376; Estimated Matches: 16,512; Postings: 16,512; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 16,512
+<REGEX>:          count::BooleanWindow \{Plans: \d+; Calls: \d+; Plan: 0µs; Time: 0µs; Rows: 16,512\}
+
+query
+SELECT count(*) AS n, sum(id) AS ids
+FROM su_idx WHERE body @@ ts_like('w%7%') AND body @@ 'dog1';
+----
+n	ids
+2304	70995984
+
+query
+SELECT count(*) AS n, sum(id) AS ids
+FROM su_idx WHERE body @@ 'dog1' AND NOT body @@ ts_like('w%7%');
+----
+n	ids
+9984	306472944
+
+query
+SELECT id FROM su_idx WHERE body @@ ts_like('w%7%')
+ORDER BY bm25(su_idx.tableoid) DESC, id LIMIT 3;
+----
+id
+7
+17
+27

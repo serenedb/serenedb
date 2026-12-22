@@ -225,6 +225,27 @@ inline ClauseCost MaskClauseCost(const SegmentView& segment,
   };
 }
 
+inline ClauseCost BitsetClauseCost(uint64_t docs,
+                                   doc_id_t docs_count) noexcept {
+  const auto d = static_cast<double>(docs);
+  const auto fill =
+    kFoldWordCost * static_cast<double>(SegmentWords(docs_count));
+  return {
+    .docs = docs,
+    .matches = d,
+    .sparse = d,
+    .fill = fill,
+    .lazy_fill = fill,
+    .probe = kMaskWordProbeCost,
+    .block_probe = kMaskBlockProbeCost,
+    .hit = 0.0,
+    .leaves = 1,
+    .exact = false,
+    .nested = false,
+    .mask = true,
+  };
+}
+
 inline ClauseCost ChildClauseCost(const QueryBuilder& child,
                                   doc_id_t docs_count) noexcept {
   const uint64_t docs = child.EstimateMax();
@@ -247,6 +268,8 @@ inline ClauseCost ChildClauseCost(const QueryBuilder& child,
               .leaves = leaves,
               .exact = true,
               .nested = false};
+    case QueryKind::CollectedTerms:
+      return BitsetClauseCost(docs, docs_count);
     case QueryKind::DocsMask:
       return MaskClauseCost(child.Segment(), docs_count);
     case QueryKind::Phrase: {
@@ -457,34 +480,43 @@ struct BitsetNode;
 
 template<>
 struct BitsetNode<FillNode::ptr> {
+  static FillNode::ptr Of(BitsetStorage&& docs) {
+    return std::make_unique<fill::Impl<fill::BitsetDocs>>(std::move(docs));
+  }
+
   template<typename P>
   static FillNode::ptr Make(BitsetBuckets&& buckets,
                             const duckdb::InputFile* doc, doc_id_t docs_count,
                             TableFilter*) {
-    return std::make_unique<fill::Impl<fill::BitsetDocs>>(
-      BuildBitset<P>(buckets, doc, docs_count));
+    return Of(BuildBitset<P>(buckets, doc, docs_count));
   }
 };
 
 template<>
 struct BitsetNode<ProbeNode::ptr> {
+  static ProbeNode::ptr Of(BitsetStorage&& docs) {
+    return std::make_unique<probe::Impl<probe::BitsetDocs>>(std::move(docs));
+  }
+
   template<typename P>
   static ProbeNode::ptr Make(BitsetBuckets&& buckets,
                              const duckdb::InputFile* doc, doc_id_t docs_count,
                              TableFilter*) {
-    return std::make_unique<probe::Impl<probe::BitsetDocs>>(
-      BuildBitset<P>(buckets, doc, docs_count));
+    return Of(BuildBitset<P>(buckets, doc, docs_count));
   }
 };
 
 template<>
 struct BitsetNode<LeadNode::ptr> {
+  static LeadNode::ptr Of(BitsetStorage&& docs) {
+    return std::make_unique<lead::Impl<lead::BitsetDocs>>(std::move(docs));
+  }
+
   template<typename P>
   static LeadNode::ptr Make(BitsetBuckets&& buckets,
                             const duckdb::InputFile* doc, doc_id_t docs_count,
                             TableFilter*) {
-    return std::make_unique<lead::Impl<lead::BitsetDocs>>(
-      BuildBitset<P>(buckets, doc, docs_count));
+    return Of(BuildBitset<P>(buckets, doc, docs_count));
   }
 };
 

@@ -156,6 +156,42 @@ TEST(bitset_docs_test, walk_lead_first_window) {
   ASSERT_EQ(expected, Emit(root, irs::doc_limits::kMinCapacity, 4200));
 }
 
+TEST(bitset_docs_test, a_borrowed_set_reads_its_owners_documents) {
+  constexpr irs::doc_id_t kDocs = 2 * irs::detail::kWindowDocs + 8;
+  constexpr irs::doc_id_t kWindow = irs::detail::kWindowDocs;
+  const std::vector<irs::doc_id_t> expected{
+    0, 5, 63, 64, kWindow - 1, kWindow, kWindow + 100, kDocs - 1};
+  const auto owner = MakeSet(kDocs, expected);
+  const auto borrowed = owner.Borrow();
+  EXPECT_TRUE(owner.Owned());
+  EXPECT_FALSE(borrowed.Owned());
+  EXPECT_EQ(owner.Words(), borrowed.Words());
+  EXPECT_EQ(owner.WordCount(), borrowed.WordCount());
+  EXPECT_EQ(owner.End(), borrowed.End());
+  for (size_t reader = 0; reader != 2; ++reader) {
+    Cursor it{owner.Borrow()};
+    EXPECT_EQ(expected, Drain(it));
+    irs::fill::BitsetDocs shared{owner.Borrow()};
+    irs::fill::BitsetDocs excluded{owner.Borrow()};
+    irs::fill::BitsetDocs own{MakeSet(kDocs, expected)};
+    EXPECT_EQ(nullptr, shared.Folded());
+    ASSERT_NE(nullptr, own.Folded());
+    EXPECT_EQ(expected.size(), CountSet(*own.Folded()));
+    for (irs::doc_id_t min = 0; min < kDocs; min += kWindow) {
+      const auto max = std::min(min + kWindow, kDocs);
+      std::vector<uint64_t> found(kWindow / kBits);
+      std::vector<uint64_t> same(kWindow / kBits);
+      EXPECT_EQ(own.FillOr(min, max, same.data()),
+                shared.FillOr(min, max, found.data()));
+      EXPECT_EQ(same, found);
+      EXPECT_NE(0, irs::CountBits(found.data(), found.size()));
+      excluded.FillAndNot(min, max, found.data());
+      EXPECT_EQ(0, irs::CountBits(found.data(), found.size()));
+    }
+  }
+  EXPECT_EQ(expected.size(), CountSet(owner));
+}
+
 TEST(bitset_lead_test, advance) {
   // empty segment
   {

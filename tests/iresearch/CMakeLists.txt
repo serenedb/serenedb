@@ -185,6 +185,7 @@ add_library(
     search/boost_query_test.cpp
     search/cast_filter_test.cpp
     search/col_filter_leaf_test.cpp
+    search/collected_union_test.cpp
     search/conjunction_leaves_test.cpp
     search/count_single_valued_test.cpp
     search/count_subtract_test.cpp

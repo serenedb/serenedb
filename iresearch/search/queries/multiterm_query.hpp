@@ -24,6 +24,7 @@
 
 #include <memory>
 
+#include "iresearch/search/detail/bitset_storage.hpp"
 #include "iresearch/search/detail/estimate.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/queries/multiterm_state.hpp"
@@ -46,6 +47,10 @@ class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
 
   const MultiTermState& State() const noexcept { return _state; }
 
+  const detail::BitsetStorage* Docs() const noexcept {
+    return _docs.Owned() ? &_docs : nullptr;
+  }
+
   ScoreMergeType MergeType() const noexcept { return _merge_type; }
 
   void Visit(PreparedStateVisitor& visitor, score_t boost) const final;
@@ -53,7 +58,10 @@ class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
   score_t Boost() const noexcept final { return _boost; }
 
  private:
+  void Collect();
+
   MultiTermState _state;
+  detail::BitsetStorage _docs;
   score_t _boost;
   ScoreMergeType _merge_type;
 };

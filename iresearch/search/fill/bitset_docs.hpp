@@ -48,7 +48,9 @@ class BitsetDocs {
     return _doc = detail::NextBit(_set, max);
   }
 
-  detail::BitsetStorage* Folded() noexcept { return &_set; }
+  detail::BitsetStorage* Folded() noexcept {
+    return _set.Owned() ? &_set : nullptr;
+  }
 
  private:
   detail::BitsetStorage _set;

@@ -61,7 +61,7 @@ UNSTABLE = "unstable"
 def schedule(regress):
     path = regress / "parallel_schedule"
     if not path.is_file():
-        raise SystemExit(f"{path} is missing: check out the third_party/postgres submodule")
+        raise SystemExit(f"{path} is missing: git submodule update --init --checkout third_party/postgres")
     tests = []
     for line in path.read_text().splitlines():
         if line.startswith("test:"):

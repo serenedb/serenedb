@@ -42,38 +42,6 @@ struct CountStarFunction : public BaseCountFunction {
 	static void ConstantOperation(STATE &state, AggregateInputData &, idx_t count) {
 		state += count;
 	}
-
-	template <typename RESULT_TYPE>
-	static void Window(AggregateInputData &aggr_input_data, const WindowPartitionInput &partition,
-	                   const_data_ptr_t g_state, data_ptr_t l_state, const SubFrames *subframes_per_row, idx_t count,
-	                   Vector &result, idx_t row_idx) {
-		D_ASSERT(partition.column_ids.empty());
-
-		auto data = FlatVector::GetDataMutable<RESULT_TYPE>(result);
-
-		// Slice to any filtered rows
-		if (partition.filter_mask.CannotHaveNull()) {
-			for (idx_t rid = 0; rid < count; ++rid) {
-				RESULT_TYPE total = 0;
-				const auto &frames = subframes_per_row[rid];
-				for (const auto &frame : frames) {
-					total += frame.end - frame.start;
-				}
-				data[rid] = total;
-			}
-		} else {
-			for (idx_t rid = 0; rid < count; ++rid) {
-				RESULT_TYPE total = 0;
-				const auto &frames = subframes_per_row[rid];
-				for (const auto &frame : frames) {
-					for (auto i = frame.start; i < frame.end; ++i) {
-						total += partition.filter_mask.RowIsValid(i);
-					}
-				}
-				data[rid] = total;
-			}
-		}
-	}
 };
 
 struct CountFunction : public BaseCountFunction {
@@ -306,7 +274,6 @@ AggregateFunction CountStarFun::GetFunction() {
 	fun.SetName("count_star");
 	fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-	fun.SetWindowBatchCallback(CountStarFunction::Window<int64_t>);
 	return fun;
 }
 

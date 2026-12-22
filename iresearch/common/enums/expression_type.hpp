@@ -215,6 +215,10 @@ enum class ExpressionClass : uint8_t {
 	BOUND_EXPANDED = 51
 };
 
+constexpr bool IsEqualityComparison(ExpressionType type) noexcept {
+	return type == ExpressionType::COMPARE_EQUAL || type == ExpressionType::COMPARE_NOT_DISTINCT_FROM;
+}
+
 DUCKDB_API std::string_view ExpressionTypeToString(ExpressionType type);
 std::string_view ExpressionTypeToOperator(ExpressionType type);
 

@@ -34,6 +34,7 @@ public:
 
 	//! Context for sorting
 	ClientContext &context;
+	const bool counts_links;
 };
 
 } // namespace duckdb

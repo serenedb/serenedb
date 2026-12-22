@@ -202,9 +202,19 @@ struct ListScanState {
 };
 
 ColumnReader::ScanState::ScanState() = default;
-ColumnReader::ScanState::ScanState(ScanState&&) = default;
-ColumnReader::ScanState& ColumnReader::ScanState::operator=(ScanState&&) =
-  default;
+ColumnReader::ScanState::ScanState(ScanState&&) noexcept = default;
+ColumnReader::ScanState& ColumnReader::ScanState::operator=(
+  ScanState&& other) noexcept {
+  // The segments hold block handles registered in ctx (a ReadContext is their
+  // block manager), and a handle unregisters itself from it when destroyed.
+  // Member-wise assignment would release ctx first, so the old state is
+  // destroyed in destructor order (segments before ctx) before taking the new.
+  if (this != &other) {
+    std::destroy_at(this);
+    std::construct_at(this, std::move(other));
+  }
+  return *this;
+}
 ColumnReader::ScanState::~ScanState() = default;
 
 ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
@@ -351,6 +361,7 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(size_t block,
   slot.file_offset = m.file_offset;
   slot.touched = &_touched[block];
   slot.cache = ctx.Cache();
+  slot.streams = ctx.Streams();
   segment->block = ctx.RegisterColBlock(m.file_offset, m.byte_size);
   return segment;
 }
@@ -1142,10 +1153,14 @@ class ListColumnReader final : public ColumnReader {
   ListColumnReader(field_id id, duckdb::LogicalType type,
                    std::span<const ColumnBlockMeta> segments,
                    std::unique_ptr<ColumnReader> validity,
-                   std::vector<std::unique_ptr<ColumnReader>> children)
+                   std::vector<std::unique_ptr<ColumnReader>> children,
+                   std::span<const ListPart> parts)
     : ColumnReader{id, std::move(type), segments, std::move(validity),
-                   std::move(children)} {
-    SDB_ENSURE(_children.size() == 2, "list column: corrupted list ends");
+                   std::move(children)},
+      _parts{parts} {
+    if (_children.size() != 2) [[unlikely]] {
+      codecs::ThrowCorrupted("list", "expected elements and ends");
+    }
     _element_strings = duckdb::TypeVisitor::Contains(
       _children.front()->Type(), [](const duckdb::LogicalType& type) {
         return type.InternalType() == duckdb::PhysicalType::VARCHAR;
@@ -1186,6 +1201,11 @@ class ListColumnReader final : public ColumnReader {
       }
       ScanVector(s, codes_vec, run, duckdb::ScanVectorType::SCAN_FLAT_VECTOR,
                  i);
+      if (!_parts.empty()) {
+        AddBases(&ListPart::row, &ListPart::code, target,
+                 duckdb::FlatVector::GetDataMutable<uint64_t>(codes_vec) + i,
+                 run);
+      }
       if (_validity) {
         _validity->ColumnReader::ScanCount(s.child_states[0], out, run, at + i);
       }
@@ -1229,10 +1249,36 @@ class ListColumnReader final : public ColumnReader {
     }
   }
 
-  duckdb::buffer_ptr<duckdb::DictionaryEntry> NewLists(uint64_t count) const {
+  void AddBases(uint64_t ListPart::* at, uint64_t ListPart::* base,
+                uint64_t first, uint64_t* values,
+                uint64_t count) const noexcept {
+    auto next = absl::c_upper_bound(
+      _parts, first,
+      [at](uint64_t value, const ListPart& part) { return value < part.*at; });
+    uint64_t add = next == _parts.begin() ? 0 : (*std::prev(next)).*base;
+    const uint64_t end = first + count;
+    for (uint64_t pos = first; pos < end;) {
+      const uint64_t stop =
+        next == _parts.end() ? end : std::min(end, (*next).*at);
+      for (uint64_t k = pos; k < stop; ++k) {
+        values[k - first] += add;
+      }
+      pos = stop;
+      if (next != _parts.end()) {
+        add = (*next).*base;
+        ++next;
+      }
+    }
+  }
+
+  duckdb::buffer_ptr<duckdb::DictionaryEntry> NewLists(const ScanState& s,
+                                                       uint64_t count) const {
     const auto n = static_cast<duckdb::idx_t>(count + 1);
     auto dictionary =
-      duckdb::make_buffer<duckdb::DictionaryEntry>(duckdb::Vector{_type, n});
+      s.ctx->MergeRead()
+        ? duckdb::DictionaryVector::CreateReusableDictionary(_type, n)
+        : duckdb::make_buffer<duckdb::DictionaryEntry>(
+            duckdb::Vector{_type, n});
     duckdb::FlatVector::ValidityMutable(dictionary->data).SetInvalid(0);
     duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(
       dictionary->data)[0] = duckdb::list_entry_t{0, 0};
@@ -1284,7 +1330,10 @@ class ListColumnReader final : public ColumnReader {
       ResetScratch(list.ends, duckdb::LogicalType::UBIGINT, end_count);
     _children[1]->ScanCount(s.child_states[2], ends_vec,
                             static_cast<duckdb::idx_t>(end_count), 0);
-    const auto* ends = duckdb::FlatVector::GetData<uint64_t>(ends_vec);
+    auto* ends = duckdb::FlatVector::GetDataMutable<uint64_t>(ends_vec);
+    if (!_parts.empty()) {
+      AddBases(&ListPart::code, &ListPart::elem, from, ends, end_count);
+    }
     const auto* list_ends = ends + (end_count - count);
     const uint64_t first_elem =
       first == 0 ? 0 : (chained ? s.st.last_offset : ends[0]);
@@ -1312,7 +1361,17 @@ class ListColumnReader final : public ColumnReader {
                               static_cast<duckdb::idx_t>(take), 0);
       std::copy_n(duckdb::FlatVector::GetData<uint64_t>(chunk), take,
                   d.ends.data() + pos);
+      if (!_parts.empty()) {
+        AddBases(&ListPart::code, &ListPart::elem, base + pos,
+                 d.ends.data() + pos, take);
+      }
       pos += take;
+    }
+    if (!absl::c_is_sorted(d.ends)) [[unlikely]] {
+      codecs::ThrowCorrupted("list", "ends out of order");
+    }
+    if (d.ends.back() > _children[0]->RowCount()) [[unlikely]] {
+      codecs::ThrowCorrupted("list", "end out of range");
     }
     s.st.last_offset = d.ends.back();
     d.ends_block = key;
@@ -1324,12 +1383,16 @@ class ListColumnReader final : public ColumnReader {
   bool ReadLists(ScanState& s, uint64_t first, uint64_t count,
                  duckdb::Vector& out, duckdb::list_entry_t* entries,
                  uint64_t child_base, uint64_t max_elems) const {
-    SDB_ENSURE(first + count <= _children[1]->RowCount(),
-               "list column: corrupted list codes");
+    const auto lists = _children[1]->RowCount();
+    if (first >= lists || count > lists - first) [[unlikely]] {
+      codecs::ThrowCorrupted("list", "code out of range");
+    }
     const auto [first_elem, list_ends] = ReadEnds(s, first, count);
     const uint64_t last_elem = list_ends[count - 1];
-    SDB_ENSURE(first_elem <= last_elem && last_elem <= _children[0]->RowCount(),
-               "list column: corrupted list ends");
+    if (first_elem > last_elem || last_elem > _children[0]->RowCount())
+      [[unlikely]] {
+      codecs::ThrowCorrupted("list", "end out of range");
+    }
     const uint64_t elem_count = last_elem - first_elem;
     if (elem_count > max_elems) {
       return false;
@@ -1342,7 +1405,9 @@ class ListColumnReader final : public ColumnReader {
                                         list_ends[k] - prev};
       prev = list_ends[k];
     }
-    SDB_ENSURE(ordered, "list column: corrupted list ends");
+    if (!ordered) [[unlikely]] {
+      codecs::ThrowCorrupted("list", "ends out of order");
+    }
     duckdb::ListVector::Reserve(
       out, static_cast<duckdb::idx_t>(child_base + elem_count));
     if (elem_count > 0) {
@@ -1413,7 +1478,7 @@ class ListColumnReader final : public ColumnReader {
 
   bool ReadRuns(ScanState& s, ListDictionary& d, uint64_t base, uint64_t total,
                 uint64_t max_elems) const {
-    auto dictionary = NewLists(total);
+    auto dictionary = NewLists(s, total);
     auto& lists = dictionary->data;
     const uint64_t end = base + d.runs.back().end;
     if (EndsDecoded(d, base, end)) {
@@ -1509,9 +1574,15 @@ class ListColumnReader final : public ColumnReader {
     }
     auto& codes_vec =
       ResetScratch(List(s).codes, duckdb::LogicalType::UBIGINT, count);
+    const uint64_t row = GatherCursor(s);
     const auto scan_count =
       ScanVector(s, codes_vec, count, duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
     SDB_ASSERT(scan_count > 0);
+    if (!_parts.empty()) {
+      AddBases(&ListPart::row, &ListPart::code, row,
+               duckdb::FlatVector::GetDataMutable<uint64_t>(codes_vec),
+               scan_count);
+    }
     if (_validity) {
       _validity->ColumnReader::ScanCount(s.child_states[0], result, count,
                                          result_offset);
@@ -1547,12 +1618,13 @@ class ListColumnReader final : public ColumnReader {
                                     uint64_t child_base) const {
     const duckdb::idx_t scan_count = codes.size();
     const auto [lo, hi] = std::ranges::minmax(codes);
-    SDB_ENSURE(hi < _children[1]->RowCount(),
-               "list column: corrupted list codes");
+    if (hi >= _children[1]->RowCount()) [[unlikely]] {
+      codecs::ThrowCorrupted("list", "code out of range");
+    }
     auto& state = List(s);
     auto& d = state.dictionary;
     if (!Covers(d, codes, lo, hi)) {
-      if (Reusable(s) && hi - lo < 2 * kReadAheadLists) {
+      if (Reusable(s) && s.ctx->ReadAhead() && hi - lo < 2 * kReadAheadLists) {
         Lists(s, d, lo, hi, scan_count);
       } else {
         ReferencedLists(s, d, codes, lo, hi);
@@ -1630,6 +1702,7 @@ class ListColumnReader final : public ColumnReader {
       result, static_cast<duckdb::idx_t>(child_base + total));
   }
 
+  std::span<const ListPart> _parts;
   bool _element_strings = false;
 };
 
@@ -1909,9 +1982,9 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
       break;
     case duckdb::LogicalTypeId::LIST:
     case duckdb::LogicalTypeId::MAP:
-      col = std::make_unique<ListColumnReader>(meta.id, meta.type, meta.data,
-                                               std::move(validity),
-                                               std::move(children));
+      col = std::make_unique<ListColumnReader>(
+        meta.id, meta.type, meta.data, std::move(validity), std::move(children),
+        meta.list_parts);
       break;
     case duckdb::LogicalTypeId::GEOMETRY:
       if (!meta.row_groups.empty()) {
@@ -1935,6 +2008,41 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
   col->_compression_level = meta.compression_level;
   col->_cache_id = cache_id;
   return col;
+}
+
+uint64_t BlockRows(std::span<const ColumnBlockMeta> blocks) noexcept {
+  uint64_t rows = 0;
+  for (const auto& block : blocks) {
+    rows += block.tuple_count;
+  }
+  return rows;
+}
+
+uint64_t BlockBytes(std::span<const ColumnBlockMeta> blocks) noexcept {
+  uint64_t bytes = 0;
+  for (const auto& block : blocks) {
+    bytes += block.byte_size;
+  }
+  return bytes;
+}
+
+uint64_t StoredBytes(const ColumnReader& column) {
+  uint64_t bytes = BlockBytes(column.DataBlocks());
+  column.VisitSubColumns([&](const ColumnReader::SubColumn& sub) {
+    bytes += StoredBytes(sub.column);
+  });
+  return bytes;
+}
+
+uint64_t LargestBlock(const ColumnReader& column) {
+  uint64_t largest = 0;
+  for (const auto& block : column.DataBlocks()) {
+    largest = std::max(largest, block.byte_size);
+  }
+  column.VisitSubColumns([&](const ColumnReader::SubColumn& sub) {
+    largest = std::max(largest, LargestBlock(sub.column));
+  });
+  return largest;
 }
 
 }  // namespace irs

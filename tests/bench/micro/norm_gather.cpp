@@ -39,7 +39,7 @@ namespace {
 
 template<irs::NormEncoding Encoding>
 IRS_FORCE_INLINE static uint32_t ScalarRead(
-  const irs::byte_type* IRS_RESTRICT origin, irs::doc_id_t index) noexcept {
+  const irs::byte_type* IRS_RESTRICT origin, uint32_t index) noexcept {
   if constexpr (Encoding == irs::NormEncoding::Byte) {
     return origin[index];
   } else if constexpr (Encoding == irs::NormEncoding::Short) {

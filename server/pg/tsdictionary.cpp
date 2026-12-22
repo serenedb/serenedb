@@ -58,7 +58,6 @@
 #include <iresearch/analysis/wordnet_synonyms_tokenizer.hpp>
 #include <iresearch/catalog/catalog.hpp>
 #include <iresearch/icu/text/text_normalizer.hpp>
-#include <iresearch/icu/text/text_utf8.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -68,6 +67,7 @@
 #include <iresearch/utils/misc.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/snowball_stemmer.hpp>
+#include <iresearch/utils/utf8_utils.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
@@ -110,7 +110,7 @@ uint32_t ParseKeepMark(std::string_view item) {
     }
   } else {
     std::vector<uint32_t> chars;
-    duckdb::text::DecodeUtf8(item, chars);
+    irs::utf8_utils::DecodeReplacing(item, chars);
     if (chars.size() == 1) {
       mark = chars[0];
     }

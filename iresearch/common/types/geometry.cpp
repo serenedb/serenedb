@@ -15,6 +15,7 @@
 #include "fmt/compile.h"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -1116,12 +1117,10 @@ static bool TryParseHexWKB(const string_t &text, string_t &result, StringHeap &h
 	const auto hex = text.GetData();
 	const auto out = wkb.GetDataWriteable();
 	for (idx_t i = 0; i < wkb.GetSize(); i++) {
-		const auto high = Blob::HexValue(hex[2 * i]);
-		const auto low = Blob::HexValue(hex[2 * i + 1]);
-		if (high < 0 || low < 0) {
+		if (!absl::IsHexDigit(hex[2 * i]) || !absl::IsHexDigit(hex[2 * i + 1])) {
 			return false;
 		}
-		out[i] = static_cast<char>(high << 4 | low);
+		out[i] = static_cast<char>(absl::HexDigitValue(hex[2 * i]) << 4 | absl::HexDigitValue(hex[2 * i + 1]));
 	}
 	wkb.Finalize();
 	return ReadWKB(wkb, result, heap, false, true);
@@ -1195,20 +1194,8 @@ static uint32_t ParseVerticesInternal(WKBReader &reader, GeometryExtent &extent,
 
 	// Issue a single .Reserve() for all vertices, to minimize bounds checking overhead
 	const auto ptr = const_data_ptr_cast(reader.Reserve(vert_count * sizeof(VERTEX_TYPE)));
-#if DUCKDB_IS_BIG_ENDIAN
-	double be_buffer[sizeof(VERTEX_TYPE)];
-	auto be_ptr = reinterpret_cast<const_data_ptr_t>(be_buffer);
-#endif
 	for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-#if DUCKDB_IS_BIG_ENDIAN
-		auto vert_ofs = vert_idx * sizeof(VERTEX_TYPE);
-		for (idx_t i = 0; i < sizeof(VERTEX_TYPE) / sizeof(double); ++i) {
-			be_buffer[i] = LoadLE<double>(ptr + vert_ofs + i * sizeof(double));
-		}
-		VERTEX_TYPE vertex = Load<VERTEX_TYPE>(be_ptr);
-#else
-		VERTEX_TYPE vertex = Load<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
-#endif
+		const auto vertex = LoadLE<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
 		if (check_nan && vertex.AllNan()) {
 			continue;
 		}

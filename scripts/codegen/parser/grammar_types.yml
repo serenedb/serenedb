@@ -94,6 +94,7 @@ SQLStatement:
     - CallStatement
     - CheckpointStatement
     - CommentStatement
+    - CommentDomainStatement
     - CommentRoutineStatement
     - ConnectStatement
     - CopyStatement
@@ -456,6 +457,8 @@ Expression:
   by_value: true
   rules:
     - Expression
+    - ExplainOptionValue
+    - ExplainBooleanKeyword
     - ColumnDefaultExpr
     - SingleExpression
     - BaseExpression
@@ -766,7 +769,6 @@ ExpressionList:
     - OverlayParameters
     - OverlayExpressionList
     - PartitionOptions
-    - SortedOptions
     - PivotUsing
     - WindowClause
     - SetAssignment
@@ -824,6 +826,7 @@ OrderByNodeList:
     - OrderByAll
     - WithinGroupClause
     - GenericCopyOptionParenthesizedExpressionList
+    - SortedOptions
 
 MacroParameterList:
   type: "std::vector<MacroParameter>"
@@ -1485,7 +1488,6 @@ CatalogType:
     - CommentIndex
     - CommentSchema
     - CommentType
-    - CommentDomain
     - CommentColumn
     - CommentRole
     - TableOrView

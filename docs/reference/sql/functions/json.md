@@ -87,6 +87,8 @@ A `LIST` of keys reads all of them in one call, which is faster and takes less m
 
 These scalar functions describe a JSON value. Every function except `json_valid(json)` fails on invalid JSON.
 
+When a comparison in `json_contains` or `json_merge_patch_diff` exceeds the available stack, the query fails with `stack depth limit exceeded`. You can continue using the same session.
+
 A function that takes a path reads only the keys along that path. It returns the value found there as written, minus the white space outside strings: a number keeps its text, so `1.50` stays `1.50`. An error elsewhere in the document, or inside the returned value, is not reported. Wildcards and `..` return their matches in the order of the document. After `SET json_strict_paths = true`, the function checks the whole document first:
 
 <SqlLogicTest id="reference/sql/functions/json/example_056" />

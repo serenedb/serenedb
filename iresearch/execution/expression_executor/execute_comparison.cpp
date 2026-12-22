@@ -1,5 +1,4 @@
 #include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
@@ -20,9 +19,6 @@ static bool TryPrimitiveSelectOperation(const Vector &left, const Vector &right,
                                         optional_ptr<const SelectionVector> sel, idx_t count,
                                         optional_ptr<SelectionVector> true_sel, optional_ptr<SelectionVector> false_sel,
                                         optional_ptr<ValidityMask> null_mask, idx_t &result) {
-#if DUCKDB_SMALLER_BINARY(primitive_select_execute)
-	return false;
-#else
 	if (null_mask) {
 		auto left_validity = left.Validity();
 		auto right_validity = right.Validity();
@@ -98,7 +94,6 @@ static bool TryPrimitiveSelectOperation(const Vector &left, const Vector &right,
 	default:
 		return false;
 	}
-#endif
 }
 
 template <class PREDICATE>

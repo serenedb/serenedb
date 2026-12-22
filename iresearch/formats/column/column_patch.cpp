@@ -510,8 +510,7 @@ void ColumnPatch::AddRows(DocumentMaskBuilder& docs) const {
   ForEachChunk([&](uint64_t first, const Chunk& chunk) {
     irs::containers::ReserveMore(rows, chunk.offsets.size());
     for (const auto offset : chunk.offsets) {
-      const auto doc =
-        static_cast<doc_id_t>(first + offset + doc_limits::min());
+      const doc_id_t doc = first + offset;
       if (!rows.empty() && doc >> 16 != rows.back() >> 16) {
         docs.AddSorted(rows);
         rows.clear();

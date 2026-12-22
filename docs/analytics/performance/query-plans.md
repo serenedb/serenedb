@@ -83,6 +83,8 @@ The time of each operator is its **cumulative** wall-clock time. When several th
 
 The text output leaves out the time of each optimizer and planner step. `EXPLAIN (ANALYZE, FORMAT json)` gives them in its `optimizer`, `planner` and `physical_planner` fields.
 
+In parentheses, `ANALYZE` takes a Boolean value, `true`, `false`, `on`, `off`, `1` or `0`, and without one it is `true`: `EXPLAIN (ANALYZE false)` shows the plan without running the query, as `EXPLAIN` does.
+
 For reads of several files, such as a set of Parquet files, the output includes the names of the files.
 
 Here is `EXPLAIN ANALYZE` on a join. The output starts with the `Total Time` of the query, followed by the tree of operators with their times and the rows each produced (the times change from run to run):
@@ -189,7 +191,7 @@ In `EXPLAIN ANALYZE` and in the profiling output, a scan over an inverted index 
 
 <SqlLogicTest id="analytics/performance/query-plans/profiling_005" />
 
-`Index Filter Prepare` is the time the index spends getting ready for the query, summed over threads:
+`Index Filter Prepare` is the time the index spends getting ready for the query, summed over threads. A step that takes less than a microsecond shows `0µs`, and a step the query does not need is left out:
 
 | Line | Meaning |
 |---|---|
@@ -251,3 +253,14 @@ A `LOOKUP_JOIN` reads columns of rows its left input picked — after a `TOP_N`,
 | The source of an inverted index (`INDEX_SOURCE`) | the [row identity](../../search/views.md#row-identity) the index stores, named as its source names it: `rowid` for a table, `ctid` for a PostgreSQL view, `file_index, file_row_number` for a Parquet glob |
 
 A row that is no longer in the source produces no output row. It is used when the `TOP_N`, `LIMIT` or `SAMPLE` keeps at most [`late_materialization_lookup_max_rows`](../../reference/settings.md#query-execution-and-the-optimizer) rows; `SET late_materialization_lookup_max_rows = 0` turns it off, and the plan then joins the scan with itself on the row ids (a `HASH_JOIN`), as long as the limit is at most `late_materialization_max_rows`. Scans of CSV and JSON files and of PostgreSQL tables use it only when the file or the [server](../../integrations/databases/postgresql.md#remote-servers) is remote; a local one is read in one pass. Over an inverted index, two `LOOKUP_JOIN`s can sit one above the other: one reads the columns the index stores, the other reads the remaining columns from the indexed table or view (an `INDEX_SOURCE` on its right, keyed by the row identity the index stores).
+
+A `HASH_GROUP_BY` under an `ORDER BY ... LIMIT` or a plain `LIMIT` keeps only the groups the result can need. Its plan shows which way it does so:
+
+- `Top`: under an `ORDER BY` that lists exactly its group keys, or under a plain `LIMIT`, the aggregate returns the groups of the result itself, in order, and no `TOP_N` sits above it. It also shows the `Order By` it returns its groups in and, for an `ORDER BY` with an `OFFSET`, `Offset`. Under a plain `LIMIT k OFFSET n` it shows `Top: k+n` and no `Offset`, the `LIMIT` above it skips the first `n` rows, and `Order By` is the order the plan picked, since without an `ORDER BY` the order of the rows is not guaranteed. When the limit plus offset of a plain `LIMIT` is above 100000 and, multiplied by `threads`, above the estimated number of groups, the aggregate shows neither `Top` nor `Group Limit`: it computes all its groups, and the `LIMIT` above it ends the query once it has its rows.
+- `Group Limit` with the limit plus the offset: under an `ORDER BY` of an aggregate, such as `ORDER BY count(*) DESC`, which may also name group keys and other aggregates, the aggregate returns only the groups that can still reach the result, and the `TOP_N` above it picks the result from them. When that order starts with `count(*)`, `count(x)`, the `sum` of an integer or decimal column or `max(x)`, descending, or with `min(x)`, ascending, where `x` is a number, a date, a time or a boolean, the aggregate also skips the partial results of groups that cannot reach the limit while it combines those of its threads; a `sum` skips nothing once it meets a negative value. The same holds under an `ORDER BY` that leaves out a group key.
+- `LIMITED_DISTINCT`: a `HASH_GROUP_BY` without aggregate functions, or a `SELECT DISTINCT`, right under a plain `LIMIT` or under a single projection below it, whose limit plus offset is at most 100000, becomes a `LIMITED_DISTINCT` instead.
+- `Having`: under a `HAVING` that compares `count(*)`, `count(x)`, the `sum` of an integer or decimal column or `max(x)` with `>` or `>=` a constant, or `min(x)` with `<` or `<=`, such as `HAVING count(*) > 100000`, the aggregate shows that condition, and while it combines the partial results of its threads it can leave out those of groups that cannot pass it; the `FILTER` above it still decides which groups pass, and a `sum` leaves nothing out once it meets a negative value. It needs one grouping set, no `GROUPING()`, no `DISTINCT` aggregate and no aggregate with its own `ORDER BY`.
+
+The `TOP_N` or the `LIMIT` stays above a `PERFECT_HASH_GROUP_BY`, which the plan picks for integer or date keys with a small range, and above a `PARTITIONED_AGGREGATE`. A `HASH_GROUP_BY` shows neither `Top` nor `Group Limit` with `ROLLUP`, `CUBE` or more than one grouping set, with `GROUPING()`, with a `HAVING` on an aggregate, with an `ORDER BY` term that is an expression over aggregates, with an operator other than a projection, such as a window or a join, between the aggregate and the `ORDER BY` or `LIMIT`, and when the plan computes `DISTINCT` aggregates of different arguments, or a `DISTINCT` aggregate, `mode`, `histogram` or `entropy` next to other aggregates, in branches it joins on the group keys.
+
+When the plan computes a `DISTINCT` aggregate, `mode`, `histogram` or `entropy` without such branches, it turns `GROUPING()` into a constant, and the aggregate shows `Top`. A group key that is or holds an `INTERVAL`, `TIME WITH TIME ZONE`, `BIT` or `VARIANT` shows neither under an `ORDER BY` of it; under a plain `LIMIT` it shows `Top`, or `Group Limit` when the value sits in a `MAP`, a `UNION` or an exported aggregate state. An `ORDER BY` whose limit plus offset is above 5000 rows and above 0.7% of the estimated groups is planned as a sort instead of a `TOP_N`, with neither on the aggregate below it.

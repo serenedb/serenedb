@@ -120,20 +120,19 @@ static std::vector<ParquetMetadataCacheEntry> LoadMetadataCaches(ClientContext &
 
 //! The row groups of every file of the scan, taken from their cached metadata - empty unless all of it can be used
 static std::vector<PartitionStatistics>
-GetCachedPartitionStats(ClientContext &context, const std::vector<ParquetMetadataCacheEntry> &cached_metadata,
+GetCachedPartitionStats(const std::vector<ParquetMetadataCacheEntry> &cached_metadata,
                         const std::shared_ptr<ParquetEncryptionConfig> &encryption_config) {
 	std::vector<PartitionStatistics> result;
 	if (cached_metadata.empty()) {
 		// no cached metadata - bail
 		return result;
 	}
-	std::string encryption_key_hash;
-	optional_ptr<const std::string> encryption_key_hash_ptr;
+	ParquetFileMetadataCache::EncryptionKeyHash encryption_key_hash {};
+	optional_ptr<const ParquetFileMetadataCache::EncryptionKeyHash> encryption_key_hash_ptr;
 	// first check if all caches are valid and there are no deletes
 	for (auto &cache : cached_metadata) {
 		if (cache.metadata->IsEncrypted() && encryption_config && !encryption_key_hash_ptr) {
-			auto hash_util = context.db->GetMbedTLSUtil(false);
-			encryption_key_hash = ParquetFileMetadataCache::CreateEncryptionKeyHash(*encryption_config, *hash_util);
+			encryption_key_hash = ParquetFileMetadataCache::CreateEncryptionKeyHash(*encryption_config);
 			encryption_key_hash_ptr = encryption_key_hash;
 		}
 		if (!cache.metadata->CanUseMetadataStatistics(encryption_config, encryption_key_hash_ptr)) {
@@ -172,7 +171,7 @@ static std::vector<PartitionStatistics> ParquetMultiFileGetPartitionStats(Client
 	if (file_bind_data) {
 		encryption_config = ParquetScanFunction::GetFileOptions(*file_bind_data).encryption_config;
 	}
-	return GetCachedPartitionStats(context, LoadMetadataCaches(context, *bind_data.file_list), encryption_config);
+	return GetCachedPartitionStats(LoadMetadataCaches(context, *bind_data.file_list), encryption_config);
 }
 
 ParquetLookupCursor::ParquetLookupCursor(ClientContext &context, ParquetReader &reader,

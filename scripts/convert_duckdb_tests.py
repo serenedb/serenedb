@@ -189,6 +189,8 @@ AREAS = [
     ("copy/parquet/parquet_debug_use_openssl.test", "drop", "DuckDB's deprecated Parquet options, which serened doesn't take"),
     ("copy/parquet/dictionary_compression_ratio_threshold.test", "drop",
      "DuckDB's deprecated Parquet options, which serened doesn't take"),
+    ("copy/parquet/required_dictionary_page_boundary.test", "sdb",
+     "serened's Parquet reader reads no page index and has no parquet_use_page_index setting"),
     ("table_function/duckdb_dialects.test", "drop",
      "DuckDB's SQL dialects (`duckdb_dialects()`, `current_dialect`), which serened doesn't have"),
     ("window/test_window_filtered_count.test_slow", "sdb",
@@ -885,7 +887,8 @@ TEST_CONFIGS = re.compile(
     r"debug_force_no_cross_product|debug_verification_mode|debug_checkpoint_abort|debug_checkpoint_sleep_ms|"
     r"debug_skip_checkpoint_on_commit|force_compression|force_bitpacking_mode|disable_checkpoint_on_shutdown|"
     r"enable_checkpoint_on_shutdown|wal_autocheckpoint|checkpoint_threshold|storage_compatibility_version|"
-    r"variant_minimum_shredding_size|force_variant_shredding|immediate_transaction_mode)\b[^;]*;?\s*$",
+    r"variant_minimum_shredding_size|force_variant_shredding|immediate_transaction_mode|"
+    r"(?:debug_)?force_mbedtls_unsafe)\b[^;]*;?\s*$",
     re.I | re.S)
 SERENED_DUCKDB = ROOT / "iresearch"
 DUCKDB_CORE = None
@@ -937,7 +940,7 @@ SYSTEM_FUNCTIONS = re.compile(
     r"temporary_files|triggers|types|variables|views)\b")
 EXTENSION_OPTIMIZERS = re.compile(r"(disabled_optimizers\s*=?\s*)'extension'", re.I)
 OLD_DEBUG_SETTINGS = re.compile(
-    r"\b(?:__)?(delta_only_variant_encoding_enabled|enable_caching_operators|force_mbedtls_unsafe|"
+    r"\b(?:__)?(delta_only_variant_encoding_enabled|enable_caching_operators|"
     r"force_update_to_del_and_insert|force_variant_shredding)\b", re.I)
 STORAGE_MARKERS = re.compile(
     r"\b(?:pragma_)?(?:storage_info|database_size|(?:duckdb|sdb)_(?:blocks|segments|memory|temporary_files)|"

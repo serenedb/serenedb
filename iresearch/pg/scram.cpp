@@ -24,20 +24,25 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/numbers.h>
+#include <absl/strings/resize_and_overwrite.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
-#include <openssl/sha.h>
 
+#include <array>
 #include <cstring>
-#include <iresearch/utils/hmac.hpp>
+#include <iresearch/icu/properties/unicode_properties.hpp>
+#include <iresearch/icu/text/text_normalizer.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/utf8_character_utils.hpp>
+#include <iresearch/utils/utf8_utils.hpp>
 #include <iterator>
 #include <optional>
 #include <span>
-#include <utf8proc.hpp>
+#include <vector>
 
 namespace irs::pg {
 namespace {
@@ -104,20 +109,21 @@ bool Printable(std::string_view nonce) {
     nonce, [](char c) { return c >= 0x21 && c <= 0x7e && c != ','; });
 }
 
-std::span<const uint8_t> Bytes(std::string_view text) {
-  return {reinterpret_cast<const uint8_t*>(text.data()), text.size()};
-}
-
-std::string_view Chars(std::span<const uint8_t> bytes) {
-  return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
-}
-
-std::string Md5Hex(std::string_view data) {
-  unsigned char digest[16];
-  unsigned int length = 0;
-  EVP_Digest(data.data(), data.size(), digest, &length, EVP_md5(), nullptr);
-  return absl::BytesToHexString(
-    {reinterpret_cast<const char*>(digest), sizeof(digest)});
+std::string Md5Password(std::string_view first, std::string_view second) {
+  constexpr std::string_view kPrefix = "md5";
+  Md5 hash;
+  hash.Update(first);
+  hash.Update(second);
+  const auto digest = hash.Finish();
+  std::string password;
+  absl::StringResizeAndOverwrite(
+    password, kPrefix.size() + 2 * digest.size(), [&](char* out, size_t size) {
+      std::memcpy(out, kPrefix.data(), kPrefix.size());
+      absl::BytesToHexStringInternal(digest.data(), out + kPrefix.size(),
+                                     digest.size());
+      return size;
+    });
+  return password;
 }
 
 std::optional<std::string_view> Attr(std::string_view message, char key) {
@@ -174,8 +180,8 @@ bool ConstantTimeEqual(std::span<const uint8_t> a, std::span<const uint8_t> b) {
 namespace {
 
 struct CodeRange {
-  utf8proc_int32_t first;
-  utf8proc_int32_t last;
+  uint32_t first;
+  uint32_t last;
 };
 
 constexpr CodeRange kNonAsciiSpaces[] = {
@@ -203,35 +209,53 @@ constexpr CodeRange kProhibitedOutput[] = {
   {0xEFFFE, 0xEFFFF}, {0xF0000, 0x10FFFF},
 };
 
-bool In(std::span<const CodeRange> ranges, utf8proc_int32_t code) {
+bool In(std::span<const CodeRange> ranges, uint32_t code) {
   const auto after = absl::c_upper_bound(
     ranges, code,
-    [](utf8proc_int32_t c, const CodeRange& range) { return c < range.first; });
+    [](uint32_t c, const CodeRange& range) { return c < range.first; });
   return after != ranges.begin() && code <= std::prev(after)->last;
 }
 
-bool RightToLeft(utf8proc_int32_t code) {
-  const auto bidi = duckdb::utf8proc_get_property(code)->bidi_class;
-  return bidi == duckdb::UTF8PROC_BIDI_CLASS_R ||
-         bidi == duckdb::UTF8PROC_BIDI_CLASS_AL;
+std::vector<CodeRange> BidiRanges(std::span<const std::string_view> classes) {
+  std::vector<CodeRange> ranges;
+  std::vector<duckdb::text::PropertyRange> found;
+  for (const auto bidi_class : classes) {
+    const bool known = duckdb::text::UnicodeProperties::Lookup(
+      absl::StrCat("bc=", bidi_class), found);
+    SDB_ASSERT(known);
+    for (const auto& range : found) {
+      ranges.push_back({range.first, range.last});
+    }
+  }
+  absl::c_sort(ranges, [](const CodeRange& lhs, const CodeRange& rhs) {
+    return lhs.first < rhs.first;
+  });
+  return ranges;
 }
 
-bool Decode(std::string_view text, size_t& at, utf8proc_int32_t& code) {
-  const auto size = duckdb::utf8proc_iterate(
-    reinterpret_cast<const utf8proc_uint8_t*>(text.data() + at),
-    static_cast<utf8proc_ssize_t>(text.size() - at), &code);
-  if (size <= 0) {
-    return false;
-  }
-  at += static_cast<size_t>(size);
-  return true;
+bool RightToLeft(uint32_t code) {
+  static const auto kRanges =
+    BidiRanges(std::array<std::string_view, 2>{"R", "AL"});
+  return In(kRanges, code);
+}
+
+bool LeftToRight(uint32_t code) {
+  static const auto kRanges = BidiRanges(std::array<std::string_view, 1>{"L"});
+  return In(kRanges, code);
+}
+
+bool Decode(std::string_view text, size_t& at, uint32_t& code) {
+  const auto size =
+    utf8_utils::DecodeWellFormed(text.data() + at, text.size() - at, code);
+  at += size;
+  return size != 0;
 }
 
 std::optional<std::string> Prepare(std::string_view password) {
   std::string mapped;
   mapped.reserve(password.size());
   for (size_t at = 0; at != password.size();) {
-    utf8proc_int32_t code = 0;
+    uint32_t code = 0;
     if (!Decode(password, at, code)) {
       return std::nullopt;
     }
@@ -240,51 +264,39 @@ std::optional<std::string> Prepare(std::string_view password) {
     } else if (In(kMappedToNothing, code)) {
       continue;
     }
-    utf8proc_uint8_t encoded[4];
-    mapped.append(
-      reinterpret_cast<const char*>(encoded),
-      static_cast<size_t>(duckdb::utf8proc_encode_char(code, encoded)));
+    char encoded[utf8_utils::kMaxCharSize];
+    mapped.append(encoded, utf8_utils::FromChar32(code, encoded));
   }
   if (mapped.empty()) {
     return std::nullopt;
   }
+  constexpr auto kForm = duckdb::text::NormalizationForm::NFKC;
   std::string prepared;
-  {
-    utf8proc_uint8_t* normalized = nullptr;
-    const auto size = duckdb::utf8proc_map(
-      reinterpret_cast<const utf8proc_uint8_t*>(mapped.data()),
-      static_cast<utf8proc_ssize_t>(mapped.size()), &normalized,
-      static_cast<duckdb::utf8proc_option_t>(duckdb::UTF8PROC_STABLE |
-                                             duckdb::UTF8PROC_COMPOSE |
-                                             duckdb::UTF8PROC_COMPAT));
-    if (size < 0) {
-      return std::nullopt;
-    }
-    prepared.assign(reinterpret_cast<const char*>(normalized),
-                    static_cast<size_t>(size));
-    duckdb::utf8proc_free(normalized);
-  }
+  prepared.resize_and_overwrite(
+    duckdb::text::Normalizer::Utf8Bound(kForm, mapped.size()),
+    [&](char* data, size_t) {
+      return duckdb::text::Normalizer::Normalize(kForm, mapped, data);
+    });
   bool right_to_left = false;
   bool left_to_right = false;
-  utf8proc_int32_t first = -1;
-  utf8proc_int32_t last = -1;
+  std::optional<uint32_t> first;
+  uint32_t last = 0;
   for (size_t at = 0; at != prepared.size();) {
-    utf8proc_int32_t code = 0;
+    uint32_t code = 0;
     if (!Decode(prepared, at, code) || In(kProhibitedOutput, code) ||
-        duckdb::utf8proc_category(code) == duckdb::UTF8PROC_CATEGORY_CN) {
+        utf8_utils::CharGeneralCategory(code) ==
+          utf8_utils::GeneralCategory('C', 'n')) {
       return std::nullopt;
     }
-    if (first < 0) {
+    if (!first) {
       first = code;
     }
     last = code;
     right_to_left = right_to_left || RightToLeft(code);
-    left_to_right =
-      left_to_right || duckdb::utf8proc_get_property(code)->bidi_class ==
-                         duckdb::UTF8PROC_BIDI_CLASS_L;
+    left_to_right = left_to_right || LeftToRight(code);
   }
   if (right_to_left &&
-      (left_to_right || !RightToLeft(first) || !RightToLeft(last))) {
+      (left_to_right || !RightToLeft(*first) || !RightToLeft(last))) {
     return std::nullopt;
   }
   return prepared;
@@ -303,9 +315,9 @@ std::string SaslPrep(std::string_view password) {
 }
 
 ScramKey ScramHash(std::span<const uint8_t> data) {
-  ScramKey out{};
-  SHA256(data.data(), data.size(), out.data());
-  return out;
+  irs::Sha256 hash;
+  hash.Update(std::as_bytes(data));
+  return hash.Finish();
 }
 
 bool DeriveScramSecret(std::string_view password, std::span<const uint8_t> salt,
@@ -326,13 +338,12 @@ bool DeriveScramSecret(std::string_view password, std::span<const uint8_t> salt,
 
 std::string BuildMd5Verifier(std::string_view username,
                              std::string_view password) {
-  return absl::StrCat("md5", Md5Hex(absl::StrCat(password, username)));
+  return Md5Password(password, username);
 }
 
 std::string BuildMd5Response(std::string_view stored_md5,
                              std::span<const uint8_t> salt) {
-  return absl::StrCat("md5",
-                      Md5Hex(absl::StrCat(stored_md5.substr(3), Chars(salt))));
+  return Md5Password(stored_md5.substr(3), AsChars(salt));
 }
 
 ScramClient::ScramClient(std::string_view password, std::string_view client_key,
@@ -346,7 +357,7 @@ std::optional<std::string> ScramClient::ClientFirst(bool bind_channel,
   if (!RandomBytes(raw)) {
     return std::nullopt;
   }
-  _client_nonce = absl::Base64Escape(Chars(raw));
+  _client_nonce = absl::Base64Escape(AsChars(raw));
   _client_first_bare = absl::StrCat("n=,r=", _client_nonce);
   _bound = bind_channel;
   if (bind_channel) {
@@ -388,7 +399,8 @@ std::optional<std::string> ScramClient::ServerFirst(
     std::memcpy(secret.client_key.data(), _client_key.data(), kScramKeyLen);
     std::memcpy(secret.server_key.data(), _server_key.data(), kScramKeyLen);
     secret.stored_key = ScramHash(secret.client_key);
-  } else if (!DeriveScramSecret(_password, Bytes(*salt), iterations, secret)) {
+  } else if (!DeriveScramSecret(_password, AsBytes(*salt), iterations,
+                                secret)) {
     error = "could not calculate client proof";
     return std::nullopt;
   }
@@ -403,7 +415,7 @@ std::optional<std::string> ScramClient::ServerFirst(
     proof[i] = secret.client_key[i] ^ signature[i];
   }
   _expected_server_signature = HmacSha256(secret.server_key, auth_message);
-  return absl::StrCat(without_proof, ",p=", absl::Base64Escape(Chars(proof)));
+  return absl::StrCat(without_proof, ",p=", absl::Base64Escape(AsChars(proof)));
 }
 
 bool ScramClient::ServerFinal(std::string_view server_final,
@@ -420,7 +432,7 @@ bool ScramClient::ServerFinal(std::string_view server_final,
     error = "malformed SCRAM message (invalid server signature)";
     return false;
   }
-  if (!ConstantTimeEqual(Bytes(*signature), *_expected_server_signature)) {
+  if (!ConstantTimeEqual(AsBytes(*signature), *_expected_server_signature)) {
     error = "incorrect server signature";
     return false;
   }
@@ -522,7 +534,8 @@ std::optional<std::string> ScramServer::ClientFirst(
     return std::nullopt;
   }
   _client_first_bare = bare;
-  _nonce = absl::StrCat(*client_nonce, absl::Base64Escape(Chars(server_nonce)));
+  _nonce =
+    absl::StrCat(*client_nonce, absl::Base64Escape(AsChars(server_nonce)));
   _server_first =
     absl::StrCat("r=", _nonce, ",s=", absl::Base64Escape(_verifier.salt),
                  ",i=", _verifier.iterations);
@@ -589,9 +602,8 @@ ScramServer::Proof ScramServer::ClientFinal(std::string_view message,
   if (!ConstantTimeEqual(ScramHash(_client_key), _verifier.stored_key)) {
     return Proof::Invalid;
   }
-  server_final = absl::StrCat(
-    "v=",
-    absl::Base64Escape(Chars(HmacSha256(_verifier.server_key, auth_message))));
+  server_final = absl::StrCat("v=", absl::Base64Escape(AsChars(HmacSha256(
+                                      _verifier.server_key, auth_message))));
   return Proof::Valid;
 }
 

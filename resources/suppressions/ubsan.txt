@@ -8,6 +8,3 @@ pointer-overflow:third_party/lz4/lib/lz4.c
 
 # https://github.com/openssl/openssl/issues/22896
 function:third_party/openssl
-
-# TODO(mbkkt) fix alignment issues for fastpack
-alignment:iresearch/utils/bit_packing.cpp

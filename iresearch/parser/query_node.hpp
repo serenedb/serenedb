@@ -70,7 +70,7 @@ public:
 	//! Create a copy of this QueryNode
 	virtual std::unique_ptr<QueryNode> Copy() const = 0;
 
-	std::string ResultModifiersToString() const;
+	std::string WithResultModifiers(std::string text) const;
 	static std::string SelectListToString(const std::vector<std::unique_ptr<ParsedExpression>> &select_list);
 
 	virtual void Serialize(Serializer &serializer) const;

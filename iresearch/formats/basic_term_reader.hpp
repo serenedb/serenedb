@@ -60,6 +60,8 @@ struct BasicTermReader {
 
   virtual TermPayloadWriter* PayloadWriter() const { return nullptr; }
 
+  virtual uint64_t PrecomputedDocsCount() const noexcept { return 0; }
+
   uint32_t key_width = 0;
 };
 

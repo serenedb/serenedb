@@ -229,7 +229,6 @@ bool OuterJoinSimplification::TryConvertLeftToAntiJoin(LogicalComparisonJoin &jo
 			continue;
 		}
 		join.join_type = JoinType::ANTI;
-		MarkEliminatedNullColumns(right_bindings);
 		return true;
 	}
 	return false;
@@ -288,11 +287,8 @@ void OuterJoinSimplification::VisitComparisonJoin(LogicalComparisonJoin &join, L
 
 void OuterJoinSimplification::VisitInnerOrSemiJoin(LogicalComparisonJoin &join, LogicalOperator &op) {
 	for (const auto &condition : join.conditions) {
-		if (!condition.IsComparison()) {
-			continue;
-		}
 		AddRequiredColumns(condition);
-		if (!FiltersNulls(condition.GetComparisonType())) {
+		if (!condition.IsComparison() || !FiltersNulls(condition.GetComparisonType())) {
 			continue;
 		}
 		HandleExpression(condition.GetLHS());
@@ -303,9 +299,11 @@ void OuterJoinSimplification::VisitInnerOrSemiJoin(LogicalComparisonJoin &join, 
 
 void OuterJoinSimplification::VisitOuterJoin(LogicalComparisonJoin &join, LogicalOperator &op) {
 	if (TryConvertLeftToAntiJoin(join)) {
+		const auto right_bindings = GetRightBindings(join);
 		AddRequiredColumns(join.conditions);
 		EraseNullRequiredColumns(*join.children[1]);
 		VisitOperatorChildren(op);
+		MarkEliminatedNullColumns(right_bindings);
 		return;
 	}
 

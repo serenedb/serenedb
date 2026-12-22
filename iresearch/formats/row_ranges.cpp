@@ -10,7 +10,7 @@
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/external_file_cache/read_ahead_window.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -2052,7 +2052,7 @@ bool RowRangeReader::CheckCountUtf8(idx_t end) {
 		return true;
 	}
 	const auto &bytes = window.bytes;
-	if (!Utf8Proc::IsValid(bytes->data + (validated_to - bytes->offset), end - validated_to)) {
+	if (!irs::utf8_utils::IsValid(bytes->data + (validated_to - bytes->offset), end - validated_to)) {
 		return false;
 	}
 	validated_to = end;

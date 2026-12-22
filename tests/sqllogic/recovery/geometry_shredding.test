@@ -887,6 +887,166 @@ rows
 1160
 
 
+# VACUUM merges a large column in several parts at once: the merged column keeps
+# the row groups of every part, and its lists keep their elements.
+statement ok
+CREATE TABLE gs_large (id INT PRIMARY KEY, g GEOMETRY, l GEOMETRY[]) WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+CREATE VIEW gs_large_expected AS
+SELECT id, g, CASE id % 4 WHEN 0 THEN [] WHEN 1 THEN [g] WHEN 2 THEN [g, NULL, g] END AS l
+FROM (
+  SELECT i AS id, (CASE
+    WHEN i % 11 = 3 THEN NULL
+    WHEN i % 10000 < 4000 AND i % 2 = 0 THEN printf('POINT (%d 1)', i)
+    WHEN i % 10000 BETWEEN 4000 AND 6999 THEN printf('POINT (%d %d)', i, i % 90)
+    ELSE printf('LINESTRING (0 0, %d 2)', i)
+  END)::GEOMETRY AS g
+  FROM range(30000) t(i)
+);
+
+
+statement ok
+INSERT INTO gs_large SELECT * FROM gs_large_expected WHERE id < 10000 ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_large;
+
+
+statement ok
+INSERT INTO gs_large SELECT * FROM gs_large_expected WHERE id BETWEEN 10000 AND 19999 ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_large;
+
+
+statement ok
+INSERT INTO gs_large SELECT * FROM gs_large_expected WHERE id >= 20000 ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_large;
+
+
+statement ok
+DELETE FROM gs_large WHERE id % 100 = 7;
+
+
+# A table sorted by another column moves its shapes on every flush and merge.
+statement ok
+CREATE TABLE gs_sorted (id INT PRIMARY KEY, k INT, g GEOMETRY) SORTED BY (k) WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+CREATE VIEW gs_sorted_expected AS
+SELECT id, k, (CASE
+  WHEN id % 11 = 3 THEN NULL
+  WHEN k < 10000 OR (k < 20000 AND id % 2 = 1) THEN printf('POINT (%d %d)', id, k)
+  ELSE printf('LINESTRING (0 0, %d %d)', id, k)
+END)::GEOMETRY AS g
+FROM (SELECT i AS id, i * 7919 % 30000 AS k FROM range(30000) t(i));
+
+
+statement ok
+INSERT INTO gs_sorted SELECT * FROM gs_sorted_expected WHERE id < 10000 ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_sorted;
+
+
+statement ok
+INSERT INTO gs_sorted SELECT * FROM gs_sorted_expected WHERE id BETWEEN 10000 AND 19999 ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_sorted;
+
+
+statement ok
+INSERT INTO gs_sorted SELECT * FROM gs_sorted_expected WHERE id >= 20000 ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_sorted;
+
+
+statement ok
+SET threads = 8;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) gs_sorted;
+
+
+query
+SELECT segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_sorted')
+WHERE column_name = 'g' AND segment_type IN ('DOUBLE', 'GEOMETRY')
+GROUP BY ALL
+ORDER BY ALL;
+----
+segment_type	rows
+DOUBLE	51008
+GEOMETRY	12288
+
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE t.k <> e.k OR t.g::BLOB IS DISTINCT FROM e.g::BLOB) AS mismatches
+FROM gs_sorted t JOIN gs_sorted_expected e USING (id);
+----
+rows	mismatches
+30000	0
+
+
+statement ok
+VACUUM (COMPACT_TABLE) gs_large;
+
+
+query
+SELECT segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_large')
+WHERE column_name = 'g' AND segment_type IN ('DOUBLE', 'GEOMETRY')
+GROUP BY ALL
+ORDER BY ALL;
+----
+segment_type	rows
+DOUBLE	16028
+GEOMETRY	22528
+
+
+query
+SELECT DISTINCT segment_type
+FROM pragma_storage_info('gs_large')
+WHERE column_name = 'l' AND segment_type IN ('DOUBLE', 'GEOMETRY')
+ORDER BY ALL;
+----
+segment_type
+DOUBLE
+GEOMETRY
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE e.id % 100 = 7) AS deleted,
+       count(*) FILTER (WHERE t.g::BLOB IS DISTINCT FROM e.g::BLOB) AS mismatches,
+       count(*) FILTER (WHERE t.l::VARCHAR IS DISTINCT FROM e.l::VARCHAR) AS list_mismatches
+FROM gs_large t JOIN gs_large_expected e USING (id);
+----
+rows	deleted	mismatches	list_mismatches
+29700	0	0	0
+
+
+query
+SELECT count(*) AS rows FROM gs_large WHERE g && 'POLYGON ((14000 0, 16000 0, 16000 90, 14000 90, 14000 0))'::GEOMETRY;
+----
+rows
+8984
+
+
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
 
@@ -901,6 +1061,25 @@ FROM gs_mixed m JOIN gs_mixed_expected e USING (id);
 ----
 rows	mismatches
 8192	0
+
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE t.g::BLOB IS DISTINCT FROM e.g::BLOB) AS mismatches,
+       count(*) FILTER (WHERE t.l::VARCHAR IS DISTINCT FROM e.l::VARCHAR) AS list_mismatches
+FROM gs_large t JOIN gs_large_expected e USING (id);
+----
+rows	mismatches	list_mismatches
+29700	0	0
+
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE t.k <> e.k OR t.g::BLOB IS DISTINCT FROM e.g::BLOB) AS mismatches
+FROM gs_sorted t JOIN gs_sorted_expected e USING (id);
+----
+rows	mismatches
+30000	0
 
 
 query

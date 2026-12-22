@@ -44,10 +44,10 @@ curl -s -u postgres: http://127.0.0.1:9200/
 ```
 
 ```json
-{"name":"serenedb","cluster_name":"serenedb","version":{"number":"8.11.0","build_flavor":"default"},"tagline":"You Know, for Search"}
+{"name":"serenedb","cluster_name":"serenedb","version":{"number":"9.6.0","build_flavor":"default"},"tagline":"You Know, for Search"}
 ```
 
-The server reports version 8.11.0. Responses from its endpoints carry the `X-Elastic-Product: Elasticsearch` header that the official clients check before they accept a server.
+The listener targets the Elasticsearch 9.6.0 REST API for the operations on this page. Responses carry the `X-Elastic-Product: Elasticsearch` header that the official clients check before they accept a server.
 
 ## Authentication
 
@@ -468,7 +468,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_count \
 
 ## Using a client library
 
-Point an Elasticsearch client at the listener and give it role credentials. This example runs with the official Python client, versions 8.19 and 9.5:
+Point an Elasticsearch client at the listener and give it role credentials. This example uses the official Python client (`pip install elasticsearch==9.6.2`):
 
 ```python
 from elasticsearch import Elasticsearch, helpers

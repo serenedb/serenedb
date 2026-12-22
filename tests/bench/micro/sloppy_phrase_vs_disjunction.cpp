@@ -73,9 +73,9 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "test_resources.hpp"
 #include "text_chain.hpp"
-#include "utf8proc_wrapper.hpp"
 
 #ifdef SLOP_PROFILE
 #include <valgrind/callgrind.h>
@@ -249,7 +249,7 @@ class BreakIterator {
     while (it != _end) {
       const OctetIterator prev = it;
       int sz = 0;
-      const auto cp = duckdb::Utf8Proc::UTF8ToCodepoint(
+      const auto cp = irs::utf8_utils::Utf8ToCodepoint(
         &*it, sz, static_cast<size_t>(std::distance(it, _end)));
       it += sz > 0 ? sz : 1;
       if (static_cast<uint32_t>(cp) == _delim) {
@@ -892,7 +892,7 @@ template<typename MakeFn>
     for (const auto& query : prepared.queries) {
       auto plan = irs::count::MakeRoot(*query);
       if (plan) {
-        per_iter += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+        per_iter += plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF);
       }
     }
     benchmark::DoNotOptimize(per_iter);
@@ -1008,9 +1008,8 @@ template<typename PhraseQueryT = irs::FixedPhraseQuery, typename MakeFn>
       if (!docs || !offs) {
         continue;
       }
-      const auto end =
-        irs::doc_limits::min() + static_cast<irs::doc_id_t>(rdr[seg].Docs());
-      for (auto min = irs::doc_limits::min(); min < end;
+      const auto end = static_cast<irs::doc_id_t>(rdr[seg].Docs());
+      for (auto min = irs::doc_limits::kMin; min < end;
            min += static_cast<irs::doc_id_t>(doc_buf.size())) {
         const auto max = std::min<irs::doc_id_t>(
           min + static_cast<irs::doc_id_t>(doc_buf.size()), end);

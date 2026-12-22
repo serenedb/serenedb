@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "harness")]
 
 import services  # noqa: E402
-from testlib import store  # noqa: E402
+from testlib import gitlinks, store  # noqa: E402
 from testlib.config import CONFIGS  # noqa: E402
 from testlib.scheduler import BAD  # noqa: E402
 
@@ -48,6 +48,7 @@ SIGNATURE_SUITES = ("server", "cancellation", "fuzz", "stress")
 BUNDLE_CACHE = Path(os.environ.get("SDB_BUNDLE_CACHE", "/mnt/data/sdb-ci/bundles"))
 MACHINE = ROOT / "scripts" / "ci" / "machine.sh"
 BUNDLE_MIN_FREE = 200 << 30
+TEST_CPUS = 32
 ARCHES = ("x86_64", "aarch64")
 DOCKER_ARCHES = {"x86_64": "amd64", "aarch64": "arm64"}
 IMAGE_REPO = "serenedb/serenedb-build-ubuntu"
@@ -338,6 +339,12 @@ def cmd_download(args):
         print(name)
 
 
+def cmd_link(args):
+    if not store.exists(args.path):
+        sys.exit(f"the store has no {args.path}")
+    print(store.link(args.path, args.seconds))
+
+
 def cmd_exists(args):
     try:
         found = store.exists(args.path)
@@ -345,6 +352,10 @@ def cmd_exists(args):
         print(f"cannot ask the store about {args.path}: {e}", file=sys.stderr)
         sys.exit(2)
     sys.exit(0 if found else 1)
+
+
+def shard_count(work, target_seconds, max_shards):
+    return max(1, min(max_shards, round(work / TEST_CPUS / target_seconds + 0.5)))
 
 
 def cmd_shards(args):
@@ -364,23 +375,21 @@ def cmd_shards(args):
             total += cost * int(parts[2])
             biggest = max(biggest, cost)
     plan = next(line.split()[1] for line in res.stderr.splitlines() if line.startswith("plan "))
-    cpus = args.cpus
-    wall = total / cpus
-    count = max(1, min(args.max_shards, round(wall / args.target_seconds + 0.5)))
+    count = shard_count(total, args.target_seconds, args.max_shards)
     prefix = f"{args.check}-" if args.check else ""
     print(json.dumps([{"spec": f"{i}/{count}", "name": f"{prefix}{i}of{count}", "plan": plan,
                        "check": args.check} for i in range(1, count + 1)]))
     print(f"{total:.0f}s of work, biggest unit {biggest:.0f}s, {count} shard(s)", file=sys.stderr)
 
 
-def plan_runs(main, *extra):
+def plan_runs(main, *extra, remote=False):
     runs = [*main, *(r for shards in extra for r in shards)]
-    return {"inline": len(main) <= 1, "names": [r["name"] for r in runs],
+    return {"inline": not remote and len(main) <= 1, "names": [r["name"] for r in runs],
             "runs": {r["name"]: {k: v for k, v in r.items() if k != "name"} for r in runs}}
 
 
 def cmd_runs(args):
-    planned = plan_runs(*(json.loads(s) for s in args.shards))
+    planned = plan_runs(*(json.loads(s) for s in args.shards), remote=args.remote)
     if args.tsv:
         Path(args.tsv).write_text("".join(
             f"{name}\t{r['spec']}\t{r['plan']}\t{r['check']}\n" for name, r in planned["runs"].items()))
@@ -493,6 +502,7 @@ def in_build_image(bundle, *cmd):
 
 def cmd_coverage_report(args):
     arch = platform.machine()
+    gitlinks.check_out(ROOT, gitlinks.git(ROOT, "merge-base", args.base, "HEAD", check=True).stdout.strip())
     bundle = fetched(args.config, arch, args.digest)
     out = ROOT / "out" / f"coverage-{args.config}"
     shutil.rmtree(out, ignore_errors=True)
@@ -751,6 +761,11 @@ def main(argv):
     p.add_argument("prefix")
     p.add_argument("dest")
     p.set_defaults(fn=cmd_download)
+    p = sub.add_parser("link", help="print a link that downloads a file of the store without credentials; "
+                                    "it names the bucket, so it never goes into a log")
+    p.add_argument("path")
+    p.add_argument("--seconds", type=int, default=6 * 3600, help="how long the link works")
+    p.set_defaults(fn=cmd_link)
     p = sub.add_parser("exists", help="exit 0 when the store has the path")
     p.add_argument("path")
     p.set_defaults(fn=cmd_exists)
@@ -758,7 +773,6 @@ def main(argv):
     p.add_argument("--build-dir", required=True)
     p.add_argument("--config", required=True)
     p.add_argument("--timing", required=True)
-    p.add_argument("--cpus", type=int, default=32)
     p.add_argument("--target-seconds", type=float, default=900.0)
     p.add_argument("--max-shards", type=int, default=64)
     p.add_argument("--check", default="", help="a second test run on the build (biglake): names "
@@ -770,6 +784,8 @@ def main(argv):
                                     "tests, and say whether the build job runs them itself")
     p.add_argument("shards", nargs="+", help="shard lists `shards` printed")
     p.add_argument("--tsv", default="", help="also write the runs here, one per line")
+    p.add_argument("--remote", action="store_true",
+                   help="test jobs run even a single shard: the build's machine runs no tests")
     p.set_defaults(fn=cmd_runs)
     p = sub.add_parser("timing", help="write the store's timing snapshot for a config as JSON")
     p.add_argument("--config", required=True)

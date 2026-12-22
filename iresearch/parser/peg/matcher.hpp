@@ -420,7 +420,7 @@ public:
 		}
 		return first_set.HasLiteral(state.token_iterator.CurrentLiteralInfo(*first_set_table).LiteralId());
 	}
-	virtual SuggestionType AddSuggestion(MatchState &state) const;
+	SuggestionType AddSuggestion(MatchState &state) const;
 	virtual SuggestionType AddSuggestionInternal(MatchState &state) const = 0;
 	virtual std::string ToString() const = 0;
 

@@ -27,13 +27,13 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/time/clock.h>
-#include <openssl/md5.h>
 
 #include <iresearch/cloud/xml_reader.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/exception/http_exception.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/uuid.hpp>
+#include <iresearch/formats/byte_escaper.hpp>
 #include <iresearch/httpfs/secrets.hpp>
 #include <iresearch/httpfs/upload.hpp>
 #include <iresearch/logging/logger.hpp>
@@ -250,13 +250,6 @@ bool SameAuth(const Config& lhs, const Config& rhs) {
          lhs.user_project == rhs.user_project;
 }
 
-std::string Md5Base64(std::string_view data) {
-  unsigned char digest[MD5_DIGEST_LENGTH];
-  MD5(reinterpret_cast<const unsigned char*>(data.data()), data.size(), digest);
-  return absl::Base64Escape(
-    {reinterpret_cast<const char*>(digest), sizeof(digest)});
-}
-
 }  // namespace
 
 S3Store::S3Store(Config config, std::string bucket, http::Options options,
@@ -415,11 +408,11 @@ void S3Store::Prepare(const Call& call, std::string& url,
       signed_headers.push_back({name, value});
     }
   }
-  std::string hash;
+  decltype(aws::PayloadHash(call.body)) hash;
   auto payload_hash = call.payload_hash;
   if (payload_hash.empty() && !call.body.empty()) {
     hash = aws::PayloadHash(call.body);
-    payload_hash = hash;
+    payload_hash = std::string_view{hash};
   }
   const auto signature = aws::Sign(
     *credentials,
@@ -823,9 +816,9 @@ void S3Store::DeleteMany(std::span<const std::string> keys) {
       "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Delete "
       "xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
     for (size_t i = begin; i != end; ++i) {
-      xml += "<Object><Key>";
-      cloud::AppendXmlEscaped(xml, keys[i]);
-      xml += "</Key></Object>";
+      absl::StrAppend(&xml, "<Object><Key>",
+                      duckdb::EntityEscaper::Xml().Escaped(keys[i]),
+                      "</Key></Object>");
     }
     xml += "<Quiet>true</Quiet></Delete>";
     Call call{.method = http::Method::Post, .op = Op::DeleteMany};
@@ -891,7 +884,7 @@ std::string S3Store::PostXml(Call& call, std::string_view xml) {
   const std::span<const char> piece{xml};
   call.body = {&piece, 1};
   const auto hash = aws::PayloadHash(call.body);
-  call.payload_hash = hash;
+  call.payload_hash = std::string_view{hash};
   std::string body;
   Failure failure;
   if (!Execute(call, body, failure)) {
@@ -1012,14 +1005,14 @@ UploadPart S3Store::Upload(std::string_view key, std::string_view upload,
   call.query.emplace_back("partNumber", absl::StrCat(number));
   call.query.emplace_back("uploadId", upload);
   UploadPart part;
-  std::string hash;
+  decltype(aws::PayloadHash(body)) hash;
   if (checksum) {
     call.headers.Set("x-amz-checksum-crc32c",
                      Upload::EncodeChecksum(absl::crc32c_t{crc}));
     call.payload_hash = aws::kUnsignedPayload;
   } else {
     hash = aws::PayloadHash(body);
-    call.payload_hash = hash;
+    call.payload_hash = std::string_view{hash};
   }
   struct Sink {
     std::string& etag;
@@ -1050,9 +1043,9 @@ std::string S3Store::UploadComplete(std::string_view key,
     "<CompleteMultipartUpload "
     "xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
   for (size_t i = 0; i != parts.size(); ++i) {
-    xml += "<Part><ETag>";
-    cloud::AppendXmlEscaped(xml, parts[i].id);
-    absl::StrAppend(&xml, "</ETag><PartNumber>", i + 1, "</PartNumber></Part>");
+    absl::StrAppend(&xml, "<Part><ETag>",
+                    duckdb::EntityEscaper::Xml().Escaped(parts[i].id),
+                    "</ETag><PartNumber>", i + 1, "</PartNumber></Part>");
   }
   xml += "</CompleteMultipartUpload>";
   Call call{.method = http::Method::Post, .op = Op::Complete, .key = key};
@@ -1119,14 +1112,14 @@ std::string S3Store::Put(std::string_view key, Body body, uint32_t crc,
   Call call{
     .method = http::Method::Put, .op = Op::Put, .key = key, .body = body};
   call.headers.Set("Content-Type", "application/octet-stream");
-  std::string hash;
+  decltype(aws::PayloadHash(body)) hash;
   if (checksum) {
     call.headers.Set("x-amz-checksum-crc32c",
                      Upload::EncodeChecksum(absl::crc32c_t{crc}));
     call.payload_hash = aws::kUnsignedPayload;
   } else {
     hash = aws::PayloadHash(body);
-    call.payload_hash = hash;
+    call.payload_hash = std::string_view{hash};
   }
   if (exclusive) {
     call.headers.Set("If-None-Match", "*");

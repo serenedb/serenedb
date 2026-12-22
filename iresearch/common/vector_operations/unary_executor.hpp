@@ -21,14 +21,14 @@ namespace duckdb {
 
 struct UnaryOperatorWrapper {
 	template <class OP, class INPUT_TYPE, class RESULT_TYPE, class DATA_TYPE>
-	static inline RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, DATA_TYPE &data) {
+	static inline RESULT_TYPE Operation(const INPUT_TYPE &input, ValidityMask &mask, idx_t idx, DATA_TYPE &data) {
 		return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
 	}
 };
 
 struct UnaryLambdaWrapper {
 	template <class FUNC, class INPUT_TYPE, class RESULT_TYPE, class DATA_TYPE>
-	static inline RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, DATA_TYPE &data) {
+	static inline RESULT_TYPE Operation(const INPUT_TYPE &input, ValidityMask &mask, idx_t idx, DATA_TYPE &data) {
 		if constexpr (std::is_same<decltype(data(input)), std::optional<RESULT_TYPE>>::value) {
 			auto result = data(input);
 			if (!result.has_value()) {
@@ -44,7 +44,7 @@ struct UnaryLambdaWrapper {
 
 struct GenericUnaryWrapper {
 	template <class OP, class INPUT_TYPE, class RESULT_TYPE, class DATA_TYPE>
-	static inline RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, DATA_TYPE &data) {
+	static inline RESULT_TYPE Operation(const INPUT_TYPE &input, ValidityMask &mask, idx_t idx, DATA_TYPE &data) {
 		return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, mask, idx, data);
 	}
 };
@@ -52,7 +52,7 @@ struct GenericUnaryWrapper {
 template <class OP>
 struct UnaryStringOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, StringHeap &heap) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, ValidityMask &mask, idx_t idx, StringHeap &heap) {
 		return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, heap);
 	}
 };
@@ -64,7 +64,7 @@ struct UnaryScalarAdapter {
 	explicit UnaryScalarAdapter(DATA_TYPE &data_p) : data(data_p) {
 	}
 
-	inline RESULT_TYPE Operation(ValidityMask &mask, idx_t idx, INPUT_TYPE input) {
+	inline RESULT_TYPE Operation(ValidityMask &mask, idx_t idx, const INPUT_TYPE &input) {
 		return OPWRAPPER::template Operation<OP, INPUT_TYPE, RESULT_TYPE>(input, mask, idx, data);
 	}
 
@@ -76,11 +76,11 @@ struct UnarySelectAdapter {
 	explicit UnarySelectAdapter(FUNC &fun_p) : fun(fun_p) {
 	}
 
-	inline bool Operation(INPUT_TYPE input) {
+	inline bool Operation(const INPUT_TYPE &input) {
 		return fun(input);
 	}
 
-	inline bool OperationNoNull(INPUT_TYPE input) {
+	inline bool OperationNoNull(const INPUT_TYPE &input) {
 		return Operation(input);
 	}
 

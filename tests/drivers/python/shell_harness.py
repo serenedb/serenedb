@@ -115,7 +115,7 @@ class ShellTest:
         return self
 
     def run(self) -> TestResult:
-        script = "\n".join(s if s.startswith(".") else s + ";" for s in self.statements)
+        script = "\n".join(s if s.startswith((".", "!")) else s + ";" for s in self.statements)
         if self.input is None:
             return self.run_raw(script)
         self.arguments.append(script)

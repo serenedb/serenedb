@@ -263,7 +263,7 @@ std::string GetCandidateAlias(const BindingAlias &main_alias, const BindingAlias
 	// include as many (nested) schema components as the reference alias provides
 	auto main_path = main_alias.GetSchemaPath();
 	auto new_path = new_alias.GetSchemaPath();
-	idx_t schema_components = MinValue<idx_t>(main_path.size(), new_path.size());
+	idx_t schema_components = std::min<idx_t>(main_path.size(), new_path.size());
 	for (idx_t i = 0; i < schema_components; i++) {
 		absl::StrAppend(&candidate, new_path[new_path.size() - schema_components + i].GetIdentifierName(), ".");
 	}

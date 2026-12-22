@@ -362,9 +362,8 @@ int History::Load(const char *filename) {
 	std::string result;
 	while (reader.NextLine()) {
 		auto buf = reader.GetLine();
-		if (result.empty() && (buf[0] == '.' || buf[0] == '\\')) {
-			// if the first character is a dot or a backslash this is a dot or backslash command
-			// add the full line to the history
+		if (result.empty() && (buf[0] == '.' || buf[0] == '\\' || buf[0] == '!')) {
+			// dot command, backslash command or shell command - add the full line to the history
 			History::Add(buf);
 			continue;
 		}

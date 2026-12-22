@@ -15,6 +15,12 @@ void string_t::ThrowTooLarge(idx_t size) {
 	                          MAX_STRING_SIZE);
 }
 
+string_t string_t::CopyInlined(const char *data, uint32_t len) {
+	string_t result(len);
+	memcpy(result.value.inlined.inlined, data, len);
+	return result;
+}
+
 void string_t::Verify() const {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();
@@ -43,7 +49,7 @@ void string_t::VerifyCharacters() const {
 	D_ASSERT(dataptr);
 
 	// verify that the prefix contains the first four characters of the string
-	for (idx_t i = 0; i < MinValue<idx_t>(PREFIX_LENGTH, GetSize()); i++) {
+	for (idx_t i = 0; i < std::min<idx_t>(PREFIX_LENGTH, GetSize()); i++) {
 		if (GetPrefix()[i] != dataptr[i]) {
 			throw InternalException("Internal string inconsistency - string_t prefix did not match actual string "
 			                        "prefix.\nThis could mean a missing string_t::Finalize() call.");

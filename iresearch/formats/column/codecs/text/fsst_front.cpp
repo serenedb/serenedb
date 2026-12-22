@@ -63,6 +63,7 @@ namespace {
 struct Fsst12 {
   static constexpr ByteCodec kCodec = ByteCodec::Fsst12;
   static constexpr bool kSharedTable = true;
+  static constexpr bool kBatches = false;
 
   using EncoderPtr = irs::fsst12::EncoderPtr;
   using Exported = std::vector<unsigned char>;
@@ -145,19 +146,8 @@ namespace {
 
 constexpr uint64_t kChainGroupCost = 180;
 constexpr uint64_t kChainMinRowBytes = 8;
-constexpr uint64_t kCopyChunk = 32;
-static_assert(kCopyChunk > fsst::kPrefixSlack);
-
-IRS_FORCE_INLINE void CopyChunks(char* to, const char* from,
-                                 uint64_t bytes) noexcept {
-  uint64_t at = 0;
-  do {
-    char chunk[kCopyChunk];
-    std::memcpy(chunk, from + at, kCopyChunk);
-    std::memcpy(to + at, chunk, kCopyChunk);
-    at += kCopyChunk;
-  } while (at < bytes);
-}
+static_assert(sizeof(fsst::Chunk) > fsst::kPrefixSlack);
+static_assert(kFrameSlack >= irs::fsst::kOutputSlack);
 
 struct ChainEnd {
   uint32_t entry;
@@ -201,17 +191,18 @@ uint64_t DecodeShared(const fsst::Decoder<Impl>& fsst, const char* in,
 }
 
 template<typename Impl, typename Visit>
-ChainEnd WalkChain(const fsst::Decoder<Impl>& fsst, const char* in,
-                   PackedReader& lengths, PackedReader& lcps, ChainEnd from,
-                   uint32_t end, uint64_t enc_end, char* out, uint64_t capacity,
-                   Visit&& visit) {
+ChainEnd WalkEach(const fsst::Decoder<Impl>& fsst, const char* in,
+                  const fsst::Batch& batch, uint32_t strings, ChainEnd from,
+                  uint64_t enc_end, char* out, uint64_t capacity,
+                  Visit&& visit) {
   uint64_t off = from.written;
   uint64_t prev_len = from.prev_len;
   uint64_t prev_off = off - prev_len;
   uint64_t enc_off = from.enc_off;
-  for (auto e = from.entry; e < end; ++e) {
-    const uint64_t lcp = lcps.At(e);
-    const uint64_t enc = lengths.At(e);
+  for (uint32_t i = 0; i < strings; ++i) {
+    const auto e = from.entry + i;
+    const uint64_t lcp = batch.gaps[i];
+    const uint64_t enc = batch.sizes[i];
     if ((lcp | enc) == 0) {
       visit(e, std::string_view{out + off, 0});
       prev_off = off;
@@ -223,19 +214,9 @@ ChainEnd WalkChain(const fsst::Decoder<Impl>& fsst, const char* in,
       ThrowCorrupted("text", "front coding is inconsistent");
     }
     const auto room = capacity - (off + lcp);
-    size_t dec = 0;
-    if (enc * fsst::kMaxExpansion + kCopyChunk <= room) {
-      CopyChunks(out + off, out + prev_off, lcp);
-      dec = fsst.Decode(in + enc_off, enc, out + off + lcp,
-                        enc * fsst::kMaxExpansion);
-    } else {
-      if (lcp != 0) {
-        std::memcpy(out + off, out + prev_off, lcp);
-      }
-      if (enc != 0) {
-        dec = fsst.Decode(in + enc_off, enc, out + off + lcp, room);
-      }
-    }
+    fsst::CopyChunks(out + off, out + prev_off, lcp);
+    const auto dec =
+      enc == 0 ? 0 : fsst.Decode(in + enc_off, enc, out + off + lcp, room);
     if (dec > room) [[unlikely]] {
       ThrowCorrupted("text", "entry is inconsistent");
     }
@@ -246,8 +227,51 @@ ChainEnd WalkChain(const fsst::Decoder<Impl>& fsst, const char* in,
     off += value.size();
     enc_off += enc;
   }
-  return {
-    .entry = end, .written = off, .enc_off = enc_off, .prev_len = prev_len};
+  return {.entry = from.entry + strings,
+          .written = off,
+          .enc_off = enc_off,
+          .prev_len = prev_len};
+}
+
+template<typename Impl, typename Visit>
+ChainEnd WalkChain(const fsst::Decoder<Impl>& fsst, std::string_view data,
+                   PackedReader& lengths, PackedReader& lcps, ChainEnd chain,
+                   uint32_t end, uint64_t enc_end, char* out, uint64_t capacity,
+                   Visit&& visit) {
+  SDB_ASSERT(chain.enc_off <= enc_end && enc_end <= data.size());
+  fsst::Batch batch;
+  while (chain.entry < end) {
+    const auto strings = std::min(end - chain.entry, fsst::kBatchStrings);
+    lengths.Read(chain.entry, strings, batch.sizes.data());
+    lcps.Read(chain.entry, strings, batch.gaps.data());
+    if constexpr (Impl::kBatches) {
+      auto* const to = out + chain.written;
+      std::string_view prev{to - chain.prev_len, chain.prev_len};
+      bool shares_more = false;
+      const auto done = fsst.template DecodeBatch<true>(
+        data.substr(chain.enc_off), enc_end - chain.enc_off, batch, strings, to,
+        capacity - chain.written,
+        [&](uint32_t) IRS_FORCE_INLINE { return prev.data(); },
+        [&](uint32_t i, std::string_view value) IRS_FORCE_INLINE {
+          shares_more |= batch.gaps[i] > prev.size();
+          prev = value;
+          visit(chain.entry + i, value);
+        });
+      if (shares_more) [[unlikely]] {
+        ThrowCorrupted("text", "front coding is inconsistent");
+      }
+      if (done.strings != 0) {
+        chain = {.entry = chain.entry + static_cast<uint32_t>(done.strings),
+                 .written = chain.written + done.written,
+                 .enc_off = chain.enc_off + done.read,
+                 .prev_len = prev.size()};
+        continue;
+      }
+    }
+    chain = WalkEach(fsst, data.data(), batch, strings, chain, enc_end, out,
+                     capacity, visit);
+  }
+  return chain;
 }
 
 template<typename Impl, typename Visit>
@@ -363,6 +387,15 @@ struct Scan {
             .prev_len = 0};
   }
 
+  template<typename Frames, typename Visit>
+  IRS_FORCE_INLINE ChainEnd Walk(Frames& s, ChainEnd chain, uint32_t end,
+                                 uint64_t enc_end, char* out, uint64_t capacity,
+                                 Visit&& visit) {
+    return WalkChain(decoder, {s.Data(), s.header.data_size}, s.length_reader,
+                     lcps, chain, end, enc_end, out, capacity,
+                     std::forward<Visit>(visit));
+  }
+
   template<typename Frames>
   ChainEnd FrameChain(const Frames& s, uint32_t f) const noexcept {
     return prefixes.empty() ? FrameStart(s.frames[f]) : prefixes[f];
@@ -371,9 +404,8 @@ struct Scan {
   template<typename Frames>
   ChainEnd Advance(Frames& s, uint32_t f, uint32_t end, char* out) {
     const auto& m = s.frames[f];
-    return WalkChain(decoder, s.Data(), s.length_reader, lcps, FrameChain(s, f),
-                     end, CompEnd(m), out, m.raw_len,
-                     [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
+    return Walk(s, FrameChain(s, f), end, CompEnd(m), out, m.raw_len,
+                [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
   }
 
   template<typename Frames>
@@ -419,16 +451,16 @@ struct Scan {
                     uint64_t enc_end, uint64_t capacity) {
     const auto& m = s.frames[f];
     auto& arena = duckdb::StringVector::GetStringAllocator(s.dictionary->data);
-    auto* out = duckdb::char_ptr_cast(arena.Allocate(capacity));
+    auto* out = duckdb::char_ptr_cast(arena.Allocate(capacity + kFrameSlack));
     const auto chain =
-      WalkChain(decoder, s.Data(), s.length_reader, lcps,
-                {.entry = m.first_entry + g * kChainRestart,
-                 .written = 0,
-                 .enc_off = groups.Offset(s.length_reader, m, f, g),
-                 .prev_len = 0},
-                end, enc_end, out, capacity,
-                [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
-    arena.ShrinkHead(capacity - chain.written);
+      Walk(s,
+           {.entry = m.first_entry + g * kChainRestart,
+            .written = 0,
+            .enc_off = groups.Offset(s.length_reader, m, f, g),
+            .prev_len = 0},
+           end, enc_end, out, capacity,
+           [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
+    arena.ShrinkHead(capacity + kFrameSlack - chain.written);
     group_heap_bytes += chain.written;
     const auto done = end == s.FrameEnd(f)
                         ? groups.Groups(f)
@@ -441,11 +473,11 @@ struct Scan {
   template<typename Frames>
   void Stream(Frames& s, uint32_t f, char* out, uint32_t* ends) {
     const auto& m = s.frames[f];
-    const auto chain = WalkChain(
-      decoder, s.Data(), s.length_reader, lcps, FrameStart(m), s.FrameEnd(f),
-      CompEnd(m), out, m.raw_len, [&](uint32_t, std::string_view v) {
-        *ends++ = static_cast<uint32_t>(v.data() + v.size() - out);
-      });
+    const auto chain =
+      Walk(s, FrameStart(m), s.FrameEnd(f), CompEnd(m), out, m.raw_len,
+           [&](uint32_t, std::string_view v) {
+             *ends++ = static_cast<uint32_t>(v.data() + v.size() - out);
+           });
     if (chain.written != m.raw_len || chain.enc_off != CompEnd(m))
       [[unlikely]] {
       ThrowCorrupted("text", "frame is inconsistent");
@@ -478,7 +510,7 @@ struct Scan {
       capacity += s.frames[last].raw_len;
     }
     auto& arena = duckdb::StringVector::GetStringAllocator(result);
-    auto* out = duckdb::char_ptr_cast(arena.Allocate(capacity));
+    auto* out = duckdb::char_ptr_cast(arena.Allocate(capacity + kFrameSlack));
     auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(
       result, end - first, result_offset);
     const auto visit = [&](uint32_t e, std::string_view v) IRS_FORCE_INLINE {
@@ -495,14 +527,14 @@ struct Scan {
         f == head ? m.first_entry + g * kChainRestart : m.first_entry;
       const auto to = std::min(end, frame_end);
       const uint64_t enc_end = CompEnd(m);
-      const auto chain = WalkChain(
-        decoder, s.Data(), s.length_reader, lcps,
-        {.entry = from,
-         .written = written,
-         .enc_off =
-           f == head ? groups.Offset(s.length_reader, m, f, g) : m.comp_off,
-         .prev_len = 0},
-        to, enc_end, out, capacity, visit);
+      const auto chain =
+        Walk(s,
+             {.entry = from,
+              .written = written,
+              .enc_off = f == head ? groups.Offset(s.length_reader, m, f, g)
+                                   : m.comp_off,
+              .prev_len = 0},
+             to, enc_end, out, capacity, visit);
       if (from == m.first_entry && to == frame_end &&
           (chain.written - written != m.raw_len || chain.enc_off != enc_end))
         [[unlikely]] {
@@ -510,7 +542,7 @@ struct Scan {
       }
       written = chain.written;
     }
-    arena.ShrinkHead(capacity - written);
+    arena.ShrinkHead(capacity + kFrameSlack - written);
   }
 
   template<typename Frames, typename Entry>
@@ -662,7 +694,8 @@ struct Scan {
       capacity +=
         (decode & row) * (lcp[i] + uint64_t{enc[i]} * fsst::kMaxExpansion);
     }
-    auto* out = duckdb::char_ptr_cast(arena.Allocate(capacity + kCopyChunk));
+    auto* out =
+      duckdb::char_ptr_cast(arena.Allocate(capacity + sizeof(fsst::Chunk)));
     uint64_t written = 0;
     const char* prev = nullptr;
     uint64_t prev_len = 0;
@@ -670,7 +703,7 @@ struct Scan {
     bool padded = false;
     const auto copy = [&](char* to, uint64_t bytes) IRS_FORCE_INLINE {
       if (padded) {
-        CopyChunks(to, prev, bytes);
+        fsst::CopyChunks(to, prev, bytes);
       } else {
         std::memcpy(to, prev, bytes);
       }
@@ -718,7 +751,7 @@ struct Scan {
       written += prev_len;
       visit(i, std::string_view{at, prev_len});
     }
-    arena.ShrinkHead(capacity + kCopyChunk - written);
+    arena.ShrinkHead(capacity + sizeof(fsst::Chunk) - written);
   }
 
   template<typename Frames>

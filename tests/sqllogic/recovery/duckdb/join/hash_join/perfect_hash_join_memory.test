@@ -125,21 +125,17 @@ statement ok
 CALL enable_logging('PhysicalOperator', storage='memory');
 
 # Parallel producers retain partially filled blocks; logical row bytes alone do not fit the build.
-# serened caps a reservation at the memory limit, below the probe side's partitioning estimate: the join
-# repartitions for a zero budget and runs out of memory.
-statement error
+query
 SELECT count(*) FROM (VALUES (0::BIGINT)) v(k) SEMI JOIN b USING(k);
 ----
-db error: ERROR: could not allocate block of size 256.0 KiB<slt:ignore>
-
+1
 
 statement ok
 CALL disable_logging();
 
 # External fallback refreshes its reservation before deciding whether to repartition.
-# serened caps a reservation at the memory limit, below the probe side's partitioning estimate: the join repartitions.
 query
-SELECT NOT getvariable('check_activation') OR count(*)=1
+SELECT NOT getvariable('check_activation') OR count(*)=0
 FROM sdb_logs_parsed('PhysicalOperator') WHERE class='PhysicalHashJoin' AND event='Repartition';
 ----
 true

@@ -233,7 +233,7 @@ void ArrowTableFunction::ArrowScanFunction(ClientContext &context, TableFunction
 				return;
 			}
 		}
-		auto output_size = MinValue<idx_t>(STANDARD_VECTOR_SIZE,
+		auto output_size = std::min<idx_t>(STANDARD_VECTOR_SIZE,
 		                                   NumericCast<idx_t>(state.chunk->arrow_array.length) - state.chunk_offset);
 		data.lines_read += output_size;
 		if (global_state.CanRemoveFilterColumns()) {

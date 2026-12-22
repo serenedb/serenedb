@@ -57,7 +57,7 @@ public:
 	}
 
 	inline void Update(const idx_t &i, const uint8_t &z) {
-		k[i] = MaxValue<uint8_t>(k[i], z);
+		k[i] = std::max<uint8_t>(k[i], z);
 	}
 
 	inline uint8_t GetRegister(const idx_t &i) const {

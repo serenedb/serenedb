@@ -77,9 +77,7 @@ void PEGTransformerFactory::WrapRecursiveView(std::unique_ptr<CreateViewInfo> &i
 		outer_select->select_list.push_back(std::make_unique<ColumnRefExpression>(column));
 	}
 
-	auto table_description = TableDescription(
-	    QualifiedName(info->GetQualifiedName().Catalog(), info->GetQualifiedName().Schema(), info->GetViewName()));
-	outer_select->from_table = std::make_unique<BaseTableRef>(table_description);
+	outer_select->from_table = std::make_unique<BaseTableRef>(TableDescription(QualifiedName(info->GetViewName())));
 
 	auto outer_select_statement = std::make_unique<SelectStatement>();
 	outer_select_statement->node = std::move(outer_select);

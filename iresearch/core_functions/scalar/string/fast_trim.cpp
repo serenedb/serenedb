@@ -86,7 +86,7 @@ idx_t RightTrimBegin(const char *data, idx_t begin, idx_t size) {
 
 void FastTrim::Execute(const Vector &input, Vector &result, bool ltrim, bool rtrim) {
 	StringVector::AddHeapReference(result, input);
-	UnaryExecutor::Execute<string_t, string_t>(input, result, [&](string_t str) {
+	UnaryExecutor::Execute<string_t, string_t>(input, result, [&](const string_t &str) {
 		auto data = str.GetData();
 		auto size = str.GetSize();
 		idx_t begin = ltrim ? LeftTrimEnd(data, size) : 0;

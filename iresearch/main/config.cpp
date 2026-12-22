@@ -433,7 +433,7 @@ idx_t DBConfig::GetHTTPPoolCapacity(int64_t async_threads) const {
 	                                                       : NumericCast<idx_t>(async_threads));
 	struct rlimit limit;
 	if (getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur != RLIM_INFINITY) {
-		capacity = MinValue<idx_t>(capacity, MaxValue<idx_t>(limit.rlim_cur / 8, 1));
+		capacity = std::min<idx_t>(capacity, std::max<idx_t>(limit.rlim_cur / 8, 1));
 	}
 	return capacity;
 }

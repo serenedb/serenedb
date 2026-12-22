@@ -101,7 +101,9 @@ add_library(
     duckdb/immutable_strings_tests.cpp
     duckdb/parquet_decoder_tests.cpp
     duckdb/row_lexer_tests.cpp
+    duckdb/string_type_tests.cpp
     duckdb/table_function_tests.cpp
+    duckdb/temporary_memory_manager_tests.cpp
     duckdb/tuple_data_collection_tests.cpp
     duckdb/validity_mask_tests.cpp
     duckdb/wire_format_tests.cpp
@@ -170,6 +172,7 @@ add_library(
     index/vector_kernels_test.cpp
     parser/literal_tests.cpp
     parser/lucene_parser_test.cpp
+    parser/query_completeness_tests.cpp
     search/all_filter_tests.cpp
     search/bitset_docs_test.cpp
     search/block_scoring_test.cpp

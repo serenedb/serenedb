@@ -59,7 +59,7 @@ struct ClickHouseGlobalState final : GlobalTableFunctionState {
   DataChunk found;
   std::vector<bool> seen;
 
-  idx_t MaxThreads() const final { return MaxValue<idx_t>(tasks.size(), 1); }
+  idx_t MaxThreads() const final { return std::max<idx_t>(tasks.size(), 1); }
 };
 
 struct ClickHouseLocalState final : LocalTableFunctionState {
@@ -188,7 +188,7 @@ std::vector<std::string> ScanTasks(ClientContext& context,
   const auto rows =
     bind.cardinality.IsValid() ? bind.cardinality.GetIndex() : idx_t{0};
   const auto parts =
-    MinValue<idx_t>(TaskScheduler::QueryThreads(context), rows / kSplitRows);
+    std::min<idx_t>(TaskScheduler::QueryThreads(context), rows / kSplitRows);
   const auto [key, bounds] =
     bind.table.empty() || parts < 2 ||
         !bind.order_by_and_limit.order_by_clause.empty() ||
@@ -503,9 +503,9 @@ double ScanProgress(ClientContext&, const FunctionData* bind_data,
   }
   const auto rows =
     state->Cast<ClickHouseGlobalState>().rows.load(std::memory_order_relaxed);
-  return MinValue<double>(100,
-                          100.0 * static_cast<double>(rows) /
-                            static_cast<double>(bind.cardinality.GetIndex()));
+  return std::min<double>(100.0 * static_cast<double>(rows) /
+                            static_cast<double>(bind.cardinality.GetIndex()),
+                          100);
 }
 
 InsertionOrderPreservingMap<std::string> ScanToString(

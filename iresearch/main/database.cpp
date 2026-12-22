@@ -65,17 +65,11 @@ DatabaseInstance::DatabaseInstance() : db_validity(*this, ValidChecker::Scope::D
 }
 
 DatabaseInstance::~DatabaseInstance() {
-	// destroy all attached databases
-	if (db_manager) {
-		db_manager->ResetDatabases();
-	}
+	Stop();
 	// destroy child elements
 	connection_manager.reset();
 	object_cache.reset();
 	shared_object_cache.reset();
-	if (external_file_cache) {
-		external_file_cache->StopFetching();
-	}
 	scheduler.reset();
 	db_manager.reset();
 
@@ -93,6 +87,19 @@ DatabaseInstance::~DatabaseInstance() {
 	// flush allocations and disable the background thread
 	config.block_allocator->FlushAll();
 	Allocator::SetBackgroundThreads(false);
+}
+
+void DatabaseInstance::Stop() {
+	// destroy all attached databases
+	if (db_manager) {
+		db_manager->ResetDatabases();
+	}
+	if (external_file_cache) {
+		external_file_cache->StopFetching();
+	}
+	if (scheduler) {
+		scheduler->Join();
+	}
 }
 
 DatabaseInstance &DatabaseInstance::GetDatabase(ClientContext &context) {

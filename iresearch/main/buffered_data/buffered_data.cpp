@@ -20,7 +20,7 @@ BufferedData::BufferedData(Type type, ClientContext &context_p, ResultLifetime l
     : type(type), context(context_p.shared_from_this()),
       // The setting has no lower bound. A buffer that can never admit a chunk blocks
       // every sink while empty, and the stream silently ends with zero rows
-      total_buffer_size(MaxValue<idx_t>(ClientConfig::GetConfig(context_p).max_streaming_buffer_size, 1)),
+      total_buffer_size(std::max<idx_t>(ClientConfig::GetConfig(context_p).max_streaming_buffer_size, 1)),
       lifetime(lifetime), format_context(std::move(format_context_p)), format(FormatOrChunk(std::move(format_p))),
       format_state(format->InitGlobal(format_context)) {
 }
@@ -84,13 +84,13 @@ QueryResultState BufferedData::Cancelled(QueryResult &result) {
 
 std::unique_ptr<DataChunk> BufferedData::CopyForBuffering(DataChunk &chunk) {
 	auto copy = std::make_unique<DataChunk>();
-	copy->Initialize(Allocator::DefaultAllocator(), chunk.GetTypes(), MaxValue<idx_t>(chunk.size(), 1));
+	copy->Initialize(Allocator::DefaultAllocator(), chunk.GetTypes(), std::max<idx_t>(chunk.size(), 1));
 	chunk.Copy(*copy, 0);
 	return copy;
 }
 
 idx_t BufferedData::LowWaterMark(idx_t capacity) {
-	return MaxValue<idx_t>(capacity / 2, 1);
+	return std::max<idx_t>(capacity / 2, 1);
 }
 
 QueryResultState BufferedData::Participate(ClientContextLock &context_lock, QueryResult &result) {

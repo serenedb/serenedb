@@ -23,7 +23,7 @@ void FileBufferHandleGroup::CopyTo(data_ptr_t dest, idx_t nr_bytes) const {
 		if (copied >= nr_bytes) {
 			break;
 		}
-		const idx_t to_copy = MinValue(pin.Size(), nr_bytes - copied);
+		const idx_t to_copy = std::min(pin.Size(), nr_bytes - copied);
 		if (to_copy == 0) {
 			continue;
 		}

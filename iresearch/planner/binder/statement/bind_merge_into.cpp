@@ -145,7 +145,7 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 		if (!inserts_checked) {
 			RequireColumns(table, target, AclMode::Insert,
 			               std::span<const LogicalIndex>(named_column_map)
-			                   .first(MinValue<idx_t>(action.expressions.size(), named_column_map.size())));
+			                   .first(std::min<idx_t>(action.expressions.size(), named_column_map.size())));
 		}
 		// explicit expressions - plan them
 		for (idx_t i = 0; i < action.expressions.size(); i++) {

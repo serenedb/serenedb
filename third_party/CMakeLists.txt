@@ -9,7 +9,7 @@ foreach(lang C CXX)
     )
 endforeach()
 
-sdb_update_module(sqllogictest-rs stringzilla)
+sdb_update_module(sqllogictest-rs)
 
 ################################################################################
 ## JEMALLOC
@@ -211,14 +211,6 @@ if(SDB_GTEST)
 endif()
 
 ################################################################################
-### tcmalloc library
-################################################################################
-
-if(SDB_ALLOC STREQUAL "TC")
-    sdb_add_module(tcmalloc)
-endif()
-
-################################################################################
 ### googletest library
 ################################################################################
 
@@ -234,13 +226,6 @@ set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
 set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 set(BENCHMARK_CXX_STANDARD ${CMAKE_CXX_STANDARD} CACHE STRING "" FORCE)
 sdb_add_module(benchmark)
-
-################################################################################
-### fastText library
-################################################################################
-
-# TODO(mbkkt) make it submodule
-add_subdirectory(fastText)
 
 ################################################################################
 ### BLAS
@@ -293,23 +278,6 @@ if(ARCH_AMD64 AND DYNAMIC_ARCH)
         target_compile_options(kernel_${_core} PRIVATE $<$<CONFIG:Debug>:-O2>)
     endforeach()
 endif()
-
-################################################################################
-### pcg, header-only
-################################################################################
-add_library(pcg INTERFACE)
-target_include_directories(pcg INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/pcg)
-
-################################################################################
-### faiss library
-################################################################################
-set(FAISS_OPT_LEVEL "dd")
-set(FAISS_ENABLE_GPU OFF CACHE BOOL "" FORCE)
-set(FAISS_ENABLE_PYTHON OFF CACHE BOOL "" FORCE)
-set(FAISS_ENABLE_EXTRAS OFF CACHE BOOL "" FORCE)
-sdb_add_module(faiss)
-set_property(TARGET faiss PROPERTY INTERFACE_COMPILE_OPTIONS "")
-target_link_libraries(faiss PUBLIC pcg)
 
 ################################################################################
 ## snowball stemmer
@@ -477,14 +445,6 @@ target_include_directories(
     libcmark-gfm-extensions_static
     INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/cmark-gfm/extensions
 )
-
-################################################################################
-## libraries bundled with the DuckDB-derived code in iresearch/
-################################################################################
-
-add_subdirectory(fsst)
-add_subdirectory(shapelib)
-add_subdirectory(utf8proc)
 
 # !!! KEEP THIS LAST !!!
 # Guard against a future add_subdirectory() in this file re-pointing OpenSSL at

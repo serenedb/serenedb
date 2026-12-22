@@ -272,7 +272,7 @@ void BlockAllocator::Resize(const idx_t new_physical_memory_size) {
 	const auto start = NumericCast<uint32_t>(DivBlockSize(physical_memory_size));
 	const auto end = NumericCast<uint32_t>(DivBlockSize(new_physical_memory_size));
 	for (auto block_id = start; block_id < end; block_id += STANDARD_VECTOR_SIZE) {
-		const auto next = MinValue<idx_t>(end - block_id, STANDARD_VECTOR_SIZE);
+		const auto next = std::min<idx_t>(end - block_id, STANDARD_VECTOR_SIZE);
 		for (uint32_t i = 0; i < next; i++) {
 			block_ids[i] = block_id + i;
 		}
@@ -350,7 +350,7 @@ data_ptr_t BlockAllocator::ReallocateData(const data_ptr_t pointer, const idx_t 
 
 	// Either old or new can be in the pool: allocate, copy, and free
 	const auto new_pointer = AllocateData(new_size);
-	memcpy(new_pointer, pointer, MinValue(old_size, new_size));
+	memcpy(new_pointer, pointer, std::min(old_size, new_size));
 	FreeData(pointer, old_size);
 	return new_pointer;
 }

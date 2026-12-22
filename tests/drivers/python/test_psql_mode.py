@@ -349,6 +349,14 @@ def test_psql_output_to_file_long_form(tmp_path: Path) -> None:
     assert "42" in out.read_text()
 
 
+def test_psql_output_to_a_file_that_cannot_be_opened(tmp_path: Path) -> None:
+    out = tmp_path / "missing" / "psql_out.txt"
+    r = _run(_conn_args() + ["-o", str(out), "-c", "SELECT 42 AS answer;"])
+    assert r.returncode == 1
+    assert "42" not in r.stdout
+    assert str(out) in r.stderr
+
+
 def test_psql_no_psqlrc() -> None:
     r = _run(_conn_args() + ["-X", "-c", "SELECT 1;"])
     assert r.returncode == 0, r.stderr

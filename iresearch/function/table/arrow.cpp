@@ -13,7 +13,7 @@
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/parser/parsed_data/create_table_function_info.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/arrow/schema_metadata.hpp"
 #include "iresearch/main/settings.hpp"
@@ -233,7 +233,7 @@ void ArrowTableFunction::ArrowScanFunction(ClientContext &context, TableFunction
 				return;
 			}
 		}
-		auto output_size = MinValue<idx_t>(STANDARD_VECTOR_SIZE,
+		auto output_size = std::min<idx_t>(STANDARD_VECTOR_SIZE,
 		                                   NumericCast<idx_t>(state.chunk->arrow_array.length) - state.chunk_offset);
 		data.lines_read += output_size;
 		if (global_state.CanRemoveFilterColumns()) {

@@ -10,7 +10,6 @@ target_link_libraries(
         iresearch-test-engine
         simdutf
         simdjson
-        faiss
 )
 target_include_directories(
     serenedb-bench-micro
@@ -65,11 +64,6 @@ add_bench(numeric_ranges)
 add_bench(block_prefixes)
 add_bench(top_term_selector)
 add_bench(random)
-set_property(
-    SOURCE random.cpp
-    APPEND
-    PROPERTY COMPILE_DEFINITIONS USE_PCG_RANDOM
-)
 add_bench(io_buffers)
 add_bench(fp_neg_zero_cmp)
 add_bench(hugeint)
@@ -124,7 +118,7 @@ add_bench(simd_utf8_validate)
 add_bench(virtual_column_map)
 add_bench(tokenizer_fill)
 add_bench(stemming)
-add_bench(stringzilla_kernels)
+add_bench(unicode_kernels)
 add_bench(vector_distances)
 add_bench(quant_quality)
 add_bench(vfs_path_calls)

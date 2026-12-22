@@ -286,13 +286,6 @@
       "paths": ["iresearch/spatial"]
     },
     {
-      "name": "Faiss",
-      "url": "https://github.com/facebookresearch/faiss",
-      "license": "MIT",
-      "files": ["third_party/faiss/LICENSE"],
-      "paths": ["third_party/faiss"]
-    },
-    {
       "name": "fast_float",
       "url": "https://github.com/fastfloat/fast_float",
       "license": "Apache-2.0 OR BSL-1.0 OR MIT",
@@ -302,13 +295,6 @@
         "third_party/fast_float/LICENSE-MIT"
       ],
       "paths": ["third_party/fast_float"]
-    },
-    {
-      "name": "fastText",
-      "url": "https://github.com/facebookresearch/fastText",
-      "license": "MIT",
-      "files": ["third_party/fastText/LICENSE"],
-      "paths": ["third_party/fastText"]
     },
     {
       "name": "fmt",
@@ -321,8 +307,7 @@
       "name": "FSST",
       "url": "https://github.com/cwida/fsst",
       "license": "MIT",
-      "files": ["third_party/fsst/LICENSE"],
-      "paths": ["third_party/fsst"]
+      "files": ["iresearch/utils/LICENSE.fsst"]
     },
     {
       "name": "GeographicLib",
@@ -367,13 +352,6 @@
       "url": "https://github.com/iresearch-toolkit/iresearch",
       "license": "Apache-2.0",
       "files": ["iresearch/LICENSE"]
-    },
-    {
-      "name": "Jaro-Winkler",
-      "url": "https://github.com/maxbachmann/jarowinkler-cpp",
-      "license": "MIT",
-      "files": ["third_party/jaro_winkler/LICENSE"],
-      "paths": ["third_party/jaro_winkler"]
     },
     {
       "name": "jemalloc",
@@ -446,13 +424,6 @@
       "paths": ["third_party/openssl", "third_party/openssl-cmake"]
     },
     {
-      "name": "PCG",
-      "url": "https://www.pcg-random.org",
-      "license": "MIT",
-      "files": ["third_party/pcg/LICENSE"],
-      "paths": ["third_party/pcg"]
-    },
-    {
       "name": "pdqsort",
       "url": "https://github.com/orlp/pdqsort",
       "license": "Zlib",
@@ -463,7 +434,8 @@
       "name": "PostgreSQL",
       "url": "https://www.postgresql.org",
       "license": "PostgreSQL",
-      "files": ["resources/licenses/postgresql/COPYRIGHT"]
+      "files": ["resources/licenses/postgresql/COPYRIGHT"],
+      "paths": ["third_party/postgres-cmake"]
     },
     {
       "name": "RE2",
@@ -484,13 +456,6 @@
       "url": "https://github.com/serenedb/serenedb",
       "license": "Apache-2.0",
       "files": ["LICENSE", "NOTICE.md"]
-    },
-    {
-      "name": "shapelib",
-      "url": "https://github.com/OSGeo/shapelib",
-      "license": "MIT",
-      "files": ["third_party/shapelib/LICENSE-MIT"],
-      "paths": ["third_party/shapelib"]
     },
     {
       "name": "simdjson",
@@ -528,25 +493,11 @@
       "paths": ["third_party/libstemmer_c", "third_party/libstemmer_c-cmake"]
     },
     {
-      "name": "StringZilla",
-      "url": "https://github.com/ashvardanian/StringZilla",
-      "license": "Apache-2.0",
-      "files": ["third_party/stringzilla/LICENSE"],
-      "paths": ["third_party/stringzilla"]
-    },
-    {
       "name": "t-digest",
       "url": "https://github.com/duckdb/duckdb/tree/main/third_party/tdigest",
       "license": "Apache-2.0",
       "files": ["third_party/tdigest/LICENSE"],
       "paths": ["third_party/tdigest"]
-    },
-    {
-      "name": "TCMalloc",
-      "url": "https://github.com/google/tcmalloc",
-      "license": "Apache-2.0",
-      "files": ["third_party/tcmalloc/LICENSE"],
-      "paths": ["third_party/tcmalloc"]
     },
     {
       "name": "TPC-DS dsdgen",
@@ -561,13 +512,6 @@
       "license": "LicenseRef-TPC-EULA",
       "files": ["third_party/dbgen/LICENSE"],
       "paths": ["third_party/dbgen"]
-    },
-    {
-      "name": "utf8proc",
-      "url": "https://github.com/JuliaStrings/utf8proc",
-      "license": "MIT AND Unicode-DFS-2015",
-      "files": ["third_party/utf8proc/LICENSE"],
-      "paths": ["third_party/utf8proc"]
     },
     {
       "name": "vergesort",

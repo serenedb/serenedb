@@ -35,6 +35,7 @@
 #include "iresearch/formats/index/term_dict_key.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace irs::term_dict {
 namespace {
@@ -276,30 +277,31 @@ void Clear(BlockBuilder& block) noexcept {
   block.kind = BlockKind::Var;
 }
 
-std::vector<unsigned char*> SampleStarts(bstring& arena,
-                                         std::span<const size_t> lengths) {
-  std::vector<unsigned char*> starts(lengths.size());
-  auto* start = arena.data();
-  for (size_t i = 0; i != lengths.size(); ++i) {
-    starts[i] = start;
-    start += lengths[i];
+std::vector<const byte_type*> SampleStarts(const bstring& arena,
+                                           std::span<const size_t> lengths) {
+  std::vector<const byte_type*> starts;
+  starts.reserve(lengths.size());
+  const auto* start = arena.data();
+  for (const size_t length : lengths) {
+    starts.push_back(start);
+    start += length;
   }
   return starts;
 }
 
-bool Compresses(duckdb_fsst_encoder_t* encoder, bstring& arena,
-                std::vector<size_t>& lengths, uint64_t table_size) {
+bool Compresses(const fsst::Encoder& encoder, const bstring& arena,
+                std::span<const size_t> lengths, uint64_t table_size) {
   auto starts = SampleStarts(arena, lengths);
   const uint64_t raw = arena.size();
-  bstring out(7 + 2 * raw, 0);
-  std::vector<size_t> out_lengths(lengths.size());
-  std::vector<unsigned char*> out_starts(lengths.size());
-  const size_t done = duckdb_fsst_compress(
-    encoder, lengths.size(), lengths.data(), starts.data(), out.size(),
-    out.data(), out_lengths.data(), out_starts.data());
+  ScratchVector<byte_type> out(7 + 2 * raw);
+  ScratchVector<size_t> out_lengths(lengths.size());
+  ScratchVector<byte_type*> out_starts(lengths.size());
+  const size_t done = fsst::Compress(encoder, lengths.size(), lengths.data(),
+                                     starts.data(), out.size(), out.data(),
+                                     out_lengths.data(), out_starts.data());
+  SDB_ASSERT(done == lengths.size());
   const uint64_t coded = absl::c_accumulate(out_lengths, uint64_t{0});
-  return done == lengths.size() &&
-         raw * 100 >= coded * kFsstMinRatioPct + table_size * 100;
+  return raw * 100 >= coded * kFsstMinRatioPct + table_size * 100;
 }
 
 void AppendEntry(VarColumns& columns, bool restart, size_t lcp,
@@ -510,17 +512,12 @@ void SerializeBlock(const BlockBuilder& block, const BlockRecords& records,
   }
 }
 
-void FsstEncoderDelete::operator()(
-  duckdb_fsst_encoder_t* encoder) const noexcept {
-  duckdb_fsst_destroy(encoder);
-}
-
-duckdb_fsst_encoder_t* BlockEncoder::Encoder() {
+const fsst::Encoder* BlockEncoder::Encoder() {
   if (!_fsst.trained) {
     _fsst.trained = true;
     if (_fsst.model) {
       if (_fsst.model->encoder) {
-        _fsst.encoder.reset(duckdb_fsst_duplicate(_fsst.model->encoder.get()));
+        _fsst.encoder = _fsst.model->encoder;
         _fsst.table = _fsst.model->table;
       }
     } else {
@@ -548,11 +545,11 @@ DictFsst TrainDictFsst(const BasicTermReader& reader) {
     return {};
   }
   auto starts = SampleStarts(arena, lengths);
-  FsstEncoder encoder{
-    duckdb_fsst_create(lengths.size(), lengths.data(), starts.data(), 0)};
-  unsigned char table[FSST_MAXHEADER];
-  const auto table_size = duckdb_fsst_export(encoder.get(), table);
-  if (!Compresses(encoder.get(), arena, lengths, table_size)) {
+  FsstEncoder encoder =
+    fsst::Train(lengths.size(), lengths.data(), starts.data());
+  uint8_t table[fsst::kMaxTableSize];
+  const auto table_size = fsst::Export(*encoder, table);
+  if (!Compresses(*encoder, arena, lengths, table_size)) {
     return {};
   }
   return {
@@ -579,8 +576,7 @@ void BlockEncoder::EncodeEntries(VarColumns& columns, uint32_t from,
     }
     if (!entry.restart) {
       _scratch.lengths.push_back(entry.suffix.size());
-      _scratch.starts.push_back(
-        const_cast<unsigned char*>(entry.suffix.data()));
+      _scratch.starts.push_back(entry.suffix.data());
       raw += entry.suffix.size();
     }
   }
@@ -590,8 +586,8 @@ void BlockEncoder::EncodeEntries(VarColumns& columns, uint32_t from,
   if (n != 0) {
     _scratch.coded.resize_and_overwrite(7 * n + 2 * raw, [&](byte_type* out,
                                                              size_t size) {
-      const size_t done = duckdb_fsst_compress(
-        _fsst.encoder.get(), n, _scratch.lengths.data(), _scratch.starts.data(),
+      const size_t done = fsst::Compress(
+        *_fsst.encoder, n, _scratch.lengths.data(), _scratch.starts.data(),
         size, out, _scratch.coded_lengths.data(), _scratch.coded_starts.data());
       SDB_ASSERT(done == n);
       return size;
@@ -625,18 +621,12 @@ void BlockEncoder::EncodeDeferred() {
 
 bytes_view BlockEncoder::EncodeSuffix(bytes_view suffix) {
   SDB_ASSERT(!suffix.empty());
-  size_t length = suffix.size();
-  auto* input = const_cast<unsigned char*>(suffix.data());
-  size_t out_length = 0;
-  unsigned char* out = nullptr;
-  _scratch.coded.resize_and_overwrite(7 + 2 * length, [&](byte_type* coded,
-                                                          size_t size) {
-    const size_t done = duckdb_fsst_compress(
-      _fsst.encoder.get(), 1, &length, &input, size, coded, &out_length, &out);
-    SDB_ASSERT(done == 1);
-    return size;
-  });
-  return {out, out_length};
+  const size_t length = suffix.size();
+  _scratch.coded.resize_and_overwrite(
+    7 + 2 * length, [&](byte_type* coded, size_t) {
+      return fsst::CompressOne(*_fsst.encoder, suffix.data(), length, coded);
+    });
+  return _scratch.coded;
 }
 
 void BlockEncoder::StartField(const BasicTermReader& reader,

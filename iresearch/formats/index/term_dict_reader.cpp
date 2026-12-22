@@ -354,8 +354,22 @@ bool TermReaderImpl::Prefetch(bytes_view term) const {
   }
   PaddedKey padded;
   const uint32_t block = _index.BlockOf(padded.Assign(KeyPrefix(), term));
-  const uint64_t offset = BlockOffset(block);
-  return Store().Input().Hint(offset, BlockOffset(block + 1) - offset);
+  return PrefetchBlocks(block, block + 1);
+}
+
+bool TermReaderImpl::PrefetchRange(bytes_view from, bytes_view to) const {
+  if (max() < from || (!to.empty() && to <= min())) {
+    return false;
+  }
+  PaddedKey padded;
+  return PrefetchBlocks(_index.BlockOf(padded.Assign(KeyPrefix(), from)),
+                        _index.BlockEnd(to));
+}
+
+bool TermReaderImpl::PrefetchBlocks(uint32_t begin,
+                                    uint32_t end) const noexcept {
+  const uint64_t offset = BlockOffset(begin);
+  return Store().Input().Hint(offset, BlockOffset(end) - offset);
 }
 
 const byte_type* TermReaderImpl::PinBlock(size_t block,

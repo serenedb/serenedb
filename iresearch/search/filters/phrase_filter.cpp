@@ -684,16 +684,17 @@ QueryBuilder::ptr ByPhrase::PrepareSegment(const SegmentView& segment,
   });
 }
 
-bool ByPhrase::Prefetch(const SegmentView& segment) const {
-  bool fetching = false;
-  VisitReaders(segment, field(), dict(), [&](const TermReader& reader) {
-    for (const auto& info : options()) {
-      if (ByPhraseOptions::KindOf(info.part) == SlotKind::Term) {
-        fetching |= reader.Prefetch(ByPhraseOptions::TermOf(info.part));
+bool ByPhrase::Prefetch(const SegmentView& segment, bool wait) const {
+  return PrefetchReaders(
+    segment, field(), dict(), wait, [&](const TermReader& reader) {
+      bool fetching = false;
+      for (const auto& info : options()) {
+        if (ByPhraseOptions::KindOf(info.part) == SlotKind::Term) {
+          fetching |= reader.Prefetch(ByPhraseOptions::TermOf(info.part));
+        }
       }
-    }
-  });
-  return fetching;
+      return fetching;
+    });
 }
 
 PrepareCollector::ptr ByPhrase::MakeCollectorImpl(const Scorer* scorer,

@@ -193,7 +193,7 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
   void ExplainTerms(const SegmentView& segment,
                     explain::TermNames& out) const final;
 
-  bool Prefetch(const SegmentView& segment) const final;
+  bool Prefetch(const SegmentView& segment, bool wait) const final;
 
  protected:
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,

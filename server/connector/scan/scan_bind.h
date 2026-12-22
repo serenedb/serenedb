@@ -40,6 +40,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -390,6 +391,10 @@ struct DeferredBuild {
 DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
                                   const ScanBindData& scan,
                                   const search::StoreVersion& reader);
+
+std::span<const irs::SegmentView> FacetSegments(duckdb::ClientContext& context,
+                                                const ScanBindData& bind,
+                                                const irs::FieldRef& field);
 
 bool RowsOnlySegment(const irs::SegmentView& segment);
 bool HoldsOnlyTexts(const irs::SegmentView& segment, const irs::FieldRef& path);

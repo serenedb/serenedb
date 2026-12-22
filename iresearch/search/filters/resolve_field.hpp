@@ -22,6 +22,8 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <span>
+
 #include "iresearch/index/path_tree.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/filters/field_ref.hpp"
@@ -42,5 +44,16 @@ inline field_id ResolveField(const SegmentView& segment,
 void VisitReaders(const SegmentView& segment, const FieldRef& field,
                   DictRef dict,
                   absl::FunctionRef<void(const TermReader&)> visit);
+
+bool PrefetchFields(const SegmentView& segment, const FieldRef& field,
+                    bool wait);
+
+bool PrefetchReaders(const SegmentView& segment, const FieldRef& field,
+                     DictRef dict, bool wait,
+                     absl::FunctionRef<bool(const TermReader&)> prefetch);
+
+void PrefetchSegments(
+  std::span<const SegmentView> segments,
+  absl::FunctionRef<bool(const SegmentView& segment, bool wait)> prefetch);
 
 }  // namespace irs

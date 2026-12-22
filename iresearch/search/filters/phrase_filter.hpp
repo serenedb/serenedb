@@ -210,7 +210,7 @@ class ByPhrase : public FilterWithField<ByPhraseOptions> {
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
-  bool Prefetch(const SegmentView& segment) const final;
+  bool Prefetch(const SegmentView& segment, bool wait) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,

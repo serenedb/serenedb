@@ -464,20 +464,30 @@ void BooleanFilter::ExplainTerms(const SegmentView& segment,
     });
 }
 
-bool BooleanFilter::Prefetch(const SegmentView& segment) const {
+bool BooleanFilter::Prefetch(const SegmentView& segment, bool wait) const {
   bool fetching = false;
-  for (const auto occur : kAllOccur) {
-    const auto& bucket = Bucket(occur);
-    ClauseReader readers{segment};
-    for (const auto& clause : bucket.terms) {
-      readers.Visit(clause, [&](const TermReader& reader) {
-        fetching |= reader.Prefetch(clause.term);
-      });
-    }
-    for (const auto& child : bucket.filters) {
-      fetching |= child->Prefetch(segment);
-    }
-  }
+  WalkClauses(
+    *this,
+    [&](std::span<const TermClause> run, Occur) {
+      if (fetching && !wait) {
+        return;
+      }
+      const auto& front = run.front();
+      fetching |= PrefetchReaders(segment, front.field, front.dict, wait,
+                                  [&](const TermReader& reader) {
+                                    bool blocks = false;
+                                    for (const auto& clause : run) {
+                                      blocks |= reader.Prefetch(clause.term);
+                                    }
+                                    return blocks;
+                                  });
+    },
+    [&](const Filter& filter, Occur) {
+      if (fetching && !wait) {
+        return;
+      }
+      fetching |= filter.Prefetch(segment, wait);
+    });
   return fetching;
 }
 

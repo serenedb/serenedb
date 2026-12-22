@@ -36,6 +36,7 @@
 #include "iresearch/index/path_fields.hpp"
 #include "iresearch/index/segment_writer.hpp"
 #include "iresearch/index/storage_versions.hpp"
+#include "iresearch/search/detail/term_iterator.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/group_commit.hpp"
@@ -43,6 +44,14 @@
 
 namespace irs {
 namespace {
+
+using PathKey = absl::InlinedVector<byte_type, 128>;
+
+PathKey MakePathKey(field_id root, bytes_view path) {
+  PathKey key;
+  AppendPathKey(key, root, path);
+  return key;
+}
 
 struct SyncFiles {
   duckdb::FileSystem* fs;
@@ -277,13 +286,22 @@ const TermReader* Segment::Field(field_id field, DictRef dict) const {
   return nullptr;
 }
 
+bool Segment::PrefetchPaths(field_id root, bytes_view prefix) const {
+  const auto* paths = Field(field_limits::kPaths);
+  if (!paths) {
+    return false;
+  }
+  const auto key = MakePathKey(root, prefix);
+  const bytes_view from{key.data(), key.size()};
+  return paths->PrefetchRange(from, UpperBoundOf(from));
+}
+
 field_id Segment::PathField(field_id root, bytes_view path) const {
   const auto* paths = Field(field_limits::kPaths);
   if (!paths) {
     return field_limits::invalid();
   }
-  absl::InlinedVector<byte_type, 128> key;
-  AppendPathKey(key, root, path);
+  const auto key = MakePathKey(root, path);
   const auto meta = paths->Lookup({key.data(), key.size()});
   if (meta.docs_count == 0) {
     return field_limits::invalid();
@@ -298,8 +316,7 @@ void Segment::VisitPathFields(
   if (!paths) {
     return;
   }
-  absl::InlinedVector<byte_type, 128> from;
-  AppendPathKey(from, root, prefix);
+  const auto from = MakePathKey(root, prefix);
   const bytes_view keys{from.data(), from.size()};
   const auto it = paths->iterator();
   for (bool more = it->seek_ge(keys) != SeekResult::End;

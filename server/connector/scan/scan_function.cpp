@@ -41,6 +41,7 @@
 #include <iresearch/planner/bound_result_modifier.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/search/filters/nested_filter.hpp>
+#include <iresearch/search/filters/resolve_field.hpp>
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -56,22 +57,19 @@
 namespace sdb::connector {
 namespace {
 
-void PrefetchTerms(const irs::Filter& filter,
-                   std::span<const irs::SegmentView> reader) {
-  const auto count = reader.size();
-  if (count == 0) {
-    return;
-  }
-  bool fetching = filter.Prefetch(reader[0]);
-  if (count > 1) {
-    fetching = filter.Prefetch(reader[count - 1]) || fetching;
-  }
-  if (!fetching) {
-    return;
-  }
-  for (size_t i = 1; i + 1 < count; ++i) {
-    filter.Prefetch(reader[i]);
-  }
+void PrefetchTerms(const ScanGlobalState& state) {
+  const auto& facets = state.Bind().ts_dict.requests;
+  irs::PrefetchSegments(
+    state.reader, [&](const irs::SegmentView& segment, bool wait) {
+      bool fetching = state.filter && state.filter->Prefetch(segment, wait);
+      for (const auto& facet : facets) {
+        if (fetching && !wait) {
+          break;
+        }
+        fetching |= irs::PrefetchFields(segment, facet.field, wait);
+      }
+      return fetching;
+    });
 }
 
 bool HasNested(const irs::Filter& filter) {
@@ -347,6 +345,9 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
                (req.term_uses & TsDictTermUses::Full) == TsDictTermUses::None;
       });
     OpenSegmentFiles(*state, true);
+    if (state->remote) {
+      PrefetchTerms(*state);
+    }
     BuildTsDictFields(*state);
     BuildTsDictSegments(*state);
     state->splittable =
@@ -396,7 +397,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   }
   OpenSegmentFiles(*state, state->filter != &MatchAllFilter());
   if (state->remote) {
-    PrefetchTerms(*state->filter, state->reader);
+    PrefetchTerms(*state);
   }
   state->queries.resize(state->total_segments);
 

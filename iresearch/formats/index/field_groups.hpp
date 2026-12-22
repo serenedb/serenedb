@@ -142,9 +142,12 @@ class StoredGroups final {
     : _file{std::move(file)}, _ends{std::move(ends)}, _offset{offset} {}
 
   size_t Size() const noexcept { return _ends.size(); }
+  bool Prefetch(size_t group) const noexcept;
   void Read(size_t group, format_utils::MetaReader read) const;
 
  private:
+  duckdb::FileRange RangeOf(size_t group) const noexcept;
+
   std::shared_ptr<const duckdb::InputFile> _file;
   std::vector<uint64_t> _ends;
   uint64_t _offset = 0;
@@ -180,6 +183,15 @@ class FieldGroups final {
       SDB_ENSURE(added, "field ", id, " comes after field ", _ids.back());
     }
     return *_groups[0].TryGet();
+  }
+
+  bool Prefetch(field_id id) const noexcept {
+    const auto at = _ids.Find(id);
+    if (at == _ids.size()) {
+      return false;
+    }
+    const auto group = at >> _shift;
+    return !_groups[group].Done() && _stored.Prefetch(group);
   }
 
   template<typename Load>

@@ -1011,7 +1011,7 @@ std::unique_ptr<duckdb::Expression> StoredValue(
 
 bool AnswersGroups(const connector::ScanBindData& bind,
                    duckdb::ClientContext& context, const TsDictFacetKey& key) {
-  const auto segments = bind.Read(context).version->Segments();
+  const auto segments = connector::FacetSegments(context, bind, key.field);
   const auto counted =
     absl::c_count_if(segments, [&](const irs::SegmentView& segment) {
       return !connector::RowsOnlySegment(segment) &&

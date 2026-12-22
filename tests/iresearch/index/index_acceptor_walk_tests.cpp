@@ -1489,6 +1489,19 @@ TEST(empty_term_reader_test, prefix_walk_is_empty) {
   ASSERT_FALSE(walk->next());
 }
 
+TEST(empty_term_reader_test, counts_and_samples_nothing) {
+  const irs::EmptyTermReader reader{0};
+  EXPECT_EQ(0, reader.CountTerms({}, {}));
+  EXPECT_FALSE(reader.PrefetchRange({}, {}));
+  size_t visited = 0;
+  reader.SampleRuns({}, {}, 8, [&](std::span<const irs::bytes_view>) {
+    ++visited;
+    return true;
+  });
+  reader.VisitRecords([&](const irs::PostingMeta&) { ++visited; });
+  EXPECT_EQ(0, visited);
+}
+
 constexpr std::string_view kRe2Terms[]{
   "burden",
   "b\xC3\xBCrden",

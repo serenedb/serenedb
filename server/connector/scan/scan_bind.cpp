@@ -260,7 +260,6 @@ uint64_t EstimateFilterMatchCount(const irs::Filter& filter, uint64_t live_docs,
 
 std::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
   duckdb::ClientContext& context, const ScanBindData& bind) {
-  const auto reader = bind.Read(context).version->Segments();
   uint64_t estimate = 0;
   for (const auto& req : bind.ts_dict.requests) {
     const uint64_t rows = [&] -> uint64_t {
@@ -272,7 +271,7 @@ std::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
         return 1;
       }
       uint64_t terms = 0;
-      for (const auto& segment : reader) {
+      for (const auto& segment : FacetSegments(context, bind, req.field)) {
         const auto field = irs::ResolveField(segment, req.field);
         for (const auto member :
              {irs::DictMember::Strings, irs::DictMember::Numbers}) {
@@ -769,6 +768,21 @@ std::optional<PkSpec> ViewPkSpecOf(const ScanBindData& bind) {
     }
   }
   return std::nullopt;
+}
+
+std::span<const irs::SegmentView> FacetSegments(duckdb::ClientContext& context,
+                                                const ScanBindData& bind,
+                                                const irs::FieldRef& field) {
+  const auto& version = *bind.Read(context).version;
+  version.Open();
+  const auto segments = version.Segments();
+  if (bind.Storage().Remote()) {
+    irs::PrefetchSegments(segments,
+                          [&](const irs::SegmentView& segment, bool wait) {
+                            return irs::PrefetchFields(segment, field, wait);
+                          });
+  }
+  return segments;
 }
 
 bool RowsOnlySegment(const irs::SegmentView& segment) {

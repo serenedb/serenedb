@@ -35,14 +35,18 @@
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/ivf/centroids.hpp>
 #include <iresearch/index/merge_writer.hpp>
+#include <iresearch/index/path_fields.hpp>
+#include <iresearch/index/path_tree.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/bitset_build.hpp>
 #include <iresearch/search/detail/enc_buf.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
+#include <iresearch/search/filters/field_ref.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/filters/prefix_filter.hpp>
+#include <iresearch/search/filters/resolve_field.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/queries/posting_heads.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
@@ -104,7 +108,9 @@ TEST(ObjectStoreIndexTest, a_single_block_field_prefetches_its_block) {
   }
   const auto restarted = dir.Reopen();
   const auto reader = restarted.Read();
-  reader.Open();
+  for (const auto& segment : reader) {
+    ASSERT_NE(nullptr, segment.Field(tests::FieldIdFor("name")));
+  }
   DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
   store.ResetRequests();
 
@@ -113,7 +119,7 @@ TEST(ObjectStoreIndexTest, a_single_block_field_prefetches_its_block) {
   *filter.mutable_field_id() = tests::FieldIdFor("name");
   filter.mutable_options()->term = term;
   for (const auto& segment : reader) {
-    EXPECT_TRUE(filter.Prefetch(segment));
+    EXPECT_TRUE(filter.Prefetch(segment, false));
   }
   AwaitGets(store, 3);
   ASSERT_EQ(3, store.Requests().get);
@@ -122,7 +128,7 @@ TEST(ObjectStoreIndexTest, a_single_block_field_prefetches_its_block) {
     const auto* terms = segment.Field(tests::FieldIdFor("name"));
     ASSERT_NE(nullptr, terms);
     EXPECT_EQ(1, terms->Lookup(term).docs_count);
-    EXPECT_FALSE(filter.Prefetch(segment));
+    EXPECT_FALSE(filter.Prefetch(segment, false));
   }
   EXPECT_EQ(3, store.Requests().get);
 }
@@ -145,7 +151,9 @@ TEST(ObjectStoreIndexTest, prefetched_term_blocks_serve_the_lookups) {
   }
   const auto restarted = dir.Reopen();
   const auto reader = restarted.Read();
-  reader.Open();
+  for (const auto& segment : reader) {
+    ASSERT_NE(nullptr, segment.Field(tests::FieldIdFor("name")));
+  }
   DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
   store.ResetRequests();
 
@@ -155,7 +163,7 @@ TEST(ObjectStoreIndexTest, prefetched_term_blocks_serve_the_lookups) {
   *filter.mutable_field_id() = tests::FieldIdFor("name");
   filter.mutable_options()->term = term;
   for (const auto& segment : reader) {
-    EXPECT_TRUE(filter.Prefetch(segment));
+    EXPECT_TRUE(filter.Prefetch(segment, false));
   }
   AwaitGets(store, 3);
   ASSERT_EQ(3, store.Requests().get);
@@ -164,9 +172,211 @@ TEST(ObjectStoreIndexTest, prefetched_term_blocks_serve_the_lookups) {
     const auto* terms = segment.Field(tests::FieldIdFor("name"));
     ASSERT_NE(nullptr, terms);
     EXPECT_EQ(1, terms->Lookup(term).docs_count);
-    EXPECT_FALSE(filter.Prefetch(segment));
+    EXPECT_FALSE(filter.Prefetch(segment, false));
   }
   EXPECT_EQ(3, store.Requests().get);
+}
+
+irs::bytes_view Bytes(std::string_view text) noexcept {
+  return irs::ViewCast<irs::byte_type>(text);
+}
+
+TEST(ObjectStoreIndexTest, a_prefetched_range_serves_the_lookups_of_its_terms) {
+  constexpr size_t kNames = 30000;
+  constexpr irs::field_id kName = 1;
+  auto& store = tests::ObjectStore();
+  const tests::IndexDir dir{Db(), Root()};
+  std::vector<std::string> names;
+  names.reserve(kNames);
+  for (uint64_t i = 0; i != kNames; ++i) {
+    names.emplace_back(absl::StrCat(
+      "name-", absl::Hex(i * 0x9E3779B97F4A7C15ULL, absl::kZeroPad16)));
+  }
+  {
+    auto writer = dir.Session();
+    for (const auto& name : names) {
+      tests::StringField field{"name", name};
+      field.id = kName;
+      ASSERT_TRUE(tests::InsertFields(writer.Insert(), &field, &field + 1));
+    }
+    dir.Commit(writer);
+  }
+  const auto reader = dir.Reopen().Read();
+  ASSERT_EQ(1, reader.size());
+  const auto* terms = reader[0].Field(kName);
+  ASSERT_NE(nullptr, terms);
+  DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
+  store.ResetRequests();
+
+  EXPECT_FALSE(terms->PrefetchRange(Bytes("nb"), {}));
+  EXPECT_FALSE(terms->PrefetchRange(Bytes("a"), Bytes("name-")));
+  EXPECT_EQ(0, store.Requests().get);
+
+  const auto from = Bytes("name-4");
+  const auto to = Bytes("name-c");
+  EXPECT_TRUE(terms->PrefetchRange(from, to));
+  for (const auto& name : names) {
+    if (from <= Bytes(name) && Bytes(name) < to) {
+      EXPECT_EQ(1, terms->Lookup(Bytes(name)).docs_count);
+    }
+  }
+  EXPECT_EQ(1, store.Requests().get);
+  EXPECT_FALSE(terms->PrefetchRange(from, to));
+  EXPECT_TRUE(terms->PrefetchRange(from, {}));
+}
+
+constexpr irs::field_id kDocument = 7;
+constexpr size_t kDocuments = 5;
+
+void WriteDocuments(const tests::IndexDir& dir,
+                    const std::vector<std::string_view>& keys) {
+  for (size_t segment = 0; segment != kDocuments; ++segment) {
+    auto session = dir.Session();
+    {
+      const auto rows = session.Insert(2);
+      auto& paths = rows.Paths();
+      for (const auto key : keys) {
+        const auto field =
+          irs::PathFieldOf(paths.Member(paths.Root(kDocument), key));
+        ASSERT_TRUE(rows.WithField(
+          field, irs::JsonLayout::kStrings, irs::IndexFeatures::None,
+          [&](irs::FieldInverter& inverter) {
+            return inverter.InvertKeywords([&](auto&& emit) {
+              emit(duckdb::string_t{"apple"}, rows.DocId());
+              emit(duckdb::string_t{"melon"}, rows.DocId() + 1);
+            });
+          }));
+      }
+    }
+    dir.Commit(session);
+  }
+}
+
+irs::FieldRef Key(std::string_view key) {
+  irs::FieldRef field{.id = kDocument};
+  irs::AppendKeyStep(field.path, key);
+  return field;
+}
+
+irs::FieldRef EveryKey() {
+  irs::FieldRef field{.id = kDocument};
+  irs::AppendDescendantStep(field.path);
+  return field;
+}
+
+template<typename Filter>
+Filter Over(const irs::FieldRef& field) {
+  Filter filter;
+  *filter.mutable_field() = field;
+  *filter.mutable_dict() = irs::JsonLayout::kStrings;
+  filter.mutable_options()->term = Bytes("apple");
+  return filter;
+}
+
+class ColdDocumentsTest : public ::testing::Test {
+ protected:
+  void Open(const std::vector<std::string_view>& keys) {
+    WriteDocuments(_dir, keys);
+    _reader = _dir.Reopen().Read();
+    ASSERT_EQ(kDocuments, _reader.size());
+    _reader.Open();
+    DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
+    _store.ResetRequests();
+  }
+
+  void ExpectTwoReadsPerSegment(const irs::Filter& filter) const {
+    EXPECT_TRUE(filter.Prefetch(_reader[0], false));
+    EXPECT_FALSE(filter.Prefetch(_reader[0], true));
+    EXPECT_EQ(2, _store.Requests().get);
+    EXPECT_FALSE(filter.Prefetch(_reader[0], false));
+
+    irs::PrefetchSegments(_reader,
+                          [&](const irs::SegmentView& segment, bool wait) {
+                            return filter.Prefetch(segment, wait);
+                          });
+    EXPECT_EQ(2 * kDocuments, _store.Requests().get);
+    for (const auto& segment : _reader) {
+      EXPECT_FALSE(filter.Prefetch(segment, false));
+      EXPECT_NE(0, filter.PrepareSegment(segment, {})->EstimateMatches());
+    }
+    EXPECT_EQ(2 * kDocuments, _store.Requests().get);
+  }
+
+  irs::SimulatedObjectStore& _store = tests::ObjectStore();
+  tests::Reader _reader;
+
+ private:
+  tests::IndexDir _dir{Db(), Root()};
+};
+
+TEST_F(ColdDocumentsTest, a_key_is_looked_up_before_its_terms_are_read) {
+  Open({"name", "nick"});
+  ExpectTwoReadsPerSegment(Over<irs::ByTerm>(Key("name")));
+}
+
+TEST_F(ColdDocumentsTest, a_key_is_looked_up_ahead_for_every_filter) {
+  Open({"name", "nick"});
+  ExpectTwoReadsPerSegment(Over<irs::ByPrefix>(Key("nick")));
+}
+
+TEST_F(ColdDocumentsTest, two_keys_are_looked_up_together) {
+  Open({"name", "nick"});
+  irs::BooleanFilter both;
+  for (const auto key : {"name", "nick"}) {
+    both.Add(irs::TermClause{.field = Key(key),
+                             .dict = irs::JsonLayout::kStrings,
+                             .term = irs::bstring{Bytes("apple")}},
+             irs::Occur::Must);
+  }
+  ExpectTwoReadsPerSegment(both);
+}
+
+TEST_F(ColdDocumentsTest, two_filters_are_looked_up_together) {
+  Open({"name", "nick"});
+  irs::BooleanFilter both;
+  for (const auto key : {"name", "nick"}) {
+    both.Add(std::make_unique<irs::ByPrefix>(Over<irs::ByPrefix>(Key(key))),
+             irs::Occur::Must);
+  }
+  ExpectTwoReadsPerSegment(both);
+}
+
+TEST_F(ColdDocumentsTest, every_key_is_looked_up_ahead) {
+  Open({"name", "nick", "title"});
+  ExpectTwoReadsPerSegment(Over<irs::ByTerm>(EveryKey()));
+}
+
+TEST_F(ColdDocumentsTest, documents_without_keys_are_asked_for_none) {
+  Open({});
+  const auto named = Over<irs::ByTerm>(Key("name"));
+  const auto every = Over<irs::ByTerm>(EveryKey());
+  for (const auto& segment : _reader) {
+    for (const auto* filter : {&named, &every}) {
+      EXPECT_FALSE(filter->Prefetch(segment, false));
+      EXPECT_FALSE(filter->Prefetch(segment, true));
+      EXPECT_TRUE(
+        irs::QueryBuilder::IsEmpty(*filter->PrepareSegment(segment, {})));
+    }
+  }
+  EXPECT_EQ(0, _store.Requests().get);
+}
+
+TEST_F(ColdDocumentsTest, an_only_key_is_found_in_the_metadata) {
+  Open({"name"});
+  const auto filter = Over<irs::ByTerm>(Key("name"));
+  EXPECT_TRUE(filter.Prefetch(_reader[0], false));
+  AwaitGets(_store, 1);
+  EXPECT_TRUE(filter.Prefetch(_reader[0], true));
+  AwaitGets(_store, 2);
+  EXPECT_EQ(1, filter.Reader(_reader[0])->Lookup(Bytes("apple")).docs_count);
+  EXPECT_EQ(2, _store.Requests().get);
+}
+
+TEST(ObjectStoreIndexTest, no_segment_is_asked_for_nothing) {
+  irs::PrefetchSegments({}, [](const irs::SegmentView&, bool) {
+    ADD_FAILURE();
+    return true;
+  });
 }
 
 TEST(ObjectStoreIndexTest, norms_are_read_when_first_scored) {

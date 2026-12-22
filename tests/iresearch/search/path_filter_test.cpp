@@ -663,7 +663,7 @@ TEST_F(PathFilterTest, PrefetchesNothingOfAnAbsentPath) {
     irs::TermClause{
       .field = kName, .dict = kStrings, .term = irs::bstring{Bytes("apple")}},
     irs::Occur::Must);
-  EXPECT_FALSE(filter.Prefetch(Segments()[2]));
+  EXPECT_FALSE(filter.Prefetch(Segments()[2], false));
 }
 
 TEST_F(PathFilterTest, ATermIsFoundUnderEachSegmentsPathField) {
@@ -756,8 +756,8 @@ TEST_F(PathFilterTest, TheConditionOfCandidatesIsOptimizedAndPrefetched) {
   const auto filter =
     Candidates({irs::DictMember::Strings}, Term(kName, "apple"));
   for (const auto& segment : Segments()) {
-    EXPECT_EQ(Term(kName, "apple")->Prefetch(segment),
-              filter->Prefetch(segment));
+    EXPECT_EQ(Term(kName, "apple")->Prefetch(segment, false),
+              filter->Prefetch(segment, false));
   }
 }
 
@@ -985,8 +985,8 @@ TEST_F(EveryPathTest, WordsMeetAcrossStringsAndAPhraseStaysInOne) {
   phrase->mutable_options()->push_back<irs::ByTermOptions>().term =
     Bytes("brown");
   for (const auto& segment : Segments()) {
-    EXPECT_EQ(Term(kName, "quick")->Prefetch(segment),
-              phrase->Prefetch(segment));
+    EXPECT_EQ(Term(kName, "quick")->Prefetch(segment, false),
+              phrase->Prefetch(segment, false));
   }
   EXPECT_EQ(in_one_string, Matches(std::move(phrase)));
   auto ngrams = Over<irs::ByNGramSimilarity>(kEveryPath, kElements);

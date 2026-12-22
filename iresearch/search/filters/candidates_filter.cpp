@@ -58,8 +58,8 @@ QueryBuilder::ptr Candidates::PrepareSegment(const SegmentView& segment,
   return ByTerm::PrepareSegment(segment, ctx, present, kSlotTerm);
 }
 
-bool Candidates::Prefetch(const SegmentView& segment) const {
-  return options().condition->Prefetch(segment);
+bool Candidates::Prefetch(const SegmentView& segment, bool wait) const {
+  return options().condition->Prefetch(segment, wait);
 }
 
 }  // namespace irs

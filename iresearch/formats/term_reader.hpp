@@ -98,6 +98,10 @@ struct TermReader {
 
   virtual bool Prefetch(bytes_view term) const { return false; }
 
+  virtual bool PrefetchRange(bytes_view from, bytes_view to) const {
+    return false;
+  }
+
   virtual void LookupBatch(size_t count, TermAt term,
                            FoundTerm found) const = 0;
 

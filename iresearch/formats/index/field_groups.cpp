@@ -164,11 +164,19 @@ FieldGroupsMeta ReadFieldGroupsMeta(duckdb::BinaryDeserializer& in) {
   return meta;
 }
 
-void StoredGroups::Read(size_t group, format_utils::MetaReader read) const {
+duckdb::FileRange StoredGroups::RangeOf(size_t group) const noexcept {
   SDB_ASSERT(group < _ends.size());
   const auto begin = group == 0 ? 0 : _ends[group - 1];
-  const auto offset = _offset + begin;
-  const auto size = _ends[group] - begin;
+  return {.offset = _offset + begin, .size = _ends[group] - begin};
+}
+
+bool StoredGroups::Prefetch(size_t group) const noexcept {
+  const auto [offset, size] = RangeOf(group);
+  return _file->Hint(offset, size);
+}
+
+void StoredGroups::Read(size_t group, format_utils::MetaReader read) const {
+  const auto [offset, size] = RangeOf(group);
   _file->Hint(offset, size);
   const auto pin = _file->Pin(offset, size);
   const std::string_view bytes{reinterpret_cast<const char*>(pin.Ptr()), size};

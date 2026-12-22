@@ -100,6 +100,10 @@ class Segment {
     return Reader().Fields(field);
   }
   const TermReader* Field(field_id field, DictRef dict = {}) const;
+  bool PrefetchField(field_id field) const {
+    return Reader().PrefetchField(field);
+  }
+  bool PrefetchPaths(field_id root, bytes_view prefix) const;
   field_id PathField(field_id root, bytes_view path) const;
   void VisitPathFields(
     field_id root, bytes_view prefix,

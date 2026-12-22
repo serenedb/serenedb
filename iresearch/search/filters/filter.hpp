@@ -223,7 +223,9 @@ class Filter {
   virtual QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const = 0;
 
-  virtual bool Prefetch(const SegmentView& segment) const { return false; }
+  virtual bool Prefetch(const SegmentView& segment, bool wait) const {
+    return false;
+  }
 
   const Scorer* GetScorer() const noexcept { return _scorer; }
 
@@ -349,6 +351,10 @@ class FilterWithField : public FilterWithOptions<Options> {
 
   const TermReader* Reader(const SegmentView& segment) const {
     return segment.Field(ResolveField(segment, _field), _dict);
+  }
+
+  bool Prefetch(const SegmentView& segment, bool wait) const override {
+    return PrefetchFields(segment, _field, wait);
   }
 
   void ExplainStats(const PrepareCollector* collector,

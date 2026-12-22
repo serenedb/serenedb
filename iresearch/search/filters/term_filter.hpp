@@ -60,7 +60,7 @@ class ByTerm : public FilterWithField<ByTermOptions> {
                                           const TermReader* reader,
                                           const bytes_view term);
 
-  bool Prefetch(const SegmentView& segment) const final;
+  bool Prefetch(const SegmentView& segment, bool wait) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,

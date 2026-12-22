@@ -94,6 +94,9 @@ class SegmentReader final {
 
   const irs::FieldIds& FieldIds() const noexcept { return _fields.Ids(); }
   std::span<const TermReader* const> Fields(field_id field) const;
+  bool PrefetchField(field_id field) const noexcept {
+    return _fields.Prefetch(field);
+  }
   const HnswIndex* Hnsw(field_id field) const noexcept;
   const CentroidsTree* Centroids(field_id field) const noexcept;
   const PostingsReader& Postings() const noexcept { return _postings; }

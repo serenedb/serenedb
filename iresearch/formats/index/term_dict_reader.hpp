@@ -74,6 +74,7 @@ class TermReaderImpl final : public TermReader {
   void VisitRecords(RecordVisitor visit) const final;
 
   bool Prefetch(bytes_view term) const final;
+  bool PrefetchRange(bytes_view from, bytes_view to) const final;
   PostingsHandles Handles() const noexcept final;
 
   const FieldMeta& meta() const noexcept final { return _meta; }
@@ -110,6 +111,7 @@ class TermReaderImpl final : public TermReader {
 
  private:
   bool Excludes(bytes_view term) const noexcept;
+  bool PrefetchBlocks(uint32_t begin, uint32_t end) const noexcept;
   const byte_type* PinBlock(size_t block, PinnedRange& pinned) const;
 
   const SegmentReader* _owner;

@@ -21,6 +21,7 @@
 #include "search/store_version.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 
 #include <algorithm>
 #include <bit>
@@ -30,6 +31,7 @@
 #include <iresearch/common/types/hyperloglog.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/search/filters/resolve_field.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/storage/statistics/string_stats.hpp>
 #include <iresearch/utils/parallel_for.hpp>
@@ -57,6 +59,16 @@ uint64_t DistinctOfOverlapping(uint64_t terms, uint64_t docs, uint64_t sum) {
     (occupied(mid) < distinct ? low : high) = mid;
   }
   return static_cast<uint64_t>(std::llround(high));
+}
+
+void VisitColumnFields(const irs::SegmentView& segment,
+                       absl::FunctionRef<void(irs::field_id)> visit) {
+  for (const auto id : segment.FieldIds()) {
+    if (id >= irs::field_limits::kFirstPath) {
+      break;
+    }
+    visit(id);
+  }
 }
 
 bool Opened(const irs::SegmentView& segment) noexcept {
@@ -433,6 +445,13 @@ StoreVersion::Columns StoreVersion::BuildColumns() const {
 
 StoreVersion::Terms StoreVersion::BuildTerms() const {
   Open();
+  irs::PrefetchSegments(_views, [](const irs::SegmentView& view, bool) {
+    bool fetching = false;
+    VisitColumnFields(view, [&](irs::field_id id) {
+      fetching |= view.Base().PrefetchField(id);
+    });
+    return fetching;
+  });
   Terms terms;
   for (const auto& view : _views) {
     AddTerms(terms, view, /*keep_sorted=*/false);
@@ -459,10 +478,7 @@ void StoreVersion::LoadStats() const {
 
 void StoreVersion::AddTerms(Terms& terms, const irs::SegmentView& segment,
                             bool keep_sorted) {
-  for (const auto id : segment.FieldIds()) {
-    if (id >= irs::field_limits::kFirstPath) {
-      break;
-    }
+  VisitColumnFields(segment, [&](irs::field_id id) {
     for (const auto* field : segment.Fields(id)) {
       if (field->size() == 0) {
         continue;
@@ -481,14 +497,11 @@ void StoreVersion::AddTerms(Terms& terms, const irs::SegmentView& segment,
         segments.push_back(added);
       }
     }
-  }
+  });
 }
 
 void StoreVersion::RemoveTerms(Terms& terms, const irs::SegmentView& segment) {
-  for (const auto id : segment.FieldIds()) {
-    if (id >= irs::field_limits::kFirstPath) {
-      break;
-    }
+  VisitColumnFields(segment, [&](irs::field_id id) {
     for (const auto* field : segment.Fields(id)) {
       if (field->size() == 0) {
         continue;
@@ -503,7 +516,7 @@ void StoreVersion::RemoveTerms(Terms& terms, const irs::SegmentView& segment) {
         terms.erase(it);
       }
     }
-  }
+  });
 }
 
 void StoreVersion::AddColumns(Columns& columns,

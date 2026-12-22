@@ -173,7 +173,8 @@ id
 600100
 600200
 
-# Pieces of half a megabyte: batches larger than a piece, and many tiny batches.
+# Segments of a megabyte: every thread writes many of them, from the batches of
+# a function and from those of a CTE.
 
 statement ok
 CREATE TABLE siw_pieces (id BIGINT, v TEXT) WITH (compaction_interval = 0, segment_memory_max = 1048576);
@@ -221,6 +222,26 @@ ORDER BY v;
 v	n	misplaced
 even	200000	0
 odd	200000	0
+
+# So does INSERT OR REPLACE.
+
+statement ok
+INSERT OR REPLACE INTO siw_keyed SELECT i, 'replaced' FROM range(300000, 700000) t(i);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_keyed WHERE id >= 400000);
+----
+n	misplaced
+300000	0
+
+query
+SELECT v, count(*) AS n FROM siw_keyed GROUP BY v ORDER BY v;
+----
+v	n
+even	150000
+odd	150000
+replaced	400000
 
 # A table with a sort key holds the order of its key.
 

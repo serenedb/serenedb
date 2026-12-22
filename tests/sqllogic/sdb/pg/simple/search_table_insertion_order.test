@@ -80,6 +80,43 @@ FROM (SELECT i, row_number() OVER () - 1 AS line FROM read_csv('${__TEST_DIR__}/
 n	misplaced
 1000000	0
 
+# A filtered LIMIT and a COPY take the row groups of the table by their number.
+# With the option off they take the rows as they come.
+
+query
+EXPLAIN (FORMAT compact) SELECT i FROM sio WHERE i % 1000 = 7 LIMIT 3 OFFSET 2500;
+----
+QUERY PLAN
+LIMIT (est=0) Limit: 3; Offset: 2500
+  IRESEARCH_SCAN (est=1) Table: sio; Projections: i; Column Filter: ((i % 1000) = 7)
+
+query
+EXPLAIN (FORMAT compact) COPY sio TO '${__TEST_DIR__}/unused.parquet' (FORMAT parquet);
+----
+QUERY PLAN
+BATCH_COPY_TO_FILE FORMAT: PARQUET
+  IRESEARCH_SCAN (est=3000000) Table: sio; Projections: i
+
+statement ok
+SET SESSION preserve_insertion_order = false;
+
+query
+EXPLAIN (FORMAT compact) SELECT i FROM sio WHERE i % 1000 = 7 LIMIT 3 OFFSET 2500;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 3; Offset: 2500
+  IRESEARCH_SCAN (est=1) Table: sio; Projections: i; Column Filter: ((i % 1000) = 7)
+
+query
+EXPLAIN (FORMAT compact) COPY sio TO '${__TEST_DIR__}/unused.parquet' (FORMAT parquet);
+----
+QUERY PLAN
+COPY_TO_FILE FORMAT: PARQUET
+  IRESEARCH_SCAN (est=3000000) Table: sio; Projections: i
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # From another table, through a filter that keeps one row in a thousand of most
 # batches and every row of the last ones.
 

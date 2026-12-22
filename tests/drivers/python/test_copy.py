@@ -739,19 +739,54 @@ def test_copy_to_stdout_rows(conn: psycopg.Connection, table_name: str,
         ) as cp:
             cp.set_types(["int8"])
             assert list(cp.rows()) == []
+        cur.execute("SET SESSION preserve_insertion_order = true")
         cur.execute(f'CREATE TABLE public."{table_name}" AS '
                     f"SELECT i::BIGINT AS i FROM range(500000) t(i)")
         try:
-            for preserve in ("true", "false"):
+            for preserve in (True, False):
                 cur.execute(
                     f"SET SESSION preserve_insertion_order = {preserve}")
                 with cur.copy(
                     f'COPY public."{table_name}" TO STDOUT (FORMAT {fmt})'
                 ) as cp:
                     cp.set_types(["int8"])
-                    assert sorted(row[0] for row in cp.rows()) == list(
-                        range(500000))
+                    rows = [row[0] for row in cp.rows()]
+                assert (rows if preserve else sorted(rows)) == list(
+                    range(500000))
         finally:
+            _drop(conn, table_name)
+
+
+@pytest.mark.parametrize("fmt", ["TEXT", "CSV", "BINARY", "JSON"])
+def test_copy_from_stdin_in_order(conn: psycopg.Connection, table_name: str,
+                                  fmt: str) -> None:
+    count = 500_000
+    line = {"TEXT": "{0}\tvalue {0}\n", "CSV": "{0},value {0}\n",
+            "JSON": '{{"i": {0}, "v": "value {0}"}}\n'}.get(fmt)
+    with conn.cursor() as cur:
+        cur.execute(f'CREATE TABLE public."{table_name}" (i BIGINT, v TEXT)')
+        try:
+            cur.execute("SET SESSION preserve_insertion_order = true")
+            with cur.copy(
+                f'COPY public."{table_name}" FROM STDIN (FORMAT {fmt})'
+            ) as cp:
+                if line is None:
+                    cp.set_types(["int8", "text"])
+                    for i in range(count):
+                        cp.write_row((i, f"value {i}"))
+                else:
+                    for begin in range(0, count, 10_000):
+                        cp.write("".join(
+                            line.format(i) for i in range(begin,
+                                                          begin + 10_000)))
+            cur.execute(
+                "SELECT count(*), count(*) FILTER (WHERE prev >= i), "
+                "count(*) FILTER (WHERE v <> 'value ' || i) FROM ("
+                "SELECT i, v, lag(i) OVER (ORDER BY rowid) AS prev "
+                f'FROM public."{table_name}")')
+            assert cur.fetchone() == (count, 0, 0)
+        finally:
+            cur.execute("SET SESSION preserve_insertion_order = false")
             _drop(conn, table_name)
 
 

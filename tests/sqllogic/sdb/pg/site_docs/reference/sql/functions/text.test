@@ -945,6 +945,14 @@ SELECT hamming('serene', 'serine') AS result;
 result
 1
 
+# DOCS_TEST: hamming_bits
+# DOCS_TEST_BODY
+query
+SELECT hamming('1010'::BIT, '1001'::BIT) AS result;
+----
+result
+2
+
 # DOCS_TEST: jaccard
 # DOCS_TEST_BODY
 query
@@ -952,6 +960,14 @@ SELECT jaccard('serene', 'serine') AS result;
 ----
 result
 0.8
+
+# DOCS_TEST: jaccard_bits
+# DOCS_TEST_BODY
+query
+SELECT jaccard('1010'::BIT, '1000'::BIT) AS result;
+----
+result
+0.5
 
 # DOCS_TEST: jaro_similarity
 # DOCS_TEST_BODY
@@ -976,6 +992,15 @@ SELECT levenshtein('serene', 'serenedb') AS result;
 ----
 result
 2
+
+# DOCS_TEST: levenshtein_bytes
+# DOCS_TEST_BODY
+query
+SELECT levenshtein('é', 'e') AS characters,
+       levenshtein(encode('é'), encode('e')) AS bytes;
+----
+characters	bytes
+1	2
 
 # DOCS_TEST: md5_number
 # DOCS_TEST_RAW

@@ -25,14 +25,14 @@ db error: ERROR: canceling statement due to statement timeout
 
 connection timed
 statement error
-SELECT levenshtein(repeat('a', 300000), repeat('b', 300000)) AS n
+SELECT levenshtein(repeat('a', 1000000), repeat('b', 1000000)) AS n
 ----
 db error: ERROR: canceling statement due to statement timeout
 
 
 connection timed
 statement error
-SELECT damerau_levenshtein(repeat('a', 10000), repeat('b', 10000)) AS n
+SELECT damerau_levenshtein(repeat('a', 1000000), repeat('b', 1000000)) AS n
 ----
 db error: ERROR: canceling statement due to statement timeout
 

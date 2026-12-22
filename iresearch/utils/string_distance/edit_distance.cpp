@@ -1,0 +1,778 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <span>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/string_distance.hpp"
+#include "iresearch/utils/string_distance/lanes.hpp"
+#include "iresearch/utils/string_distance/pattern_index.hpp"
+#include "iresearch/utils/string_distance/units.hpp"
+
+#pragma clang diagnostic ignored "-Wpsabi"
+
+namespace irs {
+namespace string_distance {
+namespace {
+
+template<typename V>
+constexpr uint32_t kTopBit = [] {
+  if constexpr (std::is_integral_v<V>) {
+    return 8 * sizeof(V) - 1;
+  } else {
+    return 8 * sizeof(simd::Element<V>) - 1;
+  }
+}();
+
+template<typename V>
+IRS_FORCE_INLINE V SubtractBorrow(const V& a, const V& b, V& borrow) noexcept {
+  if constexpr (std::is_integral_v<V>) {
+    unsigned long long out;
+    const V difference = __builtin_subcll(a, b, borrow, &out);
+    borrow = out;
+    return difference;
+  } else {
+    const V difference = a - b - borrow;
+    borrow = (AndNot(a, b) | AndNot(a ^ b, difference)) >> kTopBit<V>;
+    return difference;
+  }
+}
+
+template<typename V>
+struct Deltas {
+  V no_rise{};
+  V fall{};
+};
+
+template<typename V>
+struct DeltasCarry {
+  V rise = V{} + 1;
+  V fall{};
+};
+
+template<typename V>
+struct Horizontal {
+  V zero_diagonal;
+  V rise;
+};
+
+template<typename V>
+IRS_FORCE_INLINE Horizontal<V> Advance(Deltas<V>& vertical, const V& match,
+                                       DeltasCarry<V>& carry) noexcept {
+  const V match_or_fall = match | vertical.fall;
+  const V start = match | carry.fall;
+  const V zero =
+    ((vertical.no_rise - AndNot(vertical.no_rise, start)) ^ vertical.no_rise) |
+    start;
+  const V rise = vertical.fall | AndNot(zero, vertical.no_rise);
+  const V fall = AndNot(vertical.no_rise, zero);
+  const V rise_in = (rise << 1) | carry.rise;
+  const V fall_in = (fall << 1) | carry.fall;
+  carry = {rise >> kTopBit<V>, fall >> kTopBit<V>};
+  vertical.no_rise = AndNot(fall_in, match_or_fall | rise_in);
+  vertical.fall = rise_in & match_or_fall;
+  return {zero, rise};
+}
+
+struct CountsDeltas {
+  template<typename V>
+  IRS_FORCE_INLINE static V Count(const Deltas<V>& vertical,
+                                  const V& rows) noexcept {
+    return __builtin_elementwise_popcount(AndNot(vertical.no_rise, rows)) +
+           static_cast<uint8_t>(kWordBits) -
+           __builtin_elementwise_popcount(vertical.fall & rows);
+  }
+
+  IRS_FORCE_INLINE static uint64_t Distance(size_t, size_t text, uint64_t count,
+                                            size_t words) noexcept {
+    return text + count - kWordBits * words;
+  }
+};
+
+struct Levenshtein : CountsDeltas {
+  template<typename V>
+  struct State {
+    Deltas<V> vertical;
+  };
+
+  template<typename V>
+  struct Carry {
+    DeltasCarry<V> deltas;
+  };
+
+  template<typename V>
+  IRS_FORCE_INLINE static void Step(State<V>& state, const V& match, const V&,
+                                    Carry<V>& carry) noexcept {
+    Advance(state.vertical, match, carry.deltas);
+  }
+};
+
+struct Damerau : CountsDeltas {
+  template<typename V>
+  struct State {
+    Deltas<V> vertical;
+    V match{};
+    V swapped{};
+    V awaiting{};
+  };
+
+  template<typename V>
+  struct Carry {
+    DeltasCarry<V> deltas;
+    V blocked{};
+    V opened{};
+    V completed{};
+  };
+
+  template<typename V>
+  IRS_FORCE_INLINE static void Step(State<V>& state, const V& match,
+                                    const V& next, Carry<V>& carry) noexcept {
+    const V opened = AndNot(state.swapped, match);
+    const V busy = state.vertical.no_rise | state.match | match;
+    const V after_deletions =
+      AndNot(SubtractBorrow(busy, (opened << 1) | carry.opened, carry.blocked),
+             state.match);
+    const V completed = state.awaiting & match;
+    const V swapped = after_deletions | (completed << 1) | carry.completed;
+    carry.opened = opened >> kTopBit<V>;
+    carry.completed = completed >> kTopBit<V>;
+    const auto [zero, rise] =
+      Advance(state.vertical, match | swapped, carry.deltas);
+    state.awaiting = AndNot(swapped, (match >> 1) | (next << kTopBit<V>)) |
+                     (state.awaiting & rise);
+    state.match = match;
+    state.swapped = swapped;
+  }
+};
+
+struct Alignment : CountsDeltas {
+  template<typename V>
+  struct State {
+    Deltas<V> vertical;
+    V match{};
+    V diagonal_rise{};
+  };
+
+  template<typename V>
+  struct Carry {
+    DeltasCarry<V> deltas;
+    V opened{};
+  };
+
+  template<typename V>
+  IRS_FORCE_INLINE static void Step(State<V>& state, const V& match, const V&,
+                                    Carry<V>& carry) noexcept {
+    const V opened = state.diagonal_rise & match;
+    const V swapped = ((opened << 1) | carry.opened) & state.match;
+    const V fall = state.vertical.fall;
+    carry.opened = opened >> kTopBit<V>;
+    const auto [zero, rise] =
+      Advance(state.vertical, match | swapped, carry.deltas);
+    state.diagonal_rise = ~(zero | fall);
+    state.match = match;
+  }
+};
+
+struct Subsequence {
+  template<typename V>
+  struct State {
+    V vertical{};
+  };
+
+  template<typename V>
+  struct Carry {
+    V borrow{};
+  };
+
+  template<typename V>
+  IRS_FORCE_INLINE static void Step(State<V>& state, const V& match, const V&,
+                                    Carry<V>& carry) noexcept {
+    const V common = state.vertical;
+    state.vertical =
+      SubtractBorrow(common, AndNot(common, match), carry.borrow) &
+      (common | match);
+  }
+
+  template<typename V>
+  IRS_FORCE_INLINE static V Count(const V& common, const V& rows) noexcept {
+    return __builtin_elementwise_popcount(common & rows);
+  }
+
+  IRS_FORCE_INLINE static uint64_t Distance(size_t pattern, size_t text,
+                                            uint64_t count, size_t) noexcept {
+    return pattern + text - 2 * count;
+  }
+};
+
+template<typename F>
+decltype(auto) WithCore(EditMetric metric, F&& f) {
+  return Resolve(metric, [&]<EditMetric kMetric> -> decltype(auto) {
+    if constexpr (kMetric == EditMetric::Levenshtein) {
+      return f.template operator()<Levenshtein>();
+    } else if constexpr (kMetric == EditMetric::DamerauLevenshtein) {
+      return f.template operator()<Damerau>();
+    } else if constexpr (kMetric == EditMetric::OptimalAlignment) {
+      return f.template operator()<Alignment>();
+    } else {
+      return f.template operator()<Subsequence>();
+    }
+  });
+}
+
+template<typename Core, Isa kIsa, size_t kBytes, typename Pattern>
+IRS_FORCE_INLINE void StepLanes(const Pattern& pattern, LaneGroup& group,
+                                Bytes* buffer, uint32_t* counts,
+                                InterruptBudget& budget) {
+  constexpr bool kMany = kBytes == kManyWords;
+  using Word = WordOf<kMany ? kWordChunks : kBytes>;
+  using V = LaneVec<Word>;
+  using State = typename Core::template State<V>;
+  using Members = std::array<V, sizeof(State) / sizeof(V)>;
+  constexpr size_t kParts = sizeof(Word);
+  using States = std::array<State, kParts>;
+  const size_t words =
+    kMany ? (group.longest_pattern + kWordBits - 1) / kWordBits : 1;
+  States single;
+  States* states = &single;
+  if constexpr (kMany) {
+    states = reinterpret_cast<States*>(buffer);
+  }
+  std::fill_n(states, words, States{});
+  using Match = Compiled<kIsa, Pattern::template Match<Word>>;
+  ForEachUnit<kIsa>(
+    group, words, budget,
+    [&]<bool kAll>(const Bytes* unit, const Bytes& active) IRS_FORCE_INLINE {
+      LaneWords<Word> keep;
+      if constexpr (!kAll) {
+        std::array<Bytes, kParts> bytes;
+        bytes.fill(active);
+        keep = Widen<Word>(bytes.data());
+      }
+      std::array<typename Core::template Carry<V>, kParts> carries;
+      LaneWords<Word> match;
+      Match::Run(pattern, unit, 0, match);
+      for (size_t word = 0; word < words; ++word) {
+        LaneWords<Word> next{};
+        if (word + 1 < words) {
+          Match::Run(pattern, unit, word + 1, next);
+        }
+        for (size_t part = 0; part < kParts; ++part) {
+          State& state = states[word][part];
+          const auto from = std::bit_cast<Members>(state);
+          Core::Step(state, match[part], next[part], carries[part]);
+          if constexpr (!kAll) {
+            auto to = std::bit_cast<Members>(state);
+            for (size_t i = 0; i < to.size(); ++i) {
+              to[i] = (to[i] & keep[part]) | AndNot(keep[part], from[i]);
+            }
+            state = std::bit_cast<State>(to);
+          }
+        }
+        match = next;
+      }
+    });
+  std::fill_n(counts, kLanes, 0);
+  for (size_t word = 0; word < words; ++word) {
+    const auto rows =
+      LowRows<Word>(Remaining(group.pattern_size, word * kWordBits, kWordBits));
+    LaneWords<Word> parts;
+    for (size_t part = 0; part < kParts; ++part) {
+      parts[part] = Core::Count(states[word][part].vertical, rows[part]);
+    }
+    std::array<uint8_t, kLanes> stored;
+    simd::Store(stored.data(), Narrow<Word>(parts));
+    for (size_t lane = 0; lane < kLanes; ++lane) {
+      counts[lane] += stored[lane];
+    }
+  }
+}
+
+template<size_t... kCounts>
+struct CountsAxis : Axis<kCounts...> {
+  static constexpr size_t Of(size_t words) noexcept {
+    return std::bit_floor(
+      std::clamp(words, CountsAxis::kKeys.front(), CountsAxis::kKeys.back()));
+  }
+};
+
+template<Isa kIsa>
+struct ColumnsAxis : CountsAxis<4, 8> {};
+
+template<>
+struct ColumnsAxis<Isa::Avx512> : CountsAxis<4, 8, 16> {};
+
+template<typename Core>
+using WordState = typename Core::template State<uint64_t>;
+
+template<typename Core>
+constexpr size_t kMembers = sizeof(WordState<Core>) / sizeof(uint64_t);
+
+template<typename Core>
+using BlockStates = std::array<uint64_t*, kMembers<Core>>;
+
+template<typename Core>
+IRS_FORCE_INLINE WordState<Core> LoadState(const BlockStates<Core>& states,
+                                           size_t block) noexcept {
+  std::array<uint64_t, kMembers<Core>> members;
+  for (size_t i = 0; i < members.size(); ++i) {
+    members[i] = states[i][block];
+  }
+  return std::bit_cast<WordState<Core>>(members);
+}
+
+template<typename Core>
+void StepColumn(const BlockStates<Core>& states, const uint64_t* matches,
+                size_t first, size_t last) noexcept {
+  typename Core::template Carry<uint64_t> carry;
+  for (size_t block = first; block <= last; ++block) {
+    auto state = LoadState<Core>(states, block);
+    Core::Step(state, matches[block], matches[block + 1], carry);
+    const auto members =
+      std::bit_cast<std::array<uint64_t, kMembers<Core>>>(state);
+    for (size_t i = 0; i < members.size(); ++i) {
+      states[i][block] = members[i];
+    }
+  }
+}
+
+template<typename Core, size_t kCount>
+IRS_FORCE_INLINE void StepColumns(const BlockStates<Core>& states,
+                                  const uint64_t* const* matches, size_t first,
+                                  size_t last) {
+  using V = simd::Vec<uint64_t, kCount>;
+  using State = typename Core::template State<V>;
+  using Carry = typename Core::template Carry<V>;
+  using Members = std::array<V, kMembers<Core>>;
+  using CarryMembers = std::array<V, sizeof(Carry) / sizeof(V)>;
+  constexpr auto kSequence = std::make_index_sequence<kCount>{};
+  const auto diagonal = [&](size_t block) IRS_FORCE_INLINE {
+    return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+      return V{*(matches[kCount - 1 - I] + block - (kCount - 1 - I))...};
+    }(kSequence);
+  };
+  const auto shift_in = [&](const V& lanes, uint64_t next) IRS_FORCE_INLINE {
+    return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+      return __builtin_shufflevector(lanes, V{} + next, (I + 1)...);
+    }(kSequence);
+  };
+  const auto fresh = std::bit_cast<CarryMembers>(Carry{});
+  const auto members = states;
+  Members flow{};
+  Carry carry;
+  V match = diagonal(first);
+  const size_t steps = last - first + kCount;
+  for (size_t step = 0; step < steps; ++step) {
+    const size_t block = first + step;
+    const V next = diagonal(block + 1);
+    for (size_t i = 0; i < flow.size(); ++i) {
+      flow[i] = shift_in(flow[i], members[i][block]);
+    }
+    auto state = std::bit_cast<State>(flow);
+    Core::Step(state, match, next, carry);
+    flow = std::bit_cast<Members>(state);
+    match = next;
+    if (step + 1 < kCount) {
+      const V waiting =
+        simd::Iota<V>() + static_cast<uint64_t>(step + 1) < V{} + kCount;
+      auto lanes = std::bit_cast<CarryMembers>(carry);
+      for (size_t i = 0; i < lanes.size(); ++i) {
+        lanes[i] = (fresh[i] & waiting) | AndNot(waiting, lanes[i]);
+      }
+      carry = std::bit_cast<Carry>(lanes);
+      continue;
+    }
+    for (size_t i = 0; i < flow.size(); ++i) {
+      simd::Store(members[i] + block + 1 - kCount, flow[i]);
+    }
+  }
+  for (uint64_t* member : members) {
+    simd::Store(member + last + 1, V{});
+  }
+}
+
+struct UnitLanesAxis : Axis<size_t{8}, size_t{16}, size_t{32}, size_t{64}> {
+  static constexpr size_t Of(size_t size) noexcept {
+    return std::bit_ceil(std::max(size, size_t{8}));
+  }
+};
+
+template<typename Core>
+class PairRun {
+ public:
+  explicit PairRun(const DistanceContext& context)
+    : _budget{context},
+      _states_buffer{context.allocator},
+      _reached{context.allocator},
+      _rows{context.allocator, context.allocator, context.allocator},
+      _units{context.allocator} {}
+
+  InterruptBudget& Budget() noexcept { return _budget; }
+
+  uint64_t Run(TextUnit unit, std::string_view a, std::string_view b) {
+    StripAffixes(unit, a, b);
+    if (a.empty() || b.empty()) {
+      return CountUnits(unit, a) + CountUnits(unit, b);
+    }
+    return WithUnits(
+      unit, a, b, _units,
+      [&]<typename Unit>(std::span<const Unit> x, std::span<const Unit> y) {
+        return RunUnits(x, y);
+      });
+  }
+
+ private:
+  static constexpr uint64_t kFirstBand = 4 * kWordBits;
+  static constexpr size_t kProbeColumns = 64;
+  static constexpr double kWavesPerRoot = 1.5;
+  static constexpr int64_t kProbeWaves = 8;
+
+  template<typename Unit>
+  uint64_t RunUnits(std::span<const Unit> pattern, std::span<const Unit> text) {
+    if (pattern.size() > text.size()) {
+      std::swap(pattern, text);
+    }
+    if (pattern.empty()) {
+      return text.size();
+    }
+    if (pattern.size() <= kWordBits) {
+      return RunWord(pattern, text);
+    }
+    const uint64_t most = text.size();
+    const size_t gap = text.size() - pattern.size();
+    uint64_t bound = std::min<uint64_t>(most, gap + kFirstBand);
+    if constexpr (std::is_same_v<Core, Levenshtein>) {
+      const auto waves = static_cast<uint64_t>(
+        kWavesPerRoot * std::sqrt(static_cast<double>(text.size())));
+      if (gap <= waves) {
+        const uint64_t estimate = TryWaves(pattern, text, waves);
+        if (estimate <= waves) {
+          return estimate;
+        }
+        if (2 * estimate > most) {
+          bound = std::min(most, std::max(bound, estimate));
+        }
+      }
+    }
+    return RunBlocks(pattern, text, bound, most);
+  }
+
+  template<typename Unit>
+  uint64_t TryWaves(std::span<const Unit> pattern, std::span<const Unit> text,
+                    uint64_t most) {
+    const auto last = static_cast<int64_t>(most);
+    const int64_t gap = std::ssize(text) - std::ssize(pattern);
+    const auto entries = static_cast<size_t>(2 * last + 3);
+    auto* reached = _reached.Reserve<int64_t>(entries);
+    std::fill_n(reached, entries, std::numeric_limits<int32_t>::min());
+    reached += last + 1;
+    reached[0] = -1;
+    for (int64_t edits = 0; edits <= last; ++edits) {
+      const int64_t low = std::max(-edits, gap - (last - edits));
+      const int64_t high = std::min(edits, gap + (last - edits));
+      int64_t left = reached[low - 1];
+      int64_t furthest = 1;
+      size_t equal = 0;
+      for (int64_t diagonal = low; diagonal <= high; ++diagonal) {
+        const int64_t same = reached[diagonal];
+        const int64_t from =
+          std::min(std::max({same + 1, left, reached[diagonal + 1] + 1}),
+                   std::min(std::ssize(pattern), std::ssize(text) - diagonal));
+        const size_t run =
+          CommonPrefix(pattern.subspan(static_cast<size_t>(from)),
+                       text.subspan(static_cast<size_t>(from + diagonal)));
+        const int64_t row = from + static_cast<int64_t>(run);
+        if (diagonal == gap && row == std::ssize(pattern)) {
+          return static_cast<uint64_t>(edits);
+        }
+        reached[diagonal] = row;
+        left = same;
+        furthest = std::max(furthest, row);
+        equal += run;
+      }
+      _budget.Spend(static_cast<size_t>(high - low) + equal / kBlock);
+      if (edits >= kProbeWaves) {
+        const uint64_t estimate =
+          Estimate(static_cast<uint64_t>(edits), 0,
+                   static_cast<size_t>(furthest), pattern.size());
+        if (estimate > 2 * most) {
+          return estimate;
+        }
+      }
+    }
+    return most + 1;
+  }
+
+  template<typename Unit>
+  uint64_t RunBlocks(std::span<const Unit> pattern, std::span<const Unit> text,
+                     uint64_t bound, uint64_t most) {
+    auto& rows = std::get<MatchRows<Unit>>(_rows);
+    rows.Build(text);
+    const uint64_t distance = [&] {
+      if constexpr (std::is_same_v<Core, Levenshtein>) {
+        while (true) {
+          const uint64_t found = TryBand(rows, pattern, bound);
+          if (found <= bound || bound == most) {
+            return found;
+          }
+          bound = std::min(most, std::max(2 * bound, found));
+        }
+      } else {
+        ResetStates(rows.Words());
+        RunColumns(rows, pattern, 0, rows.Words() - 1);
+        return Total(rows, pattern.size(), 0, 0);
+      }
+    }();
+    rows.Clear();
+    return distance;
+  }
+
+  static uint64_t Estimate(uint64_t distance, uint64_t gap, size_t column,
+                           size_t columns) noexcept {
+    const uint64_t edits = std::max(distance, gap) - gap;
+    return gap + edits * columns / column * 9 / 8;
+  }
+
+  template<typename Unit>
+  uint64_t RunWord(std::span<const Unit> pattern, std::span<const Unit> text) {
+    std::array<Unit, kWordBits> padded{};
+    absl::c_copy(pattern, padded.begin());
+    return Resolve<UnitLanesAxis>(pattern.size(), [&]<size_t kUnits> {
+      using Lane = WordOf<sizeof(Unit)>;
+      const auto units = simd::Load<simd::Vec<Lane, kUnits>>(padded.data());
+      WordState<Core> state;
+      for (const Unit unit : text) {
+        typename Core::template Carry<uint64_t> carry;
+        Core::Step(state,
+                   uint64_t{simd::MoveMask(units == static_cast<Lane>(unit))},
+                   uint64_t{0}, carry);
+        _budget.Spend(1);
+      }
+      return Core::Distance(
+        pattern.size(), text.size(),
+        Core::Count(state.vertical,
+                    ~uint64_t{0} >> (kWordBits - pattern.size())),
+        1);
+    });
+  }
+
+  void ResetStates(size_t words) {
+    const size_t stride = words + MatchRows<uint8_t>::kPadWords;
+    auto* data = _states_buffer.Reserve<uint64_t>(_states.size() * stride);
+    std::fill_n(data, _states.size() * stride, 0);
+    for (auto& member : _states) {
+      member = data;
+      data += stride;
+    }
+  }
+
+  template<typename Unit>
+  void RunColumns(MatchRows<Unit>& rows, std::span<const Unit> text,
+                  size_t first, size_t last) {
+    const size_t words = last - first + 1;
+    Resolve<IsaAxis>(HasAvx512(), [&]<Isa kIsa> {
+      using Columns = ColumnsAxis<kIsa>;
+      while (text.size() >= Columns::kKeys.front()) {
+        Resolve<Columns>(std::min(words, text.size()), [&]<size_t kCount> {
+          std::array<const uint64_t*, kCount> matches;
+          for (size_t i = 0; i < kCount; ++i) {
+            matches[i] = rows.Load(text[i], i);
+          }
+          Compiled<kIsa, StepColumns<Core, kCount>>::Run(
+            _states, matches.data(), first, last);
+          _budget.Spend(words * kCount);
+          text = text.subspan(kCount);
+        });
+      }
+    });
+    for (const Unit unit : text) {
+      StepColumn<Core>(_states, rows.Load(unit, 0), first, last);
+      _budget.Spend(words);
+    }
+  }
+
+  template<typename Unit>
+  uint64_t Total(const MatchRows<Unit>& rows, size_t text, size_t first,
+                 uint64_t above) const noexcept {
+    uint64_t count = above;
+    for (size_t block = first; block < rows.Words(); ++block) {
+      const size_t left = rows.Size() - block * kWordBits;
+      count += CountBlock(block, std::min(left, kWordBits));
+    }
+    return Core::Distance(rows.Size(), text, count, rows.Words());
+  }
+
+  uint64_t CountBlock(size_t block, size_t rows) const noexcept {
+    return Core::Count(LoadState<Core>(_states, block).vertical,
+                       ~uint64_t{0} >> (kWordBits - rows));
+  }
+
+  template<typename Unit>
+  uint64_t TryBand(MatchRows<Unit>& rows, std::span<const Unit> text,
+                   uint64_t bound) {
+    const auto size = static_cast<int64_t>(rows.Size());
+    const auto columns = static_cast<int64_t>(text.size());
+    const int64_t shift = columns - size;
+    const int64_t half = (static_cast<int64_t>(bound) - std::abs(shift)) / 2;
+    const int64_t low = std::min<int64_t>(0, shift) - half;
+    const int64_t high = std::max<int64_t>(0, shift) + half;
+    const size_t words = static_cast<size_t>(high - low) / kWordBits + 1;
+    const auto at_once = static_cast<int64_t>(Resolve<IsaAxis>(
+      HasAvx512(),
+      [&]<Isa kIsa> -> size_t { return ColumnsAxis<kIsa>::Of(words); }));
+    ResetStates(rows.Words());
+    size_t first = 0;
+    uint64_t above = 0;
+    int64_t probe = kProbeColumns;
+    for (int64_t column = 0; column < columns;) {
+      const int64_t to = std::min(column + at_once, columns);
+      const auto top =
+        static_cast<size_t>(std::max<int64_t>(0, column - high)) / kWordBits;
+      const auto bottom =
+        static_cast<size_t>(std::min(size, to - low) - 1) / kWordBits;
+      for (; first < top; ++first) {
+        above += CountBlock(first, kWordBits);
+      }
+      RunColumns(rows,
+                 text.subspan(static_cast<size_t>(column),
+                              static_cast<size_t>(to - column)),
+                 first, bottom);
+      column = to;
+      if (column < probe) {
+        continue;
+      }
+      probe = column + kProbeColumns;
+      const int64_t row = column - shift;
+      if (row <= static_cast<int64_t>(first * kWordBits)) {
+        continue;
+      }
+      uint64_t count = above;
+      size_t block = first;
+      for (auto left = static_cast<size_t>(row) - first * kWordBits; left != 0;
+           ++block) {
+        const size_t taken = std::min(left, kWordBits);
+        count += CountBlock(block, taken);
+        left -= taken;
+      }
+      const uint64_t distance =
+        Core::Distance(0, static_cast<size_t>(column), count, block);
+      if (distance > bound) {
+        return std::max(bound + 1,
+                        Estimate(distance, rows.Size() - text.size(),
+                                 static_cast<size_t>(column), text.size()));
+      }
+    }
+    return Total(rows, text.size(), first, above);
+  }
+
+  InterruptBudget _budget;
+  TrackedBuffer _states_buffer;
+  TrackedBuffer _reached;
+  BlockStates<Core> _states;
+  std::tuple<MatchRows<uint8_t>, MatchRows<char16_t>, MatchRows<char32_t>>
+    _rows;
+  UnitBuffers _units;
+};
+
+template<typename Core>
+class EditKernel {
+ public:
+  static constexpr bool kStripsAffixes = true;
+  static constexpr bool kFindsEqual = false;
+  static constexpr size_t kMaxUnits = std::numeric_limits<uint32_t>::max();
+
+  EditKernel(TextUnit unit, int64_t* out, const DistanceContext& context)
+    : _unit{unit}, _out{out}, _pair{context} {}
+
+  void OneEmpty(uint32_t at, size_t units) noexcept {
+    _out[at] = static_cast<int64_t>(units);
+  }
+
+  void BothEqual(uint32_t at) noexcept { _out[at] = 0; }
+
+  void Pair(std::string_view a, std::string_view b, uint32_t at) {
+    _out[at] = static_cast<int64_t>(_pair.Run(_unit, a, b));
+  }
+
+  template<typename Pattern>
+  void Group(const Pattern& pattern, LaneGroup& group) {
+    using State = typename Core::template State<LaneVec<uint64_t>>;
+    const size_t words = (group.longest_pattern + kWordBits - 1) / kWordBits;
+    if (words > 1) {
+      _buffer.resize(words * kWordChunks * sizeof(State) / sizeof(Bytes));
+    }
+    std::array<uint32_t, kLanes> counts;
+    Resolve<IsaAxis>(HasAvx512(), [&]<Isa kIsa> {
+      Resolve<LaneShapeAxis>(group.longest_pattern, [&]<size_t kBytes> {
+        Compiled<kIsa, StepLanes<Core, kIsa, kBytes, Pattern>>::Run(
+          pattern, group, _buffer.data(), counts.data(), _pair.Budget());
+      });
+    });
+    std::array<uint64_t, kLanes> distances;
+    for (size_t lane = 0; lane < kLanes; ++lane) {
+      distances[lane] = Core::Distance(
+        group.pattern_size[lane], group.text_size[lane], counts[lane], words);
+    }
+    for (size_t lane = 0; lane < group.count; ++lane) {
+      _out[group.at[lane]] = static_cast<int64_t>(distances[lane]);
+    }
+  }
+
+ private:
+  TextUnit _unit;
+  int64_t* _out;
+  PairRun<Core> _pair;
+  ScratchVector<Bytes> _buffer;
+};
+
+}  // namespace
+}  // namespace string_distance
+
+uint64_t EditDistance(EditMetric metric, TextUnit unit, std::string_view a,
+                      std::string_view b) {
+  return string_distance::WithCore(metric, [&]<typename Core> {
+    const auto context = string_distance::UncheckedContext();
+    return string_distance::PairRun<Core>{context}.Run(unit, a, b);
+  });
+}
+
+void EditDistances(EditMetric metric, const DistanceBatch& batch,
+                   int64_t* out) {
+  string_distance::WithCore(metric, [&]<typename Core> {
+    string_distance::EditKernel<Core> kernel{batch.unit, out, batch.context};
+    string_distance::LaneRun{kernel, batch}.Run();
+  });
+}
+
+}  // namespace irs

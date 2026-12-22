@@ -141,14 +141,6 @@ public:
 	//! Remove the all chars from chars_to_trim char in the right end of the string
 	DUCKDB_API static void RTrim(std::string &str, std::string_view chars_to_trim);
 
-	//! Get the levenshtein distance from two strings
-	//! The not_equal_penalty is the penalty given when two characters in a string are not equal
-	//! The regular levenshtein distance has a not equal penalty of 1, which means changing a character is as expensive
-	//! as adding or removing one For similarity searches we often want to give extra weight to changing a character For
-	//! example: with an equal penalty of 1, "pg_am" is closer to "depdelay" than "depdelay_minutes"
-	//! with an equal penalty of 3, "depdelay_minutes" is closer to "depdelay" than to "pg_am"
-	DUCKDB_API static idx_t LevenshteinDistance(std::string_view s1, std::string_view s2, idx_t not_equal_penalty = 1);
-
 	//! Returns the similarity score between two strings (edit distance metric - lower is more similar)
 	DUCKDB_API static idx_t SimilarityScore(std::string_view s1, std::string_view s2);
 	//! Returns a normalized similarity rating between 0.0 - 1.0 (higher is more similar)

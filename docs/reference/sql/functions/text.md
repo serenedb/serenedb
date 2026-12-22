@@ -700,6 +700,8 @@ Encodes a URL to a representation using [Percent-Encoding](https://datatracker.i
 
 These functions are used to measure the similarity of two strings using various [similarity measures](https://en.wikipedia.org/wiki/Similarity_measure).
 
+On text they compare characters (Unicode code points), so `é` and `e` are one substitution apart. On two `BLOB` values they compare bytes, and `hamming` and `jaccard` also take two [`BITSTRING`](../types/binary.md) values, of which they compare bits. A string literal, `NULL` or a parameter without a type is read as text, unless the other argument is a `BLOB` or a `BITSTRING`. Values of different types don't mix: cast one of them.
+
 <!-- markdownlint-disable MD056 -->
 
 | Function                                                                                        | Description                                                                                                                                                                                                                                                                                                                                               |
@@ -727,11 +729,19 @@ The Hamming distance between two strings, i.e., the number of positions with dif
 
 <SqlLogicTest id="reference/sql/functions/text/hamming" />
 
+On two bit strings it counts the positions with different bits:
+
+<SqlLogicTest id="reference/sql/functions/text/hamming_bits" />
+
 #### `jaccard(s1, s2)`
 
-The Jaccard similarity between two strings. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1.
+The Jaccard similarity between two strings: the number of distinct characters found in both, divided by the number of distinct characters found in either. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. An empty string is an error.
 
 <SqlLogicTest id="reference/sql/functions/text/jaccard" />
+
+On two bit strings of equal length it divides the number of bits set in both by the number of bits set in either, and returns 0 when no bit is set:
+
+<SqlLogicTest id="reference/sql/functions/text/jaccard_bits" />
 
 #### `jaro_similarity(s1, s2[, score_cutoff])`
 
@@ -750,6 +760,10 @@ The Jaro-Winkler similarity between two strings, compared by characters (Unicode
 The minimum number of single-character edits (insertions, deletions or substitutions) required to change one string to the other. Characters of different cases (e.g., `a` and `A`) are considered different. Alias: `editdist3`.
 
 <SqlLogicTest id="reference/sql/functions/text/levenshtein" />
+
+`é` is one character of two bytes, so the distance between two `BLOB` values can differ from the one between the texts they encode:
+
+<SqlLogicTest id="reference/sql/functions/text/levenshtein_bytes" />
 
 ## Formatters
 

@@ -280,6 +280,16 @@ void GroupBoundFilter::Keep(const duckdb::TupleDataCollection& groups,
   rows = std::move(kept);
 }
 
+bool GroupBoundFilter::KeepsMost(
+  const duckdb::GroupedAggregateHashTable& table) {
+  constexpr size_t kSampled = 256;
+  std::vector<duckdb::data_ptr_t> rows(kSampled);
+  const size_t sampled = table.GroupRows(rows.data(), rows.size());
+  rows.resize(sampled);
+  Keep(*table.GetPartitionedData().GetPartitions()[0], rows);
+  return 2 * rows.size() > sampled;
+}
+
 std::vector<duckdb::data_ptr_t> GroupBoundFilter::RowsOf(
   duckdb::GroupedAggregateHashTable& table) {
   auto rows = table.AllRows();

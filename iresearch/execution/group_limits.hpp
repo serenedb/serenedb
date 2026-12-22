@@ -137,6 +137,7 @@ class GroupBoundFilter {
                 size_t count, duckdb::SelectionVector& sel);
   void Keep(const duckdb::TupleDataCollection& groups,
             std::vector<duckdb::data_ptr_t>& rows);
+  bool KeepsMost(const duckdb::GroupedAggregateHashTable& table);
   std::vector<duckdb::data_ptr_t> RowsOf(
     duckdb::GroupedAggregateHashTable& table);
 

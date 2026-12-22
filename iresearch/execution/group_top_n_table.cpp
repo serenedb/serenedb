@@ -102,10 +102,13 @@ void GroupTopNRun::Sink(DataChunk &groups, DataChunk &payload, const std::vector
 }
 
 void GroupTopNRun::MakeRoom() {
-	auto alive = bounded.Filter().RowsOf(*table);
-	if (2 * alive.size() > table->ResizeThreshold()) {
+	auto &filter = bounded.Filter();
+	if (filter.KeepsMost(*table)) {
 		table->Resize(2 * table->Capacity());
-	} else if (table->GetMaterializedCount() < 2 * table->Capacity()) {
+		return;
+	}
+	auto alive = filter.RowsOf(*table);
+	if (table->GetMaterializedCount() < 2 * table->Capacity()) {
 		table->KeepRows(alive.data(), alive.size());
 	} else if (table->GetAggregateAllocator()->SizeInBytes() == 0) {
 		TupleDataChunkState moved;

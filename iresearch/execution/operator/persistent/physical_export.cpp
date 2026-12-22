@@ -172,7 +172,7 @@ static std::string SequenceSetval(const CreateSequenceInfo &info, const Qualifie
 	} else {
 		value = data.increment > 0 ? data.max_value : data.min_value;
 	}
-	return absl::StrCat("SELECT setval(", SQLString::ToString(name.ToString()), ", ", value, ", ",
+	return absl::StrCat("SELECT setval(", SQLString::ToString(Binder::SequenceText(name)), ", ", value, ", ",
 	                    is_called ? "true" : "false", ");\n");
 }
 

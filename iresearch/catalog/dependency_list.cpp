@@ -71,11 +71,8 @@ LogicalDependency::LogicalDependency(CatalogEntry &entry) {
 	oid = entry.oid;
 }
 
-LogicalDependency::LogicalDependency(optional_ptr<Catalog> catalog_p, CatalogEntryInfo entry_p, Identifier catalog_str)
-    : entry(std::move(entry_p)), catalog(std::move(catalog_str)) {
-	if (catalog_p) {
-		catalog = catalog_p->GetName();
-	}
+LogicalDependency::LogicalDependency(CatalogEntryInfo entry_p, Identifier catalog_p)
+    : entry(std::move(entry_p)), catalog(std::move(catalog_p)) {
 }
 
 void LogicalDependencyList::AddDependency(CatalogEntry &entry) {

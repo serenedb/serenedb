@@ -3,6 +3,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 
 namespace duckdb_shell {
@@ -94,12 +95,13 @@ public:
 		return false;
 	}
 
-	std::vector<duckdb::OpenFileInfo> Glob(const std::string &path, duckdb::FileOpener *opener) override {
+	std::unique_ptr<duckdb::MultiFileList> Glob(const std::string &path,
+	                                            optional_ptr<duckdb::FileOpener> opener) override {
 		std::vector<duckdb::OpenFileInfo> result;
 		if (CanHandleFile(path)) {
 			result.emplace_back(path);
 		}
-		return result;
+		return std::make_unique<duckdb::SimpleMultiFileList>(std::move(result));
 	}
 
 	int64_t GetFileSize(duckdb::FileHandle &handle) override {

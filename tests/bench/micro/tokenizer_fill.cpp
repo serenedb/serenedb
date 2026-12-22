@@ -58,7 +58,9 @@
 #include <string_view>
 #include <vector>
 
+#include "app/embedded.h"
 #include "bound_config.hpp"
+#include "connector/functions/tokenizer_functions.h"
 #include "test_resources.hpp"
 
 namespace {
@@ -813,7 +815,7 @@ std::vector<duckdb::string_t> AsValues(const std::vector<std::string>& corpus) {
 }
 
 struct Binder {
-  duckdb::DuckDB db = tests::NewInstance();
+  duckdb::DuckDB db = sdb::app::NewInstance();
   duckdb::Connection con{db};
 };
 
@@ -1074,17 +1076,21 @@ Tokenizer::ptr MakeDelimiter() {
   return DelimitedTokenizer::Make({","}, tests::MakeCtx());
 }
 
+Tokenizer::ptr MakeBoundSql(irs::analysis::TokenizerOptions options) {
+  return irs::analysis::CreateTokenizer(
+    sdb::connector::BindOptions(BinderContext(), std::move(options),
+                                duckdb::LogicalType::VARCHAR),
+    tests::Cache());
+}
+
 Tokenizer::ptr MakeSql(std::string expression) {
-  return tests::MakeBound(irs::analysis::TokenizerOptions{SqlTokenizer::Options{
-                            .expression = std::move(expression)}},
-                          duckdb::LogicalType::VARCHAR, *gBinder->con.context);
+  return MakeBoundSql(
+    {SqlTokenizer::Options{.expression = std::move(expression)}});
 }
 
 Tokenizer::ptr MakeFilterPredicate(std::string predicate) {
-  return tests::MakeBound(
-    irs::analysis::TokenizerOptions{
-      FilterTokensTokenizer::Options{.predicate = std::move(predicate)}},
-    duckdb::LogicalType::VARCHAR, *gBinder->con.context);
+  return MakeBoundSql(
+    {FilterTokensTokenizer::Options{.predicate = std::move(predicate)}});
 }
 
 Tokenizer::ptr MakeSqlUpper() { return MakeSql("upper(input)"); }
@@ -1497,7 +1503,7 @@ Tokenizer::ptr MakePipelineT2() {
   }
   TokenizerOptions cfg;
   cfg.config = std::move(popts);
-  return tests::MakeBound(cfg, duckdb::LogicalType::VARCHAR, BinderContext());
+  return tests::MakeBound(cfg);
 }
 
 Tokenizer::ptr MakePipelineT2NGram() {

@@ -23,8 +23,6 @@
 #include <filesystem>
 #include <fstream>
 #include <iresearch/analysis/geo_tokenizer.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <utility>
@@ -737,19 +735,6 @@ void AddFilterTokens(std::vector<Spec>& out) {
               .dict = dict,
               .native = WordValues()});
   }
-  for (const auto* predicate :
-       {"input NOT LIKE 'http%'", "length(input) % 2 = 0",
-        "CASE WHEN input = 'the' THEN NULL ELSE true END"}) {
-    Add(out, {.name = std::string{"filter_tokens["} + predicate + "]",
-              .config =
-                [predicate] {
-                  return Cfg{FilterTokensTokenizer::Options{
-                    .min_length = 1, .max_length = 12, .predicate = predicate}};
-                },
-              .dict = dict,
-              .native = WordValues(),
-              .utf8_only = true});
-  }
   const auto children = [] {
     std::vector<Ptr> subs;
     subs.push_back(
@@ -773,23 +758,6 @@ void AddFilterTokens(std::vector<Spec>& out) {
        .native = WordValues(),
        .model = Model::Chain,
        .model_children = children,
-       .cost = 2});
-  Add(out,
-      {.name = "pipeline[text,filter_tokens,predicate]",
-       .config =
-         [] {
-           PipelineTokenizer::Options opts;
-           opts.children.push_back(
-             Child(Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}}));
-           opts.children.push_back(Child(Cfg{FilterTokensTokenizer::Options{
-             .min_length = 2, .predicate = "input NOT IN ('the', 'quick')"}}));
-           opts.children.push_back(
-             Child(Cfg{StopwordsTokenizer::Options{.mask = {"brown"}}}));
-           return Cfg{std::move(opts)};
-         },
-       .dict = Merge({WordDict(), BreakDict()}),
-       .native = WordValues(),
-       .utf8_only = true,
        .cost = 2});
 }
 
@@ -1429,38 +1397,22 @@ void AddUnion(std::vector<Spec>& out) {
             .config = [] { return Cfg{UnionTokenizer::Options{}}; }});
 }
 
-void AddSql(std::vector<Spec>& out) {
-  for (const auto* expr :
-       {"upper(input)", "lower(input)", "input || '-suffix'", "md5(input)",
-        "string_split(input, ',')", "regexp_split_to_array(input, '\\s+')",
-        "list_value(input, upper(input))", "nullif(input, '')"}) {
-    Add(out,
-        {.name = std::string{"sql["} + expr + "]",
-         .config =
-           [expr] { return Cfg{SqlTokenizer::Options{.expression = expr}}; },
-         .dict = {",", " ", "'", "\\", "-suffix"},
-         .model = Model::Sql,
-         .params = {.expression = expr},
-         .utf8_only = true});
-  }
-}
-
 }  // namespace
 
 bool ModelsAvailable() { return HasModel(); }
 
-duckdb::Connection Connect() {
-  return duckdb::Connection{irs::Runtime::Get().Db()};
+irs::analysis::BoundTokenizerOptions BindSpec(const Spec& spec) {
+  const auto options = spec.config();
+  const duckdb::LogicalType input{spec.input};
+  return spec.bind ? spec.bind(options, input) : ::tests::Bound(options, input);
 }
 
-irs::analysis::Tokenizer::ptr Make(const Spec& spec,
-                                   duckdb::ClientContext& ctx) {
+irs::analysis::Tokenizer::ptr Make(const Spec& spec) {
   auto tokenizer =
-    ::tests::MakeBound(spec.config(), duckdb::LogicalType{spec.input}, ctx);
-  if (!tokenizer) {
-    return tokenizer;
+    irs::analysis::CreateTokenizer(BindSpec(spec), ::tests::Cache());
+  if (tokenizer && spec.attach) {
+    spec.attach(*tokenizer);
   }
-  tokenizer->Bind(ctx);
   return tokenizer;
 }
 
@@ -1491,7 +1443,6 @@ const std::vector<Spec>& AllSpecs() {
     AddShingle(out);
     AddPipeline(out);
     AddUnion(out);
-    AddSql(out);
     return out;
   }();
   return kSpecs;

@@ -53,6 +53,7 @@
 #include <system_error>
 #include <vector>
 
+#include "database_dir.h"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "test_resources.hpp"
@@ -190,10 +191,8 @@ void FilterPrepareFixture::BuildIndex(size_t num_segments) {
   }
   std::filesystem::remove_all(_dir_path);
   std::filesystem::create_directories(_dir_path);
-  auto* db = &irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = _dir_path.string();
-  tests::IndexDir dir{*db, fs, root};
+  const auto dir =
+    sdb::test::DatabaseDir(irs::Runtime::Get().Db(), _dir_path.string());
 
   tests::IndexOptions writer_opts;
   writer_opts.fields =

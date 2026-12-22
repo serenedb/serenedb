@@ -2,9 +2,10 @@
 
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/types/batched_data_collection.hpp"
+#include "iresearch/common/types/column/column_data_allocator.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/main/database.hpp"
 
 namespace duckdb {
 
@@ -33,8 +34,7 @@ ChunkRetainedCollection::ChunkRetainedCollection(ClientContext &context, const s
 			                                     ColumnDataCollectionLifetime::THROW_ERROR_AFTER_DATABASE_CLOSES);
 		} else {
 			collection =
-			    std::make_unique<ColumnDataCollection>(BufferManager::GetBufferManager(*context.db), types,
-			                                    ColumnDataCollectionLifetime::THROW_ERROR_AFTER_DATABASE_CLOSES);
+			    std::make_unique<ColumnDataCollection>(std::make_shared<ColumnDataAllocator>(*context.db), types);
 		}
 		break;
 	default:

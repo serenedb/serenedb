@@ -3,6 +3,7 @@
 #include "iresearch/main/settings.hpp"
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/multi_file/multi_file_list.hpp"
 
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
@@ -261,7 +262,7 @@ std::string IcebergTableMetadata::GuessTableVersion(const std::string &meta_path
 	for (const auto try_format : version_formats) {
 		auto glob_pattern = StringUtil::Format(try_format, version_pattern, compression_suffix);
 
-		auto found_versions = fs.Glob(fs.JoinPath(meta_path, glob_pattern));
+		auto found_versions = fs.Glob(fs.JoinPath(meta_path, glob_pattern), nullptr)->GetAllFiles();
 		if (found_versions.size() > 0) {
 			selected_metadata = PickTableVersion(found_versions, version_pattern, glob_pattern);
 			if (!selected_metadata.empty()) { // Found one

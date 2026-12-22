@@ -292,7 +292,6 @@ session_replication_role	origin	Sets the session's behavior for triggers and rew
 standard_conforming_strings	on	Causes '...' strings to treat backslashes literally.
 standard_vector_size	2048	The compiled-in STANDARD_VECTOR_SIZE (read-only).
 statement_timeout	0	Aborts any statement that takes more than the specified amount of time (milliseconds without a unit). 0 disables the timeout.
-storage_block_prefetch	REMOTE_ONLY	Configures the scenario in which to use storage block prefetching.
 storage_compatibility_version	sdb_latest	The storage version whose format json_serialize_sql writes, such as sdb_v1; sdb_latest writes every field.
 synchronize_seqscans	on	Not used. Added for PostgreSQL compatibility only.
 temp_directory	<slt:ignore>	Set the directory to which temporary files are written.
@@ -610,7 +609,6 @@ session_replication_role	origin	Sets the session's behavior for triggers and rew
 standard_conforming_strings	on	Causes '...' strings to treat backslashes literally.
 standard_vector_size	2048	The compiled-in STANDARD_VECTOR_SIZE (read-only).
 statement_timeout	0	Aborts any statement that takes more than the specified amount of time (milliseconds without a unit). 0 disables the timeout.
-storage_block_prefetch	REMOTE_ONLY	Configures the scenario in which to use storage block prefetching.
 storage_compatibility_version	sdb_latest	The storage version whose format json_serialize_sql writes, such as sdb_v1; sdb_latest writes every field.
 synchronize_seqscans	on	Not used. Added for PostgreSQL compatibility only.
 temp_directory	<slt:ignore>	Set the directory to which temporary files are written.

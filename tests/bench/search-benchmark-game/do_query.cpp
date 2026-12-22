@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_format.h>
 #include <unistd.h>
 
 #include <cstdio>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/utils/levenshtein_default_pdp.hpp>
 #include <iresearch/utils/remap_executable.hpp>
@@ -32,6 +32,7 @@
 
 #include "commands.h"
 #include "executor.h"
+#include "host.hpp"
 #include "line_source.h"
 
 namespace {
@@ -72,11 +73,7 @@ size_t ExecuteCommand(bench::Executor& executor, const bench::Command& cmd,
 
 int bench::DoQuery(int argc, const char* argv[]) {
   irs::RemapExecutable(true, std::thread::hardware_concurrency());
-  // irs::Runtime owns the process-wide DuckDB the cs codec / reader use.
-  // Bracket the executor lifetime so the DuckDB instance is destroyed
-  // BEFORE static dtors fire (see build_index.cpp's BuildIndex() for the
-  // BlockAllocator/thread_local UAF rationale).
-  irs::Runtime runtime;
+  const absl::Cleanup stop = [] { tests::Host::Stop(); };
   int exit_code = 0;
   try {
     irs::DefaultPDP(1, false);

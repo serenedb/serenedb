@@ -176,7 +176,8 @@ class ReindexRemovesTest : public ::testing::Test {
 
   static irs::doc_id_t DocAt(size_t index) { return index; }
 
-  ::tests::IndexDir _dir{EngineDb(), test::MemoryRoot("reindex_removes")};
+  ::tests::IndexDir _dir =
+    test::DatabaseDir(EngineDb(), test::MemoryRoot("reindex_removes"));
   ::tests::IndexOptions _options{
     .fields = ::tests::FieldOptions(
       [](irs::field_id) { return irs::ColumnOptions{}; }, kRowGroupSize),

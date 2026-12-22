@@ -49,7 +49,7 @@ bool CompressAs(duckdb::CompressionType type, ColumnDataCheckpointData& data) {
 
 duckdb::BufferHandle ColumnSegment::Pin() const {
   auto handle = block;
-  return ctx.Database().GetBufferManager().Pin(handle);
+  return ctx.GetBufferManager().Pin(handle);
 }
 
 duckdb::BufferHandle& ColumnFetchState::GetOrInsertHandle(
@@ -92,10 +92,10 @@ duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
     duckdb::FlatVector::SetSize(values, count);
   }
   if (sel_count != count) {
-    return FilterSelection(sel, values, filter_state, count, sel_count);
+    return filter_state.FilterSelection(sel, values, count, sel_count);
   }
   duckdb::SelectionVector every_row;
-  FilterSelection(every_row, values, filter_state, count, sel_count);
+  filter_state.FilterSelection(every_row, values, count, sel_count);
   if (sel_count != count) {
     sel.Initialize(every_row);
   }

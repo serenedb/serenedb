@@ -1,4 +1,4 @@
-#include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/function/scalar/variant_path_function.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 
 namespace duckdb {

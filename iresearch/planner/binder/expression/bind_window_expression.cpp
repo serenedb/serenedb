@@ -59,9 +59,9 @@ static LogicalType BindRangeExpression(ClientContext &context, const std::string
 	children.emplace_back(bound_order->Copy());
 
 	D_ASSERT(bound);
-	QueryErrorContext error_context(bound->GetQueryLocation());
+	const auto error_location = bound->GetQueryLocation();
 	if (bound->GetReturnType() == LogicalType::SQLNULL) {
-		throw BinderException(error_context, "Window RANGE expressions cannot be NULL");
+		throw BinderException(error_location, "Window RANGE expressions cannot be NULL");
 	}
 	children.emplace_back(std::move(bound));
 	optional_ptr<const Expression> order_input = children[0].get();
@@ -73,7 +73,7 @@ static LogicalType BindRangeExpression(ClientContext &context, const std::string
 	// +/- can be applied to non-scalar types,
 	// so we can't rely on function binding to catch all problems.
 	if (!IsRangeType(function->GetReturnType())) {
-		throw BinderException(error_context, "Invalid type for Window RANGE expression");
+		throw BinderException(error_location, "Invalid type for Window RANGE expression");
 	}
 	if (origin) {
 		*origin = WindowRangeBoundary::Capture(*function, order_input, offset_input);
@@ -111,12 +111,10 @@ static void RewriteFilteredCountStar(WindowExpression &window) {
 }
 
 BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_t depth) {
-	QueryErrorContext error_context(window.GetQueryLocation());
-
 	RewriteFilteredCountStar(window);
 
 	//	Check for macros pretending to be aggregates
-	EntryLookupInfo function_lookup(CatalogType::SCALAR_FUNCTION_ENTRY, window.GetQualifiedName(), error_context);
+	EntryLookupInfo function_lookup(CatalogType::SCALAR_FUNCTION_ENTRY, window.GetQualifiedName(), window);
 	auto entry = GetCatalogEntry(AclMode::NoRights, function_lookup, OnEntryNotFound::RETURN_NULL);
 	if (entry && entry->type == CatalogType::MACRO_ENTRY) {
 		auto macro_expr = window.Copy();
@@ -152,9 +150,9 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 		                EntryLookupInfo(CatalogType::AGGREGATE_FUNCTION_ENTRY,
 		                                QualifiedName(window.GetQualifiedName().Catalog(),
 		                                              window.GetQualifiedName().Schema(), window.FunctionName()),
-		                                error_context),
+		                                window),
 		                OnEntryNotFound::THROW_EXCEPTION);
-		throw CatalogException(error_context, "%s is not an %s", window.FunctionName().GetIdentifierName(),
+		throw CatalogException(window, "%s is not an %s", window.FunctionName().GetIdentifierName(),
 		                       AggregateFunctionCatalogEntry::Name);
 	}
 
@@ -164,7 +162,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 	                       window.WindowEnd() == WindowBoundary::EXPR_PRECEDING_RANGE ||
 	                       window.WindowEnd() == WindowBoundary::EXPR_FOLLOWING_RANGE);
 	if (is_range && window.OrderBy().size() != 1) {
-		throw BinderException(error_context, "RANGE frames must have only one ORDER BY expression");
+		throw BinderException(window, "RANGE frames must have only one ORDER BY expression");
 	}
 	// bind inside the children of the window function
 	// we set the inside_window flag to true to prevent binding nested window functions
@@ -178,7 +176,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 	for (auto &child : window.PartitionsMutable()) {
 		auto bound_partition = BindChild(child, depth, error);
 		if (!error.HasError() && bound_partition->IsVolatile()) {
-			throw BinderException(error_context, "PARTITION BY window expressions cannot be volatile");
+			throw BinderException(window, "PARTITION BY window expressions cannot be volatile");
 		}
 		bound_partitions.push_back(std::move(bound_partition));
 	}
@@ -186,7 +184,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 	for (auto &order : window.OrderByMutable()) {
 		auto bound_order = BindChild(order.expression, depth, error);
 		if (!error.HasError() && bound_order->IsVolatile()) {
-			throw BinderException(error_context, "ORDER BY window expressions cannot be volatile");
+			throw BinderException(window, "ORDER BY window expressions cannot be volatile");
 		}
 
 		//	If the frame is a RANGE frame and the type is a time,
@@ -256,7 +254,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 		auto &func = entry->Cast<AggregateFunctionCatalogEntry>();
 
 		if (window.HasIgnoreNulls()) {
-			throw BinderException(error_context, "RESPECT/IGNORE NULLS is not supported for windowed aggregates");
+			throw BinderException(window, "RESPECT/IGNORE NULLS is not supported for windowed aggregates");
 		}
 
 		// bind the aggregate
@@ -298,24 +296,24 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 		// TODO: Move this into the binder
 		auto &bound_function = *window_bound_function->WindowFunction();
 		if (window.Distinct() && !bound_function.CanDistinct()) {
-			throw BinderException(error_context, "DISTINCT is not implemented for the window function %s",
+			throw BinderException(window, "DISTINCT is not implemented for the window function %s",
 			                      window.FunctionName());
 		}
 		if (window.Filter() && !bound_function.CanFilter()) {
-			throw BinderException(error_context, "FILTER is not implemented for the window function %s",
+			throw BinderException(window, "FILTER is not implemented for the window function %s",
 			                      window.FunctionName());
 		}
 		if (!window.ArgOrders().empty() && !bound_function.CanOrderBy()) {
-			throw BinderException(error_context, "ORDER BY is not supported for the window function %s",
+			throw BinderException(window, "ORDER BY is not supported for the window function %s",
 			                      window.FunctionName());
 		}
 		if (window.WindowExclude() != WindowExcludeMode::NO_OTHER && !window.ArgOrders().empty() &&
 		    !bound_function.CanExclude()) {
-			throw BinderException(error_context, "EXCLUDE is not supported for the window function %s",
+			throw BinderException(window, "EXCLUDE is not supported for the window function %s",
 			                      window.FunctionName());
 		}
 		if (window.HasIgnoreNulls() && !bound_function.CanIgnoreNulls()) {
-			throw BinderException(error_context, "RESPECT/IGNORE NULLS is not supported for the window function %s",
+			throw BinderException(window, "RESPECT/IGNORE NULLS is not supported for the window function %s",
 			                      window.FunctionName());
 		}
 

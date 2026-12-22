@@ -116,6 +116,9 @@ public:
 	//! Filesystems that do not override this do not participate in compression auto-detection.
 	DUCKDB_API bool CanHandleFile(const std::string &fpath) override;
 
+	virtual std::unique_ptr<FileHandle> OpenCompressedFile(QueryContext context, std::unique_ptr<FileHandle> handle,
+	                                                       bool write) = 0;
+
 	DUCKDB_API virtual std::unique_ptr<StreamWrapper> CreateStream() = 0;
 	DUCKDB_API virtual idx_t InBufferSize() = 0;
 	DUCKDB_API virtual idx_t OutBufferSize() = 0;

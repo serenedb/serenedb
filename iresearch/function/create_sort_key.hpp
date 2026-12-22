@@ -8,15 +8,16 @@
 
 #pragma once
 
-#include "iresearch/function/function_set.hpp"
+#include "iresearch/common/enums/order_type.hpp"
+#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/common/types/string_type.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_replace.h>
 
 namespace duckdb {
-
-class Expression;
 
 struct OrderModifiers {
 	OrderModifiers(OrderType order_type, OrderByNullType null_type) : order_type(order_type), null_type(null_type) {
@@ -52,7 +53,8 @@ struct OrderModifiers {
 };
 
 struct CreateSortKeyHelpers {
-	static void CreateSortKey(DataChunk &input, const std::vector<OrderModifiers> &modifiers, Vector &result);
+	static void CreateSortKey(DataChunk &input, const std::vector<OrderModifiers> &modifiers, Vector &result,
+	                          idx_t stride = 1);
 	static void CreateSortKey(DataChunk &input, const std::vector<OrderModifiers> &modifiers, data_ptr_t *targets,
 	                          std::vector<idx_t> &offsets);
 	static idx_t CreateSortKey(const LogicalType &type, const_data_ptr_t value, OrderModifiers modifiers,
@@ -63,24 +65,11 @@ struct CreateSortKeyHelpers {
 	static idx_t DecodeSortKey(string_t sort_key, Vector &result, idx_t result_idx, OrderModifiers modifiers);
 	static void DecodeSortKey(string_t sort_key, DataChunk &result, idx_t result_idx,
 	                          const std::vector<OrderModifiers> &modifiers);
+	static void DecodeSortKeys(const Vector &sort_keys, idx_t count, const std::vector<OrderModifiers> &modifiers,
+	                           std::vector<Vector> &result);
 	static void CreateSortKeyWithValidity(const Vector &input, Vector &result, const OrderModifiers &modifiers);
 	static void CreateSortKeyWithValidity(const Vector &input, Vector &result, const OrderModifiers &modifiers,
 	                                      idx_t count);
-};
-
-//! We don't add this function to the catalog, for internal use only
-//! Therefore, it's not defined in src/function/scalar/generic/functions.json
-struct DecodeSortKeyFun {
-	static constexpr const char *Name = "decode_sort_key";
-	static constexpr const char *Parameters = "parameters...";
-	static constexpr const char *Description =
-	    "Decodes a sort key created with create_sort_key into a STRUCT based on a set of sort qualifiers";
-	static constexpr const char *Example = "decode_sort_key(sort_key, 'A INTEGER', 'DESC')";
-	static constexpr const char *Categories = "";
-
-	//! Binds decode_sort_key from bound column types, bypassing the VARCHAR column definitions the SQL form parses
-	static std::unique_ptr<Expression> Bind(std::unique_ptr<Expression> sort_key, child_list_t<LogicalType> columns,
-	                                   std::vector<OrderModifiers> modifiers);
 };
 
 } // namespace duckdb

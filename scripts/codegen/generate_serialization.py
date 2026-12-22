@@ -97,7 +97,6 @@ SWITCH_CODE_FORMAT = """\tswitch ({switch_variable}) {{
 SET_DESERIALIZE_PARAMETER_FORMAT = "\tdeserializer.Set<{property_type}>({property_name});\n"
 UNSET_DESERIALIZE_PARAMETER_FORMAT = "\tdeserializer.Unset<{property_type}>();\n"
 GET_DESERIALIZE_PARAMETER_FORMAT = "deserializer.Get<{property_type}>()"
-TRY_GET_DESERIALIZE_PARAMETER_FORMAT = "deserializer.TryGet<{property_type}>()"
 
 SWITCH_HEADER_FORMAT = "\tcase {enum_type}::{enum_value}:\n"
 
@@ -125,7 +124,7 @@ MOVE_LIST = [
     "BoundLimitNode",
 ]
 
-REFERENCE_LIST = ["ClientContext", "bound_parameter_map_t", "Catalog"]
+REFERENCE_LIST = ["ClientContext", "bound_parameter_map_t"]
 
 
 def is_container(type):
@@ -793,17 +792,11 @@ def generate_class_code(class_entry: SerializableClass):
                     found = True
                     break
 
-            if constructor_entry.startswith("$") or constructor_entry.startswith("?"):
-                is_optional = constructor_entry.startswith("?")
-                if is_optional:
-                    param_type = constructor_entry.replace("?", "")
-                    get_format = TRY_GET_DESERIALIZE_PARAMETER_FORMAT
-                else:
-                    param_type = constructor_entry.replace("$", "")
-                    get_format = GET_DESERIALIZE_PARAMETER_FORMAT
-                    if param_type in REFERENCE_LIST:
-                        param_type += " &"
-                constructor_parameters.append(get_format.format(property_type=param_type))
+            if constructor_entry.startswith("$"):
+                param_type = constructor_entry.replace("$", "")
+                if param_type in REFERENCE_LIST:
+                    param_type += " &"
+                constructor_parameters.append(GET_DESERIALIZE_PARAMETER_FORMAT.format(property_type=param_type))
                 found = True
 
             if class_entry.base_object is not None:

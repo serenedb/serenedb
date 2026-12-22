@@ -13,6 +13,7 @@
 #include "iresearch/common/enums/logical_operator_type.hpp"
 #include <optional>
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/planner/logical_operator.hpp"
 
 #include <absl/algorithm/container.h>
 

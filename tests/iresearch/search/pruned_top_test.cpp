@@ -33,7 +33,6 @@
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/page_residency.hpp>
 #include <iresearch/index/document_mask.hpp>
-#include <iresearch/main/connection.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/detail/exclusion_of.hpp>
 #include <iresearch/search/detail/table_filter.hpp>
@@ -59,6 +58,7 @@
 
 #include "index/index_tests.hpp"
 #include "scripted_file_system.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -484,7 +484,7 @@ class PrunedTopTest : public tests::IndexTestBase {
   void DropCaches() {
     tests::DropScriptedMappings();
     if (_cold_store) {
-      auto& cache = duckdb::ExternalFileCache::Get(dir().Db());
+      auto& cache = tests::Host::Get().FileCache();
       cache.SetEnabled(false);
       cache.SetEnabled(true);
     }
@@ -745,19 +745,16 @@ class PrunedTopTest : public tests::IndexTestBase {
   template<typename F>
   void InColdStore(F&& check) {
     _cold = true;
-    std::optional<duckdb::Connection> store;
+    auto& cache = tests::Host::Get().FileCache();
     if (std::get<0>(GetParam()).name == "sim") {
-      store.emplace(dir().Db());
-      store->Query(
-        "SET GLOBAL external_file_cache_remote_max_block_size = 65536");
-      store->Query(
-        "SET GLOBAL external_file_cache_remote_min_block_size = 32768");
+      cache.SetRemotePieceSize(64 * 1024);
+      cache.SetBlockSize(32 * 1024);
       _cold_store = true;
     }
     absl::Cleanup restore = [&] {
-      if (store) {
-        store->Query("RESET GLOBAL external_file_cache_remote_max_block_size");
-        store->Query("RESET GLOBAL external_file_cache_remote_min_block_size");
+      if (_cold_store) {
+        cache.SetRemotePieceSize(duckdb::ExternalFileCache::DEFAULT_PIECE_SIZE);
+        cache.SetBlockSize(duckdb::ExternalFileCache::DEFAULT_BLOCK_SIZE);
       }
       _cold = false;
       _cold_store = false;

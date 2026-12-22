@@ -29,7 +29,6 @@
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/execution/execution_context.hpp>
-#include <iresearch/formats/column/filter_selection.hpp>
 #include <iresearch/parallel/thread_context.hpp>
 #include <iresearch/transaction/transaction.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -100,11 +99,11 @@ void NativeIndexSource::BindTable(
   // Registers the attached database with the meta transaction, keeping it
   // alive for the query even if it is detached concurrently.
   duckdb::Transaction::Get(context, table.ParentCatalog());
-  _source = BindTableScan(
-    context, table,
-    duckdb::EntryLookupInfo{duckdb::CatalogType::TABLE_ENTRY,
-                            duckdb::QualifiedName(table.name), nullptr,
-                            duckdb::QueryErrorContext{}});
+  _source =
+    BindTableScan(context, table,
+                  duckdb::EntryLookupInfo{duckdb::CatalogType::TABLE_ENTRY,
+                                          duckdb::QualifiedName(table.name),
+                                          nullptr, duckdb::QueryLocation{}});
   const auto& columns = table.GetColumns();
   auto& column_ids = _source->GetMutableColumnIds();
   const auto add_column = [&](duckdb::LogicalIndex index) {
@@ -345,8 +344,7 @@ void NativeIndexSource::SelectFileKeys(duckdb::ClientContext& context,
   }
   duckdb::SelectionVector sel;
   duckdb::idx_t approved = selected;
-  irs::FilterSelection(sel, numbers, *_row_number->filter_state, selected,
-                       approved);
+  _row_number->filter_state->FilterSelection(sel, numbers, selected, approved);
   for (duckdb::idx_t k = 0; k < approved; ++k) {
     const auto position = sel.get_index(k);
     _selected[k] = _selected[position];

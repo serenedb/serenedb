@@ -58,6 +58,7 @@
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/virtual_file_system.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
@@ -744,9 +745,8 @@ static std::unique_ptr<FunctionData> ParquetCopyFromBind(ClientContext &context,
 }
 
 void RegisterParquet(BuiltinFunctions &loader) {
-	auto &db_instance = loader.GetDatabaseInstance();
-	auto &fs = db_instance.GetFileSystem();
-	fs.RegisterCompressionFilesystem(std::make_unique<ZStdFileSystem>());
+	loader.GetDatabaseInstance().config.file_system->Cast<VirtualFileSystem>().RegisterCompressionFilesystem(
+	    std::make_unique<ZStdFileSystem>());
 
 	auto scan_fun = MultiFileReader::CreateFunctionSet(ParquetScanFunction::GetMultiFileFunction("read_parquet"));
 	scan_fun.SetName("read_parquet");

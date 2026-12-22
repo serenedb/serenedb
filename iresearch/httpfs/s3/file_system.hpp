@@ -22,14 +22,13 @@
 
 #include <iresearch/httpfs/file_system.hpp>
 #include <iresearch/httpfs/s3/store.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/main/database.hpp>
 
 namespace irs::httpfs::s3 {
 
 class S3FileSystem final : public RemoteFileSystem {
  public:
-  explicit S3FileSystem(duckdb::BufferManager& buffers) noexcept
-    : _buffers{buffers} {}
+  explicit S3FileSystem(duckdb::DatabaseInstance& db) noexcept : _db{db} {}
 
   std::string GetName() const final { return "S3FileSystem"; }
   bool CanHandleFile(const std::string& path) final;
@@ -53,6 +52,9 @@ class S3FileSystem final : public RemoteFileSystem {
     const std::string& directory,
     duckdb::optional_ptr<duckdb::FileOpener> opener,
     duckdb::optional_ptr<duckdb::ErrorData> error) final;
+  std::unique_ptr<duckdb::MultiFileList> Glob(
+    const std::string& path,
+    duckdb::optional_ptr<duckdb::FileOpener> opener) final;
 
  protected:
   std::unique_ptr<RemoteHandle> CreateHandle(
@@ -65,10 +67,6 @@ class S3FileSystem final : public RemoteFileSystem {
     duckdb::optional_ptr<duckdb::FileOpener> opener,
     const duckdb::ListFilesOptions& options) final;
   bool SupportsListFilesExtended() const final { return true; }
-  std::unique_ptr<duckdb::MultiFileList> GlobFilesExtended(
-    const std::string& path, const duckdb::FileGlobInput& input,
-    duckdb::optional_ptr<duckdb::FileOpener> opener) final;
-  bool SupportsGlobExtended() const final { return true; }
 
  private:
   struct Target {
@@ -84,7 +82,7 @@ class S3FileSystem final : public RemoteFileSystem {
             duckdb::optional_ptr<duckdb::FileOpener> opener,
             const std::function<void(duckdb::OpenFileInfo&)>& callback);
 
-  duckdb::BufferManager& _buffers;
+  duckdb::DatabaseInstance& _db;
 };
 
 }  // namespace irs::httpfs::s3

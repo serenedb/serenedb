@@ -24,7 +24,6 @@
 
 #include <csignal>
 #include <cstddef>
-#include <iresearch/search/filters/filter_optimizer.hpp>
 
 #include "app/command.h"
 #include "server/utils/init.h"
@@ -50,6 +49,5 @@ int main(int argc, char* argv[]) {
   std::signal(SIGPIPE, SIG_IGN);
   sdb::app::ReserveFileDescriptors();
   SetLargeThreadStackSize();
-  irs::InitOptimizeRules();
   return sdb::app::RunCommand(argc, argv);
 }

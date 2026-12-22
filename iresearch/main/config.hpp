@@ -33,7 +33,6 @@
 #include "iresearch/main/user_settings.hpp"
 #include "iresearch/common/types/type_manager.hpp"
 #include "iresearch/common/storage_compatibility.hpp"
-#include "iresearch/common/enums/debug_verification_mode.hpp"
 #include "iresearch/common/enums/debug_order_verification.hpp"
 
 namespace duckdb {
@@ -111,8 +110,6 @@ struct DBConfigOptions {
 	LogicalType force_variant_shredding = LogicalType::INVALID;
 	//! Database configuration variable default values;
 	case_insensitive_map_t<Value> set_variable_defaults;
-	//! Debug setting - how to initialize  blocks in the storage layer when allocating
-	DebugInitialize debug_initialize = DebugInitialize::NO_INITIALIZE;
 	//! Debug setting - how to verify ORDER BY results (e.g. by rewriting ORDER BY into create_sort_key)
 	DebugOrderVerification debug_order_verification = DebugOrderVerification::NONE;
 	//! The set of user-provided options
@@ -138,8 +135,6 @@ struct DBConfigOptions {
 	idx_t block_allocator_size = 0;
 	//! Whether to print bindings when printing the plan (debug mode only)
 	static bool debug_print_bindings; // NOLINT: debug setting
-	//! The global verification mode
-	static DebugVerificationMode global_verification_mode; // NOLINT: debug setting
 };
 
 struct DBConfig {
@@ -166,8 +161,6 @@ public:
 	std::shared_ptr<Allocator> default_allocator;
 	//! A buffer pool can be shared across multiple databases (if desired).
 	std::shared_ptr<BufferPool> buffer_pool;
-	//! Provide a custom buffer manager implementation (if desired).
-	std::shared_ptr<BufferManager> buffer_manager;
 	create_internal_catalog_t create_internal_catalog;
 	create_client_context_t create_client_context = nullptr;
 	create_secret_storage_t create_secret_storage = nullptr;

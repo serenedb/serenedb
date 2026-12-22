@@ -244,9 +244,10 @@ void Open(Data& data) {
   auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   auto meta =
-    irs::ParseSegmentBody(db, data.files, irs::format_utils::View(data.meta));
+    irs::ParseSegmentBody(data.files, irs::format_utils::View(data.meta));
   data.fields = std::make_unique<irs::SegmentReader>(
-    db, fs, data.root, data.files, std::move(meta), data.hnsw);
+    db.GetBufferManager(), fs, data.root, data.files, std::move(meta),
+    data.hnsw);
   data.field = &static_cast<const irs::term_dict::TermReaderImpl&>(
     *data.fields->Fields(1).front());
 }

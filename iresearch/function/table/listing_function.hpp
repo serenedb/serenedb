@@ -61,7 +61,7 @@ struct ListedCell {
 	}
 	static void Write(Vector &vector, idx_t row, std::string_view value) {
 		if (!Value::StringIsValid(value)) {
-			throw ErrorManager::InvalidUnicodeError(value, "value construction");
+			throw InvalidInputException::InvalidUnicode(value, "value construction");
 		}
 		FlatVector::GetDataMutable<string_t>(vector)[row] = StringVector::AddStringOrBlob(vector, string_t {value});
 	}

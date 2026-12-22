@@ -4,10 +4,6 @@
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
 
 namespace duckdb {
 

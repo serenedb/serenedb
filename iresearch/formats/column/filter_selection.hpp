@@ -20,20 +20,83 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
+#include <absl/functional/function_ref.h>
+
+#include <compare>
+#include <cstdint>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/planner/filter/zonemap_checker.hpp>
+#include <memory>
+#include <string_view>
+#include <vector>
 
 namespace irs {
 
-duckdb::idx_t FilterSelection(duckdb::SelectionVector& sel,
-                              duckdb::Vector& vector,
-                              duckdb::TableFilterState& filter_state,
-                              duckdb::idx_t scan_count,
-                              duckdb::idx_t& approved_tuple_count);
+struct EntryRange {
+  uint32_t lo;
+  uint32_t hi;
+
+  auto operator<=>(const EntryRange&) const noexcept = default;
+};
+
+using EntryRanges = std::vector<EntryRange>;
+
+using EntryBound = absl::FunctionRef<uint32_t(std::string_view key, bool past)>;
+
+EntryRanges Normalize(EntryRanges ranges);
+
+EntryRanges Intersect(const EntryRanges& a, const EntryRanges& b);
 
 bool ListsWindowRows(const duckdb::SelectionVector& sel, duckdb::idx_t count,
                      duckdb::idx_t span);
 
 }  // namespace irs
+namespace duckdb {
+
+class ClientContext;
+class TableFilter;
+
+//! Thread-local state for executing a table filter
+struct TableFilterState {
+  TableFilterState() = default;
+  TableFilterState(const TableFilterState&) = delete;
+  TableFilterState& operator=(const TableFilterState&) = delete;
+  virtual ~TableFilterState() = default;
+
+  static std::unique_ptr<TableFilterState> Initialize(
+    ClientContext& context, const TableFilter& filter);
+
+  virtual idx_t FilterSelection(SelectionVector& sel, Vector& vector,
+                                idx_t scan_count,
+                                idx_t& approved_tuple_count) = 0;
+
+  virtual bool ResolveEntries(uint32_t entries, bool sorted,
+                              irs::EntryBound bound,
+                              irs::EntryRanges& ranges) const = 0;
+
+  virtual uint64_t Version() const = 0;
+
+  template<typename TARGET>
+  TARGET& Cast() {
+    DynamicCastCheck<TARGET>(this);
+    return reinterpret_cast<TARGET&>(*this);
+  }
+  template<typename TARGET>
+  const TARGET& Cast() const {
+    DynamicCastCheck<TARGET>(this);
+    return reinterpret_cast<const TARGET&>(*this);
+  }
+
+  //! The filter's statistics check compiled once with the state: every
+  //! scan-time CheckStatistics probe routes through it instead of re-walking
+  //! the expression
+  std::unique_ptr<ZonemapChecker> zonemap_checker;
+  //! Whether evaluating the filter can throw. Such a filter must only ever be
+  //! evaluated on the rows that are still selected - evaluating it on the
+  //! distinct values of a segment (a dictionary, the RLE runs) would raise
+  //! errors for rows that another filter already removed
+  bool can_throw = false;
+};
+
+}  // namespace duckdb

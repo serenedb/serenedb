@@ -1,6 +1,7 @@
 #include "iresearch/parser/peg/ast/sequence_option.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/parser/unbound_type.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>

@@ -26,11 +26,10 @@
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/utils/geo/shape_container.hpp>
 #include <memory>
@@ -42,6 +41,7 @@
 #include "s2/s2loop.h"
 #include "s2/s2polygon.h"
 #include "segments.h"
+#include "storage.h"
 
 // This example demonstrates iresearch's S2-based geospatial filters:
 //   1. Index a corpus of points (GeoJSON) with the geojson analyzer
@@ -54,11 +54,6 @@
 
 namespace {
 
-// Per-segment .col writer needs a duckdb::DatabaseInstance for codec lookup
-// and the buffer manager. main() holds the process-wide
-// irs::Runtime; this helper just hands out a reference.
-duckdb::DatabaseInstance& Db() { return irs::Runtime::Get().Db(); }
-
 // Stored-geometry column id. The geo filter reads this column back to
 // re-check each candidate (S2 cells are an approximation).
 inline constexpr irs::field_id kGeoColumnId = 1;
@@ -67,12 +62,15 @@ inline constexpr irs::field_id kGeoColumnId = 1;
 // analyzer is constructed once per field instance; Fill() is driven per
 // document with the shape text to index.
 struct GeoField {
+  explicit GeoField(examples::Storage& storage)
+    : analyzer{irs::analysis::GeoJsonTokenizer::Make(
+        irs::analysis::GeoJsonTokenizer::Options{},
+        {.input = duckdb::LogicalTypeId::VARCHAR,
+         .cache = storage.shared_objects})} {}
+
   irs::field_id id{kGeoColumnId};
   std::string_view shape_text;
-  irs::analysis::Tokenizer::ptr analyzer{irs::analysis::GeoJsonTokenizer::Make(
-    irs::analysis::GeoJsonTokenizer::Options{},
-    {.input = duckdb::LogicalTypeId::VARCHAR,
-     .cache = Db().GetSharedObjectCache()})};
+  irs::analysis::Tokenizer::ptr analyzer;
 
   irs::field_id Id() const noexcept { return id; }
 
@@ -165,12 +163,12 @@ constexpr std::string_view kCorpus = R"([
 ])";
 
 // Build a tiny index from the corpus above.
-examples::Segments BuildIndex(std::string_view root,
+examples::Segments BuildIndex(examples::Storage& storage, std::string_view root,
                               const std::vector<GeoEntry>& docs,
                               std::vector<std::string>& names_out) {
-  examples::Segments segments{Db(), root};
+  examples::Segments segments{storage, root};
 
-  GeoField geo;
+  GeoField geo{storage};
 
   {
     auto trx = segments.Session();
@@ -250,84 +248,78 @@ void PrintHits(std::string_view label, const std::vector<std::string>& hits) {
 }  // namespace
 
 int GeoMain() {
-  // Bracket the process-wide duckdb::DuckDB lifetime; Db() reads it back.
-  irs::Runtime runtime;
+  examples::Storage storage;
+  auto docs = ParseCorpus(kCorpus);
+  std::vector<std::string> names;
 
-  // Nested scope so the reader destructs before the runtime tears
-  // down the duckdb::DuckDB it was dispatching through.
+  auto reader = BuildIndex(storage, "memory://geo", docs, names);
+  std::cout << "Indexed " << reader.Docs() << " points across " << reader.size()
+            << " segment(s).\n\n";
+
+  // 1) Distance query: everything within 300m of a center point.
   {
-    auto docs = ParseCorpus(kCorpus);
-    std::vector<std::string> names;
+    std::cout << "=== GeoDistanceFilter (radius 300m) ===\n";
+    irs::GeoDistanceFilter q;
+    *q.mutable_field_id() = kGeoColumnId;
+    q.mutable_options()->store_field_id = kGeoColumnId;
+    q.mutable_options()->origin =
+      S2LatLng::FromDegrees(55.70892, 37.607768).ToPoint();
+    auto& range = q.mutable_options()->range;
+    range.max_type = irs::BoundType::Inclusive;
+    range.max = 300;  // meters
 
-    auto reader = BuildIndex("memory://geo", docs, names);
-    std::cout << "Indexed " << reader.Docs() << " points across "
-              << reader.size() << " segment(s).\n\n";
+    PrintHits("origin=(55.70892, 37.607768), max=300m",
+              RunFilter(reader, q, names));
+  }
 
-    // 1) Distance query: everything within 300m of a center point.
-    {
-      std::cout << "=== GeoDistanceFilter (radius 300m) ===\n";
-      irs::GeoDistanceFilter q;
-      *q.mutable_field_id() = kGeoColumnId;
-      q.mutable_options()->store_field_id = kGeoColumnId;
-      q.mutable_options()->origin =
-        S2LatLng::FromDegrees(55.70892, 37.607768).ToPoint();
-      auto& range = q.mutable_options()->range;
-      range.max_type = irs::BoundType::Inclusive;
-      range.max = 300;  // meters
+  // 2) Annulus query: 1km <= distance <= 5km from a different center.
+  {
+    std::cout << "\n=== GeoDistanceFilter (annulus 1km..5km) ===\n";
+    irs::GeoDistanceFilter q;
+    *q.mutable_field_id() = kGeoColumnId;
+    q.mutable_options()->store_field_id = kGeoColumnId;
+    q.mutable_options()->origin =
+      S2LatLng::FromDegrees(55.704, 37.615).ToPoint();
+    auto& range = q.mutable_options()->range;
+    range.min_type = irs::BoundType::Inclusive;
+    range.min = 1000;
+    range.max_type = irs::BoundType::Inclusive;
+    range.max = 5000;
 
-      PrintHits("origin=(55.70892, 37.607768), max=300m",
-                RunFilter(reader, q, names));
+    PrintHits("origin=(55.704, 37.615), 1km <= d <= 5km",
+              RunFilter(reader, q, names));
+  }
+
+  // 3) Polygon query: points falling inside an arbitrary quadrilateral
+  //    covering the central cluster (lat/lon corners chosen to enclose
+  //    the tightly clustered first 16 points).
+  {
+    std::cout << "\n=== GeoFilter (Intersects polygon) ===\n";
+    std::vector<S2LatLng> corners{
+      S2LatLng::FromDegrees(55.7030, 37.6130),
+      S2LatLng::FromDegrees(55.7030, 37.6175),
+      S2LatLng::FromDegrees(55.7050, 37.6175),
+      S2LatLng::FromDegrees(55.7050, 37.6130),
+    };
+    std::vector<S2Point> points;
+    points.reserve(corners.size());
+    for (const auto& ll : corners) {
+      points.push_back(ll.ToPoint());
     }
+    auto loop = std::make_unique<S2Loop>(points);
+    loop->Normalize();
 
-    // 2) Annulus query: 1km <= distance <= 5km from a different center.
-    {
-      std::cout << "\n=== GeoDistanceFilter (annulus 1km..5km) ===\n";
-      irs::GeoDistanceFilter q;
-      *q.mutable_field_id() = kGeoColumnId;
-      q.mutable_options()->store_field_id = kGeoColumnId;
-      q.mutable_options()->origin =
-        S2LatLng::FromDegrees(55.704, 37.615).ToPoint();
-      auto& range = q.mutable_options()->range;
-      range.min_type = irs::BoundType::Inclusive;
-      range.min = 1000;
-      range.max_type = irs::BoundType::Inclusive;
-      range.max = 5000;
+    irs::geo::ShapeContainer shape;
+    shape.reset(std::make_unique<S2Polygon>(std::move(loop)),
+                irs::geo::ShapeContainer::Type::S2Polygon);
 
-      PrintHits("origin=(55.704, 37.615), 1km <= d <= 5km",
-                RunFilter(reader, q, names));
-    }
+    irs::GeoFilter q;
+    *q.mutable_field_id() = kGeoColumnId;
+    q.mutable_options()->store_field_id = kGeoColumnId;
+    q.mutable_options()->type = irs::GeoFilterType::Intersects;
+    q.mutable_options()->shape = std::move(shape);
 
-    // 3) Polygon query: points falling inside an arbitrary quadrilateral
-    //    covering the central cluster (lat/lon corners chosen to enclose
-    //    the tightly clustered first 16 points).
-    {
-      std::cout << "\n=== GeoFilter (Intersects polygon) ===\n";
-      std::vector<S2LatLng> corners{
-        S2LatLng::FromDegrees(55.7030, 37.6130),
-        S2LatLng::FromDegrees(55.7030, 37.6175),
-        S2LatLng::FromDegrees(55.7050, 37.6175),
-        S2LatLng::FromDegrees(55.7050, 37.6130),
-      };
-      std::vector<S2Point> points;
-      points.reserve(corners.size());
-      for (const auto& ll : corners) {
-        points.push_back(ll.ToPoint());
-      }
-      auto loop = std::make_unique<S2Loop>(points);
-      loop->Normalize();
-
-      irs::geo::ShapeContainer shape;
-      shape.reset(std::make_unique<S2Polygon>(std::move(loop)),
-                  irs::geo::ShapeContainer::Type::S2Polygon);
-
-      irs::GeoFilter q;
-      *q.mutable_field_id() = kGeoColumnId;
-      q.mutable_options()->store_field_id = kGeoColumnId;
-      q.mutable_options()->type = irs::GeoFilterType::Intersects;
-      q.mutable_options()->shape = std::move(shape);
-
-      PrintHits("polygon over central cluster", RunFilter(reader, q, names));
-    }
+    PrintHits("polygon over central cluster", RunFilter(reader, q, names));
   }
 
   return 0;

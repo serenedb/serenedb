@@ -125,7 +125,7 @@ public:
 
 	static bool SupportsFlush();
 	static optional_idx DecayDelay();
-	static void ThreadFlush(bool allocator_background_threads, idx_t threshold, idx_t thread_count);
+	static void ThreadFlush(idx_t threshold, idx_t thread_count);
 	static void ThreadIdle();
 	static void FlushAll();
 	static optional_idx UnpurgedBytes();

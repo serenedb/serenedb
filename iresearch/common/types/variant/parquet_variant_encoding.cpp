@@ -15,6 +15,7 @@
 #include "iresearch/common/assert.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/hugeint.hpp"
 #include "iresearch/common/limits.hpp"

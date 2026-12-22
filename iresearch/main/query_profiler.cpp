@@ -274,18 +274,6 @@ void QueryProfiler::FinalizeMetrics() {
 	FinalizeMetricsInternal();
 }
 
-void QueryProfiler::TrackBytesRead(const idx_t amount, const idx_t elapsed_us) {
-	query_metrics.UpdateBytesRead(amount, elapsed_us);
-}
-
-void QueryProfiler::TrackBytesWritten(const idx_t amount, const idx_t elapsed_us) {
-	query_metrics.UpdateBytesWritten(amount, elapsed_us);
-}
-
-void QueryProfiler::TrackBytesSpilled(const idx_t amount) {
-	query_metrics.UpdateBytesSpilled(amount);
-}
-
 void QueryProfiler::TrackTotalMemoryAllocated(const idx_t amount) {
 	query_metrics.UpdateTotalMemoryAllocated(amount);
 }

@@ -18,15 +18,21 @@ class Identifier;
 
 class SQLIdentifier {
 public:
+	static inline constinit bool (*is_keyword)(std::string_view text) = nullptr;
+
 	//! Emits an optionally quoted identifier including required escapes (i.e. ident -> ident, table -> "table")
 	static std::string ToString(std::string_view identifier, bool allow_caps = true);
 	static std::string ToString(const Identifier &identifier);
+
+	//! Returns true if the given string needs to be quoted when written as an identifier
+	static bool RequiresQuotes(std::string_view text, bool allow_caps = true);
 };
 
 class SQLQuotedIdentifier {
 public:
 	static std::string ToString(std::string_view identifier);
 	static std::string ToString(const Identifier &identifier);
+	static void Append(std::string &out, std::string_view identifier);
 };
 
 class SQLString {

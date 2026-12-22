@@ -9,19 +9,55 @@
 #pragma once
 
 #include <string>
+#include "iresearch/common/common.hpp"
+#include "iresearch/common/types/value.hpp"
 #include "iresearch/common/winapi.hpp"
-#include "iresearch/main/setting_info.hpp"
+#include "iresearch/logging/logging.hpp"
 
 namespace duckdb {
 
 struct CatalogTransaction;
 class SecretManager;
 class ClientContext;
-class Value;
+class DatabaseInstance;
 class Logger;
 
 struct FileOpenerInfo {
 	std::string file_path;
+};
+
+enum class SettingScope : uint8_t {
+	//! Setting is from the global Setting scope
+	GLOBAL,
+	//! Setting is from the local Setting scope
+	LOCAL,
+	//! Setting was not fetched from settings, but it was fetched from a secret instead
+	SECRET,
+	//! The setting was not found or invalid in some other way
+	INVALID
+};
+
+struct SettingLookupResult {
+public:
+	SettingLookupResult() : scope(SettingScope::INVALID) {
+	}
+	explicit SettingLookupResult(SettingScope scope) : scope(scope) {
+		D_ASSERT(scope != SettingScope::INVALID);
+	}
+
+public:
+	operator bool() { // NOLINT: allow implicit conversion to bool
+		return scope != SettingScope::INVALID;
+	}
+
+public:
+	SettingScope GetScope() {
+		D_ASSERT(scope != SettingScope::INVALID);
+		return scope;
+	}
+
+private:
+	SettingScope scope = SettingScope::INVALID;
 };
 
 //! Abstract type that provide client-specific context to FileSystem.
@@ -36,7 +72,7 @@ public:
 	virtual optional_ptr<ClientContext> TryGetClientContext() = 0;
 	virtual optional_ptr<DatabaseInstance> TryGetDatabase() = 0;
 
-	DUCKDB_API virtual Logger &GetLogger() const = 0;
+	virtual std::shared_ptr<Logger> GetLogger(std::string_view log_type, LogLevel level) const = 0;
 	DUCKDB_API static std::unique_ptr<CatalogTransaction> TryGetCatalogTransaction(optional_ptr<FileOpener> opener);
 	DUCKDB_API static optional_ptr<ClientContext> TryGetClientContext(optional_ptr<FileOpener> opener);
 	DUCKDB_API static optional_ptr<DatabaseInstance> TryGetDatabase(optional_ptr<FileOpener> opener);

@@ -21,10 +21,9 @@
 #include "index/merge/support/parallel_merge.hpp"
 
 #include <iresearch/common/fault_points.hpp>
-#include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_work.hpp>
-#include <iresearch/main/client_config.hpp>
-#include <iresearch/runtime/runtime.hpp>
+
+#include "host.hpp"
 
 namespace tests::merge {
 namespace {
@@ -44,11 +43,6 @@ void DisarmShuffle() {
 }
 
 }  // namespace
-
-MergeSession::MergeSession(size_t threads)
-  : _connection{irs::Runtime::Get().Db()} {
-  duckdb::ClientConfig::GetConfig(*_connection.context).threads = threads;
-}
 
 ShuffledUnits::ShuffledUnits(bool shuffled) : _armed{ArmShuffle(shuffled)} {}
 
@@ -87,11 +81,6 @@ bool RunUnit(irs::MergePlan& plan, size_t unit) {
   return !item->Failed();
 }
 
-bool ExecuteMerge(duckdb::ClientContext& context, irs::MergePlan& plan) {
-  irs::MergeStatement statement{context, plan};
-  return statement.Finish();
-}
-
 bool RunPrep(irs::MergePlan& plan) {
   irs::PrepWork work{plan.PrepUnits()};
   while (const auto unit = work.Pick(AnyUnitFits)) {
@@ -111,9 +100,15 @@ bool PreparePlan(irs::MergePlan& plan, size_t threads) {
   return RunSetup(plan, threads) && RunPrep(plan);
 }
 
+irs::Workers MergeWorkers(size_t threads) {
+  return {
+    .scheduler = &Host::Get().Scheduler(),
+    .width = threads,
+  };
+}
+
 bool ExecutePlan(irs::MergePlan& plan) {
-  const MergeSession session{plan.Threads()};
-  return ExecuteMerge(session.Context(), plan);
+  return irs::RunStages(plan, MergeWorkers(plan.Threads()));
 }
 
 bool OrderKeys(irs::KeyOrder& order, size_t partitions,

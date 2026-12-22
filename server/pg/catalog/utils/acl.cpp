@@ -32,9 +32,9 @@
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/keyword_helper.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
@@ -118,7 +118,7 @@ void PutId(std::string& out, std::string_view name) {
     out.append(name);
     return;
   }
-  duckdb::KeywordHelper::AppendQuotedAndEscaped(&out, name, '"');
+  duckdb::SQLQuotedIdentifier::Append(out, name);
 }
 
 void PutRole(std::string& out, duckdb::idx_t role,

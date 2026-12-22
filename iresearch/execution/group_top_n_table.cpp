@@ -303,7 +303,7 @@ public:
 		const auto groups = RunGroups(context, bound->Limit(), row_width);
 		temporary_memory_state->SetMinimumReservation(
 		    threads * RunMemory(RunCapacity(MinValue<idx_t>(groups, STANDARD_VECTOR_SIZE))));
-		temporary_memory_state->SetRemainingSizeAndUpdateReservation(context, threads * RunMemory(RunCapacity(groups)));
+		temporary_memory_state->SetRemainingSizeAndUpdateReservation(threads * RunMemory(RunCapacity(groups)));
 	}
 
 	ClientContext &context;

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/table_index.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/bound_result_modifier.hpp"
 #include "iresearch/parser/query_node.hpp"

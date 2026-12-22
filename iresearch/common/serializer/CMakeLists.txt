@@ -8,6 +8,7 @@ add_library_unity(
   binary_deserializer.cpp
   buffered_file_reader.cpp
   buffered_file_writer.cpp
+  deserializer.cpp
   memory_stream.cpp)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_common_serializer>

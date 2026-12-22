@@ -21,12 +21,14 @@ typedef BoundCastInfo (*bind_cast_function_t)(BindCastInput &input, const Logica
 typedef int64_t (*implicit_cast_cost_t)(const LogicalType &from, const LogicalType &to);
 
 struct GetCastFunctionInput {
-	explicit GetCastFunctionInput(optional_ptr<ClientContext> context = nullptr) : context(context) {
+	explicit GetCastFunctionInput(optional_ptr<ClientContext> context = nullptr,
+	                              Allocator &allocator = Allocator::DefaultAllocator())
+	    : context(context), allocator(allocator) {
 	}
-	explicit GetCastFunctionInput(ClientContext &context) : context(&context) {
-	}
+	explicit GetCastFunctionInput(ClientContext &context);
 
 	optional_ptr<ClientContext> context;
+	Allocator &allocator;
 	QueryLocation query_location;
 };
 

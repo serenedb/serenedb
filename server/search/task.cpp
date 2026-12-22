@@ -90,7 +90,7 @@ irs::CompactionPolicy MakeTierPolicy(const TasksSettings& settings,
   unbounded.max_segments = settings.compaction_max_segments;
   unbounded.max_segments_bytes = settings.compaction_max_segments_bytes;
   unbounded.floor_segment_bytes = settings.compaction_floor_segment_bytes;
-  if (BuildWorkers().scheduler.NumberOfThreads() < kLargeMachineThreads) {
+  if (BuildWorkers().scheduler->NumberOfThreads() < kLargeMachineThreads) {
     unbounded.large_segment_share = kSmallMachineLargeSegmentShare;
   }
   auto bounded = unbounded;

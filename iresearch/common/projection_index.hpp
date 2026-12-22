@@ -97,6 +97,9 @@ struct ProjectionIndex {
 	idx_t GetIndexUnsafe() const {
 		return index;
 	}
+	idx_t SerializedValue() const {
+		return index;
+	}
 
 private:
 	idx_t index;

@@ -31,7 +31,6 @@
 #include <tuple>
 
 #include "index_dir.hpp"
-#include "store/simulated_object_store.hpp"
 #include "tests_shared.hpp"
 
 namespace tests {
@@ -40,8 +39,6 @@ std::shared_ptr<IndexDir> MemoryDirectory(const TestBase* test);
 std::shared_ptr<IndexDir> LocalDirectory(const TestBase* test);
 std::shared_ptr<IndexDir> ObjectStoreDirectory(const TestBase* test);
 std::shared_ptr<IndexDir> ScriptedDirectory(const TestBase* test);
-
-irs::SimulatedObjectStore& ObjectStore();
 
 struct DirParam {
   std::string_view name;

@@ -167,7 +167,7 @@ struct Seg {
 
 uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
                uint64_t rows, irs::SegmentMeta* meta = nullptr) {
-  irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
+  irs::ColWriter w{CsDb().GetBufferManager(), tracker, irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(
     kField, duckdb::LogicalType::VARCHAR,
     {.compression = arm.codec,
@@ -189,12 +189,11 @@ uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
     bytes += block.byte_size;
   }
   if (meta) {
-    *meta =
-      irs::ParseSegmentBody(CsDb(), tracker.Written(0),
-                            irs::format_utils::View(irs::WriteSegment(
-                              tracker, [&](duckdb::BinarySerializer& out) {
-                                irs::WriteSegmentColumns(out, *reader);
-                              })));
+    *meta = irs::ParseSegmentBody(
+      tracker.Written(0), irs::format_utils::View(irs::WriteSegment(
+                            tracker, [&](duckdb::BinarySerializer& out) {
+                              irs::WriteSegmentColumns(out, *reader);
+                            })));
   }
   return bytes;
 }
@@ -211,7 +210,7 @@ const Seg& GetSeg(Corpus corpus, size_t arm) {
     irs::SegmentMeta meta;
     slot->bytes = Build(tracker, corpus, kArms[arm], slot->rows, &meta);
     slot->reader = std::make_unique<irs::SegmentReader>(
-      CsDb(),
+      CsDb().GetBufferManager(),
       irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
                                    tracker.Written(0).Size(irs::kColFile), {},
                                    duckdb::MappedFileAccess::RANDOM),

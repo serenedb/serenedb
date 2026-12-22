@@ -49,7 +49,7 @@ public:
 	//! Given a column name, find the matching table it belongs to. Throws an
 	//! exception if no table has a column of the given name.
 	optional_ptr<Binding> GetMatchingBinding(const Identifier &column_name,
-	                                         QueryErrorContext context = QueryErrorContext());
+	                                         QueryLocation error_location = QueryLocation());
 	//! Like GetMatchingBinding, but instead of throwing an error if multiple tables have the same binding it will
 	//! return a list of all the matching ones
 	std::vector<std::reference_wrapper<Binding>> GetMatchingBindings(const Identifier &column_name);

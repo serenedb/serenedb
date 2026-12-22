@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <array>
 #include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
+#include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/blob.hpp>
 #include <iresearch/common/vector_operations/generic_executor.hpp>
@@ -45,7 +46,6 @@
 #include <iresearch/function/scalar/regexp.hpp>
 #include <iresearch/function/scalar/string_common.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/parser/keyword_helper.hpp>
 #include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
 #include <iresearch/pg/encoding.hpp>
 #include <iresearch/pg/serialize.hpp>
@@ -385,7 +385,7 @@ void QuoteIdentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         return input;
       }
       return duckdb::StringVector::AddString(
-        result, duckdb::KeywordHelper::WriteQuotedAndEscaped(str, '"'));
+        result, duckdb::SQLQuotedIdentifier::ToString(str));
     });
   duckdb::StringVector::AddHeapReference(result, args.data[0]);
 }

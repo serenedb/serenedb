@@ -452,13 +452,10 @@ static std::unique_ptr<QueryNode> WithOrdinality(std::unique_ptr<QueryNode> node
 }
 
 BoundStatement Binder::Bind(TableFunctionRef &ref) {
-	QueryErrorContext error_context(ref.query_location);
-
 	D_ASSERT(ref.function->GetExpressionType() == ExpressionType::FUNCTION);
 	auto &fexpr = ref.function->Cast<FunctionExpression>();
 
-	EntryLookupInfo table_function_lookup(CatalogType::TABLE_FUNCTION_ENTRY, QualifiedName(fexpr.FunctionName()),
-	                                      error_context);
+	EntryLookupInfo table_function_lookup(CatalogType::TABLE_FUNCTION_ENTRY, QualifiedName(fexpr.FunctionName()), ref);
 	auto bound_name = BindTableName(fexpr.GetQualifiedName());
 	optional_ptr<CatalogEntry> func_catalog_ptr;
 	if (fexpr.IsBuiltin()) {
@@ -489,10 +486,10 @@ BoundStatement Binder::Bind(TableFunctionRef &ref) {
 	                                                    func_catalog_ptr->type != CatalogType::MACRO_ENTRY);
 	if (need_scalar_wrap) {
 		if (!func_catalog_ptr) {
-			EntryLookupInfo scalar_function_lookup(CatalogType::SCALAR_FUNCTION_ENTRY, bound_name, error_context);
+			EntryLookupInfo scalar_function_lookup(CatalogType::SCALAR_FUNCTION_ENTRY, bound_name, ref);
 			func_catalog_ptr = GetCatalogEntry(AclMode::NoRights, scalar_function_lookup, OnEntryNotFound::RETURN_NULL);
 			if (!func_catalog_ptr) {
-				EntryLookupInfo scalar_macro_lookup(CatalogType::MACRO_ENTRY, bound_name, error_context);
+				EntryLookupInfo scalar_macro_lookup(CatalogType::MACRO_ENTRY, bound_name, ref);
 				func_catalog_ptr =
 				    GetCatalogEntry(AclMode::NoRights, scalar_macro_lookup, OnEntryNotFound::RETURN_NULL);
 			}

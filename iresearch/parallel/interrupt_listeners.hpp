@@ -10,9 +10,12 @@
 
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
+#include <cstdint>
 #include <vector>
 
 namespace duckdb {
+
+enum class ClientInterruptState : uint8_t { NOT_INTERRUPTED, INTERRUPTED, INTERRUPTS_SUPPRESSED };
 
 class InterruptListener {
 public:

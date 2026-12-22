@@ -145,6 +145,9 @@ struct StageUnit {
   size_t unit = 0;
 };
 
+std::unique_ptr<MergeUnitItem> StartStageUnit(MergePlan& plan, StageUnit unit,
+                                              size_t threads);
+
 class MergeStages {
  public:
   MergeStages(const MergePlan& plan, size_t threads, bool shuffled = false);
@@ -170,5 +173,7 @@ class MergeStages {
   std::optional<PrepWork> _prep;
   std::optional<MergeWork> _work;
 };
+
+[[nodiscard]] bool RunStages(MergePlan& plan, const Workers& workers);
 
 }  // namespace irs

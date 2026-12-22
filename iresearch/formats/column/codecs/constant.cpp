@@ -200,7 +200,6 @@ template<typename T>
 void Filter(const ColumnSegment& segment, ColumnScanState& state,
             idx_t vector_count, duckdb::Vector& result,
             duckdb::SelectionVector&, idx_t& sel_count,
-            const duckdb::TableFilter&,
             duckdb::TableFilterState& filter_state) {
   auto& scanned = state.scan_state->Cast<Scanned>();
   if (scanned.filtered && !scanned.accepted) {
@@ -212,7 +211,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   if (!scanned.filtered) {
     duckdb::SelectionVector accepted;
     idx_t accepted_count = 1;
-    FilterSelection(accepted, result, filter_state, 1, accepted_count);
+    filter_state.FilterSelection(accepted, result, 1, accepted_count);
     scanned.filtered = true;
     scanned.accepted = accepted_count != 0;
   }

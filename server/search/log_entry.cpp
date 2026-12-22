@@ -48,6 +48,7 @@
 
 #include "connector/column_id.h"
 #include "connector/file_manifest.h"
+#include "search/engine.h"
 #include "server/utils/frame_stream.h"
 
 namespace sdb::search {
@@ -330,7 +331,7 @@ class RowsReader {
     if (_pending.empty()) {
       return;
     }
-    const auto parallel = irs::On(_context);
+    const auto parallel = On(_context);
     std::vector<std::unique_ptr<irs::byte_type[]>> raw(_pending.size());
     parallel(_pending.size(), [&](size_t i) {
       raw[i] = irs::compression::Decompress(_pending[i].packed, parallel);
@@ -585,7 +586,7 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
       list.ReadObject([&](duckdb::BinaryDeserializer& run) { rows.Read(run); });
     });
   rows.Flush();
-  const auto parallel = irs::On(context);
+  const auto parallel = On(context);
   ReadDeltas(object, stream, 104, "segments", false, replay, parallel,
              [&](uint64_t segment, const irs::DocumentMask* deleted,
                  std::span<const irs::FieldPatch> patches) {

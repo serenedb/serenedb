@@ -37,7 +37,6 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/planner/filter/zonemap_checker.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/storage/statistics/stats_writer.hpp>
 #include <limits>
@@ -51,6 +50,7 @@
 #include "iresearch/formats/column/codecs/numeric/alp_primitives.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_scan.tpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -1077,11 +1077,9 @@ template<typename T>
 void AlpFilter(const ColumnSegment& segment, ColumnScanState& state,
                idx_t vector_count, duckdb::Vector& result,
                duckdb::SelectionVector& sel, idx_t& sel_count,
-               const duckdb::TableFilter&,
                duckdb::TableFilterState& filter_state) {
   auto& scan_state = state.scan_state->Cast<AlpScanState<T>>();
-  const auto& checker =
-    *filter_state.Cast<duckdb::ExpressionFilterState>().zonemap_checker;
+  const auto& checker = *filter_state.zonemap_checker;
   auto verdict = duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
   if (checker.IsFullyCompiled()) {
     if (!scan_state.filter_group_stats) {

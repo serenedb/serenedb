@@ -11,8 +11,6 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/datetime.hpp"
-#include "iresearch/common/projection_index.hpp"
-#include "iresearch/common/table_index.hpp"
 
 namespace duckdb {
 
@@ -60,14 +58,6 @@ DUCKDB_API inline hash_t Hash(uint64_t val) {
 template <>
 DUCKDB_API inline hash_t Hash(int64_t val) {
 	return MurmurHash64(static_cast<uint64_t>(val));
-}
-template <>
-DUCKDB_API inline hash_t Hash(TableIndex val) {
-	return MurmurHash64(val.index);
-}
-template <>
-DUCKDB_API inline hash_t Hash(ProjectionIndex val) {
-	return MurmurHash64(val.GetIndexUnsafe());
 }
 template <>
 DUCKDB_API hash_t Hash(hugeint_t val);

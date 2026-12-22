@@ -23,6 +23,30 @@ db error: ERROR: external_file_cache_spill_size setting cannot be NULL
 
 
 statement error
+SET external_file_cache_spill = NULL
+----
+db error: ERROR: external_file_cache_spill setting cannot be NULL
+
+
+statement error
+SET fsync_mode = NULL
+----
+db error: ERROR: fsync_mode setting cannot be NULL
+
+
+statement error
+SET pin_threads = NULL
+----
+db error: ERROR: pin_threads setting cannot be NULL
+
+
+statement error
+SET debug_local_file_system_delay_ms = NULL
+----
+db error: ERROR: debug_local_file_system_delay_ms setting cannot be NULL
+
+
+statement error
 CREATE TABLE stn_table (a INT) WITH (compaction_interval = NULL)
 ----
 db error: ERROR: compaction_interval setting cannot be NULL

@@ -22,7 +22,6 @@
 
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/norm.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter.hpp>

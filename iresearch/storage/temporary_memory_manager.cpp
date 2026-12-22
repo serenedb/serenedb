@@ -2,10 +2,6 @@
 
 #include <map>
 #include <set>
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/connection_manager.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include <absl/algorithm/container.h>
@@ -14,10 +10,12 @@
 
 namespace duckdb {
 
-TemporaryMemoryState::TemporaryMemoryState(TemporaryMemoryManager &temporary_memory_manager_p,
-                                           idx_t minimum_reservation_p)
-    : temporary_memory_manager(temporary_memory_manager_p), remaining_size(0),
-      minimum_reservation(minimum_reservation_p), reservation(0), materialization_penalty(1) {
+TemporaryMemoryState::TemporaryMemoryState(TemporaryMemoryManager &temporary_memory_manager,
+                                           const BufferManager &buffer_manager, idx_t num_threads,
+                                           idx_t num_connections, bool force_external)
+    : temporary_memory_manager(temporary_memory_manager), buffer_manager(buffer_manager), num_threads(num_threads),
+      num_connections(num_connections), force_external(force_external), remaining_size(0), minimum_reservation(0),
+      reservation(0), materialization_penalty(1) {
 }
 
 TemporaryMemoryState::~TemporaryMemoryState() {
@@ -29,11 +27,11 @@ void TemporaryMemoryState::SetRemainingSize(idx_t new_remaining_size) {
 	temporary_memory_manager.SetRemainingSize(*this, new_remaining_size);
 }
 
-void TemporaryMemoryState::SetRemainingSizeAndUpdateReservation(ClientContext &context, idx_t new_remaining_size) {
+void TemporaryMemoryState::SetRemainingSizeAndUpdateReservation(idx_t new_remaining_size) {
 	D_ASSERT(new_remaining_size != 0); // Use SetZero instead
 	const absl::MutexLock guard(temporary_memory_manager.lock);
 	temporary_memory_manager.SetRemainingSize(*this, new_remaining_size);
-	temporary_memory_manager.UpdateState(context, *this);
+	temporary_memory_manager.UpdateState(*this);
 }
 
 void TemporaryMemoryState::SetZero() {
@@ -54,9 +52,9 @@ idx_t TemporaryMemoryState::GetMinimumReservation() const {
 	return minimum_reservation;
 }
 
-void TemporaryMemoryState::UpdateReservation(ClientContext &context) {
+void TemporaryMemoryState::UpdateReservation() {
 	const absl::MutexLock guard(temporary_memory_manager.lock);
-	temporary_memory_manager.UpdateState(context, *this);
+	temporary_memory_manager.UpdateState(*this);
 }
 
 idx_t TemporaryMemoryState::GetReservation() const {
@@ -75,7 +73,7 @@ idx_t TemporaryMemoryState::GetMaterializationPenalty() const {
 TemporaryMemoryManager::TemporaryMemoryManager() : reservation(0), remaining_size(0) {
 }
 
-idx_t TemporaryMemoryManager::DefaultMinimumReservation() const {
+idx_t TemporaryMemoryManager::DefaultMinimumReservation(idx_t num_threads) const {
 	return MinValue(num_threads * MINIMUM_RESERVATION_PER_STATE_PER_THREAD,
 	                memory_limit / MINIMUM_RESERVATION_MEMORY_LIMIT_DIVISOR);
 }
@@ -98,26 +96,20 @@ void TemporaryMemoryManager::Unregister(TemporaryMemoryState &temporary_memory_s
 	Verify();
 }
 
-void TemporaryMemoryManager::UpdateConfiguration(ClientContext &context) {
-	auto &buffer_manager = BufferManager::GetBufferManager(context);
-
+void TemporaryMemoryManager::UpdateMemoryLimit(const BufferManager &buffer_manager) {
 	memory_limit =
 	    LossyNumericCast<idx_t>(MAXIMUM_MEMORY_LIMIT_RATIO * static_cast<double>(buffer_manager.GetMaxMemory()));
-	has_temporary_directory = buffer_manager.HasTemporaryDirectory();
-	num_threads = TaskScheduler::QueryThreads(context);
-	num_connections = ConnectionManager::Get(context).GetConnectionCount();
-	query_max_memory = buffer_manager.GetOperatorMemoryLimit();
 }
 
-TemporaryMemoryManager &TemporaryMemoryManager::Get(ClientContext &context) {
-	return BufferManager::GetBufferManager(context).GetTemporaryMemoryManager();
-}
-
-std::unique_ptr<TemporaryMemoryState> TemporaryMemoryManager::Register(ClientContext &context) {
+std::unique_ptr<TemporaryMemoryState> TemporaryMemoryManager::Register(const BufferManager &buffer_manager,
+                                                                       idx_t num_threads, idx_t num_connections,
+                                                                       bool force_external) {
 	const absl::MutexLock guard(lock);
-	UpdateConfiguration(context);
+	UpdateMemoryLimit(buffer_manager);
 
-	auto result = std::unique_ptr<TemporaryMemoryState>(new TemporaryMemoryState(*this, DefaultMinimumReservation()));
+	auto result = std::unique_ptr<TemporaryMemoryState>(
+	    new TemporaryMemoryState(*this, buffer_manager, num_threads, num_connections, force_external));
+	result->SetMinimumReservation(DefaultMinimumReservation(num_threads));
 	SetRemainingSize(*result, MinimumReservation(*result));
 	SetReservation(*result, MinimumReservation(*result));
 	active_states.insert(*result);
@@ -126,8 +118,9 @@ std::unique_ptr<TemporaryMemoryState> TemporaryMemoryManager::Register(ClientCon
 	return result;
 }
 
-void TemporaryMemoryManager::UpdateState(ClientContext &context, TemporaryMemoryState &temporary_memory_state) {
-	UpdateConfiguration(context);
+void TemporaryMemoryManager::UpdateState(TemporaryMemoryState &temporary_memory_state) {
+	auto &buffer_manager = temporary_memory_state.buffer_manager;
+	UpdateMemoryLimit(buffer_manager);
 
 	// The lower bound for the reservation of this state is either the minimum reservation or the remaining size
 	const auto lower_bound =
@@ -136,10 +129,10 @@ void TemporaryMemoryManager::UpdateState(ClientContext &context, TemporaryMemory
 	if (temporary_memory_state.GetRemainingSize() == 0) {
 		// Sometimes set to 0 to denote end of state (before actually deleting the state)
 		SetReservation(temporary_memory_state, 0);
-	} else if (Settings::Get<DebugForceExternalSetting>(context)) {
+	} else if (temporary_memory_state.force_external) {
 		// We're forcing external processing. Give it the minimum
 		SetReservation(temporary_memory_state, lower_bound);
-	} else if (!has_temporary_directory) {
+	} else if (!buffer_manager.HasTemporaryDirectory()) {
 		// We cannot offload, so we cannot limit memory usage. Set reservation equal to the remaining size
 		SetReservation(temporary_memory_state, temporary_memory_state.GetRemainingSize());
 	} else if (reservation - temporary_memory_state.GetReservation() + lower_bound >= memory_limit) {
@@ -150,7 +143,7 @@ void TemporaryMemoryManager::UpdateState(ClientContext &context, TemporaryMemory
 		// 1. Remaining size of the state
 		// 2. The max memory per query
 		// 3. MAXIMUM_FREE_MEMORY_RATIO * free memory
-		auto upper_bound = MinValue(temporary_memory_state.GetRemainingSize(), query_max_memory);
+		auto upper_bound = MinValue(temporary_memory_state.GetRemainingSize(), buffer_manager.GetOperatorMemoryLimit());
 		const auto free_memory = memory_limit - (reservation - temporary_memory_state.GetReservation());
 		upper_bound = MinValue(upper_bound,
 		                       LossyNumericCast<idx_t>(MAXIMUM_FREE_MEMORY_RATIO * static_cast<double>(free_memory)));
@@ -415,9 +408,11 @@ idx_t TemporaryMemoryManager::ComputeReservation(const TemporaryMemoryState &tem
 		const auto state_remaining = initial_state_reservation + remaining_memory;
 		auto upper_bound = LossyNumericCast<idx_t>(MAXIMUM_FREE_MEMORY_RATIO * static_cast<double>(state_remaining));
 		// Or bound by leaving a number of minimum reservations for other states
-		auto num_other_states = MinValue(MAXIMUM_REMAINING_STATE_RESERVATIONS, num_connections);
+		auto num_other_states =
+		    MinValue(MAXIMUM_REMAINING_STATE_RESERVATIONS, temporary_memory_state.num_connections);
 		num_other_states = MaxValue(num_other_states, MINIMUM_REMAINING_STATE_RESERVATIONS);
-		upper_bound = MinValue(upper_bound, num_other_states * DefaultMinimumReservation());
+		upper_bound =
+		    MinValue(upper_bound, num_other_states * DefaultMinimumReservation(temporary_memory_state.num_threads));
 		auto state_reservation = MinValue(res[idx], upper_bound);
 		// But make sure it's never less than the initial reservation
 		state_reservation = MaxValue(state_reservation, initial_state_reservation);

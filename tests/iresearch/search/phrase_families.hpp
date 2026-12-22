@@ -27,7 +27,6 @@
 #include <functional>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/root.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/detail/window.hpp>
@@ -277,7 +276,7 @@ class FamilyIndex {
  protected:
   void Open() { _reader = _dir.Read(); }
 
-  IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  IndexDir _dir{TestEnv::MemoryRoot()};
 
  private:
   irs::doc_id_t End(size_t segment) const {

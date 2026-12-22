@@ -109,7 +109,7 @@
 			}
 		],
 		"pointer_type": "none",
-		"constructor": ["?Catalog", "entry", "catalog"]
+		"constructor": ["entry", "catalog"]
 	},
 	{
 		"class": "LogicalDependencyList",

@@ -28,7 +28,6 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/query_context.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/parallel_for.hpp>
@@ -43,9 +42,7 @@
 
 namespace {
 
-duckdb::FileSystem& Vfs() {
-  return duckdb::FileSystem::GetFileSystem(irs::Runtime::Get().Db());
-}
+duckdb::FileSystem& Vfs() { return tests::Host::Get().Store(); }
 
 std::string Root() {
   static std::atomic<uint64_t> count{0};
@@ -85,7 +82,7 @@ std::string Errno(const duckdb::ErrorData& error) {
 }
 
 TEST(SimulatedObjectStoreTest, objects_appear_when_their_writer_closes) {
-  auto& store = tests::ObjectStore();
+  auto& store = tests::Host::Get().Store();
   const auto path = Root() + "/object";
   store.ResetRequests();
 
@@ -113,7 +110,6 @@ TEST(SimulatedObjectStoreTest, objects_appear_when_their_writer_closes) {
 }
 
 TEST(SimulatedObjectStoreTest, writes_are_sequential_and_unclosed_ones_vanish) {
-  tests::ObjectStore();
   const auto path = Root() + "/object";
   {
     auto writer =
@@ -129,7 +125,6 @@ TEST(SimulatedObjectStoreTest, writes_are_sequential_and_unclosed_ones_vanish) {
 }
 
 TEST(SimulatedObjectStoreTest, missing_objects_report_enoent) {
-  tests::ObjectStore();
   const auto path = Root() + "/missing";
   const auto error =
     Error([&] { Vfs().OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ); });
@@ -144,7 +139,6 @@ TEST(SimulatedObjectStoreTest, missing_objects_report_enoent) {
 }
 
 TEST(SimulatedObjectStoreTest, reads_fail_once_the_object_is_gone_or_replaced) {
-  tests::ObjectStore();
   const auto path = Root() + "/object";
   Put(path, "first");
   auto reader = Vfs().OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
@@ -163,7 +157,7 @@ TEST(SimulatedObjectStoreTest, reads_fail_once_the_object_is_gone_or_replaced) {
 }
 
 TEST(SimulatedObjectStoreTest, prefixes_list_move_and_remove) {
-  auto& store = tests::ObjectStore();
+  auto& store = tests::Host::Get().Store();
   const auto root = Root();
   Put(root + "/a", "1");
   Put(root + "/b", "22");
@@ -199,8 +193,8 @@ TEST(SimulatedObjectStoreTest, prefixes_list_move_and_remove) {
 }
 
 TEST(SimulatedObjectStoreTest, index_files_on_the_store) {
-  auto& store = tests::ObjectStore();
-  tests::IndexDir files{irs::Runtime::Get().Db(), Root()};
+  auto& store = tests::Host::Get().Store();
+  tests::IndexDir files{Root()};
   ASSERT_EQ(tests::StorageKind::Remote, files.Kind());
   {
     auto out = files.Create("segment");
@@ -234,8 +228,8 @@ TEST(SimulatedObjectStoreTest, index_files_on_the_store) {
 }
 
 TEST(SimulatedObjectStoreTest, files_this_process_wrote_open_without_requests) {
-  auto& store = tests::ObjectStore();
-  tests::IndexDir files{irs::Runtime::Get().Db(), Root()};
+  auto& store = tests::Host::Get().Store();
+  tests::IndexDir files{Root()};
   {
     auto out = files.Create("written");
     for (uint32_t i = 0; i != 100000; ++i) {
@@ -256,9 +250,8 @@ TEST(SimulatedObjectStoreTest, files_this_process_wrote_open_without_requests) {
 
 TEST(SimulatedObjectStoreTest,
      files_opened_without_requests_refuse_an_object_replaced_since) {
-  auto& store = tests::ObjectStore();
-  auto& db = irs::Runtime::Get().Db();
-  tests::IndexDir files{db, Root()};
+  auto& store = tests::Host::Get().Store();
+  tests::IndexDir files{Root()};
   {
     auto out = files.Create("written");
     for (uint32_t i = 0; i != 100000; ++i) {
@@ -272,8 +265,8 @@ TEST(SimulatedObjectStoreTest,
   EXPECT_EQ(0, store.Requests().head);
   store.Publish(files.Fs().JoinPath(files.Root(), "written"),
                 std::string(400000, '\0'));
-  duckdb::ExternalFileCache::Get(db).SetEnabled(false);
-  duckdb::ExternalFileCache::Get(db).SetEnabled(true);
+  tests::Host::Get().FileCache().SetEnabled(false);
+  tests::Host::Get().FileCache().SetEnabled(true);
 
   duckdb::InputFileReader in{*in_file};
   const auto error = Error([&] { in.Read<uint32_t>(); });
@@ -284,7 +277,7 @@ TEST(SimulatedObjectStoreTest,
 
 TEST(SimulatedObjectStoreTest, parallel_for_rethrows_what_a_body_threw) {
   ASSERT_SQL_ERROR(
-    irs::ParallelFor(irs::IoWorkers(irs::Runtime::Get().Db()), 4,
+    irs::ParallelFor(irs::IoWorkers(tests::Host::Get().Scheduler()), 4,
                      [](size_t i) {
                        if (i == 2) {
                          THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
@@ -295,7 +288,6 @@ TEST(SimulatedObjectStoreTest, parallel_for_rethrows_what_a_body_threw) {
 }
 
 TEST(SimulatedObjectStoreTest, injected_failures) {
-  tests::ObjectStore();
   const auto root = Root();
   Put(root + "/object", "bytes");
   if (!TestEnv::ArmFaultPoint("object_store_delete_fails")) {

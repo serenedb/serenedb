@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/table_index.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"

@@ -12,7 +12,7 @@
         "name": "allocator_background_threads",
         "description": "Whether to enable the allocator background threads.",
         "type": "BOOLEAN",
-        "default_scope": "global",
+        "scope": "global",
         "default_value": "false",
         "on_callbacks": [
             "set"
@@ -29,7 +29,7 @@
         "name": "allocator_flush_threshold",
         "description": "Peak allocation threshold at which to flush the allocator after completing a task.",
         "type": "VARCHAR",
-        "default_scope": "global",
+        "scope": "global",
         "default_value": "134217728B",
         "on_callbacks": [
             "set"
@@ -285,7 +285,10 @@
         "type": "UBIGINT",
         "scope": "global",
         "default_value": "0",
-        "is_debug": true
+        "is_debug": true,
+        "on_callbacks": [
+            "set"
+        ]
     },
     {
         "name": "debug_order_verification",
@@ -655,7 +658,7 @@
         "name": "external_file_cache_local_max_block_size",
         "description": "Size in bytes of the pieces a long read of a local file the external file cache caches (cache_local_files) is split into, which are fetched in parallel.",
         "type": "UBIGINT",
-        "default_scope": "global",
+        "scope": "global",
         "default_value": "4194304",
         "custom_implementation": [
             "set"
@@ -675,7 +678,7 @@
         "name": "external_file_cache_remote_max_block_size",
         "description": "Size in bytes of the pieces a long read of a remote file (e.g. HTTP/S3) is split into, which are fetched in parallel.",
         "type": "UBIGINT",
-        "default_scope": "global",
+        "scope": "global",
         "default_value": "4194304",
         "custom_implementation": [
             "set"
@@ -688,7 +691,7 @@
         "name": "external_file_cache_remote_min_block_size",
         "description": "Size in bytes of the blocks the external file cache keeps of the files it starts caching (32KB to 256KB): reads are rounded out to aligned blocks of this size, so tiny reads do not each cost a request.",
         "type": "UBIGINT",
-        "default_scope": "global",
+        "scope": "global",
         "default_value": "131072",
         "custom_implementation": [
             "set"
@@ -702,7 +705,10 @@
         "description": "Whether evicted external file cache blocks of remote files keep a copy in the temporary directory, up to external_file_cache_spill_size, so that they are re-read from there rather than re-fetched from the source.",
         "type": "BOOLEAN",
         "scope": "global",
-        "default_value": "true"
+        "default_value": "true",
+        "on_callbacks": [
+            "set"
+        ]
     },
     {
         "name": "external_file_cache_spill_size",
@@ -753,7 +759,10 @@
         "description": "How to synchronize database file changes to stable storage (STANDARD, NONE or FULL). NONE may cause database corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.",
         "type": "ENUM<FileSyncMode>",
         "scope": "global",
-        "default_value": "STANDARD"
+        "default_value": "STANDARD",
+        "custom_implementation": [
+            "set"
+        ]
     },
     {
         "name": "home_directory",
@@ -1007,7 +1016,10 @@
         "description": "Whether to pin threads to cores. Linux only, and the default is AUTO. AUTO means the setting is on when there are more than 64 cores.",
         "type": "ENUM<ThreadPinMode>",
         "scope": "global",
-        "default_value": "auto"
+        "default_value": "auto",
+        "custom_implementation": [
+            "set"
+        ]
     },
     {
         "name": "pivot_filter_threshold",
@@ -1128,13 +1140,6 @@
             "set",
             "reset"
         ]
-    },
-    {
-        "name": "storage_block_prefetch",
-        "description": "Configures the scenario in which to use storage block prefetching.",
-        "type": "ENUM<StorageBlockPrefetch>",
-        "scope": "global",
-        "default_value": "REMOTE_ONLY"
     },
     {
         "name": "storage_compatibility_version",

@@ -28,13 +28,11 @@
 #include <iresearch/formats/column/segment_norms.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge/key_merge.hpp>
-#include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_order.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/norms_unit.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/index/segment.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <numeric>
 #include <random>

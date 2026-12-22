@@ -112,8 +112,7 @@ bool S3FileSystem::CanHandleFile(const std::string& path) {
   if (path.find("://") == std::string::npos) {
     return false;
   }
-  const auto aliases =
-    AliasPrefixes(duckdb::DBConfig::GetConfig(_buffers.GetDatabase()));
+  const auto aliases = AliasPrefixes(duckdb::DBConfig::GetConfig(_db));
   return Match(path, aliases).has_value();
 }
 
@@ -182,8 +181,7 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
     config.checksum =
       config.checksum && Setting(opener, "s3_upload_checksum", true);
     config.exclusive = flags.ExclusiveCreate();
-    handle->upload =
-      std::make_unique<Upload>(store, handle->key, _buffers, config);
+    handle->upload = std::make_unique<Upload>(store, handle->key, _db, config);
   }
   return handle;
 }
@@ -313,9 +311,8 @@ bool S3FileSystem::ListFilesExtended(
   return List(directory, options.recursive, false, opener, callback);
 }
 
-std::unique_ptr<duckdb::MultiFileList> S3FileSystem::GlobFilesExtended(
-  const std::string& path, const duckdb::FileGlobInput&,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
+std::unique_ptr<duckdb::MultiFileList> S3FileSystem::Glob(
+  const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (!opener) {
     throw duckdb::InternalException("Cannot S3 Glob without FileOpener");
   }

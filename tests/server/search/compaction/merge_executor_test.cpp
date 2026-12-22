@@ -66,6 +66,7 @@
 #include "hook_file_system.hpp"
 #include "index/merge/support/parallel_merge.hpp"
 #include "index_dir.hpp"
+#include "search/compaction/merge_session.h"
 
 namespace {
 
@@ -76,7 +77,8 @@ duckdb::DatabaseInstance& TestDb() { return ::irs::Runtime::Get().Db(); }
 
 tests::IndexDir MemoryDir() {
   static constinit std::atomic<uint64_t> gDirs{0};
-  return {TestDb(),
+  auto& db = TestDb();
+  return {db.GetBufferManager(), db.GetFileSystem(), db.GetMemoryFiles(),
           absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "merge_executor/",
                        gDirs.fetch_add(1, std::memory_order_relaxed))};
 }
@@ -210,14 +212,17 @@ class EngineMergeExecutorTest : public ::testing::Test {
     irs::MergeProfile* profile = nullptr) {
     const auto reader = _dir.Read();
     auto doc_map = DocMapOf(reader);
-    const tests::merge::MergeSession session{threads};
-    return irs::MergeSegments(session.Context(), _dir.Directory(),
-                              irs::NextSegmentId(_dir.SegmentIds()), doc_map,
-                              _options.Writer(), progress, profile);
+    const test::MergeSession session{threads};
+    const auto merge = Start(session, doc_map, _dir, progress);
+    auto merged = merge->Finish();
+    if (profile) {
+      *profile = merge->Profile();
+    }
+    return merged;
   }
 
   std::unique_ptr<irs::RunningMerge> Start(
-    const tests::merge::MergeSession& session, irs::MergeDocMap& doc_map,
+    const test::MergeSession& session, irs::MergeDocMap& doc_map,
     const tests::IndexDir& out, const irs::MergeProgress& progress = {}) {
     return std::make_unique<irs::RunningMerge>(
       session.Context(), out.Directory(), irs::NextSegmentId(out.SegmentIds()),
@@ -228,7 +233,7 @@ class EngineMergeExecutorTest : public ::testing::Test {
     const auto reader = _dir.Read();
     auto doc_map = DocMapOf(reader);
     const auto out = MemoryDir();
-    const tests::merge::MergeSession session{4};
+    const test::MergeSession session{4};
     std::atomic<size_t> calls{0};
     const auto merge = Start(session, doc_map, out, [&] {
       calls.fetch_add(1);
@@ -374,7 +379,7 @@ TEST_F(EngineMergeExecutorTest, StopAtAnyPointFailsTheMerge) {
     if (!tests::merge::RunSetup(plan, 8)) {
       return false;
     }
-    return tests::merge::ExecutePlan(plan);
+    return test::ExecuteMerge(plan);
   };
   std::atomic<size_t> calls{0};
   ASSERT_TRUE(merge([&] {
@@ -459,7 +464,7 @@ TEST_F(EngineMergeExecutorTest, AFailedUnitStopsTheUnitsStillRunning) {
     duckdb::FaultPoints::Disarm("irs::MergeUnit");
   };
   const auto reader = _dir.Read();
-  const tests::merge::MergeSession session{4};
+  const test::MergeSession session{4};
   auto doc_map = DocMapOf(reader);
   std::atomic<std::thread::id> watched;
   size_t calls = 0;
@@ -493,9 +498,8 @@ TEST_F(EngineMergeExecutorTest, AFailedUnitStopsTheUnitsStillRunning) {
   }};
   inside.WaitForNotification();
   duckdb::FaultPoints::Arm("irs::MergeUnit");
-  EXPECT_THROW(
-    std::ignore = tests::merge::ExecuteMerge(session.Context(), plan),
-    irs::SqlException);
+  EXPECT_THROW(std::ignore = test::ExecuteMerge(session.Context(), plan),
+               irs::SqlException);
   duckdb::FaultPoints::Disarm("irs::MergeUnit");
   failed.Notify();
   unit.join();
@@ -507,14 +511,14 @@ TEST_F(EngineMergeExecutorTest, UnitErrorReachesTheCaller) {
   auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
   NoIndexFileSystem failing_fs{out.Fs()};
-  const tests::IndexDir failing{out.Db(), failing_fs, out.Root()};
+  const tests::IndexDir failing{out.Buffers(), failing_fs,
+                                out.Directory()->Scratch(), out.Root()};
   const auto planned = PlanOutput(failing);
   const irs::SegmentWriterOptions options{};
   irs::MergePlan plan{
     failing.Directory(), *planned.tracker, doc_map, options, {}};
   ASSERT_TRUE(tests::merge::RunSetup(plan, 1));
-  EXPECT_THROW(std::ignore = tests::merge::ExecutePlan(plan),
-               irs::SqlException);
+  EXPECT_THROW(std::ignore = test::ExecuteMerge(plan), irs::SqlException);
 }
 
 TEST_F(EngineMergeExecutorTest, AStartedMergeFinishesWithNoThreadDrivingIt) {
@@ -522,7 +526,7 @@ TEST_F(EngineMergeExecutorTest, AStartedMergeFinishesWithNoThreadDrivingIt) {
   const auto reader = _dir.Read();
   auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
-  const tests::merge::MergeSession session{4};
+  const test::MergeSession session{4};
   Finished finished;
   absl::Notification installed;
   const auto merge = Start(session, doc_map, out, [&] {
@@ -545,8 +549,9 @@ TEST_F(EngineMergeExecutorTest,
   auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
   NoIndexFileSystem failing_fs{out.Fs()};
-  const tests::IndexDir failing{out.Db(), failing_fs, out.Root()};
-  const tests::merge::MergeSession session{4};
+  const tests::IndexDir failing{out.Buffers(), failing_fs,
+                                out.Directory()->Scratch(), out.Root()};
+  const test::MergeSession session{4};
   Finished finished;
   absl::Notification installed;
   auto merge = Start(session, doc_map, failing, [&] {
@@ -568,7 +573,7 @@ TEST_F(EngineMergeExecutorTest, AStoppedStartedMergeCallsBackAndLeavesNoFiles) {
   const auto reader = _dir.Read();
   auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
-  const tests::merge::MergeSession session{4};
+  const test::MergeSession session{4};
   Finished finished;
   std::atomic<size_t> calls{0};
   auto merge =
@@ -585,7 +590,7 @@ TEST_F(EngineMergeExecutorTest, ADroppedRunningMergeStopsAndLeavesNoFiles) {
   const auto reader = _dir.Read();
   auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
-  const tests::merge::MergeSession session{4};
+  const test::MergeSession session{4};
   absl::Notification inside;
   absl::Notification release;
   std::atomic<bool> held{false};
@@ -617,8 +622,8 @@ TEST_F(EngineMergeExecutorTest, AnIdleMergeWaitsWhileAnotherMergeHasAUnitOpen) {
   auto second_map = DocMapOf(reader);
   const auto first_out = MemoryDir();
   const auto second_out = MemoryDir();
-  const tests::merge::MergeSession first_session{4};
-  const tests::merge::MergeSession second_session{4};
+  const test::MergeSession first_session{4};
+  const test::MergeSession second_session{4};
   absl::Notification inside;
   absl::Notification release;
   std::atomic_bool held{false};
@@ -669,9 +674,9 @@ TEST_F(EngineMergeExecutorTest,
   const auto running_out = MemoryDir();
   const auto waiting_out = MemoryDir();
   const auto idle_out = MemoryDir();
-  const tests::merge::MergeSession running_session{4};
-  const tests::merge::MergeSession waiting_session{4};
-  const tests::merge::MergeSession idle_session{4};
+  const test::MergeSession running_session{4};
+  const test::MergeSession waiting_session{4};
+  const test::MergeSession idle_session{4};
   absl::Notification inside;
   absl::Notification release;
   absl::Notification idle_started;
@@ -734,14 +739,14 @@ TEST_F(EngineMergeExecutorTest, MergesThatNeverFitTakeTurnsAndAllFinish) {
   const auto reader = _dir.Read();
   std::vector<irs::MergeDocMap> doc_maps;
   std::vector<tests::IndexDir> outs;
-  std::vector<std::unique_ptr<tests::merge::MergeSession>> sessions;
+  std::vector<std::unique_ptr<test::MergeSession>> sessions;
   std::array<Finished, kMerges> finished;
   std::vector<std::unique_ptr<irs::RunningMerge>> merges;
   doc_maps.reserve(kMerges);
   for (size_t i = 0; i != kMerges; ++i) {
     doc_maps.push_back(DocMapOf(reader));
     outs.push_back(MemoryDir());
-    sessions.push_back(std::make_unique<tests::merge::MergeSession>(4));
+    sessions.push_back(std::make_unique<test::MergeSession>(4));
   }
   for (size_t i = 0; i != kMerges; ++i) {
     merges.push_back(Start(*sessions[i], doc_maps[i], outs[i]));

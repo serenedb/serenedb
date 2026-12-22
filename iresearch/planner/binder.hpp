@@ -434,7 +434,7 @@ public:
 	SchemaCatalogEntry &BindCreateJobInfo(CreateJobInfo &info);
 	void BindJobSchedule(JobSchedule &schedule, std::unique_ptr<JobScheduleInfo> &parsed_schedule);
 
-	std::unique_ptr<BoundPragmaInfo> BindPragma(PragmaInfo &info, QueryErrorContext error_context);
+	std::unique_ptr<BoundPragmaInfo> BindPragma(PragmaInfo &info, QueryLocation error_location);
 
 	BoundStatement Bind(TableRef &ref);
 

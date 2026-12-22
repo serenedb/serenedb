@@ -22,7 +22,7 @@ endif()
 add_library(search-benchmark-game-tools OBJECT build_index.cpp do_query.cpp)
 target_link_libraries(
     search-benchmark-game-tools
-    PUBLIC search-benchmark-common iresearch-test-writer
+    PUBLIC search-benchmark-common iresearch-test-index
 )
 
 add_custom_target(search-benchmark-game)
@@ -36,7 +36,7 @@ if(IRESEARCH_BENCH)
             PRIVATE
                 search-benchmark-game-tools
                 search-benchmark-common
-                iresearch-test-writer
+                iresearch-test-index
         )
         add_dependencies(search-benchmark-game ${tool})
     endforeach()

@@ -122,9 +122,8 @@ static bool CombineMissingColumns(ErrorData &current, ErrorData new_error) {
 	if (!location.IsValid()) {
 		location = ExtractLocation(new_info);
 	}
-	QueryErrorContext context(location);
 	// generate a new (combined) error
-	current = BinderException::ColumnNotFound(Identifier(column_name), StringsToIdentifiers(top_candidates), context);
+	current = BinderException::ColumnNotFound(Identifier(column_name), StringsToIdentifiers(top_candidates), location);
 	return true;
 }
 

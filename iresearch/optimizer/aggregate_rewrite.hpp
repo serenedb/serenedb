@@ -8,6 +8,7 @@
 #pragma once
 
 #include "iresearch/common/enums/optimizer_type.hpp"
+#include "iresearch/common/table_index.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/planner/expression.hpp"
 

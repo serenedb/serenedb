@@ -514,7 +514,7 @@ std::unique_ptr<duckdb::LogicalGet> BindCatalogSource(
     duckdb::EntryLookupInfo{
       duckdb::CatalogType::TABLE_ENTRY,
       duckdb::QualifiedName(duckdb::Identifier{fp.catalog_ref->table}),
-      at_clause ? &*at_clause : nullptr, duckdb::QueryErrorContext{}});
+      at_clause ? &*at_clause : nullptr, duckdb::QueryLocation{}});
 }
 
 std::unique_ptr<duckdb::LogicalGet> BindReaderSource(

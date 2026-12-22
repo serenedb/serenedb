@@ -223,8 +223,7 @@ std::unique_ptr<RemoteHandle> AzureFileSystem::CreateHandle(
       Setting<uint64_t>(opener, "azure_write_blocks_in_flight", kPartsInFlight),
       1));
     config.exclusive = flags.ExclusiveCreate();
-    handle->upload =
-      std::make_unique<Upload>(store, handle->key, _buffers, config);
+    handle->upload = std::make_unique<Upload>(store, handle->key, _db, config);
   }
   return handle;
 }
@@ -276,7 +275,7 @@ void AzureFileSystem::RemoveFiles(
     batches[it->second].keys.push_back(store->Location().path);
   }
   for (auto& batch : batches) {
-    DeleteAll(_buffers.GetDatabase(), *batch.store, std::move(batch.keys));
+    DeleteAll(_db, *batch.store, std::move(batch.keys));
   }
 }
 
@@ -323,7 +322,7 @@ void AzureFileSystem::RemoveDirectory(
     }
     token = std::move(page.token);
   } while (!token.empty());
-  DeleteAll(_buffers.GetDatabase(), *store, std::move(keys));
+  DeleteAll(_db, *store, std::move(keys));
 }
 
 duckdb::FileExistence AzureFileSystem::TryDirectoryExists(
@@ -384,9 +383,8 @@ bool AzureFileSystem::ListFilesExtended(
                        opener, callback);
 }
 
-std::unique_ptr<duckdb::MultiFileList> AzureFileSystem::GlobFilesExtended(
-  const std::string& path, const duckdb::FileGlobInput&,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
+std::unique_ptr<duckdb::MultiFileList> AzureFileSystem::Glob(
+  const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (!opener) {
     throw duckdb::InternalException(
       "Cannot do Azure storage Glob without FileOpener");
@@ -406,12 +404,11 @@ std::unique_ptr<duckdb::MultiFileList> AzureFileSystem::GlobFilesExtended(
 
 void Register(duckdb::BuiltinFunctions& loader) {
   auto& instance = loader.GetDatabaseInstance();
-  auto& buffers = duckdb::BufferManager::GetBufferManager(instance);
   auto& fs = instance.GetFileSystem();
   fs.RegisterSubSystem(
-    std::make_unique<AzureFileSystem>(buffers, Service::Blob));
+    std::make_unique<AzureFileSystem>(instance, Service::Blob));
   fs.RegisterSubSystem(
-    std::make_unique<AzureFileSystem>(buffers, Service::Dfs));
+    std::make_unique<AzureFileSystem>(instance, Service::Dfs));
 
   duckdb::SecretType type;
   type.name = duckdb::Identifier{"azure"};

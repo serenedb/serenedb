@@ -62,11 +62,20 @@ add_library(
     catalog/entry/tokenizer_test.cpp
     catalog/entry/inverted_index_config_test.cpp
     connector/ai_functions_test.cpp
+    connector/col_filter_leaf_test.cpp
     connector/col_filter_share_test.cpp
     connector/copy_in_batches_test.cpp
     pg_datetime_text_test.cpp
     connector/duckdb_search_filter_builder_test.cpp
     connector/duckdb_search_sink_writer_test.cpp
+    connector/functions/filter_tokens_predicate_test.cpp
+    connector/functions/minhash_utils_test.cpp
+    connector/functions/sql_oracle.cpp
+    connector/functions/sql_specs.cpp
+    connector/functions/sql_tokenizer_fuzz_test.cpp
+    connector/functions/sql_tokenizer_test.cpp
+    connector/functions/tokenizer_lifecycle_test.cpp
+    connector/functions/tokenizer_pool_test.cpp
     connector/inet_terms_test.cpp
     connector/pg_filter_pushdown_test.cpp
     connector/pg_progress_registry_test.cpp
@@ -82,9 +91,47 @@ add_library(
     connector/subscription_lsn_test.cpp
     connector/ts_query_codec_test.cpp
     connector/vector_explain_test.cpp
+    database/catalog_less_instance_test.cpp
+    execution/collection/tuple_data_collection_test.cpp
+    execution/expression/adaptive_filter_test.cpp
+    formats/arrow_validity_test.cpp
+    formats/parquet/decoder_test.cpp
+    formats/rows/lexer_test.cpp
+    formats/shapefile_test.cpp
+    formats/wire_format_test.cpp
+    function/table_function_test.cpp
+    network/http/client_test.cpp
+    network/io_thread_pool_test.cpp
+    network/pg/auth/scram_test.cpp
+    network/pg/client_test.cpp
+    network/pg/conninfo_test.cpp
+    network/pg/frame_reader_test.cpp
+    network/pg/handshake_test.cpp
+    network/pg/wire_test.cpp
+    network/stream_test.cpp
+    network/stream_tls_test.cpp
+    parser/alter_table_type_test.cpp
+    parser/literal_test.cpp
+    parser/query_completeness_test.cpp
+    remote/cloud/aws/credentials_test.cpp
+    remote/cloud/aws/sigv4_test.cpp
+    remote/cloud/azure/credentials_test.cpp
+    remote/cloud/gcp/credentials_test.cpp
+    remote/files/file_system_test.cpp
+    search/columns/alp_filter_test.cpp
+    search/columns/codec_corruption_test.cpp
+    search/columns/codec_paths_test.cpp
+    search/columns/column_filter_test.cpp
+    search/columns/column_from_query_test.cpp
+    search/columns/numeric_codec_filter_test.cpp
+    search/columns/text_codec_filter_test.cpp
+    search/columns/variant_column_test.cpp
     search/compaction/merge_executor_test.cpp
+    search/compaction/merge_statement_test.cpp
+    search/compaction/term_split_statement_test.cpp
+    search/filtered_top_test.cpp
 )
-
+target_include_directories(serenedb-tests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(
     serenedb-tests
     PUBLIC
@@ -92,11 +139,8 @@ target_link_libraries(
         serene_listeners
         gtest
         serene_docs_corpus
-        iresearch-merge-support
         serene_docs_shell
-        iresearch-test-object-store
-        iresearch-test-writer
-        serenedb-gtest-command
+        iresearch-test-support
 )
 
 if(SDB_EMBEDDED_DOCS)

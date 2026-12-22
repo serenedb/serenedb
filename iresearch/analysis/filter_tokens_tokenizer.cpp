@@ -39,14 +39,17 @@ TokenizerOptions FilterTokensTokenizer::Bind(Options def,
                                              BindContext& ctx) {
   const auto term_type = TextOrBytes(type_name(), input);
   if (!def.predicate.empty()) {
-    auto bound =
-      BindSql(ctx, type_name(), def.predicate, duckdb::LogicalType{term_type},
-              [](auto expr) { return expr; });
-    if (bound.type != duckdb::LogicalType::BOOLEAN) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-                      ERR_MSG(type_name(), ": the lambda must return BOOLEAN, ",
-                              "got ", bound.type.ToString()));
-    }
+    auto bound = ctx.bind_sql(
+      type_name(), def.predicate, duckdb::LogicalType{term_type},
+      [](const duckdb::LogicalType& type) {
+        if (type != duckdb::LogicalType::BOOLEAN) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+            ERR_MSG(type_name(), ": the lambda must return BOOLEAN, got ",
+                    type.ToString()));
+        }
+        return type;
+      });
     def.bound = std::move(bound.expression);
   }
   return {.config = std::move(def), .term_type = term_type};

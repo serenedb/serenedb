@@ -25,7 +25,6 @@
 #include <filesystem>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iterator>
 #include <limits>
@@ -48,7 +47,7 @@ class IndexAdoptTest : public TestBase {
     TestBase::SetUp();
     _path = test_dir() / "adopt";
     std::filesystem::create_directories(_path);
-    _dir.emplace(irs::Runtime::Get().Db(), _path.string());
+    _dir.emplace(_path.string());
   }
 
   void TearDown() override {

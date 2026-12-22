@@ -34,12 +34,11 @@
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_item.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/merge_work.hpp>
+#include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
@@ -212,10 +211,9 @@ TEST_F(MergePlanTest, AMergeOfOnlyDeletedDocsFinishesWithoutFiles) {
     _doc_map.emplace_back(deleted.back().get());
   }
   const auto out = MemoryDir();
-  const MergeSession session{1};
-  const auto merged = irs::MergeSegments(
-    session.Context(), out.Directory(), irs::NextSegmentId(out.SegmentIds()),
-    _doc_map, {.field_options = &_field_options});
+  const auto merged =
+    irs::MergeSegments(out.Directory(), irs::NextSegmentId(out.SegmentIds()),
+                       _doc_map, {.field_options = &_field_options});
   ASSERT_TRUE(merged);
   EXPECT_FALSE(merged->segment);
   EXPECT_TRUE(out.Files().empty());
@@ -544,7 +542,9 @@ class ColumnSplitTest : public ::testing::Test {
   void SetUp() final { FlushRowGroups(DEFAULT_ROW_GROUP_SIZE); }
 
   void FlushRowGroups(uint32_t row_group_size) {
-    _writer = OpenWriter(_dir, WriterOptions(row_group_size, PlainColumns));
+    auto options = WriterOptions(row_group_size, PlainColumns);
+    options.codecs = _codecs;
+    _writer = OpenWriter(_dir, std::move(options));
   }
 
   template<typename Fill>
@@ -590,8 +590,9 @@ class ColumnSplitTest : public ::testing::Test {
     _options = std::make_unique<irs::FunctionFieldOptions>(
       _merge_columns, irs::tests::MakeNormColumnIdProvider(), row_group,
       _merge_anns);
-    _planned = PlanMerge(
-      out, {.field_options = _with_options ? _options.get() : nullptr});
+    _planned =
+      PlanMerge(out, {.field_options = _with_options ? _options.get() : nullptr,
+                      .codecs = _codecs});
     _plan =
       std::make_unique<irs::MergePlan>(out.Directory(), *_planned.tracker,
                                        _doc_map, _planned.options, _progress);
@@ -663,6 +664,7 @@ class ColumnSplitTest : public ::testing::Test {
   irs::ColumnOptionsProvider _merge_columns = PlainColumns;
   irs::AnnFieldsByColumn _merge_anns;
   irs::MergeProgress _progress;
+  irs::CodecPolicy _codecs;
   bool _with_options = true;
   bool _serial = false;
 };
@@ -672,9 +674,8 @@ TEST_F(ColumnSplitTest, SplitTextPartsTrainTheirOwnSegments) {
 }
 
 TEST_F(ColumnSplitTest, SplitTextUnderAForcedNumericCodecStillTrains) {
-  auto con = irs::Runtime::Get().CreateConnection();
-  ASSERT_FALSE(con->Query("SET force_compression = 'bitpacking'")->HasError());
-  absl::Cleanup reset = [&] { con->Query("SET force_compression = 'auto'"); };
+  _codecs.forced = duckdb::CompressionType::COMPRESSION_BITPACKING;
+  FlushRowGroups(DEFAULT_ROW_GROUP_SIZE);
   ExpectEveryPartTrains(30000, true, 8192);
 }
 
@@ -1033,15 +1034,9 @@ TEST_F(ColumnSplitTest, ColumnsHoldingVariantsStayWhole) {
     removed.emplace_back(absl::StrCat("doc-", row));
   }
   RemoveTerms(*_writer, kIdField, removed);
-  auto con = irs::Runtime::Get().CreateConnection();
-  const absl::Cleanup restore = [&] {
-    con->Query("RESET GLOBAL variant_minimum_shredding_size");
-  };
   for (const int64_t min_rows : {-1, 0}) {
     SCOPED_TRACE(min_rows);
-    const auto set = con->Query(
-      absl::StrCat("SET GLOBAL variant_minimum_shredding_size = ", min_rows));
-    ASSERT_FALSE(set->HasError()) << set->GetError();
+    _codecs.shredded_rows_min = min_rows;
     const auto out = MemoryDir();
     std::span<const irs::MergeUnit> units;
     const auto merged = Merge(out, 256, 16, &units);

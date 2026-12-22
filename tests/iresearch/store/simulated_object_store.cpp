@@ -21,6 +21,7 @@
 #include "store/simulated_object_store.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/container/btree_map.h>
 #include <absl/container/btree_set.h>
 #include <absl/strings/str_cat.h>
@@ -33,8 +34,6 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/numeric_utils.hpp>
 #include <iresearch/common/types/value.hpp>
-#include <iresearch/common/virtual_file_system.hpp>
-#include <iresearch/main/database.hpp>
 #include <thread>
 #include <vector>
 
@@ -94,14 +93,6 @@ class ObjectHandle final : public duckdb::FileHandle {
 
 }  // namespace
 
-SimulatedObjectStore& SimulatedObjectStore::Register(
-  duckdb::DatabaseInstance& db) {
-  auto store = std::make_unique<SimulatedObjectStore>();
-  auto& result = *store;
-  db.GetFileSystem().RegisterSubSystem(std::move(store));
-  return result;
-}
-
 ObjectStoreRequests SimulatedObjectStore::Requests() const noexcept {
   return {
     .get = _get.load(std::memory_order_relaxed),
@@ -151,6 +142,24 @@ uint64_t SimulatedObjectStore::Publish(const std::string& path,
   return version;
 }
 
+void SimulatedObjectStore::Forget(const std::string& path) {
+  if (_cache) {
+    _cache->ForgetFile(path);
+  }
+}
+
+std::shared_ptr<duckdb::InputFile> SimulatedObjectStore::OpenBlockFile(
+  const std::string& path,
+  duckdb::optional_ptr<const duckdb::WrittenFile> written) {
+  return _cache ? _cache->OpenRemoteFile(*this, path, written) : nullptr;
+}
+
+std::unique_ptr<duckdb::FileWriter> SimulatedObjectStore::OpenFileWriter(
+  const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener) {
+  return _cache ? _cache->OpenRemoteFileWriter(*this, path)
+                : FileSystem::OpenFileWriter(path, opener);
+}
+
 std::shared_ptr<const SimulatedObjectStore::Object> SimulatedObjectStore::Fetch(
   std::string_view path, uint64_t version) {
   Request(_get);
@@ -183,6 +192,7 @@ std::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
       throw duckdb::NotImplementedException(
         "objects under %s are written or read, not both", kPrefix);
     }
+    Forget(path);
     auto handle =
       std::make_unique<ObjectHandle>(*this, path, flags, nullptr, 0, false);
     handle->writing = true;
@@ -428,6 +438,11 @@ bool SimulatedObjectStore::ListFilesExtended(
 void SimulatedObjectStore::RemoveFiles(
   const std::vector<std::string>& filenames,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
+  absl::Cleanup forget = [&] {
+    for (const auto& filename : filenames) {
+      Forget(filename);
+    }
+  };
   for (size_t begin = 0; begin < filenames.size(); begin += kDeleteBatch) {
     Request(_remove);
     SDB_IF_FAILURE("object_store_delete_fails") {
@@ -469,6 +484,7 @@ void SimulatedObjectStore::MoveFile(
     copy->version = ++_versions;
     _objects.insert_or_assign(target, std::move(copy));
   }
+  Forget(target);
   TryRemoveFile(source, opener);
 }
 
@@ -485,6 +501,7 @@ bool SimulatedObjectStore::TryRemoveFile(
   SDB_IF_FAILURE("object_store_delete_fails") {
     throw duckdb::IOException("simulated DELETE failure for \"%s\"", filename);
   }
+  Forget(filename);
   absl::MutexLock lock{&_mutex};
   return _objects.erase(filename) != 0;
 }

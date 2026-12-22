@@ -24,7 +24,8 @@
 #include <atomic>
 #include <bit>
 #include <iresearch/common/file_system.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -40,12 +41,14 @@ namespace irs {
 
 class SegmentDirectory {
  public:
-  SegmentDirectory(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                   std::string root, std::shared_ptr<ReleasedSegments> released,
+  SegmentDirectory(duckdb::BufferManager& buffers, duckdb::FileSystem& fs,
+                   std::string root, duckdb::MemoryFileSystem& scratch,
+                   std::shared_ptr<ReleasedSegments> released,
                    std::shared_ptr<HnswBases> hnsw, bool pack)
-    : _db{db},
+    : _buffers{buffers},
       _fs{fs},
       _root{std::move(root)},
+      _scratch{scratch},
       _released{std::move(released)},
       _hnsw{std::move(hnsw)},
       _pack{pack} {
@@ -54,9 +57,10 @@ class SegmentDirectory {
   SegmentDirectory(const SegmentDirectory&) = delete;
   SegmentDirectory& operator=(const SegmentDirectory&) = delete;
 
-  duckdb::DatabaseInstance& Db() const noexcept { return _db; }
+  duckdb::BufferManager& Buffers() const noexcept { return _buffers; }
   duckdb::FileSystem& Fs() const noexcept { return _fs; }
   std::string_view Root() const noexcept { return _root; }
+  duckdb::MemoryFileSystem& Scratch() const noexcept { return _scratch; }
   bool Pack() const noexcept { return _pack; }
   HnswBases& Hnsw() const noexcept { return *_hnsw; }
   const std::shared_ptr<ReleasedSegments>& Released() const noexcept {
@@ -64,9 +68,10 @@ class SegmentDirectory {
   }
 
  private:
-  duckdb::DatabaseInstance& _db;
+  duckdb::BufferManager& _buffers;
   duckdb::FileSystem& _fs;
   std::string _root;
+  duckdb::MemoryFileSystem& _scratch;
   std::shared_ptr<ReleasedSegments> _released;
   std::shared_ptr<HnswBases> _hnsw;
   bool _pack;

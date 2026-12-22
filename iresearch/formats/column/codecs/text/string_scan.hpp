@@ -28,11 +28,8 @@
 #include <iresearch/common/helper.hpp>
 #include <iresearch/common/insertion_order_preserving_map.hpp>
 #include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/storage/arena_allocator.hpp>
 #include <limits>
 #include <span>
@@ -269,22 +266,6 @@ Header SegmentHeader(duckdb::const_data_ptr_t base,
 
 std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
                              duckdb::const_data_ptr_t base, std::string& copy);
-
-struct EntryRange {
-  uint32_t lo;
-  uint32_t hi;
-
-  auto operator<=>(const EntryRange&) const noexcept = default;
-};
-
-using EntryRanges = std::vector<EntryRange>;
-
-EntryRanges Normalize(EntryRanges ranges);
-
-EntryRanges Intersect(const EntryRanges& a, const EntryRanges& b);
-
-const duckdb::Value* StringConstant(
-  const duckdb::BoundConstantExpression& constant) noexcept;
 
 inline uint64_t DictionaryBytes(const Header& h) noexcept {
   return h.raw_bytes + uint64_t{h.entry_count} * (sizeof(duckdb::string_t) + 1);

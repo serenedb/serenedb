@@ -1,7 +1,11 @@
 #include "iresearch/parser/parsed_data/create_coordinate_system_info.hpp"
+#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/default/default_coordinate_systems.hpp"
 #include "iresearch/catalog/catalog_entry/coordinate_system_catalog_entry.hpp"
+#include "iresearch/common/types/geometry_crs.hpp"
 #include <array>
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 class CoordinateSystemCatalogEntry;
@@ -37,7 +41,74 @@ const builtin_crs_array DEFAULT_CRS_DEFINITIONS = {{
     DefaultCoordinateReferenceSystem {"OGC:CRS83", "OGC", "CRS83", OGC_CRS83_WKT2_2019, OGC_CRS83_PROJJSON},
 }};
 
+optional_ptr<const CoordinateSystemCatalogEntry> FindCoordinateSystem(ClientContext &context,
+                                                                      const CoordinateReferenceSystem &crs) {
+	const auto entry = Catalog::GetBuiltinEntry(context, CatalogType::COORDINATE_SYSTEM_ENTRY,
+	                                            Identifier(crs.GetIdentifier()), OnEntryNotFound::RETURN_NULL);
+	if (!entry) {
+		return nullptr;
+	}
+	return entry->Cast<CoordinateSystemCatalogEntry>();
+}
+
 } // namespace
+
+std::unique_ptr<CoordinateReferenceSystem>
+CoordinateReferenceSystem::TryConvert(ClientContext &context, const CoordinateReferenceSystem &source_crs,
+                                      CoordinateReferenceSystemType target_type) {
+	if (source_crs.type == target_type && source_crs.IsComplete()) {
+		return std::make_unique<CoordinateReferenceSystem>(source_crs);
+	}
+	const auto entry = FindCoordinateSystem(context, source_crs);
+	if (!entry) {
+		return nullptr;
+	}
+	const auto definition = [&] -> std::string {
+		switch (target_type) {
+		case CoordinateReferenceSystemType::AUTH_CODE:
+			if (entry->authority.empty() || entry->code.empty()) {
+				return {};
+			}
+			return absl::StrCat(entry->authority, ":", entry->code);
+		case CoordinateReferenceSystemType::SRID:
+			return entry->name.GetIdentifierName();
+		case CoordinateReferenceSystemType::PROJJSON:
+			return entry->projjson_definition;
+		case CoordinateReferenceSystemType::WKT2_2019:
+			return entry->wkt2_2019_definition;
+		default:
+			return {};
+		}
+	}();
+	if (definition.empty()) {
+		return nullptr;
+	}
+	return std::make_unique<CoordinateReferenceSystem>(definition);
+}
+
+std::unique_ptr<CoordinateReferenceSystem>
+CoordinateReferenceSystem::TryConvert(ClientContext &context, std::string_view source_crs,
+                                      CoordinateReferenceSystemType target_type) {
+	return TryConvert(context, CoordinateReferenceSystem(source_crs), target_type);
+}
+
+std::unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryIdentify(ClientContext &context,
+                                                                                  std::string_view source_crs) {
+	CoordinateReferenceSystem source(source_crs);
+	if (source.type == CoordinateReferenceSystemType::INVALID) {
+		return nullptr;
+	}
+	if (const auto entry = FindCoordinateSystem(context, source)) {
+		if (entry->authority.empty() || entry->code.empty()) {
+			return std::make_unique<CoordinateReferenceSystem>(entry->name.GetIdentifierName());
+		}
+		return std::make_unique<CoordinateReferenceSystem>(absl::StrCat(entry->authority, ":", entry->code));
+	}
+	if (!source.IsComplete()) {
+		return nullptr;
+	}
+	return std::make_unique<CoordinateReferenceSystem>(std::move(source));
+}
 
 DefaultCoordinateSystemGenerator::DefaultCoordinateSystemGenerator(Catalog &catalog, SchemaCatalogEntry &schema)
     : DefaultGenerator(catalog), schema(schema) {

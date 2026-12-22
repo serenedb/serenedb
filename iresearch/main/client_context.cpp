@@ -20,6 +20,7 @@
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/execution/column_binding_resolver.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
+#include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/main/appender.hpp"
 #include "iresearch/main/attached_database.hpp"
@@ -1062,6 +1063,9 @@ void ClientContext::InterruptCheck() const {
 		throw InterruptException("Query exceeded maximum execution time");
 	}
 }
+
+[[maybe_unused]] static const auto casts_check_interrupts = CastParameters::check_interrupt =
+    [](const ClientContext &context) { context.InterruptCheck(); };
 
 bool ClientContext::InterruptPending() const {
 	return IsInterrupted() || DeadlinePassed(query_deadline);

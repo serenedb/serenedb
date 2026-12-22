@@ -21,7 +21,7 @@ public:
 	explicit ClientContextFileOpener(ClientContext &context_p) : context(context_p) {
 	}
 
-	Logger &GetLogger() const override;
+	std::shared_ptr<Logger> GetLogger(std::string_view log_type, LogLevel level) const override;
 	SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result, FileOpenerInfo &info) override;
 	SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result) override;
 

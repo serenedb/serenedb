@@ -15,7 +15,6 @@
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
-#include "iresearch/main/error_manager.hpp"
 
 #include <limits>
 #include <type_traits>
@@ -194,8 +193,7 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
 			if (unicode == irs::utf8_utils::UnicodeType::Utf8) {
 				has_unicode = true;
 			} else if (unicode == irs::utf8_utils::UnicodeType::Invalid) {
-				throw ErrorManager::InvalidUnicodeError(std::string_view(const_char_ptr_cast(data), size),
-				                                        "segment statistics update");
+				throw InvalidInputException::InvalidUnicode(value.AsView(), "segment statistics update");
 			}
 		}
 	}

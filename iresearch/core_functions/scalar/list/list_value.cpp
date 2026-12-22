@@ -11,7 +11,6 @@
 #include "iresearch/storage/statistics/list_stats.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
-#include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/parser/tableref/at_clause.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
 
@@ -302,7 +301,7 @@ std::unique_ptr<FunctionData> UnpivotBind(BindScalarFunctionInput &input) {
 			auto error = absl::StrCat("Cannot unpivot columns of types ", child_type.ToString(), " and ",
 			                          arg_type.ToString(), " - an explicit cast is required");
 			throw BinderException(arguments[i]->GetQueryLocation(),
-			                      QueryErrorContext::Format(list_arguments, error, error_index, false));
+			                      QueryLocation(error_index).Format(list_arguments, error, false));
 		}
 	}
 	child_type = LogicalType::NormalizeType(child_type);

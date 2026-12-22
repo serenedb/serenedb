@@ -14,6 +14,7 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/json/json_functions.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 
 namespace duckdb {
 

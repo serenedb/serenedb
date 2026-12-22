@@ -2,13 +2,13 @@
 
 namespace duckdb {
 
-EntryLookupInfo::EntryLookupInfo(CatalogType catalog_type_p, QualifiedName name_p, QueryErrorContext error_context_p)
-    : catalog_type(catalog_type_p), name(std::move(name_p)), error_context(error_context_p) {
+EntryLookupInfo::EntryLookupInfo(CatalogType catalog_type_p, QualifiedName name_p, QueryLocation query_location_p)
+    : catalog_type(catalog_type_p), name(std::move(name_p)), query_location(query_location_p) {
 }
 
 EntryLookupInfo::EntryLookupInfo(CatalogType catalog_type_p, QualifiedName name_p,
-                                 optional_ptr<BoundAtClause> at_clause_p, QueryErrorContext error_context_p)
-    : catalog_type(catalog_type_p), name(std::move(name_p)), at_clause(at_clause_p), error_context(error_context_p) {
+                                 optional_ptr<BoundAtClause> at_clause_p, QueryLocation query_location_p)
+    : catalog_type(catalog_type_p), name(std::move(name_p)), at_clause(at_clause_p), query_location(query_location_p) {
 }
 
 EntryLookupInfo::EntryLookupInfo(const EntryLookupInfo &parent, QualifiedName name_p)
@@ -17,18 +17,18 @@ EntryLookupInfo::EntryLookupInfo(const EntryLookupInfo &parent, QualifiedName na
 
 EntryLookupInfo::EntryLookupInfo(const EntryLookupInfo &parent, QualifiedName name_p, idx_t argument_count_p)
     : catalog_type(parent.catalog_type), name(std::move(name_p)), at_clause(parent.at_clause),
-      error_context(parent.error_context), argument_count(argument_count_p) {
+      query_location(parent.query_location), argument_count(argument_count_p) {
 }
 
 EntryLookupInfo::EntryLookupInfo(const EntryLookupInfo &parent, optional_ptr<BoundAtClause> at_clause)
     : EntryLookupInfo(parent.catalog_type, parent.name, parent.at_clause ? parent.at_clause : at_clause,
-                      parent.error_context) {
+                      parent.query_location) {
 	argument_count = parent.argument_count;
 }
 
 EntryLookupInfo EntryLookupInfo::SchemaLookup(const EntryLookupInfo &parent, std::vector<Identifier> schema_path) {
 	return EntryLookupInfo(CatalogType::SCHEMA_ENTRY, QualifiedName::FromPath(std::move(schema_path)), parent.at_clause,
-	                       parent.error_context);
+	                       parent.query_location);
 }
 
 CatalogType EntryLookupInfo::GetCatalogType() const {
@@ -55,8 +55,8 @@ const Identifier &EntryLookupInfo::GetSchema() const {
 	return name.Schema();
 }
 
-const QueryErrorContext &EntryLookupInfo::GetErrorContext() const {
-	return error_context;
+QueryLocation EntryLookupInfo::GetQueryLocation() const {
+	return query_location;
 }
 
 const optional_ptr<BoundAtClause> EntryLookupInfo::GetAtClause() const {

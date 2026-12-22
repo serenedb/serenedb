@@ -1,4 +1,5 @@
 #include "iresearch/common/algorithm.hpp"
+#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"

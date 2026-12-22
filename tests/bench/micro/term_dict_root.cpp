@@ -216,9 +216,10 @@ void Open(Data& data) {
   auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   auto meta =
-    irs::ParseSegmentBody(db, data.files, irs::format_utils::View(data.meta));
+    irs::ParseSegmentBody(data.files, irs::format_utils::View(data.meta));
   data.fields = std::make_unique<irs::SegmentReader>(
-    db, fs, data.root, data.files, std::move(meta), data.hnsw);
+    db.GetBufferManager(), fs, data.root, data.files, std::move(meta),
+    data.hnsw);
   data.field = data.fields->Fields(1).front();
 }
 
@@ -281,12 +282,13 @@ void OpenSegment(benchmark::State& state, const std::string& base) {
     return;
   }
   auto& db = irs::Runtime::Get().Db();
+  auto& buffers = db.GetBufferManager();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::HnswBases hnsw;
   for (auto _ : state) {
-    auto meta = irs::ReadSegment(db, fs, data.root, data.files);
-    irs::SegmentReader fields{db,  fs, data.root, data.files, std::move(meta),
-                              hnsw};
+    auto meta = irs::ReadSegment(fs, data.root, data.files);
+    irs::SegmentReader fields{buffers,         fs,  data.root, data.files,
+                              std::move(meta), hnsw};
     benchmark::DoNotOptimize(fields.Fields(1).front());
   }
 }

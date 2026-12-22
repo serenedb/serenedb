@@ -2,6 +2,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/types/type_manager.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
@@ -39,7 +40,7 @@ void ParseColumnsParameter(ClientContext &context, const Value &value, const std
 			                      name.GetIdentifierName());
 		}
 		names.emplace_back(name);
-		types.push_back(TransformStringToLogicalType(StringValue::Get(child), context));
+		types.push_back(TypeManager::ParseLogicalType(StringValue::Get(child), context));
 	}
 	if (names.empty()) {
 		throw BinderException("%s \"columns\" needs at least one column", function);

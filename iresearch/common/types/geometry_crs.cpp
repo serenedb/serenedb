@@ -6,10 +6,8 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include <array>
 #include "iresearch/common/helper.hpp"
-#include "iresearch/catalog/catalog.hpp"
 
 #include "iresearch/common/json_document.hpp"
-#include "iresearch/catalog/catalog_entry/coordinate_system_catalog_entry.hpp"
 #include "fast_float/fast_float.h"
 
 #include <absl/strings/ascii.h>
@@ -648,102 +646,6 @@ CoordinateReferenceSystem CoordinateReferenceSystem::Deserialize(Deserializer &d
 		result.type = CoordinateReferenceSystemType::INVALID;
 	}
 	return result;
-}
-
-//----------------------------------------------------------------------------------------------------------------------
-// Coordinate Reference System Manager
-//----------------------------------------------------------------------------------------------------------------------
-
-std::unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryConvert(ClientContext &context,
-                                                                            const CoordinateReferenceSystem &source_crs,
-                                                                            CoordinateReferenceSystemType target_type) {
-	if (source_crs.type == target_type && source_crs.IsComplete()) {
-		// No conversion needed
-		return std::make_unique<CoordinateReferenceSystem>(source_crs);
-	}
-
-	auto entry = Catalog::GetBuiltinEntry(context, CatalogType::COORDINATE_SYSTEM_ENTRY,
-	                                      Identifier(source_crs.GetIdentifier()), OnEntryNotFound::RETURN_NULL);
-	if (!entry) {
-		return nullptr;
-	}
-
-	auto &crs_entry = entry->Cast<CoordinateSystemCatalogEntry>();
-
-	switch (target_type) {
-	case CoordinateReferenceSystemType::AUTH_CODE: {
-		if (crs_entry.authority.empty() || crs_entry.code.empty()) {
-			return nullptr;
-		}
-		return std::make_unique<CoordinateReferenceSystem>(absl::StrCat(crs_entry.authority, ":", crs_entry.code));
-	}
-	case CoordinateReferenceSystemType::SRID: {
-		return std::make_unique<CoordinateReferenceSystem>(crs_entry.name.GetIdentifierName());
-	}
-	case CoordinateReferenceSystemType::PROJJSON: {
-		if (crs_entry.projjson_definition.empty()) {
-			return nullptr;
-		}
-		return std::make_unique<CoordinateReferenceSystem>(crs_entry.projjson_definition);
-	}
-	case CoordinateReferenceSystemType::WKT2_2019: {
-		if (crs_entry.wkt2_2019_definition.empty()) {
-			return nullptr;
-		}
-		return std::make_unique<CoordinateReferenceSystem>(crs_entry.wkt2_2019_definition);
-	}
-	default:
-		break;
-	}
-
-	return nullptr;
-}
-
-std::unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryConvert(ClientContext &context,
-                                                                            std::string_view source_crs,
-                                                                            CoordinateReferenceSystemType target_type) {
-	const CoordinateReferenceSystem source(source_crs);
-	return TryConvert(context, source, target_type);
-}
-
-std::unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryIdentify(ClientContext &context,
-                                                                             std::string_view source_crs) {
-	CoordinateReferenceSystem source(source_crs);
-
-	// We couldnt even parse the CRS
-	if (source.GetType() == CoordinateReferenceSystemType::INVALID) {
-		return nullptr;
-	}
-
-	// We always want to identify the CRS as short as possible, so first check for AUTH:CODE
-	auto auth_crs = TryConvert(context, source, CoordinateReferenceSystemType::AUTH_CODE);
-	if (auth_crs) {
-		return auth_crs;
-	}
-
-	// Next, check for SRID
-	auto srid_crs = TryConvert(context, source, CoordinateReferenceSystemType::SRID);
-	if (srid_crs) {
-		return srid_crs;
-	}
-
-	// Otherwise, PROJJSON
-	auto projjson_crs = TryConvert(context, source, CoordinateReferenceSystemType::PROJJSON);
-	if (projjson_crs) {
-		return projjson_crs;
-	}
-
-	// Finally, WKT2:2019
-	auto wkt2_crs = TryConvert(context, source, CoordinateReferenceSystemType::WKT2_2019);
-	if (wkt2_crs) {
-		return wkt2_crs;
-	}
-
-	if (!source.IsComplete()) {
-		return nullptr;
-	}
-
-	return std::make_unique<CoordinateReferenceSystem>(std::move(source));
 }
 
 } // namespace duckdb

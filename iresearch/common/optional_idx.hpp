@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/exception.hpp"
 #include "iresearch/common/likely.hpp"
+#include "iresearch/common/typedefs.hpp"
 
 namespace duckdb {
 
@@ -54,8 +54,8 @@ public:
 
 private:
 	//! Kept out-of-line so that the throwing paths do not block inlining of the accessors
-	[[noreturn]] DUCKDB_API static void ThrowInvalidInitialization();
-	[[noreturn]] DUCKDB_API static void ThrowNotSet();
+	[[noreturn]] static void ThrowInvalidInitialization();
+	[[noreturn]] static void ThrowNotSet();
 
 private:
 	idx_t index;

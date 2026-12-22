@@ -117,21 +117,14 @@ void FillBatch(duckdb::Vector& vec, const Layout& layout, uint64_t base,
   }
 }
 
-void Check(const std::unique_ptr<duckdb::QueryResult>& r) {
-  if (r->HasError()) {
-    std::fprintf(stderr, "validity_codecs: %s\n", r->GetError().c_str());
-    std::abort();
+irs::CodecPolicy Codecs(Arm arm) {
+  irs::CodecPolicy codecs;
+  if (arm == Arm::Plain) {
+    codecs.disabled.set(std::to_underlying(COMPRESSION_ROARING));
+  } else if (arm == Arm::Roaring) {
+    codecs.forced = COMPRESSION_ROARING;
   }
-}
-
-void SetArm(Arm arm) {
-  duckdb::Connection con{CsDb()};
-  Check(con.Query(arm == Arm::Plain
-                    ? "SET GLOBAL disabled_compression_methods = 'roaring'"
-                    : "RESET GLOBAL disabled_compression_methods"));
-  Check(con.Query(arm == Arm::Roaring
-                    ? "SET GLOBAL force_compression = 'roaring'"
-                    : "RESET GLOBAL force_compression"));
+  return codecs;
 }
 
 const std::filesystem::path& SegRoot() {
@@ -166,10 +159,11 @@ const std::vector<duckdb::Vector>& Batches(size_t layout) {
   return batches;
 }
 
-Built Build(irs::FileTracker& tracker, size_t layout,
+Built Build(irs::FileTracker& tracker, size_t layout, Arm arm,
             irs::SegmentMeta* meta = nullptr) {
   const auto& batches = Batches(layout);
-  irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
+  irs::ColWriter w{CsDb().GetBufferManager(), tracker, irs::WriteTier::Merge,
+                   Codecs(arm)};
   auto& cw = w.OpenColumn(kField, duckdb::LogicalType::INTEGER,
                           {.compression = COMPRESSION_UNCOMPRESSED});
   uint64_t pos = 0;
@@ -193,12 +187,11 @@ Built Build(irs::FileTracker& tracker, size_t layout,
     }
   }
   if (meta) {
-    *meta =
-      irs::ParseSegmentBody(CsDb(), tracker.Written(0),
-                            irs::format_utils::View(irs::WriteSegment(
-                              tracker, [&](duckdb::BinarySerializer& out) {
-                                irs::WriteSegmentColumns(out, *reader);
-                              })));
+    *meta = irs::ParseSegmentBody(
+      tracker.Written(0), irs::format_utils::View(irs::WriteSegment(
+                            tracker, [&](duckdb::BinarySerializer& out) {
+                              irs::WriteSegmentColumns(out, *reader);
+                            })));
   }
   return out;
 }
@@ -220,12 +213,10 @@ const Seg& GetSeg(size_t layout, Arm arm) {
     std::filesystem::remove_all(root);
     std::filesystem::create_directories(root);
     irs::FileTracker tracker{fs, root.string(), kSeg};
-    SetArm(arm);
     irs::SegmentMeta meta;
-    slot->built = Build(tracker, layout, &meta);
-    SetArm(Arm::Auto);
+    slot->built = Build(tracker, layout, arm, &meta);
     slot->reader = std::make_unique<irs::SegmentReader>(
-      CsDb(),
+      CsDb().GetBufferManager(),
       irs::format_utils::OpenInput(fs, root.string(),
                                    irs::FileName(kSeg, irs::kColFile),
                                    tracker.Written(0).Size(irs::kColFile), {},
@@ -268,14 +259,12 @@ struct RowSpan {
 void Seal(benchmark::State& state, size_t layout, Arm arm) {
   Built built;
   Batches(layout);
-  SetArm(arm);
   for (auto _ : state) {
     duckdb::MemoryFileSystem fs;
     irs::FileTracker tracker{fs, kRoot, kSeg};
-    built = Build(tracker, layout);
+    built = Build(tracker, layout, arm);
     benchmark::DoNotOptimize(&fs);
   }
-  SetArm(Arm::Auto);
   Report(state, built);
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations()) *
                           static_cast<int64_t>(Rows()));

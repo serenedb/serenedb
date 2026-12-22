@@ -27,18 +27,19 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/segment_writer.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
 
+#include "storage.h"
+
 namespace examples {
 
 class Segments {
  public:
-  Segments(duckdb::DatabaseInstance& db, std::string_view root);
+  Segments(Storage& storage, std::string_view root);
 
   irs::SegmentSession Session() const;
   void Add(std::span<const irs::WrittenSegment> segments);

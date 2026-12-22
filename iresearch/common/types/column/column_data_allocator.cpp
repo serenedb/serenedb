@@ -18,12 +18,13 @@ ColumnDataAllocator::ColumnDataAllocator(Allocator &allocator) : type(ColumnData
 	alloc.allocator = &allocator;
 }
 
-ColumnDataAllocator::ColumnDataAllocator(BufferManager &buffer_manager, ColumnDataCollectionLifetime lifetime)
+ColumnDataAllocator::ColumnDataAllocator(BufferManager &buffer_manager)
     : type(ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR) {
 	alloc.buffer_manager = &buffer_manager;
-	if (lifetime == ColumnDataCollectionLifetime::THROW_ERROR_AFTER_DATABASE_CLOSES) {
-		managed_result_set = ResultSetManager::Get(buffer_manager.GetDatabase()).Add(*this);
-	}
+}
+
+ColumnDataAllocator::ColumnDataAllocator(DatabaseInstance &db) : ColumnDataAllocator(db.GetBufferManager()) {
+	managed_result_set = db.GetResultSetManager().Add(*this);
 }
 
 ColumnDataAllocator::ColumnDataAllocator(ClientContext &context, ColumnDataAllocatorType allocator_type,
@@ -51,8 +52,8 @@ ColumnDataAllocator::ColumnDataAllocator(ColumnDataAllocator &other) {
 	case ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR:
 	case ColumnDataAllocatorType::HYBRID:
 		alloc.buffer_manager = other.alloc.buffer_manager;
-		if (other.managed_result_set.IsValid()) {
-			managed_result_set = ResultSetManager::Get(alloc.buffer_manager->GetDatabase()).Add(*this);
+		if (const auto db = other.GetDatabase()) {
+			managed_result_set = db->GetResultSetManager().Add(*this);
 		}
 		break;
 	case ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR:

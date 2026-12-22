@@ -30,10 +30,6 @@ public:
 	    : ParserException(Exception::InitializeExtraInfo(error_location),
 	                      ConstructMessage(msg, std::forward<ARGS>(params)...)) {
 	}
-	template <typename... ARGS>
-	explicit ParserException(const ParsedExpression &expr, std::string_view msg, ARGS &&...params)
-	    : ParserException(Exception::InitializeExtraInfo(expr), ConstructMessage(msg, std::forward<ARGS>(params)...)) {
-	}
 
 	static ParserException SyntaxError(std::string_view query, std::string_view error_message,
 	                                   QueryLocation error_location);

@@ -113,7 +113,7 @@ bool ColFilterStateCache::AdmitsNull(duckdb::ClientContext& context,
     duckdb::ConstantVector::SetNull(null_row, true);
     duckdb::SelectionVector sel;
     duckdb::idx_t approved = 1;
-    FilterSelection(sel, null_row, State(context, filter), 1, approved);
+    State(context, filter).FilterSelection(sel, null_row, 1, approved);
     e.admits_null = approved != 0;
   }
   return *e.admits_null;
@@ -157,7 +157,6 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
                           std::span<const ColFilterSpec> specs,
                           duckdb::ClientContext& context,
                           ColFilterStateCache& states) {
-  _context = &context;
   _states = &states;
   _col_reader = &segment.Base().Reader();
   _cols.clear();
@@ -194,7 +193,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
     if (!reader) {
       extract = std::make_unique<ExtractBinding>();
       extract->Bind(*column, ctx, spec.extract_path, *spec.extract_type,
-                    &context);
+                    *spec.extract_casts, &context);
       reader = column;
     }
     const auto& type = extract ? *spec.extract_type : reader->Type();
@@ -432,7 +431,7 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
       }
       duckdb::SelectionVector compact;
       duckdb::idx_t approved = survivors;
-      FilterSelection(compact, values, *f.state, survivors, approved);
+      f.state->FilterSelection(compact, values, survivors, approved);
       if (approved != survivors) {
         sel.SliceInPlace(compact, approved);
       }
@@ -448,7 +447,7 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     auto& target =
       filter_only ? f.scratch->Reset() : output->data[f.output_slots.front()];
     survivors = f.reader->GatherFilter(f.scan, anchor, span, sel, survivors,
-                                       *f.filter, *f.state, null_check, target);
+                                       *f.state, null_check, target);
   }
   SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
   if (_adaptive) {
@@ -619,7 +618,7 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
     }
     duckdb::SelectionVector sel;
     duckdb::idx_t approved = 1;
-    FilterSelection(sel, *value, *f.state, 1, approved);
+    f.state->FilterSelection(sel, *value, 1, approved);
     if (approved == 0) {
       return false;
     }
@@ -763,8 +762,7 @@ void ColFilterChain::Rewind(irs::ReadContext& ctx) {
     f.scan = f.reader->InitScan(ctx);
     f.scan.st.dynamic_filter = f.is_dynamic;
     if (f.extract) {
-      f.extract->Bind(*f.reader, ctx, f.extract_path, *f.extract_type,
-                      _context);
+      f.extract->Rewind(ctx);
     }
   }
   for (auto& r : _rows) {
@@ -864,7 +862,7 @@ duckdb::idx_t ColFilterChain::FilterMaskScores(
                         reinterpret_cast<duckdb::data_ptr_t>(vals.data()), run};
     duckdb::SelectionVector sel;
     duckdb::idx_t kept = run;
-    FilterSelection(sel, svec, state, run, kept);
+    state.FilterSelection(sel, svec, run, kept);
     uint64_t passed = 0;
     for (duckdb::idx_t k = 0; k != kept; ++k) {
       passed |= uint64_t{1} << offs[sel.get_index(k)];
@@ -891,7 +889,7 @@ duckdb::idx_t ColFilterChain::FilterDocsScores(
   // default-valid FLAT view suffices.
   duckdb::SelectionVector score_sel;
   duckdb::idx_t kept = n;
-  FilterSelection(score_sel, svec, state, n, kept);
+  state.FilterSelection(score_sel, svec, n, kept);
   if (kept == n) {
     return n;
   }

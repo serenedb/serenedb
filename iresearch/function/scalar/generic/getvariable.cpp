@@ -1,4 +1,5 @@
 #include "iresearch/function/scalar/generic_functions.hpp"
+#include "iresearch/function/scalar_function.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/execution/expression_executor.hpp"

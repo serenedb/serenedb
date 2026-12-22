@@ -57,50 +57,6 @@ constexpr OpenMode& operator|=(OpenMode& lhs, OpenMode rhs) noexcept {
   return lhs = lhs | rhs;
 }
 
-duckdb::FileSystem& DatabaseFileSystem();
-
-struct BlockingFileSystem : HookFileSystem {
-  explicit BlockingFileSystem(const std::string& blocker)
-    : HookFileSystem{DatabaseFileSystem()}, blocker(blocker) {}
-
-  void OnCreated(std::string_view name) final {
-    if (name == blocker) {
-      {
-        auto guard = std::unique_lock(policy_lock);
-        created = true;
-        policy_applied.notify_all();
-      }
-
-      // wait for intermediate commits to be applied
-      auto guard = std::unique_lock(intermediate_commits_lock);
-    }
-  }
-
-  void wait_for_blocker() {
-    auto policy_guard = std::unique_lock(policy_lock);
-    while (!created) {
-      policy_applied.wait_for(policy_guard, std::chrono::seconds{1});
-    }
-  }
-
-  std::string blocker;
-  std::mutex policy_lock;
-  std::condition_variable policy_applied;
-  bool created = false;
-  std::mutex intermediate_commits_lock;
-};
-
-struct CallbackFileSystem : HookFileSystem {
-  using AfterCallback = std::function<void()>;
-
-  explicit CallbackFileSystem(AfterCallback&& p)
-    : HookFileSystem{DatabaseFileSystem()}, after(std::move(p)) {}
-
-  void OnCreated(std::string_view) final { after(); }
-
-  AfterCallback after;
-};
-
 typedef std::tuple<tests::DirParam> index_test_context;
 
 // A posting list is written before anything is deleted, so a reader walking

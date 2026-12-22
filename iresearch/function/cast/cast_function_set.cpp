@@ -8,7 +8,6 @@
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/type_map.hpp"
 #include "iresearch/function/cast_rules.hpp"
-#include "iresearch/main/config.hpp"
 
 namespace duckdb {
 
@@ -30,18 +29,6 @@ BindCastFunction::BindCastFunction(bind_cast_function_t function_p, std::unique_
 CastFunctionSet::CastFunctionSet()
     : default_bind_function(DefaultCasts::GetDefaultCastFunction), combine_rules(DefaultCombineTypesRules()),
       map_info(nullptr) {
-}
-
-CastFunctionSet &CastFunctionSet::Get(ClientContext &context) {
-	return DBConfig::GetConfig(context).GetCastFunctions();
-}
-
-const CastFunctionSet &CastFunctionSet::Get(const ClientContext &context) {
-	return DBConfig::GetConfig(context).GetCastFunctions();
-}
-
-CastFunctionSet &CastFunctionSet::Get(DatabaseInstance &db) {
-	return DBConfig::GetConfig(db).GetCastFunctions();
 }
 
 BoundCastInfo CastFunctionSet::GetCastFunction(const LogicalType &source, const LogicalType &target,
@@ -328,15 +315,6 @@ int64_t CastFunctionSet::ImplicitCastCost(const LogicalType &source, const Logic
 	}
 	// if not, fallback to the default implicit cast rules
 	return CastRules::ImplicitCast(source, target);
-}
-
-int64_t CastFunctionSet::ImplicitCastCost(ClientContext &context, const LogicalType &source,
-                                          const LogicalType &target) {
-	return CastFunctionSet::Get(context).ImplicitCastCost(source, target);
-}
-
-int64_t CastFunctionSet::ImplicitCastCost(DatabaseInstance &db, const LogicalType &source, const LogicalType &target) {
-	return CastFunctionSet::Get(db).ImplicitCastCost(source, target);
 }
 
 static BoundCastInfo MapCastFunction(BindCastInput &input, const LogicalType &source, const LogicalType &target) {

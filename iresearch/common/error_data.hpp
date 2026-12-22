@@ -13,8 +13,6 @@
 #include <exception>
 
 namespace duckdb {
-class ParsedExpression;
-class TableRef;
 
 class ErrorData {
 public:
@@ -56,9 +54,6 @@ public:
 	DUCKDB_API void ConvertErrorToJSON();
 
 	DUCKDB_API void AddQueryLocation(QueryLocation query_location);
-	DUCKDB_API void AddQueryLocation(QueryErrorContext error_context);
-	DUCKDB_API void AddQueryLocation(const ParsedExpression &ref);
-	DUCKDB_API void AddQueryLocation(const TableRef &ref);
 
 private:
 	//! Whether this ErrorData contains an exception or not

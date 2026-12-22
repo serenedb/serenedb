@@ -2,7 +2,6 @@
 
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/file_buffer.hpp"
-#include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/block.hpp"
 #include "iresearch/storage/block_manager.hpp"
 #include "iresearch/storage/buffer/buffer_handle.hpp"
@@ -332,21 +331,6 @@ std::unique_ptr<Block> AllocateBlock(BlockManager &block_manager, std::unique_pt
 
 	// Not a reusable buffer: allocate a new block.
 	return block_manager.CreateBlock(block_id, nullptr);
-}
-
-BufferHandle BlockHandle::LoadFromBuffer(BlockLock &l, data_ptr_t data, std::unique_ptr<FileBuffer> reusable_buffer,
-                                         BufferPoolReservation reservation) {
-	memory.VerifyMutex(l);
-	// Copy the data of the file buffer into the block.
-	D_ASSERT(memory.GetState() != BlockState::BLOCK_LOADED);
-	auto block = AllocateBlock(block_manager, std::move(reusable_buffer), block_id);
-	memcpy(block->InternalBuffer(), data, block->AllocSize());
-	memory.GetBuffer() = std::move(block);
-	memory.SetState(BlockState::BLOCK_LOADED);
-	memory.IncrementReaders();
-	memory.GetMemoryCharge() = std::move(reservation);
-	memory.GetBufferManager().GetBufferPool().AddBlock(memory);
-	return BufferHandle(shared_from_this(), memory.GetBuffer());
 }
 
 BufferHandle BlockHandle::Load(QueryContext context, std::unique_ptr<FileBuffer> reusable_buffer) {

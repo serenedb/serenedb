@@ -137,15 +137,16 @@ bool HttpFileSystem::CanHandleFile(const std::string& path) {
          absl::StartsWith(path, "http://");
 }
 
-std::vector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
-  const std::string& path, duckdb::FileOpener* opener) {
+std::unique_ptr<duckdb::MultiFileList> HttpFileSystem::Glob(
+  const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (path.find('*') != std::string::npos && opener &&
       !Setting(opener, "allow_asterisks_in_http_paths", false)) {
     throw duckdb::InvalidInputException(
       "Globs (`*`) for generic HTTP file is are not supported.\nConsider `SET "
       "allow_asterisks_in_http_paths = true;` to allow this behaviour");
   }
-  return {duckdb::OpenFileInfo{path}};
+  return std::make_unique<duckdb::SimpleMultiFileList>(
+    std::vector{duckdb::OpenFileInfo{path}});
 }
 
 std::unique_ptr<RemoteHandle> HttpFileSystem::CreateHandle(
@@ -268,12 +269,13 @@ void HfFileSystem::ParseListing(std::string_view body,
   }
 }
 
-std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
-  const std::string& path, duckdb::FileOpener* opener) {
+std::unique_ptr<duckdb::MultiFileList> HfFileSystem::Glob(
+  const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener) {
   auto url = ParseHf(path, opener);
   const auto wildcard = url.path.find_first_of("*[\\");
   if (wildcard == std::string::npos) {
-    return {duckdb::OpenFileInfo{path}};
+    return std::make_unique<duckdb::SimpleMultiFileList>(
+      std::vector{duckdb::OpenFileInfo{path}});
   }
   const auto slash = url.path.rfind('/', wildcard);
   const auto pattern = url.path;
@@ -326,7 +328,7 @@ std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
       result.emplace_back(url.Hf());
     }
   }
-  return result;
+  return std::make_unique<duckdb::SimpleMultiFileList>(std::move(result));
 }
 
 }  // namespace irs::httpfs

@@ -46,8 +46,8 @@ TEST(nearest_neighbors_tokenizer_test, consts) {
 }
 
 TEST(nearest_neighbors_tokenizer_test, model_is_shared_between_instances) {
-  auto db = tests::NewInstance();
-  auto& cache = db.instance->GetSharedObjectCache();
+  tests::Host host;
+  auto& cache = host.SharedObjects();
   const auto make = [&] {
     return irs::analysis::NearestNeighborsTokenizer::Make(
       irs::analysis::NearestNeighborsTokenizer::Options{

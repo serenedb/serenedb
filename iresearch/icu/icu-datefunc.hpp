@@ -15,6 +15,8 @@
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/function.hpp"
+#include "iresearch/function/scalar_function.hpp"
+#include "iresearch/icu/icu-helpers.hpp"
 #include "iresearch/icu/icu-zone-lut.hpp"
 #include "iresearch/icu/tz_calendar.hpp"
 
@@ -22,7 +24,7 @@ namespace duckdb {
 
 class TimestampTzZone;
 
-struct ICUDateFunc {
+struct ICUDateFunc : public ICUHelpers {
 	struct BindData : public FunctionData {
 		explicit BindData(ClientContext &context);
 		BindData(const std::string &tz_setting, const std::string &cal_setting);
@@ -109,12 +111,8 @@ struct ICUDateFunc {
 	static timestamp_tz_ns_t GetTimeNS(Calendar *calendar, uint64_t micros = 0);
 	//! Gets the timestamp from the calendar, assuming it is in range.
 	static timestamp_tz_t GetTimeUnsafe(Calendar *calendar, uint64_t micros = 0);
-	//! Sets the calendar to the timestamp, returning the unused µs part
-	static uint64_t SetTime(Calendar *calendar, timestamp_tz_t date);
 	//! Sets the calendar to the timestamp, returning the unused ns part
 	static uint64_t SetTimeNS(Calendar *calendar, timestamp_tz_ns_t date);
-	//! Extracts the field from the calendar
-	static int32_t ExtractField(Calendar *calendar, CalendarField field);
 	//! Extracts the UTC offset (in seconds) of the calendar, returns false if a TIMETZ cannot represent it
 	static bool TryGetTimeTZOffset(Calendar *calendar, int32_t &offset);
 	static bool TryGetTimeTZInputOffset(const TimeZone &zone, std::string_view name, timestamp_t local, bool dated,

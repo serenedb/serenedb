@@ -417,8 +417,8 @@ void StoreVersion::Open() const {
   if (absl::c_all_of(_views, Opened)) {
     return;
   }
-  irs::ParallelFor(irs::IoWorkers(irs::Runtime::Get().Db()), _views.size(),
-                   [&](size_t i) { _views[i].Base().Reader(); });
+  irs::ParallelFor(irs::IoWorkers(irs::Runtime::Get().Db().GetScheduler()),
+                   _views.size(), [&](size_t i) { _views[i].Base().Reader(); });
 }
 
 StoreVersion::Columns StoreVersion::BuildColumns() const {

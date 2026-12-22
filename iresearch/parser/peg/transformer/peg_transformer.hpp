@@ -42,6 +42,7 @@
 #include <optional>
 #include "iresearch/parser/query_node/set_operation_node.hpp"
 #include "iresearch/parser/parser_options.hpp"
+#include "iresearch/parser/role_spec.hpp"
 #include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/parameter_expression.hpp"

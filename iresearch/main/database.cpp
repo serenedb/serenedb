@@ -25,12 +25,10 @@
 #include "iresearch/parser/parsed_data/attach_info.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
-#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/memory_file_system.hpp"
 #include "iresearch/common/open_file_info.hpp"
 #include "iresearch/common/path.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
-#include "iresearch/storage/external_file_cache/external_file_cache_util.hpp"
 #include "iresearch/storage/object_cache.hpp"
 #include "iresearch/storage/shared_object_cache.hpp"
 #include "iresearch/storage/standard_buffer_manager.hpp"
@@ -43,7 +41,6 @@
 #include <absl/strings/str_join.h>
 #include <ranges>
 
-#include "iresearch/common/thread.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/main/settings.hpp"
@@ -131,6 +128,26 @@ FileSystem &FileSystem::GetLocal(DatabaseInstance &db) {
 	return db.GetLocalFileSystem();
 }
 
+BlockAllocator &BlockAllocator::Get(DatabaseInstance &db) {
+	return *db.config.block_allocator;
+}
+
+BufferManager &BufferManager::GetBufferManager(DatabaseInstance &db) {
+	return db.GetBufferManager();
+}
+
+Allocator &BufferAllocator::Get(DatabaseInstance &db) {
+	return db.GetBufferManager().GetBufferAllocator();
+}
+
+TaskScheduler &TaskScheduler::GetScheduler(DatabaseInstance &db) {
+	return db.GetScheduler();
+}
+
+TaskScheduler &TaskScheduler::GetScheduler(ClientContext &context) {
+	return context.db->GetScheduler();
+}
+
 DBConfig &DBConfig::GetConfig(DatabaseInstance &db) {
 	return db.config;
 }
@@ -211,25 +228,39 @@ void DatabaseInstance::InitializeInstance(const char *database_path, DBConfig *u
 	db_file_system = std::make_unique<DatabaseFileSystem>(*this, true);
 	internal_file_system = std::make_unique<DatabaseFileSystem>(*this, false);
 	local_db_file_system = std::make_unique<LocalDatabaseFileSystem>(*this);
+	auto &local_files = GetLocalFiles();
+	local_files.SetSyncMode(Settings::Get<FsyncModeSetting>(config));
+	local_files.SetDebugDelay(Settings::Get<DebugLocalFileSystemDelayMsSetting>(config));
 	db_manager = std::make_unique<DatabaseManager>(*this);
 	external_resource_type_registry = std::make_unique<ExternalResourceTypeRegistry>();
 	external_resources_manager = std::make_unique<ExternalResourcesManager>();
-	if (config.buffer_manager) {
-		buffer_manager = config.buffer_manager;
-	} else {
-		buffer_manager = std::make_unique<StandardBufferManager>(*this, config.options.temporary_directory);
+	buffer_manager = std::make_unique<StandardBufferManager>(*config.buffer_pool, *db_file_system,
+	                                                         config.options.temporary_directory);
+	if (config.options.maximum_swap_space != DConstants::INVALID_INDEX) {
+		buffer_manager->SetSwapLimit(config.options.maximum_swap_space);
 	}
+	buffer_manager->SetKeepsCopies(Settings::Get<ExternalFileCacheSpillSetting>(config));
+	buffer_manager->SetCopyLimit(config.options.external_file_cache_spill_size);
 
 	log_manager = std::make_unique<LogManager>(*this, LogConfig());
 	log_manager->Initialize();
 
 	metrics_manager = std::make_unique<MetricsManager>();
 
-	external_file_cache = std::make_unique<ExternalFileCache>(*this);
+	scheduler = std::make_unique<TaskScheduler>(*config.block_allocator);
+	scheduler->SetPinThreads(Settings::Get<PinThreadsSetting>(config));
+	scheduler->SetFlushThreshold(
+	    StringUtil::ParseFormattedBytes(Settings::Get<AllocatorFlushThresholdSetting>(config)));
+	external_file_cache = std::make_unique<ExternalFileCache>(*buffer_manager, *scheduler);
+	if (memory_file_system) {
+		memory_file_system->UseCache(*external_file_cache);
+	}
 	external_file_cache->SetEnabled(Settings::Get<EnableExternalFileCacheSetting>(config));
+	external_file_cache->SetBlockSize(Settings::Get<ExternalFileCacheRemoteMinBlockSizeSetting>(config));
+	external_file_cache->SetRemotePieceSize(Settings::Get<ExternalFileCacheRemoteMaxBlockSizeSetting>(config));
+	external_file_cache->SetLocalPieceSize(Settings::Get<ExternalFileCacheLocalMaxBlockSizeSetting>(config));
 	result_set_manager = std::make_unique<ResultSetManager>(*this);
 
-	scheduler = std::make_unique<TaskScheduler>(*this);
 	object_cache =
 	    std::make_unique<ObjectCache>(ObjectCache::DefaultMaxMemory(config.options.maximum_memory), *config.buffer_pool);
 	config.buffer_pool->SetObjectCache(object_cache.get());
@@ -314,205 +345,33 @@ FileSystem &DatabaseInstance::GetLocalFileSystem() {
 	return *local_db_file_system;
 }
 
-bool DatabaseFileSystem::IsRemote(std::string_view path) {
-	return !path.starts_with(MemoryFileSystem::PREFIX) && Path::IsRemote(path);
+LocalFileSystem &DatabaseInstance::GetLocalFiles() {
+	return local_db_file_system->Unwrap();
+}
+
+MemoryFileSystem &DatabaseInstance::GetMemoryFiles() {
+	return *memory_file_system;
 }
 
 void DatabaseFileSystem::ForgetRemoteFile(const std::string &path) {
-	if (IsRemote(path)) {
+	if (ExternalFileCache::IsRemote(path)) {
 		ExternalFileCache::Get(db).ForgetFile(path);
 	}
 }
 
 std::shared_ptr<InputFile> DatabaseFileSystem::OpenBlockFile(const std::string &path,
                                                         optional_ptr<const WrittenFile> written) {
-	if (!IsRemote(path)) {
+	if (!ExternalFileCache::IsRemote(path)) {
 		return OpenerFileSystem::OpenBlockFile(path, written);
 	}
-	auto &cache = ExternalFileCache::Get(db);
-	const auto flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
-	OpenFileInfo file(path);
-	file.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-	auto &options = file.extended_info->options;
-	options.emplace("validate_external_file_cache", Value::BOOLEAN(false));
-	ExternalFileCacheFileInfo known;
-	bool versioned = cache.TryGetFile(path, known) && !known.validation.version_tag.empty();
-	if (!versioned && written && !written->version_tag.empty()) {
-		known = ExternalFileCacheFileInfo();
-		known.validation.file_size = written->size;
-		known.validation.version_tag = written->version_tag;
-		known.recorded = written->recorded;
-		versioned = true;
-	}
-	if (versioned) {
-		if (known.recorded) {
-			options.emplace("recorded_version", Value::BOOLEAN(true));
-		}
-		file.extended_info->file_size = known.validation.file_size;
-		file.extended_info->etag = known.validation.version_tag;
-		file.extended_info->last_modified = known.validation.last_modified;
-		return cache.OpenFile(path, known, false, OpenFile(file, flags));
-	}
-	std::shared_ptr<FileHandle> handle = OpenFile(file, flags);
-	ExternalFileCacheFileInfo info;
-	info.validation = ExternalFileCacheUtil::GetValidationInfo(*handle);
-	info.can_seek = handle->CanSeek();
-	info.on_disk = handle->OnDiskFile();
-	return cache.OpenFile(path, info, false, std::move(handle));
+	return ExternalFileCache::Get(db).OpenRemoteFile(*this, path, written);
 }
-
-namespace {
-
-//! The remote files being written and the bytes written to them
-std::atomic<idx_t> pending_upload_files {0};
-std::atomic<idx_t> pending_upload_bytes {0};
-
-class HeldBlock final : public FileWriteHold {
-public:
-	explicit HeldBlock(FilePin pin_p) : pin(std::move(pin_p)) {
-	}
-
-private:
-	FilePin pin;
-};
-
-//! Uploads a remote file. With [file] it keeps the bytes in the cache blocks they are written into, which the
-//! file's readers read once it closes; a window that gets no block uploads its bytes without the cache, as does the
-//! rest of the file
-class RemoteFileWriter final : public FileWriter {
-public:
-	RemoteFileWriter(std::unique_ptr<FileHandle> handle_p, std::shared_ptr<InputFile> file) : handle(std::move(handle_p)) {
-		if (file) {
-			appender.emplace(std::move(file));
-		}
-		pending_upload_files.fetch_add(1, std::memory_order_relaxed);
-	}
-	~RemoteFileWriter() override {
-		RemoteFileWriter::Abort();
-	}
-
-	FileWriteWindow Window() override {
-		if (appender) {
-			try {
-				SDB_IF_FAILURE("remote_write_cache_block") {
-					if (appender->Size() > 0) {
-						throw OutOfMemoryException("Injected failure to get an external file cache block");
-					}
-				}
-				window = appender->Window();
-				return window;
-			} catch (const OutOfMemoryException &) {
-				appender->Abandon();
-				appender.reset();
-			}
-		}
-		if (!buffer) {
-			buffer = std::make_unique_for_overwrite<data_t[]>(ExternalFileCache::DEFAULT_BLOCK_SIZE);
-		}
-		window = {buffer.get(), ExternalFileCache::DEFAULT_BLOCK_SIZE};
-		return window;
-	}
-
-	void Commit(idx_t nr_bytes, uint32_t crc32c) override {
-		D_ASSERT(nr_bytes <= window.size);
-		if (nr_bytes == 0) {
-			return;
-		}
-		if (appender) {
-			handle->file_system.WriteHeld(*handle, window.data, nr_bytes, size, crc32c,
-			                              std::make_unique<HeldBlock>(appender->ShareWindow(nr_bytes)));
-			appender->Commit(nr_bytes);
-		} else {
-			handle->Write(QueryContext(), window.data, nr_bytes, size);
-		}
-		Written(nr_bytes);
-		window = {window.data + nr_bytes, window.size - nr_bytes};
-	}
-
-	bool Append(const_data_ptr_t data, idx_t nr_bytes) override {
-		if (appender) {
-			return false;
-		}
-		handle->Write(QueryContext(), const_cast<data_ptr_t>(data), nr_bytes, size); // NOLINT: wrong API in Write
-		Written(nr_bytes);
-		return true;
-	}
-
-	std::string Close() override {
-		if (!handle) {
-			return {};
-		}
-		handle->Close();
-		auto &fs = handle->file_system;
-		auto version_tag = fs.GetVersionTag(*handle);
-		if (appender) {
-			try {
-				appender->Finish(version_tag, fs.GetLastModifiedTime(*handle));
-			} catch (std::exception &) {
-				appender->Abandon();
-			}
-			appender.reset();
-		}
-		Finished();
-		return version_tag;
-	}
-
-	void Abort() noexcept override {
-		if (!handle) {
-			return;
-		}
-		try {
-			if (appender) {
-				appender->Abandon();
-			}
-		} catch (std::exception &) { // NOLINT
-		}
-		appender.reset();
-		try {
-			handle->AbortWrite();
-		} catch (std::exception &) { // NOLINT
-		}
-		Finished();
-	}
-
-private:
-	void Written(idx_t nr_bytes) {
-		size += nr_bytes;
-		pending_upload_bytes.fetch_add(nr_bytes, std::memory_order_relaxed);
-	}
-	//! The upload ended, completed or not
-	void Finished() noexcept {
-		handle.reset();
-		pending_upload_files.fetch_sub(1, std::memory_order_relaxed);
-		pending_upload_bytes.fetch_sub(size, std::memory_order_relaxed);
-	}
-
-private:
-	std::unique_ptr<FileHandle> handle;
-	std::optional<ExternalFileCacheAppender> appender;
-	//! The window of a write that got no block
-	std::unique_ptr<data_t[]> buffer;
-	FileWriteWindow window;
-	idx_t size = 0;
-};
-
-} // namespace
 
 std::unique_ptr<FileWriter> DatabaseFileSystem::OpenFileWriter(const std::string &path, optional_ptr<FileOpener> opener) {
-	if (!IsRemote(path)) {
+	if (!ExternalFileCache::IsRemote(path)) {
 		return OpenerFileSystem::OpenFileWriter(path, opener);
 	}
-	auto handle = OpenFile(path, FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE_NEW);
-	auto &cache = ExternalFileCache::Get(db);
-	std::shared_ptr<InputFile> cached;
-	if (cache.IsEnabled()) {
-		cached = cache.CreateWrittenFile(path);
-	}
-	return std::make_unique<RemoteFileWriter>(std::move(handle), std::move(cached));
-}
-
-PendingUploads DatabaseFileSystem::GetPendingUploads() {
-	return {pending_upload_files.load(std::memory_order_relaxed), pending_upload_bytes.load(std::memory_order_relaxed)};
+	return ExternalFileCache::Get(db).OpenRemoteFileWriter(*this, path);
 }
 
 std::unique_ptr<FileHandle> DatabaseFileSystem::OpenFileExtended(const OpenFileInfo &file, FileOpenFlags flags,
@@ -560,17 +419,17 @@ void DatabaseFileSystem::RemoveFiles(const std::vector<std::string> &filenames, 
 bool DatabaseFileSystem::RemoveDirectoryExtended(const std::string &directory, const RemoveDirectoryOptions &options,
                                                  optional_ptr<FileOpener> opener) {
 	const auto removed = OpenerFileSystem::RemoveDirectoryExtended(directory, options, opener);
-	if (IsRemote(directory)) {
+	if (ExternalFileCache::IsRemote(directory)) {
 		ExternalFileCache::Get(db).ForgetDirectory(directory);
 	}
 	return removed;
 }
 
-static FileSystem &ResolveLocalFileSystem(DatabaseInstance &db, std::unique_ptr<FileSystem> &owned) {
+static LocalFileSystem &ResolveLocalFileSystem(DatabaseInstance &db, std::unique_ptr<LocalFileSystem> &owned) {
 	auto &vfs = static_cast<VirtualFileSystem &>(*db.config.file_system);
 	auto &default_fs = vfs.GetDefaultFileSystem();
 	if (default_fs.IsLocalFileSystem()) {
-		return default_fs;
+		return default_fs.Cast<LocalFileSystem>();
 	}
 	owned = std::make_unique<LocalFileSystem>();
 	return *owned;
@@ -589,6 +448,14 @@ FileSystem &LocalDatabaseFileSystem::GetFileSystem() const {
 
 ExternalFileCache &DatabaseInstance::GetExternalFileCache() {
 	return *external_file_cache;
+}
+
+ExternalFileCache &ExternalFileCache::Get(DatabaseInstance &db) {
+	return db.GetExternalFileCache();
+}
+
+ExternalFileCache &ExternalFileCache::Get(ClientContext &context) {
+	return context.db->GetExternalFileCache();
 }
 
 ResultSetManager &DatabaseInstance::GetResultSetManager() {
@@ -627,6 +494,39 @@ Allocator &Allocator::Get(DatabaseInstance &db) {
 	return *db.config.allocator;
 }
 
+void DataChunk::Initialize(ClientContext &context, std::span<const LogicalType> types, idx_t capacity) {
+	Initialize(Allocator::Get(context), types, capacity);
+}
+
+void DataChunk::Initialize(ClientContext &context, std::span<const LogicalType> types,
+                           const std::vector<bool> &initialize, idx_t capacity) {
+	Initialize(Allocator::Get(context), types, initialize, capacity);
+}
+
+void DataChunk::Verify(DatabaseInstance &db) {
+	Verify(db.config.options.storage_compatibility);
+}
+
+void DataChunk::Verify(std::shared_ptr<DatabaseInstance> &db) {
+	if (db) {
+		Verify(*db);
+	} else {
+		Verify();
+	}
+}
+
+void DataChunk::Verify(ClientContext &context) {
+	Verify(*context.db);
+}
+
+void DataChunk::Verify(optional_ptr<ClientContext> context) {
+	if (context) {
+		Verify(*context);
+	} else {
+		Verify();
+	}
+}
+
 void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path) {
 	config.options = new_config.options;
 	config.user_settings = new_config.user_settings;
@@ -652,7 +552,7 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 		config.file_system = std::move(new_config.file_system);
 	} else {
 		config.file_system = std::make_unique<VirtualFileSystem>(FileSystem::CreateLocal());
-		auto memory_fs = std::make_unique<MemoryFileSystem>(*this);
+		auto memory_fs = std::make_unique<MemoryFileSystem>();
 		memory_file_system = memory_fs.get();
 		config.file_system->RegisterSubSystem(std::move(memory_fs));
 	}

@@ -15,7 +15,6 @@
 #include "iresearch/common/exception.hpp"
 #include <string>
 #include <string_view>
-#include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/catalog/entry_lookup_info.hpp"

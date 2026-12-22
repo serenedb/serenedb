@@ -43,9 +43,6 @@ bool ScalarFunctionCallbacks::operator==(const ScalarFunctionCallbacks &rhs) con
 	       bucket_rewrite == rhs.bucket_rewrite;
 }
 
-FunctionLocalState::~FunctionLocalState() {
-}
-
 ScalarFunctionInfo::~ScalarFunctionInfo() {
 }
 

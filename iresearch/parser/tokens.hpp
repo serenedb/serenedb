@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "iresearch/common/tree_delete.hpp"
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -52,7 +54,6 @@ class MergeIntoStatement;
 //===--------------------------------------------------------------------===//
 // Query Node
 //===--------------------------------------------------------------------===//
-class QueryNode;
 class SelectNode;
 class SetOperationNode;
 class RecursiveCTENode;
@@ -64,8 +65,6 @@ class MergeQueryNode;
 //===--------------------------------------------------------------------===//
 // Expressions
 //===--------------------------------------------------------------------===//
-class ParsedExpression;
-
 class BetweenExpression;
 class CaseExpression;
 class CastExpression;
@@ -98,8 +97,6 @@ class ForeignKeyConstraint;
 //===--------------------------------------------------------------------===//
 // TableRefs
 //===--------------------------------------------------------------------===//
-class TableRef;
-
 class BaseTableRef;
 class BoundRefWrapper;
 class JoinRef;

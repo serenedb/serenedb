@@ -633,6 +633,7 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
 
 void ClassifyColumnstoreProjections(ScanGlobalState& state,
                                     const ScanBindData& bind_data) {
+  auto& casts = duckdb::CastFunctionSet::Get(*state.client_context);
   if (state.generated_pk_output_idx != duckdb::DConstants::INVALID_INDEX) {
     state.cs_projections.emplace_back(
       irs::ColumnstoreProjection{.output_slot = state.generated_pk_output_idx,
@@ -643,14 +644,16 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
       .output_slot = state.row_number_output_idx,
       .column_id = term_dict::kPKFieldId,
       .extract_path = {"row_number"},
-      .extract_scan_type = duckdb::LogicalType::BIGINT});
+      .extract_scan_type = duckdb::LogicalType::BIGINT,
+      .extract_casts = &casts});
   }
   if (state.file_index_output_idx != duckdb::DConstants::INVALID_INDEX) {
     state.cs_projections.emplace_back(irs::ColumnstoreProjection{
       .output_slot = state.file_index_output_idx,
       .column_id = term_dict::kPKFieldId,
       .extract_path = {"file_index"},
-      .extract_scan_type = duckdb::LogicalType::UBIGINT});
+      .extract_scan_type = duckdb::LogicalType::UBIGINT,
+      .extract_casts = &casts});
   }
   if (bind_data.relation.IsSearchTable()) {
     std::vector<std::string_view> path;
@@ -675,6 +678,7 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
           if (!path.empty()) {
             cp.extract_path = std::move(path);
             cp.extract_scan_type = column_index.GetScanType();
+            cp.extract_casts = &casts;
           }
         }
       }
@@ -705,6 +709,7 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
           if (!path.empty()) {
             cp.extract_path = std::move(path);
             cp.extract_scan_type = column_index.GetScanType();
+            cp.extract_casts = &casts;
           }
         }
       }

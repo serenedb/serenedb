@@ -2,15 +2,13 @@
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/common/algorithm.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/thread.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 #include "lightweightsemaphore.h"
 
 #include <functional>
 #include <stdexcept>
+#include <thread>
 #include <type_traits>
 
 #if defined(_WIN32)
@@ -116,15 +114,18 @@ struct TaskSchedulerSpare {
 	duckdb_moodycamel::LightweightSemaphore wake;
 };
 
-TaskSchedulerPool::TaskSchedulerPool(DatabaseInstance &db_p)
-    : db(db_p), requested_thread_count(0), current_thread_count(1) {
-}
+TaskSchedulerPool::TaskSchedulerPool() = default;
 
 TaskSchedulerPool::~TaskSchedulerPool() {
 }
 
-void TaskSchedulerPool::SetThreads(idx_t n) {
+void TaskSchedulerPool::SetThreads(idx_t n, idx_t external) {
 	requested_thread_count = n;
+	external_thread_count = external;
+}
+
+void TaskSchedulerPool::SetPinThreads(ThreadPinMode mode) {
+	pin_mode = mode;
 }
 
 idx_t TaskSchedulerPool::NumberOfThreads() {
@@ -256,16 +257,8 @@ bool TaskSchedulerPool::SpawnSpare(TaskScheduler &scheduler) {
 }
 
 void TaskSchedulerPool::RelaunchThreads(TaskScheduler &scheduler, bool destroy) {
-	auto &config = DBConfig::GetConfig(db);
-	auto new_thread_count = destroy ? 0 : requested_thread_count.load();
-
-	idx_t external_threads = 0;
-	ThreadPinMode pin_thread_mode = ThreadPinMode::AUTO;
-	if (!destroy) {
-		// If we are destroying, i.e., calling ~TaskScheduler, we don't want to read the settings
-		external_threads = Settings::Get<ExternalThreadsSetting>(config);
-		pin_thread_mode = Settings::Get<PinThreadsSetting>(db);
-	}
+	const auto new_thread_count = destroy ? 0 : requested_thread_count.load();
+	const auto external_threads = destroy ? 0 : external_thread_count.load();
 
 	if (destroy) {
 		StopSpares(scheduler);
@@ -282,7 +275,7 @@ void TaskSchedulerPool::RelaunchThreads(TaskScheduler &scheduler, bool destroy) 
 
 	// Resolve thread pinning once: it applies both to the kept caller (re-pinned to its new index below) and to the
 	// threads spawned afterwards.
-	const auto available_cpus = GetAvailableCPUsForPinning(pin_thread_mode, new_thread_count, external_threads);
+	const auto available_cpus = GetAvailableCPUsForPinning(pin_mode.load(), new_thread_count, external_threads);
 	const auto process_cpus = available_cpus.empty() ? GetProcessCPUMask() : std::vector<int>();
 
 	// Stop every worker except the calling thread, detecting it in the same pass. A SET threads runs on the session's
@@ -357,7 +350,7 @@ void TaskSchedulerPool::RelaunchThreads(TaskScheduler &scheduler, bool destroy) 
 	scheduler.SetTargetThreads(threads.size());
 	// on destroy the scheduler flushes once after every pool is joined
 	if (!destroy) {
-		BlockAllocator::Get(db).FlushAll();
+		scheduler.block_allocator.FlushAll();
 	}
 }
 

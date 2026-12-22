@@ -4,6 +4,7 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
+#include "iresearch/parser/unbound_type.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 
 namespace duckdb {
@@ -116,7 +117,7 @@ static std::unique_ptr<Expression> BindMakeTypeFunctionExpression(FunctionBindEx
 	auto qualified_name = QualifiedName::Parse(type_name);
 
 	auto unbound_type =
-	    LogicalType::UNBOUND(std::make_unique<TypeExpression>(std::move(qualified_name), std::move(type_args)));
+	    UnboundType::Create(std::make_unique<TypeExpression>(std::move(qualified_name), std::move(type_args)));
 
 	// Bind the unbound type
 	auto binder = Binder::CreateBinder(input.context);

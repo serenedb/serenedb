@@ -1,6 +1,7 @@
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/execution/adaptive_filter.hpp"
+#include "iresearch/logging/log_type.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/planner/table_filter.hpp"
 #include <absl/strings/str_cat.h>

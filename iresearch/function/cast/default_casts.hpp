@@ -8,21 +8,23 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_search_path.hpp"
+#include "iresearch/common/allocator.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/query_location.hpp"
-#include "iresearch/function/scalar_function.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/function/function_local_state.hpp"
 
 namespace duckdb {
 
 class CastFunctionSet;
 class BaseStatistics;
-struct FunctionLocalState;
+class ClientContext;
 struct BoundCastInfo;
+struct CatalogSearchEntry;
 
 //! Extra data that can be attached to a bind function of a cast, and is available during binding
 struct BindCastInfo {
@@ -74,7 +76,13 @@ struct CastParameters {
 	      query_location(parent.query_location), context(parent.context) {
 	}
 
-	DUCKDB_API void InterruptCheck() const;
+	static inline constinit void (*check_interrupt)(const ClientContext &context) = nullptr;
+
+	void InterruptCheck() const {
+		if (context) {
+			check_interrupt(*context);
+		}
+	}
 
 	//! The bound cast data (if any)
 	optional_ptr<BoundCastData> cast_data;
@@ -82,10 +90,10 @@ struct CastParameters {
 	bool strict = false;
 	// out: error message in case cast has failed
 	std::string *error_message = nullptr;
-	//! Source expression
-	optional_ptr<const Expression> cast_source;
-	//! Target expression
-	optional_ptr<const Expression> cast_target;
+	std::string_view source_column;
+	QueryLocation source_location;
+	optional_ptr<const LogicalType> source_type;
+	optional_ptr<const LogicalType> target_type;
 	//! Local state
 	optional_ptr<FunctionLocalState> local_state;
 	//! Query location (if any)
@@ -96,18 +104,17 @@ struct CastParameters {
 };
 
 struct CastLocalStateParameters {
-	CastLocalStateParameters(optional_ptr<ClientContext> context_p, optional_ptr<BoundCastData> cast_data_p)
-	    : context(context_p), cast_data(cast_data_p) {
-	}
-	CastLocalStateParameters(ClientContext &context_p, optional_ptr<BoundCastData> cast_data_p)
-	    : context(&context_p), cast_data(cast_data_p) {
+	CastLocalStateParameters(optional_ptr<ClientContext> context_p, Allocator &allocator_p,
+	                         optional_ptr<BoundCastData> cast_data_p)
+	    : context(context_p), allocator(allocator_p), cast_data(cast_data_p) {
 	}
 	CastLocalStateParameters(CastLocalStateParameters &parent, optional_ptr<BoundCastData> cast_data_p)
-	    : context(parent.context), cast_data(cast_data_p), bound_role(parent.bound_role),
+	    : context(parent.context), allocator(parent.allocator), cast_data(cast_data_p), bound_role(parent.bound_role),
 	      search_path(parent.search_path) {
 	}
 
 	optional_ptr<ClientContext> context;
+	Allocator &allocator;
 	//! The bound cast data (if any)
 	optional_ptr<BoundCastData> cast_data;
 	optional_idx bound_role;
@@ -144,8 +151,6 @@ struct BoundCastInfo {
 	BoundCastInfo( // NOLINT: allow explicit cast from cast_function_t
 	    cast_function_t function, std::unique_ptr<BoundCastData> cast_data = nullptr,
 	    init_cast_local_state_t init_local_state = nullptr);
-
-	bucket_rewrite_t bucket_rewrite = nullptr;
 
 	bool Cast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) const {
 		auto all_ok = function(source, result, count, parameters);

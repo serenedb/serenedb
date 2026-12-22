@@ -1,5 +1,6 @@
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
+#include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_buffer_manager.hpp"
@@ -137,8 +138,8 @@ static void CSVSniffFunction(ClientContext &context, TableFunctionInput &data_p,
 	}
 	const CSVSniffFunctionData &data = data_p.bind_data->Cast<CSVSniffFunctionData>();
 
-	auto &fs = FileSystem::GetFileSystem(context);
-	auto files = fs.GlobFiles(data.path, FileGlobOptions::DISALLOW_EMPTY);
+	const auto files =
+	    GlobFiles(FileSystem::GetFileSystem(context), data.path, FileGlobOptions::DISALLOW_EMPTY)->GetAllFiles();
 	if (files.size() > 1) {
 		throw NotImplementedException("sniff_csv does not operate on more than one file yet");
 	}

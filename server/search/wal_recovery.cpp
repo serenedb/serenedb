@@ -118,7 +118,7 @@ void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
           segments.push_back(&segment.Base());
         }
       }
-      irs::ParallelFor(irs::IoWorkers(irs::Runtime::Get().Db()),
+      irs::ParallelFor(irs::IoWorkers(irs::Runtime::Get().Db().GetScheduler()),
                        segments.size(), [&](size_t i) {
                          if (Stopping()) {
                            return;
@@ -263,7 +263,7 @@ std::vector<catalog::RecordBuffer> SnapshotRecords(
     return out;
   };
   if (context) {
-    return records(irs::On(*context));
+    return records(On(*context));
   }
   auto& engine = GetSearchEngine();
   return records([&engine](size_t count, absl::FunctionRef<void(size_t)> body) {

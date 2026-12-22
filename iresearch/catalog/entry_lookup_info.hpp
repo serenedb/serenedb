@@ -10,7 +10,7 @@
 
 #include "iresearch/catalog/catalog_entry.hpp"
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/parser/query_error_context.hpp"
+#include "iresearch/common/query_location.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
 namespace duckdb {
@@ -25,11 +25,10 @@ struct EntryLookupInfo {
 public:
 	//! Look up a (possibly catalog/schema-qualified) entry. The catalog/schema qualification - if any - is carried in
 	//! the QualifiedName; an unqualified lookup passes a bare QualifiedName(name).
-	EntryLookupInfo(CatalogType catalog_type, QualifiedName name,
-	                QueryErrorContext error_context = QueryErrorContext());
+	EntryLookupInfo(CatalogType catalog_type, QualifiedName name, QueryLocation query_location = QueryLocation());
 	EntryLookupInfo(CatalogType catalog_type, QualifiedName name, optional_ptr<BoundAtClause> at_clause,
-	                QueryErrorContext error_context);
-	//! Re-use a parent lookup's type/at-clause/error-context with a different (re-qualified) name
+	                QueryLocation query_location);
+	//! Re-use a parent lookup's type/at-clause/location with a different (re-qualified) name
 	EntryLookupInfo(const EntryLookupInfo &parent, QualifiedName name);
 	EntryLookupInfo(const EntryLookupInfo &parent, QualifiedName name, idx_t argument_count);
 	EntryLookupInfo(const EntryLookupInfo &parent, optional_ptr<BoundAtClause> at_clause);
@@ -46,7 +45,7 @@ public:
 	const Identifier &GetCatalog() const;
 	//! The schema qualification of the entry being looked up (empty if unqualified)
 	const Identifier &GetSchema() const;
-	const QueryErrorContext &GetErrorContext() const;
+	QueryLocation GetQueryLocation() const;
 	const optional_ptr<BoundAtClause> GetAtClause() const;
 	idx_t GetArgumentCount() const;
 
@@ -58,7 +57,7 @@ private:
 	CatalogType catalog_type;
 	QualifiedName name;
 	optional_ptr<BoundAtClause> at_clause;
-	QueryErrorContext error_context;
+	QueryLocation query_location;
 	idx_t argument_count = DConstants::INVALID_INDEX;
 };
 

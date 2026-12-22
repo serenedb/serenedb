@@ -24,17 +24,15 @@
 #include <atomic>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/duckdb.hpp>
 #include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/utils/object_pool.hpp>
 #include <memory>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
-#include "test_resources.hpp"
+#include "host.hpp"
 
 namespace {
 
@@ -156,9 +154,7 @@ class LockFreePool {
 };
 
 struct Pools {
-  duckdb::DuckDB db = tests::NewInstance();
-  duckdb::BufferPool& buffer_pool =
-    duckdb::BufferManager::GetBufferManager(*db.instance).GetBufferPool();
+  duckdb::BufferPool& buffer_pool = tests::Host::Get().Pool();
   MutexPool<true> mutex{buffer_pool};
   LockFreePool<true> lockfree{buffer_pool};
   MutexPool<false> mutex_noacct{buffer_pool};

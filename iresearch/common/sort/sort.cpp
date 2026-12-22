@@ -7,8 +7,8 @@
 #include "iresearch/common/sorting/sorted_run_merger.hpp"
 #include "iresearch/common/types/batched_data_collection.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
-#include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/scalar/sort_key_functions.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
@@ -54,7 +54,7 @@ Sort::Sort(ClientContext &client_context_p, const std::vector<BoundOrderByNode> 
 	auto sort_key_reference =
 	    std::make_unique<BoundReferenceExpression>(create_sort_key->GetReturnType(), static_cast<storage_t>(0));
 	decode_sort_key =
-	    DecodeSortKeyFun::Bind(std::move(sort_key_reference), std::move(decode_columns), std::move(decode_modifiers));
+	    BindDecodeSortKey(std::move(sort_key_reference), std::move(decode_columns), std::move(decode_modifiers));
 
 	// For convenience, we fill the projection map if it is empty
 	if (projection_map.empty()) {
@@ -150,7 +150,7 @@ public:
 		lstate.external = external;
 	}
 
-	void TryIncreaseReservation(ClientContext &context, SortLocalSinkState &lstate, bool is_index_sort,
+	void TryIncreaseReservation(SortLocalSinkState &lstate, bool is_index_sort,
 	                            const std::unique_lock<absl::Mutex> &guard) {
 		D_ASSERT(!external);
 
@@ -173,7 +173,7 @@ public:
 		}
 
 		// Send the request
-		temporary_memory_state->SetRemainingSizeAndUpdateReservation(context, request);
+		temporary_memory_state->SetRemainingSizeAndUpdateReservation(request);
 
 		// If we got less than we required, we have to go external
 		if (temporary_memory_state->GetReservation() < required) {
@@ -280,7 +280,7 @@ SinkResultType Sort::Sink(ExecutionContext &context, DataChunk &chunk, OperatorS
 	}
 
 	// Still no, this thread must try to increase the limit
-	gstate.TryIncreaseReservation(context.client, lstate, is_index_sort, guard);
+	gstate.TryIncreaseReservation(lstate, is_index_sort, guard);
 	gstate.UpdateLocalState(lstate);
 	guard.unlock(); // Can unlock now, local state is definitely up-to-date
 

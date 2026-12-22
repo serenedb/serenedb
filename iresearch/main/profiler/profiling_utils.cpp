@@ -22,9 +22,7 @@ void QueryMetrics::FinalizeMetrics(GatheredMetrics &info) {
 	info.SetMetric<MetricSystemTotalMemoryAllocated>(GetTotalMemoryAllocated());
 }
 
-QueryMetrics::QueryMetrics()
-    : bytes_read(0), read_operations(0), read_time_us(0), bytes_written(0), write_operations(0), write_time_us(0),
-      bytes_spilled(0), total_memory_allocated(0) {
+QueryMetrics::QueryMetrics() {
 	Reset();
 }
 

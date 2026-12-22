@@ -82,7 +82,8 @@ public:
 	void RemoveFiles(const std::vector<std::string> &filenames, optional_ptr<FileOpener> opener) override;
 
 	void RegisterSubSystem(std::unique_ptr<FileSystem> fs) override;
-	void RegisterCompressionFilesystem(std::unique_ptr<CompressedFileSystem> fs) override;
+	//! Register a compression filesystem (both built-in and provided by extensions), keyed by its compression type
+	void RegisterCompressionFilesystem(std::unique_ptr<CompressedFileSystem> fs);
 	optional_ptr<CompressedFileSystem> GetCompressedFileSystem(const FileCompressionType &compression,
 	                                                           const std::string &path) override;
 	void UnregisterSubSystem(const std::string &name) override;
@@ -102,6 +103,8 @@ public:
 
 	std::string CanonicalizePath(const std::string &path_p, optional_ptr<FileOpener> opener) override;
 
+	std::unique_ptr<MultiFileList> Glob(const std::string &path, optional_ptr<FileOpener> opener) override;
+
 protected:
 	std::unique_ptr<FileHandle> OpenFileExtended(const OpenFileInfo &file, FileOpenFlags flags,
 	                                        optional_ptr<FileOpener> opener) override;
@@ -113,12 +116,6 @@ protected:
 	                       optional_ptr<FileOpener> opener, const ListFilesOptions &options) override;
 
 	bool SupportsListFilesExtended() const override {
-		return true;
-	}
-
-	std::unique_ptr<MultiFileList> GlobFilesExtended(const std::string &path, const FileGlobInput &input,
-	                                            optional_ptr<FileOpener> opener) override;
-	bool SupportsGlobExtended() const override {
 		return true;
 	}
 

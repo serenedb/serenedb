@@ -175,7 +175,7 @@ JSONFunctionLocalState::JSONFunctionLocalState(ClientContext &context)
 
 const TimestampTzZone *JSONFunctionLocalState::Zone(ClientContext &context) {
 	if (!zone_ready) {
-		zone = TimestampTzZone::ForContext(context);
+		zone = TimestampTzZone::for_context(context);
 		zone_ready = true;
 	}
 	return zone.get();

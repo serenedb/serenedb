@@ -7,8 +7,8 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <vector>
-#include "iresearch/main/database.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -201,13 +201,14 @@ public:
 
 } // namespace
 
-MemoryFileSystem::MemoryFileSystem(DatabaseInstance &db_p) : db(&db_p) {
-}
-
 MemoryFileSystem::MemoryFileSystem() {
 }
 
 MemoryFileSystem::~MemoryFileSystem() {
+}
+
+void MemoryFileSystem::UseCache(ExternalFileCache &cache_p) {
+	cache = cache_p;
 }
 
 std::string_view MemoryFileSystem::Normalize(std::string_view path) {
@@ -304,7 +305,7 @@ std::unique_ptr<MemoryMappedFile> MemoryFileSystem::MemoryMapFile(const OpenFile
 		return std::move(result);
 	}
 	auto span = file->span;
-	auto pin = BufferManager::GetBufferManager(*db).Pin(span);
+	auto pin = cache->Buffers().Pin(span);
 	auto result = std::make_unique<MemoryFileMapping>(file->path, flags, pin.GetDataMutable(), size);
 	result->file = std::move(file);
 	result->pin = std::move(pin);
@@ -317,9 +318,8 @@ std::shared_ptr<InputFile> MemoryFileSystem::OpenBlockFile(const std::string &pa
 
 std::unique_ptr<FileWriter> MemoryFileSystem::OpenFileWriter(const std::string &path, optional_ptr<FileOpener> opener) {
 	const auto name = std::string(Normalize(path));
-	auto file =
-	    std::make_shared<MemoryFile>(name, Timestamp::GetCurrentTimestamp(),
-	                                db ? ExternalFileCache::Get(*db).CreateUnbackedFile(name) : nullptr, nullptr);
+	auto file = std::make_shared<MemoryFile>(name, Timestamp::GetCurrentTimestamp(),
+	                                         cache ? cache->CreateUnbackedFile(name) : nullptr, nullptr);
 	Install(file);
 	return std::make_unique<MemoryFileWriter>(*this, std::move(file));
 }
@@ -336,7 +336,7 @@ void MemoryFileSystem::Compact(const std::vector<std::string> &paths) {
 	if (sources.empty()) {
 		return;
 	}
-	auto &buffer_manager = BufferManager::GetBufferManager(*db);
+	auto &buffer_manager = cache->Buffers();
 	std::vector<std::shared_ptr<MemoryFile>> compacted;
 	compacted.reserve(sources.size());
 	for (auto &file : sources) {
@@ -384,7 +384,7 @@ void MemoryFileSystem::Read(FileHandle &handle_p, void *buffer, int64_t nr_bytes
 	RequireClosed(file, "read");
 	if (file.span) {
 		auto span = file.span;
-		auto pin = BufferManager::GetBufferManager(*db).Pin(span);
+		auto pin = cache->Buffers().Pin(span);
 		memcpy(target, pin.Ptr() + location, bytes);
 		return;
 	}

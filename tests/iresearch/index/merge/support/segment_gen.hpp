@@ -20,8 +20,11 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cstddef>
 #include <cstdint>
+#include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/index_features.hpp>
@@ -32,7 +35,6 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/segment_writer.hpp>
-#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <optional>
 #include <random>
@@ -55,6 +57,9 @@ inline constexpr irs::field_id kFirstColumn = 100;
 std::span<const std::string_view> Words();
 
 std::vector<duckdb::LogicalType> ColumnTypes();
+
+std::vector<std::unique_ptr<duckdb::DataChunk>> MakeChunks(
+  int64_t rows, absl::FunctionRef<std::vector<duckdb::Value>(int64_t row)> row);
 
 class Generator {
  public:
@@ -116,7 +121,7 @@ class Writer {
   tests::Reader GetSnapshot() const { return _dir.Read(); }
 
   size_t Compact(const irs::CompactionPolicy& policy,
-                 const irs::MergeWriter::FlushProgress& progress = {}) const {
+                 const irs::MergeProgress& progress = {}) const {
     return _dir.Merge(policy, _options, progress);
   }
 
@@ -174,11 +179,6 @@ SegmentPtr MergeInto(const tests::IndexDir& out,
                      const irs::MergeProgress& progress = {},
                      irs::MergeProfile* profile = nullptr,
                      bool presorted = true);
-
-SegmentPtr MergeInto(duckdb::ClientContext& context, const tests::IndexDir& out,
-                     std::span<const irs::SegmentView* const> inputs,
-                     const irs::SegmentWriterOptions& options,
-                     const irs::MergeProgress& progress = {});
 
 struct PlannedMerge {
   uint64_t id = 0;

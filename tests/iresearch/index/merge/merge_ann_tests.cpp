@@ -31,7 +31,6 @@
 #include <iresearch/formats/hnsw/hnsw_reader.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/ann/collector.hpp>
 #include <iresearch/search/ann/family.hpp>
 #include <iresearch/search/ann/shared_floor.hpp>
@@ -293,7 +292,7 @@ TEST(MergeAnnTest, MergesBuildTheGraphOnTheirWorkers) {
   ASSERT_EQ(2U, dir.Read().size());
 
   const irs::Workers workers{
-    .scheduler = duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()),
+    .scheduler = &tests::Host::Get().Scheduler(),
     .width = 4,
   };
   options.workers = &workers;

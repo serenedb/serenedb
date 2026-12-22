@@ -3,6 +3,7 @@
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
+#include "iresearch/parser/unbound_type.hpp"
 
 namespace duckdb {
 
@@ -40,7 +41,7 @@ PEGTransformerFactory::TransformCreateTypeComposite(PEGTransformer &transformer,
 		new_type_expr->SetAlias(col.first);
 		struct_children.push_back(std::move(new_type_expr));
 	}
-	result->type = LogicalType::UNBOUND(std::make_unique<TypeExpression>(Identifier("STRUCT"), std::move(struct_children)));
+	result->type = UnboundType::Create(std::make_unique<TypeExpression>(Identifier("STRUCT"), std::move(struct_children)));
 	return result;
 }
 

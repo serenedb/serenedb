@@ -1,5 +1,5 @@
 #include "iresearch/parser/statement/import_statement.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -17,7 +17,7 @@ std::unique_ptr<SQLStatement> ImportStatement::Copy() const {
 }
 
 std::string ImportStatement::ToString() const {
-	return absl::StrCat("IMPORT DATABASE ", KeywordHelper::WriteQuotedAndEscaped(directory, '\''), ";");
+	return absl::StrCat("IMPORT DATABASE ", SQLString::ToString(directory), ";");
 }
 
 } // namespace duckdb

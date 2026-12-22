@@ -1934,10 +1934,7 @@ void BM_PipelineLegacy(benchmark::State& state) {
   }
   analysis::TokenizerOptions cfg;
   cfg.config = std::move(popts);
-  duckdb::DuckDB db = tests::NewInstance();
-  duckdb::Connection con{db};
-  auto analyzer =
-    tests::MakeBound(cfg, duckdb::LogicalType::VARCHAR, *con.context);
+  auto analyzer = tests::MakeBound(cfg);
 
   auto& mem = DefaultMemory();
   FieldInverter* field = nullptr;

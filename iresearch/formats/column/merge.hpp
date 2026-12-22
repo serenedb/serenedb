@@ -22,7 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/main/database.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -159,7 +159,6 @@ class ColumnMerger {
   const IndexFieldOptions* _field_options;
   const MergeOrder* _order;
   duckdb::ObjectCache* _cache;
-  duckdb::DatabaseInstance* _db = nullptr;
   uint32_t _row_group_size;
   std::vector<field_id> _ids;
   containers::FlatHashMap<field_id, ColumnSlot> _slots;
@@ -167,7 +166,7 @@ class ColumnMerger {
 };
 
 std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
-  duckdb::DatabaseInstance& db, std::span<const MergeSource> sources,
+  duckdb::BufferManager& buffers, std::span<const MergeSource> sources,
   const IndexFieldOptions* field_options);
 
 }  // namespace irs

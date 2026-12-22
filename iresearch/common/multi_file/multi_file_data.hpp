@@ -10,6 +10,7 @@
 
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/projection_index.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/common/open_file_info.hpp"

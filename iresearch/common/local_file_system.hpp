@@ -8,13 +8,23 @@
 
 #pragma once
 
+#include "iresearch/common/enums/file_sync_mode.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/windows_undefs.hpp"
+
+#include <atomic>
 
 namespace duckdb {
 
 class LocalFileSystem : public FileSystem {
 public:
+	void SetSyncMode(FileSyncMode mode) {
+		sync_mode.store(mode, std::memory_order_relaxed);
+	}
+	void SetDebugDelay(idx_t delay_ms) {
+		debug_delay_ms.store(delay_ms, std::memory_order_relaxed);
+	}
+
 	std::unique_ptr<FileHandle> OpenFile(const std::string &path, FileOpenFlags flags,
 	                                optional_ptr<FileOpener> opener = nullptr) override;
 
@@ -125,7 +135,8 @@ public:
 	//! Checks a file is private (checks for 600 on linux/macos, TODO: currently always returns true on windows)
 	static bool IsPrivateFile(const std::string &path_p, FileOpener *opener);
 
-	std::vector<OpenFileInfo> FetchFileWithoutGlob(const std::string &path, optional_ptr<FileOpener> opener, bool absolute_path);
+	static bool IsSymbolicLink(const std::string &path);
+
 	std::optional<FileType> DescribeFile(OpenFileInfo &file, optional_ptr<FileOpener> opener);
 
 	std::string CanonicalizePath(const std::string &path_p, optional_ptr<FileOpener> opener) override;
@@ -138,12 +149,6 @@ protected:
 		return true;
 	}
 
-	std::unique_ptr<MultiFileList> GlobFilesExtended(const std::string &path, const FileGlobInput &input,
-	                                            optional_ptr<FileOpener> opener) override;
-	bool SupportsGlobExtended() const override {
-		return true;
-	}
-
 	bool TryCanonicalizeExistingPath(std::string &path_p);
 
 	std::string VersionTagFromMetadata(const FileMetadata &file_metadata);
@@ -153,6 +158,11 @@ private:
 	//! Set the file pointer of a file handle to a specified location. Reads and writes will happen from this location
 	void SetFilePointer(FileHandle &handle, idx_t location);
 	idx_t GetFilePointer(FileHandle &handle);
+
+	void ApplyDebugDelay() const;
+
+	std::atomic<FileSyncMode> sync_mode {FileSyncMode::STANDARD};
+	std::atomic<idx_t> debug_delay_ms {0};
 };
 
 } // namespace duckdb

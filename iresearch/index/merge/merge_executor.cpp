@@ -40,35 +40,17 @@
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/merge/merge_admission.hpp"
 #include "iresearch/index/merge/merge_work.hpp"
-#include "iresearch/index/segment.hpp"
+#include "iresearch/index/merge_writer.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {
 
-bool Shuffled() {
-  SDB_IF_FAILURE("irs::ExecuteMerge::Shuffle") { return true; }
-  return false;
-}
-
 size_t MergeThreads(duckdb::ClientContext& context, const MergePlan& plan) {
   return plan.Stage() == MergeStage::Setup
            ? std::max<size_t>(duckdb::TaskScheduler::QueryThreads(context), 1)
            : plan.Threads();
-}
-
-std::unique_ptr<MergeUnitItem> StartStageUnit(MergePlan& plan, StageUnit unit,
-                                              size_t threads) {
-  switch (unit.stage) {
-    case MergeStage::Setup:
-      return plan.StartSetupUnit(threads);
-    case MergeStage::Prep:
-      return plan.StartPrepUnit(unit.unit);
-    case MergeStage::Work:
-      return plan.StartUnit(unit.unit);
-  }
-  SDB_UNREACHABLE();
 }
 
 struct MergeWorkGlobalState final : duckdb::GlobalSourceState {
@@ -79,7 +61,7 @@ struct MergeWorkGlobalState final : duckdb::GlobalSourceState {
       admission{
         MergeAdmission::Get(duckdb::DatabaseInstance::GetDatabase(context))},
       waker{std::make_shared<MergeWaker>(*this)} {
-    run.plan.Memory().Attach(context, *reservation);
+    run.plan.Memory().Attach(*reservation);
   }
 
   ~MergeWorkGlobalState() final {
@@ -254,9 +236,6 @@ class LogicalMergeWork final : public duckdb::LogicalExtensionOperator {
 
 std::unique_ptr<duckdb::QueryResult> SubmitMerge(duckdb::ClientContext& context,
                                                  StatementRun& run) {
-  SDB_IF_FAILURE("irs::ExecuteMerge") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
-  }
   auto root = std::make_unique<LogicalMergeWork>(run);
   root->ResolveOperatorTypes();
   duckdb::QueryParameters parameters;
@@ -269,9 +248,7 @@ std::unique_ptr<duckdb::QueryResult> SubmitMerge(duckdb::ClientContext& context,
 }  // namespace
 
 StatementRun::StatementRun(duckdb::ClientContext& context, MergePlan& plan)
-  : plan{plan},
-    threads{MergeThreads(context, plan)},
-    stages{plan, threads, Shuffled()} {}
+  : plan{plan}, threads{MergeThreads(context, plan)}, stages{plan, threads} {}
 
 MergeStatement::MergeStatement(duckdb::ClientContext& context, MergePlan& plan)
   : _run{context, plan}, _result{SubmitMerge(context, _run)} {}
@@ -316,30 +293,9 @@ std::optional<WrittenSegment> RunningMerge::Finish() {
   if (!_statement->Finish()) {
     return std::nullopt;
   }
-  if (_plan.Docs() == 0) {
-    return WrittenSegment{};
-  }
-  WrittenSegment written{
-    .segment = OpenWritten(_directory, _tracker, _id, _plan.Docs(),
-                           _plan.TakeColumns(), _plan.TakeInputs(), {}),
-  };
-  _merged = true;
+  auto written = OpenMerged(_directory, _tracker, _id, _plan);
+  _merged = static_cast<bool>(written.segment);
   return written;
-}
-
-std::optional<WrittenSegment> MergeSegments(
-  duckdb::ClientContext& context,
-  std::shared_ptr<const SegmentDirectory> directory, uint64_t id,
-  MergeDocMap& doc_map, const SegmentWriterOptions& options,
-  const MergeProgress& progress, MergeProfile* profile, bool presorted) {
-  RunningMerge merge{
-    context, std::move(directory), id, doc_map, options, progress, presorted};
-  const absl::Cleanup report = [&merge, profile]() noexcept {
-    if (profile) {
-      *profile = merge.Profile();
-    }
-  };
-  return merge.Finish();
 }
 
 }  // namespace irs

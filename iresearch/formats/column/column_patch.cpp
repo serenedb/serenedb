@@ -24,7 +24,6 @@
 
 #include <iresearch/common/vector/constant_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/main/config.hpp>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
@@ -637,8 +636,7 @@ void ColumnPatch::MergeStats(uint64_t first, uint64_t last,
   }
 }
 
-NullColumnReader::NullColumnReader(duckdb::DatabaseInstance& db, field_id id,
-                                   const duckdb::LogicalType& type,
+NullColumnReader::NullColumnReader(field_id id, const duckdb::LogicalType& type,
                                    uint64_t rows)
   : NullColumnReader{id, type, NullBlocks(type, rows)} {}
 
@@ -672,8 +670,8 @@ duckdb::idx_t NullColumnReader::ScanCount(ScanState& s, duckdb::Vector& result,
 duckdb::idx_t NullColumnReader::GatherFilter(
   ScanState& s, uint64_t anchor, duckdb::idx_t span,
   duckdb::SelectionVector& sel, duckdb::idx_t sel_count,
-  const duckdb::TableFilter&, duckdb::TableFilterState& filter_state,
-  NullCheckKind, duckdb::Vector& scratch) const {
+  duckdb::TableFilterState& filter_state, NullCheckKind,
+  duckdb::Vector& scratch) const {
   SDB_ASSERT(anchor >= s.st.offset_in_column,
              "GatherFilter requires ascending rows");
   s.st.offset_in_column = anchor + span;
@@ -801,10 +799,10 @@ void PatchedColumnReader::GatherDense(ScanState& s, uint64_t anchor,
 duckdb::idx_t PatchedColumnReader::GatherFilter(
   ScanState& s, uint64_t anchor, duckdb::idx_t span,
   duckdb::SelectionVector& sel, duckdb::idx_t sel_count,
-  const duckdb::TableFilter& filter, duckdb::TableFilterState& filter_state,
-  NullCheckKind null_check, duckdb::Vector& scratch) const {
+  duckdb::TableFilterState& filter_state, NullCheckKind null_check,
+  duckdb::Vector& scratch) const {
   if (!_patch->Overlaps(anchor, anchor + span)) {
-    return _patch_base->GatherFilter(s, anchor, span, sel, sel_count, filter,
+    return _patch_base->GatherFilter(s, anchor, span, sel, sel_count,
                                      filter_state, null_check, scratch);
   }
   const auto cur = _patch_base->GatherCursor(s);

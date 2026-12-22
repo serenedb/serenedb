@@ -27,21 +27,9 @@
 #include <iresearch/index/merge/merge_memory.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/merge_progress.hpp>
-#include <iresearch/main/connection.hpp>
+#include <iresearch/utils/parallel_for.hpp>
 
 namespace tests::merge {
-
-class MergeSession {
- public:
-  explicit MergeSession(size_t threads);
-
-  duckdb::ClientContext& Context() const noexcept {
-    return *_connection.context;
-  }
-
- private:
-  duckdb::Connection _connection;
-};
 
 class ShuffledUnits {
  public:
@@ -65,12 +53,11 @@ bool RunSetup(irs::MergePlan& plan, size_t threads);
 
 bool RunUnit(irs::MergePlan& plan, size_t unit);
 
-[[nodiscard]] bool ExecuteMerge(duckdb::ClientContext& context,
-                                irs::MergePlan& plan);
-
 bool RunPrep(irs::MergePlan& plan);
 
 bool PreparePlan(irs::MergePlan& plan, size_t threads);
+
+irs::Workers MergeWorkers(size_t threads);
 
 bool ExecutePlan(irs::MergePlan& plan);
 

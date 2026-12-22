@@ -25,7 +25,7 @@ constexpr idx_t MICROSECOND_DIGITS = 6;
 
 void AssignFieldOverflowErrorOrThrow(std::string_view input, std::string *error_message) {
 	HandleCastError::AssignError(absl::StrCat("interval field value out of range: \"", input, "\""),
-	                             error_message, nullptr, QueryLocation(), "INTERVAL_FIELD_OVERFLOW");
+	                             error_message, std::string_view(), QueryLocation(), "INTERVAL_FIELD_OVERFLOW");
 }
 } // namespace
 

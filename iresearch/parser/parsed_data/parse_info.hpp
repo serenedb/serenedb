@@ -12,12 +12,12 @@
 #include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/common/tree_delete.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
 namespace duckdb {
-class ParsedExpression;
 class Value;
 
 //! Render a statement's `(k v, ...)` option list, quoting each name, from the unbound and bound maps

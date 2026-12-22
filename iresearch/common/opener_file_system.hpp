@@ -233,11 +233,7 @@ public:
 		return GetFileSystem().PathSeparator(path);
 	}
 
-	std::vector<OpenFileInfo> Glob(const std::string &path, FileOpener *opener = nullptr) override {
-		VerifyNoOpener(opener);
-		VerifyCanAccessFile(path, RoleCapability::ReadServerFiles);
-		return GetFileSystem().Glob(path, GetOpener().get());
-	}
+	std::unique_ptr<MultiFileList> Glob(const std::string &path, optional_ptr<FileOpener> opener) override;
 
 	std::string GetName() const override {
 		return absl::StrCat("OpenerFileSystem - ", GetFileSystem().GetName());
@@ -247,7 +243,6 @@ public:
 		GetFileSystem().RegisterSubSystem(std::move(sub_fs));
 	}
 
-	void RegisterCompressionFilesystem(std::unique_ptr<CompressedFileSystem> fs) override;
 	optional_ptr<CompressedFileSystem> GetCompressedFileSystem(const FileCompressionType &compression,
 	                                                           const std::string &path) override {
 		return GetFileSystem().GetCompressedFileSystem(compression, path);
@@ -308,13 +303,6 @@ protected:
 	}
 
 	bool SupportsListFilesExtended() const override {
-		return true;
-	}
-
-	std::unique_ptr<MultiFileList> GlobFilesExtended(const std::string &path, const FileGlobInput &input,
-	                                            optional_ptr<FileOpener> opener) override;
-
-	bool SupportsGlobExtended() const override {
 		return true;
 	}
 

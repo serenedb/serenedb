@@ -37,7 +37,7 @@
 
 #include "app/embedded.h"
 #include "bench_module.h"
-#include "test_resources.hpp"
+#include "host.hpp"
 
 namespace sdb::bench {
 namespace {
@@ -97,7 +97,7 @@ bool AddMain(std::string_view module, int (*main)()) {
 void InitEngine() { app::StartEmbedded(true); }
 
 void StopEngine() {
-  tests::CloseEngineContext();
+  tests::Host::Stop();
   app::StopEmbedded();
 }
 

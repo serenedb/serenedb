@@ -149,8 +149,7 @@ private:
 
 std::unique_ptr<FunctionLocalState> CastToVariantLocalState(CastLocalStateParameters &parameters) {
 	auto &cast_data = parameters.cast_data->Cast<VariantCastData>();
-	auto &allocator = parameters.context ? BufferAllocator::Get(*parameters.context) : Allocator::DefaultAllocator();
-	return std::make_unique<VariantLocalData>(cast_data.shredded_type, allocator);
+	return std::make_unique<VariantLocalData>(cast_data.shredded_type, parameters.allocator);
 }
 
 static bool SupportsShreddedCast(const LogicalType &type) {

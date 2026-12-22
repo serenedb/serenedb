@@ -160,7 +160,8 @@ TextInput::TextInput(duckdb::ClientContext& context,
     _result{_cache} {
   duckdb::FlatVector::SetSize(_source, 1);
   if (_cast.HasInitLocalState()) {
-    duckdb::CastLocalStateParameters parameters{context, _cast.GetCastData()};
+    duckdb::CastLocalStateParameters parameters{
+      context, duckdb::BufferAllocator::Get(context), _cast.GetCastData()};
     _state = _cast.InitLocalState(parameters);
   }
   SDB_ASSERT(!_reports || _state);

@@ -10,7 +10,7 @@
 
 namespace duckdb {
 
-std::unique_ptr<BoundPragmaInfo> Binder::BindPragma(PragmaInfo &info, QueryErrorContext error_context) {
+std::unique_ptr<BoundPragmaInfo> Binder::BindPragma(PragmaInfo &info, QueryLocation error_location) {
 	// the arguments are bound here and folded to constants only after the overload has been chosen, so that a
 	// literal keeps its literal type for overload selection - as for every other function kind
 	std::vector<std::unique_ptr<Expression>> positional_arguments;
@@ -51,7 +51,7 @@ std::unique_ptr<BoundPragmaInfo> Binder::BindPragma(PragmaInfo &info, QueryError
 	                                              params, named_parameters, error);
 	if (!bound_idx.IsValid()) {
 		D_ASSERT(error.HasError());
-		error.AddQueryLocation(error_context);
+		error.AddQueryLocation(error_location);
 		error.Throw();
 	}
 	auto bound_function = *entry->functions.GetFunctionByOffset(bound_idx.GetIndex());
@@ -60,8 +60,7 @@ std::unique_ptr<BoundPragmaInfo> Binder::BindPragma(PragmaInfo &info, QueryError
 
 BoundStatement Binder::Bind(PragmaStatement &stmt) {
 	// bind the pragma function
-	QueryErrorContext error_context(stmt.stmt_location);
-	auto bound_info = BindPragma(*stmt.info, error_context);
+	auto bound_info = BindPragma(*stmt.info, stmt.stmt_location);
 	if (!bound_info->function.function) {
 		throw BinderException("PRAGMA function does not have a function specified");
 	}

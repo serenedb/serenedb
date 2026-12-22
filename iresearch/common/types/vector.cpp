@@ -20,7 +20,6 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/enums/debug_verification_mode.hpp"
 #include "iresearch/common/types/geometry.hpp"
-#include "iresearch/main/config.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
@@ -98,7 +97,7 @@ void Vector::Reference(const Vector &other) {
 }
 
 void CheckTypeIsReinterpretable(const LogicalType &a, const LogicalType &b) {
-	if (DBConfigOptions::global_verification_mode != DebugVerificationMode::VERIFY_VECTORS) {
+	if (!Verifies(DebugVerificationMode::VERIFY_VECTORS)) {
 		return;
 	}
 	bool left_is_nested = a.IsNested();
@@ -158,7 +157,7 @@ void CheckTypeIsReinterpretable(const LogicalType &a, const LogicalType &b) {
 void Vector::Reinterpret(const Vector &other) {
 	auto &this_type = GetType();
 	auto &other_type = other.GetType();
-	if (DBConfigOptions::global_verification_mode == DebugVerificationMode::VERIFY_VECTORS) {
+	if (Verifies(DebugVerificationMode::VERIFY_VECTORS)) {
 		CheckTypeIsReinterpretable(this_type, other_type);
 	}
 	ConstReference(other);
@@ -833,7 +832,7 @@ void Vector::FlattenAndSetConstant() {
 void Vector::Verify() const {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();
-	if (DBConfigOptions::global_verification_mode != DebugVerificationMode::VERIFY_VECTORS) {
+	if (!Verifies(DebugVerificationMode::VERIFY_VECTORS)) {
 		return;
 	}
 	if (!buffer) {
@@ -846,7 +845,7 @@ void Vector::Verify() const {
 void Vector::Verify(const SelectionVector &sel, idx_t count) const {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();
-	if (DBConfigOptions::global_verification_mode != DebugVerificationMode::VERIFY_VECTORS) {
+	if (!Verifies(DebugVerificationMode::VERIFY_VECTORS)) {
 		return;
 	}
 	if (!buffer) {

@@ -1,7 +1,5 @@
 #include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/function/function.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -16,8 +14,8 @@ BinderException::BinderException(const irs::containers::NodeHashMap<std::string,
 }
 
 BinderException BinderException::ColumnNotFound(const Identifier &name, const std::vector<Identifier> &similar_bindings,
-                                                QueryErrorContext context) {
-	auto extra_info = Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", context.query_location);
+                                                QueryLocation error_location) {
+	auto extra_info = Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", error_location);
 	extra_info["name"] = name.GetIdentifierName();
 	if (!similar_bindings.empty()) {
 		extra_info["candidates"] = absl::StrJoin(similar_bindings, ",", IdentifierNameFormatter());
@@ -31,12 +29,9 @@ BinderException BinderException::ColumnNotFound(const Identifier &name, const st
 }
 
 BinderException BinderException::NoMatchingFunction(const Identifier &catalog_name, const Identifier &schema_name,
-                                                    const Identifier &name, const std::vector<LogicalType> &arguments,
-                                                    const std::vector<std::pair<Identifier, LogicalType>> &named_arguments,
+                                                    const Identifier &name, const std::string &call,
                                                     const std::vector<std::string> &candidates) {
 	auto extra_info = Exception::InitializeExtraInfo("NO_MATCHING_FUNCTION", QueryLocation());
-	// no matching function was found, throw an error
-	std::string call_str = Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments);
 	extra_info["name"] = name.GetIdentifierName();
 	if (!catalog_name.empty()) {
 		extra_info["catalog"] = catalog_name.GetIdentifierName();
@@ -44,13 +39,13 @@ BinderException BinderException::NoMatchingFunction(const Identifier &catalog_na
 	if (!schema_name.empty()) {
 		extra_info["schema"] = schema_name.GetIdentifierName();
 	}
-	extra_info["call"] = call_str;
+	extra_info["call"] = call;
 	if (!candidates.empty()) {
 		extra_info["candidates"] = absl::StrJoin(candidates, ",");
 	}
 	return BinderException(
 	    extra_info,
-	    absl::StrCat("No function matches the given name and argument types '", call_str,
+	    absl::StrCat("No function matches the given name and argument types '", call,
 	                 "'. You might need to add explicit type casts.\n\tCandidate functions:\n",
 	                 absl::StrJoin(candidates, "",
 	                               [](std::string *out, const std::string &candidate) {
@@ -58,9 +53,8 @@ BinderException BinderException::NoMatchingFunction(const Identifier &catalog_na
 	                               })));
 }
 
-BinderException BinderException::Unsupported(ParsedExpression &expr, const std::string &message) {
-	auto extra_info = Exception::InitializeExtraInfo("UNSUPPORTED", expr.GetQueryLocation());
-	return BinderException(extra_info, message);
+BinderException BinderException::Unsupported(QueryLocation error_location, const std::string &message) {
+	return BinderException(Exception::InitializeExtraInfo("UNSUPPORTED", error_location), message);
 }
 
 BinderException BinderException::MissingPreparedStatement(const Identifier &name) {

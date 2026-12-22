@@ -28,8 +28,7 @@
 #include <chrono>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iterator>
 #include <optional>
@@ -266,16 +265,12 @@ MergePlan::MergePlan(std::shared_ptr<const SegmentDirectory> directory,
     _tracker{tracker},
     _doc_map{doc_map},
     _scorer{options.scorer},
-    _db{_directory->Db()},
-    _cache{_db.GetObjectCache().GetMaxMemory(),
-           duckdb::BufferManager::GetBufferManager(_db).GetBufferPool()},
+    _codecs{options.codecs},
+    _cache{
+      _directory->Buffers().GetBufferPool().GetObjectCache().GetMaxMemory(),
+      _directory->Buffers().GetBufferPool()},
     _field_options{options.field_options},
-    _serial{options.workers
-              ? std::nullopt
-              : std::optional<irs::Workers>{std::in_place,
-                                            duckdb::TaskScheduler::GetScheduler(
-                                              _db)}},
-    _workers{options.workers ? options.workers : &*_serial},
+    _workers{options.workers ? options.workers : &kSerialWorkers},
     _progress{[this, outer = progress] {
       if (Aborted()) {
         return false;
@@ -540,7 +535,7 @@ void MergePlan::PlanTermSplits() {
       candidate.key, FieldProperties{.index_features = candidate.features},
       std::move(candidate.inputs), parts,
       SplitDict::Target{
-        .fs = _db.GetInternalFileSystem(),
+        .fs = _directory->Scratch(),
         .root = _part_root,
         .norms = &_norms.norms,
         .scorer = _scorer,
@@ -891,7 +886,8 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartPrepUnit(size_t unit) {
 
 bool MergePlan::Plan() {
   SDB_ASSERT(!_key_order || _key_order->Order().Rows() == _docs);
-  _col_writer = std::make_unique<ColWriter>(_db, _tracker, WriteTier::Merge);
+  _col_writer = std::make_unique<ColWriter>(_directory->Buffers(), _tracker,
+                                            WriteTier::Merge, _codecs);
   _col_writer->SetFieldOptions(_field_options);
   _columns =
     std::make_unique<ColumnMerger>(_sources, _field_options, Order(), _cache);

@@ -62,6 +62,7 @@
 #include <utility>
 #include <vector>
 
+#include "database_dir.h"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "test_resources.hpp"
@@ -203,10 +204,8 @@ const Index& IndexOf(size_t dictionary) {
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   index = std::make_unique<Index>();
-  auto* db = &irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = path.string();
-  tests::IndexDir dir{*db, fs, root};
+  const auto dir =
+    sdb::test::DatabaseDir(irs::Runtime::Get().Db(), path.string());
   tests::IndexOptions writer_opts;
   writer_opts.scorer = &Bm25();
   writer_opts.fields =

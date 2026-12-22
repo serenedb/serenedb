@@ -27,7 +27,6 @@
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/geo/coding.hpp>
@@ -40,11 +39,8 @@
 #include <vector>
 
 #include "geo_test_helpers.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
-
-using namespace irs;
-using namespace analysis;
-using namespace irs::geo;
 
 namespace irs::tests {
 
@@ -52,12 +48,15 @@ template<typename Owner>
 inline irs::analysis::Tokenizer::ptr MakeAnalyzer(
   typename Owner::Options opts,
   duckdb::LogicalTypeId input = duckdb::LogicalTypeId::VARCHAR) {
-  return Owner::Make(
-    opts,
-    {.input = input, .cache = irs::Runtime::Get().Db().GetSharedObjectCache()});
+  return Owner::Make(opts, ::tests::MakeCtx(input));
 }
 
 }  // namespace irs::tests
+namespace irs {
+
+using namespace analysis;
+using namespace geo;
+
 namespace {
 
 class WkbBuilder {
@@ -2047,3 +2046,5 @@ TEST(GeoJsonTokenizerTest, native_fill_matches_pull) {
     }
   }
 }
+
+}  // namespace irs

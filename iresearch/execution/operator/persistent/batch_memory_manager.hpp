@@ -51,7 +51,7 @@ public:
 			return;
 		}
 
-		memory_state->SetRemainingSizeAndUpdateReservation(context, size);
+		memory_state->SetRemainingSizeAndUpdateReservation(size);
 		auto next_reservation = memory_state->GetReservation();
 		if (available_memory >= next_reservation) {
 			// we tried to ask for more memory but were declined

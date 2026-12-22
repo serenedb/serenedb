@@ -14,7 +14,7 @@ paths:
 - A test of many similar cases, or one derived from another file, is a generator under `tests/sqllogic/generators/`, whose output is never committed ([tests/sqllogic/README.md](../../tests/sqllogic/README.md), "Generated Tests").
 - `tests/sqllogic/recovery/`: a fresh serened per file, for crashes, restarts and anything server-wide ([sqllogic.md](sqllogic.md)).
 - `tests/pg_regress/`: PostgreSQL's own regression suite, which nobody edits; what SereneDB fails of it is listed there ([tests/pg_regress/README.md](../../tests/pg_regress/README.md)).
-- `tests/server/<area>/`, `tests/iresearch/`: gtests, for isolated C++ logic a sqllogic test can't reach well.
+- `tests/server/<area>/`, `tests/iresearch/`: gtests, for isolated C++ logic a sqllogic test can't reach well. `tests/iresearch/` tests the library on its own: a test there includes no server header, starts no database and runs no SQL, and takes its memory, files and threads from `tests::Host`. A test that needs one of these belongs in `tests/server/`.
 - `tests/drivers/<lang>/`: client drivers over the wire, on the shared spec in `tests/drivers/spec/`; `tests/drivers/psql/` pins psql's output; `tests/drivers/network/`: pg_hba matching.
 - `tests/drivers/stress/`: concurrency and soak profiles, and the harness's own pytest tests (`test_*.py`, the `stress:harness` unit); `tests/drivers/sqlsmith/` and `tests/drivers/fuzz/`: fuzzers.
 - `tests/bench/micro/`: microbenchmarks; `tests/bench/<name>/`: end-to-end benchmarks of a whole workload that the `bench` suite compares between two builds ([tests/bench/README.md](../../tests/bench/README.md)); `scripts/perf/`: one-off performance scripts.

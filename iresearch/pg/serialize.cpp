@@ -2273,7 +2273,7 @@ char* ByteaOutEscape(char* out, std::string_view value, ByteaEscape form) {
 
 OutputSettings ReadOutputSettings(duckdb::ClientContext& client) {
   return {
-    .tz_zone = duckdb::TimestampTzZone::ForContext(client),
+    .tz_zone = duckdb::TimestampTzZone::for_context(client),
     .extra_float_digits = static_cast<int8_t>(
       irs::GetSignedIntSetting(client, "extra_float_digits")),
     .bytea_output = irs::GetEnumSetting<ByteaOutput>(client, "bytea_output"),

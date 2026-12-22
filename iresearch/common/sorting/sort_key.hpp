@@ -11,6 +11,7 @@
 #include "iresearch/common/bswap.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/typedefs.hpp"
+#include "iresearch/common/types.hpp"
 #include "iresearch/common/types/string_type.hpp"
 
 #include <compare>
@@ -417,6 +418,48 @@ static_assert(sizeof(SortKey<SortKeyType::PAYLOAD_FIXED_32>) == 32, "PAYLOAD_FIX
 static_assert(sizeof(SortKey<SortKeyType::PAYLOAD_VARIABLE_32>) == 32, "PAYLOAD_VARIABLE_32 must be 32 wide");
 
 struct SortKeyUtils {
+	static idx_t GetWidth(const LogicalType &type) {
+		const auto physical_type = type.InternalType();
+		if (!TypeIsConstantSize(physical_type)) {
+			return DConstants::INVALID_INDEX;
+		}
+		// NULL byte + fixed-width type
+		return 1 + GetTypeIdSize(physical_type);
+	}
+
+	static idx_t GetWidth(const std::vector<LogicalType> &types) {
+		idx_t width = 0;
+		for (const auto &type : types) {
+			const auto key_width = GetWidth(type);
+			if (key_width == DConstants::INVALID_INDEX) {
+				return DConstants::INVALID_INDEX;
+			}
+			width += key_width;
+		}
+		return width;
+	}
+
+	static SortKeyType GetType(idx_t sort_width, const LogicalType &type, bool has_payload) {
+		idx_t row_width = type.id() == LogicalTypeId::BIGINT ? 8 : sort_width;
+		if (sort_width != DConstants::INVALID_INDEX && has_payload) {
+			row_width += 8;
+		}
+		if (row_width <= 8) {
+			D_ASSERT(!has_payload);
+			return SortKeyType::NO_PAYLOAD_FIXED_8;
+		}
+		if (row_width <= 16) {
+			return has_payload ? SortKeyType::PAYLOAD_FIXED_16 : SortKeyType::NO_PAYLOAD_FIXED_16;
+		}
+		if (row_width <= 24) {
+			return has_payload ? SortKeyType::PAYLOAD_FIXED_24 : SortKeyType::NO_PAYLOAD_FIXED_24;
+		}
+		if (row_width <= 32) {
+			return has_payload ? SortKeyType::PAYLOAD_FIXED_32 : SortKeyType::NO_PAYLOAD_FIXED_32;
+		}
+		return has_payload ? SortKeyType::PAYLOAD_VARIABLE_32 : SortKeyType::NO_PAYLOAD_VARIABLE_32;
+	}
+
 	static idx_t GetInlineLength(const SortKeyType sort_key_type) {
 		switch (sort_key_type) {
 		case SortKeyType::NO_PAYLOAD_FIXED_8:

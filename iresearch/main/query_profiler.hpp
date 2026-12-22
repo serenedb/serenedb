@@ -102,12 +102,6 @@ public:
 	//! Finalize query metrics for output; safe to call multiple times.
 	DUCKDB_API void FinalizeMetrics();
 
-	//! Track bytes read and the time spent reading.
-	DUCKDB_API void TrackBytesRead(idx_t amount, idx_t elapsed_us);
-	//! Track bytes written and the time spent writing.
-	DUCKDB_API void TrackBytesWritten(idx_t amount, idx_t elapsed_us);
-	//! Track bytes spilled to the temporary directory (always tracked, even when profiling disabled).
-	DUCKDB_API void TrackBytesSpilled(idx_t amount);
 	//! Track memory allocated (thread-safe; always tracked).
 	DUCKDB_API void TrackTotalMemoryAllocated(idx_t amount);
 	//! Add parser time measured before the per-statement profiler was started.
@@ -218,8 +212,9 @@ public:
 		return tree_map;
 	}
 	//! Top-level query metrics (total/CPU time, bytes read/written, ...), for renderers that surface a query summary.
-	const QueryMetrics &GetQueryMetrics() const {
-		return query_metrics;
+	template <typename Self>
+	auto &GetQueryMetrics(this Self &self) {
+		return self.query_metrics;
 	}
 	//! The query text with any EXPLAIN [ANALYZE] wrapper stripped. Used by renderers that show the query;
 	//! pretty-printing and highlighting are left to the renderer (e.g. HTMLTreeRenderer) so this stays catalog-free.

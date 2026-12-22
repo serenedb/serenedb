@@ -33,7 +33,6 @@
 #include <iresearch/utils/type_limits.hpp>
 #include <set>
 
-#include "bound_config.hpp"
 #include "tests_shared.hpp"
 #include "tokenizer_fuzz_corpus.hpp"
 #include "tokenizer_fuzz_mutator.hpp"
@@ -440,20 +439,17 @@ std::optional<std::string> ValueInvariants(const irs::TokenTraits& traits,
   return std::nullopt;
 }
 
-Probe::Probe(const Spec& spec) : _spec{&spec}, _conn{Connect()} {
-  _primary = Make(spec, *_conn.context);
+Probe::Probe(const Spec& spec) : _spec{&spec}, _primary{Make(spec)} {
   if (!_primary) {
     return;
   }
-  _shadow = Make(spec, *_conn.context);
-  _blocked = Make(spec, *_conn.context);
+  _shadow = Make(spec);
+  _blocked = Make(spec);
   if (spec.model_children) {
     _children = spec.model_children();
   }
   _traits = _primary->Traits();
-  _terms = ::tests::Bound(spec.config(), duckdb::LogicalType{spec.input},
-                          *_conn.context)
-             .term_type;
+  _terms = BindSpec(spec).term_type;
   _layouts = DeclaredLayouts(_traits);
 }
 
@@ -739,10 +735,10 @@ size_t Drain(irs::analysis::Tokenizer& tokenizer,
 
 uint64_t Seed() { return EnvU64("TOKENIZER_FUZZ_SEED", 0x5EEDC0FFEEull); }
 
-std::vector<const Spec*> SelectedSpecs() {
+std::vector<const Spec*> SelectedSpecs(std::span<const Spec> specs) {
   const char* only = std::getenv("TOKENIZER_FUZZ_ONLY");
   std::vector<const Spec*> out;
-  for (const auto& spec : AllSpecs()) {
+  for (const auto& spec : specs) {
     if (only != nullptr && *only != '\0' &&
         spec.name.find(only) == std::string::npos) {
       continue;
@@ -757,10 +753,10 @@ std::string_view Family(const Spec& spec) {
   return name.substr(0, name.find('['));
 }
 
-std::vector<const Spec*> SelectedFamilies() {
+std::vector<const Spec*> SelectedFamilies(std::span<const Spec> specs) {
   std::set<std::string_view> seen;
   std::vector<const Spec*> out;
-  for (const auto* spec : SelectedSpecs()) {
+  for (const auto* spec : SelectedSpecs(specs)) {
     if (seen.insert(Family(*spec)).second) {
       out.push_back(spec);
     }
@@ -807,8 +803,7 @@ void CheckSpec(const Spec& spec, std::span<const std::string> values) {
 }
 
 void CheckSpecBlocks(const Spec& spec, std::span<const std::string> values) {
-  auto conn = Connect();
-  auto reference = Make(spec, *conn.context);
+  auto reference = Make(spec);
   ASSERT_NE(nullptr, reference) << spec.name;
   const auto traits = reference->Traits();
 
@@ -824,7 +819,7 @@ void CheckSpecBlocks(const Spec& spec, std::span<const std::string> values) {
       SCOPED_TRACE(testing::Message()
                    << "width=" << shape.width << " nulls=" << shape.nulls
                    << " mode=" << BlockModeName(shape.mode));
-      auto blocked = Make(spec, *conn.context);
+      auto blocked = Make(spec);
       ASSERT_NE(nullptr, blocked) << spec.name;
       const auto width = std::min(shape.width, kMaxBlock);
       for (size_t base = 0; base < values.size(); base += width) {
@@ -876,8 +871,7 @@ void CheckSpecBlocks(const Spec& spec, std::span<const std::string> values) {
 
 void CheckSpecStableTerms(const Spec& spec,
                           std::span<const std::string> values) {
-  auto conn = Connect();
-  auto tokenizer = Make(spec, *conn.context);
+  auto tokenizer = Make(spec);
   ASSERT_NE(nullptr, tokenizer) << spec.name;
   if (!tokenizer->Traits().stable) {
     return;

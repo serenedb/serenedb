@@ -7,6 +7,7 @@
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/storage/statistics/variant_stats.hpp"
 
 namespace duckdb {
 

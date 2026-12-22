@@ -3,23 +3,16 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/checksum.hpp"
 #include "iresearch/common/time_point.hpp"
-#include "iresearch/common/compressed_file_system.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/handle_file_writer.hpp"
 #include "iresearch/common/helper.hpp"
+#include "iresearch/common/query_context.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/windows.hpp"
-#include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/logging/file_system_logger.hpp"
-#include "iresearch/logging/log_type.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/common/windows_util.hpp"
 #include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/logging/log_manager.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 
 #include <absl/strings/match.h>
@@ -108,11 +101,6 @@ void FileOpenFlags::Verify() {
 }
 
 FileSystem::~FileSystem() {
-}
-
-FileSystem &FileSystem::GetFileSystem(ClientContext &context) {
-	auto &client_data = ClientData::Get(context);
-	return *client_data.client_file_system;
 }
 
 bool PathMatched(const std::string &path, const std::string &sub_path) {
@@ -469,10 +457,6 @@ bool FileSystem::SupportsOpenFileExtended() const {
 }
 
 bool FileSystem::SupportsListFilesExtended() const {
-	return false;
-}
-
-bool FileSystem::SupportsGlobExtended() const {
 	return false;
 }
 
@@ -846,27 +830,8 @@ bool FileSystem::HasGlob(const std::string &str) {
 	return false;
 }
 
-std::vector<OpenFileInfo> FileSystem::Glob(const std::string &path, FileOpener *opener) {
-	if (SupportsGlobExtended()) {
-		auto result = GlobFilesExtended(path, FileGlobOptions::ALLOW_EMPTY, opener);
-		return result->GetAllFiles();
-	}
+std::unique_ptr<MultiFileList> FileSystem::Glob(const std::string &path, optional_ptr<FileOpener> opener) {
 	throw NotImplementedException("%s: Glob is not implemented!", GetName());
-}
-
-std::unique_ptr<MultiFileList> FileSystem::Glob(const std::string &path, const FileGlobInput &input,
-                                           optional_ptr<FileOpener> opener) {
-	if (!SupportsGlobExtended()) {
-		auto result = Glob(path, opener.get());
-		return std::make_unique<SimpleMultiFileList>(std::move(result));
-	} else {
-		return GlobFilesExtended(path, input, opener);
-	}
-}
-
-std::unique_ptr<MultiFileList> FileSystem::GlobFilesExtended(const std::string &path, const FileGlobInput &input,
-                                                        optional_ptr<FileOpener> opener) {
-	throw NotImplementedException("%s: GlobFilesExtended is not implemented!", GetName());
 }
 
 void FileSystem::RegisterSubSystem(std::unique_ptr<FileSystem> sub_fs) {
@@ -875,11 +840,6 @@ void FileSystem::RegisterSubSystem(std::unique_ptr<FileSystem> sub_fs) {
 
 void FileSystem::UnregisterSubSystem(const std::string &name) {
 	throw NotImplementedException("%s: Can't unregister a sub system on a non-virtual file system", GetName());
-}
-
-void FileSystem::RegisterCompressionFilesystem(std::unique_ptr<CompressedFileSystem> fs) {
-	throw NotImplementedException("%s: Can't register a compression filesystem on a non-virtual file system",
-	                              GetName());
 }
 
 std::unique_ptr<FileSystem> FileSystem::ExtractSubSystem(const std::string &name) {
@@ -904,33 +864,6 @@ std::vector<std::string> FileSystem::ListSubSystems() {
 
 bool FileSystem::CanHandleFile(const std::string &fpath) {
 	throw NotImplementedException("%s: CanHandleFile is not implemented!", GetName());
-}
-
-std::unique_ptr<MultiFileList> FileSystem::GlobFileList(const std::string &pattern, const FileGlobInput &input) {
-	auto result = GlobFilesExtended(pattern, input);
-	if (result->IsEmpty()) {
-		if (input.behavior == FileGlobOptions::FALLBACK_GLOB && !HasGlob(pattern)) {
-			// if we have no glob in the pattern and we have an extension, we try to glob
-			if (input.extension.empty()) {
-				throw InternalException("FALLBACK_GLOB requires an extension to be specified");
-			}
-			std::string new_pattern = JoinPath(JoinPath(pattern, "**"), absl::StrCat("*.", input.extension));
-			result = GlobFileList(new_pattern, FileGlobOptions::ALLOW_EMPTY);
-			if (!result->IsEmpty()) {
-				// we found files by globbing the target as if it was a directory - return them
-				return result;
-			}
-		}
-		if (!input.AllowsEmpty()) {
-			throw IOException("No files found that match the pattern \"%s\"", pattern);
-		}
-	}
-	return result;
-}
-
-std::vector<OpenFileInfo> FileSystem::GlobFiles(const std::string &pattern, const FileGlobInput &input) {
-	auto file_list = GlobFileList(pattern, input);
-	return file_list->GetAllFiles();
 }
 
 void FileSystem::Seek(FileHandle &handle, idx_t location) {
@@ -959,10 +892,6 @@ FileWriteMode FileSystem::GetWriteMode(FileHandle &handle) {
 
 bool FileSystem::WritesMayBlock(FileHandle &handle) {
 	return true;
-}
-
-std::unique_ptr<FileHandle> FileSystem::OpenCompressedFile(QueryContext context, std::unique_ptr<FileHandle> handle, bool write) {
-	throw NotImplementedException("%s: OpenCompressedFile is not implemented!", GetName());
 }
 
 optional_ptr<CompressedFileSystem> FileSystem::GetCompressedFileSystem(const FileCompressionType &compression,
@@ -994,16 +923,18 @@ int64_t FileHandle::Read(void *buffer, idx_t nr_bytes) {
 	return file_system.Read(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes));
 }
 
+static optional_ptr<QueryIO> TrackedIO(const FileHandle &handle, const QueryContext &context) {
+	return handle.track_io ? context.GetIO() : nullptr;
+}
+
 int64_t FileHandle::Read(QueryContext context, void *buffer, idx_t nr_bytes) {
-	const bool track = track_io && context.GetClientContext();
-	const auto start = track ? TimePoint::Tick() : TimePoint();
+	auto io = TrackedIO(*this, context);
+	const auto start = io ? TimePoint::Tick() : TimePoint();
 	// A sequential read can return fewer bytes than requested (e.g. at EOF), so track the bytes
 	// actually read rather than the requested amount.
 	auto bytes_read = file_system.Read(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes));
-	if (track) {
-		const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-		QueryProfiler::Get(*context.GetClientContext())
-		    .TrackBytesRead(UnsafeNumericCast<idx_t>(bytes_read), elapsed_us);
+	if (io) {
+		io->UpdateBytesRead(UnsafeNumericCast<idx_t>(bytes_read), NumericCast<idx_t>(start.ElapsedMicros()));
 	}
 
 	return bytes_read;
@@ -1014,13 +945,11 @@ int64_t FileHandle::Write(void *buffer, idx_t nr_bytes) {
 }
 
 int64_t FileHandle::Write(QueryContext context, void *buffer, idx_t nr_bytes) {
-	const bool track = track_io && context.GetClientContext();
-	const auto start = track ? TimePoint::Tick() : TimePoint();
+	auto io = TrackedIO(*this, context);
+	const auto start = io ? TimePoint::Tick() : TimePoint();
 	auto bytes_written = file_system.Write(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes));
-	if (bytes_written > 0 && track) {
-		const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-		QueryProfiler::Get(*context.GetClientContext())
-		    .TrackBytesWritten(UnsafeNumericCast<idx_t>(bytes_written), elapsed_us);
+	if (bytes_written > 0 && io) {
+		io->UpdateBytesWritten(UnsafeNumericCast<idx_t>(bytes_written), NumericCast<idx_t>(start.ElapsedMicros()));
 	}
 
 	return bytes_written;
@@ -1031,42 +960,39 @@ void FileHandle::Read(void *buffer, idx_t nr_bytes, idx_t location) {
 }
 
 bool FileHandle::TryReadWithoutWaiting(QueryContext context, void *buffer, idx_t nr_bytes, idx_t location) {
-	const bool track = track_io && context.GetClientContext();
-	const auto start = track ? TimePoint::Tick() : TimePoint();
+	auto io = TrackedIO(*this, context);
+	const auto start = io ? TimePoint::Tick() : TimePoint();
 	if (!file_system.TryReadWithoutWaiting(*this, buffer, nr_bytes, location)) {
 		return false;
 	}
-	if (track) {
-		const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-		QueryProfiler::Get(*context.GetClientContext()).TrackBytesRead(nr_bytes, elapsed_us);
+	if (io) {
+		io->UpdateBytesRead(nr_bytes, NumericCast<idx_t>(start.ElapsedMicros()));
 	}
 	return true;
 }
 
 void FileHandle::Read(QueryContext context, void *buffer, idx_t nr_bytes, idx_t location) {
-	const bool track = track_io && context.GetClientContext();
-	const auto start = track ? TimePoint::Tick() : TimePoint();
+	auto io = TrackedIO(*this, context);
+	const auto start = io ? TimePoint::Tick() : TimePoint();
 	file_system.Read(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes), location);
-	if (track) {
-		const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-		QueryProfiler::Get(*context.GetClientContext()).TrackBytesRead(nr_bytes, elapsed_us);
+	if (io) {
+		io->UpdateBytesRead(nr_bytes, NumericCast<idx_t>(start.ElapsedMicros()));
 	}
 }
 
 void FileHandle::ReadInPlace(QueryContext context, idx_t nr_bytes, idx_t location) {
 	file_system.ReadInPlace(*this, nr_bytes, location);
-	if (track_io && context.GetClientContext()) {
-		QueryProfiler::Get(*context.GetClientContext()).TrackBytesRead(nr_bytes, 0);
+	if (auto io = TrackedIO(*this, context)) {
+		io->UpdateBytesRead(nr_bytes, 0);
 	}
 }
 
 void FileHandle::Write(QueryContext context, void *buffer, idx_t nr_bytes, idx_t location) {
-	const bool track = track_io && context.GetClientContext();
-	const auto start = track ? TimePoint::Tick() : TimePoint();
+	auto io = TrackedIO(*this, context);
+	const auto start = io ? TimePoint::Tick() : TimePoint();
 	file_system.Write(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes), location);
-	if (track) {
-		const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-		QueryProfiler::Get(*context.GetClientContext()).TrackBytesWritten(nr_bytes, elapsed_us);
+	if (io) {
+		io->UpdateBytesWritten(nr_bytes, NumericCast<idx_t>(start.ElapsedMicros()));
 	}
 }
 
@@ -1167,19 +1093,8 @@ FileMetadata FileHandle::Stats() {
 }
 
 void FileHandle::TryAddLogger(FileOpener &opener) {
-	if (flags.DisableLogging()) {
-		return;
-	}
-
-	auto context = opener.TryGetClientContext();
-	if (context && Logger::Get(*context).ShouldLog(FileSystemLogType::NAME, FileSystemLogType::LEVEL)) {
-		logger = context->logger;
-		return;
-	}
-
-	auto database = opener.TryGetDatabase();
-	if (database && Logger::Get(*database).ShouldLog(FileSystemLogType::NAME, FileSystemLogType::LEVEL)) {
-		logger = database->GetLogManager().GlobalLoggerReference();
+	if (!flags.DisableLogging()) {
+		logger = opener.GetLogger(FileSystemLogType::NAME, FileSystemLogType::LEVEL);
 	}
 }
 

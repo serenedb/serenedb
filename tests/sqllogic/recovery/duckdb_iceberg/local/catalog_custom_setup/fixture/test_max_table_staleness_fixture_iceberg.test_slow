@@ -38,7 +38,7 @@ FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
 query
 select replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default')[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
 ----
-?column?
+replace
 namespaces/default/tables/spark_written_upper_lower_bounds
 
 statement ok
@@ -48,7 +48,7 @@ FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
 query
 select replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default')[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
 ----
-?column?
+replace
 namespaces/default/tables/spark_written_upper_lower_bounds
 
 statement ok
@@ -70,7 +70,7 @@ FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
 query
 select replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default')[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
 ----
-?column?
+replace
 namespaces/default/tables/spark_written_upper_lower_bounds
 
 statement ok
@@ -80,7 +80,7 @@ FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
 query
 select replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default')[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
 ----
-?column?
+replace
 namespaces/default/tables/spark_written_upper_lower_bounds
 
 statement ok
@@ -102,7 +102,7 @@ FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
 query
 select replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default')[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
 ----
-?column?
+replace
 namespaces/default/tables/spark_written_upper_lower_bounds
 
 statement ok
@@ -112,7 +112,7 @@ FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
 query
 select replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default')[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
 ----
-?column?
+replace
 namespaces/default/tables/spark_written_upper_lower_bounds
 
 statement ok
@@ -134,7 +134,7 @@ FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
 query
 select replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default')[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
 ----
-?column?
+replace
 namespaces/default/tables/spark_written_upper_lower_bounds
 
 sleep 11s
@@ -146,7 +146,7 @@ FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
 query rowsort
 select replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default')[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
 ----
-?column?
+replace
 namespaces/default/tables/spark_written_upper_lower_bounds
 namespaces/default/tables/spark_written_upper_lower_bounds
 

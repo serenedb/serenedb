@@ -320,7 +320,7 @@ class Transactions final {
                         duckdb::ClientContext* context, const Pinned* pinned);
   void Publish(duckdb::transaction_t commit, bool catalog, bool wait);
   void MaintainLog(Lsn end);
-  void MaintainInBackground(bool snapshot_due);
+  void MaintainInBackground(bool snapshot);
 
   static constexpr int64_t kMinDeadSlots = 64;
 

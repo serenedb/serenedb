@@ -51,6 +51,18 @@ std::vector<uint64_t> Pinnable(const StoreVersion& state) {
   return ids;
 }
 
+struct SourceId {
+  uint64_t catalog = 0;
+  uint64_t table = 0;
+
+  bool operator==(const SourceId&) const = default;
+};
+
+template<typename H>
+H AbslHashValue(H h, const SourceId& id) {
+  return H::combine(std::move(h), id.catalog, id.table);
+}
+
 bool SameOwner(const std::weak_ptr<Store>& weak,
                const std::shared_ptr<Store>& store) noexcept {
   return !weak.owner_before(store) && !store.owner_before(weak);
@@ -182,7 +194,9 @@ PendingVersion::PendingVersion(std::shared_ptr<Lineage> lineage,
     _boundary{_forked->memory_end},
     _state{_forked},
     _pinned{Pinnable(*_forked)} {
-  source->Pin(_pinned);
+  if (source) {
+    source->Pin(_pinned);
+  }
 }
 
 PendingVersion::~PendingVersion() {
@@ -476,25 +490,28 @@ void RebuildVersions(std::span<const std::shared_ptr<Store>> stores,
   absl::c_sort(order, [](const ReplayVersion* lhs, const ReplayVersion* rhs) {
     return lhs->sequence < rhs->sequence;
   });
+  irs::containers::FlatHashMap<SourceId, std::shared_ptr<Lineage>> orphaned;
   for (const auto* version : order) {
-    const auto source = absl::c_find_if(stores, [&](const auto& store) {
+    auto& members = copies[version];
+    const auto found = absl::c_find_if(stores, [&](const auto& store) {
       return store->GetDatabaseId() == version->catalog &&
              store->GetId() == version->table;
     });
-    if (source == stores.end()) {
-      continue;
-    }
+    const auto source = found == stores.end() ? nullptr : *found;
     irs::containers::FlatHashSet<uint64_t> held;
     const auto hold = [&](const Store& store) {
       for (const auto& entry : store.State()->entries) {
         held.insert(entry->Id());
       }
     };
-    hold(**source);
-    for (const auto& copy : copies[version]) {
+    if (source) {
+      hold(*source);
+    }
+    for (const auto& copy : members) {
       hold(*copy);
     }
-    const auto state = (*source)->RecoveredVersion(*version, shares, held);
+    const auto& builder = source ? *source : *members.front();
+    const auto state = builder.RecoveredVersion(*version, shares, held);
     if (!state) {
       continue;
     }
@@ -512,7 +529,7 @@ void RebuildVersions(std::span<const std::shared_ptr<Store>> stores,
       }
     }
     std::vector<std::shared_ptr<Store>> holders;
-    for (auto& copy : copies[version]) {
+    for (auto& copy : members) {
       const auto held = copy->State();
       if (absl::c_any_of(held->entries, [&](const auto& entry) {
             return inputs.contains(entry->Id());
@@ -523,9 +540,21 @@ void RebuildVersions(std::span<const std::shared_ptr<Store>> stores,
     if (holders.empty()) {
       continue;
     }
-    const auto lineage = (*source)->ForkLineage();
+    const auto lineage = [&] {
+      if (source) {
+        return source->ForkLineage();
+      }
+      auto& slot = orphaned[SourceId{
+        .catalog = version->catalog,
+        .table = version->table,
+      }];
+      if (!slot) {
+        slot = std::make_shared<Lineage>();
+      }
+      return slot;
+    }();
     const auto pending =
-      std::make_shared<PendingVersion>(lineage, *source, state);
+      std::make_shared<PendingVersion>(lineage, source, state);
     for (const auto& holder : holders) {
       [[maybe_unused]] const bool joined = pending->Join(holder);
       SDB_ASSERT(joined);

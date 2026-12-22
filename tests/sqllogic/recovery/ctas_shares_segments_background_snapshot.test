@@ -1,0 +1,163 @@
+control substitution on
+
+# A background WAL snapshot after the source is dropped while its copies still
+# share its rows in memory and its changed segment: the snapshot runs that
+# rewrite first, once, and both copies adopt it.
+
+statement ok
+SET sdb_faults = 'search_materialize_deferred';
+
+
+statement ok
+CREATE VIEW table_metrics AS
+SELECT c.relname AS t, m.metric, m.value
+FROM sdb_metrics m JOIN pg_class c ON c.oid = m.relation_id;
+
+
+statement ok
+CREATE MACRO segment_files() AS (SELECT count(*) FROM glob('${SDB_DATADIR}/segments/*'));
+
+
+statement ok
+CREATE TABLE gone (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO gone SELECT i, 'row ' || i FROM range(0, 500) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gone;
+
+
+statement ok
+DELETE FROM gone WHERE id % 10 = 0;
+
+
+statement ok
+UPDATE gone SET body = 'patched ' || id WHERE id % 7 = 0;
+
+
+statement ok
+INSERT INTO gone SELECT i, 'late ' || i FROM range(500, 550) t(i);
+
+
+statement ok
+CREATE TABLE e1 WITH (compaction_interval = 0) AS FROM gone;
+
+
+statement ok
+CREATE TABLE e2 WITH (compaction_interval = 0) AS FROM gone;
+
+
+statement ok
+DELETE FROM e2 WHERE id = 1 OR id = 501;
+
+
+statement ok
+DROP TABLE gone;
+
+
+statement ok
+CREATE VIEW orphans AS
+SELECT 'e1' AS t, count(*) AS n, sum(id) AS ids, sum(length(body)) AS bodies FROM e1
+UNION ALL SELECT 'e2', count(*), sum(id), sum(length(body)) FROM e2;
+
+
+query
+SELECT * FROM orphans ORDER BY t;
+----
+t	n	ids	bodies
+e1	500	138725	3707
+e2	498	138223	3694
+
+
+query
+SELECT t, value AS buffered FROM table_metrics
+WHERE metric = 'num_buffered_docs' AND t IN ('e1', 'e2') ORDER BY t;
+----
+t	buffered
+e1	50
+e2	49
+
+
+statement ok
+SET sdb_faults = 'pause_after_log_maintenance';
+
+
+statement ok
+SET sdb_faults = 'snapshot_log';
+
+
+statement ok
+CREATE TABLE logged (x INT);
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_after_log_maintenance:parked';
+
+
+statement ok
+SET sdb_faults = '-snapshot_log';
+
+
+query
+SELECT t, max(value) FILTER (WHERE metric = 'num_buffered_docs') AS buffered,
+       max(value) FILTER (WHERE metric = 'num_segments') AS segments
+FROM table_metrics WHERE t IN ('e1', 'e2') GROUP BY t ORDER BY t;
+----
+t	buffered	segments
+e1	0	2
+e2	0	2
+
+
+query retry 40 backoff 250ms
+SELECT segment_files() = (SELECT value FROM table_metrics WHERE t = 'e1' AND metric = 'num_files') AS shared;
+----
+shared
+t
+
+
+statement ok
+SET sdb_faults = 'pause_after_log_maintenance:release';
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_crash
+query
+SELECT * FROM orphans ORDER BY t;
+----
+t	n	ids	bodies
+e1	500	138725	3707
+e2	498	138223	3694
+
+
+connection after_crash
+query
+SELECT t, max(value) FILTER (WHERE metric = 'num_buffered_docs') AS buffered,
+       max(value) FILTER (WHERE metric = 'num_segments') AS segments
+FROM table_metrics WHERE t IN ('e1', 'e2') GROUP BY t ORDER BY t;
+----
+t	buffered	segments
+e1	0	2
+e2	0	2
+
+
+connection after_crash
+query
+SELECT segment_files() = (SELECT value FROM table_metrics WHERE t = 'e1' AND metric = 'num_files') AS shared;
+----
+shared
+t

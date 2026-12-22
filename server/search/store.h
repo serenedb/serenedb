@@ -345,8 +345,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   void ScheduleRecovery(duckdb::ClientContext& context,
                         duckdb::TaskExecutor& replays, RecoveryShares& shares);
   void ScheduleInherited(duckdb::ClientContext& context,
-                         duckdb::TaskExecutor& replays,
-                         const RecoveryShares& shares);
+                         duckdb::TaskExecutor& replays, RecoveryShares& shares);
   bool FinishReplay();
   std::shared_ptr<StoreVersion> RecoveredVersion(
     const ReplayVersion& version, const RecoveryShares& shares,

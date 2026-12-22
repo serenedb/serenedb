@@ -326,6 +326,33 @@ bool RecoverSearchStorages(
   return cleaned.load(std::memory_order_relaxed);
 }
 
+void MaterializeOrphanedVersions() noexcept {
+  try {
+    for (const auto& store : DurableStores()) {
+      const auto origin = store->Origin();
+      if (!origin || origin->Committed()) {
+        continue;
+      }
+      if (const auto source = origin->Source(); source && !source->Dropped()) {
+        continue;
+      }
+      try {
+        MaterializeUpTo(origin);
+      } catch (const std::exception& e) {
+        SDB_WARN(SEARCH, "table ", store->GetId(),
+                 ": rewriting the segments it shares with copies of a dropped "
+                 "table failed: ",
+                 duckdb::ErrorData{e}.RawMessage());
+      }
+    }
+  } catch (const std::exception& e) {
+    SDB_WARN(SEARCH,
+             "listing the tables that share segments with copies of a dropped "
+             "table failed: ",
+             duckdb::ErrorData{e}.RawMessage());
+  }
+}
+
 std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view) {
   auto& instance = irs::Runtime::Get().Db();
   const auto at = view.Transaction(instance);

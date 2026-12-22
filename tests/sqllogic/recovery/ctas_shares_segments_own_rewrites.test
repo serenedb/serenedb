@@ -1,0 +1,492 @@
+control substitution on
+
+# A copy rewrites the segments it shares into its own only for its own work:
+# its updates once they outgrow its memory limit, VACUUM (COMPACT_TABLE), and
+# DDL that rewrites its rows. While the rewrite of its copied state is pending,
+# that work runs the rewrite first, which the source and the other copy of the
+# state adopt. The files the others hold stay, and every table reads its rows
+# after a restart.
+
+statement ok
+CREATE MACRO segment_files() AS (SELECT count(*) FROM glob('${SDB_DATADIR}/segments/*'));
+
+
+statement ok
+CREATE VIEW table_metrics AS
+SELECT c.relname AS t, m.metric, m.value
+FROM sdb_metrics m JOIN pg_class c ON c.oid = m.relation_id;
+
+
+# The copy's updates outgrow its memory limit: it rewrites the segment it
+# shares into its own, so the source's files go with the source.
+statement ok
+CREATE TABLE dsrc (id BIGINT, v INT, s TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+INSERT INTO dsrc SELECT i, 0, 'row number ' || i FROM range(200000) t(i);
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) dsrc;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) dsrc;
+
+
+query
+SELECT value AS segments FROM table_metrics WHERE t = 'dsrc' AND metric = 'num_segments';
+----
+segments
+1
+
+
+statement ok
+CREATE TEMP TABLE dsrc_files AS SELECT file FROM glob('${SDB_DATADIR}/segments/*');
+
+
+query
+EXPLAIN CREATE TABLE dcopy WITH (compaction_interval = 0, segment_memory_max = 262144) AS FROM dsrc;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ────────╮
+│ Shares Segments Of: dsrc │
+╰──────────────────────────╯
+
+
+statement count 200000
+CREATE TABLE dcopy WITH (compaction_interval = 0, segment_memory_max = 262144) AS FROM dsrc;
+
+
+query
+EXPLAIN (FORMAT compact) UPDATE dcopy SET v = 1 WHERE id % 2 = 0;
+----
+QUERY PLAN
+UPDATE Table: dcopy; Row Ids: ASSUME_UNIQUE; Patched Columns: v
+  PROJECTION (est=1) Projections: 1, rowid
+    IRESEARCH_SCAN (est=1) Table: dcopy; Projections: rowid; Column Filter: ((id % 2) = 0)
+
+
+statement ok
+UPDATE dcopy SET v = 1 WHERE id % 2 = 0;
+
+
+statement ok
+DROP TABLE dsrc;
+
+
+query retry 40 backoff 250ms
+SELECT count(*) AS held FROM (SELECT file FROM dsrc_files INTERSECT SELECT file FROM glob('${SDB_DATADIR}/segments/*'));
+----
+held
+0
+
+
+query
+SELECT count(*) AS n, sum(v) AS v, min(s) AS s FROM dcopy;
+----
+n	v	s
+200000	100000	row number 0
+
+
+# A source with deletes and updates on its segment and rows in memory. Each
+# copied state's rewrite waits for work that needs it.
+statement ok
+SET sdb_faults = 'search_materialize_deferred';
+
+
+statement ok
+CREATE TABLE src (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO src SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) src;
+
+
+statement ok
+DELETE FROM src WHERE id % 10 = 0;
+
+
+statement ok
+UPDATE src SET body = 'patched ' || id WHERE id % 7 = 0;
+
+
+statement ok
+INSERT INTO src SELECT i, 'late ' || i FROM range(1000, 1100) t(i);
+
+
+statement ok
+CREATE TABLE a1 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TABLE b1 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TEMP TABLE s1 AS SELECT * FROM src;
+
+
+query
+SELECT t, value AS buffered FROM table_metrics
+WHERE metric = 'num_buffered_docs' AND t IN ('src', 'a1', 'b1') ORDER BY t;
+----
+t	buffered
+a1	100
+b1	100
+src	100
+
+
+# VACUUM (COMPACT_TABLE) on a copy runs the pending rewrite first, which the
+# source and the other copy adopt, then merges the copy into its own segment.
+statement ok
+VACUUM (COMPACT_TABLE) a1;
+
+
+query
+SELECT t, value AS buffered FROM table_metrics
+WHERE metric = 'num_buffered_docs' AND t IN ('src', 'a1', 'b1') ORDER BY t;
+----
+t	buffered
+a1	0
+b1	0
+src	0
+
+
+query
+SELECT t, value AS segments FROM table_metrics
+WHERE metric = 'num_segments' AND t IN ('src', 'a1', 'b1') ORDER BY t;
+----
+t	segments
+a1	1
+b1	2
+src	2
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT * FROM a1 EXCEPT ALL SELECT * FROM s1)) +
+       (SELECT count(*) FROM (SELECT * FROM s1 EXCEPT ALL SELECT * FROM a1)) AS a1,
+       (SELECT count(*) FROM (SELECT * FROM b1 EXCEPT ALL SELECT * FROM s1)) +
+       (SELECT count(*) FROM (SELECT * FROM s1 EXCEPT ALL SELECT * FROM b1)) AS b1,
+       (SELECT count(*) FROM (SELECT * FROM src EXCEPT ALL SELECT * FROM s1)) +
+       (SELECT count(*) FROM (SELECT * FROM s1 EXCEPT ALL SELECT * FROM src)) AS src;
+----
+a1	b1	src
+0	0	0
+
+
+# CREATE INDEX on a copy runs the pending rewrite first as well.
+statement ok
+DELETE FROM src WHERE id % 10 = 1;
+
+
+statement ok
+UPDATE src SET body = 'again ' || id WHERE id % 7 = 1;
+
+
+statement ok
+INSERT INTO src SELECT i, 'later ' || i FROM range(1100, 1200) t(i);
+
+
+statement ok
+CREATE TABLE a2 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TABLE b2 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TEMP TABLE s2 AS SELECT * FROM src;
+
+
+statement ok
+CREATE INDEX a2_idx ON a2 USING inverted (body);
+
+
+query
+SELECT t, value AS buffered FROM table_metrics
+WHERE metric = 'num_buffered_docs' AND t IN ('src', 'a2', 'b2') ORDER BY t;
+----
+t	buffered
+a2	0
+b2	0
+src	0
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT * FROM a2 EXCEPT ALL SELECT * FROM s2)) +
+       (SELECT count(*) FROM (SELECT * FROM s2 EXCEPT ALL SELECT * FROM a2)) AS a2,
+       (SELECT count(*) FROM (SELECT * FROM b2 EXCEPT ALL SELECT * FROM s2)) +
+       (SELECT count(*) FROM (SELECT * FROM s2 EXCEPT ALL SELECT * FROM b2)) AS b2,
+       (SELECT count(*) FROM (SELECT * FROM src EXCEPT ALL SELECT * FROM s2)) +
+       (SELECT count(*) FROM (SELECT * FROM s2 EXCEPT ALL SELECT * FROM src)) AS src;
+----
+a2	b2	src
+0	0	0
+
+
+query
+SELECT (SELECT count(*) FROM a2 WHERE body @@ ts_starts_with('row ')) AS plain,
+       (SELECT count(*) FROM a2 WHERE body @@ ts_starts_with('patched ')) AS patched,
+       (SELECT count(*) FROM a2 WHERE body @@ ts_starts_with('again ')) AS again,
+       (SELECT count(*) FROM a2 WHERE body @@ ts_starts_with('late ')) AS late,
+       (SELECT count(*) FROM a2 WHERE body @@ ts_starts_with('later ')) AS later;
+----
+plain	patched	again	late	later
+572	114	127	77	100
+
+
+query
+SELECT count(*) FILTER (WHERE body LIKE 'row %') AS plain,
+       count(*) FILTER (WHERE body LIKE 'patched %') AS patched,
+       count(*) FILTER (WHERE body LIKE 'again %') AS again,
+       count(*) FILTER (WHERE body LIKE 'late %') AS late,
+       count(*) FILTER (WHERE body LIKE 'later %') AS later
+FROM s2;
+----
+plain	patched	again	late	later
+572	114	127	77	100
+
+
+# An ALTER that fills a new column runs the pending rewrite first as well.
+statement ok
+DELETE FROM src WHERE id % 10 = 2;
+
+
+statement ok
+INSERT INTO src SELECT i, 'last ' || i FROM range(1200, 1300) t(i);
+
+
+statement ok
+CREATE TABLE a3 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TABLE b3 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TEMP TABLE s3 AS SELECT * FROM src;
+
+
+statement ok
+ALTER TABLE a3 ADD COLUMN extra INT DEFAULT 7;
+
+
+query
+SELECT t, value AS buffered FROM table_metrics
+WHERE metric = 'num_buffered_docs' AND t IN ('src', 'a3', 'b3') ORDER BY t;
+----
+t	buffered
+a3	0
+b3	0
+src	0
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT id, body FROM a3 EXCEPT ALL SELECT * FROM s3)) +
+       (SELECT count(*) FROM (SELECT * FROM s3 EXCEPT ALL SELECT id, body FROM a3)) AS a3,
+       (SELECT count(*) FROM a3 WHERE extra IS DISTINCT FROM 7) AS a3_extra,
+       (SELECT count(*) FROM (SELECT * FROM b3 EXCEPT ALL SELECT * FROM s3)) +
+       (SELECT count(*) FROM (SELECT * FROM s3 EXCEPT ALL SELECT * FROM b3)) AS b3,
+       (SELECT count(*) FROM (SELECT * FROM src EXCEPT ALL SELECT * FROM s3)) +
+       (SELECT count(*) FROM (SELECT * FROM s3 EXCEPT ALL SELECT * FROM src)) AS src;
+----
+a3	a3_extra	b3	src
+0	0	0	0
+
+
+# An ALTER that changes a column's type runs the pending rewrite first as well.
+statement ok
+UPDATE src SET body = 'final ' || id WHERE id % 10 = 4;
+
+
+statement ok
+INSERT INTO src SELECT i, 'tail ' || i FROM range(1300, 1400) t(i);
+
+
+statement ok
+CREATE TABLE a4 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TABLE b4 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TEMP TABLE s4 AS SELECT * FROM src;
+
+
+statement ok
+ALTER TABLE a4 ALTER COLUMN id TYPE BIGINT;
+
+
+query
+SELECT t, value AS buffered FROM table_metrics
+WHERE metric = 'num_buffered_docs' AND t IN ('src', 'a4', 'b4') ORDER BY t;
+----
+t	buffered
+a4	0
+b4	0
+src	0
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT id::INT, body FROM a4 EXCEPT ALL SELECT * FROM s4)) +
+       (SELECT count(*) FROM (SELECT * FROM s4 EXCEPT ALL SELECT id::INT, body FROM a4)) AS a4,
+       (SELECT count(*) FROM (SELECT * FROM b4 EXCEPT ALL SELECT * FROM s4)) +
+       (SELECT count(*) FROM (SELECT * FROM s4 EXCEPT ALL SELECT * FROM b4)) AS b4,
+       (SELECT count(*) FROM (SELECT * FROM src EXCEPT ALL SELECT * FROM s4)) +
+       (SELECT count(*) FROM (SELECT * FROM s4 EXCEPT ALL SELECT * FROM src)) AS src;
+----
+a4	b4	src
+0	0	0
+
+
+statement ok
+CREATE VIEW digests AS
+SELECT 'src' AS t, count(*) AS n, sum(id) AS ids, sum(length(body)) AS bodies FROM src
+UNION ALL SELECT 'a1', count(*), sum(id), sum(length(body)) FROM a1
+UNION ALL SELECT 'b1', count(*), sum(id), sum(length(body)) FROM b1
+UNION ALL SELECT 'a2', count(*), sum(id), sum(length(body)) FROM a2
+UNION ALL SELECT 'b2', count(*), sum(id), sum(length(body)) FROM b2
+UNION ALL SELECT 'a3', count(*), sum(id), sum(length(body) + extra) FROM a3
+UNION ALL SELECT 'b3', count(*), sum(id), sum(length(body)) FROM b3
+UNION ALL SELECT 'a4', count(*), sum(id), sum(length(body)) FROM a4
+UNION ALL SELECT 'b4', count(*), sum(id), sum(length(body)) FROM b4
+UNION ALL SELECT 'dcopy', count(*), sum(v), sum(length(s)) FROM dcopy;
+
+
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+a1	1000	554950	7613
+a2	990	609840	8019
+a3	970	663150	14744
+a4	1070	798100	8985
+b1	1000	554950	7613
+b2	990	609840	8019
+b3	970	663150	7954
+b4	1070	798100	8985
+dcopy	200000	100000	3288890
+src	1070	798100	8985
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_crash
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+a1	1000	554950	7613
+a2	990	609840	8019
+a3	970	663150	14744
+a4	1070	798100	8985
+b1	1000	554950	7613
+b2	990	609840	8019
+b3	970	663150	7954
+b4	1070	798100	8985
+dcopy	200000	100000	3288890
+src	1070	798100	8985
+
+
+connection after_crash
+query
+SELECT (SELECT count(*) FROM a2 WHERE body @@ ts_starts_with('row ')) AS plain,
+       (SELECT count(*) FROM a2 WHERE body @@ ts_starts_with('patched ')) AS patched,
+       (SELECT count(*) FROM a2 WHERE body @@ ts_starts_with('again ')) AS again,
+       (SELECT count(*) FROM a2 WHERE body @@ ts_starts_with('late ')) AS late,
+       (SELECT count(*) FROM a2 WHERE body @@ ts_starts_with('later ')) AS later;
+----
+plain	patched	again	late	later
+572	114	127	77	100
+
+
+connection after_crash
+statement ok
+DROP VIEW digests;
+
+
+connection after_crash
+statement ok
+DROP TABLE src;
+
+
+connection after_crash
+statement ok
+DROP TABLE a1;
+
+
+connection after_crash
+statement ok
+DROP TABLE b1;
+
+
+connection after_crash
+statement ok
+DROP TABLE a2;
+
+
+connection after_crash
+statement ok
+DROP TABLE b2;
+
+
+connection after_crash
+statement ok
+DROP TABLE a3;
+
+
+connection after_crash
+statement ok
+DROP TABLE b3;
+
+
+connection after_crash
+statement ok
+DROP TABLE a4;
+
+
+connection after_crash
+statement ok
+DROP TABLE b4;
+
+
+connection after_crash
+statement ok
+DROP TABLE dcopy;
+
+
+connection after_crash
+query retry 40 backoff 250ms
+SELECT segment_files() AS files;
+----
+files
+0

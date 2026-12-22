@@ -2,7 +2,8 @@ control substitution on
 
 # A checkpoint that logs each copy in full, as it does when a copy's state
 # cannot be logged against the version it forked: the restart replays every
-# copy on its own, with the rows it shared and its own changes.
+# copy on its own, with the rows it shared and its own changes, and each copy
+# then writes and rewrites those itself.
 
 statement ok
 SET sdb_faults = 'search_materialize_deferred';
@@ -120,3 +121,108 @@ id	body
 1000	late 1000
 1002	c1
 1003	late 1003
+
+
+connection after_crash
+statement ok
+CREATE MACRO segment_files() AS (SELECT count(*) FROM glob('${SDB_DATADIR}/segments/*'));
+
+
+connection after_crash
+statement ok
+CREATE VIEW table_metrics AS
+SELECT c.relname AS t, m.metric, m.value
+FROM sdb_metrics m JOIN pg_class c ON c.oid = m.relation_id;
+
+
+# No rewrite of the copied state is pending anymore: a copy's write-out writes
+# only that copy's rows, and VACUUM merges the segment a copy shared into the
+# copy's own.
+connection after_crash
+query
+SELECT t, value AS buffered FROM table_metrics
+WHERE metric = 'num_buffered_docs' AND t IN ('src', 'c1', 'c2', 'c3') ORDER BY t;
+----
+t	buffered
+c1	99
+c2	100
+c3	99
+src	99
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) c1;
+
+
+connection after_crash
+query
+SELECT t, value AS buffered FROM table_metrics
+WHERE metric = 'num_buffered_docs' AND t IN ('src', 'c1', 'c2', 'c3') ORDER BY t;
+----
+t	buffered
+c1	0
+c2	100
+c3	99
+src	99
+
+
+connection after_crash
+statement ok
+VACUUM (COMPACT_TABLE) c2;
+
+
+connection after_crash
+query
+SELECT t, value AS segments FROM table_metrics
+WHERE metric = 'num_segments' AND t IN ('src', 'c1', 'c2', 'c3') ORDER BY t;
+----
+t	segments
+c1	2
+c2	1
+c3	1
+src	1
+
+
+connection after_crash
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+c1	998	553948	7592
+c2	1000	554950	7613
+c3	998	553948	7592
+src	998	553944	7599
+
+
+connection after_crash
+statement ok
+DROP VIEW digests;
+
+
+connection after_crash
+statement ok
+DROP TABLE src;
+
+
+connection after_crash
+statement ok
+DROP TABLE c1;
+
+
+connection after_crash
+statement ok
+DROP TABLE c2;
+
+
+connection after_crash
+statement ok
+DROP TABLE c3;
+
+
+connection after_crash
+query retry 40 backoff 250ms
+SELECT segment_files() AS files;
+----
+files
+0

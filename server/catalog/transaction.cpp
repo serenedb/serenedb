@@ -764,8 +764,8 @@ void Transactions::SettleLog() {
   MaintainInBackground(end > covered && end - covered >= _log->SnapshotBytes());
 }
 
-void Transactions::MaintainInBackground(bool snapshot_due) {
-  const bool snapshot = snapshot_due;
+void Transactions::MaintainInBackground(bool snapshot) {
+  SDB_IF_FAILURE("snapshot_log") { snapshot = true; }
   auto tail_limit = std::max(Log::kTailBytes, _log->HistoryBytes());
   SDB_IF_FAILURE("fold_log_tail") { tail_limit = 0; }
   if ((!snapshot && _log->TailBytes() <= tail_limit) ||
@@ -778,6 +778,7 @@ void Transactions::MaintainInBackground(bool snapshot_due) {
         _truncating.store(false, std::memory_order_release);
       };
       if (snapshot) {
+        search::MaterializeOrphanedVersions();
         if (const auto status = TruncateLog(); !status.ok()) {
           SDB_WARN(GENERAL, "WAL truncation failed: ", status.message());
         }
@@ -1141,6 +1142,7 @@ void TransactionManager::Checkpoint(duckdb::ClientContext& context, bool) {
   if (db.IsReadOnly()) {
     return;
   }
+  search::MaterializeOrphanedVersions();
   if (const auto status = Transactions::Get().TruncateLog(
         duckdb::Settings::Get<duckdb::DebugCheckpointAbortSetting>(context),
         &context);

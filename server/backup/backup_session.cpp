@@ -46,6 +46,7 @@
 #include "catalog/log.h"
 #include "catalog/pins.h"
 #include "catalog/transaction.h"
+#include "search/wal_recovery.h"
 
 namespace sdb::backup {
 namespace {
@@ -112,6 +113,7 @@ CreatedBackup Create(duckdb::ClientContext& context, std::string_view name,
     catalog::RemoveParked(pins.Remove(name));
   };
   progress.SetPhase(pg::progress_phase::BaseBackup::WaitingForCheckpoint);
+  search::MaterializeOrphanedVersions();
   const auto checkpoints = transactions.CloseCheckpoints(context);
   progress.SetPhase(pg::progress_phase::BaseBackup::WaitingForCommits);
   const auto commits = CommitGate().Close(context);

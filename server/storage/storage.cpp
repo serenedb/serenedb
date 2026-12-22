@@ -44,6 +44,7 @@
 #include "catalog/transaction.h"
 #include "network/pg/hba.h"
 #include "network/pg/ident_map.h"
+#include "search/wal_recovery.h"
 #include "server/utils/lifecycle.h"
 
 ABSL_FLAG(std::string, server_directory, "serenedb-data",
@@ -245,13 +246,18 @@ bool Storage::Close() noexcept {
   if (state == State::kClosed) {
     return true;
   }
+  const bool handover =
+    state == State::kRunning && lifecycle::HandoverRequested();
+  if (handover) {
+    search::MaterializeOrphanedVersions();
+  }
   _runtime.RequestStop();
   _search.Stop();
   _runtime.Background().Drain();
   auto& transactions = catalog::Transactions::Get();
   bool closed = true;
   std::optional<catalog::Transactions::Checkpoint> final;
-  if (state == State::kRunning && lifecycle::HandoverRequested()) {
+  if (handover) {
     try {
       final = transactions.CaptureFinalCheckpoint();
     } catch (const std::exception& ex) {

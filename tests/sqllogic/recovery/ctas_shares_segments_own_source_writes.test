@@ -1,0 +1,181 @@
+control substitution on
+
+# A CREATE TABLE AS holds the rows its statement reads: in a REPEATABLE READ
+# transaction, the transaction's writes to the source before the statement are
+# in the new table, which then copies the rows, and its writes to the source
+# after the statement are not, also after a crash.
+
+statement ok
+SET sdb_faults = 'search_materialize_deferred';
+
+
+statement ok
+CREATE TABLE src (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO src SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) src;
+
+
+statement ok
+DELETE FROM src WHERE id % 10 = 0;
+
+
+statement ok
+UPDATE src SET body = 'patched ' || id WHERE id % 7 = 0;
+
+
+statement ok
+INSERT INTO src SELECT i, 'late ' || i FROM range(1000, 1100) t(i);
+
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+
+statement ok
+INSERT INTO src VALUES (-1, 'before');
+
+
+query
+EXPLAIN (FORMAT compact) CREATE TABLE copy_before WITH (compaction_interval = 0) AS FROM src;
+----
+QUERY PLAN
+CREATE_TABLE_AS
+  IRESEARCH_SCAN (est=1001) Table: src; Projections: id, body
+
+
+statement count 1001
+CREATE TABLE copy_before WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+
+query
+EXPLAIN (FORMAT compact) CREATE TABLE copy_after WITH (compaction_interval = 0) AS FROM src;
+----
+QUERY PLAN
+CREATE_TABLE_AS Shares Segments Of: src
+
+
+statement count 1001
+CREATE TABLE copy_after WITH (compaction_interval = 0) AS FROM src;
+
+
+statement count 1001
+CREATE TABLE copy_after2 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement count 1001
+CREATE TABLE copy_after3 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+INSERT INTO src VALUES (-2, 'after');
+
+
+statement ok
+DELETE FROM src WHERE id = 11 OR id = 1001;
+
+
+statement ok
+UPDATE src SET body = 'updated after' WHERE id = 12 OR id = 1002;
+
+
+statement ok
+CREATE VIEW digests AS
+SELECT 'src' AS t, count(*) AS n, sum(id) AS ids,
+       count(*) FILTER (WHERE id = -1) AS before_row,
+       count(*) FILTER (WHERE id = -2) AS after_row,
+       count(*) FILTER (WHERE id IN (11, 1001)) AS deleted_after,
+       count(*) FILTER (WHERE body = 'updated after') AS updated_after
+FROM src
+UNION ALL
+SELECT 'copy_before', count(*), sum(id),
+       count(*) FILTER (WHERE id = -1),
+       count(*) FILTER (WHERE id = -2),
+       count(*) FILTER (WHERE id IN (11, 1001)),
+       count(*) FILTER (WHERE body = 'updated after')
+FROM copy_before
+UNION ALL
+SELECT 'copy_after', count(*), sum(id),
+       count(*) FILTER (WHERE id = -1),
+       count(*) FILTER (WHERE id = -2),
+       count(*) FILTER (WHERE id IN (11, 1001)),
+       count(*) FILTER (WHERE body = 'updated after')
+FROM copy_after
+UNION ALL
+SELECT 'copy_after2', count(*), sum(id),
+       count(*) FILTER (WHERE id = -1),
+       count(*) FILTER (WHERE id = -2),
+       count(*) FILTER (WHERE id IN (11, 1001)),
+       count(*) FILTER (WHERE body = 'updated after')
+FROM copy_after2
+UNION ALL
+SELECT 'copy_after3', count(*), sum(id),
+       count(*) FILTER (WHERE id = -1),
+       count(*) FILTER (WHERE id = -2),
+       count(*) FILTER (WHERE id IN (11, 1001)),
+       count(*) FILTER (WHERE body = 'updated after')
+FROM copy_after3;
+
+
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	before_row	after_row	deleted_after	updated_after
+copy_after	1001	554949	1	0	2	0
+copy_after2	1001	554949	1	0	2	0
+copy_after3	1001	554949	1	0	2	0
+copy_before	1001	554949	1	0	2	0
+src	1000	553935	1	1	0	2
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	before_row	after_row	deleted_after	updated_after
+copy_after	1001	554949	1	0	2	0
+copy_after2	1001	554949	1	0	2	0
+copy_after3	1001	554949	1	0	2	0
+copy_before	1001	554949	1	0	2	0
+src	1000	553935	1	1	0	2
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_crash
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	before_row	after_row	deleted_after	updated_after
+copy_after	1001	554949	1	0	2	0
+copy_after2	1001	554949	1	0	2	0
+copy_after3	1001	554949	1	0	2	0
+copy_before	1001	554949	1	0	2	0
+src	1000	553935	1	1	0	2

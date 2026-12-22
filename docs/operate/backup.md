@@ -89,7 +89,7 @@ When the server directory is on S3 or another object store, `pg_backup_start` co
 | Phase | Meaning |
 |---|---|
 | `initializing` | Starting. |
-| `waiting for checkpoint to finish` | A checkpoint is running; the backup starts when it finishes. |
+| `waiting for checkpoint to finish` | A checkpoint is running, or tables that [share the files](../reference/sql/statements/create-table.md#sharing-files) of a dropped table are writing out the rows and segments they still share; the backup starts when that finishes. |
 | `waiting for in-flight commits` | Transactions that are committing are finishing; the backup position is recorded next. |
 
 `backup_total`, `backup_streamed`, `tablespaces_total` and `tablespaces_streamed` are always 0. Once `pg_backup_start` has returned, the view no longer shows the backup.

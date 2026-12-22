@@ -37,6 +37,7 @@ bool RecoverSearchStorages(
   duckdb::ClientContext& context,
   std::span<const std::shared_ptr<duckdb::AttachedDatabase>> attached);
 void StartSearchStorageTasks();
+void MaterializeOrphanedVersions() noexcept;
 std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view);
 std::vector<uint64_t> SnapshotFileIds(std::span<const TableSnapshot> tables);
 std::vector<catalog::RecordBuffer> SnapshotRecords(

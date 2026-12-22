@@ -1596,7 +1596,7 @@ void Store::ScheduleRecovery(duckdb::ClientContext& context,
 
 void Store::ScheduleInherited(duckdb::ClientContext& context,
                               duckdb::TaskExecutor& replays,
-                              const RecoveryShares& shares) {
+                              RecoveryShares& shares) {
   if (!_versions) {
     return;
   }
@@ -1605,12 +1605,16 @@ void Store::ScheduleInherited(duckdb::ClientContext& context,
       continue;
     }
     const auto chunks = _replay.Chunks(piece);
-    if (const auto it = shares.pieces.find(chunks.front().rows.get());
-        it != shares.pieces.end() && it->second.chunks == chunks.size()) {
+    const auto [it, fresh] = shares.pieces.try_emplace(
+      chunks.front().rows.get(), SharedPiece{.chunks = chunks.size()});
+    if (!fresh && it->second.chunks == chunks.size()) {
       piece.written = it->second.written;
       continue;
     }
     SchedulePiece(context, replays, piece);
+    if (fresh) {
+      it->second.written = piece.written;
+    }
   }
 }
 

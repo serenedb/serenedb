@@ -358,6 +358,45 @@ held_by_copy_carry
 t
 
 
+# With no rewrite to adopt, the copy carrying an older state writes the rows it
+# holds in memory itself.
+connection after_drop
+query
+SELECT value AS buffered FROM table_metrics WHERE t = 'copy_carry' AND metric = 'num_buffered_docs';
+----
+buffered
+99
+
+
+connection after_drop
+statement ok
+VACUUM (FLUSH_TABLE) copy_carry;
+
+
+connection after_drop
+query
+SELECT value AS buffered FROM table_metrics WHERE t = 'copy_carry' AND metric = 'num_buffered_docs';
+----
+buffered
+0
+
+
+connection after_drop
+query
+SELECT segment_files() > (SELECT n FROM files_before) AS wrote_own;
+----
+wrote_own
+t
+
+
+connection after_drop
+query
+SELECT count(*) AS n, sum(id) AS ids, sum(length(body)) AS bodies, sum(score) AS scores FROM copy_carry;
+----
+n	ids	bodies	scores
+2799	4351900	23036	1086888
+
+
 connection after_drop
 statement ok
 DROP TABLE copy_carry;

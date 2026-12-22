@@ -404,8 +404,7 @@ inline bool IsTransactionExit(const duckdb::SQLStatement& statement) {
 // session never reaches into duckdb::ValidChecker / the TransactionContext.
 class ImplicitTxnState {
  public:
-  explicit ImplicitTxnState(duckdb::ClientContext& context)
-    : _context{context}, _txn{context.transaction} {}
+  explicit ImplicitTxnState(duckdb::TransactionContext& txn) : _txn{txn} {}
 
   bool OpenedByUs() const { return _open; }
   bool Explicit() const { return _explicit; }
@@ -498,7 +497,7 @@ class ImplicitTxnState {
       };
     }
     try {
-      _context.CommitAsStatement();
+      _txn.GetContext().CommitAsStatement();
       return std::nullopt;
     } catch (const std::exception& exception) {
       return irs::pg::ToSqlError(exception);
@@ -528,7 +527,6 @@ class ImplicitTxnState {
   }
 
  private:
-  duckdb::ClientContext& _context;
   duckdb::TransactionContext& _txn;
   bool _open = false;
   bool _explicit = false;

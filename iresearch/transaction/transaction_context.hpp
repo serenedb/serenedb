@@ -29,6 +29,10 @@ public:
 	explicit TransactionContext(ClientContext &context);
 	~TransactionContext();
 
+	ClientContext &GetContext() {
+		return context;
+	}
+
 	MetaTransaction &ActiveTransaction() {
 		if (!current_transaction) {
 			throw InternalException("TransactionContext::ActiveTransaction called without active transaction");

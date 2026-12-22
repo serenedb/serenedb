@@ -488,7 +488,7 @@ bool PgWireSession::SetupConnection() {
                     .cancel_registry = _cancel,
                     .client_backend = true});
   _conn->context->SetSchedulerAccount(this->_task->Account());
-  _txn_state.emplace(*_conn->context);
+  _txn_state.emplace(_conn->context->transaction);
   _connection_ctx = &ConnectionContext::Get(*_conn->context);
   _connection_ctx->ProgressSource()->network = this->Network(_host.name);
   _progress = sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};

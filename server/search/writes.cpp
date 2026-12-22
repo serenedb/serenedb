@@ -540,8 +540,7 @@ void CheckPatchedColumns(const StoreWrites& w) {
   }
 }
 
-// The part of `now` that `base` does not hold: its new segments, and those
-// changed in place, which keep their id.
+// A segment changed in place keeps its id, but not its patches.
 std::unique_ptr<const StoreVersion> ChangedSince(const StoreVersion& now,
                                                  const StoreVersion& base) {
   irs::containers::FlatHashMap<uint64_t, const irs::SegmentPatches*>

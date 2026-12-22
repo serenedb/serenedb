@@ -38,12 +38,9 @@ bool IsRowConstraint(const duckdb::Constraint& constraint) noexcept;
 std::unique_ptr<duckdb::Constraint> RowConstraintAddedBy(
   const duckdb::TableCatalogEntry& table, const duckdb::AlterTableInfo& info);
 
-// Fails with the error of a stored row of `table` that violates `constraint`.
 [[noreturn]] void ThrowRowConstraintViolation(
   const duckdb::TableCatalogEntry& table, const duckdb::Constraint& constraint);
 
-// Reads the live rows of `segment` in the columns the constraint reads and
-// hands them to `check` chunk by chunk.
 void ScanConstrainedRows(duckdb::ClientContext& context,
                          const duckdb::TableCatalogEntry& table,
                          const duckdb::BoundConstraint& constraint,

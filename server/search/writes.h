@@ -337,8 +337,6 @@ class Writes {
                        const catalog::SearchTableEntry& table,
                        const KeySpec& spec);
 
-  // A row constraint this transaction added: its COMMIT checks the rows
-  // `checked_version` does not hold.
   struct PendingConstraintCheck {
     duckdb::idx_t constraint_oid = 0;
     const catalog::SearchTableEntry* table = nullptr;
@@ -351,15 +349,10 @@ class Writes {
   std::span<const PendingConstraintCheck> PendingChecks() const noexcept {
     return _pending_checks;
   }
-  // The segments of `read`, the latest version of `store`, that the pending
-  // checks of the table have not checked yet.
   std::unique_ptr<const StoreVersion> UncheckedPart(
     const Store& store, const StoreRead& read) const;
 
   void PrepareCommit(duckdb::ClientContext& context);
-  // Checks the rows of every prepared table against the row constraints
-  // committed since: a writer that waited at a table's commit gate sees them
-  // only once it passes.
   void CatchUpRows(duckdb::ClientContext& context);
   std::vector<LogSection> TakeLog(duckdb::ClientContext& context);
   // The tables whose rows this transaction's commit changes, by store id: the

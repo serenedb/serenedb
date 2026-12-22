@@ -32,6 +32,8 @@ struct UnicodeSpace {
 	idx_t bytes;
 };
 
+enum class QueryCompleteness : uint8_t { Complete, Incomplete, Unterminated };
+
 //! The parser is responsible for parsing the query and converting it into a set
 //! of parsed statements. The parsed statements can then be converted into a
 //! plan and executed.
@@ -66,6 +68,8 @@ public:
 	//! Does NOT populate `stmt->query` — the caller owns the source string and can slice it
 	//! using `stmt->stmt_location` if needed.
 	DUCKDB_API std::unique_ptr<SQLStatement> ParseTopLevelStatement(TokenIterator &token_iterator);
+
+	QueryCompleteness CheckCompleteness(std::string_view query);
 
 	//! Tokenize a query, returning the raw tokens together with their locations
 	static std::vector<SimplifiedToken> Tokenize(std::string_view query);

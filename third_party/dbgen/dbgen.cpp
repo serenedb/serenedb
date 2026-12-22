@@ -11,6 +11,7 @@
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry_retriever.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/parallel/task_executor.hpp"
@@ -715,10 +716,10 @@ static void ValidateTPCHTableSchema(const TableCatalogEntry &table, const std::s
 }
 
 template <class T>
-static void CreateTPCHTable(ClientContext &context, const Identifier &catalog_name, const Identifier &schema,
-                            std::string suffix) {
+static void CreateTPCHTable(ClientContext &context, const Identifier &catalog_name,
+                            const std::vector<Identifier> &schema, std::string suffix) {
 	auto table_name = std::string(T::Name) + suffix;
-	auto qualified_name = QualifiedName(catalog_name, schema, Identifier(table_name));
+	auto qualified_name = QualifiedName::FromCatalogSchema(catalog_name, schema, Identifier(table_name));
 
 	auto info = std::make_unique<CreateTableInfo>();
 	info->SetQualifiedName(qualified_name);
@@ -736,8 +737,8 @@ static void CreateTPCHTable(ClientContext &context, const Identifier &catalog_na
 	ValidateTPCHTableSchema<T>(table, table_name);
 }
 
-void DBGenWrapper::CreateTPCHSchema(ClientContext &context, const Identifier &catalog, const Identifier &schema,
-                                    std::string suffix) {
+void DBGenWrapper::CreateTPCHSchema(ClientContext &context, const Identifier &catalog,
+                                    const std::vector<Identifier> &schema, std::string suffix) {
 	CreateTPCHTable<RegionInfo>(context, catalog, schema, suffix);
 	CreateTPCHTable<NationInfo>(context, catalog, schema, suffix);
 	CreateTPCHTable<SupplierInfo>(context, catalog, schema, suffix);
@@ -774,15 +775,18 @@ void skip(int table, int children, DSS_HUGE step, DBGenContext &dbgen_ctx) {
 }
 
 struct TPCHDBgenParameters {
-	TPCHDBgenParameters(ClientContext &context, Catalog &catalog, const Identifier &schema, const std::string &suffix) {
+	TPCHDBgenParameters(ClientContext &context, Catalog &catalog, const std::vector<Identifier> &schema,
+	                    const std::string &suffix) {
 		tables.resize(REGION + 1);
 		appends.resize(REGION + 1);
+		CatalogEntryRetriever retriever(context);
 		for (size_t i = PART; i <= REGION; i++) {
 			auto tname = get_table_name(i);
 			if (!tname.empty()) {
 				std::string full_tname = std::string(tname) + std::string(suffix);
-				auto &tbl_catalog = catalog.GetEntry<TableCatalogEntry>(
-				    context, QualifiedName(catalog.GetName(), schema, Identifier(full_tname)));
+				auto &tbl_catalog = retriever.GetEntry<TableCatalogEntry>(
+				    AclMode::Insert,
+				    QualifiedName::FromCatalogSchema(catalog.GetName(), schema, Identifier(full_tname)));
 				tables[i] = &tbl_catalog;
 				appends[i] = tbl_catalog.BeginAppend(context);
 			}
@@ -1021,7 +1025,7 @@ static std::shared_ptr<DBGenTextPool> AcquireTextPool() {
 class TPCHDBGenGenerator : public DBGenGenerator {
 public:
 	TPCHDBGenGenerator(ClientContext &context, double flt_scale, const Identifier &catalog_name,
-	                   const Identifier &schema, std::string suffix, int children, int current_step)
+	                   const std::vector<Identifier> &schema, std::string suffix, int children, int current_step)
 	    : context(context), flt_scale(flt_scale), children(children), current_step(current_step) {
 		// NaN compares false against every scale factor check, and reaches an out-of-range cast below
 		if (Value::IsNan(flt_scale)) {
@@ -1354,7 +1358,8 @@ private:
 };
 
 std::unique_ptr<DBGenGenerator> CreateDBGenGenerator(ClientContext &context, double sf, const Identifier &catalog,
-                                                const Identifier &schema, std::string suffix, int children, int step) {
+                                                const std::vector<Identifier> &schema, std::string suffix, int children,
+                                                int step) {
 	return std::make_unique<TPCHDBGenGenerator>(context, sf, catalog, schema, std::move(suffix), children, step);
 }
 

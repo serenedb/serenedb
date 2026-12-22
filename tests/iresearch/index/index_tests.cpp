@@ -26,7 +26,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_set.h>
 #include <absl/random/random.h>
-#include <faiss/utils/distances.h>
 
 #include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/common/serializer/binary_deserializer.hpp>

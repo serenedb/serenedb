@@ -1,0 +1,42 @@
+statement ok
+CREATE TABLE w1rf (id INT, s TEXT);
+
+
+statement ok
+INSERT INTO w1rf SELECT i, repeat(chr(97 + i % 6), 13 + i % 3) FROM generate_series(0, 4999) AS g(i);
+
+
+query
+SELECT w FROM (SELECT string_agg(s, ',') OVER (ORDER BY id ROWS BETWEEN CURRENT ROW AND CURRENT ROW) AS w FROM w1rf) AS x
+ORDER BY w LIMIT 3;
+----
+w
+aaaaaaaaaaaaa
+aaaaaaaaaaaaa
+aaaaaaaaaaaaa
+
+
+query
+SELECT count(DISTINCT w) AS n FROM (SELECT string_agg(s, ',') OVER (ORDER BY id ROWS BETWEEN CURRENT ROW AND CURRENT ROW) AS w FROM w1rf) AS x;
+----
+n
+6
+
+
+statement ok
+CREATE TABLE w1rf_copy AS SELECT id, string_agg(s, ',') OVER (ORDER BY id ROWS BETWEEN CURRENT ROW AND CURRENT ROW) AS w FROM w1rf;
+
+
+query
+SELECT count(*) AS differ FROM w1rf_copy JOIN w1rf USING (id) WHERE w IS DISTINCT FROM s;
+----
+differ
+0
+
+
+statement ok
+DROP TABLE w1rf_copy;
+
+
+statement ok
+DROP TABLE w1rf;

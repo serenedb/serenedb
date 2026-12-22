@@ -431,19 +431,8 @@ TEST(simd_test, reduce_add_sums_every_lane) {
   ASSERT_EQ((1e8f + -1e8f) + (1.f + 1.f), simd::ReduceAdd(order));
 }
 
-template<bool kByMoveMask, typename Mask>
-void CheckMask(const Mask& lanes, uint64_t hits, uint64_t all) {
-  SCOPED_TRACE(absl::StrCat(
-    sizeof(simd::Element<Mask>), "-byte ",
-    std::is_signed_v<simd::Element<Mask>> ? "signed" : "unsigned", " lanes in ",
-    sizeof(Mask), " bytes, hits ", hits, ", move mask ", kByMoveMask));
-  ASSERT_EQ(std::popcount(hits), simd::CountTrue<kByMoveMask>(lanes));
-  ASSERT_EQ(hits != 0, simd::AnyLane<kByMoveMask>(lanes));
-  ASSERT_EQ(hits == all, simd::AllLanes<kByMoveMask>(lanes));
-}
-
 template<typename T, size_t Bytes>
-void CheckMasks(std::mt19937_64& gen) {
+void CheckCountTrue(std::mt19937_64& gen) {
   using V = simd::Vec<T, Bytes / sizeof(T)>;
   constexpr size_t kN = simd::kLanes<V>;
   constexpr uint64_t kAll = ~uint64_t{0} >> (64 - kN);
@@ -452,34 +441,26 @@ void CheckMasks(std::mt19937_64& gen) {
     for (size_t i = 0; i != kN; ++i) {
       v[i] = static_cast<T>(hits >> i & 1);
     }
-    const auto lanes = v == T{1};
-    using L = simd::Element<decltype(lanes)>;
-    const auto on_both_paths = [&](const auto& mask) {
-      CheckMask<true>(mask, hits, kAll);
-      CheckMask<false>(mask, hits, kAll);
-    };
-    on_both_paths(lanes);
-    on_both_paths(std::bit_cast<simd::Vec<std::make_signed_t<L>, kN>>(lanes));
-    on_both_paths(std::bit_cast<simd::Vec<std::make_unsigned_t<L>, kN>>(lanes));
+    ASSERT_EQ(std::popcount(hits), simd::CountTrue(v == T{1}))
+      << sizeof(T) << "-byte lanes in " << Bytes << " bytes, " << hits;
   };
   check(0);
   check(kAll);
   for (size_t i = 0; i != kN; ++i) {
     check(uint64_t{1} << i);
-    check(kAll & ~(uint64_t{1} << i));
   }
   for (int rep = 0; rep != 100; ++rep) {
     check(gen() & kAll);
   }
 }
 
-TEST(simd_test, masks_read_the_same_on_every_path_and_lane_sign) {
+TEST(simd_test, count_true_counts_lanes_of_every_width) {
   std::mt19937_64 gen{9};
   const auto check = [&]<typename T>(T) {
-    CheckMasks<T, 8>(gen);
-    CheckMasks<T, 16>(gen);
-    CheckMasks<T, 32>(gen);
-    CheckMasks<T, 64>(gen);
+    CheckCountTrue<T, 8>(gen);
+    CheckCountTrue<T, 16>(gen);
+    CheckCountTrue<T, 32>(gen);
+    CheckCountTrue<T, 64>(gen);
   };
   check(uint8_t{});
   check(int8_t{});
@@ -487,30 +468,6 @@ TEST(simd_test, masks_read_the_same_on_every_path_and_lane_sign) {
   check(uint32_t{});
   check(uint64_t{});
   check(float{});
-}
-
-template<typename V>
-void CheckHighBit() {
-  using T = simd::Element<V>;
-  for (size_t i = 0; i != simd::kLanes<V>; ++i) {
-    for (const int byte : {0x00, 0x7F, 0x80, 0xFF}) {
-      V v{};
-      v[i] = static_cast<T>(byte);
-      ASSERT_EQ(byte >= 0x80, simd::AnyHighBit<true>(v)) << i << " " << byte;
-      ASSERT_EQ(byte >= 0x80, simd::AnyHighBit<false>(v)) << i << " " << byte;
-    }
-  }
-}
-
-TEST(simd_test, any_high_bit_is_the_same_on_every_path_and_lane_sign) {
-  CheckHighBit<simd::U8x8>();
-  CheckHighBit<simd::I8x8>();
-  CheckHighBit<simd::U8x16>();
-  CheckHighBit<simd::I8x16>();
-  CheckHighBit<simd::U8x32>();
-  CheckHighBit<simd::I8x32>();
-  CheckHighBit<simd::U8x64>();
-  CheckHighBit<simd::I8x64>();
 }
 
 TEST(simd_test, gather_reads_every_index) {

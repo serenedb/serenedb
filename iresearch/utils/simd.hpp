@@ -167,9 +167,9 @@ IRS_FORCE_INLINE MaskBits<kLanes<V>> MoveMask(const V& lanes) noexcept {
   }
 }
 
-template<bool kByMoveMask = kNativeMoveMask, typename V>
+template<typename V>
 IRS_FORCE_INLINE uint32_t CountTrue(const V& lanes) noexcept {
-  if constexpr (kByMoveMask) {
+  if constexpr (kNativeMoveMask) {
     constexpr size_t kLaneBytes = sizeof(V) / kLanes<V>;
     return static_cast<uint32_t>(std::popcount(
              MoveMask(std::bit_cast<Vec<int8_t, sizeof(V)>>(lanes)))) /
@@ -181,19 +181,19 @@ IRS_FORCE_INLINE uint32_t CountTrue(const V& lanes) noexcept {
   }
 }
 
-template<bool kByMoveMask = kNativeMoveMask, typename V>
+template<typename V>
 IRS_FORCE_INLINE bool AnyLane(const V& lanes) noexcept {
   using Bytes = Vec<uint8_t, sizeof(V)>;
-  if constexpr (kByMoveMask) {
+  if constexpr (kNativeMoveMask) {
     return MoveMask(std::bit_cast<Bytes>(lanes) != uint8_t{0}) != 0;
   } else {
     return __builtin_reduce_max(std::bit_cast<Bytes>(lanes)) != 0;
   }
 }
 
-template<bool kByMoveMask = kNativeMoveMask, typename V>
+template<typename V>
 IRS_FORCE_INLINE bool AllLanes(const V& lanes) noexcept {
-  if constexpr (kByMoveMask) {
+  if constexpr (kNativeMoveMask) {
     using Bits = MaskBits<sizeof(V)>;
     return MoveMask(std::bit_cast<Vec<int8_t, sizeof(V)>>(lanes) < 0) ==
            static_cast<Bits>(~Bits{0});
@@ -203,9 +203,9 @@ IRS_FORCE_INLINE bool AllLanes(const V& lanes) noexcept {
   }
 }
 
-template<bool kByMoveMask = kNativeMoveMask, typename V>
+template<typename V>
 IRS_FORCE_INLINE bool AnyHighBit(const V& bytes) noexcept {
-  if constexpr (kByMoveMask) {
+  if constexpr (kNativeMoveMask) {
     return MoveMask(std::bit_cast<Vec<int8_t, sizeof(V)>>(bytes) < 0) != 0;
   } else {
     return __builtin_reduce_max(

@@ -229,6 +229,16 @@ void AggregateStateCombine(DataChunk &input, ExpressionState &state_p, Vector &r
 	}
 }
 
+std::vector<LogicalType> ArgumentsWithoutBindKeys(const BoundAggregateFunction &function) {
+	auto arguments = function.GetArguments();
+	const auto call_size = function.GetLogicalArguments().size();
+	const auto replaced_by_bind = function.GetName() != function.GetDefinition()->GetName();
+	if (!replaced_by_bind && arguments.size() > call_size) {
+		arguments.resize(call_size);
+	}
+	return arguments;
+}
+
 // looks up the aggregate function with the given name in the catalog and binds it with the given argument types
 // constant_parameters holds the values of arguments that must be re-bound with a specific constant
 // (e.g. string_agg's separator), keyed by argument index - all other arguments are bound with a NULL value
@@ -264,9 +274,9 @@ std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(ClientContext &co
 
 	auto [bound_aggr, bind_info] = function_binder.ResolveFunction(aggr, args);
 
-	const auto &bound_args = bound_aggr.GetArguments();
-	bool signature_matches = bound_args.size() >= argument_types.size();
-	for (idx_t arg_idx = 0; signature_matches && arg_idx < argument_types.size(); arg_idx++) {
+	const auto bound_args = ArgumentsWithoutBindKeys(bound_aggr);
+	bool signature_matches = bound_args.size() == argument_types.size();
+	for (idx_t arg_idx = 0; signature_matches && arg_idx < bound_args.size(); arg_idx++) {
 		// an ANY argument in the function signature (e.g. string_agg's data argument) matches any requested type
 		if (bound_args[arg_idx].id() != LogicalTypeId::ANY && bound_args[arg_idx] != argument_types[arg_idx]) {
 			signature_matches = false;
@@ -543,10 +553,7 @@ void CombineAggrFinalize(Vector &state, AggregateFinalizeInputData &aggr_input_d
 void EncodeStateParameters(ExtensionTypeInfo &ext_info, const BoundAggregateFunction &bound_function,
                            const AggregateStateLayout &layout) {
 	ext_info.properties.emplace("function_name", bound_function.GetName());
-	auto call_arguments = bound_function.GetArguments();
-	if (bound_function.GetName() == bound_function.GetDefinition()->GetName()) {
-		call_arguments.resize(MinValue(call_arguments.size(), bound_function.GetLogicalArguments().size()));
-	}
+	const auto call_arguments = ArgumentsWithoutBindKeys(bound_function);
 	std::vector<Value> arguments;
 	if (layout.constant_parameters.empty()) {
 		// all parameters are plain types - store the parameters as a list of types

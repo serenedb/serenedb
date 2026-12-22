@@ -330,11 +330,11 @@ struct FirstVectorFunction : FirstFunctionStringBase<LAST, SKIP_NULLS> {
 		OrderModifiers modifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
 		// slice with a selection vector and generate sort keys
 		if (assign_count == count) {
-			CreateSortKeyHelpers::CreateSortKey(input, modifiers, sort_key, SortKeyUse::RESTORE);
+			CreateSortKeyHelpers::CreateExactSortKey(input, input.size(), modifiers, sort_key);
 		} else {
 			SelectionVector sel(assign_sel, STANDARD_VECTOR_SIZE);
 			Vector sliced_input(input, sel, assign_count);
-			CreateSortKeyHelpers::CreateSortKey(sliced_input, modifiers, sort_key, SortKeyUse::RESTORE);
+			CreateSortKeyHelpers::CreateExactSortKey(sliced_input, sliced_input.size(), modifiers, sort_key);
 		}
 		auto sort_key_data = FlatVector::GetData<string_t>(sort_key);
 

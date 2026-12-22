@@ -22,7 +22,7 @@ struct AggregateSortKeyHelpers {
 
 		Vector sort_key(LogicalType::BLOB);
 		auto modifiers = OrderModifiers(ORDER_TYPE, OrderByNullType::NULLS_LAST);
-		CreateSortKeyHelpers::CreateSortKey(input, modifiers, sort_key, SortKeyUse::RESTORE);
+		CreateSortKeyHelpers::CreateExactSortKey(input, input.size(), modifiers, sort_key);
 
 		std::optional<VectorValidityIterator> input_validity;
 		if (IGNORE_NULLS) {

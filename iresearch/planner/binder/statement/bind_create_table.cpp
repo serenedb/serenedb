@@ -1238,7 +1238,7 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 
 		// Bind all types
 		auto type_binder = Binder::CreateBinder(context, *this);
-		type_binder->SetSearchPath(result->schema.catalog, result->schema.name);
+		type_binder->SetSearchPath(result->schema);
 		for (idx_t i = 0; i < base.columns.PhysicalColumnCount(); i++) {
 			bind_column_type(*type_binder, base.columns.GetColumnMutable(PhysicalIndex(i)));
 		}
@@ -1248,7 +1248,7 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 
 		// Bind all physical column types
 		auto type_binder = Binder::CreateBinder(context, *this);
-		type_binder->SetSearchPath(result->schema.catalog, result->schema.name);
+		type_binder->SetSearchPath(result->schema);
 		for (idx_t i = 0; i < base.columns.PhysicalColumnCount(); i++) {
 			bind_column_type(*type_binder, base.columns.GetColumnMutable(PhysicalIndex(i)));
 		}

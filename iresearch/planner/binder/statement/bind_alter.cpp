@@ -469,7 +469,7 @@ std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &i
 
 	// Bind types in the same catalog as the entry
 	auto type_binder = Binder::CreateBinder(context, *this);
-	type_binder->SetSearchPath(catalog, info->GetQualifiedName().Schema());
+	type_binder->SetSearchPath(entry->ParentSchema(context));
 
 	BindAlterTypes(*type_binder, *info, &catalog);
 	if (catalog.Compatibility() == SqlCompatibility::POSTGRES) {

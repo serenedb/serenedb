@@ -53,15 +53,26 @@ std::string QueryNode::SelectListToString(const std::vector<std::unique_ptr<Pars
 	});
 }
 
-std::string QueryNode::ResultModifiersToString() const {
-	std::string result;
+std::string QueryNode::WithResultModifiers(std::string result) const {
+	bool ordered = false;
+	bool limited = false;
 	for (idx_t modifier_idx = 0; modifier_idx < modifiers.size(); modifier_idx++) {
 		auto &modifier = *modifiers[modifier_idx];
 		if (modifier.type == ResultModifierType::ORDER_MODIFIER) {
 			auto &order_modifier = modifier.Cast<OrderModifier>();
+			if (ordered || limited) {
+				result = absl::StrCat("(", result, ")");
+			}
+			ordered = true;
+			limited = false;
 			absl::StrAppend(&result, " ORDER BY ", absl::StrJoin(order_modifier.orders, ", ", ToStringFormatter()));
 		} else if (modifier.type == ResultModifierType::LIMIT_MODIFIER) {
 			auto &limit_modifier = modifier.Cast<LimitModifier>();
+			if (limited) {
+				result = absl::StrCat("(", result, ")");
+				ordered = false;
+			}
+			limited = true;
 			if (limit_modifier.limit) {
 				if (limit_modifier.limit_type == LimitValueType::PERCENTAGE) {
 					absl::StrAppend(&result, " LIMIT (", limit_modifier.limit->ToString(), ") %");

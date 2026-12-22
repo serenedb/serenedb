@@ -41,7 +41,7 @@ std::string SelectNode::ToString() const {
 	const bool group_by_all =
 	    groups.grouping_sets.empty() && aggregate_handling == AggregateHandling::FORCE_AGGREGATES;
 	const bool has_seed = sample && sample->seed.IsValid();
-	return absl::StrCat(
+	return WithResultModifiers(absl::StrCat(
 	    cte_map.ToString(), "SELECT ", distinct, SelectListToString(select_list), has_from ? " FROM " : "",
 	    has_from ? from_table->ToString() : std::string(), where_clause ? " WHERE " : "",
 	    where_clause ? where_clause->ToString() : std::string(), groups.grouping_sets.empty() ? "" : " GROUP BY ",
@@ -51,8 +51,7 @@ std::string SelectNode::ToString() const {
 	    sample ? " USING SAMPLE " : "", sample ? sample->sample_size.ToString() : std::string(),
 	    sample && sample->is_percentage ? "%" : "", sample ? " (" : "",
 	    sample ? magic_enum::enum_name(sample->method) : std::string_view(), has_seed ? ", " : "",
-	    has_seed ? absl::StrCat(sample->seed.GetIndex()) : std::string_view(), sample ? ")" : "",
-	    ResultModifiersToString());
+	    has_seed ? absl::StrCat(sample->seed.GetIndex()) : std::string_view(), sample ? ")" : ""));
 }
 
 bool SelectNode::Equals(const QueryNode *other_p) const {

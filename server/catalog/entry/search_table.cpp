@@ -135,8 +135,7 @@ void RefreshTypeNames(duckdb::CatalogTransaction transaction,
 const duckdb::ConstantExpression& RequireConstant(
   std::string_view name,
   const std::unique_ptr<duckdb::ParsedExpression>& value) {
-  if (!value ||
-      value->GetExpressionType() != duckdb::ExpressionType::VALUE_CONSTANT) {
+  if (value->GetExpressionType() != duckdb::ExpressionType::VALUE_CONSTANT) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("option \"", name, "\" expects a constant value"));
   }

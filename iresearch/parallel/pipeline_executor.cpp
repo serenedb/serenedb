@@ -65,7 +65,7 @@ PipelineExecutor::PipelineExecutor(ClientContext &context_p, Pipeline &pipeline_
 		if (current_operator.IsSink() && current_operator.sink_state->state == SinkFinalizeType::NO_OUTPUT_POSSIBLE) {
 			// one of the operators has already figured out no output is possible
 			// we can skip executing the pipeline
-			FinishProcessing(NumericCast<int32_t>(i + 1));
+			FinishProcessing(NumericCastUnsafe<int32_t>(i + 1));
 		}
 	}
 	InitializeChunk(final_chunk);
@@ -156,7 +156,7 @@ void PipelineExecutor::Reset() {
 		}
 
 		if (current_operator.IsSink() && current_operator.sink_state->state == SinkFinalizeType::NO_OUTPUT_POSSIBLE) {
-			FinishProcessing(NumericCast<int32_t>(i + 1));
+			FinishProcessing(NumericCastUnsafe<int32_t>(i + 1));
 		}
 	}
 
@@ -552,7 +552,7 @@ bool PipelineExecutor::IsFinishedProcessing() const {
 }
 
 void PipelineExecutor::FinishProcessing(int32_t operator_idx) {
-	finished_processing_idx = operator_idx < 0 ? NumericLimits<int32_t>::Maximum() : operator_idx;
+	finished_processing_idx = operator_idx;
 	exhausted_pipeline = true;
 	in_process_operators = std::stack<idx_t>();
 
@@ -615,7 +615,7 @@ OperatorResultType PipelineExecutor::ExecutePushInternal(DataChunk &input, Execu
 			if (sink_result == SinkResultType::BLOCKED) {
 				return OperatorResultType::BLOCKED;
 			} else if (sink_result == SinkResultType::FINISHED) {
-				FinishProcessing();
+				FinishProcessing(NumericLimits<int32_t>::Maximum());
 				return OperatorResultType::FINISHED;
 			}
 		}

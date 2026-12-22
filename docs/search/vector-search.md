@@ -13,13 +13,15 @@ import DocCallout from "@site/src/components/DocCallout";
 
 The [inverted index](./index.md) also indexes **vector embeddings** for approximate nearest neighbor (ANN) search. This powers semantic search, recommendations and other similarity workloads over `FLOAT` vectors. Two index kinds are available: **IVF** (`ivf (...)`), which partitions the vectors into clusters, and **[HNSW](#hnsw)** (`hnsw (...)`), which links them into a navigable graph.
 
-IVF groups the vectors of each index segment into clusters, sized by the `sdb_ivf_posting_size` setting (1024 vectors by default, read when the index is created), so the number of clusters follows the segment's row count. A query first identifies the clusters closest to the query vector, then computes distances only within those, so a search touches a small fraction of the vectors instead of scanning them all. That is what makes it *approximate* -- it trades a little recall for a large speed-up, and the number of clusters scanned, set by the [`sdb_ivf_search_nprobe`](./visibility-and-maintenance.md#session-settings) session setting, tunes that trade-off. Optional quantization (`quant`) compresses each stored vector to shrink the index further, at some additional recall cost that can be recovered by reranking.
-
 If you are evaluating SereneDB as a [vector search database](https://serenedb.com/use-cases/vector-search-database), start there; this page is the reference for creating and querying the index. To choose between HNSW and IVF and their options, with measured recall, speed and size, see [Tune Vector Search](./vector-tuning.md).
 
-## Creating a vector index
+<a id="creating-a-vector-index"></a>
 
-A vector column uses the `ivf (...)` or [`hnsw (...)`](#hnsw) operator class, once per index: listing the column a second time with either fails. The column must be a fixed-size `FLOAT` array (`FLOAT[N]`) -- every row shares the same dimension `N`:
+## IVF {#ivf}
+
+IVF groups the vectors of each index segment into clusters, sized by the `sdb_ivf_posting_size` setting (1024 vectors by default, read when the index is created), so the number of clusters follows the segment's row count. A query first identifies the clusters closest to the query vector, then computes distances only within those, so a search touches a small fraction of the vectors instead of scanning them all. That is what makes it *approximate* -- it trades a little recall for a large speed-up, and the number of clusters scanned, set by the [`sdb_ivf_search_nprobe`](./visibility-and-maintenance.md#session-settings) session setting, tunes that trade-off. Optional quantization (`quant`) compresses each stored vector to shrink the index further, at some additional recall cost that can be recovered by reranking.
+
+A vector column uses the `ivf (...)` or [`hnsw (...)`](#hnsw) operator class, once per index: listing the column a second time with either fails. The column must be a fixed-size `FLOAT` array (`FLOAT[N]`) -- every row shares the same dimension `N`. The statements below create the `vectors` table, its `l2_index` and the four rows the queries in [Querying a vector index](#querying-a-vector-index) read:
 
 <SqlLogicTest id="search/vector-search/example_001" />
 
@@ -34,6 +36,8 @@ For `ivf`, the `metric` is required. Everything else is optional: no option size
 | `nb_bits` | Bits per dimension for `quant = 'tq'`: a whole number from `1` to `5`, or `1.5`. Default `3`. For `quant = 'bq'`: `1`, `1.5` or `2`, default `1`. For `quant = 'osq'`: `1`, `2`, `4`, `7` or `8`, default `1` |
 | `query_bits` | How the query is encoded. For `quant = 'bq'`: `1` compares it bit for bit with the stored codes, `4` and `8` keep it as 4- or 8-bit integers for a finer estimate; default `1`. For `quant = 'osq'`: `4` (the default) or `8` when `nb_bits` is at most `4`, otherwise the same as `nb_bits` |
 | `compression` | Whether the stored vectors are compressed. Default `true`; `false` stores them uncompressed, which searches faster and takes more disk |
+
+## Querying a vector index
 
 There are two ways to query a vector index: **k-nearest-neighbor** search (the closest `k` vectors) and **range** search (every vector within a distance threshold).
 
@@ -51,7 +55,7 @@ SELECT id FROM index_name ORDER BY emb <-> $query_vector LIMIT k;
 
 [`ts_explain`](../reference/sql/functions/search/scoring.md#ts_explain-vector) shows how a returned row's distance was computed and how the search found it.
 
-The named distance functions [`l2_distance`](../reference/sql/functions/vector.md), `cosine_distance`, `l1_distance` and `negative_inner_product` are equivalent to the matching operator and can be used explicitly:
+The named distance functions [`l2_distance`](../reference/sql/functions/vector.md), `cosine_distance`, `l1_distance` and `negative_inner_product` are equivalent to the matching operator and can be used explicitly. This example builds its own `cos_index` with the `cosine` metric:
 
 <SqlLogicTest id="search/vector-search/example_003" />
 

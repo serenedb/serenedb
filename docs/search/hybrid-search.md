@@ -26,10 +26,14 @@ flowchart LR
 
 The first sections walk from a plain nearest-neighbor search up to a hybrid that catches results keyword search alone would miss. Five products sit in an `items` table, each with a `name` and a three-dimensional `emb` vector. In production you fill `emb` by running the text through an embedding model and storing the vector it returns, usually hundreds of dimensions wide. The three numbers here are written by hand so the distances stay easy to read: the first axis is roughly "made for running". `emb` is indexed with `ivf` on the `l2` metric, so `<->` gives Euclidean distance and smaller means closer.
 
+The [Filtered ANN](#filtered-ann) and [Score fusion](#score-fusion) sections also query a `catalog` table with a text, a verbatim and a vector column in one index. Run both setups in an empty database, and every example on the page runs in order:
+
 <details>
-<summary>Schema and sample data</summary>
+<summary>Setup: schema and sample data</summary>
 
 <SqlLogicTest id="search/hybrid-search-examples/setup" />
+
+<SqlLogicTest id="search/hybrid-search/setup" />
 
 </details>
 

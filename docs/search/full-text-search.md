@@ -11,21 +11,32 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-Once a column is covered by an [inverted index](./index.md), you search it with the `@@` **match operator**. The left side is the indexed column; the right side is a query expression of type [`TSQUERY`](../reference/sql/types/tsquery.md). Queries select **from the index by name**:
+**Full-text search** in SereneDB finds the rows of a table or view whose text contains given words, phrases, word patterns or near spellings, and answers from an [inverted index](./index.md) in plain SQL.
+
+Once a column is covered by an inverted index, you search it with the `@@` **match operator**. The left side is the indexed column; the right side is a query expression of type [`TSQUERY`](../reference/sql/types/tsquery.md). Queries select **from the index by name**:
 
 ```sql
 SELECT ... FROM index_name WHERE column @@ query;
 ```
 
-Every query family below produces a `TSQUERY`. The simplest is a bare string literal, which is analyzed by the column's [text search dictionary](../reference/sql/statements/create-text-search-dictionary/index.md) into one or more tokens; multi-token input matches any token (`OR` semantics):
+Most examples on this page use a `sentences` table whose `b` column is indexed with a lower-casing, non-stemming dictionary. Fuzzy matching uses `products`, n-gram matching `titles`, offsets `docs`, phrases without positions `notes` and range queries `prices`. Run the statements below in an empty database, and every example on the page runs in order:
 
-<SqlLogicTest id="search/full-text-search/example_001" />
+<details>
+<summary>Setup: schema and sample data</summary>
+
+<SqlLogicTest id="search/full-text-search/setup" />
+
+</details>
 
 <DocCallout type="tip">
 
-Most examples on this page use a `sentences` table whose `b` column is indexed with a lower-casing, non-stemming dictionary. For a full reference of every function and operator, see [Full-Text Search Functions](../reference/sql/functions/search/full-text.md).
+For a full reference of every function and operator, see [Full-Text Search Functions](../reference/sql/functions/search/full-text.md).
 
 </DocCallout>
+
+Every query family below produces a `TSQUERY`. The simplest is a bare string literal, which is analyzed by the column's [text search dictionary](../reference/sql/statements/create-text-search-dictionary/index.md) into one or more tokens; multi-token input matches any token (`OR` semantics):
+
+<SqlLogicTest id="search/full-text-search/example_001" />
 
 ## Term and phrase search {#phrase-search}
 

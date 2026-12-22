@@ -80,7 +80,7 @@ The IVF index configuration. Every field is optional.
 | `quant` | `Optional[str]` | `None` | Vector quantization: one of the values listed under [Quantization](../../search/vector-search.md#quantization), or `"none"`. The database default is `"sq8"`, and `"none"` for metric `l1`. Quantized modes require metric `l2`, `ip` or `cosine`, and `"rabitq"` requires `l2` or `ip`. |
 | `pq_m` | `Optional[int]` | `None` | Number of PQ sub-quantizers; must divide the vector dimension. Valid only with `quant="pq"`. |
 | `rabitq_bits` | `Optional[int]` | `None` | RaBitQ bit count, 1-9. Valid only with `quant="rabitq"`. Deprecated: it emits a `DeprecationWarning` and is sent as `nb_bits`. |
-| `nb_bits` | `Optional[float]` | `None` | Bit count of the `"rabitq"`, `"tq"`, `"bq"` and `"osq"` modes. [Creating a vector index](../../search/vector-search.md#creating-a-vector-index) lists the values each mode takes. |
+| `nb_bits` | `Optional[float]` | `None` | Bit count of the `"rabitq"`, `"tq"`, `"bq"` and `"osq"` modes. [Quantization](../../search/vector-search.md#quantization) lists the values each mode takes, the same for `ivf` and `hnsw`. |
 | `query_bits` | `Optional[int]` | `None` | Bits used to encode the query vector. Valid only with `quant="bq"` or `quant="osq"`. |
 | `compression` | `Optional[bool]` | `None` | `False` stores index vectors uncompressed. The database default is `True`. |
 

@@ -11,7 +11,7 @@
 #include "iresearch/function/variant/variant_shredding.hpp"
 #include "iresearch/function/variant/variant_normalize.hpp"
 #include "iresearch/storage/statistics/variant_stats.hpp"
-#include "iresearch/common/serializer/varint.hpp"
+#include "iresearch/common/serializer/encoding_util.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
 #include <absl/algorithm/container.h>
@@ -523,12 +523,12 @@ static void VisitObject(const UnifiedVariantVectorData &variant, idx_t row, cons
 		sorted_fields.emplace(key, child_idx);
 	}
 
-	state.blob_size += VarintEncode(sorted_fields.size(), state.GetDestination());
+	state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), sorted_fields.size());
 	D_ASSERT(!sorted_fields.empty());
 
 	uint32_t children_idx = state.children_size;
 	uint32_t keys_idx = state.keys_size;
-	state.blob_size += VarintEncode(children_idx, state.GetDestination());
+	state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), children_idx);
 	state.children_size += sorted_fields.size();
 	state.keys_size += sorted_fields.size();
 

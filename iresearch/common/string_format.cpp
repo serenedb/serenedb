@@ -3,7 +3,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/limits.hpp"
 #include "fmt/format.h"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/base/attributes.h>
 #include <absl/container/inlined_vector.h>
@@ -269,7 +269,7 @@ void AppendPrintfString(std::string &out, std::string_view value, const PrintfSp
 	}
 	idx_t code_points = 0;
 	for (auto c : value) {
-		if (!Utf8Proc::IsContinuation(c)) {
+		if (!irs::utf8_utils::IsContinuation(c)) {
 			code_points++;
 		}
 	}

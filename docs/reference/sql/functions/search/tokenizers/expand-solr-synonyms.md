@@ -1,6 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/expand_solr_synonyms
+    - /docs/sql/statements/create_text_search_dictionary/solr-synonyms
 title: "expand_solr_synonyms"
 description: "Add synonyms to full-text search with a map in Apache Solr format: comma lists make terms interchangeable, and `lhs => rhs` rules rewrite one way."
 split: headings

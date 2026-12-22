@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <benchmark/benchmark.h>
-#include <faiss/utils/distances.h>
 
 #include <cmath>
 #include <cstddef>
@@ -81,15 +80,6 @@ class DistanceFixture : public benchmark::Fixture {
   return duckdb::CosineSimilarityOp::Operation(left, right, sz);
 }
 
-[[gnu::noinline]] float FaissComputeCosine(const float* left,
-                                           const float* right, size_t sz) {
-  float norm_x = 0, norm_y = 0;
-  faiss::fvec_norms_L2(&norm_x, left, sz, 1);
-  faiss::fvec_norms_L2(&norm_y, right, sz, 1);
-  float product = faiss::fvec_inner_product(left, right, sz);
-  return static_cast<float>(product / (norm_x * norm_y));
-}
-
 BENCHMARK_DEFINE_F(DistanceFixture, SdbL2Squared)(benchmark::State& state) {
   for (auto _ : state) {
     float result = SdbComputeL2(ldata.data(), rdata.data(), ldata.size());
@@ -99,17 +89,6 @@ BENCHMARK_DEFINE_F(DistanceFixture, SdbL2Squared)(benchmark::State& state) {
 
 DISTANCES_BENCHMARK_REGISTER(DistanceFixture, SdbL2Squared);
 
-BENCHMARK_DEFINE_F(DistanceFixture, FaissL2Squared)(benchmark::State& state) {
-  for (auto _ : state) {
-    float result = faiss::fvec_L2sqr(
-      reinterpret_cast<const float*>(ldata.data()),
-      reinterpret_cast<const float*>(rdata.data()), ldata.size());
-    benchmark::DoNotOptimize(result);
-  }
-}
-
-DISTANCES_BENCHMARK_REGISTER(DistanceFixture, FaissL2Squared);
-
 BENCHMARK_DEFINE_F(DistanceFixture, SdbL1Distance)(benchmark::State& state) {
   for (auto _ : state) {
     float result = SdbComputeL1(ldata.data(), rdata.data(), ldata.size());
@@ -118,17 +97,6 @@ BENCHMARK_DEFINE_F(DistanceFixture, SdbL1Distance)(benchmark::State& state) {
 }
 
 DISTANCES_BENCHMARK_REGISTER(DistanceFixture, SdbL1Distance);
-
-BENCHMARK_DEFINE_F(DistanceFixture, FaissL1Distance)(benchmark::State& state) {
-  for (auto _ : state) {
-    float result = faiss::fvec_L1(reinterpret_cast<const float*>(ldata.data()),
-                                  reinterpret_cast<const float*>(rdata.data()),
-                                  ldata.size());
-    benchmark::DoNotOptimize(result);
-  }
-}
-
-DISTANCES_BENCHMARK_REGISTER(DistanceFixture, FaissL1Distance);
 
 BENCHMARK_DEFINE_F(DistanceFixture, SdbDotProduct)(benchmark::State& state) {
   for (auto _ : state) {
@@ -140,17 +108,6 @@ BENCHMARK_DEFINE_F(DistanceFixture, SdbDotProduct)(benchmark::State& state) {
 
 DISTANCES_BENCHMARK_REGISTER(DistanceFixture, SdbDotProduct);
 
-BENCHMARK_DEFINE_F(DistanceFixture, FaissDotProduct)(benchmark::State& state) {
-  for (auto _ : state) {
-    float result = faiss::fvec_inner_product(
-      reinterpret_cast<const float*>(ldata.data()),
-      reinterpret_cast<const float*>(rdata.data()), ldata.size());
-    benchmark::DoNotOptimize(result);
-  }
-}
-
-DISTANCES_BENCHMARK_REGISTER(DistanceFixture, FaissDotProduct);
-
 BENCHMARK_DEFINE_F(DistanceFixture, SdbCosine)(benchmark::State& state) {
   for (auto _ : state) {
     float result = SdbComputeCosine(ldata.data(), rdata.data(), ldata.size());
@@ -158,13 +115,5 @@ BENCHMARK_DEFINE_F(DistanceFixture, SdbCosine)(benchmark::State& state) {
   }
 }
 DISTANCES_BENCHMARK_REGISTER(DistanceFixture, SdbCosine);
-
-BENCHMARK_DEFINE_F(DistanceFixture, FaissCosine)(benchmark::State& state) {
-  for (auto _ : state) {
-    float result = FaissComputeCosine(ldata.data(), rdata.data(), ldata.size());
-    benchmark::DoNotOptimize(result);
-  }
-}
-DISTANCES_BENCHMARK_REGISTER(DistanceFixture, FaissCosine);
 
 }  // namespace

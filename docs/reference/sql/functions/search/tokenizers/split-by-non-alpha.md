@@ -1,6 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/split_by_non_alpha
+    - /docs/sql/statements/create_text_search_dictionary/split_by_non_alpha
 title: "split_by_non_alpha"
 description: "Tokenize log lines, identifiers and URLs into runs of letters and digits, splitting at every other character. Options set case and word characters."
 split: headings

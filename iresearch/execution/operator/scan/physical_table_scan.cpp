@@ -317,7 +317,7 @@ bool PhysicalTableScan::SupportsPartitioning(const OperatorPartitionInfo &partit
 		return false;
 	}
 	// FIXME: actually check if partition info is supported
-	return true;
+	return partition_info.any_batch_order || function.order_preservation_type != OrderPreservationType::NO_ORDER;
 }
 
 OperatorPartitionData PhysicalTableScan::GetPartitionData(ExecutionContext &context, DataChunk &chunk,

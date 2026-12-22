@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3057
 # description: Test IPv6 inet type
 
 query
@@ -92,11 +91,26 @@ inet
 2001:db8:100:0:c59b:cef3:a0d1:6de4
 
 # IPv4 notation: ipv4 translated addresses
+# The client can render binary INET in hex. Casting to text pins each server's spelling.
 query
 SELECT '::ffff:0:192.0.2.128/96'::INET, '::ffff:0:c000:280/96'::INET;
 ----
 inet	inet
+<REGEX>:^::ffff:0:(192[.]0[.]2[.]128|c000:280)/96$	<REGEX>:^::ffff:0:(192[.]0[.]2[.]128|c000:280)/96$
+
+onlyif postgres
+query
+SELECT '::ffff:0:192.0.2.128/96'::INET::TEXT AS dotted, '::ffff:0:c000:280/96'::INET::TEXT AS hex;
+----
+dotted	hex
 ::ffff:0:c000:280/96	::ffff:0:c000:280/96
+
+onlyif serenedb
+query
+SELECT '::ffff:0:192.0.2.128/96'::INET::TEXT AS dotted, '::ffff:0:c000:280/96'::INET::TEXT AS hex;
+----
+dotted	hex
+::ffff:0:192.0.2.128/96	::ffff:0:192.0.2.128/96
 
 # quibble with too many digits
 statement error invalid input syntax for type inet

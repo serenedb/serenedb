@@ -198,7 +198,7 @@ SinkFinalizeType PhysicalPiecewiseMergeJoin::Finalize(Pipeline &pipeline, Event 
                                                       OperatorSinkFinalizeInput &input) const {
 	auto &gstate = input.global_state.Cast<MergeJoinGlobalState>();
 	if (filter_pushdown && !gstate.skip_filter_pushdown) {
-		(void)filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
+		filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
 	}
 
 	gstate.table->Finalize(client, input.interrupt_state);
@@ -469,6 +469,9 @@ void PhysicalPiecewiseMergeJoin::ResolveSimpleJoin(ExecutionContext &context, Da
 	auto &gstate = sink_state->Cast<MergeJoinGlobalState>();
 
 	state.ResolveJoinKeys(context, input);
+	if (!state.rhs_iterator) {
+		state.InitializeRightScanState(gstate);
+	}
 	auto &lhs_table = *state.lhs_global_table;
 	auto &lhs_keys = state.lhs_local_table->keys;
 

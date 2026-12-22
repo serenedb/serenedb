@@ -26,6 +26,7 @@
 #include "iresearch/iceberg/rest_catalog/objects/load_credentials_response.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/scan_tasks.hpp"
 
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <fast_float/fast_float.h>
 
@@ -128,15 +129,10 @@ static std::string DecodeHexValue(const std::string &value, int32_t field_id) {
 		    "Iceberg server-side scan-planning returned an invalid hexadecimal bound for field id %d", field_id);
 	}
 
-	std::string result(value.size() / 2, '\0');
-	for (idx_t i = 0; i < value.size(); i += 2) {
-		auto high = Blob::HEX_MAP[static_cast<uint8_t>(value[i])];
-		auto low = Blob::HEX_MAP[static_cast<uint8_t>(value[i + 1])];
-		if (high < 0 || low < 0) {
-			throw InvalidInputException(
-			    "Iceberg server-side scan-planning returned an invalid hexadecimal bound for field id %d", field_id);
-		}
-		result[i / 2] = static_cast<char>((high << 4) | low);
+	std::string result;
+	if (!absl::HexStringToBytes(value, &result)) {
+		throw InvalidInputException(
+		    "Iceberg server-side scan-planning returned an invalid hexadecimal bound for field id %d", field_id);
 	}
 	return result;
 }

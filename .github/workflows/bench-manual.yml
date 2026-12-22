@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: bench-manual-${{ github.ref }}
@@ -30,6 +31,7 @@ concurrency:
 
 env:
   SDB_STORE_HOST: ${{ secrets.SDB_STORE_HOST }}
+  SDB_STORE_S3: ${{ secrets.SDB_STORE_S3 }}
 
 jobs:
   bench:

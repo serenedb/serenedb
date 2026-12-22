@@ -59,7 +59,7 @@ SereneDB queries the tables of other databases and joins them with its own. [Que
 ## AI tools
 
 - [AI coding agents](./coding-agents.md): give Claude Code, Cursor and other agents the SereneDB docs and a server to run SQL on.
-- [LangChain](./langchain/index.md): `langchain-serenedb`, a vector store for LangChain in Python. It stores embeddings, filters by metadata and combines BM25 with vector retrieval.
+- [LangChain](./langchain/index.md): `langchain-serenedb`, [a vector store for LangChain](https://serenedb.com/blog/langchain-vector-database) in Python. It stores embeddings, filters by metadata and combines BM25 with vector retrieval.
 - [Serene Docs Search](./serene-docs-search.mdx): self-hosted full-text, hybrid and AI-assisted search over your documentation.
 
 <a id="elasticsearch-clients"></a>

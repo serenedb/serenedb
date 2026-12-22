@@ -114,6 +114,8 @@ template <class OP>
 struct NumericBitwiseOperation // NOLINT(bugprone-crtp-constructor-accessibility)
     : public BitwiseOperation,
       public ClusteredStateCopy {
+	static constexpr bool PLAIN_STATE = true;
+
 	template <class INPUT_TYPE, class STATE>
 	static void UpdateClusteredLocal(STATE &local, const INPUT_TYPE &input) {
 		if (!local.is_set) {

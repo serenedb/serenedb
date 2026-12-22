@@ -4,7 +4,6 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/owning_string_map.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/types/sql_value_map.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/create_sort_key.hpp"
@@ -396,7 +395,6 @@ void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &res
 		auto key_type = aggr.Function().GetArguments()[0];
 
 		switch (key_type.InternalType()) {
-#if !DUCKDB_SMALLER_BINARY(list_aggregate_types)
 		case PhysicalType::BOOL:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, bool>(
 			    result, state_vector.state_vector, count, state);
@@ -446,7 +444,6 @@ void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &res
 			                                               OwningStringMap<idx_t>>(result, state_vector.state_vector,
 			                                                                       count, state);
 			break;
-#endif
 		default:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeGenericValueFunctor, string_t,
 			                                               OwningStringMap<idx_t>>(result, state_vector.state_vector,

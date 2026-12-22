@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/internal/endian.h>
+
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -76,9 +78,7 @@ class Table {
       const auto readable = (end + 7) / 8 + kPadding;
       while (bit + batch * bits <= end) {
         SDB_ASSERT(bit / 8 + sizeof(uint64_t) <= readable);
-        uint64_t word;
-        std::memcpy(&word, stream + bit / 8, sizeof(word));
-        word >>= bit % 8;
+        auto word = absl::little_endian::Load64(stream + bit / 8) >> (bit % 8);
         for (uint64_t k = 0; k < batch; ++k) {
           const auto code = static_cast<uint32_t>(word) & mask;
           word >>= bits;
@@ -95,7 +95,8 @@ class Table {
     for (; bit != end; bit += bits) {
       uint32_t word = 0;
       std::memcpy(&word, stream + bit / 8, 3);
-      const auto code = (word >> (bit % 8)) & mask;
+      const auto code =
+        (absl::little_endian::ToHost32(word) >> (bit % 8)) & mask;
       if (code >= limit) [[unlikely]] {
         Corrupted();
       }

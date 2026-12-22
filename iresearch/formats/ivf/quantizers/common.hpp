@@ -20,10 +20,6 @@
 
 #pragma once
 
-#include <faiss/impl/fast_scan/fast_scan.h>
-#include <faiss/utils/AlignedTable.h>
-#include <faiss/utils/quantize_lut.h>
-
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -41,6 +37,7 @@
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
 
@@ -170,29 +167,7 @@ inline std::vector<FastScanChunk> MakeFastScanChunks(uint32_t m) {
 class FastScanLut {
  public:
   void Build(const float* table, std::span<const FastScanChunk> chunks,
-             size_t ksub) {
-    size_t total = 0;
-    for (const auto& c : chunks) {
-      total += size_t{c.nsq} * ksub;
-    }
-    _packed.resize(total);
-    _step.resize(chunks.size());
-    _bias.resize(chunks.size());
-    std::vector<uint8_t> codes;
-    size_t moff = 0;
-    for (size_t i = 0; i != chunks.size(); ++i) {
-      const FastScanChunk& c = chunks[i];
-      codes.assign(size_t{c.nsq} * ksub, 0);
-      float a = 0.f;
-      faiss::quantize_lut::quantize_LUT_and_bias(
-        1, c.m, ksub, false, table + moff * ksub, nullptr, codes.data(), c.nsq,
-        nullptr, &a, &_bias[i]);
-      _step[i] = (std::isfinite(a) && a > 0.f) ? 1.f / a : 0.f;
-      faiss::pq4_pack_LUT(1, static_cast<int>(c.nsq), codes.data(),
-                          _packed.data() + c.lut_off);
-      moff += c.m;
-    }
-  }
+             size_t ksub);
 
   void Build(const float* table, size_t m, size_t ksub) {
     const FastScanChunk c{.m = static_cast<uint32_t>(m),
@@ -212,10 +187,16 @@ class FastScanLut {
   float Step(size_t c) const noexcept { return _step[c]; }
 
  private:
-  faiss::AlignedTable<uint8_t> _packed;
+  ScratchVector<uint8_t> _packed;
   std::vector<float> _step;
   std::vector<float> _bias;
 };
+
+void SetPackedNibble(uint8_t* data, uint8_t code, size_t vector_id,
+                     size_t sq) noexcept;
+
+void AccumulateFastScan(const uint8_t* codes, const uint8_t* lut, size_t nsq,
+                        uint16_t* accu) noexcept;
 
 inline constexpr size_t kGatherAhead = 4;
 inline constexpr uintptr_t kCacheLine = 64;
@@ -393,6 +374,88 @@ inline int32_t BitPlaneSum(const uint8_t* bits, uint32_t bytes,
   }
 #endif
   return BitPlaneSumOf<simd::Dots>(bits, bytes, q);
+}
+
+template<typename B>
+inline int32_t ByteDotPortable(const uint8_t* a, const B* b,
+                               uint32_t d) noexcept {
+  static_assert(sizeof(B) == 1);
+  simd::I32x8 acc{};
+  uint32_t i = 0;
+  for (; i + 16 <= d; i += 16) {
+    acc = simd::DotI16<16>(
+      acc,
+      __builtin_convertvector(simd::Load<simd::U8x16>(a + i), simd::I16x16),
+      __builtin_convertvector(simd::Load<simd::Vec<B, 16>>(b + i),
+                              simd::I16x16));
+  }
+  int32_t sum = simd::ReduceAdd(acc);
+  for (; i < d; ++i) {
+    sum += int32_t{a[i]} * b[i];
+  }
+  return sum;
+}
+
+#if defined(__aarch64__)
+IRS_TARGET_I8MM inline int32_t ByteDotI8mm(const uint8_t* a, const int8_t* b,
+                                           uint32_t d) noexcept {
+  int32x4_t acc0 = vdupq_n_s32(0);
+  int32x4_t acc1 = vdupq_n_s32(0);
+  uint32_t i = 0;
+  for (; i + 32 <= d; i += 32) {
+    acc0 = vusdotq_s32(acc0, vld1q_u8(a + i), vld1q_s8(b + i));
+    acc1 = vusdotq_s32(acc1, vld1q_u8(a + i + 16), vld1q_s8(b + i + 16));
+  }
+  if (i + 16 <= d) {
+    acc0 = vusdotq_s32(acc0, vld1q_u8(a + i), vld1q_s8(b + i));
+    i += 16;
+  }
+  int32_t sum = vaddvq_s32(vaddq_s32(acc0, acc1));
+  for (; i < d; ++i) {
+    sum += int32_t{a[i]} * b[i];
+  }
+  return sum;
+}
+
+IRS_TARGET_DOTPROD inline int32_t ByteDotDotprod(const uint8_t* a,
+                                                 const uint8_t* b,
+                                                 uint32_t d) noexcept {
+  uint32x4_t acc0 = vdupq_n_u32(0);
+  uint32x4_t acc1 = vdupq_n_u32(0);
+  uint32_t i = 0;
+  for (; i + 32 <= d; i += 32) {
+    acc0 = vdotq_u32(acc0, vld1q_u8(a + i), vld1q_u8(b + i));
+    acc1 = vdotq_u32(acc1, vld1q_u8(a + i + 16), vld1q_u8(b + i + 16));
+  }
+  if (i + 16 <= d) {
+    acc0 = vdotq_u32(acc0, vld1q_u8(a + i), vld1q_u8(b + i));
+    i += 16;
+  }
+  auto sum = static_cast<int32_t>(vaddvq_u32(vaddq_u32(acc0, acc1)));
+  for (; i < d; ++i) {
+    sum += int32_t{a[i]} * b[i];
+  }
+  return sum;
+}
+#endif
+
+inline int32_t ByteDot(const uint8_t* a, const int8_t* b, uint32_t d) noexcept {
+#if defined(__aarch64__)
+  if (HasI8mm()) {
+    return ByteDotI8mm(a, b, d);
+  }
+#endif
+  return ByteDotPortable(a, b, d);
+}
+
+inline int32_t ByteDot(const uint8_t* a, const uint8_t* b,
+                       uint32_t d) noexcept {
+#if defined(__aarch64__)
+  if (HasDotprod()) {
+    return ByteDotDotprod(a, b, d);
+  }
+#endif
+  return ByteDotPortable(a, b, d);
 }
 
 template<typename Row>

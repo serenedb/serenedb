@@ -189,6 +189,7 @@ A vector column must be a fixed-size `FLOAT[N]` array -- all rows share dimensio
 ## See also
 
 - [Tune Vector Search](./vector-tuning.md) -- choose HNSW or IVF, raise recall and shrink the index, with measured numbers
+- [HNSW vs IVF: recall, speed and memory measured in one engine](https://serenedb.com/blog/hnsw-vs-ivf) -- both indexes measured on one million vectors, from top-10 to a 1% filter
 - [Hybrid Search](./hybrid-search.md) -- combine vector ranking with full-text or structured filters
 - [Inverted Index](./index.md) · [Full-Text Search](./full-text-search.md)
 - [Vector Functions](../reference/sql/functions/vector.md) -- distance functions and the `<->` operator

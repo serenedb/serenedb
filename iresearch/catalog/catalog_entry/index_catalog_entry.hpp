@@ -56,7 +56,7 @@ public:
 	virtual Identifier GetSchemaName() const = 0;
 	virtual Identifier GetTableName() const = 0;
 	virtual optional_ptr<CatalogEntry> GetRelation(CatalogTransaction transaction) const;
-	virtual void InitializeColumnSegmentInfoScan(ColumnSegmentInfoScanState &state) const {
+	void InitializeColumnSegmentInfoScan(ColumnSegmentInfoScanState &state) const {
 	}
 	virtual bool ScanColumnSegmentInfo(const QueryContext &context, ColumnSegmentInfoScanState &state,
 	                                   std::vector<ColumnSegmentInfo> &result) const {

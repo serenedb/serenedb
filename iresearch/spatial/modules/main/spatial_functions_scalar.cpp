@@ -13,6 +13,8 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/vector_operations/generic_executor.hpp"
+
+#include <absl/strings/escaping.h>
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/vector_operations/variadic_executor.hpp"
@@ -746,16 +748,7 @@ struct ST_AsHEXWKB {
 
 			auto blob_size = size * 2; // every byte is rendered as two characters
 			auto blob_str = StringVector::EmptyString(result, blob_size);
-			auto blob_ptr = blob_str.GetDataWriteable();
-
-			idx_t str_idx = 0;
-			for (idx_t i = 0; i < size; i++) {
-				const auto byte = data[i];
-				const auto byte_a = byte >> 4;
-				const auto byte_b = byte & 0x0F;
-				blob_ptr[str_idx++] = Blob::HEX_TABLE[byte_a];
-				blob_ptr[str_idx++] = Blob::HEX_TABLE[byte_b];
-			}
+			absl::BytesToHexStringInternal<true>(data, blob_str.GetDataWriteable(), size);
 
 			blob_str.Finalize();
 			return blob_str;
@@ -1041,7 +1034,6 @@ struct ST_AsSVG {
 //======================================================================================================================
 // ST_Centroid
 //======================================================================================================================
-// The GEOMETRY version is currently implemented in the GEOS module
 
 struct ST_Centroid {
 
@@ -3900,14 +3892,14 @@ struct ST_GeomFromHEXWKB {
 			const auto blob_ptr = wkb_blob.get();
 			auto blob_idx = 0;
 			for (idx_t hex_idx = 0; hex_idx < hex_size; hex_idx += 2) {
-				const auto byte_a = Blob::HEX_MAP[hex_ptr[hex_idx]];
-				const auto byte_b = Blob::HEX_MAP[hex_ptr[hex_idx + 1]];
-				if (byte_a == -1 || byte_b == -1) {
+				const auto char_a = static_cast<char>(hex_ptr[hex_idx]);
+				const auto char_b = static_cast<char>(hex_ptr[hex_idx + 1]);
+				if (!absl::IsHexDigit(char_a) || !absl::IsHexDigit(char_b)) {
 					throw InvalidInputException("Invalid character in HEX WKB string: '%c%c'", hex_ptr[hex_idx],
 					                            hex_ptr[hex_idx + 1]);
 				}
 
-				blob_ptr[blob_idx++] = (byte_a << 4) + byte_b;
+				blob_ptr[blob_idx++] = static_cast<char>(absl::HexDigitValue(char_a) << 4 | absl::HexDigitValue(char_b));
 			}
 
 			sgl::geometry geom;

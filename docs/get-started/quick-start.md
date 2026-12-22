@@ -1,6 +1,7 @@
 ---
 redirect_from:
     - /docs/quick-start
+    - /docs/getting-started
 title: "Quick start: install SereneDB and run full-text and vector search"
 sidebar_label: Quick start
 description: "Install SereneDB with Docker or one shell command, connect with psql, load a Hugging Face dataset and search it with SQL. Full-text search works without an embedding model."

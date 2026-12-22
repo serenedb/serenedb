@@ -406,6 +406,38 @@ def test_serened_starts_without_address_randomization_where_the_machine_allows_i
     box.no_aslr.cache_clear()
 
 
+@pytest.mark.parametrize("reuse", (False, True))
+def test_a_load_that_fails_stops_the_server_it_started(tmp_path, reuse):
+    events = []
+
+    class FakeServer:
+        datadir = None
+
+        def start(self, fresh=True):
+            events.append("start")
+
+        def stop(self):
+            events.append("stop")
+
+    class Failing(api.SqlBenchmark):
+        name = "failing"
+
+        def server(self, env, side):
+            return FakeServer()
+
+        def load_key(self, env, side):
+            return "key"
+
+        def instance(self, server, timeout, setup, limited=True):
+            raise RuntimeError("no such function")
+
+    env = SimpleNamespace(reuse=reuse, data=tmp_path, log=lambda msg: None)
+    side = SimpleNamespace(name="base", bin=lambda name: Path(__file__))
+    with pytest.raises(RuntimeError, match="no such function"):
+        Failing(tmp_path, tmp_path).open(env, side)
+    assert events == ["start", "stop"]
+
+
 def _topology(root, caches, cores):
     for cache in caches:
         for cpu in cache:
@@ -880,7 +912,8 @@ def test_the_merge_base_builds_clean_with_the_build_scripts_of_the_head(tmp_path
     def commit(version, source):
         build.write_text(f'#!/bin/bash\necho "scripts={version} source=$(cat source.txt) args=$* dirty='
                          '$(git diff --quiet --ignore-submodules=dirty HEAD -- && echo no || echo yes)" > "$OUT"\n'
-                         'echo "digest=$(git hash-object source.txt)" >> "$GITHUB_OUTPUT"\n')
+                         'echo "digest=$(git hash-object source.txt)" >> "$GITHUB_OUTPUT"\n'
+                         'mkdir -p "build_$1/include" out/logs && touch "build_$1/include/ctype.h" out/logs/build.log\n')
         build.chmod(0o755)
         (work / "source.txt").write_text(source)
         _git(work, "add", "-A")
@@ -906,7 +939,7 @@ def test_the_merge_base_builds_clean_with_the_build_scripts_of_the_head(tmp_path
     base_digest = _git(work, "rev-parse", f"{base}:source.txt")
     assert outputs.read_text().splitlines() == [f"base={base}", f"base_digest={base_digest}"]
     assert _git(work, "rev-parse", "HEAD") == head and (work / "source.txt").read_text() == "pr\n"
-    assert _git(work, "status", "--porcelain") == ""
+    assert _git(work, "status", "--porcelain") == "?? out/"
     build_base(head)
     assert not out.exists() and outputs.read_text().splitlines() == [f"base={head}"]
 

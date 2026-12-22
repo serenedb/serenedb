@@ -738,20 +738,6 @@ struct GeneratedDedupRef {
 	bool has_projection = false;
 };
 
-static bool IsEqualityComparison(ExpressionType comparison_type) {
-	switch (comparison_type) {
-	case ExpressionType::COMPARE_EQUAL:
-	case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-		return true;
-	default:
-		return false;
-	}
-}
-
-static bool IsEqualityJoinCondition(const JoinCondition &cond) {
-	return cond.IsComparison() && IsEqualityComparison(cond.GetComparisonType());
-}
-
 static bool HasSingleEqualityJoinCondition(const LogicalComparisonJoin &join) {
 	if (join.conditions.size() != 1) {
 		return false;
@@ -1268,7 +1254,7 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(LogicalOperator
 	if (delim_join.join_type == JoinType::SINGLE || delim_join.join_type == JoinType::MARK) {
 		bool has_one_equality = false;
 		for (auto &cond : join_conditions) {
-			has_one_equality = has_one_equality || IsEqualityJoinCondition(cond);
+			has_one_equality = has_one_equality || cond.IsEquality();
 		}
 		if (!has_one_equality) {
 			return false;
@@ -1418,7 +1404,7 @@ bool GeneratedDedupRefEliminator::PreserveJoinAsSemi(std::unique_ptr<LogicalOper
 	semi_conditions.reserve(comparison_join.conditions.size());
 
 	for (auto &cond : comparison_join.conditions) {
-		if (!cond.IsComparison() || !IsEqualityJoinCondition(cond)) {
+		if (!cond.IsEquality()) {
 			return false;
 		}
 
@@ -1649,7 +1635,7 @@ bool GeneratedDedupRefEliminator::RemoveJoin(std::unique_ptr<LogicalOperator> &j
 		if (!cond.IsComparison()) {
 			return false;
 		}
-		all_equality_conditions = all_equality_conditions && IsEqualityJoinCondition(cond);
+		all_equality_conditions = all_equality_conditions && cond.IsEquality();
 
 		auto lhs_generated_idx = FindGeneratedOutputBinding(cond.GetLHS(), *dedup_ref);
 		auto rhs_generated_idx = FindGeneratedOutputBinding(cond.GetRHS(), *dedup_ref);
@@ -1838,7 +1824,7 @@ bool GeneratedDedupRefEliminator::RemoveFilterCrossProduct(std::unique_ptr<Logic
 				generated_filter_expressions.push_back(std::move(is_not_null_expr));
 			}
 		}
-		all_equality_conditions = all_equality_conditions && IsEqualityJoinCondition(join_conditions.back());
+		all_equality_conditions = all_equality_conditions && join_conditions.back().IsEquality();
 		consumed[expr_idx] = true;
 	}
 
@@ -2279,7 +2265,7 @@ bool GeneratedDomainJoinEliminator::RemoveGeneratedDedupJoin(std::unique_ptr<Log
 	std::vector<std::unique_ptr<Expression>> join_filter_expressions;
 	BindingReplacementGraph replacement_bindings;
 	for (auto &cond : comparison_join.conditions) {
-		if (!cond.IsComparison() || !IsEqualityJoinCondition(cond)) {
+		if (!cond.IsEquality()) {
 			return false;
 		}
 		auto lhs_generated_idx = FindOutputBinding(cond.GetLHS(), dedup_ref->output_bindings);
@@ -2416,7 +2402,7 @@ bool GeneratedDomainJoinEliminator::RemoveGeneratedDomainJoin(std::unique_ptr<Lo
 	std::vector<ColumnBinding> covered_source_bindings;
 	std::vector<std::unique_ptr<Expression>> join_filter_expressions;
 	for (auto &cond : comparison_join.conditions) {
-		if (!cond.IsComparison() || !IsEqualityJoinCondition(cond)) {
+		if (!cond.IsEquality()) {
 			return false;
 		}
 
@@ -2577,7 +2563,7 @@ static bool SingleJoinRHSIsDeduplicated(LogicalComparisonJoin &join) {
 
 	std::vector<ColumnBinding> join_bindings;
 	for (const auto &cond : join.conditions) {
-		if (!IsEqualityJoinCondition(cond)) {
+		if (!cond.IsEquality()) {
 			return false;
 		}
 		if (!cond.IsComparison() || cond.GetRHS().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {

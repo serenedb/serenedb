@@ -48,7 +48,6 @@ class TableFunctionRef;
 class OperatorExtension;
 class StorageExtension;
 class SecretManager;
-class EncryptionUtil;
 class TypeManager;
 class AttachedDatabase;
 class Catalog;
@@ -101,8 +100,6 @@ struct DBConfigOptions {
 	//! Initialize the database with the standard set of DuckDB functions
 	//! You should probably not touch this unless you know what you are doing
 	bool initialize_default_database = true;
-	//! Enable mbedtls explicitly (overrides OpenSSL if available)
-	bool force_mbedtls = false;
 	//! Attached database names compare case-sensitively
 	bool case_sensitive_database_names = false;
 	//! The set of disabled optimizers (default empty)
@@ -166,8 +163,6 @@ public:
 	std::shared_ptr<BufferPool> buffer_pool;
 	//! Provide a custom buffer manager implementation (if desired).
 	std::shared_ptr<BufferManager> buffer_manager;
-	//! Encryption Util for OpenSSL and MbedTLS
-	std::shared_ptr<EncryptionUtil> encryption_util;
 	create_internal_catalog_t create_internal_catalog;
 	create_client_context_t create_client_context = nullptr;
 	create_secret_storage_t create_secret_storage = nullptr;

@@ -92,18 +92,18 @@ public:
 	DUCKDB_API static void RenameColumn(ColumnList &columns, std::vector<std::unique_ptr<Constraint>> &constraints,
 	                                    const RenameColumnInfo &info);
 
-	DUCKDB_API virtual bool HasGeneratedColumns() const;
+	DUCKDB_API bool HasGeneratedColumns() const;
 
 	//! Returns whether or not a column with the given name exists
-	DUCKDB_API virtual bool ColumnExists(const Identifier &name) const;
+	DUCKDB_API bool ColumnExists(const Identifier &name) const;
 	//! Returns a reference to the column of the specified name. Throws an
 	//! exception if the column does not exist.
-	DUCKDB_API virtual const ColumnDefinition &GetColumn(const Identifier &name) const;
+	DUCKDB_API const ColumnDefinition &GetColumn(const Identifier &name) const;
 	//! Returns a reference to the column of the specified logical index. Throws an
 	//! exception if the column does not exist.
-	DUCKDB_API virtual const ColumnDefinition &GetColumn(LogicalIndex idx) const;
+	DUCKDB_API const ColumnDefinition &GetColumn(LogicalIndex idx) const;
 	//! Returns a list of types of the table, excluding generated columns
-	DUCKDB_API virtual std::vector<LogicalType> GetTypes() const;
+	DUCKDB_API std::vector<LogicalType> GetTypes() const;
 	//! Returns a list of the columns of the table
 	DUCKDB_API virtual const ColumnList &GetColumns() const = 0;
 
@@ -132,7 +132,7 @@ public:
 	//! If the column does not exist:
 	//! If if_column_exists is true, returns DConstants::INVALID_INDEX
 	//! If if_column_exists is false, throws an exception
-	DUCKDB_API virtual LogicalIndex GetColumnIndex(Identifier &name, bool if_exists = false) const;
+	DUCKDB_API LogicalIndex GetColumnIndex(Identifier &name, bool if_exists = false) const;
 	DUCKDB_API StorageIndex GetStorageIndex(const ColumnIndex &column_index) const;
 
 	//! Returns the scan function that can be used to scan the given table
@@ -152,7 +152,7 @@ public:
 	static std::string ColumnNamesToSQL(const ColumnList &columns);
 
 	//! Initialize an incremental scan over the table's column segment info.
-	virtual void InitializeColumnSegmentInfoScan(ColumnSegmentInfoScanState &state);
+	void InitializeColumnSegmentInfoScan(ColumnSegmentInfoScanState &state);
 	//! Append the next row group's column segment info to result. Returns false when no row groups remain.
 	virtual bool ScanColumnSegmentInfo(const QueryContext &context, ColumnSegmentInfoScanState &state,
 	                                   std::vector<ColumnSegmentInfo> &result);

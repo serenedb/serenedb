@@ -1,6 +1,7 @@
 #include "iresearch/avro/avro_reader.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
+#include "absl/base/internal/endian.h"
 #include "absl/cleanup/cleanup.h"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/types/decimal.hpp"
@@ -22,7 +23,7 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -100,7 +101,7 @@ inline idx_t ReadBranch(const AvroNode &node, const char *&pos, const char *end)
 }
 
 [[gnu::always_inline]] inline void CheckUtf8(const char *pos, idx_t length) {
-	if (!Utf8Proc::IsValid(pos, length)) {
+	if (!irs::utf8_utils::IsValid(pos, length)) {
 		ThrowData("a string is not valid UTF-8");
 	}
 }
@@ -281,7 +282,7 @@ template <AvroDecode KIND>
 	} else if constexpr (KIND == AvroDecode::FLOAT || KIND == AvroDecode::DOUBLE) {
 		using T = std::conditional_t<KIND == AvroDecode::FLOAT, float, double>;
 		Need(pos, end, sizeof(T));
-		memcpy(data + row * sizeof(T), pos, sizeof(T));
+		reinterpret_cast<T *>(data)[row] = absl::little_endian::Load<T>(pos);
 		pos += sizeof(T);
 	} else if constexpr (KIND == AvroDecode::STRING || KIND == AvroDecode::BYTES) {
 		const idx_t length = ReadLength(pos, end);
@@ -1113,7 +1114,7 @@ void AvroReader::InstallBlock(const char *data, idx_t size, std::shared_ptr<RowB
 	}
 	cursor = data;
 	block_end = data + size;
-	block_ascii = global.ascii_blocks && Utf8Proc::IsAscii(data, size);
+	block_ascii = global.ascii_blocks && irs::utf8_utils::IsAscii(data, size);
 	block_bytes = std::move(source);
 	Pin(block_bytes);
 }

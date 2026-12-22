@@ -141,8 +141,7 @@ const std::vector<irs::doc_id_t>& CandidatesOf(uint64_t lead, uint32_t ratio) {
     uint64_t seen = 0;
     for (uint64_t i = 0; i != kDocs; ++i) {
       if (Picked(i, 0xC0FFEE, lead) && seen++ % ratio == 0) {
-        it->second.push_back(
-          static_cast<irs::doc_id_t>(irs::doc_limits::min() + i));
+        it->second.push_back(static_cast<irs::doc_id_t>(i));
       }
     }
   }

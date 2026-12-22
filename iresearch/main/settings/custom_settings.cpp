@@ -49,8 +49,6 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 
-#include "mbedtls_wrapper.hpp"
-
 namespace duckdb {
 
 constexpr const char *LoggingMode::Name;
@@ -976,10 +974,6 @@ void ForceCompressionSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 		    compression_type == CompressionType::COMPRESSION_EMPTY) {
 			throw ParserException("auto / constant cannot be used for force_compression");
 		}
-		if (CompressionTypeIsDeprecated(compression_type)) {
-			throw ParserException("Attempted to force a deprecated compression type (%s)",
-			                      CompressionTypeToString(compression_type));
-		}
 	}
 }
 
@@ -1001,23 +995,6 @@ void HomeDirectorySetting::OnSet(SettingCallbackInfo &info, Value &input) {
 			throw InvalidInputException("Cannot set the home directory to a remote path");
 		}
 	}
-}
-
-//===----------------------------------------------------------------------===//
-// Enable Mbedtls
-//===----------------------------------------------------------------------===//
-
-void ForceMbedtlsUnsafeSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	config.options.force_mbedtls = input.GetValue<bool>();
-}
-
-void ForceMbedtlsUnsafeSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	SetGlobal(db, config, false);
-}
-
-Value ForceMbedtlsUnsafeSetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value::BOOLEAN(config.options.force_mbedtls);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1233,7 +1210,11 @@ void ProfilingRendererSettingsSetting::SetLocal(ClientContext &context, const Va
 	irs::containers::NodeHashMap<std::string, Value> new_settings;
 	for (auto &entry : MapValue::GetChildren(input)) {
 		auto &key_value = StructValue::GetChildren(entry);
-		new_settings[absl::AsciiStrToLower(key_value[0].ToString())] = key_value[1];
+		auto name = absl::AsciiStrToLower(key_value[0].ToString());
+		if (key_value[1].IsNull()) {
+			throw InvalidInputException("Renderer setting \"%s\" must not be NULL", name);
+		}
+		new_settings[std::move(name)] = key_value[1];
 	}
 	// eagerly configure the renderer of the current profiler format to validate the setting values
 	auto renderer = QueryProfiler::Get(context).GetRenderer();

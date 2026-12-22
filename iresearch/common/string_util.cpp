@@ -9,13 +9,14 @@
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/random_engine.hpp"
 #include "fast_float/fast_float.h"
-#include "jaro_winkler.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/jaro_winkler.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/internal/memutil.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -34,24 +35,11 @@
 
 namespace duckdb {
 
-namespace {
-
-static constexpr uint8_t hex_lookup[103] = {
-    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-    255, 255, 255, 255, 255, 255, 0,   1,   2,   3,   4,   5,   6,   7,   8,   9,   255, 255, 255, 255, 255,
-    255, 255, 10,  11,  12,  13,  14,  15,  255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 10,  11,  12,  13,  14,  15};
-
-}
-
 uint8_t StringUtil::GetHexValue(char c) {
-	auto index = static_cast<uint8_t>(c);
-	uint8_t value = index > 102 ? 255 : hex_lookup[index];
-	if (value == 255) {
+	if (!absl::IsHexDigit(c)) {
 		throw InvalidInputException("Invalid input for hex digit: %s", std::string_view(&c, 1));
 	}
-	return value;
+	return static_cast<uint8_t>(absl::HexDigitValue(c));
 }
 
 bool StringUtil::Equals(std::string_view s1, const char *s2) {
@@ -522,8 +510,7 @@ idx_t StringUtil::SimilarityScore(std::string_view s1, std::string_view s2) {
 }
 
 double StringUtil::SimilarityRating(std::string_view s1, std::string_view s2) {
-	return duckdb_jaro_winkler::jaro_winkler_similarity(s1.data(), s1.data() + s1.size(), s2.data(),
-	                                                    s2.data() + s2.size());
+	return irs::JaroWinklerSimilarity(s1, s2);
 }
 
 std::vector<std::string> StringUtil::TopNLevenshtein(const std::vector<std::string> &strings, std::string_view target, idx_t n,
@@ -729,7 +716,6 @@ struct URLEncodeWrite {
 template <class OP>
 void URLEncodeInternal(const char *input, idx_t input_size, typename OP::RESULT_TYPE &result, bool encode_slash) {
 	// https://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-query-string-auth.html
-	static const char *HEX_DIGIT = "0123456789ABCDEF";
 	for (idx_t i = 0; i < input_size; i++) {
 		char ch = input[i];
 		if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' ||
@@ -738,9 +724,12 @@ void URLEncodeInternal(const char *input, idx_t input_size, typename OP::RESULT_
 		} else if (ch == '/' && !encode_slash) {
 			OP::ProcessCharacter(result, ch);
 		} else {
+			const auto byte = static_cast<unsigned char>(ch);
+			char digits[2];
+			absl::BytesToHexStringInternal<true>(&byte, digits, 1);
 			OP::ProcessCharacter(result, '%');
-			OP::ProcessCharacter(result, HEX_DIGIT[static_cast<unsigned char>(ch) >> 4]);
-			OP::ProcessCharacter(result, HEX_DIGIT[static_cast<unsigned char>(ch) & 15]);
+			OP::ProcessCharacter(result, digits[0]);
+			OP::ProcessCharacter(result, digits[1]);
 		}
 	}
 }
@@ -787,7 +776,7 @@ idx_t StringUtil::URLDecodeSize(const char *input, idx_t input_size, bool plus_t
 void StringUtil::URLDecodeBuffer(const char *input, idx_t input_size, char *output, bool plus_to_space) {
 	char *output_start = output;
 	URLDecodeInternal<URLEncodeWrite>(input, input_size, output, plus_to_space);
-	if (!Utf8Proc::IsValid(output_start, NumericCast<idx_t>(output - output_start))) {
+	if (!irs::utf8_utils::IsValid(output_start, NumericCast<idx_t>(output - output_start))) {
 		throw InvalidInputException("Failed to decode string \"%s\" using URL decoding - decoded value is invalid UTF8",
 		                            std::string_view(input, input_size));
 	}

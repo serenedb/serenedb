@@ -30,7 +30,8 @@ paths:
 - Shared low-level code: run its whole sibling test file, and add adversarial inputs (a NULL first row, an all-NULL chunk, boundaries, strings longer than the 12 bytes `string_t` inlines, since inlined ones hide lifetime bugs).
 - Anything checked by hand (a crash loop, a driver check) becomes a committed recovery or driver test.
 - Never edit a test or an expectation to make a failure go away.
-- After a DuckDB update, a changed error text is fine (update the test); an internal error, an assertion or ok -> error is a regression; for error -> ok, find out why before changing the expectation.
+- After a port from upstream DuckDB, a changed error text is fine (update the test); an internal error, an assertion or ok -> error is a regression; for error -> ok, find out why before changing the expectation.
+- An imported DuckDB test ([tests/sqllogic/README.md](../../tests/sqllogic/README.md), "DuckDB's tests") is adapted, never removed, and keeps DuckDB's expected values: one changes only when PostgreSQL's behaviour, which wins where the two differ, or its wire format forces it, and only after a cast in the query can't keep it. The adapted test reads as our own do, with PostgreSQL's column names and an exact comparison: `control comparemode duckdb` and `show-column-names false` go, except that DuckDB's answer files (`<FILE>:`) need the first. A test only SereneDB passes moves out of the `duck` and `duckdb*` folders.
 - Removed code takes its gtests with it; a sqllogic test changes only when the behaviour it pins changes. No tests that only assert something is gone.
 
 ## Running

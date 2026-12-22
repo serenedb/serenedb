@@ -20,6 +20,7 @@
 #include "iresearch/logging/file_system_logger.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
+#include "iresearch/utils/posix.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -292,11 +293,7 @@ static void CloseFileAndAppendError(int fd, std::string &extended_error) {
 static FileMetadata StatsFromStruct(struct stat s) {
 	FileMetadata file_metadata;
 	file_metadata.file_size = s.st_size;
-#ifdef __APPLE__
-	const auto &modification_time = s.st_mtimespec;
-#else
-	const auto &modification_time = s.st_mtim;
-#endif
+	const auto modification_time = irs::ModificationTime(s);
 	// with the fraction of a second, so that a file rewritten within the same second gets another version tag
 	const auto modification_seconds = Timestamp::FromEpochSeconds(static_cast<int64_t>(modification_time.tv_sec));
 	file_metadata.last_modification_time =
@@ -1268,15 +1265,13 @@ void UnixMemoryMappedFile::Populate(idx_t location, idx_t nr_bytes) {
 		return;
 	}
 	nr_bytes = MinValue(nr_bytes, size - location);
+	Prefetch(location, nr_bytes);
 #ifdef MADV_POPULATE_READ
 	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
 	const auto begin = location / page * page;
 	const auto end = AlignValue(location + nr_bytes, page);
-	if (::madvise(data + begin, end - begin, MADV_POPULATE_READ) == 0) {
-		return;
-	}
+	::madvise(data + begin, end - begin, MADV_POPULATE_READ);
 #endif
-	Prefetch(location, nr_bytes);
 }
 
 std::pair<idx_t, idx_t> UnixMemoryMappedFile::DropPages(idx_t location, idx_t nr_bytes) {

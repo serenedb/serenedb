@@ -8,12 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include <vector>
+#include <absl/base/internal/endian.h>
+#include <bit>
 
 namespace duckdb {
 
@@ -44,14 +41,6 @@ struct SwarWord {
 		return (word & MSB) == 0;
 	}
 
-	static inline uint64_t LowerAscii(uint64_t word) {
-		return word | (Letters(word, 'A') >> 2);
-	}
-
-	static inline uint64_t UpperAscii(uint64_t word) {
-		return word ^ (Letters(word, 'a') >> 2);
-	}
-
 	//! Sums up the individual bytes of `word`, only valid if the sum does not exceed 255
 	static inline idx_t SumBytes(uint64_t word) {
 		return static_cast<idx_t>((word * LSB) >> 56);
@@ -65,30 +54,21 @@ struct SwarWord {
 
 	//! The index (in memory order) of the first flagged byte in a mask
 	static inline idx_t FirstFlagged(uint64_t mask) {
-#if DUCKDB_IS_BIG_ENDIAN
-		return CountZeros<uint64_t>::Leading(mask) / 8;
-#else
-		return CountZeros<uint64_t>::Trailing(mask) / 8;
-#endif
+		if constexpr (std::endian::native == std::endian::big) {
+			return std::countl_zero(mask) / 8;
+		} else {
+			return std::countr_zero(mask) / 8;
+		}
 	}
 
 	//! Packs the flags of a mask into the low eight bits, byte i (in memory order) to bit i
 	static inline uint64_t PackFlags(uint64_t mask) {
-#if DUCKDB_IS_BIG_ENDIAN
-		mask = BSwap(mask);
-#endif
-		return ((mask >> 7) * PACK_MULTIPLIER) >> 56;
+		return ((absl::little_endian::ToHost64(mask) >> 7) * PACK_MULTIPLIER) >> 56;
 	}
 
 private:
 	//! Moves the flag of byte i to bit 56 + i
 	static constexpr uint64_t PACK_MULTIPLIER = 0x0102040810204080ULL;
-
-	static inline uint64_t Letters(uint64_t word, uint8_t first) {
-		const auto low = word & LOW7;
-		return (low + Repeat(static_cast<uint8_t>(0x80 - first))) &
-		       ~(low + Repeat(static_cast<uint8_t>(0x80 - first - 26))) & ~word & MSB;
-	}
 };
 
 } // namespace duckdb

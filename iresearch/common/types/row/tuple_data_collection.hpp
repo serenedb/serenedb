@@ -83,6 +83,8 @@ public:
 	idx_t ChunkCount() const;
 	//! The size (in bytes) of the blocks held by this tuple data collection
 	idx_t SizeInBytes() const;
+	//! Bytes of the blocks of every allocator the segments use, including unused capacity
+	idx_t GetBlockAllocationSize() const;
 	//! Unpins all held pins
 	void Unpin();
 	//! Sets the partition index of this tuple data collection
@@ -225,6 +227,8 @@ public:
 	                 optional_ptr<SortKeyPayloadState> sort_key_payload_state = nullptr);
 	//! Scans a DataChunk from the TupleDataCollection
 	bool Scan(TupleDataScanState &state, DataChunk &result);
+	idx_t NextChunk(TupleDataScanState &state);
+	void LocateRows(TupleDataScanState &state);
 	//! Scans a DataChunk from the TupleDataCollection
 	bool Scan(TupleDataParallelScanState &gstate, TupleDataLocalScanState &lstate, DataChunk &result);
 	//! Seeks to the specified chunk index, returning the total row count before it

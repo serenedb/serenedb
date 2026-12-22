@@ -139,4 +139,6 @@ std::string Display(std::string_view url, const Config& config);
 
 std::string LegacyUrlHint(const Config& config, std::string_view url);
 
+std::string Md5Base64(std::string_view data);
+
 }  // namespace irs::httpfs::s3

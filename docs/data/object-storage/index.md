@@ -26,6 +26,7 @@ redirect_from:
     - /docs/guides/network_cloud_storage/fastly_object_storage_import
     - /docs/preview/guides/network_cloud_storage/fastly_object_storage_import
     - /docs/stable/guides/network_cloud_storage/fastly_object_storage_import
+    - /docs/cookbook/network_cloud_storage/duckdb_over_https_or_s3
 title: "S3 and S3-compatible storage: read and write files"
 description: "Read and write Parquet, CSV and JSON files in Amazon S3 and S3-compatible storage such as Cloudflare R2 and MinIO: create a secret with your access key, then use s3:// paths in queries and COPY."
 sidebar_position: 1

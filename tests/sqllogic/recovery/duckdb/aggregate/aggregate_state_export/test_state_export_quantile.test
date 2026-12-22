@@ -82,6 +82,26 @@ query nosort grouped0
 SELECT g, finalize(quantile_cont(d, 0.5) EXPORT_STATE) FROM dummy GROUP BY g ORDER BY g;
 ----
 
+# more groups than one batch holds, every third one without a state
+statement ok
+SET threads = 1
+
+query nosort batches0
+SELECT g, CASE WHEN g % 3 > 0 THEN quantile_cont(i, 0.5) END
+FROM (SELECT i, i % 5000 AS g FROM range(20000) t(i))
+GROUP BY g
+ORDER BY g;
+----
+
+query nosort batches0
+SELECT g, finalize(CASE WHEN g % 3 > 0 THEN state END)
+FROM (SELECT i % 5000 AS g, quantile_cont(i, 0.5) EXPORT_STATE AS state FROM range(20000) t(i) GROUP BY g)
+ORDER BY g;
+----
+
+statement ok
+RESET threads
+
 # empty group
 query rowsort empty0
 SELECT quantile_disc(d, 0.5) FROM dummy WHERE FALSE;

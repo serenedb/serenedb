@@ -945,7 +945,7 @@ static idx_t InetSortKeySize(uint8_t ip_type, hugeint_t compat_address) {
 
 template <class T>
 static data_ptr_t AppendBigEndian(data_ptr_t out, T value) {
-	Store<T>(BSwap(value), out);
+	Store<T>(BSwapIfLE(value), out);
 	return out + sizeof(T);
 }
 

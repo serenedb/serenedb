@@ -67,15 +67,14 @@ struct EsActionsState final : duckdb::GlobalTableFunctionState {
     state->starts.resize(items.size());
     EsWriteGroups groups{items};
     while (auto* group = groups.Next()) {
-      const auto parts = group->Parts();
       const auto* first = items.data() + items.size();
-      for (const auto* part : parts) {
-        if (!part->empty() && part->front() < first) {
-          first = part->front();
+      for (const auto& part : group->parts) {
+        if (!part.items.empty() && part.items.front() < first) {
+          first = part.items.front();
         }
       }
-      for (const auto* part : parts) {
-        for (const auto* item : *part) {
+      for (const auto& part : group->parts) {
+        for (const auto* item : part.items) {
           state->starts[item - items.data()] = first - items.data() + 1;
         }
       }
@@ -183,10 +182,13 @@ bool EsWriteGroup::AddId(EsWriteItem& item, size_t capacity) {
     if (order == 0) {
       return false;
     }
-    ids.reserve(std::max(capacity, inserts.items.size() + creates.items.size() +
-                                     deletes.size() + updates.size() + 1));
-    for (const auto* part : Parts()) {
-      for (auto* previous : *part) {
+    size_t count = 1;
+    for (const auto& part : parts) {
+      count += part.items.size();
+    }
+    ids.reserve(std::max(capacity, count));
+    for (const auto& part : parts) {
+      for (auto* previous : part.items) {
         if (!previous->generated) {
           ids.emplace(previous->id, previous);
         }
@@ -201,12 +203,10 @@ EsWriteGroup* EsWriteGroups::Next() {
     return *_next == _other.end() ? nullptr : (*_next)++->second.get();
   }
   if (_full) {
-    for (auto* part : {&_full->inserts, &_full->creates}) {
-      part->items.clear();
-      part->bytes = 0;
+    for (auto& part : _full->parts) {
+      part.items.clear();
+      part.bytes = 0;
     }
-    _full->deletes.clear();
-    _full->updates.clear();
     _full->ids.clear();
     _full->last_id = {};
   }
@@ -232,16 +232,9 @@ EsWriteGroup* EsWriteGroups::Next() {
       _full = &group;
       return _full;
     }
-    if (item.action == EsAction::Delete) {
-      group.deletes.push_back(&item);
-    } else if (item.action == EsAction::Update) {
-      group.updates.push_back(&item);
-    } else {
-      auto& part =
-        item.action == EsAction::Create ? group.creates : group.inserts;
-      part.items.push_back(&item);
-      part.bytes += item.wire_bytes;
-    }
+    auto& part = group.parts[std::to_underlying(item.action)];
+    part.items.push_back(&item);
+    part.bytes += item.wire_bytes;
   }
   _next = _other.begin();
   return &_first;

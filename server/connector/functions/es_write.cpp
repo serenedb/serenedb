@@ -42,9 +42,10 @@
 #include <iresearch/parser/expression/operator_expression.hpp>
 #include <iresearch/parser/expression/parameter_expression.hpp>
 #include <iresearch/parser/expression/star_expression.hpp>
-#include <iresearch/parser/parsed_data/transaction_info.hpp>
+#include <iresearch/parser/expression/subquery_expression.hpp>
 #include <iresearch/parser/query_node/select_node.hpp>
-#include <iresearch/parser/statement/transaction_statement.hpp>
+#include <iresearch/parser/statement/delete_statement.hpp>
+#include <iresearch/parser/statement/insert_statement.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/planner/planner.hpp>
@@ -53,12 +54,13 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <yaclib/coro/await.hpp>
 
-#include "connector/functions/es_update.h"
 #include "pg/connection_context.h"
 #include "utils/simdjson_sink.h"
 
 namespace sdb::connector {
 namespace {
+
+constexpr std::string_view kIds = "1";
 
 std::unique_ptr<duckdb::BaseTableRef> Target(std::string_view index) {
   auto table = std::make_unique<duckdb::BaseTableRef>();
@@ -67,67 +69,125 @@ std::unique_ptr<duckdb::BaseTableRef> Target(std::string_view index) {
   return table;
 }
 
-auto IdColumn() {
+auto Column(std::string_view name) {
   return std::make_unique<duckdb::ColumnRefExpression>(
-    duckdb::Identifier{"_id"});
+    duckdb::Identifier{name});
 }
 
-std::unique_ptr<duckdb::ParsedExpression> MatchIds(
-  std::span<EsWriteItem*> items, duckdb::SQLStatement& stmt,
-  EsWriter::Args& values, bool reusable) {
+bool ListsIds(const EsBulkInput* input) {
   constexpr size_t kMinListSize = 32;
-  if (!reusable && items.size() < kMinListSize) {
-    std::vector<std::unique_ptr<duckdb::ParsedExpression>> args;
-    args.reserve(items.size() + 1);
-    args.emplace_back(IdColumn());
-    for (const auto* item : items) {
-      args.emplace_back(
+  return !input || input->group.size() >= kMinListSize;
+}
+
+template<typename... Args>
+auto Call(std::string_view name, Args... args) {
+  std::vector<std::unique_ptr<duckdb::ParsedExpression>> list;
+  (list.emplace_back(std::move(args)), ...);
+  return duckdb::FunctionExpression::Builtin(duckdb::Identifier{name},
+                                             std::move(list));
+}
+
+std::unique_ptr<duckdb::ParsedExpression> HasGivenId(const EsBulkInput* input) {
+  if (!ListsIds(input)) {
+    std::vector<std::unique_ptr<duckdb::ParsedExpression>> operands;
+    operands.reserve(input->group.size() + 1);
+    operands.emplace_back(Column("_id"));
+    for (const auto* item : input->group) {
+      operands.emplace_back(
         duckdb::ConstantExpression::String(std::string{item->id}));
     }
     return std::make_unique<duckdb::OperatorExpression>(
-      duckdb::ExpressionType::COMPARE_IN, std::move(args));
-  } else {
-    std::vector<duckdb::Value> keys;
-    keys.reserve(items.size());
-    for (const auto* item : items) {
-      keys.emplace_back(item->id);
-    }
-    auto parameter = std::make_unique<duckdb::ParameterExpression>();
-    const duckdb::Identifier name{"1"};
-    parameter->IdentifierMutable() = name;
-    stmt.named_param_map.emplace(name, 1);
-    values.try_emplace(
-      name, duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, std::move(keys)));
-    std::vector<std::unique_ptr<duckdb::ParsedExpression>> args;
-    if (reusable) {
-      args.emplace_back(std::make_unique<duckdb::CastExpression>(
-        duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR),
-        std::move(parameter)));
-    } else {
-      args.emplace_back(std::move(parameter));
-    }
-    args.emplace_back(IdColumn());
-    return duckdb::FunctionExpression::Builtin(
-      duckdb::Identifier{"list_contains"}, std::move(args));
+      duckdb::ExpressionType::COMPARE_IN, std::move(operands));
   }
+  auto ids = std::make_unique<duckdb::ParameterExpression>();
+  ids->IdentifierMutable() = duckdb::Identifier{kIds};
+  return Call("list_contains",
+              Call("cast_to_type",
+                   std::make_unique<duckdb::CastExpression>(
+                     duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR),
+                     std::move(ids)),
+                   Call("list_value", Column("_id"))),
+              Column("_id"));
 }
 
-auto Transaction(duckdb::TransactionType type) {
-  return std::make_unique<duckdb::TransactionStatement>(
-    std::make_unique<duckdb::TransactionInfo>(type));
+auto Select(std::unique_ptr<duckdb::SelectNode> node) {
+  auto select = std::make_unique<duckdb::SelectStatement>();
+  select->node = std::move(node);
+  return select;
 }
 
-auto LoadSources(std::span<EsWriteItem*> items, EsWriter::Args& values,
-                 bool reusable) {
-  auto stmt = std::make_unique<duckdb::SelectStatement>();
+auto StoredDocuments(std::string_view index, const EsBulkInput* input) {
   auto node = std::make_unique<duckdb::SelectNode>();
-  node->select_list.emplace_back(IdColumn());
-  node->select_list.emplace_back(std::make_unique<duckdb::ColumnRefExpression>(
-    duckdb::Identifier{"_source"}));
-  node->from_table = Target(items.front()->index);
-  node->where_clause = MatchIds(items, *stmt, values, reusable);
-  stmt->node = std::move(node);
-  return stmt;
+  node->select_list.emplace_back(Column("_id"));
+  node->select_list.emplace_back(Column("_source"));
+  node->from_table = Target(index);
+  node->where_clause = HasGivenId(input);
+  auto query = std::make_unique<duckdb::SubqueryExpression>();
+  query->GetSubqueryTypeMutable() = duckdb::SubqueryType::SCALAR;
+  query->SubqueryMutable() = Select(std::move(node));
+  return query;
+}
+
+std::unique_ptr<duckdb::SQLStatement> DeleteGiven(std::string_view index,
+                                                  const EsBulkInput* input) {
+  auto node = std::make_unique<duckdb::DeleteQueryNode>();
+  node->table = Target(index);
+  node->condition = HasGivenId(input);
+  node->returning_list.emplace_back(Column("_id"));
+  auto statement = std::make_unique<duckdb::DeleteStatement>();
+  statement->node = std::move(node);
+  return statement;
+}
+
+std::unique_ptr<duckdb::SQLStatement> InsertGiven(const EsStatement& write,
+                                                  const EsBulkInput* input) {
+  const auto kind = write.kind;
+  const bool update = kind == EsWriteKind::Update;
+  std::vector<std::unique_ptr<duckdb::ParsedExpression>> args;
+  args.emplace_back(
+    duckdb::ConstantExpression::String(std::string{write.index}));
+  if (update) {
+    args.emplace_back(StoredDocuments(write.index, input));
+  } else if (write.parallel) {
+    args.emplace_back(duckdb::ConstantExpression::Boolean(true));
+  }
+  auto source = std::make_unique<duckdb::TableFunctionRef>();
+  if (input) {
+    source->bind_info = std::make_shared<EsGroupedSource>(*input);
+  }
+  source->function = duckdb::FunctionExpression::Builtin(
+    duckdb::Identifier{update ? "es_update_source" : "es_bulk_source"},
+    std::move(args));
+  auto rows = std::make_unique<duckdb::SelectNode>();
+  rows->select_list.emplace_back(std::make_unique<duckdb::StarExpression>());
+  rows->from_table = std::move(source);
+  auto node = std::make_unique<duckdb::InsertQueryNode>();
+  node->SetQualifiedName(duckdb::Identifier{}, duckdb::Identifier{"es"},
+                         duckdb::Identifier{write.index});
+  node->column_order = duckdb::InsertColumnOrder::INSERT_BY_POSITION;
+  node->select_statement = Select(std::move(rows));
+  if (kind != EsWriteKind::Insert) {
+    node->table_ref = Target(write.index);
+    node->on_conflict_info = std::make_unique<duckdb::OnConflictInfo>();
+    node->on_conflict_info->indexed_columns.emplace_back("_id");
+    node->on_conflict_info->action_type = kind == EsWriteKind::Ignore
+                                            ? duckdb::OnConflictAction::NOTHING
+                                            : duckdb::OnConflictAction::REPLACE;
+  }
+  auto& returning = node->returning_list;
+  if (kind == EsWriteKind::Ignore || kind == EsWriteKind::Replace) {
+    returning.emplace_back(Column("_id"));
+  }
+  if (kind == EsWriteKind::Replace) {
+    returning.emplace_back(std::make_unique<duckdb::ComparisonExpression>(
+      duckdb::ExpressionType::COMPARE_EQUAL,
+      Column(duckdb::MERGE_ACTION_COLUMN),
+      duckdb::ConstantExpression::String(std::string{
+        duckdb::MergeActionName(duckdb::MergeActionType::MERGE_UPDATE)})));
+  }
+  auto statement = std::make_unique<duckdb::InsertStatement>();
+  statement->node = std::move(node);
+  return statement;
 }
 
 std::string FirstActionIndex(std::string_view body, size_t capacity) {
@@ -174,28 +234,15 @@ duckdb::ErrorData AlreadyExists() {
   return {error, std::make_exception_ptr(error)};
 }
 
-void MatchReturnedIds(std::span<EsWriteItem*> items, EsWriteGroup::Ids& lookup,
-                      duckdb::QueryResult& result,
-                      EsUpdateBatch* batch = nullptr) {
-  if (result.RowCount() == 0) {
-    return;
-  }
+void MarkReturned(const EsBulkInput& input, duckdb::QueryResult& result) {
   const bool actions = result.ColumnCount() > 1;
-  if (!actions && result.RowCount() == items.size()) {
-    for (auto* item : items) {
+  if (!actions && result.RowCount() == input.group.size()) {
+    for (auto* item : input.group) {
       item->returned = true;
     }
     return;
   }
-  const bool indexed = !lookup.empty();
-  if (indexed) {
-    for (auto* item : items) {
-      if (item->generated) {
-        lookup.emplace(item->id, item);
-      }
-    }
-  }
-  size_t next = 0;
+  EsItemFinder items{input.group, *input.ids};
   for (auto& chunk : result.Collection().Chunks()) {
     const auto* column = &chunk.data[0];
     std::optional<duckdb::Vector> text;
@@ -206,48 +253,21 @@ void MatchReturnedIds(std::span<EsWriteItem*> items, EsWriteGroup::Ids& lookup,
     }
     duckdb::UnifiedVectorFormat ids;
     column->ToUnifiedFormat(ids);
-    const auto* data =
-      duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(ids);
     duckdb::UnifiedVectorFormat updates;
     if (actions) {
       chunk.data[1].ToUnifiedFormat(updates);
     }
-    const auto returned = [&](size_t row, EsWriteItem& item) {
-      item.returned = true;
-      if (!actions) {
-        return;
+    for (size_t row = 0; row < chunk.size(); ++row) {
+      auto* item = items.Find(
+        ids.GetData<duckdb::string_t>()[ids.sel->get_index(row)].AsView());
+      if (!item) {
+        continue;
       }
-      const auto at = updates.sel->get_index(row);
-      if (batch) {
-        batch->Add(item, updates.validity.RowIsValid(at)
-                           ? updates.GetData<duckdb::string_t>()[at].AsView()
-                           : std::string_view{});
-      } else if (duckdb::UnifiedVectorFormat::GetData<bool>(updates)[at]) {
-        item.result = EsResult::Updated;
-      }
-    };
-    for (size_t i = 0; i < chunk.size(); ++i) {
-      const auto id = data[ids.sel->get_index(i)].AsView();
-      if (lookup.empty()) {
-        while (next < items.size() && items[next]->id != id) {
-          ++next;
-        }
-        if (next < items.size()) {
-          returned(i, *items[next++]);
-          continue;
-        }
-        lookup.reserve(items.size());
-        for (auto* item : items) {
-          lookup.emplace(item->id, item);
-        }
-      }
-      if (const auto it = lookup.find(id); it != lookup.end()) {
-        returned(i, *it->second);
+      item->returned = true;
+      if (actions && updates.GetData<bool>()[updates.sel->get_index(row)]) {
+        item->result = EsResult::Updated;
       }
     }
-  }
-  if (!indexed) {
-    lookup.clear();
   }
 }
 
@@ -257,22 +277,11 @@ class SqlWriter final : public EsWriter {
     : EsWriter{context, false}, _context{context}, _role{role} {}
 
  private:
-  Query ExecuteInsert(EsInsert insert, const EsBulkInput& input) final {
-    return Execute(insert.Statement(&input), {}, {});
-  }
-
-  Query ExecuteDelete(Group items) final {
-    Args args;
-    auto statement = DeleteStatement(items, args, false);
-    return Execute(std::move(statement), std::move(args), {});
-  }
-
-  Query Execute(std::unique_ptr<duckdb::SQLStatement> statement, Args args,
-                std::string_view) final {
+  Query Execute(EsStatement write, const EsBulkInput& input) final {
+    auto statement = write.Build(&input);
     duckdb::PreparedStatementData data{statement->type};
     duckdb::Planner planner{_context};
     planner.binder->BindAsFunctionBody(_role);
-    planner.parameter_data = args;
     try {
       planner.CreatePlan(std::move(statement));
     } catch (const std::exception& ex) {
@@ -294,8 +303,8 @@ class SqlWriter final : public EsWriter {
     data.names = std::move(planner.names);
     data.types = std::move(planner.types);
     data.value_map = std::move(planner.value_map);
-    if (!args.empty()) {
-      data.Bind(_context, args);
+    if (!data.value_map.empty()) {
+      data.Bind(_context, write.Values(input));
     }
     duckdb::PhysicalPlanGenerator physical{_context};
     data.physical_plan = physical.Plan(std::move(planner.plan));
@@ -331,53 +340,52 @@ class SqlWriter final : public EsWriter {
 
 }  // namespace
 
-std::string EsInsert::Key() const {
-  return absl::StrCat(std::to_underlying(mode), parallel, ":", index);
-}
-
-std::unique_ptr<duckdb::InsertStatement> EsInsert::Statement(
-  const EsBulkInput* input) const {
-  auto node = std::make_unique<duckdb::InsertQueryNode>();
-  node->SetQualifiedName(duckdb::Identifier{}, duckdb::Identifier{"es"},
-                         duckdb::Identifier{index});
-  node->column_order = duckdb::InsertColumnOrder::INSERT_BY_POSITION;
-  std::vector<std::unique_ptr<duckdb::ParsedExpression>> args;
-  args.emplace_back(duckdb::ConstantExpression::String(std::string{index}));
-  if (parallel) {
-    args.emplace_back(duckdb::ConstantExpression::Boolean(true));
+EsWriteItem* EsItemFinder::Find(std::string_view id) {
+  if (const auto it = _known.find(id); it != _known.end()) {
+    return it->second;
   }
-  auto source = std::make_unique<duckdb::TableFunctionRef>();
-  if (input) {
-    source->bind_info = std::make_shared<EsGroupedSource>(*input);
-  }
-  source->function = duckdb::FunctionExpression::Builtin(
-    duckdb::Identifier{"es_bulk_source"}, std::move(args));
-  auto select = std::make_unique<duckdb::SelectNode>();
-  select->select_list.emplace_back(std::make_unique<duckdb::StarExpression>());
-  select->from_table = std::move(source);
-  node->select_statement = std::make_unique<duckdb::SelectStatement>();
-  node->select_statement->node = std::move(select);
-  if (mode != EsInsertMode::Insert) {
-    node->table_ref = Target(index);
-    node->on_conflict_info = std::make_unique<duckdb::OnConflictInfo>();
-    node->on_conflict_info->indexed_columns.emplace_back("_id");
-    auto& returning = node->returning_list;
-    returning.emplace_back(IdColumn());
-    if (mode == EsInsertMode::Ignore) {
-      node->on_conflict_info->action_type = duckdb::OnConflictAction::NOTHING;
-    } else {
-      node->on_conflict_info->action_type = duckdb::OnConflictAction::REPLACE;
-      returning.emplace_back(std::make_unique<duckdb::ComparisonExpression>(
-        duckdb::ExpressionType::COMPARE_EQUAL,
-        std::make_unique<duckdb::ColumnRefExpression>(
-          duckdb::Identifier{duckdb::MERGE_ACTION_COLUMN}),
-        duckdb::ConstantExpression::String(std::string{
-          duckdb::MergeActionName(duckdb::MergeActionType::MERGE_UPDATE)})));
+  while (_next != _items.size()) {
+    if (auto* item = _items[_next++]; item->id == id) {
+      return item;
     }
   }
-  auto stmt = std::make_unique<duckdb::InsertStatement>();
-  stmt->node = std::move(node);
-  return stmt;
+  if (_all.empty()) {
+    _all.reserve(_items.size());
+    for (auto* item : _items) {
+      _all.emplace(item->id, item);
+    }
+  }
+  const auto it = _all.find(id);
+  return it == _all.end() ? nullptr : it->second;
+}
+
+std::string EsStatement::Key() const {
+  return absl::StrCat(std::to_underlying(kind), parallel, ":", index);
+}
+
+std::unique_ptr<duckdb::SQLStatement> EsStatement::Build(
+  const EsBulkInput* input) const {
+  auto statement = kind == EsWriteKind::Delete ? DeleteGiven(index, input)
+                                               : InsertGiven(*this, input);
+  if (ById() && ListsIds(input)) {
+    statement->named_param_map.emplace(duckdb::Identifier{kIds}, 1);
+  }
+  return statement;
+}
+
+EsStatement::Args EsStatement::Values(const EsBulkInput& input) const {
+  Args args;
+  if (ById()) {
+    std::vector<duckdb::Value> ids;
+    ids.reserve(input.group.size());
+    for (const auto* item : input.group) {
+      ids.emplace_back(item->id);
+    }
+    args.try_emplace(
+      duckdb::Identifier{kIds},
+      duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, std::move(ids)));
+  }
+  return args;
 }
 
 int ResultErrcode(duckdb::QueryResult& result) {
@@ -386,17 +394,15 @@ int ResultErrcode(duckdb::QueryResult& result) {
            : ERRCODE_SUCCESSFUL_COMPLETION;
 }
 
-yaclib::Task<> EsWriter::ApplyInserts(Group items, EsWriteGroup::Ids& pending,
-                                      const char* limit, size_t bytes) {
-  const EsBulkInput input{
-    .body = _body, .limit = limit, .group = items, .bytes = bytes};
-  const auto run = [&](EsInsertMode mode) {
-    return ExecuteInsert({items.front()->index, mode, EsBulkIsParallel(bytes)},
-                         input);
+yaclib::Task<> EsWriter::ApplyInserts(const EsBulkInput& input) {
+  const auto items = input.group;
+  const auto run = [&](EsWriteKind kind) {
+    return Execute({items.front()->index, kind, EsBulkIsParallel(input.bytes)},
+                   input);
   };
   const bool create = items.front()->action == EsAction::Create;
   if (_insert_first) {
-    const auto inserted = co_await run(EsInsertMode::Insert);
+    const auto inserted = co_await run(EsWriteKind::Insert);
     if (!inserted->HasError()) {
       co_return {};
     }
@@ -408,95 +414,62 @@ yaclib::Task<> EsWriter::ApplyInserts(Group items, EsWriteGroup::Ids& pending,
   }
   std::optional<duckdb::ErrorData> refused;
   auto written =
-    co_await run(create ? EsInsertMode::Ignore : EsInsertMode::Replace);
+    co_await run(create ? EsWriteKind::Ignore : EsWriteKind::Replace);
   if (!create && ResultErrcode(*written) == ERRCODE_INSUFFICIENT_PRIVILEGE) {
     refused = written->GetErrorObject();
-    written = co_await run(EsInsertMode::Ignore);
+    written = co_await run(EsWriteKind::Ignore);
   }
   if (written->HasError()) {
     FailGroup(items, written->GetErrorObject());
     co_return {};
   }
-  MatchReturnedIds(items, pending, *written);
+  MarkReturned(input, *written);
   if (written->RowCount() != items.size()) {
     FailGroup(items, refused ? *refused : AlreadyExists());
   }
   co_return {};
 }
 
-std::unique_ptr<duckdb::DeleteStatement> EsWriter::DeleteStatement(
-  Group items, Args& args, bool reusable) {
-  auto stmt = std::make_unique<duckdb::DeleteStatement>();
-  auto node = std::make_unique<duckdb::DeleteQueryNode>();
-  node->table = Target(items.front()->index);
-  node->condition = MatchIds(items, *stmt, args, reusable);
-  node->returning_list.emplace_back(IdColumn());
-  stmt->node = std::move(node);
-  return stmt;
-}
-
-yaclib::Task<> EsWriter::ApplyDeletes(Group items, EsWriteGroup::Ids& pending) {
-  const auto deleted = co_await ExecuteDelete(items);
+yaclib::Task<> EsWriter::ApplyDeletes(const EsBulkInput& input) {
+  const auto items = input.group;
+  const auto deleted =
+    co_await Execute({items.front()->index, EsWriteKind::Delete}, input);
   if (deleted->HasError()) {
     FailGroup(items, deleted->GetErrorObject());
     co_return {};
   }
-  MatchReturnedIds(items, pending, *deleted);
+  MarkReturned(input, *deleted);
   for (auto* item : items) {
     item->result = item->returned ? EsResult::Deleted : EsResult::NotFound;
   }
   co_return {};
 }
 
-yaclib::Task<> EsWriter::ApplyUpdates(Group items, EsWriteGroup::Ids& pending) {
-  using enum duckdb::TransactionType;
-  if (_standalone) {
-    auto begin =
-      co_await Execute(Transaction(BEGIN_TRANSACTION), {}, "begin");
-    if (begin->HasError()) {
-      FailGroup(items, begin->GetErrorObject());
-      co_return {};
-    }
+yaclib::Task<> EsWriter::ApplyUpdates(const EsBulkInput& input) {
+  const auto items = input.group;
+  const auto updated =
+    co_await Execute({items.front()->index, EsWriteKind::Update}, input);
+  if (updated->HasError()) {
+    FailGroup(items, updated->GetErrorObject());
   }
-  std::unique_ptr<duckdb::QueryResult> result;
-  try {
-    Args values;
-    auto stmt = LoadSources(items, values, _standalone);
-    const auto key =
-      _standalone ? absl::StrCat("read:", items.front()->index) : std::string{};
-    result = co_await Execute(std::move(stmt), std::move(values), key);
-    if (!result->HasError()) {
-      EsUpdateBatch batch{items.size()};
-      MatchReturnedIds(items, pending, *result, &batch);
-      for (auto* item : items) {
-        if (!item->returned) {
-          batch.Add(*item, std::nullopt);
-        }
-      }
-      const auto input = batch.Input();
-      if (!input.group.empty()) {
-        const EsInsert insert{items.front()->index, EsInsertMode::Replace,
-                              EsBulkIsParallel(input.bytes)};
-        result = co_await ExecuteInsert(insert, input);
-      }
-    }
-  } catch (const std::exception& ex) {
-    if (!_standalone) {
-      throw;
-    }
-    result = std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
+  co_return {};
+}
+
+yaclib::Task<> EsWriter::Apply(EsBulkInput input) {
+  const auto action = input.group.front()->action;
+  if (action == EsAction::Index || action == EsAction::Create) {
+    co_await ApplyInserts(input);
+    co_return {};
   }
-  if (_standalone) {
-    const auto rollback = result->HasError();
-    auto end = co_await Execute(Transaction(rollback ? ROLLBACK : COMMIT),
-                                {}, rollback ? "rollback" : "commit");
-    if (end->HasError()) {
-      FailGroup(items, end->GetErrorObject());
-      co_return {};
+  for (auto rest = input.group; !rest.empty();
+       rest = rest.subspan(input.group.size())) {
+    input.group =
+      rest.first(std::min<size_t>(rest.size(), STANDARD_VECTOR_SIZE));
+    if (action == EsAction::Delete) {
+      co_await ApplyDeletes(input);
+    } else {
+      co_await ApplyUpdates(input);
     }
-  }
-  if (result->HasError()) {
-    FailGroup(items, result->GetErrorObject());
   }
   co_return {};
 }
@@ -505,23 +478,13 @@ yaclib::Task<> EsWriter::ApplyBatch(std::span<EsWriteItem> items,
                                     const char* limit) {
   EsWriteGroups groups{items};
   while (auto* group = groups.Next()) {
-    for (auto* inserts : {&group->inserts, &group->creates}) {
-      if (!inserts->items.empty()) {
-        co_await ApplyInserts(inserts->items, group->ids, limit,
-                              inserts->bytes);
-      }
-    }
-    for (Group remaining : {Group{group->deletes}, Group{group->updates}}) {
-      while (!remaining.empty()) {
-        const auto count =
-          std::min<size_t>(remaining.size(), STANDARD_VECTOR_SIZE);
-        const auto chunk = remaining.first(count);
-        if (chunk.front()->action == EsAction::Update) {
-          co_await ApplyUpdates(chunk, group->ids);
-        } else {
-          co_await ApplyDeletes(chunk, group->ids);
-        }
-        remaining = remaining.subspan(count);
+    for (auto& part : group->parts) {
+      if (!part.items.empty()) {
+        co_await Apply({.body = _body,
+                        .limit = limit,
+                        .group = part.items,
+                        .ids = &group->ids,
+                        .bytes = part.bytes});
       }
     }
   }
@@ -529,15 +492,12 @@ yaclib::Task<> EsWriter::ApplyBatch(std::span<EsWriteItem> items,
 }
 
 yaclib::Task<> EsWriter::ApplyDocument(EsWriteItem& item, const char* limit) {
-  EsWriteGroup::Ids pending;
+  const EsItemsById ids;
   EsWriteItem* ptr = &item;
-  if (item.action == EsAction::Delete) {
-    co_await ApplyDeletes({&ptr, 1}, pending);
-  } else if (item.action == EsAction::Update) {
-    co_await ApplyUpdates({&ptr, 1}, pending);
-  } else {
-    co_await ApplyInserts({&ptr, 1}, pending, limit, item.source.size());
-  }
+  co_await Apply({.limit = limit,
+                  .group = {&ptr, 1},
+                  .ids = &ids,
+                  .bytes = item.source.size()});
   co_return {};
 }
 
@@ -558,9 +518,9 @@ yaclib::Task<> EsWriter::ApplyBulk(
                             .items = &output.created,
                             .bytes = body.size(),
                             .require_index = index.empty()};
-    const EsInsert insert{output.index, EsInsertMode::Insert,
-                          EsBulkIsParallel(body.size())};
-    auto result = co_await ExecuteInsert(insert, input);
+    auto result = co_await Execute(
+      {output.index, EsWriteKind::Insert, EsBulkIsParallel(body.size())},
+      input);
     if (!result->HasError()) {
       co_return {};
     }

@@ -463,28 +463,31 @@ def test_es9_update_objects(client, source_only_index, as_bulk):
 def test_es9_update_concurrency(client, index):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
-    from elasticsearch import ConflictError
 
-    fields = {"title": "first", "author": "Ann", "year": 1970, "rating": 1.0,
-              "in_print": True, "published": "2020-01-01"}
+    writers, rounds = 6, 20
     client.index(index=index, id="shared", document={})
-    barrier = Barrier(len(fields), timeout=10)
+    barrier = Barrier(writers, timeout=10)
 
-    def update(key):
+    def update(writer):
         barrier.wait()
-        try:
-            response = client.update(index=index, id="shared", doc={key: fields[key]})
-        except ConflictError as exc:
-            assert exc.body["error"]["type"] == "version_conflict_engine_exception"
-            return None
-        assert response["result"] == "updated"
-        return key
+        for i in range(rounds):
+            change = {"doc": {f"{writer}-{i}": i}, "doc_as_upsert": True}
+            if writer % 2:
+                reply = client.update(index=index, id="shared", **change)
+                assert reply["result"] == "updated"
+            else:
+                reply = client.bulk(index=index, operations=[
+                    {"update": {"_id": "shared"}}, change,
+                    {"update": {"_id": f"own-{writer}"}}, change])
+                assert not reply["errors"], reply
 
-    with ThreadPoolExecutor(max_workers=len(fields)) as pool:
-        changed = [key for key in pool.map(update, fields) if key is not None]
-    assert changed
+    with ThreadPoolExecutor(max_workers=writers) as pool:
+        list(pool.map(update, range(writers)))
     assert client.get(index=index, id="shared")["_source"] == {
-        key: fields[key] for key in changed}
+        f"{writer}-{i}": i for writer in range(writers) for i in range(rounds)}
+    for writer in range(0, writers, 2):
+        assert client.get(index=index, id=f"own-{writer}")["_source"] == {
+            f"{writer}-{i}": i for i in range(rounds)}
 
 
 @pytest.mark.parametrize("invalid", [
@@ -503,7 +506,6 @@ def test_es9_update_invalid(client, index, invalid):
 
 @pytest.mark.parametrize("method,route,params", [
     ("POST", "_update", "if_seq_no=444&if_primary_term=2"),
-    ("POST", "_update", "retry_on_conflict=1"),
     ("POST", "_update", "op_type=create"),
     ("PUT", "_doc", "if_seq_no=444&if_primary_term=2"),
     ("DELETE", "_doc", "version=1234"),
@@ -518,6 +520,53 @@ def test_unsupported_write_conditions(client, index, method, route, params):
                                body=None if method == "DELETE" else body,
                                headers={"content-type": "application/json"})
     assert client.get(index=index, id="keep")["_source"] == {"year": 2025}
+
+
+def test_es9_update_retry_on_conflict(client, index):
+    client.index(index=index, id="a", document={"year": 2025})
+    reply = client.update(index=index, id="a", doc={"year": 2026}, retry_on_conflict=3)
+    assert reply["result"] == "updated"
+    reply = client.bulk(operations=[
+        {"update": {"_index": index, "_id": "a", "retry_on_conflict": 1}},
+        {"doc": {"title": "Ada"}}])
+    assert [item["update"]["status"] for item in reply["items"]] == [200]
+    assert client.get(index=index, id="a")["_source"] == {"year": 2026, "title": "Ada"}
+
+
+@pytest.mark.parametrize("as_bulk", [False, True])
+def test_update_keeps_source_text(conn, index, as_bulk):
+    stored = ('{ "big":12345678901234567890123, "f" : 0.1000000000000000055511151231257827,'
+              ' "u":"\\u0041\\/", "o":{"z":1.50,"e":{}, "a":[1, 2.0]},"year":2000}')
+
+    def send(method, path, body=None):
+        conn.request(method, f"/{index}/{path}", body=body,
+                     headers={"Content-Type": "application/json"})
+        return conn.getresponse().read().decode()
+
+    def source():
+        return send("GET", "_doc/a").split('"_source":')[1][:-1]
+
+    def update(patch):
+        body = '{"doc":' + patch + '}'
+        if as_bulk:
+            reply = json.loads(send("POST", "_bulk", '{"update":{"_id":"a"}}\n' + body + '\n'))
+            return reply["items"][0]["update"]["result"]
+        return json.loads(send("POST", "_update/a", body))["result"]
+
+    send("PUT", "_doc/a", stored)
+    for old, new, patch in [
+            ('"year":2000', '"year":2001', '{"year":2001}'),
+            ('90123,', '90124,', '{"big":12345678901234567890124}'),
+            ('"z":1.50', '"z":1.51', '{"o":{"z":1.51}}'),
+            ('"e":{}', '"e":{"n":1e400}', '{"o":{"e":{"n":1e400}}}'),
+            ('2.0]}', '2.0],"new":[ 1 ]}', '{"o":{"new":[ 1 ]}}')]:
+        assert update(patch) == "updated"
+        stored = stored.replace(old, new)
+        assert source() == stored
+        assert update(patch) == "noop"
+        assert source() == stored
+    assert update('{"u":"A/","o":{"a":[1,2.0]}}') == "noop"
+    assert source() == stored
 
 
 def test_update_missing_index(client):

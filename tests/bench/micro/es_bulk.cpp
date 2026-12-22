@@ -33,7 +33,6 @@
 #include <string_view>
 #include <vector>
 
-#include "connector/functions/es_update.h"
 #include "pg/connection_context.h"
 
 namespace {
@@ -154,31 +153,38 @@ void BulkMetadata(benchmark::State& state, Shape shape) {
 }
 
 void BulkUpdate(benchmark::State& state, std::string_view request,
-                sdb::connector::EsResult expected) {
+                int64_t stored, int64_t written) {
   using namespace sdb::connector;
-  constexpr std::string_view kSource =
-    R"({"title":"SereneDB","year":2024,"info":{"tags":["a","b"],"count":12}})";
-  const auto source =
-    expected == EsResult::Created ? std::nullopt : std::optional{kSource};
-  std::vector<EsWriteItem> items(500);
-  for (auto& item : items) {
-    item.action = EsAction::Update;
-    item.source = request;
+  constexpr size_t kItems = 500;
+  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  std::string body{request};
+  body.resize(request.size() + simdjson::SIMDJSON_PADDING);
+  std::vector<std::string> ids;
+  std::vector<EsWriteItem> items(kItems);
+  std::vector<EsWriteItem*> group;
+  for (size_t i = 0; i < kItems; ++i) {
+    ids.push_back(std::to_string(i));
   }
-  for (auto _ : state) {
-    EsUpdateBatch batch{items.size()};
-    for (auto& item : items) {
-      batch.Add(item, source);
-    }
-    const auto input = batch.Input();
-    benchmark::DoNotOptimize(input.bytes);
-    if (input.group.size() != (expected == EsResult::Noop ? 0 : items.size()) ||
-        items.back().result != expected || items.back().error) {
-      state.SkipWithError("Wrong bulk update result");
-      break;
-    }
+  for (size_t i = 0; i < kItems; ++i) {
+    items[i] = {.index = "bench_bulk",
+                .id = ids[i],
+                .source = {body.data(), request.size()},
+                .action = EsAction::Update};
+    group.push_back(&items[i]);
   }
-  state.SetItemsProcessed(state.iterations() * items.size());
+  const EsItemsById known;
+  const EsBulkInput input{
+    .limit = body.data() + body.size(), .group = group, .ids = &known};
+  auto query = connection.Prepare(absl::StrCat(
+    "SELECT count(_id) FROM es_update_source('bench_bulk', (SELECT i::VARCHAR, "
+    R"('{"title":"SereneDB","year":2024,"info":{"tags":["a","b"],)"
+    R"("count":12}}' FROM range()",
+    stored, ") r(i)))"));
+  auto& session = sdb::ConnectionContext::Get(*connection.context);
+  session.SetSideChannel(&input);
+  Scan(state, *query, written);
+  session.SetSideChannel<const EsBulkInput>(nullptr);
+  state.SetItemsProcessed(state.iterations() * kItems);
 }
 
 void BulkDelete(benchmark::State& state, bool list) {
@@ -260,18 +266,15 @@ void InsertThreads(benchmark::Benchmark* bench) {
   bench->Threads(1)->Threads(8)->UseRealTime();
 }
 
-BENCHMARK_CAPTURE(BulkUpdate, changed, R"({"doc":{"year":2026}})",
-                  sdb::connector::EsResult::Updated)
+BENCHMARK_CAPTURE(BulkUpdate, changed, R"({"doc":{"year":2026}})", 500, 500)
   ->Apply(InsertThreads);
-BENCHMARK_CAPTURE(BulkUpdate, nested, R"({"doc":{"info":{"count":13}}})",
-                  sdb::connector::EsResult::Updated)
+BENCHMARK_CAPTURE(BulkUpdate, nested, R"({"doc":{"info":{"count":13}}})", 500,
+                  500)
   ->Apply(InsertThreads);
-BENCHMARK_CAPTURE(BulkUpdate, noop, R"({"doc":{"year":2024}})",
-                  sdb::connector::EsResult::Noop)
+BENCHMARK_CAPTURE(BulkUpdate, noop, R"({"doc":{"year":2024}})", 500, 0)
   ->Apply(InsertThreads);
 BENCHMARK_CAPTURE(BulkUpdate, upsert,
-                  R"({"doc":{"year":2026},"doc_as_upsert":true})",
-                  sdb::connector::EsResult::Created)
+                  R"({"doc":{"year":2026},"doc_as_upsert":true})", 0, 500)
   ->Apply(InsertThreads);
 
 BENCHMARK_CAPTURE(BulkInsert, disjoint, 200000, 2, 500)->Apply(InsertThreads);

@@ -23,10 +23,10 @@
 #include <array>
 #include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/main/query_result.hpp>
-#include <iresearch/parser/statement/delete_statement.hpp>
-#include <iresearch/parser/statement/insert_statement.hpp>
+#include <iresearch/parser/sql_statement.hpp>
 #include <iresearch/planner/expression/bound_parameter_data.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/task.hpp>
 
@@ -34,24 +34,15 @@
 
 namespace sdb::connector {
 
-struct EsPendingInserts {
-  std::vector<EsWriteItem*> items;
-  size_t bytes = 0;
-};
-
 struct EsWriteGroup {
-  using Ids = irs::containers::FlatHashMap<std::string_view, EsWriteItem*>;
+  struct Part {
+    std::vector<EsWriteItem*> items;
+    size_t bytes = 0;
+  };
 
-  EsPendingInserts inserts;
-  EsPendingInserts creates;
-  std::vector<EsWriteItem*> deletes;
-  std::vector<EsWriteItem*> updates;
-  Ids ids;
+  std::array<Part, magic_enum::enum_count<EsAction>()> parts;
+  EsItemsById ids;
   std::string_view last_id;
-
-  auto Parts() const {
-    return std::array{&inserts.items, &creates.items, &deletes, &updates};
-  }
 
   bool AddId(EsWriteItem& item, size_t capacity);
 };
@@ -73,20 +64,42 @@ class EsWriteGroups {
   EsWriteGroup* _full = nullptr;
 };
 
-enum class EsInsertMode : uint8_t {
+class EsItemFinder {
+ public:
+  EsItemFinder(std::span<EsWriteItem*> items, const EsItemsById& known)
+    : _items{items}, _known{known} {}
+
+  EsWriteItem* Find(std::string_view id);
+
+ private:
+  std::span<EsWriteItem*> _items;
+  const EsItemsById& _known;
+  EsItemsById _all;
+  size_t _next = 0;
+};
+
+enum class EsWriteKind : uint8_t {
   Insert,
   Ignore,
   Replace,
+  Delete,
+  Update,
 };
 
-struct EsInsert {
-  std::string_view index;
-  EsInsertMode mode;
-  bool parallel;
+struct EsStatement {
+  using Args = duckdb::identifier_map_t<duckdb::BoundParameterData>;
 
+  std::string_view index;
+  EsWriteKind kind;
+  bool parallel = false;
+
+  bool ById() const {
+    return kind == EsWriteKind::Delete || kind == EsWriteKind::Update;
+  }
   std::string Key() const;
-  std::unique_ptr<duckdb::InsertStatement> Statement(
+  std::unique_ptr<duckdb::SQLStatement> Build(
     const EsBulkInput* input = nullptr) const;
+  Args Values(const EsBulkInput& input) const;
 };
 
 struct EsBulkResult {
@@ -99,13 +112,10 @@ int ResultErrcode(duckdb::QueryResult& result);
 
 class EsWriter {
  public:
-  using Args = duckdb::identifier_map_t<duckdb::BoundParameterData>;
   using Query = yaclib::Task<std::unique_ptr<duckdb::QueryResult>>;
 
-  explicit EsWriter(duckdb::ClientContext& context, bool standalone)
-    : _context{context},
-      _standalone{standalone},
-      _insert_first{standalone} {}
+  explicit EsWriter(duckdb::ClientContext& context, bool insert_first)
+    : _context{context}, _insert_first{insert_first} {}
   virtual ~EsWriter() = default;
 
   yaclib::Task<> ApplyBulk(std::string_view index,
@@ -114,25 +124,15 @@ class EsWriter {
   yaclib::Task<> ApplyDocument(EsWriteItem& item, const char* limit);
   yaclib::Task<> ApplyBatch(std::span<EsWriteItem> items, const char* limit);
 
- protected:
-  using Group = std::span<EsWriteItem*>;
-
-  static std::unique_ptr<duckdb::DeleteStatement> DeleteStatement(
-    Group items, Args& args, bool reusable);
-
  private:
-  virtual Query ExecuteInsert(EsInsert insert, const EsBulkInput& input) = 0;
-  virtual Query ExecuteDelete(Group items) = 0;
-  virtual Query Execute(std::unique_ptr<duckdb::SQLStatement> statement,
-                        Args args, std::string_view cache_key) = 0;
-  yaclib::Task<> ApplyInserts(Group items, EsWriteGroup::Ids& pending,
-                              const char* limit, size_t bytes);
-  yaclib::Task<> ApplyDeletes(Group items, EsWriteGroup::Ids& pending);
-  yaclib::Task<> ApplyUpdates(Group items, EsWriteGroup::Ids& pending);
+  virtual Query Execute(EsStatement statement, const EsBulkInput& input) = 0;
+  yaclib::Task<> Apply(EsBulkInput input);
+  yaclib::Task<> ApplyInserts(const EsBulkInput& input);
+  yaclib::Task<> ApplyDeletes(const EsBulkInput& input);
+  yaclib::Task<> ApplyUpdates(const EsBulkInput& input);
 
   duckdb::ClientContext& _context;
   std::shared_ptr<const std::string> _body;
-  const bool _standalone;
   bool _insert_first;
 };
 

@@ -41,7 +41,7 @@
 
 #include "connector/common.h"
 #include "connector/functions/es_common.h"
-#include "server/utils/simdjson_sink.h"
+#include "pg/connection_context.h"
 
 namespace sdb::connector {
 namespace {
@@ -326,9 +326,28 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("index name cannot be NULL"));
   }
-  return BindEsWriteTarget(context, input.binder,
-                           index_arg.GetValue<std::string>(), return_types,
-                           names);
+  auto data =
+    BindEsWriteTarget(context, input.binder, index_arg.GetValue<std::string>(),
+                      return_types, names);
+  if (input.ref.bind_info) {
+    data->group = &input.ref.bind_info->Cast<EsGroupedSource>().input;
+  }
+  return data;
+}
+
+const EsBulkInput& EsRequest(duckdb::ClientContext& context,
+                             const EsWriteBindData& bind,
+                             std::string_view function) {
+  const auto* request =
+    bind.group
+      ? bind.group
+      : ConnectionContext::Get(context).GetSideChannel<const EsBulkInput>();
+  if (!request) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(function, " can only be called by the Elasticsearch API"));
+  }
+  return *request;
 }
 
 void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
@@ -406,6 +425,28 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
       ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
       ERR_MSG("document for index [", bind.index, "] has trailing content"));
   }
+}
+
+void EsRowWriter::Write(const EsWriteBindData& bind, std::string_view id,
+                        std::string_view source, const char* limit,
+                        const std::shared_ptr<const std::string>& storage,
+                        duckdb::DataChunk& output, duckdb::idx_t row) {
+  if (json.Parse(source, limit - source.data()) != simdjson::SUCCESS) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("failed to parse document for index [", bind.index, "]"));
+  }
+  WriteEsDocRow(bind, fields, json.Document(), id, source, output, row,
+                storage);
+}
+
+void FailEsDocRow(const EsWriteBindData& bind, EsWriteItem& item,
+                  const irs::SqlException& error, duckdb::DataChunk& output,
+                  duckdb::idx_t row) {
+  for (const auto& [name, column] : bind.field_columns) {
+    duckdb::FlatVector::ValidityMutable(output.data[column]).SetInvalid(row);
+  }
+  item.error = std::make_shared<duckdb::ErrorData>(error);
 }
 
 void RegisterEsDoc(duckdb::BuiltinFunctions& loader) {

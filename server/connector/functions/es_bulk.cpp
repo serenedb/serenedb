@@ -206,24 +206,16 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
     const auto& data = input.bind_data->Cast<EsWriteBindData>();
     auto state = std::make_unique<EsBulkState>();
     if (!data.sql_body) {
-      const auto* request =
-        data.group
-          ? data.group
-          : ConnectionContext::Get(context).GetSideChannel<const EsBulkInput>();
-      if (!request) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        ERR_MSG("es_bulk_source can only be called by the "
-                                "Elasticsearch _bulk endpoint"));
-      }
-      if (!request->group.empty()) {
-        state->grouped = request;
+      const auto& request = EsRequest(context, data, "es_bulk_source");
+      if (!request.group.empty()) {
+        state->grouped = &request;
         return state;
       }
-      state->require_index = request->require_index;
-      state->storage = request->body;
-      state->body = {state->storage->data(), request->bytes};
-      state->limit = request->limit;
-      state->items = request->items;
+      state->require_index = request.require_index;
+      state->storage = request.body;
+      state->body = {state->storage->data(), request.bytes};
+      state->limit = request.limit;
+      state->items = request.items;
       SDB_ASSERT(state->limit >= state->body.data() + state->body.size() +
                                    simdjson::SIMDJSON_PADDING);
     } else {
@@ -346,11 +338,10 @@ struct EsBulkLocalState final : duckdb::LocalTableFunctionState {
   size_t end = 0;
   std::vector<EsBulkItem>* items = nullptr;
   utils::JsonParser action_json;
-  utils::JsonParser doc_json;
+  EsRowWriter doc;
   BulkIds generated;
   CachedBulkAction action;
   CachedBulkAction alternate;
-  EsFieldOrder fields{};
   bool active = false;
   bool joined = false;
 
@@ -404,9 +395,6 @@ std::unique_ptr<duckdb::FunctionData> EsBulkSourceBind(
   std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names) {
   auto data = BindEsWriteTarget(context, input, return_types, names);
-  if (input.ref.bind_info) {
-    data->group = &input.ref.bind_info->Cast<EsGroupedSource>().input;
-  }
   if (input.inputs.size() > 1 && input.inputs[1].GetValue<bool>()) {
     input.table_function.get_partition_data = EsBulkPartitionData;
   }
@@ -517,7 +505,8 @@ std::string_view ParseAction(duckdb::ArenaAllocator* arena, EsWriteItem& item,
                  (name == "if_seq_no" || name == "if_primary_term")) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
                         ERR_MSG("conditional writes are not supported"));
-      } else if (mutations && name != "routing" && name != "_type") {
+      } else if (mutations && name != "routing" && name != "_type" &&
+                 name != "retry_on_conflict") {
         ThrowMalformedAction(before,
                              absl::StrCat("unknown parameter [", name, "]"));
       }
@@ -554,25 +543,14 @@ void WriteGroupedRows(EsBulkState& state, EsBulkLocalState& local,
         continue;
       }
       try {
-        if (local.doc_json.Parse(item.source,
-                                 state.grouped->limit - item.source.data()) !=
-            simdjson::SUCCESS) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-            ERR_MSG("failed to parse document for index [", data.index, "]"));
-        }
-        WriteEsDocRow(data, local.fields, local.doc_json.Document(), item.id,
-                      item.source, output, row, state.grouped->body);
+        local.doc.Write(data, item.id, item.source, state.grouped->limit,
+                        state.grouped->body, output, row);
         ++row;
       } catch (const irs::SqlException& error) {
         if (error.error().errcode != ERRCODE_INVALID_TEXT_REPRESENTATION) {
           throw;
         }
-        for (const auto& [name, column] : data.field_columns) {
-          duckdb::FlatVector::ValidityMutable(output.data[column])
-            .SetInvalid(row);
-        }
-        item.error = std::make_shared<duckdb::ErrorData>(error);
+        FailEsDocRow(data, item, error, output, row);
       }
     }
   }
@@ -622,7 +600,7 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
   }
   const size_t doc_pos = local.pos;
   const auto doc_line = NextBulkLine(body, local.pos);
-  if (!ParseInPlace(local.doc_json, doc_line, state.limit)) {
+  if (!ParseInPlace(local.doc.json, doc_line, state.limit)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
       ERR_MSG("failed to parse document on line [", LineNumber(body, doc_pos),
@@ -632,7 +610,7 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
   if (generated) {
     id = local.generated.Next();
   }
-  WriteEsDocRow(data, local.fields, local.doc_json.Document(), id, doc_line,
+  WriteEsDocRow(data, local.doc.fields, local.doc.json.Document(), id, doc_line,
                 output, row, state.storage);
 
   if (auto* items = local.items) {

@@ -211,7 +211,8 @@ curl -s -u postgres: -X POST http://127.0.0.1:9200/articles/_update/1 \
 - Objects merge recursively. Arrays and scalar values replace the old value. Setting a field to `null` keeps the key in `_source` and clears its mapped column.
 - A change returns `200 updated`. Sending the same fields again returns `200 noop`. Add `"detect_noop":false` alongside `doc` to write the document even when the fields match.
 - A missing ID returns `404 document_missing_exception`. Add `"doc_as_upsert":true` to insert `doc`, or supply a separate `upsert` object to insert instead. Both return `201 created`. An existing document always takes its changes from `doc`.
-- If another writer changes the same document, the update can return `409 version_conflict_engine_exception`. Retry the update to apply it to the latest document.
+- Changes that several requests make to the same document at the same time all apply. An update that keeps losing to other writers fails with `429 es_rejected_execution_exception`. `retry_on_conflict` is accepted and has no effect.
+- Fields the request leaves out keep their exact text in `_source`, including the digits of large numbers.
 
 ### Bulk requests
 
@@ -234,7 +235,7 @@ EOF
 - Follow `index` or `create` with a document line. Follow `update` with the same request body as a [partial update](#partial-updates). A `delete` takes just one line. End the last line with a newline.
 - Each action can set `_index`. The index in the URL supplies the default. One request can write to several indices, and operations on the same ID in an index run in order.
 - A number or boolean in `_id` becomes its text representation. A missing or null `_id` on `index` or `create` generates a 20-character URL-safe ID. Generated IDs can share a prefix. Use the full ID for lookups and deletes.
-- An empty ID string fails that item. Unsupported action parameters, such as `pipeline` and `version`, and missing `_id` values on `delete` or `update` fail the request before any write. `routing` and `_type` are accepted and have no effect. A parameter set to `null` counts as missing.
+- An empty ID string fails that item. Unsupported action parameters, such as `pipeline` and `version`, and missing `_id` values on `delete` or `update` fail the request before any write. `routing`, `_type` and `retry_on_conflict` are accepted and have no effect. A parameter set to `null` counts as missing.
 - Malformed action lines fail the request before any write. A valid request returns HTTP `200` with one result per action in request order. Check `errors` and each item's `status` and `error` before retrying. Other items can succeed when a document fails to parse or a `create` conflicts. If an ID in the request exists already and the role lacks `SELECT` on `_id`, every document for that index fails with `status: 403`.
 - Deleting a missing ID returns an item with `status: 404` and `result: not_found` and does not set `errors`. Deleting from a missing index sets `errors`.
 
@@ -591,7 +592,7 @@ Errors use the Elasticsearch envelope:
 | 404 | `resource_not_found_exception` | `_source/<id>` for a missing document |
 | 404 | `document_missing_exception` | an update for a missing document without an upsert |
 | 404 | `search_context_missing_exception` | a scroll ID that does not decode |
-| 409 | `version_conflict_engine_exception` | a create-only write uses an existing ID or another write conflicts with the update |
+| 409 | `version_conflict_engine_exception` | a create-only write uses an existing ID |
 | 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT`; other writers kept changing the same documents |
 | 500 | `exception` | any other failure |
 

@@ -105,10 +105,10 @@ class HttpWriter final : public connector::EsWriter {
     : EsWriter{*ctx.Connection().context, true}, _ctx{ctx} {}
 
  private:
-  Query ExecuteInsert(connector::EsInsert insert,
-                      const EsBulkInput& input) final {
-    auto prepared = PrepareCached(_ctx, PreparedSlotId::EsBulk, insert.Key(),
-                                  [&] { return insert.Statement(); });
+  Query Execute(connector::EsStatement statement,
+                const EsBulkInput& input) final {
+    auto prepared = PrepareCached(_ctx, PreparedSlotId::EsBulk, statement.Key(),
+                                  [&] { return statement.Build(); });
     if (prepared.error) {
       co_return std::make_unique<duckdb::QueryResult>(
         std::move(*prepared.error));
@@ -118,35 +118,10 @@ class HttpWriter final : public connector::EsWriter {
     const absl::Cleanup clear = [&] {
       connection.SetSideChannel<const EsBulkInput>(nullptr);
     };
-    co_return co_await Retry(
-      [&] { return _ctx.RunPrepared(*prepared.statement); });
-  }
-
-  Query ExecuteDelete(Group items) final {
-    const auto key = absl::StrCat("delete:", items.front()->index);
-    co_return co_await Retry([&] {
-      Args args;
-      auto statement = DeleteStatement(items, args, true);
-      return Execute(std::move(statement), std::move(args), key);
-    });
-  }
-
-  Query Execute(std::unique_ptr<duckdb::SQLStatement> statement, Args args,
-                std::string_view cache_key) final {
-    auto prepared = PrepareCached(_ctx, PreparedSlotId::EsBulk, cache_key,
-                                  [&] { return std::move(statement); });
-    if (prepared.error) {
-      co_return std::make_unique<duckdb::QueryResult>(
-        std::move(*prepared.error));
-    }
-    co_return co_await _ctx.RunPrepared(*prepared.statement,
-                                        args.empty() ? nullptr : &args);
-  }
-
-  static Query Retry(auto run) {
     constexpr int kAttempts = 256;
     for (int attempt = 1;; ++attempt) {
-      auto result = co_await run();
+      auto result =
+        co_await _ctx.RunPrepared(*prepared.statement, statement.Values(input));
       if (attempt == kAttempts || connector::ResultErrcode(*result) !=
                                     ERRCODE_T_R_SERIALIZATION_FAILURE) {
         co_return result;
@@ -364,19 +339,12 @@ class DocHandler final : public HttpHandler {
                         http::HttpResponseWriter& writer) final {
     const auto index = request.Param("index");
     const auto op = request.Query("op_type");
-    for (const auto& [name, value] : request.query) {
-      if (name == "if_seq_no" || name == "if_primary_term" ||
-          name == "version" || name == "version_type" ||
-          (_action == EsAction::Update &&
-           (name == "op_type" || name == "retry_on_conflict"))) {
-        WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
-                   absl::StrCat("unsupported write parameter [", name, "]"));
-        co_return {};
-      }
-    }
-    if (!op.empty() && op != "create" && op != "index") {
+    if (!op.empty() &&
+        (_action == EsAction::Update || (op != "create" && op != "index"))) {
       WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
-                 "op_type must be create or index");
+                 _action == EsAction::Update
+                   ? "an update has no op_type"
+                   : "op_type must be create or index");
       co_return {};
     }
     for (const std::string_view condition :

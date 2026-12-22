@@ -35,6 +35,7 @@ es_doc
 es_drop_index
 es_mapping
 es_refresh
+es_update_source
 generate_series
 glob
 iceberg_column_stats

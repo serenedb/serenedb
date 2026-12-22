@@ -174,6 +174,89 @@ ordinal	result	failed
 6	NULL	t
 7	NULL	t
 
+query
+SELECT ordinal, result, error
+FROM sdb_es_apply_bulk('slt_updates', '{"index":{"_id":"m"}}
+{ "k":[1, {"a":1,"b":2}], "e":{}, "s":"\u0041", "d":{"n":{"x":1}}, "x":1, "x":2 }
+{"update":{"_id":"m"}}
+{"doc":{"k":[1,{"b":2,"a":1}],"s":"A","e":{},"d":{"n":{"x":1}}}}
+{"update":{"_id":"m"}}
+{"doc":{"e":{"new":[]},"d":{"n":{"y":2,"y":3}},"x":3}}
+{"update":{"_id":"m"}}
+{"doc":{"d":{"n":7}},"doc":{"k":[1,{"b":2,"a":3}]}}
+{"update":{"_id":"m"}}
+{"doc":{"s":"A"},"upsert":{"n":"unread"}}
+{"index":{"_id":"o"}}
+{}
+{"update":{"_id":"o"}}
+{"doc":{"first":{},"second":[ 2 ]}}
+{"update":{"_id":"o"}}
+{"doc":{"third":tru}}
+{"update":{"_id":"o"}}
+{"doc":{"third":"\ud800"}}
+')
+ORDER BY ordinal;
+----
+ordinal	result	error
+1	created	NULL
+2	noop	NULL
+3	updated	NULL
+4	updated	NULL
+5	noop	NULL
+6	created	NULL
+7	updated	NULL
+8	NULL	failed to parse update for index [slt_updates]
+9	NULL	failed to parse update for index [slt_updates]
+
+query
+SELECT _id, _source FROM es.slt_updates WHERE _id IN ('m', 'o') ORDER BY _id;
+----
+_id	_source
+m	{ "k":[1,{"b":2,"a":3}], "e":{"new":[]}, "s":"\\u0041", "d":{"n":{"x":1,"y":3}}, "x":3, "x":3 }
+o	{"first":{},"second":[ 2 ]}
+
+statement ok
+INSERT INTO es.slt_updates (_id, _source)
+VALUES ('p', NULL), ('q', '[1]'), ('r', '{"n":1'), ('s', '{"n":}'), ('u', ' {"n":1} ');
+
+query
+SELECT _id, result, error
+FROM sdb_es_apply_bulk('slt_updates', '{"update":{"_id":"p"}}
+{"doc":{"n":2}}
+{"update":{"_id":"q"}}
+{"doc":{"n":2}}
+{"update":{"_id":"r"}}
+{"doc":{"n":2}}
+{"update":{"_id":"s"}}
+{"doc":{"n":2}}
+{"update":{"_id":"u"}}
+{"doc":{"n":2}}
+{"update":{"_id":"u"}}
+[]
+')
+ORDER BY ordinal;
+----
+_id	result	error
+p	NULL	update requires a JSON object in the request and in the stored document
+q	NULL	update requires a JSON object in the request and in the stored document
+r	NULL	update requires a JSON object in the request and in the stored document
+s	NULL	update requires a JSON object in the request and in the stored document
+u	updated	NULL
+u	NULL	update requires a JSON object in the request and in the stored document
+
+query
+SELECT _id, n, _source FROM es.slt_updates WHERE _id IN ('p', 'q', 'r', 's', 'u') ORDER BY _id;
+----
+_id	n	_source
+p	NULL	NULL
+q	NULL	[1]
+r	NULL	{"n":1
+s	NULL	{"n":}
+u	2	 {"n":2}
+
+statement ok
+DELETE FROM es.slt_updates WHERE _id IN ('m', 'o', 'p', 'q', 'r', 's', 'u');
+
 statement ok
 CREATE ROLE slt_update_reader;
 

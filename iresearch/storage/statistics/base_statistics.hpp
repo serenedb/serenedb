@@ -43,6 +43,7 @@ enum class StatisticsType : uint8_t {
 	LIST_STATS,
 	STRUCT_STATS,
 	BASE_STATS,
+	ARRAY_STATS,
 	GEOMETRY_STATS,
 	VARIANT_STATS
 };
@@ -66,7 +67,8 @@ class BaseStatistics {
 	friend struct NumericStats;
 	friend struct StringStats;
 	friend struct StructStats;
-	friend struct ListStats;
+	template <class TYPE>
+	friend struct ElementStats;
 	friend struct GeometryStats;
 	friend struct VariantStats;
 

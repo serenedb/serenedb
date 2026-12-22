@@ -5,6 +5,7 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/list_stats.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
+#include "iresearch/storage/statistics/array_stats.hpp"
 
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
@@ -41,6 +42,9 @@ void BaseStatistics::Construct(BaseStatistics &stats, LogicalType type) {
 		break;
 	case StatisticsType::STRUCT_STATS:
 		StructStats::Construct(stats);
+		break;
+	case StatisticsType::ARRAY_STATS:
+		ArrayStats::Construct(stats);
 		break;
 	case StatisticsType::VARIANT_STATS:
 		VariantStats::Construct(stats);
@@ -105,8 +109,9 @@ StatisticsType BaseStatistics::GetStatsType(const LogicalType &type) {
 	case PhysicalType::STRUCT:
 		return StatisticsType::STRUCT_STATS;
 	case PhysicalType::LIST:
-	case PhysicalType::ARRAY:
 		return StatisticsType::LIST_STATS;
+	case PhysicalType::ARRAY:
+		return StatisticsType::ARRAY_STATS;
 	case PhysicalType::BIT:
 	default:
 		return StatisticsType::BASE_STATS;
@@ -193,6 +198,9 @@ void BaseStatistics::Merge(const BaseStatistics &other, StatsMergeType merge_typ
 	case StatisticsType::STRUCT_STATS:
 		StructStats::Merge(*this, other, merge_type);
 		break;
+	case StatisticsType::ARRAY_STATS:
+		ArrayStats::Merge(*this, other, merge_type);
+		break;
 	case StatisticsType::GEOMETRY_STATS:
 		GeometryStats::Merge(*this, other);
 		break;
@@ -210,6 +218,7 @@ void BaseStatistics::ResetAdditiveStatistics() {
 		stats_union.string_data.has_total_string_length = false;
 		break;
 	case StatisticsType::LIST_STATS:
+	case StatisticsType::ARRAY_STATS:
 		child_stats[0].ResetAdditiveStatistics();
 		break;
 	case StatisticsType::STRUCT_STATS:
@@ -240,6 +249,7 @@ void BaseStatistics::SubtractAdditiveStatistics(const BaseStatistics &part) {
 		break;
 	}
 	case StatisticsType::LIST_STATS:
+	case StatisticsType::ARRAY_STATS:
 		child_stats[0].SubtractAdditiveStatistics(part.child_stats[0]);
 		break;
 	case StatisticsType::STRUCT_STATS:
@@ -275,6 +285,8 @@ BaseStatistics BaseStatistics::CreateUnknownType(LogicalType type) {
 		return ListStats::CreateUnknown(std::move(type));
 	case StatisticsType::STRUCT_STATS:
 		return StructStats::CreateUnknown(std::move(type));
+	case StatisticsType::ARRAY_STATS:
+		return ArrayStats::CreateUnknown(std::move(type));
 	case StatisticsType::GEOMETRY_STATS:
 		return GeometryStats::CreateUnknown(std::move(type));
 	case StatisticsType::VARIANT_STATS:
@@ -294,6 +306,8 @@ BaseStatistics BaseStatistics::CreateEmptyType(LogicalType type) {
 		return ListStats::CreateEmpty(std::move(type));
 	case StatisticsType::STRUCT_STATS:
 		return StructStats::CreateEmpty(std::move(type));
+	case StatisticsType::ARRAY_STATS:
+		return ArrayStats::CreateEmpty(std::move(type));
 	case StatisticsType::GEOMETRY_STATS:
 		return GeometryStats::CreateEmpty(std::move(type));
 	case StatisticsType::VARIANT_STATS:
@@ -335,6 +349,9 @@ void BaseStatistics::Copy(const BaseStatistics &other) {
 		break;
 	case StatisticsType::STRUCT_STATS:
 		StructStats::Copy(*this, other);
+		break;
+	case StatisticsType::ARRAY_STATS:
+		ArrayStats::Copy(*this, other);
 		break;
 	case StatisticsType::VARIANT_STATS:
 		VariantStats::Copy(*this, other);
@@ -458,6 +475,9 @@ void BaseStatistics::Serialize(Serializer &serializer) const {
 		case StatisticsType::STRUCT_STATS:
 			StructStats::Serialize(*this, serializer);
 			break;
+		case StatisticsType::ARRAY_STATS:
+			ArrayStats::Serialize(*this, serializer);
+			break;
 		case StatisticsType::GEOMETRY_STATS:
 			GeometryStats::Serialize(*this, serializer);
 			break;
@@ -499,6 +519,9 @@ BaseStatistics BaseStatistics::Deserialize(Deserializer &deserializer) {
 		case StatisticsType::STRUCT_STATS:
 			StructStats::Deserialize(obj, stats);
 			break;
+		case StatisticsType::ARRAY_STATS:
+			ArrayStats::Deserialize(obj, stats);
+			break;
 		case StatisticsType::GEOMETRY_STATS:
 			GeometryStats::Deserialize(obj, stats);
 			break;
@@ -527,6 +550,9 @@ Value BaseStatistics::ToStruct() const {
 		break;
 	case StatisticsType::STRUCT_STATS:
 		children = StructStats::ToStruct(*this);
+		break;
+	case StatisticsType::ARRAY_STATS:
+		children = ArrayStats::ToStruct(*this);
 		break;
 	case StatisticsType::GEOMETRY_STATS:
 		children = GeometryStats::ToStruct(*this);
@@ -564,6 +590,9 @@ void BaseStatistics::Verify(const Vector &vector, const SelectionVector &sel, id
 		break;
 	case StatisticsType::STRUCT_STATS:
 		StructStats::Verify(*this, vector, sel, count);
+		break;
+	case StatisticsType::ARRAY_STATS:
+		ArrayStats::Verify(*this, vector, sel, count);
 		break;
 	case StatisticsType::GEOMETRY_STATS:
 		GeometryStats::Verify(*this, vector, sel, count);
@@ -616,16 +645,8 @@ BaseStatistics BaseStatistics::FromConstantType(const Value &input) {
 		}
 		return result;
 	}
-	case StatisticsType::LIST_STATS: {
-		auto result = ListStats::CreateEmpty(input.type());
-		auto &child_stats = ListStats::GetChildStats(result);
-		if (!input.IsNull()) {
-			for (auto &child_element : ListOrArrayChildren(input)) {
-				child_stats.Merge(FromConstant(child_element));
-			}
-		}
-		return result;
-	}
+	case StatisticsType::LIST_STATS:
+		return ListStats::FromConstant(input);
 	case StatisticsType::STRUCT_STATS: {
 		auto &child_types = StructType::GetChildTypes(input.type());
 		std::vector<BaseStatistics> child_stats;
@@ -644,6 +665,8 @@ BaseStatistics BaseStatistics::FromConstantType(const Value &input) {
 		result.InitializeEmpty();
 		return result;
 	}
+	case StatisticsType::ARRAY_STATS:
+		return ArrayStats::FromConstant(input);
 	case StatisticsType::GEOMETRY_STATS: {
 		auto result = GeometryStats::CreateEmpty(input.type());
 		if (!input.IsNull()) {

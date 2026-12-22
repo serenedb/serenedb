@@ -2,7 +2,7 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/core_functions/scalar/array_functions.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
-#include "iresearch/storage/statistics/list_stats.hpp"
+#include "iresearch/storage/statistics/array_stats.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
 namespace duckdb {
@@ -87,8 +87,8 @@ std::unique_ptr<FunctionData> ArrayValueBind(BindScalarFunctionInput &input) {
 std::unique_ptr<BaseStatistics> ArrayValueStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
-	auto list_stats = ListStats::CreateEmpty(expr.GetReturnType());
-	auto &list_child_stats = ListStats::GetChildStats(list_stats);
+	auto list_stats = ArrayStats::CreateEmpty(expr.GetReturnType());
+	auto &list_child_stats = ArrayStats::GetChildStats(list_stats);
 	for (idx_t i = 0; i < child_stats.size(); i++) {
 		list_child_stats.Merge(child_stats[i]);
 	}

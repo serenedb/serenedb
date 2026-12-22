@@ -1,5 +1,6 @@
 #include "iresearch/storage/statistics/variant_stats.hpp"
 #include "iresearch/storage/statistics/list_stats.hpp"
+#include "iresearch/storage/statistics/array_stats.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
@@ -494,7 +495,9 @@ static std::unique_ptr<BaseStatistics> TryBuildShreddingStats(const LogicalType 
 	}
 	case LogicalTypeId::LIST:
 	case LogicalTypeId::ARRAY: {
-		auto child_result = TryBuildShreddingStats(ListOrArrayChildType(type), ListStats::GetChildStats(input));
+		const bool is_list = type.id() == LogicalTypeId::LIST;
+		auto &input_child = is_list ? ListStats::GetChildStats(input) : ArrayStats::GetChildStats(input);
+		auto child_result = TryBuildShreddingStats(ListOrArrayChildType(type), input_child);
 		if (!child_result) {
 			return nullptr;
 		}

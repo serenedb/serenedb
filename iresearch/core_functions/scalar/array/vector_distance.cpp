@@ -5,7 +5,7 @@
 #include "iresearch/core_functions/array_kernels.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/storage/statistics/list_stats.hpp"
+#include "iresearch/storage/statistics/array_stats.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -178,8 +178,8 @@ static auto ArrayBinaryFoldStats(ClientContext &context, FunctionStatisticsInput
 		new_stats.Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
 	}
 
-	auto &lhs_child_stats = ListStats::GetChildStats(lhs_stats);
-	auto &rhs_child_stats = ListStats::GetChildStats(rhs_stats);
+	auto &lhs_child_stats = ArrayStats::GetChildStats(lhs_stats);
+	auto &rhs_child_stats = ArrayStats::GetChildStats(rhs_stats);
 
 	if (lhs_child_stats.CanHaveNull() || rhs_child_stats.CanHaveNull()) {
 		return new_stats.ToUnique();

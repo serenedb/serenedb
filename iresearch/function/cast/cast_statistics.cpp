@@ -1,6 +1,7 @@
 #include "iresearch/function/cast/cast_statistics.hpp"
 
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/storage/statistics/array_stats.hpp"
 #include "iresearch/storage/statistics/list_stats.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
@@ -185,13 +186,13 @@ static std::unique_ptr<BaseStatistics> StatisticsPropagateArrayToList(const Base
 
 	auto &source_child_type = ArrayType::GetChildType(source);
 	auto &target_child_type = ListType::GetChildType(target);
-	if (source_child_type != target_child_type || input.GetStatsType() != StatisticsType::LIST_STATS) {
+	if (source_child_type != target_child_type || input.GetStatsType() != StatisticsType::ARRAY_STATS) {
 		return nullptr;
 	}
 
 	auto result = ListStats::CreateEmpty(target);
 	result.CopyBase(input);
-	ListStats::GetChildStats(result).Copy(ListStats::GetChildStats(input));
+	ListStats::GetChildStats(result).Copy(ArrayStats::GetChildStats(input));
 	return result.ToUnique();
 }
 

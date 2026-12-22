@@ -9,7 +9,6 @@
 #pragma once
 
 #include <absl/synchronization/mutex.h>
-#include <span>
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
@@ -26,27 +25,14 @@ public:
 	idx_t Version() const {
 		return version.load(std::memory_order_acquire);
 	}
-	struct Quantile {
-		std::string key;
-		idx_t row;
-	};
-
 	bool Get(std::string &result) const;
-	bool Update(string_t key);
-	void Contribute(std::span<const Quantile> quantiles, idx_t limit);
+	void Update(string_t key);
 	void Reset();
 
 private:
-	struct Point {
-		std::string key;
-		idx_t rows;
-	};
-
 	mutable absl::Mutex lock;
 	std::string key ABSL_GUARDED_BY(lock);
 	bool is_set ABSL_GUARDED_BY(lock) = false;
-	std::vector<Point> points ABSL_GUARDED_BY(lock);
-	idx_t known_rows ABSL_GUARDED_BY(lock) = 0;
 	std::atomic<idx_t> version {0};
 	std::atomic<uint64_t> key_prefix {~uint64_t(0)};
 	const std::shared_ptr<DynamicFilterData> dynamic_filter;

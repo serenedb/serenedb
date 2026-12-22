@@ -22,28 +22,20 @@
 
 #include <absl/algorithm/container.h>
 
+#include <span>
 #include <string>
 #include <utility>
 
 namespace irs {
-namespace {
-
-size_t BatchRows(size_t limit, size_t threads) {
-  constexpr size_t kMost = size_t{1} << 16;
-  return std::clamp<size_t>(limit / (2 * threads), STANDARD_VECTOR_SIZE, kMost);
-}
-
-}  // namespace
 
 BoundedRows::BoundedRows(duckdb::Allocator& allocator, const KeyedRows& columns,
-                         size_t limit, size_t threads,
-                         duckdb::SortKeyBoundary& boundary)
+                         size_t threads, KnownRows& known)
   : _allocator{allocator},
     _columns{columns},
-    _limit{limit},
-    _batch_rows{BatchRows(limit, threads)},
-    _boundary{boundary},
-    _keys{columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()} {}
+    _known{known},
+    _batch_rows{
+      BatchRows(known.Limit(), threads, STANDARD_VECTOR_SIZE, size_t{1} << 16)},
+    _sorter{columns, known.Limit(), known.Limit()} {}
 
 void BoundedRows::Add(const duckdb::DataChunk& rows) {
   if (_rows.ColumnCount() == 0) {
@@ -60,45 +52,21 @@ void BoundedRows::Add(const duckdb::DataChunk& rows) {
 }
 
 void BoundedRows::SortBatch() {
-  constexpr size_t kQuantiles = 16;
-  const size_t count = _rows.size() - _sorted;
-  if (count == 0) {
+  if (_sorted == _rows.size()) {
     return;
   }
-  const auto columns = _columns.Keys();
-  for (size_t i = 0; i < columns.size(); ++i) {
-    _keys.Set(i, _rows.data[columns[i].column]);
-  }
-  const auto keys = _keys.SortKeys();
-  ordering::WordRow* const items = _items.Start(count);
-  for (size_t i = 0; i < count; ++i) {
-    items[i].row = _sorted + i;
-  }
-  keys.Load(items, count, 0);
-
-  Batch& batch = _batches.emplace_back();
-  batch.rows.reserve(count);
-  for (const ordering::WordRow& item : _items.Sort(count, keys)) {
-    batch.rows.push_back(static_cast<duckdb::sel_t>(item.row));
-  }
-  const auto add_quantile = [&](size_t row) {
-    batch.quantiles.push_back(
-      {_columns.SortKeyOf(_rows, batch.rows[row]), row});
-  };
-  const size_t step = std::max<size_t>(count / kQuantiles, 1);
-  for (size_t row = 0; row < count - 1; row += step) {
-    add_quantile(row);
-  }
-  add_quantile(count - 1);
-  _boundary.Contribute(batch.quantiles, _limit);
+  auto batch = _sorter.Sort(_rows, _sorted);
+  batch.AddPoints(_points, &std::span<const duckdb::sel_t>::size);
+  _known.Add(_points);
+  _batches.push_back(std::move(batch));
   _sorted = _rows.size();
 }
 
 size_t BoundedRows::DropRows() {
   std::string last;
-  const bool is_bounded = _boundary.Get(last);
+  const bool is_bounded = _known.Boundary().Get(last);
   size_t left = 0;
-  for (Batch& batch : _batches) {
+  for (auto& batch : _batches) {
     auto& quantiles = batch.quantiles;
     const auto behind = absl::c_find_if(quantiles, [&](const auto& quantile) {
       return is_bounded && quantile.key > last;
@@ -109,14 +77,14 @@ size_t BoundedRows::DropRows() {
     }
     left += batch.rows.size();
   }
-  std::erase_if(_batches, [](const Batch& batch) { return batch.rows.empty(); });
+  std::erase_if(_batches, [](const auto& batch) { return batch.rows.empty(); });
   return left;
 }
 
 void BoundedRows::Compact(size_t left) {
   duckdb::SelectionVector kept{left};
   size_t row = 0;
-  for (Batch& batch : _batches) {
+  for (auto& batch : _batches) {
     for (duckdb::sel_t& at : batch.rows) {
       kept.set_index(row, at);
       at = static_cast<duckdb::sel_t>(row++);

@@ -849,13 +849,11 @@ void GroupedAggregateHashTable::SliceNewGroups(DataChunk &result, idx_t new_grou
 	result.Slice(*state.created_from, *state.created, new_group_count);
 }
 
-void GroupedAggregateHashTable::RecordNewGroupRows() {
-	state.new_group_rows = std::make_unique_for_overwrite<data_ptr_t[]>(STANDARD_VECTOR_SIZE);
-}
-
-const data_ptr_t *GroupedAggregateHashTable::NewGroupRows() const {
-	D_ASSERT(state.new_group_rows);
-	return state.new_group_rows.get();
+void GroupedAggregateHashTable::CopyNewGroupHashes(std::span<hash_t> result) const {
+	const auto hashes = state.group_chunk.data.back().Values<hash_t>();
+	for (idx_t i = 0; i < result.size(); i++) {
+		result[i] = hashes[skip_lookups ? i : state.created->get_index(i)].GetValue();
+	}
 }
 
 optional_idx GroupedAggregateHashTable::TryAddCompressedGroups(DataChunk &groups, DataChunk &payload,
@@ -1269,7 +1267,6 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 	const auto addresses = FlatVector::GetDataMutable<data_ptr_t>(addresses_v);
 
 	if (skip_lookups) {
-		D_ASSERT(!state.new_group_rows);
 		if (enable_hll) {
 			hll.Update(group_hashes_v);
 		}
@@ -1381,11 +1378,6 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 	}
 
 	FlatVector::SetSize(addresses_v, chunk_size);
-	if (state.new_group_rows) {
-		for (idx_t i = 0; i < new_group_count; i++) {
-			state.new_group_rows[i] = addresses[new_groups_out.get_index_unsafe(i)];
-		}
-	}
 	if (enable_hll && new_group_count != 0) {
 		if (2 * new_group_count > chunk_size) {
 			hll.Update(group_hashes_v);

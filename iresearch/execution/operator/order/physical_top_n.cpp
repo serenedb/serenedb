@@ -1,9 +1,11 @@
 #include "iresearch/execution/operator/order/physical_top_n.hpp"
 
 #include "iresearch/common/sorting/keyed_rows.hpp"
+#include "iresearch/common/sorting/known_rows.hpp"
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/top_n_rows.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -27,11 +29,13 @@ class TopNGlobalSinkState : public GlobalSinkState {
 public:
 	explicit TopNGlobalSinkState(const PhysicalTopN &op)
 	    : columns(op.orders, op.children[0].get().types, op.projections, irs::KeyedRows::Texts::Whole),
-	      boundary(columns.OrderTypes()[0], columns.OrderModifiers()[0], op.dynamic_filter) {
+	      boundary(columns.OrderTypes()[0], columns.OrderModifiers()[0], op.dynamic_filter),
+	      known(op.limit + op.offset, boundary) {
 	}
 
 	const irs::KeyedRows columns;
 	SortKeyBoundary boundary;
+	irs::KnownRows known;
 	irs::PairwiseMerge<irs::TopNRows> merge;
 	std::unique_ptr<irs::TopNRows> top;
 	std::vector<sel_t> order;
@@ -48,7 +52,8 @@ public:
 		orders.Initialize(allocator, gstate.columns.OrderTypes());
 		if (op.limit != 0) {
 			D_ASSERT(op.limit + op.offset <= STANDARD_VECTOR_SIZE);
-			top = std::make_unique<irs::TopNRows>(allocator, gstate.columns, op.limit + op.offset, gstate.boundary);
+			top = std::make_unique<irs::TopNRows>(allocator, gstate.columns, TaskScheduler::QueryThreads(context),
+			                                      gstate.known);
 		}
 	}
 

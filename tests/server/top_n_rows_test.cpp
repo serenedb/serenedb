@@ -26,20 +26,18 @@
 #include <cstdint>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/sorting/keyed_rows.hpp>
+#include <iresearch/common/sorting/known_rows.hpp>
 #include <iresearch/common/sorting/sort_key_boundary.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/interval.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/execution/group_limits.hpp>
 #include <iresearch/execution/top_n_rows.hpp>
 #include <iresearch/function/create_sort_key.hpp>
 #include <iresearch/planner/bound_result_modifier.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <random>
-#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -114,16 +112,16 @@ class TopN {
  public:
   TopN(const std::vector<Order>& orders, size_t limit)
     : _orders{orders},
-      _limit{limit},
       _columns{NodesOf(orders), kTypes, AllColumns(),
                irs::KeyedRows::Texts::Whole},
       _boundary{_columns.OrderTypes()[0], _columns.OrderModifiers()[0],
-                nullptr} {}
+                nullptr},
+      _known{limit, _boundary} {}
 
   void Add(const Table& table, size_t worker, size_t workers) {
     auto& allocator = duckdb::Allocator::DefaultAllocator();
     auto top =
-      std::make_unique<irs::TopNRows>(allocator, _columns, _limit, _boundary);
+      std::make_unique<irs::TopNRows>(allocator, _columns, workers, _known);
     duckdb::SortKeyBoundaryFilter filter{allocator, _columns.OrderTypes(),
                                          _columns.OrderModifiers()};
     duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
@@ -199,9 +197,9 @@ class TopN {
   }
 
   const std::vector<Order> _orders;
-  const size_t _limit;
   const irs::KeyedRows _columns;
   duckdb::SortKeyBoundary _boundary;
+  irs::KnownRows _known;
   irs::PairwiseMerge<irs::TopNRows> _merge;
 };
 
@@ -231,6 +229,30 @@ void CheckTopN(const Table& table, const std::vector<Order>& orders,
   auto distinct = rows;
   absl::c_sort(distinct);
   EXPECT_EQ(distinct.end(), std::ranges::unique(distinct).begin());
+}
+
+TEST(KnownRowsTest, TheBoundIsTheFirstKeyWithEnoughRows) {
+  duckdb::SortKeyBoundary boundary{
+    LogicalType::BIGINT,
+    {duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST},
+    nullptr};
+  irs::KnownRows known{16, boundary};
+  const auto bound_after = [&](std::vector<irs::KnownRows::Point> points) {
+    known.Add(points);
+    EXPECT_TRUE(points.empty());
+    std::string bound;
+    return boundary.Get(bound) ? bound : "none";
+  };
+  EXPECT_EQ("none", bound_after({{"m", 9}, {"x", 6}}));
+  EXPECT_EQ("x", bound_after({{"z", 5}, {"p", 2}}));
+  EXPECT_EQ("x", bound_after({{"y", 100}, {"x", 100}}));
+  EXPECT_EQ("x", bound_after({{"n", 0}}));
+  EXPECT_EQ("p", bound_after({{"b", 5}}));
+  EXPECT_EQ("a", bound_after({{"a", 40}}));
+  known.Reset();
+  boundary.Reset();
+  EXPECT_EQ("none", bound_after({{"c", 15}}));
+  EXPECT_EQ("d", bound_after({{"d", 1}}));
 }
 
 TEST(TopNRowsTest, KeepsTheFirstRowsOfAllThreads) {
@@ -276,50 +298,6 @@ TEST(TopNRowsTest, RowsInTheOrderThatReplacesEveryRowKept) {
   for (const size_t limit : {1, 100, 20000}) {
     CheckTopN(table, {{kNumber}}, limit, 1);
     CheckTopN(table, {{kNumber}}, limit, 3);
-  }
-}
-
-TEST(FirstGroupsTest, EveryRowOfAsManyGroupsAsTheLimit) {
-  Rng rng{10};
-  for (const size_t distinct : {3, 700, 20000}) {
-    std::vector<duckdb::hash_t> groups(distinct);
-    absl::c_generate(groups, [&] { return rng() & ~uint64_t{1}; });
-    std::vector<duckdb::hash_t> rows(200000);
-    absl::c_generate(rows, [&] { return groups[rng() % distinct]; });
-    irs::containers::FlatHashMap<duckdb::hash_t, size_t> sizes;
-    for (const auto hash : rows) {
-      ++sizes[hash];
-    }
-    for (const size_t limit : {1, 10, 1500, 30000}) {
-      SCOPED_TRACE(absl::StrCat("groups ", distinct, ", limit ", limit));
-      constexpr size_t kThreads = 6;
-      irs::FirstGroups first{limit};
-      std::vector<irs::containers::FlatHashMap<duckdb::hash_t, size_t>> found(
-        kThreads);
-      OnThreads(kThreads, [&](size_t worker) {
-        duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-        for (size_t begin = worker * STANDARD_VECTOR_SIZE; begin < rows.size();
-             begin += kThreads * STANDARD_VECTOR_SIZE) {
-          const auto chunk = std::span{rows}.subspan(
-            begin, std::min<size_t>(rows.size() - begin, STANDARD_VECTOR_SIZE));
-          const size_t taken = first.Select(chunk, sel);
-          for (size_t i = 0; i != taken; ++i) {
-            const size_t row = taken == chunk.size() ? i : sel.get_index(i);
-            ++found[worker][chunk[row]];
-          }
-        }
-      });
-      auto& all = found[0];
-      for (size_t worker = 1; worker != kThreads; ++worker) {
-        for (const auto& [hash, count] : found[worker]) {
-          all[hash] += count;
-        }
-      }
-      EXPECT_EQ(std::min(limit, sizes.size()), all.size());
-      for (const auto& [hash, count] : all) {
-        ASSERT_EQ(sizes[hash], count);
-      }
-    }
   }
 }
 

@@ -11,6 +11,7 @@ add_library_unity(
   key_columns.cpp
   key_vectors.cpp
   keyed_rows.cpp
+  known_rows.cpp
   natural_sort.cpp
   parallel_sort.cpp
   partition_key_tracker.cpp

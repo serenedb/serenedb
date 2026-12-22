@@ -21,6 +21,8 @@ public:
 	// Unpartitioned hash tables become expensive to Combine at large sizes
 	static constexpr idx_t MAXIMUM_UNPARTITIONED_GROUPS = 100000;
 	static constexpr idx_t MAXIMUM_BOUNDED_GROUPS = 524288;
+	static constexpr idx_t GROUPS_PER_LIMIT = 2;
+	static constexpr idx_t GROUPS_PER_ORDERED_LIMIT = 4;
 
 	GroupedAggregateData() {
 	}
@@ -54,7 +56,7 @@ public:
 	static bool CanLimitGroups(const std::vector<std::unique_ptr<Expression>> &groups,
 	                           const std::vector<std::unique_ptr<Expression>> &aggregates,
 	                           const std::vector<GroupingSet> &grouping_sets, bool has_grouping_functions);
-	static bool LimitCutsGroups(ClientContext &context, idx_t limit, idx_t row_count, idx_t group_count);
+	static bool LimitCutsGroups(idx_t limit, idx_t row_count, idx_t group_count, idx_t groups_per_limit);
 	static bool HasNestedKeys(const std::vector<std::unique_ptr<Expression>> &groups);
 
 	void InitializeGroupby(std::vector<std::unique_ptr<Expression>> groups, std::vector<std::unique_ptr<Expression>> expressions,

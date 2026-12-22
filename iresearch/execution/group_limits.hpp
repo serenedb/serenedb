@@ -20,17 +20,21 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/sorting/keyed_rows.hpp"
+#include "iresearch/common/sorting/known_rows.hpp"
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/hash.hpp"
@@ -44,15 +48,72 @@ namespace irs {
 
 KeyedRows PointersByKeys(std::span<const duckdb::LogicalType> key_types,
                          std::span<const duckdb::OrderModifiers> modifiers);
+std::vector<duckdb::data_ptr_t> SortedPointers(const KeyedRows& columns,
+                                               TopNRows& top);
 
-struct GroupBound {
-  GroupBound(std::span<const duckdb::LogicalType> group_types,
-             const duckdb::GroupLimit& group_limit);
+class SharedGroups {
+ public:
+  SharedGroups(duckdb::Allocator& allocator, size_t most, size_t threads);
+
+  bool IsOpen() const {
+    return _size.load(std::memory_order_relaxed) < _most;
+  }
+
+  size_t CountNew(std::span<const duckdb::hash_t> hashes);
+  size_t Select(std::span<const duckdb::hash_t> hashes,
+                duckdb::SelectionVector& sel);
+
+ private:
+  enum class Answer : uint8_t {
+    Added,
+    Known,
+    Refused,
+  };
+
+  using Slot = std::atomic<uint16_t>;
+
+  static constexpr uint16_t kFree = 0;
+  static constexpr uint16_t kRefused = 2;
+
+  Answer Add(duckdb::hash_t hash, bool is_open);
+  void AddAll(std::span<const duckdb::hash_t> hashes, const auto& use);
+
+  const size_t _most;
+  const size_t _mask;
+  duckdb::AllocatedData _data;
+  Slot* const _slots;
+  ABSL_CACHELINE_ALIGNED std::atomic<size_t> _size{0};
+};
+
+struct KnownGroups {
+  KnownGroups(duckdb::Allocator& allocator, size_t limit, size_t threads,
+              duckdb::SortKeyBoundary& boundary)
+    : groups{allocator, 4 * limit + 16384, threads}, rows{limit, boundary} {}
+
+  SharedGroups groups;
+  KnownRows rows;
+};
+
+class GroupBound {
+ public:
+  GroupBound(duckdb::Allocator& allocator,
+             std::span<const duckdb::LogicalType> group_types,
+             const duckdb::GroupLimit& group_limit, size_t threads);
+
+  bool Contains(const std::string& key) const;
+  std::shared_ptr<KnownGroups> NextKnown(const KnownGroups* last);
+  void Reset(size_t threads);
 
   const std::vector<duckdb::column_t> columns;
   const size_t limit;
   const KeyedRows keys;
   duckdb::SortKeyBoundary boundary;
+
+ private:
+  duckdb::Allocator& _allocator;
+  absl::Mutex _mutex;
+  size_t _threads ABSL_GUARDED_BY(_mutex);
+  std::shared_ptr<KnownGroups> _known ABSL_GUARDED_BY(_mutex);
 };
 
 class GroupBoundFilter {
@@ -62,13 +123,21 @@ class GroupBoundFilter {
   size_t Select(duckdb::DataChunk& groups, duckdb::SelectionVector& sel);
   size_t Select(const duckdb::TupleDataCollection& groups, duckdb::Vector& rows,
                 size_t count, duckdb::SelectionVector& sel);
+  void Keep(const duckdb::TupleDataCollection& groups,
+            std::vector<duckdb::data_ptr_t>& rows);
 
  private:
+  duckdb::Allocator& _allocator;
   const GroupBound& _bound;
   duckdb::SortKeyBoundaryFilter _filter;
   duckdb::DataChunk _keys;
   duckdb::DataChunk _gathered;
 };
+
+std::vector<duckdb::data_ptr_t> FirstRows(
+  duckdb::Allocator& allocator, const GroupBound& bound,
+  const duckdb::TupleDataCollection& groups,
+  std::span<duckdb::data_ptr_t> rows);
 
 class SelectedGroups {
  public:
@@ -93,74 +162,61 @@ class SelectedGroups {
 class BoundedGroups {
  public:
   BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
-                std::span<const duckdb::LogicalType> group_types);
+                std::span<const duckdb::LogicalType> group_types,
+                size_t threads);
 
   bool AddTo(duckdb::GroupedAggregateHashTable& table,
              duckdb::DataChunk& groups, duckdb::DataChunk& payload,
              const std::vector<duckdb::idx_t>& filter);
+  void ForgetTable();
+  std::string TakeFirstKey();
 
  private:
-  const GroupBound& _bound;
+  void AddSample(duckdb::GroupedAggregateHashTable& table,
+                 const duckdb::DataChunk& groups, size_t count);
+  void AddToBatch(duckdb::GroupedAggregateHashTable& table, size_t created);
+  void CountBatch();
+  void CountShared(const SortedBatch& batch);
+
+  GroupBound& _bound;
+  KnownRows _own_rows;
+  std::shared_ptr<KnownGroups> _known;
+  bool _can_repeat;
   GroupBoundFilter _filter;
   duckdb::SelectionVector _sel{STANDARD_VECTOR_SIZE};
   SelectedGroups _selected;
+
+  const size_t _sample_rows;
+  duckdb::DataChunk _sample;
+  duckdb::SelectionVector _sample_sel{STANDARD_VECTOR_SIZE};
+  duckdb::SelectionVector _created{STANDARD_VECTOR_SIZE};
+  duckdb::Vector _addresses{duckdb::LogicalType::POINTER};
+
+  const size_t _batch_rows;
   duckdb::DataChunk _new_groups;
   duckdb::DataChunk _new_keys;
-  TopNRows _top;
-  size_t _table_groups = 0;
+  duckdb::DataChunk _keyed;
+  duckdb::DataChunk _batch;
+  std::vector<duckdb::hash_t> _hashes;
+  std::vector<duckdb::hash_t> _counted;
+  BatchSorter _sorter;
+  std::vector<KnownRows::Point> _points;
+  std::string _first_key;
 };
 
 class FirstGroups {
  public:
-  explicit FirstGroups(size_t limit) : _limit{limit} { Reset(); }
-
-  size_t Select(std::span<const duckdb::hash_t> hashes,
-                duckdb::SelectionVector& sel);
-  void Reset();
-
- private:
-  struct Slots {
-    explicit Slots(size_t count)
-      : mask{count - 1},
-        hashes{std::make_unique<std::atomic<duckdb::hash_t>[]>(count)} {}
-
-    std::atomic<duckdb::hash_t>& Find(duckdb::hash_t hash) const;
-    bool Contains(duckdb::hash_t hash) const {
-      return Find(hash).load(std::memory_order_relaxed) != 0;
-    }
-
-    const size_t mask;
-    const std::unique_ptr<std::atomic<duckdb::hash_t>[]> hashes;
-  };
-
-  bool TakesAll(std::span<const duckdb::hash_t> hashes);
-  const Slots& SlotsForOneMore() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-
-  const size_t _limit;
-  std::atomic<const Slots*> _slots;
-  std::atomic<bool> _is_full;
-
-  absl::Mutex _mutex;
-  std::vector<std::unique_ptr<const Slots>> _grown ABSL_GUARDED_BY(_mutex);
-  size_t _size ABSL_GUARDED_BY(_mutex);
-};
-
-class FirstGroupsOnly {
- public:
-  explicit FirstGroupsOnly(FirstGroups& first) : _first{first} {}
+  explicit FirstGroups(SharedGroups& first) : _first{first} {}
 
   bool AddTo(duckdb::GroupedAggregateHashTable& table,
              duckdb::DataChunk& groups, duckdb::DataChunk& payload,
              const std::vector<duckdb::idx_t>& filter);
 
  private:
-  FirstGroups& _first;
+  SharedGroups& _first;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH};
   duckdb::SelectionVector _sel{STANDARD_VECTOR_SIZE};
   SelectedGroups _selected;
 };
-
-std::vector<duckdb::data_ptr_t> SortedPointers(const KeyedRows& columns,
-                                               TopNRows& top);
 
 }  // namespace irs

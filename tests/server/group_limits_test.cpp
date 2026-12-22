@@ -1,0 +1,342 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/execution/aggregate_hashtable.hpp>
+#include <iresearch/execution/group_limits.hpp>
+#include <iresearch/planner/group_limit.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <random>
+#include <span>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "engine_context.h"
+
+namespace {
+
+using duckdb::FlatVector;
+using duckdb::LogicalType;
+using Rng = std::mt19937_64;
+
+void OnThreads(size_t threads, const auto& work) {
+  std::vector<std::thread> workers;
+  for (size_t i = 0; i != threads; ++i) {
+    workers.emplace_back([&, i] { work(i); });
+  }
+  absl::c_for_each(workers, [](std::thread& worker) { worker.join(); });
+}
+
+template<typename T>
+void VisitChunks(const std::vector<T>& rows, size_t worker, size_t workers,
+                 const auto& visit) {
+  for (size_t begin = worker * STANDARD_VECTOR_SIZE; begin < rows.size();
+       begin += workers * STANDARD_VECTOR_SIZE) {
+    visit(std::span{rows}.subspan(
+      begin, std::min<size_t>(rows.size() - begin, STANDARD_VECTOR_SIZE)));
+  }
+}
+
+std::vector<duckdb::hash_t> RandomRows(size_t count, size_t distinct,
+                                       Rng& rng) {
+  std::vector<duckdb::hash_t> groups(distinct);
+  absl::c_generate(groups, [&] { return rng(); });
+  std::vector<duckdb::hash_t> rows(count);
+  absl::c_generate(rows, [&] { return groups[rng() % distinct]; });
+  return rows;
+}
+
+template<typename T>
+std::vector<T> Joined(const std::vector<std::vector<T>>& parts) {
+  std::vector<T> all;
+  for (const auto& part : parts) {
+    all.insert(all.end(), part.begin(), part.end());
+  }
+  absl::c_sort(all);
+  return all;
+}
+
+template<typename T>
+std::vector<T> Distinct(std::vector<T> values) {
+  absl::c_sort(values);
+  values.erase(std::ranges::unique(values).begin(), values.end());
+  return values;
+}
+
+TEST(SharedGroupsTest, CountsEachGroupOnce) {
+  constexpr size_t kThreads = 8;
+  Rng rng{11};
+  for (const size_t distinct : {1, 700, 100000}) {
+    SCOPED_TRACE(absl::StrCat("groups ", distinct));
+    const auto rows = RandomRows(400000, distinct, rng);
+    const size_t groups_in_rows = Distinct(rows).size();
+    irs::SharedGroups groups{duckdb::Allocator::DefaultAllocator(),
+                             2 * distinct, kThreads};
+    std::vector<size_t> counts(kThreads);
+    OnThreads(kThreads, [&](size_t worker) {
+      VisitChunks(rows, worker, kThreads, [&](auto chunk) {
+        counts[worker] += groups.CountNew(chunk);
+      });
+    });
+    const size_t count = absl::c_accumulate(counts, size_t{0});
+    EXPECT_LE(count, groups_in_rows);
+    EXPECT_GE(count, groups_in_rows - groups_in_rows / 1000);
+    EXPECT_TRUE(groups.IsOpen());
+  }
+}
+
+TEST(SharedGroupsTest, SelectsEveryRowOfAtLeastAsManyGroupsAsTheLimit) {
+  constexpr size_t kThreads = 6;
+  Rng rng{10};
+  for (const size_t distinct : {3, 700, 20000}) {
+    const auto rows = RandomRows(200000, distinct, rng);
+    irs::containers::FlatHashMap<duckdb::hash_t, size_t> sizes;
+    for (const auto hash : rows) {
+      ++sizes[hash];
+    }
+    for (const size_t limit : {0, 1, 10, 1500, 30000}) {
+      SCOPED_TRACE(absl::StrCat("groups ", distinct, ", limit ", limit));
+      irs::SharedGroups first{duckdb::Allocator::DefaultAllocator(), limit,
+                              kThreads};
+      std::vector<irs::containers::FlatHashMap<duckdb::hash_t, size_t>> found(
+        kThreads);
+      OnThreads(kThreads, [&](size_t worker) {
+        duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+        VisitChunks(rows, worker, kThreads, [&](auto chunk) {
+          const size_t taken = first.Select(chunk, sel);
+          for (size_t i = 0; i != taken; ++i) {
+            ++found[worker][chunk[sel.get_index(i)]];
+          }
+        });
+      });
+      auto& all = found[0];
+      for (size_t worker = 1; worker != kThreads; ++worker) {
+        for (const auto& [hash, count] : found[worker]) {
+          all[hash] += count;
+        }
+      }
+      EXPECT_GE(all.size(), std::min(limit, sizes.size()));
+      EXPECT_LE(all.size(), limit == 0 ? 0 : limit + limit / 100 + 1000);
+      for (const auto& [hash, count] : all) {
+        ASSERT_EQ(sizes[hash], count);
+      }
+    }
+  }
+}
+
+struct Kept {
+  std::vector<int64_t> groups;
+  std::string bound;
+};
+
+Kept KeptGroups(const std::vector<int64_t>& keys, size_t limit, size_t threads,
+                size_t tables, size_t chunks_until_cleared) {
+  auto& context = sdb::test::EngineContext();
+  auto& allocator = duckdb::BufferAllocator::Get(context);
+  const std::vector<LogicalType> types{LogicalType::BIGINT};
+  duckdb::GroupLimit group_limit;
+  group_limit.limit = limit;
+  group_limit.AddColumn(0, duckdb::OrderType::ASCENDING,
+                        duckdb::OrderByNullType::NULLS_LAST);
+  irs::GroupBound bound{allocator, types, group_limit, threads};
+  std::vector<std::vector<int64_t>> kept(tables);
+  const auto fill_table = [&](size_t worker) {
+    duckdb::GroupedAggregateHashTable table{
+      context,
+      allocator,
+      types,
+      {},
+      std::vector<duckdb::AggregateObject>{},
+      duckdb::GroupedAggregateHashTable::GetCapacityForCount(
+        8 * STANDARD_VECTOR_SIZE)};
+    irs::BoundedGroups groups{allocator, bound, types, threads};
+    duckdb::DataChunk chunk;
+    chunk.Initialize(allocator, types);
+    duckdb::DataChunk payload;
+    size_t chunks = 0;
+    VisitChunks(keys, worker, tables, [&](auto rows) {
+      chunk.Reset();
+      absl::c_copy(rows, FlatVector::GetDataMutable<int64_t>(chunk.data[0]));
+      chunk.SetChildCardinality(rows.size());
+      groups.AddTo(table, chunk, payload, {});
+      if (++chunks == chunks_until_cleared) {
+        groups.ForgetTable();
+        table.Abandon();
+        chunks = 0;
+      }
+    });
+    const auto first_key = groups.TakeFirstKey();
+    if (first_key.empty() || !bound.Contains(first_key)) {
+      return;
+    }
+    duckdb::AggregateHTScanState scan;
+    table.InitializeScan(scan);
+    chunk.Reset();
+    while (table.ScanGroups(scan, chunk)) {
+      const auto* const data = FlatVector::GetData<int64_t>(chunk.data[0]);
+      kept[worker].insert(kept[worker].end(), data, data + chunk.size());
+      chunk.Reset();
+    }
+  };
+  if (threads == 1) {
+    for (size_t i = 0; i != tables; ++i) {
+      fill_table(i);
+    }
+  } else {
+    OnThreads(tables, fill_table);
+  }
+  Kept result{.groups = Joined(kept), .bound = {}};
+  bound.boundary.Get(result.bound);
+  return result;
+}
+
+TEST(BoundedGroupsTest, ThreadsKeepTheFirstGroupsAndFewMore) {
+  constexpr size_t kRows = 400000;
+  Rng rng{12};
+  for (const size_t distinct : {kRows, kRows / 8}) {
+    std::vector<int64_t> keys(kRows);
+    for (size_t i = 0; i != kRows; ++i) {
+      keys[i] = static_cast<int64_t>(i % distinct);
+    }
+    absl::c_shuffle(keys, rng);
+    for (const size_t limit : {1, 10, 1000, 5000, 30000}) {
+      for (const auto& [threads, tables] :
+           std::vector<std::pair<int, int>>{{1, 1}, {1, 3}, {2, 2}, {16, 16}}) {
+        for (const size_t chunks_until_cleared : {1000, 3}) {
+          SCOPED_TRACE(absl::StrCat("groups ", distinct, ", limit ", limit,
+                                    ", threads ", threads, ", tables ", tables,
+                                    ", cleared after ", chunks_until_cleared,
+                                    " chunks"));
+          const auto kept =
+            KeptGroups(keys, limit, threads, tables, chunks_until_cleared);
+          EXPECT_FALSE(kept.bound.empty());
+          const auto groups = Distinct(kept.groups);
+          ASSERT_GE(groups.size(), limit);
+          for (size_t i = 0; i != limit; ++i) {
+            ASSERT_EQ(static_cast<int64_t>(i), groups[i]);
+          }
+          if (distinct == kRows && limit <= 1000) {
+            EXPECT_LT(kept.groups.size(), kRows / 4);
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST(BoundedGroupsTest, FirstRowsOfGroupsWithTiesInTheFirstKey) {
+  constexpr size_t kGroups = 6000;
+  auto& context = sdb::test::EngineContext();
+  auto& allocator = duckdb::BufferAllocator::Get(context);
+  const std::vector<LogicalType> types{LogicalType::BIGINT,
+                                       LogicalType::BIGINT};
+  const auto& all = *FlatVector::IncrementalSelectionVector();
+  Rng rng{13};
+  for (const int64_t first_keys : {1, 7, 900}) {
+    std::vector<int64_t> groups(kGroups);
+    absl::c_iota(groups, 0);
+    absl::c_shuffle(groups, rng);
+    auto wanted = groups;
+    absl::c_sort(wanted, [&](int64_t lhs, int64_t rhs) {
+      return std::pair{lhs % first_keys, lhs} <
+             std::pair{rhs % first_keys, rhs};
+    });
+    for (const size_t limit : {1, 40, 1000, 2500}) {
+      SCOPED_TRACE(absl::StrCat("first keys ", first_keys, ", limit ", limit));
+      duckdb::GroupLimit group_limit;
+      group_limit.limit = limit;
+      for (const size_t column : {0, 1}) {
+        group_limit.AddColumn(column, duckdb::OrderType::ASCENDING,
+                              duckdb::OrderByNullType::NULLS_LAST);
+      }
+      irs::GroupBound bound{allocator, types, group_limit, 1};
+      irs::BoundedGroups bounded{allocator, bound, types, 1};
+      duckdb::GroupedAggregateHashTable table{context, allocator, types};
+      duckdb::DataChunk chunk;
+      chunk.Initialize(allocator, types);
+      duckdb::DataChunk payload;
+      VisitChunks(groups, 0, 1, [&](auto rows) {
+        chunk.Reset();
+        auto* const firsts = FlatVector::GetDataMutable<int64_t>(chunk.data[0]);
+        auto* const seconds =
+          FlatVector::GetDataMutable<int64_t>(chunk.data[1]);
+        for (size_t i = 0; i != rows.size(); ++i) {
+          firsts[i] = rows[i] % first_keys;
+          seconds[i] = rows[i];
+        }
+        chunk.SetChildCardinality(rows.size());
+        bounded.AddTo(table, chunk, payload, {});
+      });
+      bounded.TakeFirstKey();
+
+      const auto& collection = *table.GetPartitionedData().GetPartitions()[0];
+      std::vector<duckdb::data_ptr_t> rows(table.Count());
+      rows.resize(table.GroupRows(rows.data(), rows.size()));
+      irs::GroupBoundFilter{allocator, bound}.Keep(collection, rows);
+      EXPECT_LT(rows.size(), table.Count());
+      auto first = irs::FirstRows(allocator, bound, collection, rows);
+      ASSERT_EQ(limit, first.size());
+      std::vector<int64_t> found;
+      for (size_t begin = 0; begin < limit; begin += STANDARD_VECTOR_SIZE) {
+        const size_t count =
+          std::min<size_t>(limit - begin, STANDARD_VECTOR_SIZE);
+        duckdb::Vector locations{LogicalType::POINTER,
+                                 duckdb::data_ptr_cast(&first[begin]), count};
+        duckdb::Vector seconds{LogicalType::BIGINT};
+        collection.Gather(locations, all, count, 1, seconds, all, nullptr);
+        const auto* const data = FlatVector::GetData<int64_t>(seconds);
+        found.insert(found.end(), data, data + count);
+      }
+      EXPECT_TRUE(std::equal(found.begin(), found.end(), wanted.begin()));
+    }
+  }
+}
+
+TEST(BoundedGroupsTest, KeysInTheOrderThatReplacesEveryGroupKept) {
+  constexpr size_t kRows = 300000;
+  std::vector<int64_t> keys(kRows);
+  for (size_t i = 0; i != kRows; ++i) {
+    keys[i] = static_cast<int64_t>(kRows - i / 2);
+  }
+  for (const size_t limit : {1, 100, 5000}) {
+    for (const size_t threads : {1, 4}) {
+      SCOPED_TRACE(absl::StrCat("limit ", limit, ", threads ", threads));
+      const auto kept = KeptGroups(keys, limit, threads, threads, 5);
+      const auto groups = Distinct(kept.groups);
+      ASSERT_GE(groups.size(), limit);
+      for (size_t i = 0; i != limit; ++i) {
+        ASSERT_EQ(static_cast<int64_t>(kRows / 2 + 1 + i), groups[i]);
+      }
+    }
+  }
+}
+
+}  // namespace

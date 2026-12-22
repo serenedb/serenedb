@@ -25,20 +25,17 @@
 #include <vector>
 
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/sorting/key_vectors.hpp"
 #include "iresearch/common/sorting/keyed_rows.hpp"
-#include "iresearch/common/sorting/sort_key_boundary.hpp"
+#include "iresearch/common/sorting/known_rows.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
-#include "iresearch/utils/ordering/sort_keys.hpp"
 
 namespace irs {
 
 class BoundedRows {
  public:
   BoundedRows(duckdb::Allocator& allocator, const KeyedRows& columns,
-              size_t limit, size_t threads, duckdb::SortKeyBoundary& boundary);
+              size_t threads, KnownRows& known);
 
   BoundedRows(const BoundedRows&) = delete;
   BoundedRows& operator=(const BoundedRows&) = delete;
@@ -52,7 +49,7 @@ class BoundedRows {
     DropRows();
     duckdb::DataChunk taken;
     taken.InitializeEmpty(_columns.Types());
-    for (Batch& batch : _batches) {
+    for (auto& batch : _batches) {
       for (size_t at = 0; at < batch.rows.size(); at += STANDARD_VECTOR_SIZE) {
         const size_t count =
           std::min<size_t>(batch.rows.size() - at, STANDARD_VECTOR_SIZE);
@@ -67,25 +64,19 @@ class BoundedRows {
   }
 
  private:
-  struct Batch {
-    std::vector<duckdb::sel_t> rows;
-    std::vector<duckdb::SortKeyBoundary::Quantile> quantiles;
-  };
-
   void SortBatch();
   size_t DropRows();
   void Compact(size_t left);
 
   duckdb::Allocator& _allocator;
   const KeyedRows& _columns;
-  const size_t _limit;
+  KnownRows& _known;
   const size_t _batch_rows;
-  duckdb::SortKeyBoundary& _boundary;
 
   duckdb::DataChunk _rows;
-  KeyVectors _keys;
-  ordering::SortBuffer<ordering::WordRow> _items;
-  std::vector<Batch> _batches;
+  BatchSorter _sorter;
+  std::vector<SortedBatch> _batches;
+  std::vector<KnownRows::Point> _points;
   size_t _sorted = 0;
 };
 

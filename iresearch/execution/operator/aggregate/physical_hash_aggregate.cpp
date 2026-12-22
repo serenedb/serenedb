@@ -329,9 +329,9 @@ void PhysicalHashAggregate::SetMultiScan(GlobalSinkState &state) {
 	}
 }
 
-bool PhysicalHashAggregate::LimitCutsGroups(ClientContext &context, idx_t limit) const {
-	return GroupedAggregateData::LimitCutsGroups(context, limit, children[0].get().estimated_cardinality,
-	                                             estimated_cardinality);
+bool PhysicalHashAggregate::LimitCutsGroups(idx_t limit, idx_t groups_per_limit) const {
+	return GroupedAggregateData::LimitCutsGroups(limit, children[0].get().estimated_cardinality, estimated_cardinality,
+	                                             groups_per_limit);
 }
 
 void PhysicalHashAggregate::FuseTopN(idx_t offset) {

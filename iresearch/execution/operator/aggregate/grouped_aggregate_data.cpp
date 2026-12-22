@@ -1,7 +1,6 @@
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 
 #include "iresearch/common/sorting/ordered_words.hpp"
-#include "iresearch/parallel/task_scheduler.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -31,14 +30,10 @@ bool GroupedAggregateData::CanLimitGroups(const std::vector<std::unique_ptr<Expr
 	return true;
 }
 
-bool GroupedAggregateData::LimitCutsGroups(ClientContext &context, const idx_t limit, const idx_t row_count,
-                                           const idx_t group_count) {
-	if (limit <= STANDARD_VECTOR_SIZE) {
-		return true;
-	}
-	const auto thread_rows = MaxValue<idx_t>(row_count / TaskScheduler::QueryThreads(context), DEFAULT_ROW_GROUP_SIZE);
-	const auto thread_groups = MinValue(MinValue(row_count, thread_rows), group_count);
-	return limit <= MinValue(thread_groups / 2, MAXIMUM_BOUNDED_GROUPS);
+bool GroupedAggregateData::LimitCutsGroups(const idx_t limit, const idx_t row_count, const idx_t group_count,
+                                           const idx_t groups_per_limit) {
+	return limit <= STANDARD_VECTOR_SIZE ||
+	       limit <= MinValue(MinValue(row_count, group_count) / groups_per_limit, MAXIMUM_BOUNDED_GROUPS);
 }
 
 bool GroupedAggregateData::HasNestedKeys(const std::vector<std::unique_ptr<Expression>> &groups) {

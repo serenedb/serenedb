@@ -18,6 +18,8 @@
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/atomic.hpp"
 
+#include <span>
+
 namespace duckdb {
 
 class BlockHandle;
@@ -198,8 +200,7 @@ public:
 	                                               const std::vector<idx_t> &filter);
 	optional_idx TryAddConstantGroups(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter);
 	void SliceNewGroups(DataChunk &result, idx_t new_group_count);
-	void RecordNewGroupRows();
-	const data_ptr_t *NewGroupRows() const;
+	void CopyNewGroupHashes(std::span<hash_t> result) const;
 
 	//! Fetch the aggregates for specific groups from the HT and place them in the result
 	void FetchAggregates(DataChunk &groups, DataChunk &result);
@@ -362,7 +363,6 @@ private:
 		SelectionVector new_groups;
 		optional_ptr<DataChunk> created_from;
 		optional_ptr<const SelectionVector> created;
-		std::unique_ptr<data_ptr_t[]> new_group_rows;
 		AggregateDictionaryState dict_state;
 
 		validity_t run_bits[ValidityMask::STANDARD_ENTRY_COUNT];

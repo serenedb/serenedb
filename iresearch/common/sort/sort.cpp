@@ -40,6 +40,7 @@ public:
 
 	irs::RowSorter sorter;
 	std::optional<SortKeyBoundary> boundary;
+	std::optional<irs::KnownRows> known;
 };
 
 class SortLocalSinkState : public LocalSinkState {
@@ -52,9 +53,9 @@ public:
 	}
 
 	struct Bounded {
-		Bounded(ClientContext &context, const irs::KeyedRows &columns, idx_t limit, SortKeyBoundary &boundary)
+		Bounded(ClientContext &context, const irs::KeyedRows &columns, irs::KnownRows &known)
 		    : filter(BufferAllocator::Get(context), columns.OrderTypes(), columns.OrderModifiers()),
-		      rows(BufferAllocator::Get(context), columns, limit, TaskScheduler::QueryThreads(context), boundary) {
+		      rows(BufferAllocator::Get(context), columns, TaskScheduler::QueryThreads(context), known) {
 		}
 
 		SortKeyBoundaryFilter filter;
@@ -80,6 +81,7 @@ std::unique_ptr<GlobalSinkState> Sort::GetGlobalSinkState(ClientContext &context
 			top->filter->Reset();
 		}
 		gstate->boundary.emplace(rows.OrderTypes()[0], rows.OrderModifiers()[0], top->filter);
+		gstate->known.emplace(top->offset + top->limit, *gstate->boundary);
 	}
 	return gstate;
 }
@@ -97,7 +99,7 @@ SinkResultType Sort::Sink(ExecutionContext &context, DataChunk &chunk, OperatorS
 	if (!lstate.sorted) {
 		lstate.sorted.emplace(gstate.sorter);
 		if (top) {
-			lstate.bounded.emplace(context.client, rows, top->offset + top->limit, *gstate.boundary);
+			lstate.bounded.emplace(context.client, rows, *gstate.known);
 		}
 	}
 	lstate.order_values.Reset();

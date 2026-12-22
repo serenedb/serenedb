@@ -32,7 +32,7 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/sorting/key_vectors.hpp"
 #include "iresearch/common/sorting/keyed_rows.hpp"
-#include "iresearch/common/sorting/sort_key_boundary.hpp"
+#include "iresearch/common/sorting/known_rows.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
@@ -42,8 +42,8 @@ namespace irs {
 
 class TopNRows {
  public:
-  TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns, size_t limit,
-           duckdb::SortKeyBoundary& boundary);
+  TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns,
+           size_t threads, KnownRows& known);
 
   TopNRows(const TopNRows&) = delete;
   TopNRows& operator=(const TopNRows&) = delete;
@@ -55,29 +55,24 @@ class TopNRows {
   std::vector<duckdb::sel_t> Sort();
   void Clear();
 
-  size_t Size() const { return _best.size(); }
   duckdb::DataChunk& Rows() { return _rows; }
-
-  template<typename Visit>
-  void VisitRows(Visit visit) const {
-    for (const ordering::WordRow& row : _best) {
-      visit(row.row);
-    }
-  }
 
  private:
   using WordRow = ordering::WordRow;
 
   void SetKeys(KeyVectors& keys, const duckdb::DataChunk& rows) const;
   void Append(const duckdb::DataChunk& source, std::span<const WordRow> added);
+  void Share();
   void DropCutRows();
   bool IsBefore(const WordRow& row, const TopNRows& other,
                 const WordRow& other_row) const;
 
   duckdb::Allocator& _allocator;
   const KeyedRows& _columns;
+  KnownRows& _known;
   const size_t _limit;
-  duckdb::SortKeyBoundary& _boundary;
+  const bool _shares;
+  const size_t _batch_rows;
 
   duckdb::DataChunk _input;
   KeyVectors _input_keys;
@@ -88,6 +83,10 @@ class TopNRows {
   KeyVectors _keys;
   std::vector<WordRow> _best;
   size_t _next_cut;
+
+  BatchSorter _sorter;
+  std::vector<KnownRows::Point> _points;
+  size_t _shared = 0;
 };
 
 template<typename Run>

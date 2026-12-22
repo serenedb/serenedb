@@ -31,16 +31,19 @@
 namespace irs {
 
 TopNRows::TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns,
-                   size_t limit, duckdb::SortKeyBoundary& boundary)
+                   size_t threads, KnownRows& known)
   : _allocator{allocator},
     _columns{columns},
-    _limit{limit},
-    _boundary{boundary},
+    _known{known},
+    _limit{known.Limit()},
+    _shares{threads > 1},
+    _batch_rows{BatchRows(_limit, threads, 32, STANDARD_VECTOR_SIZE)},
     _input_keys{columns.KeyTypes(), columns.KeyModifiers(),
                 columns.KeyRanges()},
     _keys{columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()},
-    _next_cut{limit} {
-  SDB_ASSERT(limit != 0);
+    _next_cut{_limit},
+    _sorter{columns, _limit, MostCountedRows(_limit, threads)} {
+  SDB_ASSERT(_limit != 0);
   columns.Initialize(allocator, _input);
 }
 
@@ -66,6 +69,13 @@ void TopNRows::Add(const duckdb::DataChunk& input,
     added = added.first(_limit);
   }
   Append(_input, added);
+  const bool is_full = _best.size() >= _next_cut;
+  if (_shares && (is_full || _rows.size() - _shared >= _batch_rows)) {
+    Share();
+  }
+  if (is_full) {
+    Cut();
+  }
 }
 
 void TopNRows::Append(const duckdb::DataChunk& source,
@@ -81,9 +91,13 @@ void TopNRows::Append(const duckdb::DataChunk& source,
   _rows.Append(source, _added_sel, added.size(),
                duckdb::VectorAppendMode::ALLOW_RESIZE);
   SetKeys(_keys, _rows);
-  if (_best.size() >= _next_cut) {
-    Cut();
-  }
+}
+
+void TopNRows::Share() {
+  const auto batch = _sorter.Sort(_rows, _shared);
+  batch.AddPoints(_points, &std::span<const duckdb::sel_t>::size);
+  _known.Add(_points);
+  _shared = _rows.size();
 }
 
 void TopNRows::Cut() {
@@ -95,7 +109,7 @@ void TopNRows::Cut() {
   _best.resize(_limit);
   _next_cut = _limit + _limit / 8 + 1;
   const std::string last = _columns.SortKeyOf(_rows, _best.back().row);
-  _boundary.Update(duckdb::string_t{last});
+  _known.Boundary().Update(duckdb::string_t{last});
   if (_rows.size() >= 2 * _limit + STANDARD_VECTOR_SIZE) {
     DropCutRows();
   }
@@ -113,6 +127,7 @@ void TopNRows::DropCutRows() {
   rows.Append(_rows, kept, _best.size());
   _rows.Move(rows);
   SetKeys(_keys, _rows);
+  _shared = _rows.size();
 }
 
 bool TopNRows::IsBefore(const WordRow& row, const TopNRows& other,
@@ -148,7 +163,7 @@ std::vector<duckdb::sel_t> TopNRows::Sort() {
   Cut();
   ordering::RadixSortInPlace(std::span{_best}, _keys.SortKeys());
   size_t size = _best.size();
-  if (std::string last; _boundary.Get(last)) {
+  if (std::string last; _known.Boundary().Get(last)) {
     size = PartitionIndex(0, size, [&](size_t i) {
       return _columns.SortKeyOf(_rows, _best[i].row) <= last;
     });
@@ -165,6 +180,7 @@ void TopNRows::Clear() {
   _best.clear();
   _rows.Destroy();
   _next_cut = _limit;
+  _shared = 0;
 }
 
 }  // namespace irs

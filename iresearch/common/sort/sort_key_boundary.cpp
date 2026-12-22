@@ -7,7 +7,7 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/utils/string.hpp"
 
-#include <absl/algorithm/container.h>
+#include <algorithm>
 
 namespace duckdb {
 
@@ -24,64 +24,33 @@ bool SortKeyBoundary::Get(std::string &result) const {
 	return is_set;
 }
 
-bool SortKeyBoundary::Update(string_t new_key) {
+void SortKeyBoundary::Update(string_t new_key) {
 	const auto prefix = irs::HeadAt(irs::ViewCast<irs::byte_type>(new_key.AsView()), 0);
 	if (prefix > key_prefix.load(std::memory_order_relaxed)) {
-		return false;
+		return;
 	}
 	Value value;
 	{
 		const absl::MutexLock guard {lock};
 		if (is_set && !(new_key < string_t(key))) {
-			return false;
+			return;
 		}
 		key = new_key.GetString();
 		is_set = true;
 		key_prefix.store(prefix, std::memory_order_relaxed);
 		version.store(version.load(std::memory_order_relaxed) + 1, std::memory_order_release);
 		if (!dynamic_filter) {
-			return true;
+			return;
 		}
 		FlatVector::ValidityMutable(first_value).SetAllValid(1);
 		CreateSortKeyHelpers::DecodeSortKey(new_key, first_value, 0, first_modifiers);
 		value = first_value.GetValue(0);
 		if (value.IsNull() || (!dynamic_value.IsNull() && ValueOperations::NotDistinctFrom(value, dynamic_value))) {
-			return true;
+			return;
 		}
 		dynamic_value = value;
 	}
 	dynamic_filter->SetValue(std::move(value));
-	return true;
-}
-
-void SortKeyBoundary::Contribute(std::span<const Quantile> quantiles, idx_t limit) {
-	std::string bound;
-	{
-		const absl::MutexLock guard {lock};
-		idx_t counted = 0;
-		for (const auto &quantile : quantiles) {
-			if (is_set && !(quantile.key < key)) {
-				break;
-			}
-			const auto rows = quantile.row + 1 - counted;
-			points.push_back({quantile.key, rows});
-			known_rows += rows;
-			counted += rows;
-		}
-		if (known_rows < (is_set ? limit + limit / 4 : limit)) {
-			return;
-		}
-		absl::c_sort(points, [](const Point &l, const Point &r) { return l.key < r.key; });
-		idx_t rows = 0;
-		const auto last = absl::c_find_if(points, [&](const Point &point) {
-			rows += point.rows;
-			return rows >= limit;
-		});
-		bound = last->key;
-		points.erase(last + 1, points.end());
-		known_rows = rows;
-	}
-	Update(string_t(bound));
 }
 
 void SortKeyBoundary::Reset() {
@@ -89,8 +58,6 @@ void SortKeyBoundary::Reset() {
 	key.clear();
 	is_set = false;
 	key_prefix.store(~uint64_t(0), std::memory_order_relaxed);
-	points.clear();
-	known_rows = 0;
 	dynamic_value = Value();
 	version.store(version.load(std::memory_order_relaxed) + 1, std::memory_order_release);
 	if (dynamic_filter) {

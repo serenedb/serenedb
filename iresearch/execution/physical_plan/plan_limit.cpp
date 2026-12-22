@@ -92,14 +92,15 @@ static bool CanUseLimitedDistinct(const PhysicalHashAggregate &hash_aggregate) {
 	return true;
 }
 
-static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx_t limit) {
+static void TrySetGroupLimit(PhysicalOperator &plan, idx_t limit) {
 	auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
 	if (!aggregate) {
 		return;
 	}
 	auto &data = aggregate->grouped_aggregate_data;
 	auto &group_limit = data.group_limit;
-	if (!group_limit.limit.IsValid() && !aggregate->LimitCutsGroups(context, limit)) {
+	if (!group_limit.limit.IsValid() &&
+	    !aggregate->LimitCutsGroups(limit, GroupedAggregateData::GROUPS_PER_LIMIT)) {
 		return;
 	}
 	group_limit.limit = limit;
@@ -186,7 +187,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalLimit &op) {
 		if (limited_plan) {
 			limit_child = limited_plan;
 		} else {
-			TrySetGroupLimit(context, plan, total_limit.GetIndex());
+			TrySetGroupLimit(plan, total_limit.GetIndex());
 		}
 	}
 

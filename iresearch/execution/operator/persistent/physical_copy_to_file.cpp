@@ -3144,9 +3144,7 @@ std::unique_ptr<ColumnDataCollection> PartitionedCopy::SortPartitionCollection(E
 		}
 
 		sort_strategy->SortColumnData(execution_context, group_idx, finalize_input);
-		while (sort_strategy->MaterializeColumnData(execution_context, group_idx, source_input) ==
-		       SourceResultType::HAVE_MORE_OUTPUT) {
-		}
+		sort_strategy->MaterializeColumnData(execution_context, group_idx, source_input);
 
 		auto result = sort_strategy->GetColumnData(group_idx, source_input);
 		if (!result || result->Count() != collection->Count()) {

@@ -287,8 +287,6 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
 };
 
 struct SortedAggregateFunction {
-	using Arenas = std::vector<std::unique_ptr<ArenaAllocator>>;
-
 	static LogicalType GetElementType(AggregateInputData &aggr_input_data) {
 		return aggr_input_data.bind_data->Cast<SortedAggregateBindData>().buffered_struct_type;
 	}
@@ -379,7 +377,7 @@ struct SortedAggregateFunction {
 	}
 
 	static void UpdateInParts(SortedAggregateFinalizeState &finalize_state, AggregateInputData &inner_input,
-	                          const LinkedList &group, const data_ptr_t state, Arenas &arenas) {
+	                          const LinkedList &group, const data_ptr_t state) {
 		const auto &order_bind = finalize_state.order_bind;
 		const auto &inner = order_bind.function;
 		const auto &callbacks = inner.GetCallbacks();
@@ -406,7 +404,8 @@ struct SortedAggregateFunction {
 
 		constexpr auto ROWS_AT_ONCE = SortedAggregateFinalizeState::ROWS_AT_ONCE;
 		const auto parts = (group.total_capacity + ROWS_AT_ONCE - 1) / ROWS_AT_ONCE;
-		const auto first_arena = arenas.size();
+		std::vector<std::unique_ptr<ArenaAllocator>> arenas;
+		arenas.reserve(parts);
 		std::vector<data_t> states(parts * finalize_state.state_size);
 		Vector sources(LogicalType::POINTER, parts);
 		Vector targets(LogicalType::POINTER, parts);
@@ -430,10 +429,13 @@ struct SortedAggregateFunction {
 		};
 		sort.Read(ROWS_AT_ONCE, [&](const idx_t row, DataChunk &rows) {
 			const auto part = row / ROWS_AT_ONCE;
-			AggregateInputData part_input(inner, order_bind.bind_info.get(), *arenas[first_arena + part]);
+			AggregateInputData part_input(inner, order_bind.bind_info.get(), *arenas[part]);
 			AggregateRuns::Update(inner, rows, part_input, source[part]);
 		});
 		callbacks.GetStateCombineCallback()(sources, targets, combine_input, parts);
+		for (const auto &arena : arenas) {
+			arena->Move(inner_input.allocator);
+		}
 	}
 
 	static void Finalize(Vector &states, AggregateFinalizeInputData &finalize_input_data, Vector &result, idx_t count,
@@ -459,7 +461,6 @@ struct SortedAggregateFunction {
 		FlatVector::SetSize(inner_pointers, count_t(count));
 		AggregateStateInput state_input(inner, inner_bind);
 		callbacks.GetStateInitCallback()(state_input, pointers, count);
-		Arenas arenas;
 		absl::Cleanup destroy = [&, destructor = callbacks.GetStateDestructorCallback()] {
 			if (destructor) {
 				inner_pointers.SetVectorType(VectorType::FLAT_VECTOR);
@@ -477,7 +478,7 @@ struct SortedAggregateFunction {
 		for (idx_t begin = 0; begin < count;) {
 			if (callbacks.HasStateCombineCallback() &&
 			    groups[begin]->total_capacity >= SortedAggregateFinalizeState::ROWS_IN_PARTS) {
-				UpdateInParts(finalize_state, inner_input, *groups[begin], pointers[begin], arenas);
+				UpdateInParts(finalize_state, inner_input, *groups[begin], pointers[begin]);
 				++begin;
 				continue;
 			}

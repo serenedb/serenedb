@@ -17,7 +17,7 @@ up	down	reversed
 t	t	t
 
 query
-SELECT list_grade_up(numbers) = list_transform(range(300007), v -> (v * 236399) % 300007 + 1) AS places FROM long_lists;
+SELECT list_grade_up(numbers) = list_transform(range(300007), lambda v: (v * 236399) % 300007 + 1) AS places FROM long_lists;
 ----
 places
 t
@@ -31,14 +31,14 @@ long_texts	inlined_texts
 t	t
 
 query
-SELECT nulls, len(sorted) AS size, len(list_filter(sorted[1:30001], v -> v IS NOT NULL)) AS among_nulls, sorted[30002:] = present AS rest
-FROM (SELECT nulls, list_sort(some_nulls, 'ASC', nulls) AS sorted FROM long_lists, (VALUES ('NULLS FIRST')) o(nulls)) q, (SELECT list(v ORDER BY v) AS present FROM elements WHERE i % 10 <> 0) p;
+SELECT len(sorted) AS size, len(list_filter(sorted[1:30001], lambda v: v IS NOT NULL)) AS among_nulls, sorted[30002:] = present AS rest
+FROM (SELECT list_sort(some_nulls, 'ASC', 'NULLS FIRST') AS sorted FROM long_lists) q, (SELECT list(v ORDER BY v) AS present FROM elements WHERE i % 10 <> 0) p;
 ----
-nulls	size	among_nulls	rest
-NULLS FIRST	300007	0	t
+size	among_nulls	rest
+300007	0	t
 
 query
-SELECT len(sorted) AS size, len(list_filter(sorted[270007:], v -> v IS NOT NULL)) AS among_nulls, sorted[1:270006] = present AS rest
+SELECT len(sorted) AS size, len(list_filter(sorted[270007:], lambda v: v IS NOT NULL)) AS among_nulls, sorted[1:270006] = present AS rest
 FROM (SELECT list_sort(some_nulls, 'DESC', 'NULLS LAST') AS sorted FROM long_lists) q, (SELECT list(v ORDER BY v DESC) AS present FROM elements WHERE i % 10 <> 0) p;
 ----
 size	among_nulls	rest

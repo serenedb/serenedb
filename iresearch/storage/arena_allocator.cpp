@@ -155,11 +155,18 @@ void ArenaAllocator::Destroy() {
 }
 
 void ArenaAllocator::Move(ArenaAllocator &other) {
-	D_ASSERT(!other.head);
+	if (!head) {
+		return;
+	}
+	if (other.head) {
+		head->prev = other.tail;
+		other.tail->next = std::move(head);
+	} else {
+		other.head = std::move(head);
+		other.initial_capacity = initial_capacity;
+	}
 	other.tail = tail;
-	other.head = std::move(head);
-	other.initial_capacity = initial_capacity;
-	other.allocated_size = allocated_size;
+	other.allocated_size += allocated_size;
 	Destroy();
 }
 

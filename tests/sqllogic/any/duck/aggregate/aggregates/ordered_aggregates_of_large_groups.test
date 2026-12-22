@@ -17,10 +17,17 @@ first	last	none	sum
 0	399999	NULL	80003400036
 
 query
-SELECT list(i ORDER BY v) = (SELECT list(i) FROM (SELECT i FROM numbers ORDER BY v) q) AS other_column, list(CASE WHEN v % 3 <> 0 THEN v END ORDER BY v)[1:7] AS with_nulls FROM numbers;
+SELECT list_transform(list(i ORDER BY v), lambda i: (i * 7919) % 400009) = range(400009) AS other_column, list(CASE WHEN v % 3 <> 0 THEN v END ORDER BY v)[1:7] AS with_nulls FROM numbers;
 ----
 other_column	with_nulls
 t	{NULL,1,2,NULL,4,5,NULL}
+
+query
+SELECT count(*) AS texts, count(*) FILTER (WHERE text <> 'a text that is not inlined ' || v) AS broken
+FROM (SELECT unnest(list('a text that is not inlined ' || v ORDER BY i)) AS text, unnest(list(v ORDER BY i)) AS v FROM numbers) q;
+----
+texts	broken
+400009	0
 
 query
 SELECT g, count(*) AS rows, list(v ORDER BY v DESC)[1:3] AS greatest, last(v ORDER BY v) AS last

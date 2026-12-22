@@ -198,6 +198,8 @@ struct TableFunctionMultiFileData : public TableFunctionData {
 		return !options.expected_names.empty();
 	}
 
+	static const FunctionData *FileBindData(const MultiFileBindData &bind_data);
+
 	std::unique_ptr<FunctionData> Copy() const override {
 		auto result = std::make_unique<TableFunctionMultiFileData>();
 		result->options = options;

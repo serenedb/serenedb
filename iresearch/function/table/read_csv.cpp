@@ -140,6 +140,21 @@ static std::unique_ptr<FunctionData> CSVReaderDeserialize(Deserializer &deserial
 	// return bind_data;
 }
 
+static bool ColumnTypeWasSpecified(const MultiFileBindData &bind_data, idx_t idx) {
+	const auto *file_bind_data = TableFunctionMultiFileData::FileBindData(bind_data);
+	if (!file_bind_data) {
+		return false;
+	}
+	auto &options = file_bind_data->Cast<ReadCSVData>().options;
+	if (options.columns_set) {
+		return true;
+	}
+	if (options.sql_types_per_column.empty()) {
+		return idx < options.sql_type_list.size();
+	}
+	return options.sql_types_per_column.contains(bind_data.columns[idx].name);
+}
+
 static bool PushdownProjectionExpression(ClientContext &context, const TableFunctionProjectionExpressionInput &input) {
 	if (!BoundCastExpression::IsCast(input.expr)) {
 		return false;
@@ -158,6 +173,9 @@ static bool PushdownProjectionExpression(ClientContext &context, const TableFunc
 		}
 	}
 	if (bind_data.reader_bind.filename_idx.IsValid() && bind_data.reader_bind.filename_idx.GetIndex() == idx) {
+		return false;
+	}
+	if (ColumnTypeWasSpecified(bind_data, idx)) {
 		return false;
 	}
 	bind_data.types[idx] = target_type;

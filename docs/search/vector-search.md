@@ -129,11 +129,13 @@ A quantized score is an *estimate*. [`sdb_ann_rescore_width`](./visibility-and-m
 - A larger value re-scores more candidates and misses fewer: a neighbour sitting exactly at the `k`-th score is missed with the probability that a normal error exceeds that many standard deviations, about 2% at `2` and 0.1% at `3`. Neighbours further above the `k`-th score are missed less often. These rates hold where a code's error estimate is close; for `bq` it is loose, and its default width found 0.84 and 0.77 of the 10 nearest rows on the [test data](./vector-tuning.md#rescoring) of an `hnsw` index, 0.98 at a width of `10`.
 - It does not widen the search: [`sdb_hnsw_ef_search`](./visibility-and-maintenance.md#session-settings) and [`sdb_ivf_search_nprobe`](./visibility-and-maintenance.md#session-settings) decide which candidates there are to re-score.
 
-## HNSW {#hnsw}
+## HNSW index: create and tune it {#hnsw}
 
-`hnsw (...)` builds a **navigable small-world graph** instead of coarse clusters. Every vector is a node; each node keeps up to `m` neighbours per layer (`2m` on the bottom one), and a query descends the layers greedily, keeping a beam of the `sdb_hnsw_ef_search` best candidates it has seen. Where IVF narrows the search by *partitioning* the vectors, HNSW narrows it by *navigating* between them, which is usually the better trade at high recall. It takes the same `metric` and is queried the same way, with the distance operator that matches the metric:
+`hnsw (...)` builds a **navigable small-world graph** instead of coarse clusters. Every vector is a node; each node keeps up to `m` neighbours per layer (`2m` on the bottom one), and a query descends the layers greedily, keeping a beam of the `sdb_hnsw_ef_search` best candidates it has seen. Where IVF narrows the search by *partitioning* the vectors, HNSW narrows it by *navigating* between them, which is usually the better trade at high recall. It takes the same `metric` and is queried the same way, with the distance operator that matches the metric. This index sets `m` and `ef_construction` to their defaults, and the query returns the two rows nearest to the origin with their L2 distances:
 
 <SqlLogicTest id="search/vector-search/hnsw" />
+
+The index takes these options:
 
 | Parameter | Description |
 |---|---|
@@ -145,6 +147,14 @@ A quantized score is an *estimate*. [`sdb_ann_rescore_width`](./visibility-and-m
 | `nb_bits` | Bits per dimension for `quant = 'tq'`, `1` to `5` or `1.5`, default `3`; for `quant = 'bq'`, `1`, `1.5` or `2`, default `1`; for `quant = 'osq'`, `1`, `2`, `4`, `7` or `8`, default `1`; extra magnitude bits for `quant = 'rabitq'`, `1` to `9`, default `1` |
 | `query_bits` | Query encoding for `quant = 'bq'` and `quant = 'osq'` -- see the `ivf` table above |
 | `compression` | Whether the stored vectors are compressed. Default `true` |
+
+One session setting tunes the search and needs no new build:
+
+| Setting | Description |
+|---|---|
+| [`sdb_hnsw_ef_search`](./visibility-and-maintenance.md#session-settings) | Beam width of each segment's kNN search. Default `-1`: the index's `ef_construction` or the query's `LIMIT`, whichever is larger. Higher = better recall and slower queries. Set it for a session (`SET sdb_hnsw_ef_search = 100;`) or for one transaction with `SET LOCAL` |
+
+To measure recall on your data and choose `sdb_hnsw_ef_search`, `ef_construction` and `m`, with measured recall and query times, see [Raise the recall of an HNSW index](./vector-tuning.md#hnsw-ef-search).
 
 A graph walk reads a great many candidate vectors, so the smaller code pays for itself, and [re-scoring](#rescoring) restores the recall it costs.
 

@@ -83,7 +83,8 @@ statement ok
 CREATE TABLE hnsw_vectors (id INTEGER, emb FLOAT[3]);
 
 statement ok
-CREATE INDEX hnsw_index ON hnsw_vectors USING inverted (id, emb hnsw (metric = 'l2'));
+CREATE INDEX hnsw_index ON hnsw_vectors
+    USING inverted (id, emb hnsw (metric = 'l2', m = 32, ef_construction = 200));
 
 statement ok
 INSERT INTO hnsw_vectors VALUES
@@ -93,8 +94,11 @@ INSERT INTO hnsw_vectors VALUES
     (4, [50, 50, 100]::FLOAT[3]);
 
 query
-SELECT id FROM hnsw_index ORDER BY emb <-> [0, 0, 0]::FLOAT[3] LIMIT 2;
+SELECT id, emb <-> [0, 0, 0]::FLOAT[3] AS distance
+FROM hnsw_index
+ORDER BY emb <-> [0, 0, 0]::FLOAT[3]
+LIMIT 2;
 ----
-id
-3
-2
+id	distance
+3	75
+2	86.60254

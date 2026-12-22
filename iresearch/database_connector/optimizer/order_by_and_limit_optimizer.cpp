@@ -93,23 +93,18 @@ static bool CompoundContainsDivergent(const LogicalType &type) {
 	}
 }
 
-static bool LimitFoldUnsafe(const OrderByAndLimitOptimizer::Config &config, const LogicalGet &get) {
-	// Postgres filter pushdown is exact-or-error: every required filter runs in
-	// the remote statement, WHERE before LIMIT, so folding is always safe. Other
-	// engines' comparison semantics (ClickHouse: NaN, Enum ordinals, literals
-	// parsed in the server time zone) force connectors to keep some required
-	// filters local and re-apply them AFTER the fetch -- a folded LIMIT would
-	// truncate the stream before that re-check and drop qualifying rows.
-	// Optional (advisory) filters never change the row set and do not block.
-	if (config.dialect == query::Dialect::Postgres) {
-		return false;
-	}
+static bool FiltersRunRemotely(LogicalGet &get) {
+	const auto decides = get.function.supports_pushdown_filter;
 	for (auto &entry : get.table_filters) {
-		if (!ExpressionFilter::IsOptionalFilter(entry.Filter())) {
-			return true;
+		if (ExpressionFilter::IsOptionalFilter(entry.Filter())) {
+			continue;
+		}
+		const auto column_id = get.GetColumnIndex(entry.GetIndex()).GetPrimaryIndex();
+		if (!decides || decides(*get.bind_data, column_id, entry.Filter()) != TableFilterPushdown::BeforeLimit) {
+			return false;
 		}
 	}
-	return false;
+	return true;
 }
 
 static std::string TryBuildOrderByClause(const OrderByAndLimitOptimizer::Config &config, std::vector<BoundOrderByNode> &orders,
@@ -321,7 +316,7 @@ void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &
 		LogicalGet *get = nullptr;
 		dbconnector::BindData *bind_data = nullptr;
 		if (OptimizerUtil::FindExtensionGet(config.table_scan_name, *op->children[0], get, bind_data) &&
-		    !LimitFoldUnsafe(config, *get)) {
+		    FiltersRunRemotely(*get)) {
 			std::string order_clause = TryBuildOrderByClause(config, topn.orders, *op->children[0], *get);
 			if (!order_clause.empty()) {
 				auto &order_by_and_limit_bind_data = bind_data->GetOrderByAndLimitBindData();
@@ -365,7 +360,7 @@ void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &
 		LogicalGet *get = nullptr;
 		dbconnector::BindData *bind_data = nullptr;
 		if (!OptimizerUtil::FindExtensionGet(config.table_scan_name, *op->children[0], get, bind_data) ||
-		    LimitFoldUnsafe(config, *get)) {
+		    !FiltersRunRemotely(*get)) {
 			return;
 		}
 		switch (limit.limit_val.Type()) {

@@ -114,9 +114,9 @@ bool HasDegenerateFrame(ClientContext &client, BoundWindowExpression &wexpr) {
 	WindowBoundsSet bounds;
 	wfunc.GetBoundsCallback()(bounds, wexpr);
 
-	//	Partition-only functions can only use case iv
-	const auto part_bounds = bounds.count(WindowBounds::PARTITION_BEGIN) + bounds.count(WindowBounds::PARTITION_END);
-	if (part_bounds == bounds.size()) {
+	//	Functions that ignore the frame can only use case iv
+	const bool uses_frame = bounds.count(WindowBounds::FRAME_BEGIN) || bounds.count(WindowBounds::FRAME_END);
+	if (!uses_frame || wfunc.window_enum == ExpressionType::WINDOW_FILL) {
 		return case_iv;
 	}
 

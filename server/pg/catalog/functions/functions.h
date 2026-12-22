@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <algorithm>
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/execution/expression_executor_state.hpp>
@@ -35,7 +34,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "pg/catalog/utils/session.h"
 
@@ -83,45 +81,6 @@ inline const Session& SessionOf(duckdb::ExpressionState& state) {
   return duckdb::ExecuteFunctionState::GetFunctionState(state)
     ->Cast<SessionState>()
     .session;
-}
-
-template<typename Row>
-struct RowsState final : duckdb::LocalTableFunctionState {
-  std::vector<Row> rows;
-  size_t next = 0;
-  bool loaded = false;
-};
-
-template<typename Row>
-std::unique_ptr<duckdb::LocalTableFunctionState> InitRows(
-  duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
-  duckdb::GlobalTableFunctionState*) {
-  return std::make_unique<RowsState<Row>>();
-}
-
-template<typename Row, auto Load, auto Write>
-duckdb::OperatorResultType RowsInOut(duckdb::ExecutionContext& context,
-                                     duckdb::TableFunctionInput& data,
-                                     duckdb::DataChunk& input,
-                                     duckdb::DataChunk& output) {
-  auto& state = data.local_state->Cast<RowsState<Row>>();
-  if (!state.loaded) {
-    state.rows.clear();
-    state.next = 0;
-    state.loaded = true;
-    Load(context.client, input, state.rows);
-  }
-  if (state.next == state.rows.size()) {
-    state.loaded = false;
-    output.SetCardinalityUnsafe(0);
-    return duckdb::OperatorResultType::NEED_MORE_INPUT;
-  }
-  const auto count =
-    std::min<size_t>(state.rows.size() - state.next, STANDARD_VECTOR_SIZE);
-  Write(std::span<const Row>{state.rows}.subspan(state.next, count), output);
-  state.next += count;
-  output.SetCardinalityUnsafe(count);
-  return duckdb::OperatorResultType::HAVE_MORE_OUTPUT;
 }
 
 void RegisterAclFunctions(duckdb::BuiltinFunctions& loader);

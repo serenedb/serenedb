@@ -23,7 +23,9 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <cmath>
+#include <functional>
 #include <iresearch/catalog/catalog.hpp>
 #include <iresearch/catalog/catalog_entry/database_entry.hpp>
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
@@ -50,7 +52,7 @@
 #include <iresearch/execution/operator/helper/physical_reset.hpp>
 #include <iresearch/execution/operator/helper/physical_set.hpp>
 #include <iresearch/function/create_sort_key.hpp>
-#include <iresearch/function/table_function.hpp>
+#include <iresearch/function/table/listing_function.hpp>
 #include <iresearch/icu/datetime/timezone.hpp>
 #include <iresearch/icu/text/text_data.hpp>
 #include <iresearch/inet/inet_ipaddress.hpp>
@@ -78,9 +80,9 @@
 #include <iresearch/utils/utf8_utils.hpp>
 #include <iterator>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1079,13 +1081,9 @@ void SettingsGetFlagsFunction(duckdb::DataChunk& args,
   }
 }
 
-std::unique_ptr<duckdb::FunctionData> TablespaceDatabasesBind(
-  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  std::vector<duckdb::LogicalType>& types, std::vector<Identifier>& names) {
-  names.emplace_back("pg_tablespace_databases");
-  types.emplace_back(OID());
-  return std::make_unique<duckdb::TableFunctionData>();
-}
+constexpr std::tuple kTablespaceDatabaseColumns{
+  duckdb::Col{"pg_tablespace_databases", std::identity{}, OID},
+};
 
 void LoadTablespaceDatabases(duckdb::ClientContext& context,
                              duckdb::DataChunk& input,
@@ -1131,15 +1129,6 @@ void LoadTablespaceDatabases(duckdb::ClientContext& context,
                 : absl::StrCat(oid.GetValue(), " is not a tablespace OID"))));
   }
   absl::c_sort(rows);
-}
-
-void WriteTablespaceDatabases(std::span<const int64_t> rows,
-                              duckdb::DataChunk& output) {
-  auto writer =
-    duckdb::FlatVector::Writer<int64_t>(output.data[0], rows.size());
-  for (const auto oid : rows) {
-    writer.WriteValue(oid);
-  }
 }
 
 void ReferenceVersion(duckdb::Vector& result, duckdb::idx_t count,
@@ -1605,46 +1594,27 @@ std::unique_ptr<duckdb::Expression> BindStatisticsNotRestored(
     duckdb::Value::BOOLEAN(false));
 }
 
-struct AbbreviationsState : duckdb::GlobalTableFunctionState {
-  int64_t now_millis = 0;
-  size_t next = 0;
+struct Abbreviation {
+  std::string_view name;
+  duckdb::interval_t utc_offset;
+  bool is_dst;
 };
 
-std::unique_ptr<duckdb::FunctionData> AbbreviationsBind(
-  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  std::vector<duckdb::LogicalType>& types,
-  std::vector<duckdb::Identifier>& names) {
-  names.emplace_back("abbrev");
-  types.emplace_back(duckdb::LogicalType::VARCHAR);
-  names.emplace_back("utc_offset");
-  types.emplace_back(duckdb::LogicalType::INTERVAL);
-  names.emplace_back("is_dst");
-  types.emplace_back(duckdb::LogicalType::BOOLEAN);
-  return std::make_unique<duckdb::TableFunctionData>();
-}
+constexpr std::tuple kAbbreviationColumns{
+  duckdb::Col{"abbrev", &Abbreviation::name},
+  duckdb::Col{"utc_offset", &Abbreviation::utc_offset},
+  duckdb::Col{"is_dst", &Abbreviation::is_dst},
+};
 
-std::unique_ptr<duckdb::GlobalTableFunctionState> AbbreviationsInit(
+duckdb::ListedRows<Abbreviation> ListAbbreviations(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput&) {
-  auto state = std::make_unique<AbbreviationsState>();
-  state->now_millis =
+  const auto now_millis =
     duckdb::Timestamp::GetEpochMs(duckdb::MetaTransaction::Get(context)
                                     .GetCurrentTransactionStartTimestamp());
-  return state;
-}
-
-void AbbreviationsScan(duckdb::ClientContext&,
-                       duckdb::TableFunctionInput& input,
-                       duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<AbbreviationsState>();
   const auto abbreviations = irs::pg::TimeZoneAbbreviations();
-  const auto count =
-    std::min<size_t>(abbreviations.size() - state.next, STANDARD_VECTOR_SIZE);
-  auto names =
-    duckdb::FlatVector::Writer<duckdb::string_t>(output.data[0], count);
-  auto offsets =
-    duckdb::FlatVector::Writer<duckdb::interval_t>(output.data[1], count);
-  auto daylight = duckdb::FlatVector::Writer<bool>(output.data[2], count);
-  for (const auto& configured : abbreviations.subspan(state.next, count)) {
+  std::vector<Abbreviation> rows;
+  rows.reserve(abbreviations.size());
+  for (const auto& configured : abbreviations) {
     const auto& abbreviation = configured.abbreviation;
     int64_t seconds = abbreviation.utc_offset;
     bool is_dst = configured.is_dst;
@@ -1654,19 +1624,16 @@ void AbbreviationsScan(duckdb::ClientContext&,
       SDB_ENSURE(zone);
       int32_t raw = 0;
       int32_t dst = 0;
-      zone->GetOffset(state.now_millis, raw, dst);
+      zone->GetOffset(now_millis, raw, dst);
       seconds = (raw + dst) / duckdb::Interval::MSECS_PER_SEC;
       is_dst = dst != 0;
     }
-    names.WriteValue(
-      duckdb::string_t{abbreviation.name.data(),
-                       static_cast<uint32_t>(abbreviation.name.size())});
-    offsets.WriteValue(
-      duckdb::Interval::FromMicro(seconds * duckdb::Interval::MICROS_PER_SEC));
-    daylight.WriteValue(is_dst);
+    rows.push_back({.name = abbreviation.name,
+                    .utc_offset = duckdb::Interval::FromMicro(
+                      seconds * duckdb::Interval::MICROS_PER_SEC),
+                    .is_dst = is_dst});
   }
-  state.next += count;
-  output.SetCardinalityUnsafe(count);
+  return rows;
 }
 
 }  // namespace
@@ -1931,14 +1898,11 @@ void RegisterMiscFunctions(duckdb::BuiltinFunctions& loader) {
     {duckdb::ScalarFunction{
       {text}, duckdb::LogicalType::LIST(text), SettingsGetFlagsFunction}});
 
-  {
-    duckdb::TableFunction function{
-      "pg_tablespace_databases", {oid},   nullptr,
-      TablespaceDatabasesBind,   nullptr, InitRows<int64_t>};
-    function.in_out_function =
-      RowsInOut<int64_t, &LoadTablespaceDatabases, &WriteTablespaceDatabases>;
-    RegisterTable(loader, pg_catalog, std::move(function));
-  }
+  RegisterTable(
+    loader, pg_catalog,
+    duckdb::LateralListingFunction<kTablespaceDatabaseColumns, int64_t,
+                                   LoadTablespaceDatabases>(
+      "pg_tablespace_databases", {oid}));
 
   {
     duckdb::TableFunction function{
@@ -1947,12 +1911,10 @@ void RegisterMiscFunctions(duckdb::BuiltinFunctions& loader) {
     RegisterTable(loader, pg_catalog, std::move(function));
   }
 
-  RegisterTable(loader, pg_catalog,
-                duckdb::TableFunction{"pg_timezone_abbrevs_abbrevs",
-                                      {},
-                                      AbbreviationsScan,
-                                      AbbreviationsBind,
-                                      AbbreviationsInit});
+  RegisterTable(
+    loader, pg_catalog,
+    duckdb::ListingFunction<kAbbreviationColumns, ListAbbreviations>(
+      "pg_timezone_abbrevs_abbrevs"));
 
   RegisterScalar(loader, pg_catalog, "unicode_version", CONSISTENT, nullptr,
                  {duckdb::ScalarFunction{{}, text, UnicodeVersionFunction}});

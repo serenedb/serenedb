@@ -43,7 +43,7 @@
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_binder.hpp>
-#include <iresearch/function/table_function.hpp>
+#include <iresearch/function/table/listing_function.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_data.hpp>
 #include <iresearch/main/config.hpp>
@@ -86,6 +86,7 @@
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
+#include <tuple>
 
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
@@ -93,6 +94,7 @@
 #include "catalog/entry/role.h"
 #include "connector/duckdb_physical_create_index.h"
 #include "connector/file_manifest.h"
+#include "connector/functions/run_listing.h"
 #include "connector/reindex_removes.h"
 #include "connector/view_fast_path.h"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
@@ -122,7 +124,7 @@ enum class ReindexAction {
   Rebuild,
 };
 
-std::string ActionName(ReindexAction action) {
+std::string_view ActionName(ReindexAction action) {
   switch (action) {
     case ReindexAction::UpToDate:
       return "up_to_date";
@@ -143,17 +145,8 @@ struct ReindexOutcome {
   int64_t files_rescanned = 0;
 };
 
-struct ReindexRun {
-  duckdb::idx_t database_oid = 0;
-  duckdb::idx_t index_oid = 0;
-  duckdb::Identifier catalog;
-  duckdb::Identifier schema;
-  duckdb::Identifier name;
-  bool manual = false;
-  duckdb::timestamp_t start;
-  duckdb::timestamp_t finish;
+struct ReindexRun : utils::RunRecord {
   std::optional<ReindexOutcome> outcome;
-  std::string error;
 };
 
 utils::RunHistory<ReindexRun>& ReindexHistory() {
@@ -1029,13 +1022,13 @@ void RunReindex(duckdb::ClientContext& context, const std::string& name,
                            static_cast<int64_t>(index.oid));
   const auto claim = storage->ClaimReindex(context);
   progress.SetPhase(pg::progress_phase::Reindex::Refreshing);
-  ReindexRun run{.database_oid = index.catalog.GetOid(),
-                 .index_oid = index.oid,
-                 .catalog = index.catalog.GetName(),
-                 .schema = index.ParentSchemaName(),
-                 .name = index.name,
-                 .manual = conn_ctx.job_depth == 0,
-                 .start = duckdb::Timestamp::GetCurrentTimestamp()};
+  ReindexRun run{{.database_oid = index.catalog.GetOid(),
+                  .oid = index.oid,
+                  .catalog = index.catalog.GetName(),
+                  .schema = index.ParentSchemaName(),
+                  .name = index.name,
+                  .manual = conn_ctx.job_depth == 0,
+                  .start = duckdb::Timestamp::GetCurrentTimestamp()}};
   absl::Cleanup record = [&] {
     run.finish = duckdb::Timestamp::GetCurrentTimestamp();
     ReindexHistory().Add(std::move(run), ReindexHistorySize(context));
@@ -1054,101 +1047,37 @@ void RunReindex(duckdb::ClientContext& context, const std::string& name,
   }
 }
 
-struct ReindexRunsState final : duckdb::GlobalTableFunctionState {
-  std::vector<ReindexRun> runs;
-  size_t offset = 0;
+template<int64_t ReindexOutcome::* Files>
+constexpr auto kFiles = [](const ReindexRun& run) {
+  return run.outcome ? std::optional{(*run.outcome).*Files} : std::nullopt;
 };
 
-std::unique_ptr<duckdb::FunctionData> ReindexRunsBind(
-  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  std::vector<duckdb::LogicalType>& return_types,
-  std::vector<duckdb::Identifier>& names) {
-  const auto add = [&](std::string_view name, duckdb::LogicalType type) {
-    names.emplace_back(name);
-    return_types.emplace_back(std::move(type));
-  };
-  add("database_name", duckdb::LogicalType::VARCHAR);
-  add("schema_name", duckdb::LogicalType::VARCHAR);
-  add("index_name", duckdb::LogicalType::VARCHAR);
-  add("trigger", duckdb::LogicalType::VARCHAR);
-  add("start_time", duckdb::LogicalType::TIMESTAMP_TZ);
-  add("finish_time", duckdb::LogicalType::TIMESTAMP_TZ);
-  add("action", duckdb::LogicalType::VARCHAR);
-  add("files_added", duckdb::LogicalType::BIGINT);
-  add("files_changed", duckdb::LogicalType::BIGINT);
-  add("files_removed", duckdb::LogicalType::BIGINT);
-  add("files_rescanned", duckdb::LogicalType::BIGINT);
-  add("error", duckdb::LogicalType::VARCHAR);
-  return nullptr;
-}
+constexpr std::tuple kReindexRunColumns{
+  duckdb::Col{"database_name", &ReindexRun::catalog},
+  duckdb::Col{"schema_name", &ReindexRun::schema},
+  duckdb::Col{"index_name", &ReindexRun::name},
+  duckdb::Col{"trigger",
+              [](auto& run) { return run.manual ? "manual" : "job"; }},
+  duckdb::Col{"start_time", kRunStart},
+  duckdb::Col{"finish_time", kRunFinish},
+  duckdb::Col{"action",
+              [](auto& run) {
+                return run.outcome
+                         ? std::optional{ActionName(run.outcome->action)}
+                         : std::nullopt;
+              }},
+  duckdb::Col{"files_added", kFiles<&ReindexOutcome::files_added>},
+  duckdb::Col{"files_changed", kFiles<&ReindexOutcome::files_changed>},
+  duckdb::Col{"files_removed", kFiles<&ReindexOutcome::files_removed>},
+  duckdb::Col{"files_rescanned", kFiles<&ReindexOutcome::files_rescanned>},
+  duckdb::Col{"error",
+              [](auto& run) { return run.outcome ? nullptr : &run.error; }},
+};
 
-std::unique_ptr<duckdb::GlobalTableFunctionState> ReindexRunsInit(
+duckdb::ListedRows<ReindexRun> ListReindexRuns(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  auto result = std::make_unique<ReindexRunsState>();
-  irs::containers::FlatHashMap<duckdb::idx_t, catalog::SereneDBCatalog*>
-    databases;
-  const auto& role = duckdb::Role(context, input.bound_role);
-  const duckdb::CatalogEntryRetriever retriever{context, role};
-  for (auto& database :
-       duckdb::DatabaseManager::Get(context).GetDatabases(context)) {
-    if (catalog::IsSereneDB(database->GetCatalog()) &&
-        retriever.Shows(*database)) {
-      databases.emplace(
-        database->oid,
-        &database->GetCatalog().Cast<catalog::SereneDBCatalog>());
-    }
-  }
-  for (auto& run : ReindexHistory().Get(ReindexHistorySize(context))) {
-    const auto database = databases.find(run.database_oid);
-    if (database == databases.end()) {
-      continue;
-    }
-    if (!role.is_superuser) {
-      auto& catalog = *database->second;
-      auto index = catalog.FindIn<duckdb::IndexCatalogEntry>(
-        catalog.GetCatalogTransaction(context), run.index_oid);
-      if (!index || !retriever.Shows(*index)) {
-        continue;
-      }
-    }
-    result->runs.emplace_back(std::move(run));
-  }
-  return result;
-}
-
-void ReindexRunsExecute(duckdb::ClientContext& context,
-                        duckdb::TableFunctionInput& input,
-                        duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<ReindexRunsState>();
-  duckdb::idx_t count = 0;
-  while (state.offset < state.runs.size() && count < STANDARD_VECTOR_SIZE) {
-    const auto& run = state.runs[state.offset++];
-    duckdb::idx_t col = 0;
-    output.data[col++].SetValue(count, duckdb::Value{run.catalog});
-    output.data[col++].SetValue(count, duckdb::Value{run.schema});
-    output.data[col++].SetValue(count, duckdb::Value{run.name});
-    output.data[col++].SetValue(count,
-                                duckdb::Value{run.manual ? "manual" : "job"});
-    output.data[col++].SetValue(
-      count, duckdb::Value::TIMESTAMPTZ(duckdb::timestamp_tz_t{run.start}));
-    output.data[col++].SetValue(
-      count, duckdb::Value::TIMESTAMPTZ(duckdb::timestamp_tz_t{run.finish}));
-    const auto files = [&](int64_t ReindexOutcome::* number) {
-      return run.outcome ? duckdb::Value::BIGINT((*run.outcome).*number)
-                         : duckdb::Value{duckdb::LogicalType::BIGINT};
-    };
-    output.data[col++].SetValue(
-      count, run.outcome ? duckdb::Value{ActionName(run.outcome->action)}
-                         : duckdb::Value{});
-    output.data[col++].SetValue(count, files(&ReindexOutcome::files_added));
-    output.data[col++].SetValue(count, files(&ReindexOutcome::files_changed));
-    output.data[col++].SetValue(count, files(&ReindexOutcome::files_removed));
-    output.data[col++].SetValue(count, files(&ReindexOutcome::files_rescanned));
-    output.data[col++].SetValue(
-      count, run.outcome ? duckdb::Value{} : duckdb::Value{run.error});
-    ++count;
-  }
-  output.SetCardinalityUnsafe(count);
+  return VisibleRuns<duckdb::IndexCatalogEntry>(
+    context, input, ReindexHistory().Get(ReindexHistorySize(context)));
 }
 
 }  // namespace
@@ -1229,11 +1158,9 @@ void Reindex(duckdb::ClientContext& context, duckdb::Catalog& database,
 
 void RegisterReindexFunction(duckdb::DatabaseInstance& db) {
   duckdb::BuiltinFunctions loader(db);
-  loader.AddFunction(duckdb::TableFunction{"sdb_reindex_runs",
-                                           {},
-                                           ReindexRunsExecute,
-                                           ReindexRunsBind,
-                                           ReindexRunsInit});
+  loader.AddFunction(
+    duckdb::ListingFunction<kReindexRunColumns, ListReindexRuns>(
+      "sdb_reindex_runs"));
 }
 
 }  // namespace sdb::connector

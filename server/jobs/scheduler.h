@@ -58,17 +58,8 @@ namespace sdb {
 
 void VerifySchedule(const duckdb::JobSchedule& schedule);
 
-struct JobRunRecord {
-  duckdb::idx_t database_oid = 0;
-  duckdb::idx_t job_oid = 0;
-  duckdb::Identifier catalog;
-  duckdb::Identifier schema;
-  duckdb::Identifier name;
-  bool manual = false;
-  duckdb::timestamp_t start;
-  duckdb::timestamp_t finish;
+struct JobRunRecord : utils::RunRecord {
   bool success = false;
-  std::string error;
 };
 
 struct JobStatus {

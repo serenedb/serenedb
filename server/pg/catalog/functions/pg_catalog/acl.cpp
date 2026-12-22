@@ -38,7 +38,7 @@
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/common/vector_operations/variadic_executor.hpp>
-#include <iresearch/function/table_function.hpp>
+#include <iresearch/function/table/listing_function.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -50,6 +50,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -185,19 +186,12 @@ void ExplodeAcl(const duckdb::SecuritySnapshot& roles, std::string_view text,
   }
 }
 
-std::unique_ptr<duckdb::FunctionData> AclExplodeBind(
-  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  std::vector<duckdb::LogicalType>& types, std::vector<Identifier>& names) {
-  names.emplace_back("grantor");
-  types.emplace_back(OID());
-  names.emplace_back("grantee");
-  types.emplace_back(OID());
-  names.emplace_back("privilege_type");
-  types.emplace_back(duckdb::LogicalType::VARCHAR);
-  names.emplace_back("is_grantable");
-  types.emplace_back(duckdb::LogicalType::BOOLEAN);
-  return std::make_unique<duckdb::TableFunctionData>();
-}
+constexpr std::tuple kAclColumns{
+  duckdb::Col{"grantor", &ExplodedAcl::grantor, OID},
+  duckdb::Col{"grantee", &ExplodedAcl::grantee, OID},
+  duckdb::Col{"privilege_type", &ExplodedAcl::privilege},
+  duckdb::Col{"is_grantable", &ExplodedAcl::grantable},
+};
 
 void LoadAcls(duckdb::ClientContext& context, duckdb::DataChunk& input,
               std::vector<ExplodedAcl>& rows) {
@@ -216,22 +210,6 @@ void LoadAcls(duckdb::ClientContext& context, duckdb::DataChunk& input,
       }
       ExplodeAcl(*roles, item.GetValue().AsView(), rows);
     }
-  }
-}
-
-void WriteAcls(std::span<const ExplodedAcl> rows, duckdb::DataChunk& output) {
-  const auto count = rows.size();
-  auto grantors = duckdb::FlatVector::Writer<int64_t>(output.data[0], count);
-  auto grantees = duckdb::FlatVector::Writer<int64_t>(output.data[1], count);
-  auto privileges =
-    duckdb::FlatVector::Writer<duckdb::string_t>(output.data[2], count);
-  auto grantables = duckdb::FlatVector::Writer<bool>(output.data[3], count);
-  for (const auto& row : rows) {
-    grantors.WriteValue(row.grantor);
-    grantees.WriteValue(row.grantee);
-    privileges.WriteValue(duckdb::string_t{
-      row.privilege.data(), static_cast<uint32_t>(row.privilege.size())});
-    grantables.WriteValue(row.grantable);
   }
 }
 
@@ -1278,12 +1256,10 @@ void RegisterAclFunctions(duckdb::BuiltinFunctions& loader) {
                                          duckdb::LogicalType::LIST(ACLITEM()),
                                          AclDefaultFunction,
                                          AclDefaultBind}});
-  duckdb::TableFunction function{
-    "aclexplode", {duckdb::LogicalType::LIST(ACLITEM())},
-    nullptr,      AclExplodeBind,
-    nullptr,      InitRows<ExplodedAcl>};
-  function.in_out_function = RowsInOut<ExplodedAcl, &LoadAcls, &WriteAcls>;
-  RegisterTable(loader, pg_catalog, std::move(function));
+  RegisterTable(
+    loader, pg_catalog,
+    duckdb::LateralListingFunction<kAclColumns, ExplodedAcl, LoadAcls>(
+      "aclexplode", {duckdb::LogicalType::LIST(ACLITEM())}));
 
   const auto name = duckdb::LogicalType::VARCHAR;
   const auto attnum = duckdb::LogicalType::SMALLINT;

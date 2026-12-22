@@ -45,6 +45,7 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>
+#include <iresearch/function/table/listing_function.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
@@ -69,6 +70,7 @@
 #include <limits>
 #include <map>
 #include <string_view>
+#include <tuple>
 
 #include "catalog/catalog.h"
 #include "catalog/entry/inverted_index.h"
@@ -562,81 +564,49 @@ void EsMappingExecute(duckdb::ClientContext& context,
     duckdb::StringVector::AddString(output.data[0], sb.View());
 }
 
-std::unique_ptr<duckdb::FunctionData> EsCatIndicesBind(
-  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  std::vector<duckdb::LogicalType>& return_types,
-  std::vector<duckdb::Identifier>& names) {
-  return_types.push_back(duckdb::LogicalType::VARCHAR);
-  names.push_back("index");
-  return_types.push_back(duckdb::LogicalType::BIGINT);
-  names.push_back("docs_count");
-  return std::make_unique<duckdb::TableFunctionData>();
-}
+using CatIndex = std::pair<std::string, uint64_t>;
 
-struct EsCatIndicesState final : duckdb::GlobalTableFunctionState {
-  std::vector<std::pair<std::string, uint64_t>> rows;
-  size_t offset = 0;
-  bool loaded = false;
-  duckdb::RoleAccess role;
-
-  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
-    duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-    auto state = std::make_unique<EsCatIndicesState>();
-    state->role = duckdb::Role(context, input.bound_role);
-    return state;
-  }
+constexpr std::tuple kCatIndexColumns{
+  duckdb::Col{"index", &CatIndex::first},
+  duckdb::Col{"docs_count", &CatIndex::second},
 };
 
-void EsCatIndicesExecute(duckdb::ClientContext& context,
-                         duckdb::TableFunctionInput& input,
-                         duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsCatIndicesState>();
-  if (!state.loaded) {
-    state.loaded = true;
-    // Collect-then-resolve: reading a table's indexes opens the schema's
-    // index set from inside the relation set's own walk.
-    std::vector<std::reference_wrapper<duckdb::TableCatalogEntry>> tables;
-    if (auto schema = EsSchema(context)) {
-      duckdb::Catalog::ScanListedEntries(
-        duckdb::CatalogEntryRetriever{context, state.role}, *schema,
-        duckdb::CatalogType::TABLE_ENTRY, [&](duckdb::CatalogEntry& entry) {
-          if (entry.type == duckdb::CatalogType::TABLE_ENTRY) {
-            tables.emplace_back(entry.Cast<duckdb::TableCatalogEntry>());
-          }
-        });
-    }
-    irs::containers::ReserveMore(state.rows, tables.size());
-    for (auto table : tables) {
-      uint64_t docs_count = 0;
-      bool first = true;
-      VisitInvertedIndexes(context, table.get(),
-                           [&](catalog::InvertedIndexEntry& index) {
-                             if (!first) {
-                               return;
-                             }
-                             first = false;
-                             if (const auto& storage = index.SearchStore();
-                                 storage && storage->HasVersions()) {
-                               docs_count = storage->LiveDocs();
-                             }
-                           });
-      state.rows.emplace_back(table.get().name.GetIdentifierName(), docs_count);
-    }
-    absl::c_sort(state.rows);
+duckdb::ListedRows<CatIndex> ListCatIndices(
+  duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
+  // Collect-then-resolve: reading a table's indexes opens the schema's
+  // index set from inside the relation set's own walk.
+  std::vector<std::reference_wrapper<duckdb::TableCatalogEntry>> tables;
+  if (auto schema = EsSchema(context)) {
+    duckdb::Catalog::ScanListedEntries(
+      duckdb::CatalogEntryRetriever{context,
+                                    duckdb::Role(context, input.bound_role)},
+      *schema, duckdb::CatalogType::TABLE_ENTRY,
+      [&](duckdb::CatalogEntry& entry) {
+        if (entry.type == duckdb::CatalogType::TABLE_ENTRY) {
+          tables.emplace_back(entry.Cast<duckdb::TableCatalogEntry>());
+        }
+      });
   }
-
-  const auto n =
-    std::min<size_t>(STANDARD_VECTOR_SIZE, state.rows.size() - state.offset);
-  auto* indexes =
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(output.data[0]);
-  auto* counts = duckdb::FlatVector::GetDataMutable<int64_t>(output.data[1]);
-  for (size_t i = 0; i < n; ++i) {
-    const auto& [index, docs_count] = state.rows[state.offset + i];
-    indexes[i] = duckdb::StringVector::AddString(output.data[0], index);
-    counts[i] = static_cast<int64_t>(docs_count);
+  std::vector<CatIndex> rows;
+  rows.reserve(tables.size());
+  for (auto table : tables) {
+    uint64_t docs_count = 0;
+    bool first = true;
+    VisitInvertedIndexes(context, table.get(),
+                         [&](catalog::InvertedIndexEntry& index) {
+                           if (!first) {
+                             return;
+                           }
+                           first = false;
+                           if (const auto& storage = index.SearchStore();
+                               storage && storage->HasVersions()) {
+                             docs_count = storage->LiveDocs();
+                           }
+                         });
+    rows.emplace_back(table.get().name.GetIdentifierName(), docs_count);
   }
-  state.offset += n;
-  output.SetChildCardinality(n);
+  absl::c_sort(rows);
+  return rows;
 }
 
 // ES caps _id at 512 bytes; the empty string is rejected the same way.
@@ -1518,11 +1488,8 @@ void RegisterEsFunctions(duckdb::DatabaseInstance& db) {
                                            EsMappingExecute,
                                            EsMappingBind,
                                            EsOnceState::Init});
-  loader.AddFunction(duckdb::TableFunction{"es_cat_indices",
-                                           {},
-                                           EsCatIndicesExecute,
-                                           EsCatIndicesBind,
-                                           EsCatIndicesState::Init});
+  loader.AddFunction(duckdb::ListingFunction<kCatIndexColumns, ListCatIndices>(
+    "es_cat_indices"));
   loader.AddFunction(duckdb::TableFunction{"es_doc",
                                            {kVarchar, kVarchar, kVarchar},
                                            EsDocExecute,

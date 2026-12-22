@@ -443,18 +443,13 @@ void JobScheduler::Execute(duckdb::ClientContext& caller,
 duckdb::ErrorData JobScheduler::RunBody(
   std::shared_ptr<JobState> state, JobDefinition job,
   duckdb::optional_ptr<duckdb::ClientContext> caller, uint64_t timer) {
-  JobRunRecord run{
-    .database_oid = job.database_oid,
-    .job_oid = job.oid,
-    .catalog = job.catalog,
-    .schema = job.schema->Name(),
-    .name = job.name,
-    .manual = static_cast<bool>(caller),
-    .start = duckdb::Timestamp::GetCurrentTimestamp(),
-    .finish = {},
-    .success = false,
-    .error = {},
-  };
+  JobRunRecord run{{.database_oid = job.database_oid,
+                    .oid = job.oid,
+                    .catalog = job.catalog,
+                    .schema = job.schema->Name(),
+                    .name = job.name,
+                    .manual = static_cast<bool>(caller),
+                    .start = duckdb::Timestamp::GetCurrentTimestamp()}};
   std::shared_ptr<duckdb::ClientContext> context;
   absl::Cleanup finish = [&] {
     absl::MutexLock lock{&state->mutex};

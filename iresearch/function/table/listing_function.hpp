@@ -23,12 +23,15 @@
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_idx.hpp"
+#include "iresearch/common/types/interval.hpp"
+#include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/main/error_manager.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <concepts>
@@ -101,25 +104,24 @@ struct ListedCell<const std::string *> {
 	}
 };
 
-template <>
-struct ListedCell<bool> {
+template <typename T, LogicalTypeId TYPE>
+struct FixedListedCell {
 	static LogicalType Type() {
-		return LogicalType::BOOLEAN;
+		return TYPE;
 	}
-	static void Write(Vector &vector, idx_t row, bool value) {
-		FlatVector::GetDataMutable<bool>(vector)[row] = value;
+	static void Write(Vector &vector, idx_t row, T value) {
+		FlatVector::GetDataMutable<T>(vector)[row] = value;
 	}
 };
 
 template <>
-struct ListedCell<int32_t> {
-	static LogicalType Type() {
-		return LogicalType::INTEGER;
-	}
-	static void Write(Vector &vector, idx_t row, int32_t value) {
-		FlatVector::GetDataMutable<int32_t>(vector)[row] = value;
-	}
-};
+struct ListedCell<bool> : FixedListedCell<bool, LogicalTypeId::BOOLEAN> {};
+template <>
+struct ListedCell<int32_t> : FixedListedCell<int32_t, LogicalTypeId::INTEGER> {};
+template <>
+struct ListedCell<interval_t> : FixedListedCell<interval_t, LogicalTypeId::INTERVAL> {};
+template <>
+struct ListedCell<timestamp_tz_t> : FixedListedCell<timestamp_tz_t, LogicalTypeId::TIMESTAMP_TZ> {};
 
 template <std::integral T>
 struct ListedCell<T> {
@@ -239,21 +241,10 @@ inline ListedRows<std::monostate> ListOneRow(ClientContext &, TableFunctionInitI
 	return std::vector<std::monostate>(1);
 }
 
-template <const auto &COLUMNS, auto List, auto BindInput>
-struct Listing {
-	using Rows = std::invoke_result_t<decltype(List), ClientContext &, TableFunctionInitInput &>;
-	using Row = std::remove_pointer_t<decltype(std::declval<Rows &>().Next(std::declval<ClientContext &>()))>;
+template <const auto &COLUMNS, typename Row>
+struct ListedColumns {
 	using Writer = void (*)(ClientContext &context, Row &row, Vector &vector, idx_t index);
-
-	struct State final : public GlobalTableFunctionState {
-		State(ClientContext &context, TableFunctionInitInput &input)
-		    : rows(List(context, input)), column_ids(input.column_ids) {
-		}
-
-		Rows rows;
-		std::vector<column_t> column_ids;
-		std::atomic<double> progress {0};
-	};
+	using Indexes = std::make_index_sequence<std::tuple_size_v<std::remove_cvref_t<decltype(COLUMNS)>>>;
 
 	template <size_t I>
 	static decltype(auto) Get(ClientContext &context, Row &row) {
@@ -295,12 +286,27 @@ struct Listing {
 		(names.emplace_back(std::get<I>(COLUMNS).name), ...);
 		(return_types.push_back(ColumnType<I>()), ...);
 	}
+};
 
-	using Indexes = std::make_index_sequence<std::tuple_size_v<std::remove_cvref_t<decltype(COLUMNS)>>>;
+template <const auto &COLUMNS, auto List, auto BindInput>
+struct Listing {
+	using Rows = std::invoke_result_t<decltype(List), ClientContext &, TableFunctionInitInput &>;
+	using Row = std::remove_pointer_t<decltype(std::declval<Rows &>().Next(std::declval<ClientContext &>()))>;
+	using Columns = ListedColumns<COLUMNS, Row>;
+
+	struct State final : public GlobalTableFunctionState {
+		State(ClientContext &context, TableFunctionInitInput &input)
+		    : rows(List(context, input)), column_ids(input.column_ids) {
+		}
+
+		Rows rows;
+		std::vector<column_t> column_ids;
+		std::atomic<double> progress {0};
+	};
 
 	static std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
 	                                          std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
-		Describe(return_types, names, Indexes {});
+		Columns::Describe(return_types, names, typename Columns::Indexes {});
 		if constexpr (std::is_null_pointer_v<decltype(BindInput)>) {
 			return nullptr;
 		} else {
@@ -313,7 +319,7 @@ struct Listing {
 	}
 
 	static void Scan(ClientContext &context, TableFunctionInput &input, DataChunk &output) {
-		static constexpr auto WRITERS = MakeWriters(Indexes {});
+		static constexpr auto WRITERS = Columns::MakeWriters(typename Columns::Indexes {});
 		auto &state = input.global_state->template Cast<State>();
 		idx_t count = 0;
 		while (count < STANDARD_VECTOR_SIZE) {
@@ -341,6 +347,61 @@ TableFunction ListingFunction(Identifier name, FunctionSignature signature = Fun
 	TableFunction function(std::move(name), std::move(signature), Functions::Scan, Functions::Bind, Functions::Init);
 	function.projection_pushdown = true;
 	function.table_scan_progress = Functions::Progress;
+	return function;
+}
+
+template <const auto &COLUMNS, typename Row, void (*List)(ClientContext &, DataChunk &input, std::vector<Row> &rows)>
+struct LateralListing {
+	using Columns = ListedColumns<COLUMNS, const Row>;
+
+	struct State final : public LocalTableFunctionState {
+		std::vector<Row> rows;
+		idx_t next = 0;
+		bool loaded = false;
+	};
+
+	static std::unique_ptr<FunctionData> Bind(ClientContext &, TableFunctionBindInput &,
+	                                          std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+		Columns::Describe(return_types, names, typename Columns::Indexes {});
+		return nullptr;
+	}
+
+	static std::unique_ptr<LocalTableFunctionState> Init(ExecutionContext &, TableFunctionInitInput &,
+	                                                     GlobalTableFunctionState *) {
+		return std::make_unique<State>();
+	}
+
+	static OperatorResultType Scan(ExecutionContext &context, TableFunctionInput &data, DataChunk &input,
+	                               DataChunk &output) {
+		static constexpr auto WRITERS = Columns::MakeWriters(typename Columns::Indexes {});
+		auto &state = data.local_state->template Cast<State>();
+		if (!state.loaded) {
+			state.rows.clear();
+			state.next = 0;
+			state.loaded = true;
+			List(context.client, input, state.rows);
+		}
+		const auto count = std::min<idx_t>(state.rows.size() - state.next, STANDARD_VECTOR_SIZE);
+		output.SetChildCardinality(count);
+		if (count == 0) {
+			state.loaded = false;
+			return OperatorResultType::NEED_MORE_INPUT;
+		}
+		for (idx_t column = 0; column < WRITERS.size(); column++) {
+			for (idx_t i = 0; i < count; i++) {
+				WRITERS[column](context.client, state.rows[state.next + i], output.data[column], i);
+			}
+		}
+		state.next += count;
+		return OperatorResultType::HAVE_MORE_OUTPUT;
+	}
+};
+
+template <const auto &COLUMNS, typename Row, void (*List)(ClientContext &, DataChunk &input, std::vector<Row> &rows)>
+TableFunction LateralListingFunction(Identifier name, const std::vector<LogicalType> &arguments) {
+	using Functions = LateralListing<COLUMNS, Row, List>;
+	TableFunction function(std::move(name), arguments, nullptr, Functions::Bind, nullptr, Functions::Init);
+	function.in_out_function = Functions::Scan;
 	return function;
 }
 

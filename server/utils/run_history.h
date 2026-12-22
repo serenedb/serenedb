@@ -24,12 +24,27 @@
 
 #include <cstddef>
 #include <deque>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <string>
 #include <utility>
 #include <vector>
 
 namespace sdb::utils {
 
 inline constexpr size_t kDefaultRunHistorySize = 1024;
+
+struct RunRecord {
+  duckdb::idx_t database_oid = 0;
+  duckdb::idx_t oid = 0;
+  duckdb::Identifier catalog;
+  duckdb::Identifier schema;
+  duckdb::Identifier name;
+  bool manual = false;
+  duckdb::timestamp_t start;
+  duckdb::timestamp_t finish;
+  std::string error;
+};
 
 template<typename Record>
 class RunHistory final {

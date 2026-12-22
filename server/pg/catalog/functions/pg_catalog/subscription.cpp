@@ -20,14 +20,14 @@
 
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/function/table_function.hpp>
+#include <iresearch/function/table/listing_function.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/pg_lsn.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/static_strings.hpp>
-#include <span>
+#include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "catalog/catalog.h"
@@ -48,23 +48,36 @@ struct Worker {
 };
 
 struct SubscriptionStats {
-  duckdb::idx_t subid;
+  int64_t subid;
   Engine::SubStats stats;
 };
 
-void WriteLsn(duckdb::VectorWriter<duckdb::string_t>& writer, uint64_t lsn) {
-  const auto text = irs::pg::FormatLsn(lsn);
-  writer.WriteValue(duckdb::string_t::Unsafe(text));
+std::optional<duckdb::timestamp_tz_t> Time(int64_t micros) {
+  return micros == 0 ? std::nullopt
+                     : std::optional{duckdb::timestamp_tz_t{micros}};
 }
 
-void WriteTime(duckdb::VectorWriter<duckdb::timestamp_tz_t>& writer,
-               int64_t micros) {
-  if (micros == 0) {
-    writer.WriteNull();
-    return;
-  }
-  writer.WriteValue(duckdb::timestamp_tz_t{micros});
-}
+constexpr std::tuple kWorkerColumns{
+  duckdb::Col{"subid", &Worker::subid, OID},
+  duckdb::Col{"relid", [](auto&) { return std::optional<int64_t>{}; }, OID},
+  duckdb::Col{
+    "pid",
+    [](auto& row) { return static_cast<int32_t>(row.subid & 0x7FFFFFFF); }},
+  duckdb::Col{"leader_pid", [](auto&) { return std::optional<int32_t>{}; }},
+  duckdb::Col{
+    "received_lsn",
+    [](auto& row) { return irs::pg::FormatLsn(row.runtime.received_lsn); }},
+  duckdb::Col{"last_msg_send_time",
+              [](auto& row) { return Time(row.runtime.last_send_time); }},
+  duckdb::Col{"last_msg_receipt_time",
+              [](auto& row) { return Time(row.runtime.last_receipt_time); }},
+  duckdb::Col{
+    "latest_end_lsn",
+    [](auto& row) { return irs::pg::FormatLsn(row.runtime.flushed_lsn); }},
+  duckdb::Col{"latest_end_time",
+              [](auto& row) { return Time(row.runtime.latest_end_time); }},
+  duckdb::Col{"worker_type", [](auto&) { return "apply"; }},
+};
 
 void LoadWorkers(duckdb::ClientContext& context, duckdb::DataChunk& input,
                  std::vector<Worker>& rows) {
@@ -92,58 +105,41 @@ void LoadWorkers(duckdb::ClientContext& context, duckdb::DataChunk& input,
   }
 }
 
-void WriteWorkers(std::span<const Worker> rows, duckdb::DataChunk& output) {
-  const auto count = rows.size();
-  auto subids = duckdb::FlatVector::Writer<int64_t>(output.data[0], count);
-  auto relids = duckdb::FlatVector::Writer<int64_t>(output.data[1], count);
-  auto pids = duckdb::FlatVector::Writer<int32_t>(output.data[2], count);
-  auto leaders = duckdb::FlatVector::Writer<int32_t>(output.data[3], count);
-  auto received =
-    duckdb::FlatVector::Writer<duckdb::string_t>(output.data[4], count);
-  auto sent =
-    duckdb::FlatVector::Writer<duckdb::timestamp_tz_t>(output.data[5], count);
-  auto receipts =
-    duckdb::FlatVector::Writer<duckdb::timestamp_tz_t>(output.data[6], count);
-  auto ends =
-    duckdb::FlatVector::Writer<duckdb::string_t>(output.data[7], count);
-  auto end_times =
-    duckdb::FlatVector::Writer<duckdb::timestamp_tz_t>(output.data[8], count);
-  auto types =
-    duckdb::FlatVector::Writer<duckdb::string_t>(output.data[9], count);
-  for (const auto& [subid, runtime] : rows) {
-    subids.WriteValue(static_cast<int64_t>(subid));
-    relids.WriteNull();
-    pids.WriteValue(static_cast<int32_t>(subid & 0x7FFFFFFF));
-    leaders.WriteNull();
-    WriteLsn(received, runtime.received_lsn);
-    WriteTime(sent, runtime.last_send_time);
-    WriteTime(receipts, runtime.last_receipt_time);
-    WriteLsn(ends, runtime.flushed_lsn);
-    WriteTime(end_times, runtime.latest_end_time);
-    types.WriteValue(duckdb::string_t{"apply"});
-  }
-}
+template<auto Counter>
+constexpr auto kCounter = [](const std::optional<SubscriptionStats>& row) {
+  return row ? std::optional{row->stats.*Counter} : std::nullopt;
+};
 
-std::unique_ptr<duckdb::FunctionData> WorkersBind(
-  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  std::vector<duckdb::LogicalType>& types,
-  std::vector<duckdb::Identifier>& names) {
-  const auto add = [&](std::string_view name, duckdb::LogicalType type) {
-    names.emplace_back(duckdb::Identifier{name});
-    types.emplace_back(std::move(type));
-  };
-  add("subid", OID());
-  add("relid", OID());
-  add("pid", duckdb::LogicalType::INTEGER);
-  add("leader_pid", duckdb::LogicalType::INTEGER);
-  add("received_lsn", duckdb::LogicalType::VARCHAR);
-  add("last_msg_send_time", duckdb::LogicalType::TIMESTAMP_TZ);
-  add("last_msg_receipt_time", duckdb::LogicalType::TIMESTAMP_TZ);
-  add("latest_end_lsn", duckdb::LogicalType::VARCHAR);
-  add("latest_end_time", duckdb::LogicalType::TIMESTAMP_TZ);
-  add("worker_type", duckdb::LogicalType::VARCHAR);
-  return std::make_unique<duckdb::TableFunctionData>();
-}
+constexpr auto kNoConflicts = [](const std::optional<SubscriptionStats>& row) {
+  return row ? std::optional{int64_t{0}} : std::nullopt;
+};
+
+constexpr std::tuple kStatsColumns{
+  duckdb::Col{
+    "subid",
+    [](auto& row) { return row ? std::optional{row->subid} : std::nullopt; },
+    OID},
+  duckdb::Col{"apply_error_count",
+              kCounter<&Engine::SubStats::apply_error_count>},
+  duckdb::Col{"sync_error_count",
+              kCounter<&Engine::SubStats::sync_error_count>},
+  duckdb::Col{"confl_insert_exists",
+              kCounter<&Engine::SubStats::insert_exists>},
+  duckdb::Col{"confl_update_origin_differs", kNoConflicts},
+  duckdb::Col{"confl_update_exists",
+              kCounter<&Engine::SubStats::update_exists>},
+  duckdb::Col{"confl_update_missing",
+              kCounter<&Engine::SubStats::update_missing>},
+  duckdb::Col{"confl_delete_origin_differs", kNoConflicts},
+  duckdb::Col{"confl_delete_missing",
+              kCounter<&Engine::SubStats::delete_missing>},
+  duckdb::Col{"confl_multiple_unique_conflicts",
+              kCounter<&Engine::SubStats::multiple_unique_conflicts>},
+  duckdb::Col{"stats_reset",
+              [](auto& row) {
+                return row ? Time(row->stats.stats_reset) : std::nullopt;
+              }},
+};
 
 void LoadStats(duckdb::ClientContext&, duckdb::DataChunk& input,
                std::vector<std::optional<SubscriptionStats>>& rows) {
@@ -158,149 +154,42 @@ void LoadStats(duckdb::ClientContext&, duckdb::DataChunk& input,
       rows.emplace_back();
       continue;
     }
-    const auto id = static_cast<duckdb::idx_t>(subid.GetValue());
-    const auto it = stats.find(id);
+    const auto it = stats.find(static_cast<duckdb::idx_t>(subid.GetValue()));
     rows.emplace_back(SubscriptionStats{
-      .subid = id,
+      .subid = subid.GetValue(),
       .stats = it == stats.end() ? Engine::SubStats{} : it->second});
   }
 }
 
-void WriteStats(std::span<const std::optional<SubscriptionStats>> rows,
-                duckdb::DataChunk& output) {
-  const auto count = rows.size();
-  auto subids = duckdb::FlatVector::Writer<int64_t>(output.data[0], count);
-  std::vector<duckdb::VectorWriter<int64_t>> counters;
-  counters.reserve(9);
-  for (duckdb::idx_t column = 1; column <= 9; ++column) {
-    counters.emplace_back(
-      duckdb::FlatVector::Writer<int64_t>(output.data[column], count));
-  }
-  auto resets =
-    duckdb::FlatVector::Writer<duckdb::timestamp_tz_t>(output.data[10], count);
-  for (const auto& row : rows) {
-    if (!row) {
-      subids.WriteNull();
-      for (auto& counter : counters) {
-        counter.WriteNull();
-      }
-      resets.WriteNull();
-      continue;
-    }
-    const auto& [subid, stats] = *row;
-    subids.WriteValue(static_cast<int64_t>(subid));
-    const uint64_t values[] = {stats.apply_error_count,
-                               stats.sync_error_count,
-                               stats.insert_exists,
-                               0,
-                               stats.update_exists,
-                               stats.update_missing,
-                               0,
-                               stats.delete_missing,
-                               stats.multiple_unique_conflicts};
-    for (size_t i = 0; i < counters.size(); ++i) {
-      counters[i].WriteValue(static_cast<int64_t>(values[i]));
-    }
-    WriteTime(resets, stats.stats_reset);
-  }
-}
-
-std::unique_ptr<duckdb::FunctionData> StatsBind(
-  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  std::vector<duckdb::LogicalType>& types,
-  std::vector<duckdb::Identifier>& names) {
-  names.emplace_back("subid");
-  types.emplace_back(OID());
-  for (const std::string_view name :
-       {"apply_error_count", "sync_error_count", "confl_insert_exists",
-        "confl_update_origin_differs", "confl_update_exists",
-        "confl_update_missing", "confl_delete_origin_differs",
-        "confl_delete_missing", "confl_multiple_unique_conflicts"}) {
-    names.emplace_back(duckdb::Identifier{name});
-    types.emplace_back(duckdb::LogicalType::BIGINT);
-  }
-  names.emplace_back("stats_reset");
-  types.emplace_back(duckdb::LogicalType::TIMESTAMP_TZ);
-  return std::make_unique<duckdb::TableFunctionData>();
-}
-
-struct OriginStatusState final : duckdb::GlobalTableFunctionState {
-  std::vector<ReplicationOrigin> origins;
-  size_t next = 0;
+constexpr std::tuple kOriginColumns{
+  duckdb::Col{"local_id", &ReplicationOrigin::id, OID},
+  duckdb::Col{"external_id", &ReplicationOrigin::name},
+  duckdb::Col{
+    "remote_lsn",
+    [](auto& origin) { return irs::pg::FormatLsn(origin.remote_lsn); }},
+  duckdb::Col{"local_lsn", [](auto&) { return irs::pg::FormatLsn(0); }},
 };
 
-std::unique_ptr<duckdb::FunctionData> OriginStatusBind(
-  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  std::vector<duckdb::LogicalType>& types,
-  std::vector<duckdb::Identifier>& names) {
-  names.emplace_back("local_id");
-  types.emplace_back(OID());
-  names.emplace_back("external_id");
-  types.emplace_back(duckdb::LogicalType::VARCHAR);
-  names.emplace_back("remote_lsn");
-  types.emplace_back(duckdb::LogicalType::VARCHAR);
-  names.emplace_back("local_lsn");
-  types.emplace_back(duckdb::LogicalType::VARCHAR);
-  return std::make_unique<duckdb::TableFunctionData>();
-}
-
-std::unique_ptr<duckdb::GlobalTableFunctionState> OriginStatusInit(
+duckdb::ListedRows<ReplicationOrigin> ListOrigins(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput&) {
-  auto state = std::make_unique<OriginStatusState>();
-  state->origins = ReplicationOrigins(context);
-  return state;
-}
-
-void OriginStatusScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
-                      duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<OriginStatusState>();
-  const auto count =
-    std::min<size_t>(state.origins.size() - state.next, STANDARD_VECTOR_SIZE);
-  auto ids = duckdb::FlatVector::Writer<int64_t>(output.data[0], count);
-  auto names =
-    duckdb::FlatVector::Writer<duckdb::string_t>(output.data[1], count);
-  auto remote =
-    duckdb::FlatVector::Writer<duckdb::string_t>(output.data[2], count);
-  auto local =
-    duckdb::FlatVector::Writer<duckdb::string_t>(output.data[3], count);
-  for (const auto& origin :
-       std::span{state.origins}.subspan(state.next, count)) {
-    ids.WriteValue(static_cast<int64_t>(origin.id));
-    names.WriteValue(duckdb::string_t{
-      origin.name.data(), static_cast<uint32_t>(origin.name.size())});
-    WriteLsn(remote, origin.remote_lsn);
-    WriteLsn(local, 0);
-  }
-  state.next += count;
-  output.SetCardinalityUnsafe(count);
+  return ReplicationOrigins(context);
 }
 
 }  // namespace
 
 void RegisterSubscriptionFunctions(duckdb::BuiltinFunctions& loader) {
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
-  duckdb::TableFunction workers{"pg_stat_get_subscription",
-                                {OID()},
-                                nullptr,
-                                WorkersBind,
-                                nullptr,
-                                InitRows<Worker>};
-  workers.in_out_function = RowsInOut<Worker, &LoadWorkers, &WriteWorkers>;
-  RegisterTable(loader, pg_catalog, std::move(workers));
-  duckdb::TableFunction stats{"pg_stat_get_subscription_stats",
-                              {OID()},
-                              nullptr,
-                              StatsBind,
-                              nullptr,
-                              InitRows<std::optional<SubscriptionStats>>};
-  stats.in_out_function =
-    RowsInOut<std::optional<SubscriptionStats>, &LoadStats, &WriteStats>;
-  RegisterTable(loader, pg_catalog, std::move(stats));
-  duckdb::TableFunction origin_status{"pg_show_replication_origin_status",
-                                      {},
-                                      OriginStatusScan,
-                                      OriginStatusBind,
-                                      OriginStatusInit};
+  RegisterTable(
+    loader, pg_catalog,
+    duckdb::LateralListingFunction<kWorkerColumns, Worker, LoadWorkers>(
+      "pg_stat_get_subscription", {OID()}));
+  RegisterTable(
+    loader, pg_catalog,
+    duckdb::LateralListingFunction<kStatsColumns,
+                                   std::optional<SubscriptionStats>, LoadStats>(
+      "pg_stat_get_subscription_stats", {OID()}));
+  auto origin_status = duckdb::ListingFunction<kOriginColumns, ListOrigins>(
+    "pg_show_replication_origin_status");
   origin_status.required_capability = duckdb::RoleCapability::Superuser;
   RegisterTable(loader, pg_catalog, std::move(origin_status));
 }

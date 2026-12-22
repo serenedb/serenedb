@@ -52,7 +52,7 @@ DistinctOnTargets <- 'ON' Parens(List(Expression))
 InnerTableRef <- ValuesRef / TableFunction / TableSubquery / BaseTableRef / ParensTableRef
 
 TableRef <- InnerTableRef JoinOrPivot*
-TableSubquery <- TableAliasColon? Lateral? SubqueryReference TableAlias?
+TableSubquery <- TableAliasColon? Lateral? SubqueryReference TableAlias? SubquerySampleClause?
 # AT '(' must win over TableAlias when the bare token after the table is AT:
 # AT is unreserved (serenedb), so Identifier would otherwise consume it as
 # alias, leaving AtClause? with nothing to match. AtClause requires `(`
@@ -157,6 +157,7 @@ GroupByClause <- 'GROUP' 'BY' GroupByExpressions
 HavingClause <- 'HAVING' Expression
 QualifyClause <- 'QUALIFY' Expression
 SampleClause <- (TableSample / UsingSample) SampleEntry
+SubquerySampleClause <- TableSample SampleEntry
 UsingSample <- 'USING' 'SAMPLE'
 TableSample <- 'TABLESAMPLE'
 WindowClause <- 'WINDOW' List(WindowDefinition)

@@ -121,7 +121,7 @@ The average sample size is still the requested share of the rows, but its varian
 
 ## Table samples
 
-`TABLESAMPLE` takes the same options as `USING SAMPLE` and works the same way, with one difference: it samples the table it follows, directly, while `USING SAMPLE` samples the result of the whole `FROM` clause. The difference shows when the query has joins.
+`TABLESAMPLE` takes the same options as `USING SAMPLE` and works the same way, with one difference: it samples the table or the subquery it follows, directly, while `USING SAMPLE` samples the result of the whole `FROM` clause. The difference shows when the query has joins.
 
 `TABLESAMPLE` after a table gives the same result as a subquery on that table with `USING SAMPLE`. These two queries both sample `readings` **before** the join:
 

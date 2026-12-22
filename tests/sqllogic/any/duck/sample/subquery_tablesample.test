@@ -1,0 +1,17 @@
+query
+SELECT count(*) AS n FROM (SELECT * FROM range(10) t(i)) s TABLESAMPLE 3 ROWS WHERE s.i >= 0;
+----
+n
+3
+
+query
+SELECT count(*) AS n FROM range(10) a, (SELECT * FROM range(10)) b TABLESAMPLE 3 ROWS;
+----
+n
+30
+
+query
+SELECT count(*) AS n FROM (SELECT 1 FROM range(10) a, (SELECT * FROM range(10)) b USING SAMPLE 3 ROWS);
+----
+n
+3

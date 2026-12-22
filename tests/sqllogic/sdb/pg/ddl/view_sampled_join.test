@@ -1,0 +1,55 @@
+statement ok
+CREATE TABLE sampled_a (id INT, x INT);
+
+
+statement ok
+CREATE TABLE sampled_b (id INT, y INT);
+
+
+statement ok
+INSERT INTO sampled_a VALUES (1, 5), (2, 0);
+
+
+statement ok
+INSERT INTO sampled_b VALUES (1, 6), (2, 7);
+
+
+statement ok
+CREATE TABLE sampled_log (id INT, x INT, y INT);
+
+
+statement ok
+CREATE VIEW sampled_join AS SELECT * FROM (sampled_a JOIN sampled_b USING (id)) TABLESAMPLE 100% WHERE x > 0;
+
+
+query
+SELECT pg_get_viewdef('sampled_join'::regclass) AS def;
+----
+def
+SELECT * FROM (SELECT * FROM (public.sampled_a INNER JOIN public.sampled_b USING (id))) TABLESAMPLE System(100 PERCENT) WHERE (x > 0);
+
+
+query
+SELECT * FROM (SELECT * FROM (public.sampled_a INNER JOIN public.sampled_b USING (id))) TABLESAMPLE System(100 PERCENT) WHERE (x > 0);
+----
+id	x	y
+1	5	6
+
+
+statement ok
+CREATE JOB sampled_job AFTER 1 HOUR SUSPENDED AS INSERT INTO sampled_log SELECT * FROM (sampled_a JOIN sampled_b USING (id)) TABLESAMPLE 100% WHERE x > 0;
+
+
+statement ok
+EXECUTE JOB sampled_job;
+
+
+query
+SELECT * FROM sampled_log;
+----
+id	x	y
+1	5	6
+
+
+statement ok
+DROP JOB sampled_job;

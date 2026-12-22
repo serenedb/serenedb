@@ -1395,7 +1395,8 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableSubquery(PEGTrans
                                                                    const std::optional<Identifier> &table_alias_colon,
                                                                    const std::optional<bool> &lateral,
                                                                    std::unique_ptr<TableRef> subquery_reference,
-                                                                   const std::optional<TableAlias> &table_alias) {
+                                                                   const std::optional<TableAlias> &table_alias,
+                                                                   std::optional<std::unique_ptr<SampleOptions>> subquery_sample_clause) {
 	if (table_alias_colon && table_alias) {
 		throw ParserException("Table reference %s cannot have two aliases", subquery_reference->ToString());
 	}
@@ -1405,6 +1406,9 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableSubquery(PEGTrans
 	if (table_alias) {
 		subquery_reference->alias = table_alias->name;
 		subquery_reference->column_name_alias = table_alias->column_name_alias;
+	}
+	if (subquery_sample_clause) {
+		subquery_reference->sample = std::move(*subquery_sample_clause);
 	}
 	return subquery_reference;
 }
@@ -1709,6 +1713,12 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformQualifyClause(
 
 std::unique_ptr<SampleOptions> PEGTransformerFactory::TransformSampleClause(PEGTransformer &transformer,
                                                                        std::unique_ptr<SampleOptions> sample_entry) {
+	return sample_entry;
+}
+
+std::unique_ptr<SampleOptions>
+PEGTransformerFactory::TransformSubquerySampleClause(PEGTransformer &transformer,
+                                                     std::unique_ptr<SampleOptions> sample_entry) {
 	return sample_entry;
 }
 

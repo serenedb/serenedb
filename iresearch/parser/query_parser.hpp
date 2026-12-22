@@ -257,8 +257,9 @@ struct ParserContext {
     return irs::field_limits::valid(field.id) ? field.tokenizer : tokenizer;
   }
 
-  void BeginPhrase() {
-    auto& f = Build<irs::ByPhrase>();
+  void BeginPhrase() { BeginPhrase(Build<irs::ByPhrase>()); }
+
+  void BeginPhrase(irs::ByPhrase& f) {
     *f.mutable_field_id() = FieldId();
     *f.mutable_dict() = Dict();
     phrase = &f;
@@ -345,7 +346,10 @@ struct ParserContext {
 
   void AddPhraseTerm(std::string_view word) {
     const auto text = Unescape(word);
-    const auto tokens = Tokens(text);
+    AddPhraseTokens(Tokens(text));
+  }
+
+  void AddPhraseTokens(std::span<const duckdb::string_t> tokens) {
     if (tokens.empty()) {
       return;
     }
@@ -424,7 +428,16 @@ struct ParserContext {
 
   void AddNGram(std::string_view word) {
     SDB_ASSERT(ngram != nullptr);
-    ngram->mutable_options()->ngrams.emplace_back(Analyze(word));
+    const auto text = Unescape(word);
+    const auto tokens = Tokens(text);
+    auto& ngrams = ngram->mutable_options()->ngrams;
+    if (tokens.empty()) {
+      ngrams.emplace_back();
+      return;
+    }
+    for (const auto& token : tokens) {
+      ngrams.emplace_back(token.AsBytesView());
+    }
   }
 
   irs::ByNGramSimilarity& EndNGram() {
@@ -591,7 +604,19 @@ struct ParserContext {
 
   void AddTermTo(irs::BooleanFilter& node, irs::Occur occur,
                  std::string_view word) {
-    AddTermTo(node, occur, Analyze(word));
+    const auto text = Unescape(word);
+    const auto tokens = Tokens(text);
+    if (tokens.size() < 2) {
+      AddTermTo(
+        node, occur,
+        tokens.empty() ? irs::bytes_view{} : tokens.front().AsBytesView());
+      return;
+    }
+    auto words = std::make_unique<irs::ByPhrase>();
+    BeginPhrase(*words);
+    AddPhraseTokens(tokens);
+    EndPhrase();
+    node.Add(std::move(words), occur);
   }
 
   void AddTermTo(irs::BooleanFilter& node, irs::Occur occur,

@@ -42,3 +42,27 @@ SELECT count(*) AS n FROM time_of_day WHERE ts::TIME_NS IS NULL;
 ----
 n
 1
+
+query
+SELECT count(*) AS n FROM time_of_day WHERE ts::TIME_NS IS NOT DISTINCT FROM NULL;
+----
+n
+1
+
+query
+SELECT count(*) AS n FROM time_of_day WHERE ts::TIME_NS IS DISTINCT FROM NULL;
+----
+n
+3
+
+statement ok
+CREATE TABLE time_of_day_right (ts TIMESTAMP NOT NULL);
+
+statement ok
+INSERT INTO time_of_day_right VALUES ('infinity');
+
+query
+SELECT count(*) AS n FROM time_of_day l LEFT JOIN time_of_day_right r ON l.ts = r.ts WHERE r.ts::TIME_NS IS NULL;
+----
+n
+4

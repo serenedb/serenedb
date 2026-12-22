@@ -80,8 +80,7 @@ private:
 	//! Split a projection so filters can reuse computed outputs without forcing all expressions to be evaluated early
 	std::unique_ptr<LogicalOperator> SplitProjection(std::unique_ptr<LogicalOperator> op,
 	                                            std::vector<std::unique_ptr<Expression>> split_expressions);
-	//! Push down a LogicalProjection op
-	std::unique_ptr<LogicalOperator> PushdownUnnest(std::unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> PushdownExpansion(std::unique_ptr<LogicalOperator> op, TableIndex generated);
 	//! Push down a LogicalSetOperation op
 	std::unique_ptr<LogicalOperator> PushdownSetOperation(std::unique_ptr<LogicalOperator> op);
 	//! Push down a LogicalGet op

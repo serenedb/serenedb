@@ -360,10 +360,7 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
   for (duckdb::idx_t i = 0; i < bindings.size(); ++i) {
     result->AddColumnId(i);
   }
-  result->projected_input.reserve(outer.size());
-  for (duckdb::idx_t i = 0; i < outer.size(); ++i) {
-    result->projected_input.push_back(i);
-  }
+  result->estimated_rows_per_input = k;
   result->expressions.push_back(std::move(query));
   result->AddChild(std::move(left));
   result->ResolveOperatorTypes();

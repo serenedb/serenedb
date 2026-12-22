@@ -51,7 +51,7 @@ static idx_t JoinCardinality(LogicalComparisonJoin &join, const RelationStats &l
 static std::optional<RelationStats> ExtractGetWithChildStats(LogicalGet &get, ClientContext &context,
                                                         const RelationStats &child_stats) {
 	auto result = RelationStatisticsHelper::ExtractGetStats(get, context);
-	result.cardinality = child_stats.cardinality;
+	result.cardinality = get.EstimateInOutCardinality(child_stats.cardinality);
 	RelationColumnLookup child_columns(child_stats);
 	for (auto &binding : get.GetColumnBindings()) {
 		if (binding.table_index == get.table_index) {

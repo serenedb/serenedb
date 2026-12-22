@@ -6,11 +6,11 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
+#include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/planner/operator/logical_unnest.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
-#include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/common/algorithm.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
 
 #include <absl/algorithm/container.h>
@@ -156,14 +156,21 @@ std::unique_ptr<LogicalOperator> FilterPushdown::Rewrite(std::unique_ptr<Logical
 		op->children[1] = Rewrite(std::move(op->children[1]));
 		return op;
 	}
-	case LogicalOperatorType::LOGICAL_GET:
+	case LogicalOperatorType::LOGICAL_GET: {
+		auto &get = op->Cast<LogicalGet>();
+		if (get.ProjectsAllInput() && !get.ordinality_idx.IsValid()) {
+			return PushdownExpansion(std::move(op), get.table_index);
+		}
 		return PushdownGet(std::move(op));
+	}
 	case LogicalOperatorType::LOGICAL_LIMIT:
 		return PushdownLimit(std::move(op));
 	case LogicalOperatorType::LOGICAL_WINDOW:
 		return PushdownWindow(std::move(op));
-	case LogicalOperatorType::LOGICAL_UNNEST:
-		return PushdownUnnest(std::move(op));
+	case LogicalOperatorType::LOGICAL_UNNEST: {
+		const auto generated = op->Cast<LogicalUnnest>().unnest_index;
+		return PushdownExpansion(std::move(op), generated);
+	}
 	case LogicalOperatorType::LOGICAL_SECURE_VIEW:
 		return PushdownSecureView(std::move(op));
 	default:
@@ -285,6 +292,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::AddLogicalFilter(std::unique_pt
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushFinalFilters(std::unique_ptr<LogicalOperator> op) {
 	std::vector<std::unique_ptr<Expression>> expressions;
+	expressions.reserve(filters.size());
 	for (auto &f : filters) {
 		expressions.push_back(std::move(f->filter));
 	}

@@ -46,6 +46,10 @@ private:
 
 void ApplyFunctionalDependencies::VisitLogicalGet(LogicalGet &get) {
 	VisitOperatorChildren(get);
+	if (!get.children.empty()) {
+		result.clear();
+		return;
+	}
 
 	// the keys of any table its catalog enforces the unique constraints of - its scan produces each row once
 	auto table = get.GetTable();

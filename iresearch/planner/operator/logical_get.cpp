@@ -3,6 +3,7 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/function/function_serialization.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
@@ -176,11 +177,10 @@ const ColumnIndex &LogicalGet::GetColumnIndex(ProjectionIndex proj_index) const 
 }
 
 std::vector<ColumnBinding> LogicalGet::GetColumnBindings() {
-	if (column_ids.empty()) {
-		return {ColumnBinding(table_index, ProjectionIndex(0))};
-	}
 	std::vector<ColumnBinding> result;
-	if (projection_ids.empty()) {
+	if (column_ids.empty()) {
+		result.emplace_back(table_index, ProjectionIndex(0));
+	} else if (projection_ids.empty()) {
 		for (auto col_idx : ProjectionIndex::GetIndexes(column_ids.size())) {
 			result.emplace_back(table_index, ProjectionIndex(col_idx));
 		}
@@ -189,7 +189,9 @@ std::vector<ColumnBinding> LogicalGet::GetColumnBindings() {
 			result.emplace_back(table_index, proj_id);
 		}
 	}
-	if (!projected_input.empty()) {
+	if (ProjectsAllInput()) {
+		result.append_range(children[0]->GetColumnBindings());
+	} else if (!projected_input.empty()) {
 		if (children.size() != 1) {
 			throw InternalException("LogicalGet::project_input can only be set for table-in-out functions");
 		}
@@ -258,7 +260,9 @@ void LogicalGet::ResolveTypes() {
 			types.push_back(GetColumnType(index));
 		}
 	}
-	if (!projected_input.empty()) {
+	if (ProjectsAllInput()) {
+		types.append_range(children[0]->types);
+	} else if (!projected_input.empty()) {
 		if (children.size() != 1) {
 			throw InternalException("LogicalGet::project_input can only be set for table-in-out functions");
 		}
@@ -308,9 +312,14 @@ idx_t LogicalGet::EstimateSourceCardinality(ClientContext &context) {
 		}
 	}
 	if (!children.empty()) {
-		return children[0]->EstimateCardinality(context);
+		return EstimateInOutCardinality(children[0]->EstimateCardinality(context));
 	}
 	return 1;
+}
+
+idx_t LogicalGet::EstimateInOutCardinality(idx_t input_rows) const {
+	idx_t rows;
+	return TryMultiplyOperator::Operation(input_rows, estimated_rows_per_input, rows) ? rows : NumericLimits<idx_t>::Maximum();
 }
 
 void LogicalGet::SetScanOrder(ClientContext &context, std::unique_ptr<RowGroupOrderOptions> options) {
@@ -330,6 +339,9 @@ void LogicalGet::SetPartitionsToScan(std::vector<idx_t> partition_indices) {
 }
 
 void LogicalGet::Serialize(Serializer &serializer) const {
+	if (ProjectsAllInput()) {
+		throw NotImplementedException("Cannot serialize an in-out function with bound input expressions");
+	}
 	if (bind_info) {
 		throw NotImplementedException("Cannot serialize a table function with process-local bind input");
 	}

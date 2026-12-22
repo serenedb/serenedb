@@ -1,0 +1,116 @@
+statement ok
+CREATE TABLE songs (pk INTEGER PRIMARY KEY, emb FLOAT[8]);
+
+statement ok
+CREATE INDEX songs_ivf ON songs USING inverted(pk, emb ivf (metric = 'l2', quant = 'none'));
+
+statement ok
+INSERT INTO songs SELECT i, [i::FLOAT, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] FROM range(300) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) songs;
+
+statement ok
+CREATE TABLE users (id INTEGER PRIMARY KEY, tid INTEGER, emb FLOAT[8]);
+
+statement ok
+INSERT INTO users VALUES (1, 0, [10.4, 0, 0, 0, 0, 0, 0, 0]), (2, 1, [150.6, 0, 0, 0, 0, 0, 0, 0]);
+
+query
+SELECT u.id, n.pk, round(n.d, 3) AS d FROM users u,
+  LATERAL (SELECT pk, emb <-> u.emb AS d FROM songs_ivf ORDER BY d LIMIT 2) n
+  ORDER BY u.id, n.d DESC;
+----
+id	pk	d
+1	11	0.6
+1	10	0.4
+2	150	0.6
+2	151	0.4
+
+query
+SELECT u.id, s.pk FROM users u JOIN songs_ivf s NEAREST 2 BY DISTANCE u.emb <-> s.emb
+  ORDER BY u.id, s.pk DESC LIMIT 1;
+----
+id	pk
+1	11
+
+statement ok
+CREATE TABLE plain_users AS SELECT * FROM users;
+
+statement ok
+CREATE TABLE teams AS SELECT * FROM (VALUES (0, 'zero', 'eu'), (1, 'one', 'eu')) t(id, name, region);
+
+statement ok
+CREATE TABLE allowed AS SELECT 'one' AS name;
+
+query
+SELECT count(*) FROM teams t LEFT JOIN
+  (SELECT a.tid FROM (SELECT tid, first(emb) AS v FROM plain_users GROUP BY tid) a,
+    LATERAL (SELECT pk FROM songs_ivf ORDER BY emb <-> a.v LIMIT 3) n) s ON t.id = s.tid;
+----
+count
+6
+
+query
+SELECT u.id, t.name, s.pk FROM plain_users u
+  JOIN (SELECT id, name FROM teams WHERE lower(region) = 'eu') t ON t.id = u.tid
+  JOIN songs_ivf s NEAREST 1 BY DISTANCE u.emb <-> s.emb ORDER BY u.id;
+----
+id	name	pk
+1	zero	10
+2	one	151
+
+query
+SELECT u.id, t.name, s.pk FROM plain_users u
+  JOIN teams t ON t.id = u.tid AND t.name IN (SELECT name FROM allowed)
+  JOIN songs_ivf s NEAREST 1 BY DISTANCE u.emb <-> s.emb ORDER BY u.id;
+----
+id	name	pk
+2	one	151
+
+query
+WITH nn AS NOT MATERIALIZED (
+  SELECT u.id AS uid, s.pk FROM plain_users u JOIN songs_ivf s NEAREST 2 BY DISTANCE u.emb <-> s.emb)
+SELECT a.uid, a.pk, b.uid FROM nn a JOIN nn b USING (pk) ORDER BY 1, 2, 3;
+----
+uid	pk	uid
+1	10	1
+1	11	1
+2	150	2
+2	151	2
+
+query
+SELECT u.id, s.pk FROM users u LEFT JOIN songs_ivf s NEAREST 2 BY DISTANCE u.emb <-> s.emb
+  WHERE u.id = 2 AND s.pk = 150;
+----
+id	pk
+2	150
+
+query
+EXPLAIN SELECT u.id, s.pk FROM users u JOIN songs_ivf s NEAREST 2 BY DISTANCE u.emb <-> s.emb WHERE u.id = 2;
+----
+QUERY PLAN
+╭─ PROJECTION ──────────────────────╮
+│ Projections: id, pk               │
+│ ~2 rows                           │
+╰─────────────────┬─────────────────╯
+╭─ INOUT_FUNCTION ┴─────────────────╮
+│ Index: songs_ivf                  │
+│ Lookup: search                    │
+│ Score: l2_distance(emb, FLOAT[8]) │
+│ Top: 2                            │
+│ ~2 rows                           │
+╰─────────────────┬─────────────────╯
+╭─ PROJECTION ────┴─────────────────╮
+│ Projections: emb, #0, #1          │
+│ ~1 row                            │
+╰─────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ┴─────────────────╮
+│ Table: users                      │
+│ Index Filter:                     │
+│ ╭─ Term ─────────────╮            │
+│ │ Field: id(numeric) │            │
+│ │ Value: 2           │            │
+│ ╰────────────────────╯            │
+│ ~1 row                            │
+╰───────────────────────────────────╯

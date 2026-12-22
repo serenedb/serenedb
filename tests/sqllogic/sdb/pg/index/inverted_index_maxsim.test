@@ -535,14 +535,14 @@ EXPLAIN SELECT u.id, d.pk FROM users u
 QUERY PLAN
 ╭─ PROJECTION ────────────────────╮
 │ Projections: id, pk             │
-│ ~5 rows                         │
+│ ~15 rows                        │
 ╰────────────────┬────────────────╯
 ╭─ INOUT_FUNCTION ────────────────╮
 │ Index: docs_ivf                 │
 │ Lookup: search                  │
 │ Score: maxsim(toks, FLOAT[8][]) │
 │ Top: 3                          │
-│ ~5 rows                         │
+│ ~15 rows                        │
 ╰────────────────┬────────────────╯
 ╭─ PROJECTION ───┴────────────────╮
 │ Projections: q, #0, #1          │

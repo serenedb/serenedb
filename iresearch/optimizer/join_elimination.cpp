@@ -183,8 +183,8 @@ void JoinElimination::OptimizeChildren(LogicalOperator &op, optional_ptr<Logical
 		selections.Add({op, 0});
 		irs::containers::NodeHashMap<TableIndex, column_binding_set_t> distinct_groups_above;
 		switch (op.type) {
+		case LogicalOperatorType::LOGICAL_GET:
 		case LogicalOperatorType::LOGICAL_UNNEST:
-			// UNNEST emits multiple rows per input row, so a distinct group found below it does not hold above it
 			distinct_groups_above = pipe_info.distinct_groups;
 			OptimizeChildren(*op.children[0], op, idx);
 			pipe_info.distinct_groups = std::move(distinct_groups_above);

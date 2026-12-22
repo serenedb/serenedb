@@ -435,14 +435,14 @@ EXPLAIN SELECT u.id, s.pk FROM users u
 QUERY PLAN
 ╭─ PROJECTION ──────────────────────╮
 │ Projections: id, pk               │
-│ ~5 rows                           │
+│ ~15 rows                          │
 ╰─────────────────┬─────────────────╯
 ╭─ INOUT_FUNCTION ┴─────────────────╮
 │ Index: songs_hnsw                 │
 │ Lookup: search                    │
 │ Score: l2_distance(emb, FLOAT[8]) │
 │ Top: 3                            │
-│ ~5 rows                           │
+│ ~15 rows                          │
 ╰─────────────────┬─────────────────╯
 ╭─ PROJECTION ────┴─────────────────╮
 │ Projections: emb, #0, #1          │
@@ -460,7 +460,7 @@ EXPLAIN SELECT u.id, s.pk FROM users u
 QUERY PLAN
 ╭─ PROJECTION ────────────────────────╮
 │ Projections: id, pk                 │
-│ ~5 rows                             │
+│ ~15 rows                            │
 ╰──────────────────┬──────────────────╯
 ╭─ INOUT_FUNCTION ─┴──────────────────╮
 │ Index: songs_ivf                    │
@@ -469,7 +469,7 @@ QUERY PLAN
 │ Exact:                              │
 │ brute force over the stored vectors │
 │ Top: 3                              │
-│ ~5 rows                             │
+│ ~15 rows                            │
 ╰──────────────────┬──────────────────╯
 ╭─ PROJECTION ─────┴──────────────────╮
 │ Projections: emb, #0, #1            │
@@ -487,7 +487,7 @@ EXPLAIN SELECT u.id, n.pk FROM users u,
 QUERY PLAN
 ╭─ PROJECTION ──────────────────────╮
 │ Projections: id, pk               │
-│ ~5 rows                           │
+│ ~10 rows                          │
 ╰─────────────────┬─────────────────╯
 ╭─ INOUT_FUNCTION ┴─────────────────╮
 │ Index: songs_ivf                  │
@@ -499,7 +499,7 @@ QUERY PLAN
 │ ╰─────────────────────╯           │
 │ Score: l2_distance(emb, FLOAT[8]) │
 │ Top: 2                            │
-│ ~5 rows                           │
+│ ~10 rows                          │
 ╰─────────────────┬─────────────────╯
 ╭─ PROJECTION ────┴─────────────────╮
 │ Projections: emb, #0, #1          │

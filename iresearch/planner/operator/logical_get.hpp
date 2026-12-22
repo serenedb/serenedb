@@ -65,6 +65,7 @@ public:
 	std::vector<Identifier> input_table_names;
 	//! For a table-in-out function, the set of projected input columns
 	std::vector<column_t> projected_input;
+	idx_t estimated_rows_per_input = 1;
 	//! Currently stores File Filters (as strings) applied by hive partitioning/complex filter pushdown and sample rate
 	//! pushed down into the table scan
 	//! Stored so the can be included in explain output
@@ -111,6 +112,10 @@ public:
 	idx_t EstimateCardinality(ClientContext &context) override;
 	//! Estimate cardinality from the source without using this operator's cached estimate.
 	idx_t EstimateSourceCardinality(ClientContext &context);
+	idx_t EstimateInOutCardinality(idx_t input_rows) const;
+	bool ProjectsAllInput() const {
+		return !children.empty() && !expressions.empty();
+	}
 	bool TryGetStorageIndex(const ColumnIndex &column_index, StorageIndex &out_index) const;
 	void SetScanOrder(ClientContext &context, std::unique_ptr<RowGroupOrderOptions> options);
 	void SetPartitionsToScan(std::vector<idx_t> partition_indices);

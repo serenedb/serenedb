@@ -743,6 +743,8 @@ AREAS = [
     ("sample/*", "duck", "DuckDB's sampling"),
     ("join/pushdown/pushdown_generated_columns.test", "sdb",
      "serened lists a USING column first in `SELECT *`, as PostgreSQL does"),
+    ("cte/materialized/materialized_cte_limit_early_batch.test", "sdb",
+     "DuckDB 2.0.1 returns rows of a later batch"),
     ("cte/test_issue_5673.test", "sdb", "serened's default schema is `public`, as PostgreSQL's is"),
     ("cte/using_key_aggregate_qualification.test", "sdb",
      "serened's functions are in `pg_catalog`, as PostgreSQL's are, and it has no catalog `system`"),

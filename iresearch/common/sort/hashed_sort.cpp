@@ -220,8 +220,6 @@ public:
 	std::shared_ptr<TupleDataLayout> grouping_types_ptr;
 	std::unique_ptr<PartitionKeyTracker> single_key_tracker;
 	HashBinTracker hash_bins;
-	//! The number of radix bits if this partition is being synced with another
-	idx_t fixed_bits;
 
 	// OVER(...) (sorting)
 	std::vector<HashGroupPtr> hash_groups;
@@ -231,16 +229,22 @@ public:
 	std::atomic<idx_t> count;
 
 private:
+	static constexpr idx_t NEVER = NumericLimits<idx_t>::Maximum();
+
+	void SetBits(idx_t bits);
 	void Rehash(idx_t cardinality);
 	void Repartition(GroupingPartition &local_partition, GroupingAppend &local_append,
 	                 optional_ptr<PartitionKeyTracker> local_tracker, std::vector<HashedSortBatchEnd> &batch_ends,
 	                 idx_t new_bits);
 	void AddBatches(idx_t group_idx, idx_t rows, const std::vector<HashedSortBatchEnd> &batch_ends, idx_t last_batch);
+
+	std::atomic<idx_t> radix_bits {0};
+	std::atomic<idx_t> rehash_count {0};
 };
 
 HashedSortGlobalSinkState::HashedSortGlobalSinkState(ClientContext &client, const HashedSort &hashed_sort)
     : client(client), hashed_sort(hashed_sort), buffer_manager(BufferManager::GetBufferManager(client)),
-      allocator(Allocator::Get(client)), fixed_bits(0), max_bits(1), count(0) {
+      allocator(Allocator::Get(client)), max_bits(1), count(0) {
 	if (hashed_sort.can_bypass_single_key_sort) {
 		single_key_tracker = std::make_unique<PartitionKeyTracker>(allocator, hashed_sort.partition_key_types);
 	}
@@ -272,26 +276,28 @@ HashedSortGlobalSinkState::CreateRepartitionKeyTracker(PartitionKeyTracker &trac
 	                                        hashed_sort.partition_key_ids);
 }
 
-void HashedSortGlobalSinkState::Rehash(idx_t cardinality) {
-	//	Have we started to combine? Then just live with it.
-	if (fixed_bits) {
+void HashedSortGlobalSinkState::SetBits(const idx_t bits) {
+	if (bits == radix_bits) {
 		return;
 	}
-	//	Is the average partition size too large?
-	const idx_t partition_size = DEFAULT_ROW_GROUP_SIZE;
-	const auto bits = grouping_data ? grouping_data->GetRadixBits() : 0;
-	auto new_bits = bits ? bits : 4;
-	while (new_bits < max_bits && (cardinality / RadixPartitioning::NumberOfPartitions(new_bits)) > partition_size) {
-		new_bits = MinValue(new_bits + 2, max_bits);
+	grouping_data = CreatePartition(bits);
+	if (single_key_tracker) {
+		single_key_tracker->Reset(bits);
 	}
+	radix_bits = bits;
+}
 
-	// Repartition the grouping data
-	if (new_bits != bits) {
-		grouping_data = CreatePartition(new_bits);
-		if (single_key_tracker) {
-			single_key_tracker->Reset(new_bits);
-		}
+void HashedSortGlobalSinkState::Rehash(const idx_t cardinality) {
+	//	Is the average partition size too large?
+	const auto rows_to_split = [](const idx_t bits) {
+		return (DEFAULT_ROW_GROUP_SIZE + 1) * RadixPartitioning::NumberOfPartitions(bits);
+	};
+	auto bits = MaxValue<idx_t>(radix_bits, 4);
+	while (bits < max_bits && cardinality >= rows_to_split(bits)) {
+		bits = MinValue(bits + 2, max_bits);
 	}
+	SetBits(bits);
+	rehash_count = bits < max_bits ? rows_to_split(bits) : NEVER;
 }
 
 void HashedSortGlobalSinkState::Repartition(GroupingPartition &local_partition, GroupingAppend &local_append,
@@ -321,44 +327,33 @@ void HashedSortGlobalSinkState::UpdateLocalPartition(GroupingPartition &local_pa
                                                      GroupingAppend &partition_append,
                                                      optional_ptr<PartitionKeyTracker> local_tracker,
                                                      std::vector<HashedSortBatchEnd> &batch_ends) {
-	// First call: initialize the local partition
-	if (!local_partition) {
+	if (count >= rehash_count) {
 		absl::MutexLock guard(lock);
-		local_partition = CreatePartition(grouping_data->GetRadixBits());
-		partition_append = std::make_unique<PartitionedTupleDataAppendState>();
-		local_partition->InitializeAppendState(*partition_append);
-		if (local_tracker) {
-			local_tracker->Reset(local_partition->GetRadixBits());
+		if (count >= rehash_count) {
+			Rehash(count);
+		}
+	}
+
+	const idx_t bits = radix_bits;
+	if (local_partition) {
+		if (local_partition->GetRadixBits() != bits) {
+			Repartition(local_partition, partition_append, local_tracker, batch_ends, bits);
 		}
 		return;
 	}
 
-	// Check bits under lock, repartition outside lock, then check again
-	while (true) {
-		idx_t new_bits;
-		{
-			absl::MutexLock guard(lock);
-			Rehash(count);
-			new_bits = grouping_data->GetRadixBits();
-		}
-
-		if (local_partition->GetRadixBits() == new_bits) {
-			return; // Already in sync
-		}
-		Repartition(local_partition, partition_append, local_tracker, batch_ends, new_bits);
+	// First call: initialize the local partition
+	local_partition = CreatePartition(bits);
+	partition_append = std::make_unique<PartitionedTupleDataAppendState>();
+	local_partition->InitializeAppendState(*partition_append);
+	if (local_tracker) {
+		local_tracker->Reset(bits);
 	}
 }
 
 void HashedSortGlobalSinkState::SyncPartitioning(const HashedSortGlobalSinkState &other) {
-	fixed_bits = other.grouping_data ? other.grouping_data->GetRadixBits() : 0;
-
-	const auto old_bits = grouping_data ? grouping_data->GetRadixBits() : 0;
-	if (fixed_bits != old_bits) {
-		grouping_data = CreatePartition(fixed_bits);
-		if (single_key_tracker) {
-			single_key_tracker->Reset(fixed_bits);
-		}
-	}
+	SetBits(other.radix_bits);
+	rehash_count = NEVER;
 }
 
 void HashedSortGlobalSinkState::AddBatches(const idx_t group_idx, const idx_t rows,
@@ -389,15 +384,16 @@ void HashedSortGlobalSinkState::CombineLocalPartition(GroupingPartition &local_p
 	if (!local_partition) {
 		return;
 	}
+	UpdateLocalPartition(local_partition, local_append, local_tracker, batch_ends);
 	local_partition->FlushAppendState(*local_append);
 
 	// Make sure grouping_data doesn't change under us.
 	// Combine has an internal mutex, so this is single-threaded anyway.
 	absl::MutexLock guard(lock);
-	if (local_partition->GetRadixBits() != grouping_data->GetRadixBits()) {
-		Repartition(local_partition, local_append, local_tracker, batch_ends, grouping_data->GetRadixBits());
+	if (local_partition->GetRadixBits() != radix_bits) {
+		Repartition(local_partition, local_append, local_tracker, batch_ends, radix_bits);
 	}
-	fixed_bits = true;
+	rehash_count = NEVER;
 
 	//	We now know the number of hash_groups (some may be empty)
 	auto &groups = local_partition->GetPartitions();

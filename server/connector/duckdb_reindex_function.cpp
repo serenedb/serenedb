@@ -276,6 +276,10 @@ class PassConnection {
     if (const auto predicate = target.index->where_clause.get()) {
       info->where_clause = predicate->Copy();
     }
+    if (const auto key = target.index->options.find(catalog::kKeyColumnsOption);
+        key != target.index->options.end()) {
+      info->options.insert(*key);
+    }
     info->table = duckdb::Identifier{target.relation_name};
     info->SetQualifiedName(
       QualifiedIn(target, info->GetQualifiedName().Name()));

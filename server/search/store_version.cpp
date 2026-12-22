@@ -303,6 +303,8 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
       for (const auto& segment : removed) {
         RemoveColumns(columns, segment);
       }
+      absl::erase_if(
+        columns, [](const auto& column) { return column.second.docs == 0; });
       for (const auto& segment : added) {
         AddColumns(columns, segment);
       }
@@ -371,11 +373,8 @@ void StoreVersion::RecomputeLost(
   for (const auto& segment : removed) {
     for (const auto* column : segment.Columns()) {
       const auto it = columns.find(column->Id());
-      if (it == columns.end()) {
-        continue;
-      }
-      if (it->second.docs == 0) {
-        columns.erase(it);
+      if (it == columns.end() || it->second.merged->GetType() !=
+                                   column->MergedStatistics().GetType()) {
         continue;
       }
       lose(*column, it->second, nullptr);

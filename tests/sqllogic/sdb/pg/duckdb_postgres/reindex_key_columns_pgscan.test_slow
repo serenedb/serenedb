@@ -1,0 +1,102 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgrix_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pgrix_${__DATABASE__}.s${__DATABASE__}_rix;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY pgrix_en_${__DATABASE__} AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+CALL postgres_execute('pgrix_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_rix.docs (id int PRIMARY KEY, body text, v int)');
+
+
+statement ok
+CALL postgres_execute('pgrix_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_rix.docs SELECT g, ''doc '' || g, g * 10 FROM generate_series(1, 5) g');
+
+
+statement ok
+CREATE VIEW pgrix_docs AS SELECT id, body, v FROM pgrix_${__DATABASE__}.s${__DATABASE__}_rix.docs;
+
+
+statement ok
+CREATE INDEX pgrix_docs_idx ON pgrix_docs USING inverted(body pgrix_en_${__DATABASE__}) WITH (key_columns = 'id');
+
+
+query
+SELECT id, v FROM pgrix_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+id	v
+1	10
+2	20
+
+
+statement ok
+CALL postgres_execute('pgrix_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_rix.docs VALUES (0, ''doc 0'', 0)');
+
+
+statement ok
+REINDEX INDEX pgrix_docs_idx;
+
+
+query
+SELECT id, v FROM pgrix_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+id	v
+0	0
+1	10
+
+
+query
+SELECT id, v FROM pgrix_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id;
+----
+id	v
+0	0
+1	10
+2	20
+3	30
+4	40
+5	50
+
+
+statement ok
+CALL postgres_execute('pgrix_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_rix.docs ALTER id TYPE bigint');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+statement ok
+REINDEX INDEX pgrix_docs_idx;
+
+
+query
+SELECT id, v FROM pgrix_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+id	v
+0	0
+1	10
+
+
+statement ok
+DROP VIEW pgrix_docs CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY pgrix_en_${__DATABASE__};
+
+
+statement ok
+DROP SCHEMA pgrix_${__DATABASE__}.s${__DATABASE__}_rix CASCADE;
+
+
+statement ok
+DETACH pgrix_${__DATABASE__};

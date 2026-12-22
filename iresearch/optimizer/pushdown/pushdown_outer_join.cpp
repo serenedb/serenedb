@@ -4,6 +4,9 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 
+#include <functional>
+#include <span>
+
 namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
@@ -25,7 +28,7 @@ public:
 		return H::combine(std::move(state), coalesce.args);
 	}
 
-	static FlattenedCoalesce Of(std::initializer_list<std::reference_wrapper<const Expression>> expressions) {
+	static FlattenedCoalesce Of(std::span<const std::reference_wrapper<const Expression>> expressions) {
 		FlattenedCoalesce result;
 		for (const Expression &expr : expressions) {
 			result.AddArgs(expr);

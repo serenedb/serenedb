@@ -27,6 +27,7 @@
 #include "fmt/format.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/btree_map.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -1040,11 +1041,17 @@ struct DelayedPartitionState {
 	idx_t in_flight = 0;
 };
 
+struct PartitionValuesLess {
+	bool operator()(const std::vector<Value> &a, const std::vector<Value> &b) const {
+		return std::ranges::lexicographical_compare(a, b, ValueOperations::DistinctLessThan);
+	}
+};
+
 class DelayedPartitionBuffers {
 public:
 	bool Has(const std::vector<Value> &values) ABSL_LOCKS_EXCLUDED(lock) {
 		absl::MutexLock guard(lock);
-		return partitions.find(values) != partitions.end();
+		return partitions.contains(values);
 	}
 
 	bool Empty() const ABSL_LOCKS_EXCLUDED(lock) {
@@ -1079,23 +1086,10 @@ public:
 	}
 
 	std::optional<DelayedPartitionFlush> TakeNext() ABSL_LOCKS_EXCLUDED(lock) {
-		DelayedPartitionFlush result;
-		{
-			absl::MutexLock guard(lock);
-			auto next = partitions.end();
-			for (auto entry = partitions.begin(); entry != partitions.end(); entry++) {
-				auto &state = entry->second;
-				if (!state.HasBufferedData() || state.InFlight()) {
-					continue;
-				}
-				if (next == partitions.end() ||
-				    std::ranges::lexicographical_compare(entry->first, next->first, ValueOperations::DistinctLessThan)) {
-					next = entry;
-				}
-			}
-			if (next != partitions.end()) {
-				result = next->second.Take(next->first);
-				return std::move(result);
+		absl::MutexLock guard(lock);
+		for (auto &[values, state] : partitions) {
+			if (state.HasBufferedData() && !state.InFlight()) {
+				return state.Take(values);
 			}
 		}
 		return std::nullopt;
@@ -1134,7 +1128,7 @@ private:
 	}
 
 	mutable absl::Mutex lock;
-	vector_of_value_map_t<DelayedPartitionState> partitions ABSL_GUARDED_BY(lock);
+	absl::btree_map<std::vector<Value>, DelayedPartitionState, PartitionValuesLess> partitions ABSL_GUARDED_BY(lock);
 };
 
 //===--------------------------------------------------------------------===//

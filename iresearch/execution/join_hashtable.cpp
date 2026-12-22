@@ -623,23 +623,18 @@ void JoinHashTable::GetRowPointers(DataChunk &keys, TupleDataChunkState &key_sta
 	});
 }
 
-static void HashKey(Vector &key, const SelectionVector &sel, idx_t count, Vector &hashes) {
-	if (count == key.size()) {
+static void HashKeys(std::span<const Vector> keys, const SelectionVector &sel, idx_t count, Vector &hashes) {
+	if (count == keys.front().size()) {
 		// no null values are filtered: use regular hash functions
-		VectorOperations::Hash(key, hashes, count);
+		VectorOperations::Hash(keys, hashes, count);
 	} else {
 		// null values were filtered: use selection vector
-		VectorOperations::Hash(key, hashes, sel, count);
+		VectorOperations::Hash(keys, hashes, sel, count);
 	}
 }
 
 void JoinHashTable::Hash(DataChunk &keys, const SelectionVector &sel, idx_t count, Vector &hashes) const {
-	const std::span<const Vector> equality_keys(keys.data.data(), equality_types.size());
-	if (count == keys.size()) {
-		VectorOperations::Hash(equality_keys, hashes, count);
-	} else {
-		VectorOperations::Hash(equality_keys, hashes, sel, count);
-	}
+	HashKeys(std::span(keys.data).first(equality_types.size()), sel, count, hashes);
 }
 
 static idx_t FilterNullValues(UnifiedVectorFormat &vdata, const SelectionVector &sel, idx_t count,
@@ -942,13 +937,12 @@ void JoinHashTable::Build(PartitionedTupleDataAppendState &append_state, DataChu
 			continue;
 		}
 		D_ASSERT(!filter->IsSealed());
-		if (HasSingleEqualityKey()) {
-			filter->InsertHashes(hash_values, *current_sel, added_count);
-			continue;
+		auto *key_hashes = &hash_values;
+		if (!HasSingleEqualityKey()) {
+			key_hashes = &state.hashes.data[1];
+			HashKeys({&keys.data[key_idx], 1}, *current_sel, added_count, *key_hashes);
 		}
-		auto &key_hashes = state.hashes.data[1];
-		HashKey(keys.data[key_idx], *current_sel, added_count, key_hashes);
-		filter->InsertHashes(key_hashes, *current_sel, added_count);
+		filter->InsertHashes(*key_hashes, *current_sel, added_count);
 	}
 
 	// Re-reference and ToUnifiedFormat the hash column after computing it

@@ -29,6 +29,7 @@
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/index/index_source.hpp>
 #include <iresearch/planner/table_filter_set.hpp>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <string>
@@ -51,6 +52,7 @@ class SourceColumns {
     }
   }
 
+  std::optional<duckdb::idx_t> Find(std::string_view name) const;
   duckdb::idx_t operator()(std::string_view name) const;
 
  private:

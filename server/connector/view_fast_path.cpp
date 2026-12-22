@@ -113,6 +113,8 @@ constexpr PkSpec GlobPkSpec(PkSpec single) noexcept {
 struct ReaderRowIds {
   PkSpec single_pk_spec;
   bool supports_filters;
+  bool samples_files = false;
+  bool fixed_columns = false;
 };
 
 ReaderRowIds DeriveReaderRowIds(const duckdb::TableFunction& reader) {
@@ -128,6 +130,8 @@ ReaderRowIds DeriveReaderRowIds(const duckdb::TableFunction& reader) {
     if (!names.empty() && names.back() == "file_offset") {
       out.single_pk_spec = PkSpec::FileOffset;
     }
+    out.samples_files = wrapper->settings.maximum_sample_files > 1;
+    out.fixed_columns = wrapper->settings.glob_input.AllowsEmpty();
   }
   return out;
 }
@@ -473,6 +477,8 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
   }
   ViewFastPath out;
   out.function_name = name;
+  out.samples_files = row_ids.samples_files;
+  out.fixed_columns = row_ids.fixed_columns;
   out.args = std::move(args);
   out.named_params = std::move(named_params);
   out.is_glob =
@@ -606,8 +612,14 @@ std::unique_ptr<duckdb::LogicalGet> BindCatalogSource(
       at_clause ? &*at_clause : nullptr, duckdb::QueryErrorContext{}});
 }
 
-std::unique_ptr<duckdb::LogicalGet> BindReaderSource(
-  duckdb::ClientContext& context, const ViewFastPath& fp) {
+struct ReaderCall {
+  duckdb::BoundTableFunction function;
+  std::vector<duckdb::Value> parameters;
+  duckdb::named_argument_map_t named_parameters;
+};
+
+ReaderCall BindReaderCall(duckdb::ClientContext& context,
+                          const ViewFastPath& fp) {
   SDB_ASSERT(!fp.args.empty());
   auto& reader =
     duckdb::Catalog::GetBuiltinEntry<duckdb::TableFunctionCatalogEntry>(
@@ -651,12 +663,23 @@ std::unique_ptr<duckdb::LogicalGet> BindReaderSource(
   duckdb::BoundTableFunction function{
     reader.functions.GetFunctionByOffset(index.GetIndex())};
   function.SetCallArguments(parameters, named_parameters);
+  return {.function = std::move(function),
+          .parameters = std::move(parameters),
+          .named_parameters = std::move(named_parameters)};
+}
+
+std::unique_ptr<duckdb::LogicalGet> BindReaderSource(
+  duckdb::ClientContext& context, const ViewFastPath& fp,
+  std::shared_ptr<duckdb::MultiFileList> files) {
+  auto [function, parameters, named_parameters] = BindReaderCall(context, fp);
   std::vector<duckdb::LogicalType> input_table_types;
   std::vector<duckdb::Identifier> input_table_names;
   duckdb::TableFunctionRef ref;
   duckdb::TableFunctionBindInput input(
     parameters, named_parameters, input_table_types, input_table_names,
     function.function_info.get(), nullptr, function, ref);
+  input.add_generated_columns = !files || !fp.NamesReaderColumns();
+  input.file_list = std::move(files);
   std::vector<duckdb::LogicalType> types;
   std::vector<duckdb::Identifier> names;
   auto bind_data = function.bind(context, input, types, names);
@@ -685,13 +708,28 @@ std::unique_ptr<duckdb::LogicalGet> BindTableScan(
 }
 
 std::unique_ptr<duckdb::LogicalGet> BindFastPathSource(
-  duckdb::ClientContext& context, const ViewFastPath& fp) {
+  duckdb::ClientContext& context, const ViewFastPath& fp,
+  std::shared_ptr<duckdb::MultiFileList> files) {
   auto get = fp.catalog_ref ? BindCatalogSource(context, fp)
-                            : BindReaderSource(context, fp);
+                            : BindReaderSource(context, fp, std::move(files));
   if (fp.function_name == "iceberg_scan") {
     EnableIcebergSort(get->bind_data.get());
   }
   return get;
+}
+
+duckdb::MultiFileOptions ReaderFileOptions(duckdb::ClientContext& context,
+                                           const ViewFastPath& fp) {
+  duckdb::MultiFileOptions options;
+  if (fp.catalog_ref) {
+    return options;
+  }
+  duckdb::MultiFileReader reader;
+  for (const auto& [name, value] :
+       BindReaderCall(context, fp).named_parameters) {
+    reader.ParseOption(name, value, options, context);
+  }
+  return options;
 }
 
 std::string FormatLookupLabel(const ViewFastPath& fp) {

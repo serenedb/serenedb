@@ -38,6 +38,8 @@ namespace duckdb {
 class Catalog;
 class ClientContext;
 struct CreateViewInfo;
+class MultiFileList;
+struct MultiFileOptions;
 
 }  // namespace duckdb
 namespace sdb::connector {
@@ -139,6 +141,8 @@ struct ViewFastPath {
   std::vector<std::string> projection_columns;
   std::vector<ViewColumnKind> column_kinds;
   std::string function_name;
+  bool samples_files = false;
+  bool fixed_columns = false;
   bool is_glob = false;
   // 0 = not pinned. Set at query time from the index's commit payload.
   int64_t pinned_iceberg_snapshot_id = 0;
@@ -154,6 +158,10 @@ struct ViewFastPath {
   // all; WHERE re-applies when a pass binds the view narrowed to one file;
   // ORDER BY drops no rows). Everything else refreshes by rebuild.
   bool supports_delta = false;
+
+  bool NamesReaderColumns() const {
+    return !projection_columns.empty() && column_aliases.empty();
+  }
 
   ViewColumnKind KindOf(duckdb::idx_t view_column) const {
     return column_kinds.empty() ? ViewColumnKind::Plain
@@ -180,7 +188,11 @@ std::unique_ptr<duckdb::LogicalGet> BindTableScan(
   const duckdb::EntryLookupInfo& lookup);
 
 std::unique_ptr<duckdb::LogicalGet> BindFastPathSource(
-  duckdb::ClientContext& context, const ViewFastPath& fp);
+  duckdb::ClientContext& context, const ViewFastPath& fp,
+  std::shared_ptr<duckdb::MultiFileList> files = nullptr);
+
+duckdb::MultiFileOptions ReaderFileOptions(duckdb::ClientContext& context,
+                                           const ViewFastPath& fp);
 
 void EnableIcebergSort(duckdb::FunctionData* bind_data) noexcept;
 

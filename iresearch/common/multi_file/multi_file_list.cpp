@@ -164,6 +164,17 @@ std::vector<OpenFileInfo> MultiFileList::GetAllFiles() const {
 	return MultiFileList::GetDisplayFileList();
 }
 
+std::vector<OpenFileInfo> MultiFileList::GetSchemaFiles(ClientContext &, idx_t max_files) const {
+	std::vector<OpenFileInfo> files;
+	MultiFileListScanData scan;
+	InitializeScan(scan);
+	OpenFileInfo file;
+	while (files.size() < max_files && Scan(scan, file)) {
+		files.push_back(std::move(file));
+	}
+	return files;
+}
+
 MultiFileCount MultiFileList::GetFileCount(idx_t min_exact_count) const {
 	return MultiFileCount(GetTotalFileCount());
 }

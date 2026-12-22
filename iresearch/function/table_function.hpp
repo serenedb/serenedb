@@ -51,6 +51,7 @@ class AdaptiveFilter;
 class TableFunctionRef;
 class TableCatalogEntry;
 class SampleOptions;
+class MultiFileList;
 struct MultiFileReader;
 struct OperatorPartitionData;
 struct OperatorPartitionInfo;
@@ -153,6 +154,8 @@ struct TableFunctionBindInput {
 	//! detail than its names and types - e.g. attach the field ids of its columns, or the key-value metadata of the
 	//! file - which the multi-file reader then uses to read the file
 	optional_ptr<TableFunctionFileBindInfo> file_info;
+	std::shared_ptr<MultiFileList> file_list;
+	bool add_generated_columns = true;
 	TableIndex table_index;
 };
 

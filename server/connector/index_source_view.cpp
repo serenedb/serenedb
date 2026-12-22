@@ -33,9 +33,16 @@
 
 namespace sdb::connector {
 
-duckdb::idx_t SourceColumns::operator()(std::string_view name) const {
+std::optional<duckdb::idx_t> SourceColumns::Find(std::string_view name) const {
   if (const auto it = _by_name.find(name); it != _by_name.end()) {
     return it->second;
+  }
+  return std::nullopt;
+}
+
+duckdb::idx_t SourceColumns::operator()(std::string_view name) const {
+  if (const auto column = Find(name)) {
+    return *column;
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
                   ERR_MSG("column \"", name,

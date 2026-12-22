@@ -804,13 +804,15 @@ static std::unique_ptr<FunctionData> MarkdownBind(ClientContext &context, TableF
 		}
 	}
 
-	auto files = MarkdownReader::GetFiles(context, paths, options.ignore_errors);
-	if (files.empty()) {
-		MarkdownSchema(KIND, options, return_types, names);
+	if (!input.file_list) {
+		auto files = MarkdownReader::GetFiles(context, paths, options.ignore_errors);
+		if (files.empty()) {
+			MarkdownSchema(KIND, options, return_types, names);
+		}
+		input.file_list = std::make_shared<SimpleMultiFileList>(std::move(files));
 	}
 	return TableFunctionMultiFileWrapper::MultiFileBindWith(context, input, return_types, names,
-	                                                        MarkdownFileFunction(KIND), MarkdownFileSettings<KIND>(),
-	                                                        std::move(files));
+	                                                        MarkdownFileFunction(KIND), MarkdownFileSettings<KIND>());
 }
 
 //===--------------------------------------------------------------------===//

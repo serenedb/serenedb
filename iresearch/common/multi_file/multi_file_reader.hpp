@@ -216,22 +216,6 @@ public:
 	DUCKDB_API static virtual_column_map_t FileRowNumberColumns(ClientContext &context,
 	                                                            optional_ptr<FunctionData> bind_data);
 
-	MultiFileReaderBindData BindUnionReader(ClientContext &context, std::vector<LogicalType> &return_types,
-	                                        std::vector<Identifier> &names, MultiFileList &files,
-	                                        MultiFileBindData &result, TableFunctionFileReaderOptions &options,
-	                                        MultiFileOptions &file_options);
-
-	//! Bind the schema on the first file only
-	MultiFileReaderBindData BindFirstReader(ClientContext &context, std::vector<LogicalType> &return_types,
-	                                        std::vector<Identifier> &names, MultiFileList &files,
-	                                        MultiFileBindData &result, TableFunctionFileReaderOptions &options,
-	                                        MultiFileOptions &file_options);
-	//! Bind the schema on the first "maximum_sample_files" files, combining the schemas of the sampled files
-	MultiFileReaderBindData BindSampledReader(ClientContext &context, std::vector<LogicalType> &return_types,
-	                                          std::vector<Identifier> &names, MultiFileList &files,
-	                                          MultiFileBindData &result, TableFunctionFileReaderOptions &options,
-	                                          MultiFileOptions &file_options);
-
 	MultiFileReaderBindData BindReader(ClientContext &context, std::vector<LogicalType> &return_types,
 	                                   std::vector<Identifier> &names, MultiFileList &files, MultiFileBindData &result,
 	                                   TableFunctionFileReaderOptions &options, MultiFileOptions &file_options);

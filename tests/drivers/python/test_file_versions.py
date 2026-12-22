@@ -220,3 +220,17 @@ def test_an_index_remembers_the_version_it_read_from_the_cache(
         assert _search(conn, "fox") == [(1, "red fox")]
     assert _reindex(conn) == ("delta" if listed else "rebuild")
     assert _search(conn, "owl") == [(3, "red owl")]
+
+
+def test_the_metadata_cache_forgets_a_deleted_file_that_a_search_could_not_read(
+        s3: FakeS3, conn: psycopg.Connection) -> None:
+    s3.replace("files", "a.csv", FOX)
+    s3.replace("files", "b.csv", OWL)
+    _index(conn, "read_csv('s3://files/*.csv')")
+    with (_globally(conn, "enable_http_metadata_cache", "true"),
+          _globally(conn, "enable_external_file_cache", "false")):
+        assert _search(conn, "owl") == [(3, "red owl")]
+        s3.delete("files", "a.csv")
+        with pytest.raises(psycopg.Error, match="HTTP 404"):
+            _search(conn, "owl")
+        assert _search(conn, "owl") == [(3, "red owl")]

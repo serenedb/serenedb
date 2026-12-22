@@ -56,6 +56,14 @@ class NativeIndexSource final : public ViewIndexSourceBase {
                             duckdb::DataChunk& output) final;
 
  private:
+  struct FileColumn {
+    duckdb::idx_t slot;
+    duckdb::LogicalType type;
+    ViewColumnKind kind;
+    duckdb::Identifier name;
+    bool derived = false;
+  };
+
   struct FileConstant {
     duckdb::idx_t column;
     std::optional<std::string> partition;
@@ -73,21 +81,30 @@ class NativeIndexSource final : public ViewIndexSourceBase {
     bool match = true;
   };
 
+  struct AskedColumns {
+    std::vector<duckdb::idx_t> columns;
+    std::vector<duckdb::LogicalType> types;
+    std::span<const ColumnId> bind_column_ids;
+    const duckdb::TableFilterSet* filters = nullptr;
+  };
+
   void BindTable(duckdb::ClientContext& context,
                  duckdb::TableCatalogEntry& table,
                  std::span<const duckdb::idx_t> projected_columns,
                  std::span<const duckdb::LogicalType> projected_types,
                  std::span<const ColumnId> bind_column_ids);
-  void BindFiles(duckdb::ClientContext& context,
-                 const search::FileManifest* file_manifest,
-                 std::span<const duckdb::idx_t> projected_columns,
-                 std::span<const duckdb::LogicalType> projected_types,
-                 std::span<const ColumnId> bind_column_ids);
+  void ListFiles(duckdb::ClientContext& context,
+                 const search::FileManifest* file_manifest);
+  void ListColumns(duckdb::ClientContext& context);
+  void FindDerivedColumns(duckdb::ClientContext& context,
+                          const duckdb::MultiFileOptions& options);
+  void BindFiles(duckdb::ClientContext& context, duckdb::idx_t hit);
+  void StartLookup(duckdb::ClientContext& context,
+                   const duckdb::TableFilterSet* pushed_filters);
   // Re-keys the scan's output-slot-keyed filters onto this reader's projected
   // columns, dropping non-lookup slots (e.g. the score) that have no source
   // column -- forwarding those to the reader mismatches column types.
-  void BuildPushedFilters(duckdb::ClientContext& context,
-                          const duckdb::TableFilterSet* input_filters);
+  void BuildPushedFilters(const duckdb::TableFilterSet* input_filters);
   bool HasDerivedColumns() const noexcept {
     return !_file_constants.empty() || _row_number;
   }
@@ -95,6 +112,8 @@ class NativeIndexSource final : public ViewIndexSourceBase {
                                    duckdb::idx_t file);
   void SelectFileKeys(duckdb::ClientContext& context, duckdb::Vector& pk,
                       duckdb::idx_t count);
+  duckdb::idx_t Lookup(duckdb::ClientContext& context, duckdb::Vector& pk,
+                       duckdb::idx_t count);
   void FillDerivedColumns(duckdb::ClientContext& context, duckdb::idx_t rows);
 
   std::unique_ptr<duckdb::LogicalGet> _source;
@@ -107,10 +126,12 @@ class NativeIndexSource final : public ViewIndexSourceBase {
   std::unique_ptr<duckdb::TableFilterSet> _pushed_filters;
   bool _by_file = false;
   bool _no_files = false;
+  std::vector<FileColumn> _columns;
   std::vector<duckdb::idx_t> _lookup_columns;
   std::vector<FileConstant> _file_constants;
   std::optional<RowNumber> _row_number;
-  std::vector<std::string> _paths;
+  AskedColumns _asked;
+  std::vector<const search::FileManifestEntry*> _files;
   irs::containers::FlatHashMap<uint64_t, duckdb::idx_t> _file_positions;
   irs::containers::FlatHashMap<duckdb::idx_t, FileConstants> _constants;
   duckdb::DataChunk _keys;

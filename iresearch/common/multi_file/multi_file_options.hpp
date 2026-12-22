@@ -41,6 +41,7 @@ struct MultiFileOptions {
 	//! Whether to add a "file_row_number" column with the row number of each row within its file - it is read from the
 	//! row number virtual column of the reader
 	bool file_row_number = false;
+	bool add_generated_columns = true;
 
 	case_insensitive_map_t<LogicalType> hive_types_schema;
 

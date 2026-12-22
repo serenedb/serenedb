@@ -926,6 +926,9 @@ std::shared_ptr<const Download::Data> RemoteFileSystem::FullDownload(
         handle.not_found = true;
         return nullptr;
       }
+      if (failure.status == 404) {
+        Forget(handle.path);
+      }
       handle.store->Throw(call, failure);
     }
     if (conditions.condition != Condition::None) {
@@ -1038,6 +1041,9 @@ bool RemoteFileSystem::TryRange(RemoteHandle& handle,
   if (!ok) {
     if (failure.status == 412 && condition != Condition::None) {
       ConditionFailed(handle);
+    }
+    if (failure.status == 404) {
+      Forget(handle.path);
     }
     handle.store->Throw(call, failure);
   }

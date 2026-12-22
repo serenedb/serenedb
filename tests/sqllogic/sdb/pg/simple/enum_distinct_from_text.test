@@ -1,0 +1,54 @@
+# IS [NOT] DISTINCT FROM a text that isn't a value of the enum compares it as text: a NULL is distinct from it.
+
+statement ok
+CREATE TYPE edf_mood AS ENUM ('sad', 'happy');
+
+
+statement ok
+CREATE TABLE edf (name TEXT, m edf_mood, t TEXT);
+
+
+statement count 3
+INSERT INTO edf VALUES ('Moe', 'happy', 'happy'), ('Larry', 'sad', 'bogus'), ('Mark', NULL, 'bogus');
+
+
+query
+SELECT name FROM edf WHERE m IS NOT DISTINCT FROM 'bogus';
+----
+name
+
+
+query
+SELECT name FROM edf WHERE m IS DISTINCT FROM 'bogus' ORDER BY name;
+----
+name
+Larry
+Mark
+Moe
+
+
+query
+SELECT name, m IS NOT DISTINCT FROM 'happy' AS happy, 'happy' IS DISTINCT FROM m AS other, m IS NOT DISTINCT FROM NULL AS missing, m IS NOT DISTINCT FROM t AS same
+FROM edf ORDER BY name;
+----
+name	happy	other	missing	same
+Larry	f	t	f	f
+Mark	f	t	t	f
+Moe	t	f	f	t
+
+
+query
+SELECT a.name AS a, b.name AS b FROM edf a JOIN edf b ON a.m IS NOT DISTINCT FROM b.m ORDER BY 1, 2;
+----
+a	b
+Larry	Larry
+Mark	Mark
+Moe	Moe
+
+
+statement ok
+DROP TABLE edf;
+
+
+statement ok
+DROP TYPE edf_mood;

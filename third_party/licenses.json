@@ -196,8 +196,6 @@
         "iresearch/parser/qualified_name.cpp",
         "iresearch/parser/qualified_name.hpp",
         "iresearch/parser/qualified_name_set.hpp",
-        "iresearch/parser/query_error_context.cpp",
-        "iresearch/parser/query_error_context.hpp",
         "iresearch/parser/query_node",
         "iresearch/parser/query_node.cpp",
         "iresearch/parser/query_node.hpp",

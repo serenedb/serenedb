@@ -1,6 +1,5 @@
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/function/scalar/variant_functions.hpp"
-#include "iresearch/common/serializer/varint.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/unified_vector_format.hpp"

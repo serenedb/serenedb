@@ -10,7 +10,6 @@
 #include "iresearch/function/cast/variant/variant_json_writer.hpp"
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
-#include "iresearch/common/serializer/varint.hpp"
 #include "iresearch/storage/statistics/variant_stats.hpp"
 
 #include "iresearch/common/algorithm.hpp"
@@ -150,9 +149,7 @@ struct VariantDirectConversion {
 			}
 			return false;
 		}
-		auto ptr = value + byte_offset;
-		auto length = VarintDecode<idx_t>(ptr);
-		ret = StringVector::AddStringOrBlob(payload.vec, reinterpret_cast<const char *>(ptr), length);
+		ret = StringVector::AddStringOrBlob(payload.vec, VariantUtils::DecodeStringData(value + byte_offset));
 		return true;
 	}
 };
@@ -170,15 +167,12 @@ struct VariantDecimalConversion {
 			}
 			return false;
 		}
-		auto ptr = value + byte_offset;
-		auto width = VarintDecode<idx_t>(ptr);
-		auto scale = VarintDecode<idx_t>(ptr);
-
-		if (width != payload.width || scale != payload.scale) {
-			error = absl::StrCat("Can't convert from VARIANT(DECIMAL(", width, ", ", scale, "))");
+		const auto decimal = VariantUtils::DecodeDecimalData(value + byte_offset);
+		if (decimal.width != payload.width || decimal.scale != payload.scale) {
+			error = absl::StrCat("Can't convert from VARIANT(DECIMAL(", decimal.width, ", ", decimal.scale, "))");
 			return false;
 		}
-		ret = Load<T>(ptr);
+		ret = Load<T>(decimal.value_ptr);
 		return true;
 	}
 };

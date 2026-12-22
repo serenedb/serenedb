@@ -10,7 +10,7 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-An **inverted index** maps each token back to the rows that contain it. Instead of scanning every row, the engine looks up the query's tokens and jumps straight to the matching rows — which is what makes full-text search fast: the [Search Benchmark Game results](../resources/benchmarks.md#search-benchmark-game) give its median latency per query type against Lucene and Tantivy. Beyond text, the same index also powers [vector / approximate-nearest-neighbor search](./vector-search.md) and [geospatial search](./geospatial-search.md).
+An **inverted index** maps each token back to the rows that contain it. Instead of scanning every row, the engine looks up the query's tokens and jumps straight to the matching rows — which is what makes full-text search fast: the [Search Benchmark Game](../resources/benchmarks.md#search-benchmark-game) compares it with Lucene and Tantivy. Beyond text, the same index also powers [vector / approximate-nearest-neighbor search](./vector-search.md) and [geospatial search](./geospatial-search.md).
 
 ```mermaid
 flowchart LR

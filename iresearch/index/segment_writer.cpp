@@ -140,6 +140,9 @@ void SegmentWriter::Start(uint64_t id) {
                                    FileName(id), 0, _directory->Released());
   _col_writer = std::make_unique<ColWriter>(_directory->Db(), tracker);
   _col_writer->SetFieldOptions(active);
+  if (_options.columns_only) {
+    _col_writer->SetIdle(_idle_columns);
+  }
   _fields.SetNormsWriter(&_norms_writer.emplace(tracker));
   _fields.SetFieldOptions(active);
   SetDeferral();
@@ -180,7 +183,7 @@ std::shared_ptr<const DocumentMask> SegmentWriter::TakeRemoved(
 WrittenSegment SegmentWriter::Flush() {
   SDB_ASSERT(_tracker && (_col_writer || KeepsColumns()));
   _fields.FinalizeNorms();
-  CopyColumns();
+  SettleCopies();
   DocOrder order;
   std::shared_ptr<SegmentReader> columns;
   if (_col_writer) {
@@ -196,7 +199,7 @@ WrittenSegment SegmentWriter::Flush() {
   }
 
   IndexInputs index;
-  if (!KeepsIndex()) {
+  if (!KeepsIndex() && !_options.columns_only) {
     const Workers serial{duckdb::TaskScheduler::GetScheduler(_directory->Db())};
     const auto& workers = _options.workers ? *_options.workers : serial;
     IndexWriter idx{*_tracker};
@@ -268,6 +271,7 @@ void SegmentWriter::CopyRows(const SegmentView& source,
   SDB_ASSERT(_copied_rows.empty() || absl::c_equal(_copied_columns, columns));
   if (_copied_rows.empty()) {
     _copied_columns.assign(columns.begin(), columns.end());
+    _copied_begin = _batch_first;
   } else if (auto& last = _copied_rows.back();
              &last.source.Base() == &source.Base() &&
              last.first + last.count == first) {
@@ -277,12 +281,21 @@ void SegmentWriter::CopyRows(const SegmentView& source,
   _copied_rows.push_back({.source = source, .first = first, .count = count});
 }
 
-void SegmentWriter::CopyColumns() {
+void SegmentWriter::EndRowGroup() {
+  if (!_col_writer) {
+    return;
+  }
+  _col_writer->EndRowGroup(Docs(), _copied_rows.empty()
+                                     ? std::span<const field_id>{}
+                                     : _copied_columns);
+}
+
+void SegmentWriter::SettleCopies() {
   if (_copied_rows.empty()) {
     return;
   }
   SDB_ASSERT(_col_writer);
-  SDB_ASSERT(absl::c_accumulate(_copied_rows, uint64_t{0},
+  SDB_ASSERT(absl::c_accumulate(_copied_rows, _copied_begin,
                                 [](uint64_t rows, const CopiedRows& run) {
                                   return rows + run.count;
                                 }) == Docs());
@@ -290,7 +303,7 @@ void SegmentWriter::CopyColumns() {
     ColumnWriter* writer = nullptr;
     std::optional<ReadContext> context;
     std::optional<ColumnSource> from;
-    uint64_t row = 0;
+    uint64_t row = _copied_begin;
     for (const auto& run : _copied_rows) {
       const auto* column = run.source.Column(id);
       if (column && run.first < column->RowCount()) {
@@ -316,6 +329,7 @@ void SegmentWriter::CopyColumns() {
       writer->PadNullsTo(row);
     }
   }
+  _copied_rows.clear();
 }
 
 void SegmentWriter::SetFieldOptions(

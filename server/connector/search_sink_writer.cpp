@@ -1051,6 +1051,7 @@ SearchTableInsertSink MakeSearchTableInsertSink(
             trx, std::move(tokenizers), std::move(entry_of),
             catalog::PkColumnKind::None, std::move(indexed_exprs), config.get(),
             std::move(constraint_keys)),
+          .config = config,
           .version = version};
 }
 

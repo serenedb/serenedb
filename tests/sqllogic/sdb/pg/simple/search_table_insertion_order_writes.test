@@ -2,6 +2,8 @@
 # the statements that wrote them, whatever later writes, flushes, merges and index
 # builds do to its segments, and whatever the option says by then.
 
+control substitution on
+
 statement ok
 SET threads = 8;
 
@@ -209,6 +211,89 @@ FROM (SELECT id, v, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_pieces);
 n	misplaced	wrong
 2000000	0	0
 
+# Batches of every size: one that outgrows the memory of a segment, whole row
+# groups, a third of a row group, and a hundred rows. Their columns hold short
+# and long strings, lists and structs.
+
+statement ok
+COPY (SELECT i FROM range(500000) t(i)) TO '${__TEST_DIR__}/siw_large.parquet' (FORMAT parquet, ROW_GROUP_SIZE 500000);
+
+statement ok
+CREATE TABLE siw_kinds (id BIGINT, v TEXT, tags BIGINT[], pair STRUCT(a BIGINT, b TEXT[])) WITH (compaction_interval = 0, segment_memory_max = 1048576);
+
+statement ok
+INSERT INTO siw_kinds
+SELECT i,
+       CASE WHEN i % 50000 = 3 THEN repeat('long ', 2000) || i ELSE md5(i::TEXT) || md5((i + 1)::TEXT) END,
+       [i, i % 7],
+       {'a': i, 'b': [i::TEXT, NULL]}
+FROM (
+  SELECT i FROM read_parquet('${__TEST_DIR__}/siw_large.parquet')
+  UNION ALL
+  SELECT i + 500000 FROM range(500000) t(i)
+  UNION ALL
+  SELECT i + 1000000 FROM range(500000) t(i) WHERE i % 10 < 3
+  UNION ALL
+  SELECT i + 1500000 FROM range(500000) t(i) WHERE i % 1000 = 0
+) s(i);
+
+query
+SELECT count(*) AS n,
+       count(*) FILTER (WHERE prev >= id) AS misplaced,
+       count(*) FILTER (WHERE v <> CASE WHEN id % 50000 = 3 THEN repeat('long ', 2000) || id ELSE md5(id::TEXT) || md5((id + 1)::TEXT) END) AS wrong_text,
+       count(*) FILTER (WHERE tags <> [id, id % 7]) AS wrong_lists,
+       count(*) FILTER (WHERE pair.a <> id OR pair.b[1] <> id::TEXT OR pair.b[2] IS NOT NULL) AS wrong_structs
+FROM (SELECT *, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_kinds);
+----
+n	misplaced	wrong_text	wrong_lists	wrong_structs
+1150500	0	0	0	0
+
+# The same rows in a table with a key and an index, which are built from them.
+
+statement ok
+CREATE TABLE siw_kinds_keyed (id BIGINT PRIMARY KEY, v TEXT, tags BIGINT[]) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX siw_kinds_keyed_v ON siw_kinds_keyed USING inverted (v);
+
+statement ok
+INSERT INTO siw_kinds_keyed SELECT id, v, tags FROM siw_kinds;
+
+query
+SELECT count(*) AS n,
+       count(*) FILTER (WHERE prev >= id) AS misplaced,
+       count(*) FILTER (WHERE tags <> [id, id % 7]) AS wrong_lists
+FROM (SELECT *, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_kinds_keyed);
+----
+n	misplaced	wrong_lists
+1150500	0	0
+
+query
+SELECT id, tags FROM siw_kinds_keyed WHERE id IN (7, 499999, 500000, 1000001, 1499000);
+----
+id	tags
+7	{7,0}
+499999	{499999,3}
+500000	{500000,4}
+1000001	{1000001,2}
+1499000	{1499000,6}
+
+query
+SELECT id FROM siw_kinds_keyed WHERE v = md5('1500000') || md5('1500001');
+----
+id
+1500000
+
+statement error
+INSERT INTO siw_kinds_keyed
+SELECT i, 'new', [i] FROM range(2000000, 2300000) t(i)
+UNION ALL
+SELECT 1000001, 'again', [0];
+----
+db error: ERROR: duplicate key value violates unique constraint "siw_kinds_keyed_pkey"
+DETAIL: Key (id)=(1000001) already exists.
+
+
 # ON CONFLICT DO NOTHING keeps the order of the rows it inserts, and RETURNING
 # hands them back in it.
 
@@ -284,6 +369,12 @@ DROP TABLE siw_indexed;
 
 statement ok
 DROP TABLE siw_pieces;
+
+statement ok
+DROP TABLE siw_kinds;
+
+statement ok
+DROP TABLE siw_kinds_keyed;
 
 statement ok
 DROP TABLE siw_keyed;

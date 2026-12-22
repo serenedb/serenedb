@@ -486,6 +486,26 @@ irs::SegmentSession Store::Session() const {
           Limits()};
 }
 
+irs::SegmentSession Store::WaitingSession() const {
+  SDB_ASSERT(_pieces);
+  return {_pieces,
+          {.workers = &BuildWorkers(), .columns_only = true},
+          *catalog::SegmentIds(),
+          {}};
+}
+
+std::vector<irs::WrittenSegment> Store::TakeWaiting(
+  irs::SegmentSession& session) const {
+  const auto flushed = session.Flush(/*sync=*/false);
+  std::vector<irs::WrittenSegment> segments{flushed.begin(), flushed.end()};
+  session.Abort();
+  for (const auto& written : segments) {
+    irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
+                          irs::SegmentFileNames(written.segment->Files()));
+  }
+  return segments;
+}
+
 Store::Piece Store::StartPiece() {
   SDB_ASSERT(_pieces);
   Piece piece{

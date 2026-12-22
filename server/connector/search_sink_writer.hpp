@@ -349,6 +349,7 @@ class DuckDBSearchSinkInsertWriter final : public DuckDBSinkIndexWriter,
 
 struct SearchTableInsertSink {
   std::unique_ptr<SearchSinkInsertBaseImpl> sink;
+  std::shared_ptr<const catalog::InvertedIndexConfig> config;
   uint64_t version = 0;
 };
 

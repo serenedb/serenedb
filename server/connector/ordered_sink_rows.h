@@ -58,9 +58,14 @@ struct OrderedPiece {
 
 struct OrderedBatch {
   duckdb::optional_idx index;
-  uint64_t bytes = 0;
-  std::unique_ptr<duckdb::ColumnDataCollection> rows;
+  duckdb::idx_t rows = 0;
+  uint64_t raw_bytes = 0;
+  bool small = false;
+  bool encodes = false;
+  duckdb::DataChunk first;
+  std::unique_ptr<duckdb::ColumnDataCollection> raw;
   duckdb::ColumnDataAppendState append;
+  SearchSinkWriter encoder;
   OrderedPiece piece;
 };
 
@@ -73,22 +78,22 @@ class OrderedSinkRows {
                             const duckdb::InterruptState& interrupt);
   void Append(duckdb::ClientContext& context, OrderedBatch& batch,
               duckdb::DataChunk& rows);
-  void NextBatch(OrderedBatch& batch, const duckdb::SourcePartitionInfo& info);
+  void NextBatch(duckdb::ClientContext& context, OrderedBatch& batch,
+                 const duckdb::SourcePartitionInfo& info);
   void UpdateMinimum(const duckdb::SourcePartitionInfo& info);
   void Combine(duckdb::ClientContext& context, OrderedBatch& batch,
                const duckdb::SourcePartitionInfo& info);
   void Finish(duckdb::ClientContext& context, search::Writes& writes);
 
  private:
-  struct Waiting {
-    std::unique_ptr<duckdb::ColumnDataCollection> rows;
-    uint64_t bytes = 0;
-  };
-
   struct Part {
-    std::shared_ptr<const duckdb::ColumnDataCollection> rows;
+    std::shared_ptr<duckdb::DataChunk> few;
+    std::shared_ptr<const duckdb::ColumnDataCollection> raw;
+    irs::WrittenSegment encoded;
     duckdb::idx_t begin = 0;
     duckdb::idx_t end = 0;
+    uint64_t bytes = 0;
+    uint64_t weight = 0;
   };
 
   struct Run {
@@ -97,14 +102,21 @@ class OrderedSinkRows {
     std::vector<Part> parts;
   };
 
-  void Publish(OrderedBatch& batch);
+  bool Keep(duckdb::ClientContext& context, OrderedBatch& batch,
+            duckdb::DataChunk& rows);
+  void StartEncoding(duckdb::ClientContext& context, OrderedBatch& batch);
+  void WriteAlone(duckdb::ClientContext& context, OrderedBatch& batch);
+  std::vector<Part> TakeRows(duckdb::ClientContext& context,
+                             OrderedBatch& batch);
+  void Publish(duckdb::ClientContext& context, OrderedBatch& batch);
+  uint64_t Weight(const irs::WrittenSegment& encoded) const;
+
   void Advance(duckdb::idx_t minimum) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   Run TakeReady() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   std::vector<Run> CutRest();
   bool AddInline(duckdb::ClientContext& context, search::Writes& writes);
-  bool WriteFull(duckdb::ClientContext& context, duckdb::idx_t minimum);
   bool WriteReady(duckdb::ClientContext& context, duckdb::idx_t minimum,
-                  uint64_t least);
+                  bool urgent);
   void Write(duckdb::ClientContext& context, Run&& run);
   void Close(OrderedPiece&& piece);
   void Release(uint64_t bytes);
@@ -113,11 +125,15 @@ class OrderedSinkRows {
   uint64_t _threads;
   uint64_t _least_bytes;
   uint64_t _piece_bytes;
+  duckdb::idx_t _row_group_rows;
+  bool _indexed;
   duckdb::BatchMemoryManager _memory;
   absl::Mutex _mutex;
-  absl::btree_map<duckdb::idx_t, Waiting> _waiting ABSL_GUARDED_BY(_mutex);
+  absl::btree_map<RowPlace, Part> _waiting ABSL_GUARDED_BY(_mutex);
   duckdb::idx_t _ready_end ABSL_GUARDED_BY(_mutex) = 0;
-  uint64_t _ready_bytes ABSL_GUARDED_BY(_mutex) = 0;
+  uint64_t _ready_weight ABSL_GUARDED_BY(_mutex) = 0;
+  uint64_t _waiting_weight ABSL_GUARDED_BY(_mutex) = 0;
+  uint64_t _raw_parts ABSL_GUARDED_BY(_mutex) = 0;
   std::vector<OrderedPiece> _pieces ABSL_GUARDED_BY(_mutex);
 };
 

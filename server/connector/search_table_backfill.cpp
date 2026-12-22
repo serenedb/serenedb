@@ -33,6 +33,7 @@
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/formats/column/merge.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/document_mask.hpp>
@@ -1067,6 +1068,42 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
   RewriteOwnRows(context, target);
   if (adopt && rebuilt) {
     transaction.SearchTxn().Rebuilt(target.shard, std::move(rebuilt), newer());
+  }
+}
+
+void TakeOverRows(duckdb::ClientContext& context, const SearchSinkTable& table,
+                  SearchSinkWriter& writer, std::span<const SegmentRows> rows) {
+  const SearchBackfillTarget target{
+    .shard = table.store,
+    .catalog = table.catalog,
+    .table_id = table.table_id,
+    .column_ids = table.column_ids,
+    .column_types = table.types,
+  };
+  const auto plan =
+    PlanColumns(*writer.sink, *writer.config, target, std::nullopt);
+  RowSource source;
+  InitRowSource(context, target, source, &plan);
+  auto& trx = *writer.trx;
+  trx.EndRowGroup();
+  for (const auto& [segment, begin, end] : rows) {
+    const auto starts = irs::SourceRowGroupStarts(
+      {
+        .reader = &segment,
+        .col_reader = &segment.Base().Reader(),
+        .alive_count = segment.Docs(),
+      },
+      table.store->RowGroupSize());
+    auto next = absl::c_upper_bound(starts, begin);
+    for (auto row = begin; row < end;) {
+      context.InterruptCheck();
+      const auto stop = next == starts.end() ? end : std::min(end, *next++);
+      FeedSegment(context, segment, row, stop, source, *writer.sink, target,
+                  &trx);
+      trx.EndRowGroup();
+      row = stop;
+    }
+    trx.SettleCopies();
   }
 }
 

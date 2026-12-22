@@ -51,6 +51,8 @@ namespace irs {
 
 class ColWriter final {
  public:
+  using Idle = containers::FlatHashMap<field_id, std::unique_ptr<ColumnWriter>>;
+
   ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
             WriteTier tier = WriteTier::Flush);
   ~ColWriter();
@@ -59,6 +61,8 @@ class ColWriter final {
   ColWriter& operator=(const ColWriter&) = delete;
 
   void SetFieldOptions(const IndexFieldOptions* field_options) noexcept;
+
+  void SetIdle(Idle& idle) noexcept { _idle = &idle; }
 
   void SetDeferredSeal(bool deferred) noexcept {
     SDB_ASSERT(_columns.empty());
@@ -89,7 +93,11 @@ class ColWriter final {
     _row_group_starts = std::move(starts);
   }
 
+  void EndRowGroup(uint64_t row, std::span<const field_id> behind);
+
   uint64_t RowGroupRows(uint64_t row, uint64_t uniform) const noexcept;
+
+  uint64_t Bytes() const { return _file.Size(); }
 
   std::vector<irs::StagedColumn> Snapshot(uint64_t rows) const;
   StagedSize Staged() const noexcept;
@@ -137,9 +145,11 @@ class ColWriter final {
 
   ColumnEntry& PartOf(field_id id, uint32_t part);
 
-  static void Close(ColumnEntry& entry);
+  void Close(ColumnEntry& entry);
 
   static ColumnMeta Assemble(Column& column);
+
+  std::vector<uint64_t> EndedRowGroups(uint64_t rows) const;
 
   FileTracker& _tracker;
   duckdb::DatabaseInstance* _db;
@@ -151,6 +161,8 @@ class ColWriter final {
   std::vector<Column> _columns;
   irs::containers::FlatHashMap<field_id, size_t> _by_id;
   std::vector<uint64_t> _row_group_starts;
+  std::vector<uint64_t> _row_group_ends;
+  Idle* _idle = nullptr;
   bool _committed = false;
   bool _deferred = false;
 };

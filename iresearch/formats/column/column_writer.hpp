@@ -155,6 +155,8 @@ class ColumnWriter final {
   void Append(uint64_t start_row, const duckdb::Vector& vec,
               duckdb::idx_t count);
 
+  void Restart(ColWriter& owner);
+
   template<typename Fill>
   void PushInStaging(uint64_t row, Fill&& fill) {
     SDB_ASSERT(_ingest.empty());
@@ -173,6 +175,11 @@ class ColumnWriter final {
   }
 
   void PadNullsTo(uint64_t target_row);
+
+  void EndRowGroup(uint64_t row) {
+    PadNullsTo(row);
+    SealRowGroup();
+  }
 
   uint64_t NextRow() const noexcept { return _row_start + _staged_rows; }
 
@@ -227,6 +234,7 @@ class ColumnWriter final {
   bool DecodeRows(ColumnSource& source, uint64_t first, uint64_t count,
                   absl::FunctionRef<bool()> progress);
 
+  void OpenMeta();
   void SealRowGroup();
   void SealStaged(const WriteRows& rows);
   void OpenRowGroup() noexcept;

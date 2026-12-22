@@ -25,17 +25,16 @@
 #include <algorithm>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/vector_size.hpp>
+#include <iresearch/formats/column/merge.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
-#include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
-#include <limits>
 #include <utility>
 
-#include "search/search_table_changes.h"
+#include "connector/search_table_backfill.h"
 
 namespace sdb::connector {
 namespace {
@@ -51,6 +50,14 @@ uint64_t PieceBytes(duckdb::ClientContext& context,
                                             memory / (8 * threads)));
 }
 
+bool HasIndex(const catalog::InvertedIndexConfig& config) noexcept {
+  return !config.keys.empty() || !config.constraint_keys.empty();
+}
+
+SegmentRows AllRows(const irs::WrittenSegment& written) {
+  return {.segment = written.View(), .end = written.segment->Docs()};
+}
+
 }  // namespace
 
 OrderedSinkRows::OrderedSinkRows(duckdb::ClientContext& context,
@@ -60,6 +67,8 @@ OrderedSinkRows::OrderedSinkRows(duckdb::ClientContext& context,
       std::max<uint64_t>(1, duckdb::TaskScheduler::QueryThreads(context))},
     _least_bytes{std::max(table.buffer_bytes, kPieceBytesMin)},
     _piece_bytes{PieceBytes(context, table, _threads, _least_bytes)},
+    _row_group_rows{table.store->RowGroupSize()},
+    _indexed{HasIndex(*table.store->Config())},
     _memory{context, _piece_bytes} {}
 
 bool OrderedSinkRows::Blocks(duckdb::ClientContext& context,
@@ -74,10 +83,10 @@ bool OrderedSinkRows::Blocks(duckdb::ClientContext& context,
       Close(std::move(batch.piece));
     }
     batch.index = info.batch_index;
-    WriteFull(context, minimum);
+    WriteReady(context, minimum, /*urgent=*/false);
   }
   while (!_memory.IsMinimumBatchIndex(index) && _memory.OutOfMemory(index)) {
-    if (WriteReady(context, minimum, _least_bytes)) {
+    if (WriteReady(context, minimum, /*urgent=*/true)) {
       continue;
     }
     absl::MutexLock lock{&_memory.lock};
@@ -91,44 +100,88 @@ bool OrderedSinkRows::Blocks(duckdb::ClientContext& context,
 
 void OrderedSinkRows::Append(duckdb::ClientContext& context,
                              OrderedBatch& batch, duckdb::DataChunk& rows) {
-  auto& writer = batch.piece.writer;
-  if (writer.sink) {
-    WriteChunkToSearchSink(*writer.sink, rows, _table.column_ids,
-                           _table.table_id, context);
+  batch.rows += rows.size();
+  if (batch.piece.writer.sink) {
+    WriteChunk(context, _table, batch.piece.writer, rows);
     return;
   }
-  if (!batch.rows) {
-    batch.rows = std::make_unique<duckdb::ColumnDataCollection>(
-      duckdb::BufferAllocator::Get(context), _table.types);
-    batch.rows->InitializeAppend(batch.append);
+  if (!batch.encodes) {
+    if (Keep(context, batch, rows)) {
+      return;
+    }
+    StartEncoding(context, batch);
   }
-  batch.rows->Append(batch.append, rows);
-  const auto bytes = batch.rows->AllocationSize();
-  if (bytes == batch.bytes) {
-    return;
+  WriteChunk(context, _table, batch.encoder, rows);
+  if (batch.encoder.trx->Writer()->WrittenColumnBytes() >= _piece_bytes) {
+    WriteAlone(context, batch);
   }
-  _memory.IncreaseUnflushedMemory(bytes - batch.bytes);
-  batch.bytes = bytes;
-  if (bytes < _piece_bytes) {
-    return;
-  }
-  const auto index = batch.index.GetIndex();
-  {
-    absl::MutexLock lock{&_mutex};
-    _waiting.try_emplace(index);
-  }
-  batch.piece.place = {.batch = index};
-  writer = OpenWriter(context, _table);
-  const std::shared_ptr<const duckdb::ColumnDataCollection> full{
-    std::move(batch.rows)};
-  WriteRows(context, _table, writer, *full, 0, full->Count(), full);
-  Release(std::exchange(batch.bytes, 0));
 }
 
-void OrderedSinkRows::NextBatch(OrderedBatch& batch,
+bool OrderedSinkRows::Keep(duckdb::ClientContext& context, OrderedBatch& batch,
+                           duckdb::DataChunk& rows) {
+  auto& allocator = duckdb::BufferAllocator::Get(context);
+  if (!batch.raw && batch.first.size() + rows.size() <= STANDARD_VECTOR_SIZE) {
+    if (batch.first.ColumnCount() == 0) {
+      batch.first.Initialize(allocator, _table.types, rows.size());
+    }
+    batch.first.Append(rows, duckdb::VectorAppendMode::ALLOW_RESIZE);
+    return true;
+  }
+  if (!batch.small || batch.rows >= _row_group_rows / 2) {
+    return false;
+  }
+  if (!batch.raw) {
+    batch.raw =
+      std::make_unique<duckdb::ColumnDataCollection>(allocator, _table.types);
+    batch.raw->InitializeAppend(batch.append);
+    batch.raw->Append(batch.append, batch.first);
+    batch.first.Reset();
+  }
+  batch.raw->Append(batch.append, rows);
+  const auto bytes = batch.raw->AllocationSize();
+  _memory.IncreaseUnflushedMemory(bytes - batch.raw_bytes);
+  batch.raw_bytes = bytes;
+  return true;
+}
+
+void OrderedSinkRows::StartEncoding(duckdb::ClientContext& context,
+                                    OrderedBatch& batch) {
+  batch.encodes = true;
+  if (!batch.encoder.sink) {
+    batch.encoder = OpenWriter(context, _table, /*waits=*/true);
+  }
+  if (!batch.raw) {
+    WriteChunk(context, _table, batch.encoder, batch.first);
+    batch.first.Reset();
+    return;
+  }
+  const std::shared_ptr<const duckdb::ColumnDataCollection> raw{
+    std::move(batch.raw)};
+  WriteRows(context, _table, batch.encoder, *raw, 0, raw->Count(), raw);
+  Release(std::exchange(batch.raw_bytes, 0));
+}
+
+void OrderedSinkRows::WriteAlone(duckdb::ClientContext& context,
+                                 OrderedBatch& batch) {
+  batch.encodes = false;
+  batch.piece.place = {.batch = batch.index.GetIndex()};
+  batch.piece.writer = OpenWriter(context, _table);
+  {
+    absl::MutexLock lock{&_mutex};
+    _waiting.try_emplace(batch.piece.place);
+  }
+  const auto encoded = _table.store->TakeWaiting(*batch.encoder.trx);
+  std::vector<SegmentRows> rows;
+  rows.reserve(encoded.size());
+  absl::c_transform(encoded, std::back_inserter(rows), AllRows);
+  TakeOverRows(context, _table, batch.piece.writer, rows);
+}
+
+void OrderedSinkRows::NextBatch(duckdb::ClientContext& context,
+                                OrderedBatch& batch,
                                 const duckdb::SourcePartitionInfo& info) {
   if (batch.index != info.batch_index) {
-    Publish(batch);
+    Publish(context, batch);
   }
 }
 
@@ -139,12 +192,14 @@ void OrderedSinkRows::UpdateMinimum(const duckdb::SourcePartitionInfo& info) {
 void OrderedSinkRows::Combine(duckdb::ClientContext& context,
                               OrderedBatch& batch,
                               const duckdb::SourcePartitionInfo& info) {
-  Publish(batch);
+  Publish(context, batch);
+  batch.encoder = {};
   UpdateMinimum(info);
   if (batch.piece.writer.sink) {
     Close(std::move(batch.piece));
   }
-  while (WriteFull(context, info.min_batch_index.GetIndex())) {
+  while (WriteReady(context, info.min_batch_index.GetIndex(),
+                    /*urgent=*/false)) {
   }
 }
 
@@ -166,65 +221,117 @@ void OrderedSinkRows::Finish(duckdb::ClientContext& context,
   }
 }
 
-void OrderedSinkRows::Publish(OrderedBatch& batch) {
-  if (!batch.rows) {
+std::vector<OrderedSinkRows::Part> OrderedSinkRows::TakeRows(
+  duckdb::ClientContext& context, OrderedBatch& batch) {
+  std::vector<Part> parts;
+  if (batch.encodes) {
+    for (auto& encoded : _table.store->TakeWaiting(*batch.encoder.trx)) {
+      const auto& segment = *encoded.segment;
+      parts.push_back({
+        .end = segment.Docs(),
+        .bytes = segment.Bytes(),
+        .weight = Weight(encoded),
+      });
+      parts.back().encoded = std::move(encoded);
+      _memory.IncreaseUnflushedMemory(parts.back().bytes);
+    }
+  } else if (batch.raw) {
+    const auto bytes = std::exchange(batch.raw_bytes, 0);
+    const auto rows = batch.raw->Count();
+    parts.push_back({
+      .raw = std::move(batch.raw),
+      .end = rows,
+      .bytes = bytes,
+      .weight = bytes,
+    });
+  } else if (const auto rows = batch.first.size(); rows != 0) {
+    auto few = std::make_shared<duckdb::DataChunk>();
+    if (rows >= batch.first.GetCapacity() / 2) {
+      few->Move(batch.first);
+    } else {
+      few->Initialize(duckdb::BufferAllocator::Get(context), _table.types,
+                      rows);
+      few->Append(batch.first);
+      batch.first.Reset();
+    }
+    const auto bytes = few->GetAllocationSize();
+    _memory.IncreaseUnflushedMemory(bytes);
+    parts.push_back({
+      .few = std::move(few),
+      .end = rows,
+      .bytes = bytes,
+      .weight = bytes,
+    });
+  }
+  return parts;
+}
+
+void OrderedSinkRows::Publish(duckdb::ClientContext& context,
+                              OrderedBatch& batch) {
+  if (batch.rows == 0) {
     return;
   }
-  const auto index = batch.index.GetIndex();
+  auto parts = TakeRows(context, batch);
+  batch.small = batch.rows < _row_group_rows / 2;
+  batch.encodes = false;
+  batch.rows = 0;
+  RowPlace place{.batch = batch.index.GetIndex()};
   absl::MutexLock lock{&_mutex};
-  SDB_ASSERT(index >= _ready_end);
-  const auto [_, added] = _waiting.try_emplace(
-    index, Waiting{.rows = std::move(batch.rows),
-                   .bytes = std::exchange(batch.bytes, 0)});
-  SDB_ENSURE(added, "two threads read batch ", index, " of an insert");
+  SDB_ASSERT(place.batch >= _ready_end);
+  for (auto& part : parts) {
+    const auto rows = part.end;
+    _waiting_weight += part.weight;
+    _raw_parts += part.encoded.segment ? 0 : 1;
+    const bool added = _waiting.try_emplace(place, std::move(part)).second;
+    SDB_ENSURE(added, "two threads read batch ", place.batch, " of an insert");
+    place.row += rows;
+  }
+}
+
+uint64_t OrderedSinkRows::Weight(const irs::WrittenSegment& encoded) const {
+  if (!_indexed) {
+    return encoded.segment->Bytes();
+  }
+  const auto view = encoded.View();
+  return absl::c_accumulate(_table.column_ids, uint64_t{0},
+                            [&](uint64_t bytes, ColumnId column) {
+                              return bytes + irs::DecodedEstimate(view, column);
+                            });
 }
 
 void OrderedSinkRows::Advance(duckdb::idx_t minimum) {
   if (minimum <= _ready_end) {
     return;
   }
-  for (auto it = _waiting.lower_bound(_ready_end);
-       it != _waiting.end() && it->first < minimum;) {
-    auto& next = it->second;
-    _ready_bytes += next.bytes;
-    if (next.rows && next.rows->Count() < STANDARD_VECTOR_SIZE &&
-        it != _waiting.begin()) {
-      auto& previous = std::prev(it)->second;
-      if (previous.rows && previous.rows->Count() < DEFAULT_ROW_GROUP_SIZE) {
-        const auto before = previous.bytes + next.bytes;
-        search::AppendRows(previous.rows, std::move(next.rows));
-        previous.bytes = previous.rows->AllocationSize();
-        _ready_bytes += previous.bytes - before;
-        _memory.IncreaseUnflushedMemory(previous.bytes);
-        _memory.ReduceUnflushedMemory(before);
-        it = _waiting.erase(it);
-        continue;
-      }
-    }
-    ++it;
+  for (auto it = _waiting.lower_bound(RowPlace{.batch = _ready_end});
+       it != _waiting.end() && it->first.batch < minimum; ++it) {
+    _ready_weight += it->second.weight;
   }
   _ready_end = minimum;
 }
 
 OrderedSinkRows::Run OrderedSinkRows::TakeReady() {
   Run run;
-  while (run.bytes < _piece_bytes && !_waiting.empty()) {
+  for (uint64_t weight = 0; weight < _piece_bytes && !_waiting.empty();) {
     const auto front = _waiting.begin();
-    auto& [index, waiting] = *front;
-    if (index >= _ready_end || (!waiting.rows && !run.parts.empty())) {
+    auto& [place, part] = *front;
+    const bool alone = part.end == 0;
+    if (place.batch >= _ready_end || (alone && !run.parts.empty())) {
       break;
     }
-    if (waiting.rows) {
+    if (!alone) {
       if (run.parts.empty()) {
-        run.place = {.batch = index};
+        run.place = place;
       }
-      const auto rows = waiting.rows->Count();
-      run.bytes += waiting.bytes;
-      run.parts.push_back({.rows = std::move(waiting.rows), .end = rows});
+      weight += part.weight;
+      _ready_weight -= part.weight;
+      _waiting_weight -= part.weight;
+      _raw_parts -= part.encoded.segment ? 0 : 1;
+      run.bytes += part.bytes;
+      run.parts.push_back(std::move(part));
     }
     _waiting.erase(front);
   }
-  _ready_bytes -= run.bytes;
   return run;
 }
 
@@ -236,87 +343,83 @@ bool OrderedSinkRows::AddInline(duckdb::ClientContext& context,
   }
   duckdb::idx_t count = 0;
   uint64_t bytes = 0;
-  for (const auto& [_, waiting] : _waiting) {
-    count += waiting.rows->Count();
+  for (const auto& [_, part] : _waiting) {
+    if (!part.few) {
+      return false;
+    }
+    count += part.end;
+    bytes += part.few->GetDataSize();
     if (!_table.Inlines(count, bytes)) {
       return false;
     }
-    for (auto& chunk : waiting.rows->Chunks()) {
-      bytes += chunk.GetDataSize();
-    }
   }
-  if (!_table.Inlines(count, bytes)) {
-    return false;
+  if (count == 0) {
+    return true;
   }
-  std::unique_ptr<duckdb::ColumnDataCollection> rows;
-  for (auto& [_, waiting] : _waiting) {
-    search::AppendRows(rows, std::move(waiting.rows));
+  auto rows = std::make_unique<duckdb::ColumnDataCollection>(
+    duckdb::BufferManager::GetBufferManager(context), _table.types);
+  for (const auto& [_, part] : _waiting) {
+    rows->Append(*part.few);
   }
-  if (rows) {
-    writes.AddInlineRows(context, _table.store, _table.column_ids,
-                         *_table.catalog, std::move(rows), bytes,
-                         _table.buffer_bytes);
-  }
+  writes.AddInlineRows(context, _table.store, _table.column_ids,
+                       *_table.catalog, std::move(rows), bytes,
+                       _table.buffer_bytes);
   return true;
 }
 
 std::vector<OrderedSinkRows::Run> OrderedSinkRows::CutRest() {
   absl::MutexLock lock{&_mutex};
-  uint64_t bytes = 0;
-  for (const auto& [_, waiting] : _waiting) {
-    bytes += waiting.bytes;
-  }
-  const auto count = std::clamp<uint64_t>(
-    bytes / _least_bytes, 1, std::max(_threads, bytes / _piece_bytes));
-  const auto share = bytes / count + 1;
+  const auto count =
+    std::clamp<uint64_t>(_waiting_weight / _least_bytes, 1,
+                         std::max(_threads, _waiting_weight / _piece_bytes));
+  const auto share = _waiting_weight / count + 1;
   std::vector<Run> runs;
   uint64_t taken = share;
-  for (auto& [index, waiting] : _waiting) {
-    if (!waiting.rows) {
+  for (const auto& [place, part] : _waiting) {
+    if (part.end == 0) {
       taken = share;
       continue;
     }
-    const std::shared_ptr<const duckdb::ColumnDataCollection> rows{
-      std::move(waiting.rows)};
-    const auto end = rows->Count();
-    const auto vectors = 1 + (end - 1) / STANDARD_VECTOR_SIZE;
-    const auto vector_bytes = waiting.bytes / vectors + 1;
-    for (duckdb::idx_t vector = 0; vector < vectors;) {
-      const auto row = vector * STANDARD_VECTOR_SIZE;
+    const auto step = [&] -> duckdb::idx_t {
+      if (part.few) {
+        return part.end;
+      }
+      return part.raw ? STANDARD_VECTOR_SIZE : _row_group_rows;
+    }();
+    const auto steps = 1 + (part.end - 1) / step;
+    const auto step_weight = part.weight / steps + 1;
+    for (duckdb::idx_t at = 0; at < steps;) {
+      const auto row = at * step;
       if (taken >= share) {
-        runs.push_back({.place = {.batch = index, .row = row}});
+        runs.push_back(
+          {.place = {.batch = place.batch, .row = place.row + row}});
         taken = 0;
       }
-      const auto fit = std::min<uint64_t>(
-        1 + (share - taken - 1) / vector_bytes, vectors - vector);
-      vector += fit;
-      taken += fit * vector_bytes;
-      runs.back().parts.push_back({
-        .rows = rows,
-        .begin = row,
-        .end = std::min<duckdb::idx_t>(end, vector * STANDARD_VECTOR_SIZE),
-      });
+      const auto fit =
+        std::min<uint64_t>(1 + (share - taken - 1) / step_weight, steps - at);
+      at += fit;
+      taken += fit * step_weight;
+      auto& cut = runs.back().parts.emplace_back(part);
+      cut.begin = row;
+      cut.end = std::min(part.end, at * step);
     }
   }
   _waiting.clear();
   return runs;
 }
 
-bool OrderedSinkRows::WriteFull(duckdb::ClientContext& context,
-                                duckdb::idx_t minimum) {
-  const bool enough = _memory.GetUnflushedMemory() >= _threads * _piece_bytes;
-  return WriteReady(
-    context, minimum,
-    enough ? _piece_bytes : std::numeric_limits<uint64_t>::max());
-}
-
 bool OrderedSinkRows::WriteReady(duckdb::ClientContext& context,
-                                 duckdb::idx_t minimum, uint64_t least) {
+                                 duckdb::idx_t minimum, bool urgent) {
   Run run;
   {
     absl::MutexLock lock{&_mutex};
     Advance(minimum);
-    if (_ready_bytes < least) {
+    const bool light = !_indexed && _raw_parts == 0;
+    const bool enough =
+      urgent ? _ready_weight >= _least_bytes
+             : _ready_weight >= _piece_bytes &&
+                 (light || _waiting_weight >= _threads * _piece_bytes);
+    if (!enough) {
       return false;
     }
     run = TakeReady();
@@ -328,12 +431,34 @@ bool OrderedSinkRows::WriteReady(duckdb::ClientContext& context,
 void OrderedSinkRows::Write(duckdb::ClientContext& context, Run&& run) {
   SDB_ASSERT(!run.parts.empty());
   OrderedPiece piece{.place = run.place, .writer = OpenWriter(context, _table)};
+  std::vector<SegmentRows> encoded;
+  const auto take_over = [&] {
+    if (!encoded.empty()) {
+      TakeOverRows(context, _table, piece.writer, encoded);
+      encoded.clear();
+    }
+  };
   for (auto& part : run.parts) {
     context.InterruptCheck();
-    WriteRows(context, _table, piece.writer, *part.rows, part.begin, part.end,
-              part.rows);
-    part.rows.reset();
+    if (part.encoded.segment) {
+      encoded.push_back({
+        .segment = part.encoded.View(),
+        .begin = part.begin,
+        .end = part.end,
+      });
+      continue;
+    }
+    take_over();
+    if (part.few) {
+      WriteChunk(context, _table, piece.writer, *part.few);
+      part.few.reset();
+    } else {
+      WriteRows(context, _table, piece.writer, *part.raw, part.begin, part.end,
+                part.raw);
+      part.raw.reset();
+    }
   }
+  take_over();
   Close(std::move(piece));
   Release(run.bytes);
 }

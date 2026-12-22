@@ -57,6 +57,11 @@ class ColFileWriter final {
 
   uint64_t AppendString(std::string_view string);
 
+  uint64_t Size() const {
+    absl::MutexLock lock{&_mutex};
+    return _end;
+  }
+
   Output Finish();
 
  private:
@@ -99,7 +104,7 @@ class ColFileWriter final {
   Opener _open;
   Output _out;
   std::atomic<Buffer*> _spare = nullptr;
-  absl::Mutex _mutex;
+  mutable absl::Mutex _mutex;
   uint64_t _base ABSL_GUARDED_BY(_mutex) = 0;
   uint64_t _end ABSL_GUARDED_BY(_mutex) = 0;
   size_t _queued ABSL_GUARDED_BY(_mutex) = 0;

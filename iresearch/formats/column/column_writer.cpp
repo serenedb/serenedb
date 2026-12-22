@@ -579,12 +579,7 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
       duckdb::Settings::Get<duckdb::VariantMinimumShreddingSizeSetting>(config);
     _force_variant_shredding = config.options.force_variant_shredding;
   }
-  _meta.id = _id;
-  _meta.type = _type;
-  _meta.compression_level = _options.codec_params.compression_level;
-  if (_options.distinct != DistinctStats::None) {
-    _meta.distinct = std::make_shared<duckdb::DistinctStatistics>();
-  }
+  OpenMeta();
   OpenRowGroup();
   if (options.distinct != DistinctStats::None || deferred) {
     return;
@@ -605,6 +600,32 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     _ingest[i] =
       std::make_unique<ListIngest>(fields[i].second, /*borrow=*/false);
   }
+}
+
+void ColumnWriter::OpenMeta() {
+  _meta = {
+    .id = _id,
+    .type = _type,
+    .distinct = _options.distinct != DistinctStats::None
+                  ? std::make_shared<duckdb::DistinctStatistics>()
+                  : nullptr,
+    .compression_level = _options.codec_params.compression_level,
+  };
+}
+
+void ColumnWriter::Restart(ColWriter& owner) {
+  SDB_ASSERT(!_deferred && _staged_rows == 0);
+  _owner = &owner;
+  _row_start = 0;
+  _shared_source = nullptr;
+  RestartLists(_state);
+  for (auto& ingest : _ingest) {
+    if (ingest) {
+      ingest->Restart();
+    }
+  }
+  OpenMeta();
+  OpenRowGroup();
 }
 
 void ColumnWriter::Reorder(std::span<const uint32_t> new2old) {
@@ -993,6 +1014,7 @@ bool ColumnWriter::CopyRows(uint64_t start_row, ColumnSource& from,
   auto& source = from.Context();
   SDB_ASSERT(_row_start + _staged_rows <= start_row);
   SDB_ASSERT(first + count <= column.RowCount());
+  OpenRowGroup();
   PadNullsTo(start_row);
   _shared_source = nullptr;
   if (count == 0) {

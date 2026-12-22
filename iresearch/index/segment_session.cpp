@@ -93,6 +93,18 @@ void SegmentSession::CopyRows(const SegmentView& source,
   _writer->CopyRows(source, columns, first, count);
 }
 
+void SegmentSession::SettleCopies() {
+  if (_writer) {
+    _writer->SettleCopies();
+  }
+}
+
+void SegmentSession::EndRowGroup() {
+  if (_writer && _writer->Started()) {
+    _writer->EndRowGroup();
+  }
+}
+
 void SegmentSession::FlushWriter() {
   if (!_writer || !_writer->Started()) {
     return;

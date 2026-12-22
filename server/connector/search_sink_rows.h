@@ -48,7 +48,9 @@ struct SearchSinkWriter {
 
   std::unique_ptr<irs::SegmentSession> trx;
   std::unique_ptr<SearchSinkInsertBaseImpl> sink;
+  std::shared_ptr<const catalog::InvertedIndexConfig> config;
   uint64_t version = 0;
+  bool waits = false;
 };
 
 struct SearchSinkTable {
@@ -69,7 +71,9 @@ struct SearchSinkTable {
 };
 
 SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
-                            const SearchSinkTable& table);
+                            const SearchSinkTable& table, bool waits = false);
+void WriteChunk(duckdb::ClientContext& context, const SearchSinkTable& table,
+                SearchSinkWriter& writer, duckdb::DataChunk& rows);
 void WriteRows(duckdb::ClientContext& context, const SearchSinkTable& table,
                SearchSinkWriter& writer,
                const duckdb::ColumnDataCollection& rows, duckdb::idx_t begin,

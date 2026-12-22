@@ -277,6 +277,9 @@ class Store final : public std::enable_shared_from_this<Store>,
   void RewriteDirtiest();
 
   irs::SegmentSession Session() const;
+  irs::SegmentSession WaitingSession() const;
+  std::vector<irs::WrittenSegment> TakeWaiting(
+    irs::SegmentSession& session) const;
   irs::SegmentLimits Limits() const noexcept;
   irs::SegmentWriterOptions MergeOptions(const irs::IndexFieldOptions* options,
                                          bool to_disk) const;

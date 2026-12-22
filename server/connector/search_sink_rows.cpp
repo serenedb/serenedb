@@ -40,15 +40,24 @@ void HandOver(duckdb::ClientContext& context, const SearchSinkTable& table,
 }  // namespace
 
 SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
-                            const SearchSinkTable& table) {
+                            const SearchSinkTable& table, bool waits) {
   SearchSinkWriter writer{
-    .trx = std::make_unique<irs::SegmentSession>(table.store->Session()),
+    .trx = std::make_unique<irs::SegmentSession>(
+      waits ? table.store->WaitingSession() : table.store->Session()),
+    .waits = waits,
   };
   auto made = MakeSearchTableInsertSink(*writer.trx, *table.store,
                                         *table.catalog, context);
   writer.sink = std::move(made.sink);
+  writer.config = std::move(made.config);
   writer.version = made.version;
   return writer;
+}
+
+void WriteChunk(duckdb::ClientContext& context, const SearchSinkTable& table,
+                SearchSinkWriter& writer, duckdb::DataChunk& rows) {
+  WriteChunkToSearchSink(*writer.sink, rows, table.column_ids, table.table_id,
+                         context, {}, /*index=*/!writer.waits);
 }
 
 void WriteRows(duckdb::ClientContext& context, const SearchSinkTable& table,
@@ -67,16 +76,14 @@ void WriteRows(duckdb::ClientContext& context, const SearchSinkTable& table,
         irs::CertifyPayloads(column, owner);
       }
     }
-    WriteChunkToSearchSink(*writer.sink, chunk, table.column_ids,
-                           table.table_id, context);
+    WriteChunk(context, table, writer, chunk);
   }
 }
 
 void SearchSinkRows::Append(duckdb::ClientContext& context,
                             SearchSinkTable& table, duckdb::DataChunk& rows) {
   if (_writer.sink) {
-    WriteChunkToSearchSink(*_writer.sink, rows, table.column_ids,
-                           table.table_id, context);
+    WriteChunk(context, table, _writer, rows);
     return;
   }
   if (!_rows) {

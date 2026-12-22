@@ -47,6 +47,8 @@ class SegmentSession {
   void Keep(const Segment& base, SegmentPart part);
   void CopyRows(const SegmentView& source, std::span<const field_id> columns,
                 uint64_t first, uint64_t count);
+  void SettleCopies();
+  void EndRowGroup();
   std::span<const WrittenSegment> Flush(bool sync);
   WrittenSegment Seal();
   void Abort() noexcept;

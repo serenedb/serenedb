@@ -288,10 +288,12 @@ duckdb::SinkResultType SereneDBSearchInsert::Sink(
 }
 
 duckdb::SinkNextBatchType SereneDBSearchInsert::NextBatch(
-  duckdb::ExecutionContext&, duckdb::OperatorSinkNextBatchInput& input) const {
+  duckdb::ExecutionContext& context,
+  duckdb::OperatorSinkNextBatchInput& input) const {
   auto& gstate = input.global_state.Cast<SearchInsertGlobalState>();
   auto& lstate = input.local_state.Cast<SearchInsertLocalState>();
-  gstate.ordered->NextBatch(lstate.batch, lstate.partition_info);
+  gstate.ordered->NextBatch(context.client, lstate.batch,
+                            lstate.partition_info);
   return duckdb::SinkNextBatchType::READY;
 }
 

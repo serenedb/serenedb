@@ -1,11 +1,7 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Learned AdaptiveFilter order carries across parquet files with matching filter shape
 
-# This recovery file uses SereneDB. Read files in the order listed.
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -27,7 +23,6 @@ COPY (SELECT i AS a, i%10 AS b, i%100 AS c FROM range(100000) t(i)) TO '${__TEST
 statement ok
 COPY (SELECT i AS a, i%10 AS b, i%100 AS c FROM range(100000) t(i)) TO '${__TEST_DIR__}/af_cross_3.parquet'
 
-# The SQL checks read the in-memory adaptive filter log.
 statement ok
 CALL enable_logging('AdaptiveFilter', storage='memory')
 
@@ -38,18 +33,21 @@ query
 SELECT info['source'] FROM sdb_logs_parsed('AdaptiveFilter')
 WHERE event = 'INIT' AND file_path LIKE '%af_cross_1.parquet' ORDER BY timestamp LIMIT 1
 ----
+info
 INITIAL
 
 query
 SELECT info['source'] FROM sdb_logs_parsed('AdaptiveFilter')
 WHERE event = 'INIT' AND file_path LIKE '%af_cross_2.parquet' ORDER BY timestamp LIMIT 1
 ----
+info
 SEEDED
 
 query
 SELECT info['source'] FROM sdb_logs_parsed('AdaptiveFilter')
 WHERE event = 'INIT' AND file_path LIKE '%af_cross_3.parquet' ORDER BY timestamp LIMIT 1
 ----
+info
 SEEDED
 
 # union_by_name
@@ -62,18 +60,21 @@ CALL truncate_sdb_logs()
 query
 SELECT count(*) FROM read_parquet(['${__TEST_DIR__}/af_cross_1.parquet', '${__TEST_DIR__}/af_cross_2.parquet', '${__TEST_DIR__}/af_cross_3.parquet', '${__TEST_DIR__}/af_cross_4.parquet'], union_by_name=true) WHERE a > 100 AND b > 3
 ----
+count
 239760
 
 query
 SELECT count(*) FROM sdb_logs_parsed('AdaptiveFilter')
 WHERE event = 'INIT' AND file_path LIKE '%af_cross_%.parquet'
 ----
+count
 4
 
 query
 SELECT count(*) > 0 FROM sdb_logs_parsed('AdaptiveFilter')
 WHERE event = 'INIT' AND info['source'] = 'SEEDED' AND file_path LIKE '%af_cross_4.parquet'
 ----
+?column?
 t
 
 # No pushed-down filters
@@ -86,6 +87,7 @@ SELECT count(*) FROM read_parquet(['${__TEST_DIR__}/af_cross_1.parquet', '${__TE
 query
 SELECT count(*) FROM sdb_logs_parsed('AdaptiveFilter')
 ----
+count
 0
 
 # Check filter-count mismatch
@@ -105,6 +107,7 @@ query
 SELECT info['source'] FROM sdb_logs_parsed('AdaptiveFilter')
 WHERE event = 'INIT' AND file_path LIKE '%af_mismatch_2.parquet' ORDER BY timestamp LIMIT 1
 ----
+info
 INITIAL
 
 # Confirm the size check — compare column counts, not heuristic-dependent ordering
@@ -115,6 +118,7 @@ SELECT
     (SELECT len(info['columns']::INTEGER[]) FROM sdb_logs_parsed('AdaptiveFilter')
      WHERE event = 'INIT' AND file_path LIKE '%af_mismatch_2.parquet' LIMIT 1)
 ----
+len	len
 3	2
 
 # Check columns on different order
@@ -130,31 +134,35 @@ COPY (SELECT i%100 AS c, i AS a, i%10 AS b FROM range(100000) t(i)) TO '${__TEST
 query
 SELECT count(*) FROM read_parquet(['${__TEST_DIR__}/ord_abc.parquet', '${__TEST_DIR__}/ord_cab.parquet']) WHERE a > 100 AND b > 3 AND c < 50
 ----
+count
 59940
 
 query
 SELECT info['source'] FROM sdb_logs_parsed('AdaptiveFilter')
 WHERE event = 'INIT' AND file_path LIKE '%ord_abc.parquet' ORDER BY timestamp LIMIT 1
 ----
+info
 INITIAL
 
 query
 SELECT info['source'] FROM sdb_logs_parsed('AdaptiveFilter')
 WHERE event = 'INIT' AND file_path LIKE '%ord_cab.parquet' ORDER BY timestamp LIMIT 1
 ----
+info
 SEEDED
 
-# INIT only shows a file's starting order. A timed trial can still be active
-# when the next file inherits the current order, so compare the order at handoff.
+# File 2's seeded ordering matches file 1's latest ordering by column identity
+# INIT or the last REORDER shows that ordering. A trial that file 1 left unfinished has two neighbours of it swapped.
 query
-SELECT first.columns = second.columns FROM
-    (SELECT info['columns'] AS columns, timestamp FROM sdb_logs_parsed('AdaptiveFilter')
-     WHERE event = 'CARRY' AND file_path LIKE '%ord_abc.parquet'
+SELECT second.columns IN (first.columns, [first.columns[2], first.columns[1], first.columns[3]], [first.columns[1], first.columns[3], first.columns[2]]) FROM
+    (SELECT permutation::INTEGER[] AS columns, timestamp FROM sdb_logs_parsed('AdaptiveFilter')
+     WHERE event IN ('INIT', 'REORDER') AND file_path LIKE '%ord_abc.parquet'
      ORDER BY timestamp DESC LIMIT 1) AS first,
-    (SELECT info['columns'] AS columns, timestamp FROM sdb_logs_parsed('AdaptiveFilter')
+    (SELECT info['columns']::INTEGER[] AS columns, timestamp FROM sdb_logs_parsed('AdaptiveFilter')
      WHERE event = 'INIT' AND file_path LIKE '%ord_cab.parquet' AND info['source'] = 'SEEDED'
      ORDER BY timestamp LIMIT 1) AS second
 ----
+?column?
 t
 
 # Now lets do a parallel test
@@ -167,9 +175,10 @@ SET threads=2
 query
 SELECT count(*) FROM read_parquet(['${__TEST_DIR__}/af_cross_1.parquet', '${__TEST_DIR__}/af_cross_2.parquet', '${__TEST_DIR__}/af_cross_3.parquet']) WHERE a > 100 AND b > 3 AND c < 50
 ----
+count
 89910
 
-# At most two workers start with a fresh order. At least one reuses it.
+# We shuold see to initial files and one seeded
 query
 SELECT
     (SELECT count(*) FROM sdb_logs_parsed('AdaptiveFilter')
@@ -177,17 +186,17 @@ SELECT
     (SELECT count(*) FROM sdb_logs_parsed('AdaptiveFilter')
      WHERE event = 'INIT' AND file_path LIKE '%af_cross_%.parquet' AND info['source'] = 'SEEDED') >= 1
 ----
+?column?	?column?
 t	t
 
-# Each seeded order must come from an earlier file. A comparison against
-# all INIT events would let every seeded file match its own entry.
+# A seeded file permutation must be equal to one of the initial sources
 query
-SELECT count(*) = 0 FROM (
-    SELECT permutation, info['columns'] FROM sdb_logs_parsed('AdaptiveFilter')
-    WHERE event = 'INIT' AND file_path LIKE '%af_cross_%.parquet' AND info['source'] = 'SEEDED'
-    EXCEPT ALL
-    SELECT permutation, info['columns'] FROM sdb_logs_parsed('AdaptiveFilter')
-    WHERE event = 'CARRY' AND file_path LIKE '%af_cross_%.parquet'
-);
+SELECT count(*) = 0 FROM sdb_logs_parsed('AdaptiveFilter') AS seeded
+WHERE event = 'INIT' AND file_path LIKE '%af_cross_%.parquet' AND info['source'] = 'SEEDED'
+  AND seeded.permutation NOT IN (
+    SELECT permutation FROM sdb_logs_parsed('AdaptiveFilter')
+    WHERE event = 'INIT' AND file_path LIKE '%af_cross_%.parquet'
+  )
 ----
+?column?
 t

@@ -58,6 +58,13 @@ struct SearchSinkTable {
   uint64_t pool_bytes ABSL_GUARDED_BY(pool_mutex) = 0;
 };
 
+SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
+                            const SearchSinkTable& table);
+void WriteRows(duckdb::ClientContext& context, const SearchSinkTable& table,
+               SearchSinkWriter& writer,
+               const duckdb::ColumnDataCollection& rows, duckdb::idx_t begin,
+               duckdb::idx_t end);
+
 class SearchSinkRows {
  public:
   void Append(duckdb::ClientContext& context, SearchSinkTable& table,

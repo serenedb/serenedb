@@ -7,6 +7,7 @@ target_sources(
         explain_output.cpp
         vector_explain.cpp
         offsets_collector.cpp
+        ordered_sink_rows.cpp
         search_sink_rows.cpp
         search_sink_writer.cpp
         search_table_backfill.cpp

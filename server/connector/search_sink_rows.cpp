@@ -21,12 +21,23 @@
 #include "connector/search_sink_rows.h"
 
 #include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <utility>
 
 #include "search/search_table_changes.h"
 
 namespace sdb::connector {
 namespace {
+
+void HandOver(duckdb::ClientContext& context, const SearchSinkTable& table,
+              SearchSinkWriter& writer, search::Writes& writes) {
+  writer.sink.reset();
+  const auto flushed = writer.trx->Flush(true);
+  writes.AddOwnSegments(context, table.store, std::move(writer.trx), flushed,
+                        writer.version);
+}
+
+}  // namespace
 
 SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
                             const SearchSinkTable& table) {
@@ -41,22 +52,20 @@ SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
 }
 
 void WriteRows(duckdb::ClientContext& context, const SearchSinkTable& table,
-               SearchSinkWriter& writer, duckdb::ColumnDataCollection& rows) {
-  for (auto& chunk : rows.Chunks()) {
+               SearchSinkWriter& writer,
+               const duckdb::ColumnDataCollection& rows, duckdb::idx_t begin,
+               duckdb::idx_t end) {
+  duckdb::ColumnDataScanState scan;
+  rows.InitializeScan(scan);
+  duckdb::DataChunk chunk;
+  rows.InitializeScanChunk(scan, chunk);
+  for (bool more = begin != end && rows.Seek(begin, scan, chunk); more;
+       more = scan.next_row_index < end && rows.Scan(scan, chunk)) {
+    SDB_ASSERT(scan.current_row_index >= begin && scan.next_row_index <= end);
     WriteChunkToSearchSink(*writer.sink, chunk, table.column_ids,
                            table.table_id, context);
   }
 }
-
-void HandOver(const SearchSinkTable& table, SearchSinkWriter& writer,
-              search::Writes& writes) {
-  writer.sink.reset();
-  const auto flushed = writer.trx->Flush(true);
-  writes.AddOwnSegments(table.store, std::move(writer.trx), flushed,
-                        writer.version);
-}
-
-}  // namespace
 
 void SearchSinkRows::Append(duckdb::ClientContext& context,
                             SearchSinkTable& table, duckdb::DataChunk& rows) {
@@ -75,7 +84,7 @@ void SearchSinkRows::Append(duckdb::ClientContext& context,
     return;
   }
   _writer = OpenWriter(context, table);
-  WriteRows(context, table, _writer, *_rows);
+  WriteRows(context, table, _writer, *_rows, 0, _rows->Count());
   _rows.reset();
   _bytes = 0;
 }
@@ -92,8 +101,8 @@ void SearchSinkRows::Combine(duckdb::ClientContext& context,
                              SearchSinkTable& table, search::Writes& writes) {
   if (_writer.trx) {
     Seal();
-    writes.AddOwnSegments(table.store, std::move(_writer.trx), _flushed,
-                          _writer.version);
+    writes.AddOwnSegments(context, table.store, std::move(_writer.trx),
+                          _flushed, _writer.version);
     return;
   }
   if (!_rows) {
@@ -111,8 +120,8 @@ void SearchSinkRows::Combine(duckdb::ClientContext& context,
   }
   if (full) {
     auto writer = OpenWriter(context, table);
-    WriteRows(context, table, writer, *full);
-    HandOver(table, writer, writes);
+    WriteRows(context, table, writer, *full, 0, full->Count());
+    HandOver(context, table, writer, writes);
   }
 }
 

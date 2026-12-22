@@ -192,6 +192,11 @@ void AddBools(BoolTarget parent, const SearchColumnInfo& info,
 
 const duckdb::Value* TryGetConstant(const duckdb::Expression& expr);
 
+const duckdb::Value* TryGetUnmodifiedConstant(const duckdb::Expression& expr);
+
+const duckdb::BoundColumnRefExpression* TryGetColumnRef(
+  const duckdb::Expression& expr);
+
 inline size_t PositionalArgumentCount(
   const duckdb::BoundFunctionExpression& call) {
   return call.GetChildren().size() - call.Function().GetNamedArguments().size();

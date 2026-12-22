@@ -1237,6 +1237,7 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
 }
 
 void RegexpAcceptor::Setup() {
+  _finder = re2::LiteralFinder{ViewCast<char>(bytes_view{_infix})};
   _split = _prog ? _prog->size() : 0;
   {
     absl::MutexLock lock{&_mutex};
@@ -1594,6 +1595,16 @@ void RegexpAcceptor::AddStarts(std::vector<int>& queue,
 }
 
 bool RegexpAcceptor::Matches(bytes_view term) const {
+  if (!_infix.empty()) {
+    const auto text = ViewCast<char>(term);
+    if (!_finder.Find(ViewCast<char>(bytes_view{_infix}), text.data(),
+                      text.data() + text.size())) {
+      return false;
+    }
+    if (_contained) {
+      return true;
+    }
+  }
   if (_start->unknown) {
     return Simulate(nullptr, term);
   }

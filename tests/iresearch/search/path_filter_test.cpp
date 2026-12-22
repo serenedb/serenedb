@@ -18,17 +18,24 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/path_fields.hpp>
 #include <iresearch/index/path_tree.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/search/detail/term_budget.hpp>
+#include <iresearch/search/detail/term_predicate.hpp>
 #include <iresearch/search/explain/explanation.hpp>
 #include <iresearch/search/explain/plan.hpp>
 #include <iresearch/search/explain/stats.hpp>
 #include <iresearch/search/filters/automaton_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
+#include <iresearch/search/filters/candidates_filter.hpp>
 #include <iresearch/search/filters/field_ref.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
@@ -49,8 +56,11 @@
 #include <iresearch/search/scorers/constant_score.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/levenshtein_default_pdp.hpp>
+#include <iterator>
 #include <memory>
 #include <optional>
+#include <random>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -95,6 +105,7 @@ irs::field_id Written(const irs::SegmentWriter::Batch& rows, const Keys& keys) {
 
 const Keys kNameKeys{"user", "name"};
 const Keys kNickKeys{"user", "nick"};
+const Keys kCodeKeys{"code"};
 const irs::FieldRef kName = Path(kNameKeys);
 const irs::FieldRef kNick = Path(kNickKeys);
 
@@ -142,6 +153,15 @@ irs::Filter::ptr Fuzzy(const irs::FieldRef& field, std::string_view term,
   filter->mutable_options()->term = Bytes(term);
   filter->mutable_options()->max_distance = 1;
   filter->mutable_options()->provider = irs::DefaultPDP;
+  return filter;
+}
+
+irs::Filter::ptr Candidates(std::vector<irs::DictMember> kinds,
+                            irs::Filter::ptr condition) {
+  auto filter = std::make_unique<irs::Candidates>();
+  *filter->mutable_field() = kName;
+  filter->mutable_options()->kinds = std::move(kinds);
+  filter->mutable_options()->condition = std::move(condition);
   return filter;
 }
 
@@ -295,8 +315,135 @@ using FieldFilters =
                    irs::ByNGramSimilarity, irs::AutomatonFilter,
                    irs::LevenshteinAutomatonFilter, irs::GeoFilter,
                    irs::GeoDistanceFilter, irs::ByVectorSimilarity,
-                   irs::ByVectorExact, irs::ByRadius>;
+                   irs::ByVectorExact, irs::ByRadius, irs::Candidates>;
 TYPED_TEST_SUITE(FieldFilterTest, FieldFilters);
+
+class CandidatesLimitTest : public ::testing::Test {
+ protected:
+  static constexpr irs::doc_id_t kRows = 4000;
+  static constexpr irs::doc_id_t kValues = 2000;
+
+  static std::string NameOf(irs::doc_id_t row) {
+    const auto value = row % kValues;
+    return absl::StrCat(value % 10 == 0 ? "u" : "v",
+                        absl::Dec(value, absl::kZeroPad4));
+  }
+
+  static std::string NickOf(irs::doc_id_t row) {
+    return 5 <= row && row <= 7 ? "few" : "many";
+  }
+
+  static std::string CodeOf(irs::doc_id_t row) {
+    auto code = NameOf(row);
+    std::mt19937 rng{static_cast<uint32_t>(row % kValues)};
+    for (size_t i = 0; i != 200; ++i) {
+      code.push_back(static_cast<char>('a' + rng() % 26));
+    }
+    return code;
+  }
+
+  void SetUp() final {
+    auto session = _dir.Session();
+    constexpr irs::doc_id_t kBatch = 1000;
+    for (irs::doc_id_t first = 0; first != kRows; first += kBatch) {
+      auto rows = session.Insert(kBatch);
+      ASSERT_EQ(first, rows.DocId());
+      const auto write = [&](const Keys& keys, auto&& value_of) {
+        std::vector<std::string> values;
+        values.reserve(kBatch);
+        for (auto row = first; row != first + kBatch; ++row) {
+          values.push_back(value_of(row));
+        }
+        ASSERT_TRUE(rows.WithField(
+          Written(rows, keys), kStrings, irs::IndexFeatures::None,
+          [&](irs::FieldInverter& inverter) {
+            return inverter.InvertKeywords([&](auto&& emit) {
+              for (auto row = first; row != first + kBatch; ++row) {
+                emit(duckdb::string_t{values[row - first]}, row);
+              }
+            });
+          }));
+        Present(rows, keys, first, kBatch);
+      };
+      write(kNameKeys, NameOf);
+      write(kNickKeys, NickOf);
+      write(kCodeKeys, CodeOf);
+    }
+    _dir.Commit(session);
+    _reader = _dir.Read();
+    ASSERT_EQ(1, _reader.size());
+  }
+
+  static irs::Filter::ptr Like(std::string_view pattern,
+                               const irs::FieldRef& field = kName) {
+    return irs::CreateByWildcard(field, kStrings, Bytes(pattern));
+  }
+
+  static irs::Filter::ptr Between(std::string_view min, std::string_view max) {
+    auto filter = AtLeast(kName, min);
+    auto& range =
+      irs::utils::downCast<irs::ByRange>(*filter).mutable_options()->range;
+    range.max = Bytes(max);
+    range.max_type = irs::BoundType::Inclusive;
+    return filter;
+  }
+
+  static Docs Holding(std::string_view part, const Keys& keys = kNameKeys) {
+    Docs rows;
+    for (irs::doc_id_t row = 0; row != kRows; ++row) {
+      if (absl::StrContains(keys == kNameKeys ? NameOf(row) : NickOf(row),
+                            part)) {
+        rows.emplace_back(row);
+      }
+    }
+    return rows;
+  }
+
+  Docs Prepared(const irs::Filter& filter,
+                const irs::PrepareContext& ctx) const {
+    const auto query = irs::PrepareFilter(filter, _reader[0], ctx);
+    Docs found;
+    if (irs::QueryBuilder::IsEmpty(*query)) {
+      return found;
+    }
+    const auto node = query->PlanLead({});
+    for (auto doc = node->Next(); !irs::doc_limits::eof(doc);
+         doc = node->Next()) {
+      found.emplace_back(doc);
+    }
+    return found;
+  }
+
+  Docs Found(irs::Filter::ptr condition, const irs::PrepareContext& ctx) const {
+    const auto filter =
+      Optimized(Candidates({irs::DictMember::Strings}, std::move(condition)));
+    return Prepared(*filter, ctx);
+  }
+
+  struct Sampled {
+    uint64_t values = 0;
+    bool exceeded = false;
+  };
+
+  Sampled Sample(const irs::PrepareContext& ctx, uint64_t match) const {
+    const auto& segment = _reader[0];
+    const auto* reader =
+      segment.Field(irs::ResolveField(segment, Path(kCodeKeys)), kStrings);
+    EXPECT_NE(nullptr, reader);
+    EXPECT_EQ(kValues, reader->size());
+    irs::TermBudget budget{ctx, kRows};
+    Sampled sampled;
+    const auto accepts = irs::MakeTermPredicate(
+      [&](irs::bytes_view) { return ++sampled.values == match; });
+    budget.Read(*reader, {}, {}, accepts.get());
+    sampled.exceeded = budget.Exceeded();
+    return sampled;
+  }
+
+ private:
+  tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::Reader _reader;
+};
 
 size_t Excluded(const irs::Filter& filter) {
   return filter.type() == irs::Type<irs::BooleanFilter>::id()
@@ -414,6 +561,199 @@ TEST_F(PathFilterTest, NumbersOfAPathStayApartFromItsStrings) {
   EXPECT_EQ((std::vector<Docs>{{2}, {}, {}}), Matches(between(kName, 6, 7)));
   EXPECT_EQ((std::vector<Docs>{{2}, {2}, {}}), Matches(between(kName, 6, 9)));
   EXPECT_EQ((std::vector<Docs>{{}, {1}, {}}), Matches(between(kNick, 6, 9)));
+}
+
+TEST_F(PathFilterTest, CandidatesMatchTheConditionWhereEveryValueIsOfTheKinds) {
+  using enum irs::DictMember;
+  EXPECT_EQ((std::vector<Docs>{{0}, {}, {}}),
+            Matches(Candidates({Strings}, Term(kName, "apple"))));
+  EXPECT_EQ((std::vector<Docs>{{0}, {}, {}}),
+            Matches(Candidates({Strings, JsonNulls}, Term(kName, "apple"))));
+  EXPECT_EQ((std::vector<Docs>{{0, 1}, {}, {}}),
+            Matches(Candidates({JsonNulls}, Term(kName, "apple"))));
+  EXPECT_EQ((std::vector<Docs>{{0, 1}, {}, {}}),
+            Matches(Candidates({Numbers}, Term(kName, "apple"))));
+}
+
+TEST_F(PathFilterTest, CandidatesWithoutKindsTakeTheConditionAnywhere) {
+  EXPECT_EQ((std::vector<Docs>{{0}, {}, {}}),
+            Matches(Candidates({}, Term(kName, "apple"))));
+}
+
+TEST_F(PathFilterTest, TheConditionOfCandidatesIsOptimizedAndPrefetched) {
+  auto apricot = Over<irs::ByWildcard>(kName, kStrings);
+  apricot->mutable_options()->term = Bytes("apricot");
+  EXPECT_EQ(
+    (std::vector<Docs>{{1}, {}, {}}),
+    Matches(Candidates({irs::DictMember::Strings}, std::move(apricot))));
+  const auto filter =
+    Candidates({irs::DictMember::Strings}, Term(kName, "apple"));
+  for (const auto& segment : Segments()) {
+    EXPECT_EQ(Term(kName, "apple")->Prefetch(segment),
+              filter->Prefetch(segment));
+  }
+}
+
+TEST_F(CandidatesLimitTest, ACheapConditionFindsItsRows) {
+  EXPECT_EQ(Holding("0077"), Found(Like("%0077%"), {}));
+  EXPECT_EQ(Holding("v001"), Found(Prefix(kName, "v001"), {}));
+  EXPECT_EQ(Holding("v001"), Found(Between("v001", "v0019"), {.workers = 8}));
+  EXPECT_EQ(Holding("v001"),
+            Found(Prefix(kName, "v001"), {.rows_to_check = kValues / 2}));
+}
+
+TEST_F(CandidatesLimitTest, AConditionOfMostRowsIsCheckedOnThem) {
+  EXPECT_LT(Holding("v").size(), kRows);
+  EXPECT_EQ(kRows, Found(Like("%v%"), {}).size());
+  EXPECT_EQ(kRows, Found(Prefix(kName, "v"), {}).size());
+  EXPECT_EQ(kRows, Found(AtLeast(kName, "v"), {}).size());
+}
+
+TEST_F(CandidatesLimitTest, FewRowsToCheckLeaveADictionaryUnread) {
+  EXPECT_EQ(kRows, Found(Like("%0077%"), {.rows_to_check = 100}).size());
+  EXPECT_EQ(kRows, Found(Like("%0077%"), {.rows_to_check = 0}).size());
+}
+
+TEST_F(CandidatesLimitTest, ARareConditionFindsEvenTheFewRowsWanted) {
+  for (const uint64_t wanted : {1, 3, 100}) {
+    SCOPED_TRACE(testing::Message("rows wanted ") << wanted);
+    const irs::PrepareContext ctx{.rows_wanted = wanted};
+    EXPECT_EQ(Holding("v001"), Found(Prefix(kName, "v001"), ctx));
+    EXPECT_EQ(Holding("0077"), Found(Like("%0077%"), ctx));
+  }
+}
+
+TEST_F(CandidatesLimitTest, FewWantedRowsOfACommonConditionAreFoundByChecking) {
+  EXPECT_EQ(Holding("7"), Found(Like("%7%"), {}));
+  EXPECT_EQ(Holding("7"), Found(Like("%7%"), {.rows_wanted = kRows}));
+  EXPECT_EQ(kRows, Found(Like("%7%"), {.rows_wanted = 10}).size());
+}
+
+TEST_F(CandidatesLimitTest, AllRowsWantedTakeOneSmallSample) {
+  constexpr uint64_t kFirst = kValues / 16;
+  for (const uint64_t wanted : {uint64_t{10}, uint64_t{kRows}}) {
+    SCOPED_TRACE(testing::Message("rows wanted ") << wanted);
+    const auto sample = Sample({.rows_wanted = wanted}, kValues);
+    EXPECT_LE(kFirst - 16, sample.values);
+    EXPECT_GT(2 * kFirst, sample.values);
+    EXPECT_FALSE(sample.exceeded);
+  }
+}
+
+TEST_F(CandidatesLimitTest, ValuesAreSampledUntilOneMatches) {
+  constexpr uint64_t kEnough = kValues / 8;
+  const irs::PrepareContext one{.rows_wanted = 1};
+  const auto none = Sample(one, kValues);
+  EXPECT_LE(kEnough, none.values);
+  EXPECT_GT(kEnough + 64, none.values);
+  EXPECT_FALSE(none.exceeded);
+
+  constexpr uint64_t kMatch = 200;
+  const auto found = Sample(one, kMatch);
+  EXPECT_LE(kMatch, found.values);
+  EXPECT_GT(kMatch + 16, found.values);
+  EXPECT_TRUE(found.exceeded);
+}
+
+TEST_F(CandidatesLimitTest, ASampleIsTakenOnlyWhereItPaysOff) {
+  EXPECT_NE(0, Sample({.workers = 14}, kValues).values);
+  const auto limited = Sample({.workers = 14, .rows_wanted = 1}, kValues);
+  EXPECT_EQ(0, limited.values);
+  EXPECT_TRUE(limited.exceeded);
+  const auto slower = Sample({.workers = 17}, kValues);
+  EXPECT_EQ(0, slower.values);
+  EXPECT_TRUE(slower.exceeded);
+}
+
+TEST_F(CandidatesLimitTest, WorkersThatCheckRowsReadOnUntilEachFindsOne) {
+  Docs holding;
+  for (irs::doc_id_t row = 77; row < kRows; row += 100) {
+    if (row % kValues < 1000) {
+      holding.emplace_back(row);
+    }
+  }
+  for (const uint32_t workers : {1, 4}) {
+    SCOPED_TRACE(testing::Message("workers ") << workers);
+    EXPECT_EQ(holding,
+              Found(Like("v0%77"), {.workers = workers, .rows_wanted = 1}));
+  }
+}
+
+TEST_F(CandidatesLimitTest, APatternOfAFewTextsOnlyLooksThemUp) {
+  const auto regexp = [](std::string_view pattern) {
+    return irs::CreateByRegexp(kName, kStrings, Bytes(pattern));
+  };
+  const irs::PrepareContext ctx{.rows_to_check = 100};
+  EXPECT_EQ((Docs{77, 101, 102, 2077, 2101, 2102}),
+            Found(regexp("v0(077|101|102)"), ctx));
+  EXPECT_EQ(kRows, Found(regexp(".*0(077|101|102)"), ctx).size());
+}
+
+TEST_F(CandidatesLimitTest, PatternsOfOneFieldWalkItsDictionaryOnce) {
+  const irs::PrepareContext ctx{.rows_to_check = 400};
+  EXPECT_EQ((Docs{77, 78, 2077, 2078}),
+            Found(Any(Like("%0077%"), Like("%0078%")), ctx));
+  EXPECT_EQ(
+    kRows,
+    Found(All(Like("%0077%"), Like("%77%", Path(kCodeKeys))), ctx).size());
+}
+
+TEST_F(CandidatesLimitTest, PatternsThatAllHaveToMatchAreOneCondition) {
+  auto filter =
+    Candidates({irs::DictMember::Strings}, All(Like("%007%"), Like("%77")));
+  irs::Optimize(filter, {.scored = false, .fuse_acceptor_intersections = true});
+  const auto& condition =
+    irs::utils::downCast<irs::Candidates>(*filter).options().condition;
+  EXPECT_EQ(irs::Type<irs::AutomatonFilter>::id(), condition->type());
+  EXPECT_EQ((Docs{77, 2077}), Prepared(*filter, {}));
+  EXPECT_EQ(kRows, Prepared(*filter, {.rows_to_check = 100}).size());
+}
+
+TEST_F(CandidatesLimitTest, WorkersThatCheckRowsWaitForOneReader) {
+  EXPECT_EQ(Holding("77"), Found(Like("%77%"), {.workers = 1}));
+  EXPECT_EQ(kRows, Found(Like("%77%"), {.workers = 64}).size());
+}
+
+TEST_F(CandidatesLimitTest, TheConditionsOfABooleanAddUp) {
+  const auto pattern = [] { return Like("%0077%"); };
+  const auto range = [] { return Between("v0200", "v0419"); };
+  EXPECT_EQ(398, Found(Any(pattern(), range()), {}).size());
+  const irs::PrepareContext ctx{.workers = 10};
+  EXPECT_EQ(Holding("0077"), Found(pattern(), ctx));
+  EXPECT_EQ(396, Found(range(), ctx).size());
+  EXPECT_EQ(kRows, Found(Any(pattern(), range()), ctx).size());
+}
+
+TEST_F(CandidatesLimitTest, RequiredClausesLeaveFewerRowsToCheck) {
+  const auto rows = [&](irs::Filter::ptr filter) {
+    return Prepared(*Optimized(std::move(filter)), {});
+  };
+  const auto pattern = [&] {
+    return Candidates({irs::DictMember::Strings}, Like("%0077%"));
+  };
+  const auto both = [](const Docs& lhs, const Docs& rhs) {
+    Docs found;
+    absl::c_set_intersection(lhs, rhs, std::back_inserter(found));
+    return found;
+  };
+  const Docs few{5, 6, 7};
+  EXPECT_EQ(few, rows(All(Term(kNick, "few"), pattern())));
+  EXPECT_EQ(few, rows(All(Prefix(kNick, "fe"), pattern())));
+  const auto many = Holding("many", kNickKeys);
+  EXPECT_EQ(both(many, Holding("0077")),
+            rows(All(Term(kNick, "many"), pattern())));
+  EXPECT_EQ(Docs{}, rows(All(Term(kNick, "none"), pattern())));
+  auto any = Holding("0077");
+  any.insert(any.begin(), few.begin(), few.end());
+  EXPECT_EQ(any, rows(Any(Term(kNick, "few"), pattern())));
+}
+
+TEST(PathFilterRulesTest, CandidatesDifferByKindsAndCondition) {
+  using enum irs::DictMember;
+  const auto filter = Candidates({Strings}, Term(kName, "a"));
+  EXPECT_TRUE(*filter == *Candidates({Strings}, Term(kName, "a")));
+  EXPECT_FALSE(*filter == *Candidates({Numbers}, Term(kName, "a")));
+  EXPECT_FALSE(*filter == *Candidates({Strings}, Term(kName, "b")));
 }
 
 TEST(PathFilterRulesTest, AFieldRefIsItsRootAndPath) {

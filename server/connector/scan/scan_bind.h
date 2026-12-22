@@ -83,6 +83,9 @@ struct SearchSpec {
   std::vector<DeferredCheck> deferred;
   std::vector<std::shared_ptr<irs::Scorer>> filter_scorers;
   std::vector<RowFilter> row_filters;
+  bool narrows_only = false;
+  bool wants_sorted = false;
+  uint64_t rows_wanted = std::numeric_limits<uint64_t>::max();
 
   bool MatchAll() const noexcept { return !filter; }
 };
@@ -196,6 +199,7 @@ struct DeferredColumn {
 
 struct DeferredClaim {
   std::vector<std::shared_ptr<const duckdb::Expression>> conjuncts;
+  std::vector<std::shared_ptr<const duckdb::Expression>> narrowing;
   std::shared_ptr<const std::map<BindingKey, DeferredColumn>> columns;
   std::set<irs::field_id> analyzed_fields;
 };

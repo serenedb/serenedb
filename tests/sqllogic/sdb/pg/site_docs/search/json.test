@@ -365,3 +365,23 @@ $.tags[*]
 $.user
 $.user.name
 $.user.plan
+
+# DOCS_TEST: example_010
+
+query
+SELECT id
+FROM visits_idx
+WHERE doc -> 'user' ->> 'plan' = 'pro'
+ORDER BY id;
+----
+id
+1
+
+query
+SELECT id
+FROM visits_idx
+WHERE (doc ->> 'spent')::INTEGER BETWEEN 50 AND 100
+ORDER BY id;
+----
+id
+3

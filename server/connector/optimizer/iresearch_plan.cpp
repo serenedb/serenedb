@@ -54,6 +54,7 @@
 #include <iresearch/planner/operator/logical_filter.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/operator/logical_join.hpp>
+#include <iresearch/planner/operator/logical_limit.hpp>
 #include <iresearch/planner/operator/logical_order.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -82,6 +83,7 @@
 #include "connector/functions/ts_query_codec.h"
 #include "connector/functions/vector.h"
 #include "connector/index_expression.hpp"
+#include "connector/json_filter_builder.hpp"
 #include "connector/optimizer/iresearch_plan_common.hpp"
 #include "connector/optimizer/ts_dict_plan.hpp"
 #include "connector/scan/deferred_check.h"
@@ -192,7 +194,8 @@ bool TryClaimIResearchConjunctImpl(
     if (!deferred) {
       return false;
     }
-    if (ParameterShapesConjunction(*conjunct)) {
+    if (ParameterShapesConjunction(*conjunct) ||
+        connector::ReadsJsonText(*conjunct)) {
       deferred->declined_parameter = true;
       return false;
     }
@@ -1312,6 +1315,16 @@ bool TryClaimAnnRange(std::vector<std::unique_ptr<duckdb::Expression>>& filters,
   return false;
 }
 
+bool CallsSearchStub(const duckdb::Expression& expr) {
+  if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION &&
+      connector::IsSearchStub(expr.Cast<duckdb::BoundFunctionExpression>())) {
+    return true;
+  }
+  return duckdb::ExpressionIterator::AnyChild(
+    expr,
+    [](const duckdb::Expression& child) { return CallsSearchStub(child); });
+}
+
 bool ClaimSearchConjuncts(
   std::vector<std::unique_ptr<duckdb::Expression>>& filters,
   connector::ScanBindData& scan, const SearchGetters& getters,
@@ -1344,8 +1357,14 @@ bool ClaimSearchConjuncts(
       std::make_shared<duckdb::ExpressionFilter>(std::move(form->expr));
     return row;
   };
+  const bool narrows = deferred_ptr && !scan.score.vector;
   std::vector<std::unique_ptr<duckdb::Expression>> claimed;
   for (size_t i = 0; i < filters.size();) {
+    if (narrows && connector::MatchesJsonText(*filters[i]) &&
+        !CallsSearchStub(*filters[i])) {
+      ++i;
+      continue;
+    }
     if (TryClaimIResearchConjunctImpl(*root_and, filters[i], getter,
                                       expr_getter, context, &filter_scorers,
                                       deferred_ptr)) {
@@ -1363,7 +1382,33 @@ bool ClaimSearchConjuncts(
   if (deferred.declined_parameter || (deferring && deferred.used_expr_getter)) {
     scan.plan_cache.declined_parameter = true;
   }
-  if (!any_claimed) {
+  bool narrowed = false;
+  if (narrows && (any_claimed || !scan.score.text)) {
+    const auto recording_columns = deferred.Recording(getter);
+    std::vector<const duckdb::Expression*> candidates;
+    for (const auto& filter : filters) {
+      if (!filter->HasParameter() && connector::ReadsJsonPath(*filter) &&
+          !CallsSearchStub(*filter)) {
+        candidates.push_back(filter.get());
+      }
+    }
+    absl::c_stable_partition(candidates, [](const auto* filter) {
+      return !connector::MatchesJsonText(*filter);
+    });
+    for (const auto* filter : candidates) {
+      auto node = connector::MakeNarrowingFilter(*filter, recording_columns,
+                                                 context, expr_getter);
+      if (!node) {
+        continue;
+      }
+      root_and->Add(std::move(node), irs::Occur::Must);
+      narrowed = true;
+      if (deferring) {
+        deferred.claim.narrowing.push_back(filter->Copy());
+      }
+    }
+  }
+  if (!any_claimed && (!narrowed || scan.search.filter)) {
     return false;
   }
   if (deferring && !deferred.used_expr_getter) {
@@ -1423,6 +1468,7 @@ bool ClaimSearchConjuncts(
     irs::Optimize(root, optimize);
   }
   scan.search.filter = std::move(root);
+  scan.search.narrows_only = !any_claimed;
   scan.search.deferred = connector::MakeChecks(std::move(deferral));
 
   scan.search.filter_scorers = std::move(filter_scorers);
@@ -1494,9 +1540,52 @@ void GiveOffsetsTheirFilter(duckdb::LogicalOperator& op, PlanIndex& index) {
     });
 }
 
+constexpr auto kEveryRow = std::numeric_limits<uint64_t>::max();
+
+uint64_t RowsWanted(const duckdb::LogicalLimit& op) {
+  constexpr uint64_t kUnknown = 1;
+  if (op.limit_val.Type() == duckdb::LimitNodeType::UNSET) {
+    return kEveryRow;
+  }
+  if (op.limit_val.Type() != duckdb::LimitNodeType::CONSTANT_VALUE) {
+    return kUnknown;
+  }
+  const uint64_t skipped =
+    op.offset_val.Type() == duckdb::LimitNodeType::CONSTANT_VALUE
+      ? op.offset_val.GetConstantValue()
+      : 0;
+  return op.limit_val.GetConstantValue() + skipped;
+}
+
+void PassRowsWanted(duckdb::LogicalOperator& op, uint64_t wanted, bool sorted) {
+  if (auto* bind = SearchBindOf(op)) {
+    bind->search.rows_wanted = wanted;
+    bind->search.wants_sorted = sorted;
+  }
+  switch (op.type) {
+    case duckdb::LogicalOperatorType::LOGICAL_LIMIT:
+      wanted = std::min(wanted, RowsWanted(op.Cast<duckdb::LogicalLimit>()));
+      break;
+    case duckdb::LogicalOperatorType::LOGICAL_ORDER_BY:
+      sorted = true;
+      break;
+    case duckdb::LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+    case duckdb::LogicalOperatorType::LOGICAL_DISTINCT:
+    case duckdb::LogicalOperatorType::LOGICAL_WINDOW:
+      wanted = kEveryRow;
+      break;
+    default:
+      break;
+  }
+  for (auto& child : op.children) {
+    PassRowsWanted(*child, wanted, sorted);
+  }
+}
+
 void FinishSearchScans(duckdb::OptimizerPassInput&,
                        std::unique_ptr<duckdb::LogicalOperator>& plan) {
   LimitTsDictEnumerations(*plan);
+  PassRowsWanted(*plan, kEveryRow, false);
   if (HasRowOffsets(*plan)) {
     PlanIndex index{*plan};
     GiveOffsetsTheirFilter(*plan, index);
@@ -1531,16 +1620,6 @@ bool StoredColumn(const duckdb::LogicalGet& get,
   }
   const auto* info = bind_data.relation.ScannedIndex().FindColumnInfo(col_id);
   return info && info->IsStored();
-}
-
-bool CallsSearchStub(const duckdb::Expression& expr) {
-  if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION &&
-      connector::IsSearchStub(expr.Cast<duckdb::BoundFunctionExpression>())) {
-    return true;
-  }
-  return duckdb::ExpressionIterator::AnyChild(
-    expr,
-    [](const duckdb::Expression& child) { return CallsSearchStub(child); });
 }
 
 bool ColumnEvaluable(const duckdb::LogicalGet& get,
@@ -1930,7 +2009,7 @@ void IResearchPushdownComplexFilter(
     ClaimTsDictFilter(filters, scan, context);
     return;
   }
-  if (!bind_data.search.filter) {
+  if (!bind_data.search.filter || bind_data.search.narrows_only) {
     TryClaimAnnRange(filters, scan, context);
     if (!filters.empty()) {
       TryClaimSearchFilter(filters, scan, context);

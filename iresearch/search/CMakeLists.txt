@@ -15,6 +15,7 @@ target_sources(
         detail/pattern_cache.cpp
         detail/row_values.cpp
         detail/term_acceptor.cpp
+        detail/term_budget.cpp
         detail/token_phrase.cpp
         docs/make.cpp
         docs/make_all.cpp
@@ -30,6 +31,7 @@ target_sources(
         filters/automaton_filter.cpp
         filters/boolean_filter.cpp
         filters/boolean_rules.cpp
+        filters/candidates_filter.cpp
         filters/deferral.cpp
         filters/filter.cpp
         filters/filter_optimizer.cpp

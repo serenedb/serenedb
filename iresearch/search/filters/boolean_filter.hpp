@@ -180,6 +180,8 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
 
+  void AccountTerms(const SegmentView& segment, TermBudget& budget) const final;
+
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 

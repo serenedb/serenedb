@@ -32,6 +32,7 @@
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/automaton_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
+#include <iresearch/search/filters/candidates_filter.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/search/filters/granular_range_filter.hpp>
 #include <iresearch/search/filters/levenshtein_filter.hpp>
@@ -579,6 +580,19 @@ struct FilterPrinter {
                          PrefixValue(prefixes.back(), field_type));
       return node;
     }
+    if (type == Type<Candidates>::id()) {
+      const auto& f = downCast<const Candidates>(filter);
+      ExplainNode node{"Candidates"};
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
+      if (const auto& kinds = f.options().kinds; !kinds.empty()) {
+        node.attributes["Kinds"] =
+          absl::StrJoin(kinds, ", ", [](std::string* out, DictMember kind) {
+            absl::StrAppend(out, magic_enum::enum_name(kind));
+          });
+      }
+      node.children.push_back(Build(*f.options().condition));
+      return node;
+    }
     if (type == Type<ByNestedFilter>::id()) {
       const auto& f = downCast<const ByNestedFilter>(filter);
       auto& [parent, child, match, _] = f.options();
@@ -741,6 +755,9 @@ const Filter* InnerOf(const Filter& filter) {
   }
   if (type == Type<ByVectorExact>::id()) {
     return downCast<const ByVectorExact>(filter).options().inner.get();
+  }
+  if (type == Type<Candidates>::id()) {
+    return downCast<const Candidates>(filter).options().condition.get();
   }
   return nullptr;
 }

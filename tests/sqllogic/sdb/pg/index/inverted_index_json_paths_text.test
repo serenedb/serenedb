@@ -1,0 +1,656 @@
+# Conditions on the text of a path of a JSON column and on a cast of a path. The
+# index answers the ones it can tell from the strings, and for the others it
+# finds the rows that can match, each of which is checked.
+# json_text_matrix.py checks that every answer is the table's.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY jps_kw AS keyword() WITH (frequency);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY jps_en AS
+    split_text(case := 'lower') WITH (frequency, position, offset, norm);
+
+statement ok
+CREATE TABLE jps (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jps_idx ON jps USING inverted (id, doc jps_kw);
+
+statement ok
+INSERT INTO jps VALUES
+  (1, '{"kind": "mug", "sku": "7"}'),
+  (2, '{"kind": "jar", "sku": 7}'),
+  (3, '{"kind": true, "sku": 7.0}'),
+  (4, '{"kind": "true", "sku": 6.8}'),
+  (5, '{"kind": null, "sku": 70}'),
+  (6, '{"kind": {"of": "clay"}, "sku": null}'),
+  (7, '{}'),
+  (8, NULL);
+
+# Only a string has this text, so the index answers alone.
+query
+EXPLAIN (FORMAT compact) SELECT id FROM jps_idx WHERE doc->>'kind' = 'mug';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: doc$.kind; Value: mug}
+
+query
+SELECT id FROM jps_idx WHERE doc->>'kind' = 'mug';
+----
+id
+1
+
+# The text of true is that of the string "true".
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jps_idx WHERE doc->>'kind' IN ('mug', 'true');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: doc$.kind; Values: 'mug', 'true'}
+      Terms {Field: doc$.kind(bool); Values: true}
+
+query
+SELECT id FROM jps_idx WHERE doc->>'kind' IN ('mug', 'true') ORDER BY id;
+----
+id
+1
+3
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM jps_idx WHERE doc->>'kind' <> 'mug';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_idx; Lookup: search; Projections: id
+  Index Filter:
+    Bool
+      Must
+        Terms {Field: doc$.kind(present)}
+      Must Not
+        Terms {Field: doc$.kind; Values: 'mug'}
+        Terms {Field: doc$.kind(json null)}
+
+query
+SELECT id FROM jps_idx WHERE doc->>'kind' <> 'mug' ORDER BY id;
+----
+id
+2
+3
+4
+6
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM jps_idx WHERE doc->>'kind' LIKE 'mu%';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_idx; Lookup: search; Column Filter: prefix((doc ->> 'kind'), 'mu'); Projections: id
+  Index Filter:
+    Candidates {Field: doc$.kind(present); Score: unscored}
+      Starts With {Field: doc$.kind; Prefix: mu}
+
+query
+SELECT id FROM jps_idx WHERE doc->>'kind' LIKE 'mu%';
+----
+id
+1
+
+# A number can be written in many ways, so each row the index finds is checked.
+query
+EXPLAIN (FORMAT compact) SELECT id FROM jps_idx WHERE doc->>'sku' = '7';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_idx; Lookup: search; Column Filter: ((doc ->> 'sku') = '7'); Projections: id
+  Index Filter:
+    Or {Score: unscored}
+      Terms {Field: doc$.sku; Values: '7'}
+      Terms {Field: doc$.sku(numeric); Values: 7}
+      Terms {Field: doc$.sku(text numeric); Values: 7}
+
+query
+SELECT id FROM jps_idx WHERE doc->>'sku' = '7' ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM jps_idx WHERE doc->>'sku' = '7.0';
+----
+id
+3
+
+# The end of a text may be that of a number or an object. Where a path holds
+# strings only, the index finds the rows that can match.
+query
+EXPLAIN (FORMAT compact) SELECT id FROM jps_idx WHERE doc->>'kind' LIKE '%ug';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_idx; Lookup: search; Column Filter: suffix((doc ->> 'kind'), 'ug'); Projections: id
+  Index Filter:
+    Candidates {Field: doc$.kind(present); Kinds: Strings, JsonNulls; Score: unscored}
+      Automaton {Field: doc$.kind; Pattern: %ug}
+
+query
+SELECT id FROM jps_idx WHERE doc->>'kind' LIKE '%u%' ORDER BY id;
+----
+id
+1
+3
+4
+
+query
+SELECT id FROM jps_idx WHERE doc->>'kind' LIKE '%y"}';
+----
+id
+6
+
+# A cast rounds, so the index finds the numbers that can round to 7.
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jps_idx WHERE (doc->>'sku')::INTEGER = 7;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_idx; Lookup: search; Column Filter: (CAST((doc ->> 'sku') AS INTEGER) = 7); Projections: id
+  Index Filter:
+    Candidates {Field: doc$.sku(present); Kinds: Numbers, TextNumbers, JsonNulls; Score: unscored}
+      Or
+        Granular Range {Field: doc$.sku(numeric); Range: >=6.5, <=7.5}
+        Granular Range {Field: doc$.sku(text numeric); Range: >=6.5, <=7.5}
+
+query
+SELECT id FROM jps_idx WHERE (doc->>'sku')::INTEGER = 7 ORDER BY id;
+----
+id
+1
+2
+3
+4
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jps_idx WHERE (doc->'sku')::NUMERIC(10, 1) BETWEEN 7 AND 8;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_idx; Lookup: search; Column Filter: (CAST(json_extract(doc, 'sku') AS DECIMAL(10,1)) BETWEEN 7.0 AND 8.0); Projections: id
+  Index Filter:
+    Candidates {Field: doc$.sku(present); Kinds: Numbers, False, True, TextNumbers, JsonNulls; Score: unscored}
+      Or
+        Granular Range {Field: doc$.sku(numeric); Range: >=6.95, <=8.05}
+        Granular Range {Field: doc$.sku(text numeric); Range: >=6.95, <=8.05}
+
+query
+SELECT id FROM jps_idx
+WHERE (doc->'sku')::NUMERIC(10, 1) BETWEEN 7 AND 8 ORDER BY id;
+----
+id
+1
+2
+3
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jps_idx WHERE TRY_CAST(doc->>'kind' AS BOOLEAN);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_idx; Lookup: search; Column Filter: TRY_CAST((doc ->> 'kind') AS BOOLEAN); Projections: id
+  Index Filter:
+    Candidates {Field: doc$.kind(present); Kinds: Numbers, False, True, TextFalse, TextTrue, JsonNulls; Score: unscored}
+      Or
+        Terms {Field: doc$.kind(bool); Values: true}
+        Terms {Field: doc$.kind(text bool); Values: true}
+        Granular Range {Field: doc$.kind(numeric); Range: <0}
+        Granular Range {Field: doc$.kind(numeric); Range: >0}
+
+query
+SELECT id FROM jps_idx WHERE TRY_CAST(doc->>'kind' AS BOOLEAN) ORDER BY id;
+----
+id
+3
+4
+
+# Every side of an OR has to be found by the index, one side of an AND is enough.
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jps_idx WHERE doc->>'sku' = '7' OR doc->>'kind' = 'true';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_idx; Lookup: search; Column Filter: (((doc ->> 'sku') = '7') OR ((doc ->> 'kind') = 'true')); Projections: id
+  Index Filter:
+    Or {Score: unscored}
+      Terms {Field: doc$.kind; Values: 'true'}
+      Terms {Field: doc$.kind(bool); Values: true}
+      Terms {Field: doc$.sku; Values: '7'}
+      Terms {Field: doc$.sku(numeric); Values: 7}
+      Terms {Field: doc$.sku(text numeric); Values: 7}
+
+query
+SELECT id FROM jps_idx
+WHERE doc->>'sku' = '7' OR doc->>'kind' = 'true' ORDER BY id;
+----
+id
+1
+2
+3
+4
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jps_idx WHERE doc->>'sku' = '7' OR upper(doc->>'kind') = 'TRUE';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_idx; Lookup: search; Projections: id; Column Filter: (((doc ->> 'sku') = '7') OR (upper((doc ->> 'kind')) = 'TRUE'))
+
+query
+SELECT id FROM jps_idx
+WHERE doc->>'sku' = '7' OR upper(doc->>'kind') = 'TRUE' ORDER BY id;
+----
+id
+1
+2
+3
+4
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jps_idx
+WHERE (doc->>'sku' = '7' AND upper(doc->>'kind') = 'JAR') OR id = 5;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: #1
+  FILTER (est=1) Expression: ((id = 5) OR (((doc ->> 'sku') = '7') AND (upper((doc ->> 'kind')) = 'JAR')))
+    IRESEARCH_SCAN (est=8) Index: jps_idx; Lookup: search; Projections: doc, id
+      Index Filter:
+        Or {Score: unscored}
+          Terms {Field: id(numeric); Values: 5}
+          Terms {Field: doc$.sku; Values: '7'}
+          Terms {Field: doc$.sku(numeric); Values: 7}
+          Terms {Field: doc$.sku(text numeric); Values: 7}
+
+query
+SELECT id FROM jps_idx
+WHERE (doc->>'sku' = '7' AND upper(doc->>'kind') = 'JAR') OR id = 5 ORDER BY id;
+----
+id
+2
+5
+
+# Nothing to look up: two paths compared, a function of the text.
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jps_idx WHERE doc->>'sku' = doc->>'kind';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_idx; Lookup: search; Projections: id; Column Filter: ((doc ->> 'sku') = (doc ->> 'kind'))
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jps_idx WHERE length(doc->>'kind') = 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_idx; Lookup: search; Projections: id; Column Filter: (length((doc ->> 'kind')) = 3)
+
+# A cast fails on the rows it fails on without the index.
+statement ok
+INSERT INTO jps VALUES (9, '{"sku": "x7"}');
+
+statement error
+SELECT id FROM jps_idx WHERE (doc->>'sku')::INTEGER = 7;
+----
+db error: ERROR: Could not convert string 'x7' to INT32
+
+
+query
+SELECT id FROM jps_idx WHERE TRY_CAST(doc->>'sku' AS INTEGER) = 7 ORDER BY id;
+----
+id
+1
+2
+3
+4
+
+statement ok
+DELETE FROM jps WHERE id = 9;
+
+query
+SELECT id FROM jps_idx WHERE (doc->>'sku')::INTEGER = 7 ORDER BY id;
+----
+id
+1
+2
+3
+4
+
+# A statement sees the rows of its own transaction, and only it does.
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO jps VALUES (10, '{"kind": "mug", "sku": 7.4}');
+
+query
+SELECT id FROM jps_idx WHERE (doc->>'sku')::INTEGER = 7 ORDER BY id;
+----
+id
+1
+2
+3
+4
+10
+
+query
+SELECT id FROM jps_idx WHERE doc->>'kind' = 'mug' ORDER BY id;
+----
+id
+1
+10
+
+statement ok
+ROLLBACK;
+
+query
+SELECT id FROM jps_idx WHERE doc->>'kind' = 'mug' ORDER BY id;
+----
+id
+1
+
+statement ok
+UPDATE jps SET doc = '{"kind": "mug", "sku": 8}' WHERE id = 2;
+
+query
+SELECT id FROM jps_idx WHERE doc->>'sku' = '7' ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM jps_idx WHERE doc->>'kind' = 'mug' ORDER BY id;
+----
+id
+1
+2
+
+# Prepared: the value decides whether the index answers alone.
+statement ok
+PREPARE jps_kind AS SELECT id FROM jps_idx WHERE doc->>'kind' = $1 ORDER BY id;
+
+query
+EXECUTE jps_kind('mug');
+----
+id
+1
+2
+
+query
+EXECUTE jps_kind('true');
+----
+id
+3
+4
+
+query
+EXECUTE jps_kind(NULL);
+----
+id
+
+statement ok
+PREPARE jps_sku AS
+SELECT id FROM jps_idx
+WHERE doc->>'sku' = $1 AND id < $2 ORDER BY id;
+
+query
+EXECUTE jps_sku('7', 100);
+----
+id
+1
+
+query
+EXECUTE jps_sku('8', 100);
+----
+id
+2
+
+query
+EXECUTE jps_sku('8', 2);
+----
+id
+
+statement ok
+PREPARE jps_size AS
+SELECT id FROM jps_idx WHERE (doc->>'sku')::INTEGER = $1::INTEGER ORDER BY id;
+
+query
+EXECUTE jps_size(7);
+----
+id
+1
+3
+4
+
+query
+EXECUTE jps_size(70);
+----
+id
+5
+
+# A condition around a common table expression joins the one inside.
+query
+WITH sevens AS (SELECT id, doc FROM jps_idx WHERE (doc->>'sku')::INTEGER = 7)
+SELECT id FROM sevens WHERE (doc->'kind') @@ 'mug';
+----
+id
+1
+
+query
+WITH sevens AS MATERIALIZED (
+  SELECT id, doc FROM jps_idx WHERE (doc->>'sku')::INTEGER = 7)
+SELECT id FROM sevens WHERE doc->>'kind' = 'true' ORDER BY id;
+----
+id
+3
+4
+
+query
+SELECT id FROM jps_idx WHERE (doc->>'sku')::INTEGER = 7
+UNION ALL
+SELECT id FROM jps_idx WHERE (doc->>'sku')::INTEGER = 7
+ORDER BY id;
+----
+id
+1
+1
+3
+3
+4
+4
+
+query
+SELECT count(*) AS n FROM jps_idx a JOIN jps_idx b
+ON a.doc->>'kind' = b.doc->>'kind'
+WHERE (a.doc->>'sku')::INTEGER = 7 AND (b.doc->>'sku')::INTEGER = 8;
+----
+n
+1
+
+# Segments without the path, and one where it holds other values.
+statement ok
+CREATE TABLE jps_parts (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jps_parts_idx ON jps_parts USING inverted (id, doc jps_kw);
+
+statement ok
+INSERT INTO jps_parts VALUES (1, '{}'), (2, '{}'), (3, NULL);
+
+statement ok
+VACUUM (FLUSH_INDEX) jps_parts_idx;
+
+statement ok
+INSERT INTO jps_parts VALUES (4, '{"kind": "mug"}'), (5, '{"kind": "jar"}');
+
+statement ok
+VACUUM (FLUSH_INDEX) jps_parts_idx;
+
+statement ok
+INSERT INTO jps_parts VALUES (6, '{"kind": 15}'), (7, '{"kind": ["mug"]}');
+
+query
+SELECT id FROM jps_parts_idx WHERE doc->>'kind' LIKE '%ug%' ORDER BY id;
+----
+id
+4
+7
+
+query
+SELECT id FROM jps_parts_idx WHERE doc->>'kind' LIKE '%5';
+----
+id
+6
+
+query
+SELECT id FROM jps_parts_idx WHERE TRY_CAST(doc->>'kind' AS INTEGER) > 10;
+----
+id
+6
+
+statement ok
+VACUUM (COMPACT_INDEX) jps_parts_idx;
+
+query
+SELECT id FROM jps_parts_idx WHERE doc->>'kind' LIKE '%ug%' ORDER BY id;
+----
+id
+4
+7
+
+query
+SELECT id FROM jps_parts_idx WHERE doc->>'kind' = '["mug"]';
+----
+id
+7
+
+statement ok
+DROP TABLE jps_parts;
+
+statement ok
+DROP TABLE jps;
+
+# A dictionary that splits text finds the rows that have the words. A condition
+# that only finds rows adds nothing to a score or to the offsets.
+statement ok
+CREATE TABLE jps_text (id INTEGER PRIMARY KEY, body VARCHAR, doc JSON);
+
+statement ok
+CREATE INDEX jps_text_idx ON jps_text
+    USING inverted (id, body jps_en, doc jps_en);
+
+statement ok
+INSERT INTO jps_text VALUES
+  (1, 'red fox', '{"kind": "blue mug"}'),
+  (2, 'fox and fox', '{"kind": "mug blue"}'),
+  (3, 'a fox of clay', '{"kind": "blue mug"}'),
+  (4, 'red mug', '{"kind": "Blue Mug"}'),
+  (5, 'fox', '{"kind": "jar"}');
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jps_text_idx WHERE doc->>'kind' = 'blue mug';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_text_idx; Lookup: search; Column Filter: ((doc ->> 'kind') = 'blue mug'); Projections: id
+  Index Filter:
+    And
+      Terms {Field: doc$.kind; Values: 'blue' [unscored], 'mug' [unscored]}
+
+query
+SELECT id FROM jps_text_idx WHERE doc->>'kind' = 'blue mug' ORDER BY id;
+----
+id
+1
+3
+
+query
+SELECT id FROM jps_text_idx WHERE doc->>'kind' <> 'blue mug' ORDER BY id;
+----
+id
+2
+4
+5
+
+query
+SELECT id FROM jps_text_idx WHERE doc->>'kind' LIKE 'blue%' ORDER BY id;
+----
+id
+1
+3
+
+query
+SELECT with_kind.id, with_kind.score = alone.score AS same_score
+FROM (SELECT id, BM25(jps_text_idx.tableoid) AS score FROM jps_text_idx
+      WHERE body @@ 'fox' AND doc->>'kind' = 'blue mug') with_kind
+JOIN (SELECT id, BM25(jps_text_idx.tableoid) AS score FROM jps_text_idx
+      WHERE body @@ 'fox') alone USING (id)
+ORDER BY with_kind.id;
+----
+id	same_score
+1	t
+3	t
+
+query
+SELECT id, e.clauses[1].column::VARCHAR AS first,
+       e.clauses[2].column::VARCHAR AS second,
+       e.clauses[2].scored::BOOLEAN AS second_scored
+FROM (SELECT id, ts_explain(jps_text_idx.tableoid) AS e,
+             BM25(jps_text_idx.tableoid) AS score
+      FROM jps_text_idx WHERE body @@ 'fox' AND doc->>'kind' = 'blue mug')
+ORDER BY id;
+----
+id	first	second	second_scored
+1	body	doc$.kind	f
+3	body	doc$.kind	f
+
+query
+SELECT id, ts_offsets(body) AS offsets FROM jps_text_idx
+WHERE body @@ 'fox' AND doc->>'kind' = 'blue mug' ORDER BY id;
+----
+id	offsets
+1	{4,7}
+3	{2,5}
+
+query
+SELECT list_sort(ts_dict_agg(body)) AS terms FROM jps_text_idx
+WHERE doc->>'kind' = 'blue mug';
+----
+terms
+{a,clay,fox,of,red}
+
+query
+SELECT body, count(*) AS n FROM jps_text_idx
+WHERE doc->>'kind' = 'blue mug' GROUP BY body ORDER BY body;
+----
+body	n
+a fox of clay	1
+red fox	1
+
+query
+SELECT id, BM25(jps_text_idx.tableoid) AS score FROM jps_text_idx
+WHERE doc->>'kind' = 'blue mug' ORDER BY id;
+----
+id	score
+1	0
+3	0
+
+query
+SELECT id, BM25(jps_text_idx.tableoid) AS score FROM jps_text_idx
+WHERE upper(doc->>'kind') = 'BLUE MUG' AND id < 4 ORDER BY id;
+----
+id	score
+1	1
+3	1
+
+statement ok
+DROP TABLE jps_text;

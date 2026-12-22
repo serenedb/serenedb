@@ -19,10 +19,13 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/index/path_tree.hpp>
+#include <iresearch/search/filters/candidates_filter.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/search/filters/prefix_filter.hpp>
 #include <iresearch/utils/type_id.hpp>
+#include <memory>
 #include <string_view>
+#include <utility>
 
 #include "connector/search_filter_printer.hpp"
 #include "gtest/gtest.h"
@@ -73,6 +76,24 @@ TEST(search_filter_printer, a_path_is_named_after_its_root) {
   EXPECT_EQ(
     "7(TextNumbers)",
     field({.id = 7}, irs::JsonLayout::Of(irs::DictMember::TextNumbers)));
+}
+
+TEST(search_filter_printer, candidates_name_their_kinds_and_their_condition) {
+  irs::Candidates filter;
+  filter.mutable_field()->id = 7;
+  irs::AppendKeyStep(filter.mutable_field()->path, "user");
+  auto condition = std::make_unique<irs::ByPrefix>();
+  *condition->mutable_field() = filter.field();
+  *condition->mutable_dict() = irs::JsonLayout::kStrings;
+  auto& options = *filter.mutable_options();
+  options.kinds = {irs::DictMember::Strings, irs::DictMember::JsonNulls};
+  options.condition = std::move(condition);
+  const auto node = irs::ToExplainNode(filter);
+  EXPECT_EQ("Candidates", node.label);
+  EXPECT_EQ("7$.user(Present)", node.attributes.at("Field").ToString());
+  EXPECT_EQ("Strings, JsonNulls", node.attributes.at("Kinds").ToString());
+  ASSERT_EQ(1, node.children.size());
+  EXPECT_EQ("7$.user", node.children[0].attributes.at("Field").ToString());
 }
 
 }  // namespace

@@ -1,0 +1,153 @@
+# A pattern on the text of a key is looked up in the index where that takes less
+# work than checking the rows, and a LIMIT leaves fewer rows to check. The rows
+# are the same either way.
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+statement ok
+SET threads = 1;
+
+statement ok
+SET sdb_index_profile_nodes = true;
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY jpm_kw AS keyword();
+
+statement ok
+CREATE TABLE jpm (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpm_idx ON jpm USING inverted (id, doc jpm_kw);
+
+statement ok
+INSERT INTO jpm
+SELECT g, ('{"sku": "v' || lpad(g::VARCHAR, 5, '0') || '", "kind": "k' || (g % 10) || '"}')::JSON
+FROM generate_series(0, 39999) g;
+
+statement ok
+VACUUM (COMPACT_TABLE) jpm;
+
+# A pattern few values match is looked up.
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT id FROM jpm_idx WHERE doc->>'sku' LIKE '%777%';
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TABLE_SCAN (est=8000, rows=76, time=0.000000s) Index: jpm_idx; Lookup: search; Projections: id
+      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Candidates {Field: doc$.sku(present); Kinds: Strings, JsonNulls; Score: unscored; Estimated Matches: 76; Total: 0µs; Time: 0µs}
+          Automaton {Field: doc$.sku; Pattern: %777%; Posting Lists: 76; Estimated Matches: 76; Postings: 76; Time: 0µs}
+      Index Filter Execute: Total: 0µs; Rows: 76
+        docs::Walk<lead::DisjointDisjunction> {Plans: 1; Calls: 20; Plan: 0µs; Time: 0µs; Rows: 76}
+      Column Filter:
+        Column {Field: doc; Check: contains((doc ->> 'sku'), '777')}
+
+# So it is when only a few of its rows are wanted.
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT id FROM jpm_idx WHERE doc->>'sku' LIKE '%777%' LIMIT 3;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    LOOKUP_JOIN (est=3, rows=3, time=0.000000s) Key: rowid
+      STREAMING_LIMIT (est=0, rows=3, time=0.000000s) Limit: 3
+        TABLE_SCAN (est=8000, rows=4, time=0.000000s) Index: jpm_idx; Lookup: search; Projections: rowid
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Candidates {Field: doc$.sku(present); Kinds: Strings, JsonNulls; Score: unscored; Estimated Matches: 76; Total: 0µs; Time: 0µs}
+              Automaton {Field: doc$.sku; Pattern: %777%; Posting Lists: 76; Estimated Matches: 76; Postings: 76; Time: 0µs}
+          Index Filter Execute: Total: 0µs; Rows: 4
+            docs::Walk<lead::DisjointDisjunction> {Plans: 1; Calls: 2; Plan: 0µs; Time: 0µs; Rows: 4}
+          Column Filter:
+            Column {Field: doc; Check: contains((doc ->> 'sku'), '777')}
+      TABLE_SCAN (est=3, rows=3, time=0.000000s) Index: jpm_idx; Lookup: search; Projections: id
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT id FROM jpm_idx WHERE doc->>'sku' LIKE 'v0777%' LIMIT 3;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    LOOKUP_JOIN (est=3, rows=3, time=0.000000s) Key: rowid
+      STREAMING_LIMIT (est=0, rows=3, time=0.000000s) Limit: 3
+        TABLE_SCAN (est=8000, rows=10, time=0.000000s) Index: jpm_idx; Lookup: search; Projections: rowid
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Candidates {Field: doc$.sku(present); Score: unscored; Estimated Matches: 10; Total: 0µs; Time: 0µs}
+              Starts With {Field: doc$.sku; Prefix: v0777; Posting Lists: 10; Estimated Matches: 10; Postings: 10; Time: 0µs}
+          Index Filter Execute: Total: 0µs; Rows: 10
+            docs::Walk<lead::DisjointDisjunction> {Plans: 1; Calls: 4; Plan: 0µs; Time: 0µs; Rows: 10}
+          Column Filter:
+            Column {Field: doc; Check: prefix((doc ->> 'sku'), 'v0777')}
+      TABLE_SCAN (est=3, rows=3, time=0.000000s) Index: jpm_idx; Lookup: search; Projections: id
+
+query
+SELECT count(*) = 3 AND bool_and(id BETWEEN 7770 AND 7779) AS found
+FROM (SELECT id FROM jpm_idx WHERE doc->>'sku' LIKE 'v0777%' LIMIT 3);
+----
+found
+t
+
+# Every tenth value has a 7 in its last place alone, so a few rows are found
+# sooner by checking.
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT id FROM jpm_idx WHERE doc->>'sku' LIKE '%7' LIMIT 3;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    LOOKUP_JOIN (est=3, rows=3, time=0.000000s) Key: rowid
+      STREAMING_LIMIT (est=0, rows=3, time=0.000000s) Limit: 3
+        TABLE_SCAN (est=8000, rows=205, time=0.000000s) Index: jpm_idx; Lookup: search; Projections: rowid
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Candidates {Field: doc$.sku(present); Kinds: Strings, JsonNulls; Score: unscored; Estimated Matches: 40,000; Total: 0µs; Time: 0µs}
+              Automaton {Field: doc$.sku; Pattern: %7}
+          Index Filter Execute: Total: 0µs; Rows: 2,048
+            docs::All {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 2,048}
+          Column Filter:
+            Column {Field: doc; Check: suffix((doc ->> 'sku'), '7')}
+      TABLE_SCAN (est=3, rows=3, time=0.000000s) Index: jpm_idx; Lookup: search; Projections: id
+
+query
+SELECT count(*) = 3 AND bool_and(id % 10 = 7) AS found
+FROM (SELECT id FROM jpm_idx WHERE doc->>'sku' LIKE '%7' LIMIT 3);
+----
+found
+t
+
+# An order needs every matching row, whatever the limit.
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT id FROM jpm_idx WHERE doc->>'sku' LIKE '%777%' ORDER BY id DESC LIMIT 3;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=3, rows=3, time=0.000000s) Top: 3; Order By: id DESC
+      TABLE_SCAN (est=8000, rows=76, time=0.000000s) Index: jpm_idx; Lookup: search; Projections: id
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Candidates {Field: doc$.sku(present); Kinds: Strings, JsonNulls; Score: unscored; Estimated Matches: 76; Total: 0µs; Time: 0µs}
+            Automaton {Field: doc$.sku; Pattern: %777%; Posting Lists: 76; Estimated Matches: 76; Postings: 76; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 76
+          docs::Walk<lead::DisjointDisjunction> {Plans: 1; Calls: 20; Plan: 0µs; Time: 0µs; Rows: 76}
+        Column Filter:
+          And
+            Column {Field: doc; Check: contains((doc ->> 'sku'), '777')}
+            Dynamic Column {Field: id; Check: optional: Dynamic Filter (id > ?)}
+
+query
+SELECT id FROM jpm_idx WHERE doc->>'sku' LIKE '%777%' ORDER BY id DESC LIMIT 3;
+----
+id
+39777
+38777
+37779

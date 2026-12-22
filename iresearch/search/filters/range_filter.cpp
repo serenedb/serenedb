@@ -27,6 +27,7 @@
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
+#include "iresearch/search/detail/term_budget.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/filters/filter_visitor.hpp"
@@ -123,6 +124,15 @@ TermPredicate::ptr ByRange::CompileTermPredicate() const {
 
 TermIterator::ptr ByRange::CompileTermIterator(const TermReader& reader) const {
   return std::make_unique<ByRangeIterator>(reader, options().range);
+}
+
+void ByRange::AccountTerms(const SegmentView& segment,
+                           TermBudget& budget) const {
+  if (const auto* reader = segment.Field(ResolveField(segment), dict())) {
+    const auto& range = options().range;
+    budget.Read(*reader, RangeLower(range.min, range.min_type),
+                RangeUpper(range.max, range.max_type), nullptr);
+  }
 }
 
 }  // namespace irs

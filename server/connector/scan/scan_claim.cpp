@@ -588,6 +588,13 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
   constexpr uint64_t kFoldSharers = 4;
   g.fold_rgs = kFoldSharers * rgs / g.workers;
+  for (const auto seg : g.segment_order) {
+    if (auto& segment = g.segments[seg]; segment.split) {
+      const uint64_t groups = segment.groups.Count();
+      segment.workers = static_cast<uint32_t>(
+        std::clamp<uint64_t>(groups * g.workers / rgs, 1, groups));
+    }
+  }
 
   if (g.remote && (g.shape == ScanShape::Stream ||
                    (bind.IsMatchAll() && (g.shape == ScanShape::ColScan ||

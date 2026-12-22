@@ -287,6 +287,12 @@ std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers);
 
+bool MatchesJsonText(const duckdb::Expression& expr);
+
+std::unique_ptr<irs::BooleanFilter> MakeNarrowingFilter(
+  const duckdb::Expression& conjunct, const ColumnGetter& column_getter,
+  duckdb::ClientContext& context, const ExpressionGetter& expr_getter);
+
 // True when the expression tree contains an optimizer-claimed index-only
 // predicate (`@@` or the match sugar) that cannot run as a scalar.
 bool ContainsIndexOnlyPredicate(const duckdb::Expression& expr);

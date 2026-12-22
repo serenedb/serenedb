@@ -353,6 +353,7 @@ struct ScanSegment {
   SegmentRowGroups groups;
   uint64_t first_row = 0;
   irs::BlockingOnce prepare;
+  uint32_t workers = 1;
   bool skips = false;
   bool split = false;
 };

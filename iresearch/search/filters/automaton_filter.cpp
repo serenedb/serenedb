@@ -92,4 +92,11 @@ TermIterator::ptr AutomatonFilter::CompileTermIterator(
   return it;
 }
 
+void AutomatonFilter::AccountTerms(const SegmentView& segment,
+                                   TermBudget& budget) const {
+  if (const auto* reader = segment.Field(ResolveField(segment), dict())) {
+    options().source->AccountTerms(*reader, budget);
+  }
+}
+
 }  // namespace irs

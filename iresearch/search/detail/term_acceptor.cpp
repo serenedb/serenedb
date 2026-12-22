@@ -28,6 +28,7 @@
 
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
+#include "iresearch/utils/acceptor_bounds.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/lazy.hpp"
@@ -114,6 +115,11 @@ class LiteralSetSource final : public TermAcceptorSource {
     });
   }
 
+  void AccountTerms(const TermReader& reader, TermBudget& budget) const final {
+    const auto literals = static_cast<double>(_acceptor->Literals().size());
+    budget.Spend(reader, literals, literals);
+  }
+
  private:
   std::shared_ptr<const RegexpAcceptor> _acceptor;
 };
@@ -136,6 +142,13 @@ class PatternSource final : public TermAcceptorSource {
     return MakeTermPredicate([acceptor = _acceptor](bytes_view term) {
       return acceptor->Matches(term);
     });
+  }
+
+  void AccountTerms(const TermReader& reader, TermBudget& budget) const final {
+    if (_acceptor->ok()) {
+      budget.Read(reader, _acceptor->LowerBound(), UpperBound(*_acceptor),
+                  Predicate().get());
+    }
   }
 
   std::shared_ptr<const RegexpAcceptor> Automaton() const final {

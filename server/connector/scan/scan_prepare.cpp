@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
 #include <iresearch/common/fault_points.hpp>
@@ -33,6 +34,35 @@
 #include "connector/scan/scan_state.h"
 
 namespace sdb::connector {
+namespace {
+
+uint64_t RowsWanted(const ScanGlobalState& g) {
+  const auto& search = g.Bind().search;
+  return !search.wants_sorted || g.Ordered() ||
+             absl::c_any_of(g.col_filters,
+                            &ScanGlobalState::ColFilter::is_dynamic)
+           ? search.rows_wanted
+           : std::numeric_limits<uint64_t>::max();
+}
+
+bool ChecksEveryRow(const ScanGlobalState& g, const ScanSegment& segment,
+                    bool limited) {
+  if (g.top_k || segment.skips || g.has_lookup_filter ||
+      (g.Ordered() && !limited)) {
+    return false;
+  }
+  auto checked = irs::field_limits::invalid();
+  return absl::c_all_of(g.col_filters, [&](const auto& filter) {
+    if (filter.is_dynamic) {
+      return limited;
+    }
+    const auto other = std::exchange(checked, filter.field);
+    return filter.type.IsJSONType() &&
+           (!irs::field_limits::valid(other) || other == checked);
+  });
+}
+
+}  // namespace
 
 const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
                                             ScanLocalState* l,
@@ -49,10 +79,16 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
     }
     const auto& segment = g.reader[seg_idx];
     const auto parallel = irs::On(*g.client_context);
+    const auto wanted = RowsWanted(g);
+    const bool every = ChecksEveryRow(
+      g, g.segments[seg_idx], wanted != std::numeric_limits<uint64_t>::max());
     const irs::PrepareContext ctx{
       .collector = collector,
       .thread = collector != nullptr ? l->thread_slot : 0,
+      .workers = g.segments[seg_idx].workers,
       .needs_terms = g.needs_terms,
+      .rows_to_check = every ? segment.Docs() : STANDARD_VECTOR_SIZE,
+      .rows_wanted = wanted,
       .profile = g.profile ? &g.profile->Query() : nullptr,
       .parallel = parallel};
     const auto index_only = g.ClaimedIndexOnly();

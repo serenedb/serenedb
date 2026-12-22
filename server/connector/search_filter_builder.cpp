@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
-#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <re2/regexp.h>
@@ -36,9 +35,7 @@
 #include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/function/scalar/regexp.hpp>
 #include <iresearch/index/iterators.hpp>
-#include <iresearch/index/path_tree.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/json/json_common.hpp>
 #include <iresearch/parser/query_parser.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_between_expression.hpp>
@@ -96,6 +93,7 @@
 #include "geo_filter_builder.hpp"
 #include "inet_filter_builder.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "json_filter_builder.hpp"
 #include "query/config.h"
 #include "search/scorer_options.h"
 
@@ -368,8 +366,6 @@ absl::Status FromExpression(BoolTarget filter, const FilterContext& ctx,
 void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
                       const duckdb::Expression& lhs,
                       const duckdb::Expression& rhs);
-bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
-                  SearchColumnInfo& info);
 void RejectSlopOnNonPhrase(const FilterContext& ctx);
 
 }  // namespace
@@ -533,6 +529,10 @@ void CollectNullableMarkers(const FilterContext& ctx,
     if (info->nullable) {
       markers.push_back(NullMarkerOf(*info));
     }
+    return;
+  }
+  if (SearchColumnInfo text; FoldJsonText(ctx, expr, text)) {
+    markers.push_back(NullMarkerOf(text));
     return;
   }
   duckdb::ExpressionIterator::EnumerateChildren(
@@ -1092,6 +1092,11 @@ absl::Status FromBinaryEq(BoolTarget filter, const FilterContext& ctx,
     column_info = FindKeyColumnInfo(ctx, left_expr);
   }
   const auto* const_val = TryGetConstant(right_expr);
+  if (SearchColumnInfo text;
+      !column_info && const_val && FoldJsonText(ctx, left_expr, text)) {
+    return FromJsonText(filter, ctx, text, {&const_val, 1},
+                        ctx.negated != not_equal);
+  }
 
   if (!column_info || !const_val) {
     return absl::InvalidArgumentError(
@@ -1322,6 +1327,19 @@ absl::Status FromBetween(BoolTarget filter, const FilterContext& ctx,
   return absl::OkStatus();
 }
 
+bool ReadConstants(std::span<const std::unique_ptr<duckdb::Expression>> exprs,
+                   std::vector<const duckdb::Value*>& values) {
+  values.reserve(exprs.size());
+  for (const auto& expr : exprs) {
+    const auto* value = TryGetConstant(*expr);
+    if (!value) {
+      return false;
+    }
+    values.push_back(value);
+  }
+  return true;
+}
+
 template<bool GenericVersion>
 absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
                     const duckdb::BoundOperatorExpression& op_expr) {
@@ -1334,6 +1352,14 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
     FindColumnInfoForExpr(ctx, *op_expr.GetChildren()[0]);
   if (!column_info) {
     column_info = FindKeyColumnInfo(ctx, *op_expr.GetChildren()[0]);
+  }
+  std::vector<const duckdb::Value*> values;
+  const bool constants =
+    ReadConstants(std::span{op_expr.GetChildren()}.subspan(1), values);
+  if (SearchColumnInfo text;
+      !column_info && constants &&
+      FoldJsonText(ctx, *op_expr.GetChildren()[0], text)) {
+    return FromJsonText(filter, ctx, text, values, ctx.negated);
   }
   if (!column_info) {
     return absl::InvalidArgumentError(
@@ -1358,25 +1384,19 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
     }
   }
 
-  // Collect constant values from children[1..]. NULL elements never
-  // satisfy the IN, but they keep NOT IN from ever being TRUE (the
-  // conjunct `x != NULL` is UNKNOWN), so under negation they force the
-  // empty result.
-  std::vector<const duckdb::Value*> values;
-  values.reserve(op_expr.GetChildren().size() - 1);
-  bool has_null = false;
-  for (size_t i = 1; i < op_expr.GetChildren().size(); ++i) {
-    const auto* val = TryGetConstant(*op_expr.GetChildren()[i]);
-    if (!val) {
-      return absl::InvalidArgumentError(
-        "Failed to evaluate IN value as constant");
-    }
-    if (val->IsNull()) {
-      has_null = true;
-    } else if (auto s = RequireElementValue(*column_info, *val); !s.ok()) {
+  // NULL elements never satisfy the IN, but they keep NOT IN from ever
+  // being TRUE (the conjunct `x != NULL` is UNKNOWN), so under negation
+  // they force the empty result.
+  if (!constants) {
+    return absl::InvalidArgumentError(
+      "Failed to evaluate IN value as constant");
+  }
+  const bool has_null = std::erase_if(values, [](const duckdb::Value* value) {
+                          return value->IsNull();
+                        }) != 0;
+  for (const auto* value : values) {
+    if (auto s = RequireElementValue(*column_info, *value); !s.ok()) {
       return s;
-    } else {
-      values.push_back(val);
     }
   }
 
@@ -1672,25 +1692,33 @@ std::unique_ptr<duckdb::BoundFunctionExpression> BuildTSLike(
                 duckdb::Value(literal))));
 }
 
+enum class PatternKind : uint8_t {
+  Unanchored,
+  Prefix,
+  Like,
+};
+
 struct StringBuiltin {
   StringBuiltinBuilder keyword;
   StringBuiltinBuilder wildcard;
-  bool like_pattern = false;
+  PatternKind kind = PatternKind::Unanchored;
 };
 
 const irs::containers::FlatHashMap<std::string_view, StringBuiltin>
   kBuiltinBuilder = {
     {"contains", {&BuildTSContainsLike, &BuildTSContainsLike}},
-    {"^@", {&BuildTSStartsWith, &BuildTSStartsWithLike}},
-    {"starts_with", {&BuildTSStartsWith, &BuildTSStartsWithLike}},
-    {"prefix", {&BuildTSStartsWith, &BuildTSStartsWithLike}},
+    {"^@", {&BuildTSStartsWith, &BuildTSStartsWithLike, PatternKind::Prefix}},
+    {"starts_with",
+     {&BuildTSStartsWith, &BuildTSStartsWithLike, PatternKind::Prefix}},
+    {"prefix",
+     {&BuildTSStartsWith, &BuildTSStartsWithLike, PatternKind::Prefix}},
     {"suffix", {&BuildTSEndsWithLike, &BuildTSEndsWithLike}},
     {"ends_with", {&BuildTSEndsWithLike, &BuildTSEndsWithLike}},
     {"regexp_matches", {&BuildTSRegexp, &BuildTSRegexp}},
     {"regexp_like", {&BuildTSRegexp, &BuildTSRegexp}},
     {"regexp_full_match", {&BuildTSFullRegexp, &BuildTSFullRegexp}},
-    {"~~", {&BuildTSLike, &BuildTSLike, true}},
-    {"~~*", {&BuildTSILike, &BuildTSILike, true}},
+    {"~~", {&BuildTSLike, &BuildTSLike, PatternKind::Like}},
+    {"~~*", {&BuildTSILike, &BuildTSILike, PatternKind::Like}},
 };
 
 const irs::containers::FlatHashMap<std::string_view, std::string_view>
@@ -1701,33 +1729,22 @@ const irs::containers::FlatHashMap<std::string_view, std::string_view>
     {"not_ilike_escape", "ilike_escape"},
 };
 
-absl::Status FromFunctionExpression(
-  BoolTarget filter, const FilterContext& ctx,
-  const duckdb::BoundFunctionExpression& func) {
+struct StringPattern {
+  const StringBuiltin* builtin = nullptr;
+  const duckdb::Expression* input = nullptr;
+  std::string_view name;
+  std::string text;
+  bool negated = false;
+};
+
+absl::Status ReadStringPattern(const duckdb::BoundFunctionExpression& func,
+                               StringPattern& out) {
   std::string_view name = func.Function().GetName().GetIdentifierName();
   std::span args = func.GetChildren();
-
-  if (name == kTSQueryMatch) {
-    // Anything that fails inside `@@` would otherwise fall through to
-    // the runtime stub and surface the generic "TSQUERY expression
-    // evaluated outside @@" error -- losing the specific cause. Throw
-    // at this boundary so users see the actual reason + a hint.
-    SDB_ASSERT(args.size() == 2);
-    FromTSQueryMatch(filter, ctx.WithCall(func), *args[0], *args[1]);
-    return absl::OkStatus();
-  }
-  if (TryDispatchGeoFunction(filter, ctx, func)) {
-    return absl::OkStatus();
-  }
-  if (const auto inet = ResolveInetNetworkOp(ctx, func)) {
-    return FromInetNetworkOp(filter, ctx, *inet);
-  }
-
-  FilterContext pattern_ctx = ctx;
   if (const auto negated = kNegatedPatternFunction.find(name);
       negated != kNegatedPatternFunction.end()) {
     name = negated->second;
-    pattern_ctx.negated = !ctx.negated;
+    out.negated = true;
   }
 
   std::string_view escape = "\\";
@@ -1762,60 +1779,127 @@ absl::Status FromFunctionExpression(
     args = args.subspan(0, 2);
   }
 
-  if (args.size() == 2) {
-    if (const auto builtin = kBuiltinBuilder.find(name);
-        builtin != kBuiltinBuilder.end()) {
-      if (args[0]->GetReturnType().id() != duckdb::LogicalTypeId::VARCHAR) {
-        return absl::UnimplementedError(
-          absl::StrCat(func.Function().GetName().GetIdentifierName(),
-                       ": VARCHAR overload only -- declined for ",
-                       args[0]->GetReturnType().ToString()));
-      }
-      const auto* pattern_val = TryGetConstant(*args[1]);
-      if (!pattern_val || pattern_val->IsNull() ||
-          pattern_val->type().id() != duckdb::LogicalTypeId::VARCHAR) {
-        return absl::InvalidArgumentError(
-          absl::StrCat(name, " must be a non-null VARCHAR constant"));
-      }
-      std::string pattern{duckdb::StringValue::Get(*pattern_val)};
-      if (builtin->second.like_pattern) {
-        pattern = LikeEscapePattern(pattern, escape);
-        if (LikePatternEndsWithEscape(pattern)) {
-          return absl::InvalidArgumentError(
-            "LIKE pattern must not end with escape character");
-        }
-      }
-      if (case_insensitive) {
-        pattern.insert(0, "(?i)");
-      }
-
-      const auto* column_info = FindColumnInfoForExpr(ctx, *args[0]);
-      if (!column_info) {
-        return absl::InvalidArgumentError(absl::StrCat(
-          name, ": first arg is not a reference to an indexed column"));
-      }
-      if (auto s = RequireLeafValues(*column_info); !s.ok()) {
-        return s;
-      }
-      const auto& analyzer = *column_info->tokenizer.analyzer;
-      StringBuiltinBuilder builder = nullptr;
-      if (analyzer.type() == irs::Type<irs::KeywordTokenizer>::id()) {
-        builder = builtin->second.keyword;
-      } else if (analyzer.type() ==
-                   irs::Type<irs::analysis::WildcardTokenizer>::id() &&
-                 irs::utils::downCast<irs::analysis::WildcardTokenizer>(
-                   analyzer)
-                   .KeepsWholeValues()) {
-        builder = builtin->second.wildcard;
-      }
-      if (!builder) {
-        return absl::InvalidArgumentError(
-          absl::StrCat(name, ": column analyzer not supported"));
-      }
-      auto inner = builder(pattern);
-      FromTSQueryMatch(filter, pattern_ctx, *args[0], *inner);
-      return absl::OkStatus();
+  const auto builtin = kBuiltinBuilder.find(name);
+  if (args.size() != 2 || builtin == kBuiltinBuilder.end()) {
+    return absl::OkStatus();
+  }
+  if (args[0]->GetReturnType().id() != duckdb::LogicalTypeId::VARCHAR) {
+    return absl::UnimplementedError(
+      absl::StrCat(func.Function().GetName().GetIdentifierName(),
+                   ": VARCHAR overload only -- declined for ",
+                   args[0]->GetReturnType().ToString()));
+  }
+  const auto* pattern_val = TryGetConstant(*args[1]);
+  if (!pattern_val || pattern_val->IsNull() ||
+      pattern_val->type().id() != duckdb::LogicalTypeId::VARCHAR) {
+    return absl::InvalidArgumentError(
+      absl::StrCat(name, " must be a non-null VARCHAR constant"));
+  }
+  out.text = duckdb::StringValue::Get(*pattern_val);
+  if (builtin->second.kind == PatternKind::Like) {
+    out.text = LikeEscapePattern(out.text, escape);
+    if (LikePatternEndsWithEscape(out.text)) {
+      return absl::InvalidArgumentError(
+        "LIKE pattern must not end with escape character");
     }
+  }
+  if (case_insensitive) {
+    out.text.insert(0, "(?i)");
+  }
+  out.builtin = &builtin->second;
+  out.input = args[0].get();
+  out.name = builtin->first;
+  return absl::OkStatus();
+}
+
+std::string LiteralPrefix(const StringPattern& pattern) {
+  switch (pattern.builtin->kind) {
+    case PatternKind::Unanchored:
+      return {};
+    case PatternKind::Prefix:
+      return pattern.text;
+    case PatternKind::Like:
+      break;
+  }
+  std::string prefix;
+  for (auto it = pattern.text.begin();
+       it != pattern.text.end() && *it != irs::WildcardMatch::kAnyStr &&
+       *it != irs::WildcardMatch::kAnyChr;
+       ++it) {
+    if (*it == irs::WildcardMatch::kEscape) {
+      ++it;
+    }
+    prefix.push_back(*it);
+  }
+  return prefix;
+}
+
+absl::Status FromStringPattern(BoolTarget filter, const FilterContext& ctx,
+                               const SearchColumnInfo& column_info,
+                               const StringPattern& pattern) {
+  if (auto s = RequireLeafValues(column_info); !s.ok()) {
+    return s;
+  }
+  auto& analyzer = *column_info.tokenizer.analyzer;
+  StringBuiltinBuilder builder = nullptr;
+  if (analyzer.type() == irs::Type<irs::KeywordTokenizer>::id()) {
+    builder = pattern.builtin->keyword;
+  } else if (column_info.path.empty() &&
+             analyzer.type() ==
+               irs::Type<irs::analysis::WildcardTokenizer>::id() &&
+             irs::utils::downCast<irs::analysis::WildcardTokenizer>(analyzer)
+               .KeepsWholeValues()) {
+    builder = pattern.builtin->wildcard;
+  }
+  if (!builder) {
+    return absl::InvalidArgumentError(
+      absl::StrCat(pattern.name, ": column analyzer not supported"));
+  }
+  auto pattern_ctx = ctx.WithTokenizer(analyzer);
+  pattern_ctx.negated = ctx.negated != pattern.negated;
+  BuildTSQuery(filter, pattern_ctx, column_info, *builder(pattern.text));
+  return absl::OkStatus();
+}
+
+absl::Status FromFunctionExpression(
+  BoolTarget filter, const FilterContext& ctx,
+  const duckdb::BoundFunctionExpression& func) {
+  const std::string_view name = func.Function().GetName().GetIdentifierName();
+
+  if (name == kTSQueryMatch) {
+    // Anything that fails inside `@@` would otherwise fall through to
+    // the runtime stub and surface the generic "TSQUERY expression
+    // evaluated outside @@" error -- losing the specific cause. Throw
+    // at this boundary so users see the actual reason + a hint.
+    const auto& args = func.GetChildren();
+    SDB_ASSERT(args.size() == 2);
+    FromTSQueryMatch(filter, ctx.WithCall(func), *args[0], *args[1]);
+    return absl::OkStatus();
+  }
+  if (TryDispatchGeoFunction(filter, ctx, func)) {
+    return absl::OkStatus();
+  }
+  if (const auto inet = ResolveInetNetworkOp(ctx, func)) {
+    return FromInetNetworkOp(filter, ctx, *inet);
+  }
+
+  StringPattern pattern;
+  if (auto s = ReadStringPattern(func, pattern); !s.ok()) {
+    return s;
+  }
+  if (pattern.builtin) {
+    if (const auto* column_info = FindColumnInfoForExpr(ctx, *pattern.input)) {
+      return FromStringPattern(filter, ctx, *column_info, pattern);
+    }
+    SearchColumnInfo text;
+    if (!FoldJsonText(ctx, *pattern.input, text)) {
+      return absl::InvalidArgumentError(absl::StrCat(
+        pattern.name, ": first arg is not a reference to an indexed column"));
+    }
+    if (!OnlyStringsStartWith(LiteralPrefix(pattern))) {
+      return TextNotKept();
+    }
+    return FromStringPattern(filter, ctx, text, pattern);
   }
 
   if (auto sugar = kSugarBuilders.find(name); sugar != kSugarBuilders.end()) {
@@ -2393,21 +2477,6 @@ bool HasQueryModifier(const duckdb::LogicalType& type) {
          TryGetMinMatchModifier(type);
 }
 
-const duckdb::Value* TryGetUnmodifiedConstant(const duckdb::Expression& expr) {
-  const auto* cur = &expr;
-  while (duckdb::BoundCastExpression::IsCast(*cur)) {
-    if (HasQueryModifier(cur->GetReturnType())) {
-      return nullptr;
-    }
-    cur = &duckdb::BoundCastExpression::Child(
-      cur->Cast<duckdb::BoundFunctionExpression>());
-  }
-  if (cur->GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
-    return nullptr;
-  }
-  return &cur->Cast<duckdb::BoundConstantExpression>().GetValue();
-}
-
 bool TryDispatchTokenizeCast(BoolTarget parent, const FilterContext& ctx,
                              const SearchColumnInfo& column_info,
                              const duckdb::Expression& peeled) {
@@ -2673,6 +2742,21 @@ const duckdb::Value* TryGetConstant(const duckdb::Expression& expr) {
   return &cur->Cast<duckdb::BoundConstantExpression>().GetValue();
 }
 
+const duckdb::Value* TryGetUnmodifiedConstant(const duckdb::Expression& expr) {
+  const auto* cur = &expr;
+  while (duckdb::BoundCastExpression::IsCast(*cur)) {
+    if (HasQueryModifier(cur->GetReturnType())) {
+      return nullptr;
+    }
+    cur = &duckdb::BoundCastExpression::Child(
+      cur->Cast<duckdb::BoundFunctionExpression>());
+  }
+  if (cur->GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
+    return nullptr;
+  }
+  return &cur->Cast<duckdb::BoundConstantExpression>().GetValue();
+}
+
 namespace {
 
 const SearchColumnInfo* LookupColumnRef(
@@ -2829,183 +2913,6 @@ bool KeepsValue(const duckdb::Expression& cast) {
     cast.Cast<duckdb::BoundFunctionExpression>());
   return bound.UsesFunction(duckdb::DefaultCasts::NopCast) ||
          bound.UsesFunction(duckdb::DefaultCasts::ReinterpretCast);
-}
-
-enum class JsonAccessor : uint8_t {
-  None,
-  Key,
-  KeyText,
-  Segments,
-  SegmentsText,
-};
-
-JsonAccessor JsonAccessorOf(const duckdb::Expression& expr) {
-  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION ||
-      duckdb::BoundCastExpression::IsCast(expr)) {
-    return JsonAccessor::None;
-  }
-  const auto& name = expr.Cast<duckdb::BoundFunctionExpression>()
-                       .Function()
-                       .GetName()
-                       .GetIdentifierName();
-  if (name == "json_extract") {
-    return JsonAccessor::Key;
-  }
-  if (name == "->>" || name == "json_extract_string") {
-    return JsonAccessor::KeyText;
-  }
-  if (name == "pg_json_extract_path" || name == "json_extract_path") {
-    return JsonAccessor::Segments;
-  }
-  if (name == "pg_json_extract_path_text" || name == "json_extract_path_text") {
-    return JsonAccessor::SegmentsText;
-  }
-  return JsonAccessor::None;
-}
-
-bool AppendSegment(const duckdb::Value& segment, irs::bstring& path) {
-  if (segment.IsNull() ||
-      segment.type().id() != duckdb::LogicalTypeId::VARCHAR) {
-    return false;
-  }
-  const auto& text = duckdb::StringValue::Get(segment);
-  if (int64_t index = 0; absl::SimpleAtoi(text, &index)) {
-    return false;
-  }
-  irs::AppendKeyStep(path, text);
-  return true;
-}
-
-bool AppendJsonPath(std::string_view text, irs::bstring& path) {
-  if (text.empty() || text.front() != '$') {
-    return false;
-  }
-  duckdb::JSONPath parsed;
-  duckdb::JSONCommon::ParsePath(text.data(), text.size(), false, false, parsed);
-  for (const auto& step : parsed.steps) {
-    if (step.type == duckdb::JSONPathStepType::KEY) {
-      irs::AppendKeyStep(path, step.key);
-    } else if (step.type == duckdb::JSONPathStepType::ELEMENTS) {
-      irs::AppendArrayStep(path);
-    } else {
-      return false;
-    }
-  }
-  return true;
-}
-
-bool AppendAccessorSteps(const duckdb::BoundFunctionExpression& func,
-                         JsonAccessor accessor, irs::bstring& path) {
-  const auto& args = func.GetChildren();
-  if (accessor == JsonAccessor::Key || accessor == JsonAccessor::KeyText) {
-    SDB_ASSERT(args.size() == 2);
-    const auto* key = TryGetUnmodifiedConstant(*args[1]);
-    if (!key || key->IsNull() ||
-        key->type().id() != duckdb::LogicalTypeId::VARCHAR) {
-      return false;
-    }
-    const auto& text = duckdb::StringValue::Get(*key);
-    if (!args[0]->GetReturnType().IsJSONType()) {
-      return AppendJsonPath(text, path);
-    }
-    irs::AppendKeyStep(path, text);
-    return true;
-  }
-  if (args.size() == 2 &&
-      args[1]->GetReturnType().id() == duckdb::LogicalTypeId::LIST) {
-    const auto* list = TryGetUnmodifiedConstant(*args[1]);
-    if (!list || list->IsNull() ||
-        list->type().id() != duckdb::LogicalTypeId::LIST) {
-      return false;
-    }
-    for (const auto& segment : duckdb::ListValue::GetChildren(*list)) {
-      if (!AppendSegment(segment, path)) {
-        return false;
-      }
-    }
-    return true;
-  }
-  for (size_t i = 1; i != args.size(); ++i) {
-    const auto* segment = TryGetUnmodifiedConstant(*args[i]);
-    if (!segment || !AppendSegment(*segment, path)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-struct AccessorCall {
-  const duckdb::BoundFunctionExpression* func;
-  JsonAccessor accessor;
-};
-
-bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
-                  SearchColumnInfo& info) {
-  absl::InlinedVector<AccessorCall, 4> chain;
-  const auto* cur = &expr;
-  const bool elements =
-    duckdb::BoundCastExpression::IsCast(expr) &&
-    expr.GetReturnType().id() == duckdb::LogicalTypeId::LIST &&
-    duckdb::ListType::GetChildType(expr.GetReturnType()).IsJSONType();
-  if (elements) {
-    cur = &duckdb::BoundCastExpression::Child(
-      expr.Cast<duckdb::BoundFunctionExpression>());
-  }
-  for (auto accessor = JsonAccessorOf(*cur); accessor != JsonAccessor::None;
-       accessor = JsonAccessorOf(*cur)) {
-    const bool text = accessor == JsonAccessor::KeyText ||
-                      accessor == JsonAccessor::SegmentsText;
-    if (text && (elements || !chain.empty())) {
-      return false;
-    }
-    const auto& func = cur->Cast<duckdb::BoundFunctionExpression>();
-    chain.emplace_back(&func, accessor);
-    cur = func.GetChildren()[0].get();
-  }
-  if (chain.empty()) {
-    return false;
-  }
-  if (duckdb::BoundCastExpression::IsCast(*cur)) {
-    cur = &duckdb::BoundCastExpression::Child(
-      cur->Cast<duckdb::BoundFunctionExpression>());
-  }
-  const auto* col_ref = TryGetColumnRef(*cur);
-  if (!col_ref) {
-    return false;
-  }
-  irs::bstring path;
-  size_t null_path = 0;
-  for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-    if (!AppendAccessorSteps(*it->func, it->accessor, path)) {
-      return false;
-    }
-    if (!irs::HasArrayStep(path)) {
-      null_path = path.size();
-    }
-  }
-  if (elements) {
-    irs::AppendArrayStep(path);
-  }
-  if (path.empty()) {
-    return false;
-  }
-  auto column = ctx.column_getter(*col_ref);
-  if (!column || column->layout != irs::DictLayout::Json) {
-    return false;
-  }
-  info = std::move(*column);
-  info.layout =
-    irs::HasArrayStep(path) ? irs::DictLayout::JsonList : irs::DictLayout::Json;
-  info.path = std::move(path);
-  info.null_path = null_path;
-  info.json_null = elements;
-  info.try_cast = elements && IsTryCast(expr);
-  info.logical_type = expr.GetReturnType();
-  info.nullable = true;
-  info.text = irs::field_limits::invalid();
-  info.key_field = irs::field_limits::invalid();
-  info.column_stored = false;
-  return true;
 }
 
 }  // namespace
@@ -3841,21 +3748,71 @@ absl::Status FromConjunct(BoolTarget filter, const FilterContext& ctx,
   return absl::OkStatus();
 }
 
-}  // namespace
+bool AddPatternCandidates(BoolTarget filter, const FilterContext& ctx,
+                          const duckdb::Expression& expr) {
+  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
+    return false;
+  }
+  StringPattern pattern;
+  SearchColumnInfo text;
+  if (!ReadStringPattern(expr.Cast<duckdb::BoundFunctionExpression>(), pattern)
+         .ok() ||
+      !pattern.builtin || pattern.negated ||
+      !FoldJsonText(ctx, *pattern.input, text)) {
+    return false;
+  }
+  auto condition = OpenScope();
+  if (!FromStringPattern(ScopeTarget(condition), ctx, text, pattern).ok()) {
+    return false;
+  }
+  AddStringCandidates(filter, text, LiteralPrefix(pattern),
+                      std::move(condition));
+  return true;
+}
 
-absl::Status MakeSearchFilter(
-  irs::BooleanFilter& root,
-  std::span<const std::unique_ptr<duckdb::Expression>> conjuncts,
-  const ColumnGetter& column_getter, duckdb::ClientContext& context,
-  const ExpressionGetter& expr_getter, FilterScorers* scorers) {
+bool AddNarrowing(BoolTarget filter, const FilterContext& ctx,
+                  const duckdb::Expression& expr) {
+  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONJUNCTION) {
+    if (MatchesJsonText(expr)) {
+      return AddPatternCandidates(filter, ctx, expr);
+    }
+    auto scope = OpenScope();
+    if (!FromExpression(ScopeTarget(scope), ctx, expr).ok()) {
+      return AddJsonCandidates(filter, ctx, expr);
+    }
+    CloseScope(filter, std::move(scope));
+    return true;
+  }
+  const bool all =
+    expr.GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_AND;
+  auto node = std::make_unique<irs::BooleanFilter>();
+  const BoolTarget group{node.get(),
+                         all ? irs::Occur::Must : irs::Occur::Should};
+  for (const auto& child :
+       expr.Cast<duckdb::BoundConjunctionExpression>().GetChildren()) {
+    if (!AddNarrowing(group, ctx, *child) && !all) {
+      return false;
+    }
+  }
+  if (node->Empty()) {
+    return false;
+  }
+  if (!all) {
+    SetMinMatch(*node, 1);
+  }
+  filter.Add(std::move(node));
+  return true;
+}
+
+template<typename Build>
+auto WithFilterContext(const ColumnGetter& column_getter,
+                       duckdb::ClientContext& context,
+                       const ExpressionGetter& expr_getter,
+                       FilterScorers* scorers, Build&& build) {
   irs::KeywordTokenizer identity;
   duckdb::column_binding_map_t<SearchColumnInfo> column_cache;
   ExprCache expr_cache;
-
-  const auto levenshtein_max_terms =
-    irs::GetIntSetting(context, "sdb_levenshtein_max_terms");
-
-  FilterContext ctx{
+  return build(FilterContext{
     .negated = false,
     .column_getter = column_getter,
     .expr_getter = expr_getter ? &expr_getter : nullptr,
@@ -3865,18 +3822,43 @@ absl::Status MakeSearchFilter(
     .tokenizer = identity,
     .client_context = context,
     .role = &duckdb::Role(context),
-    .levenshtein_max_terms = levenshtein_max_terms,
+    .levenshtein_max_terms =
+      irs::GetIntSetting(context, "sdb_levenshtein_max_terms"),
     .scorer_sink = scorers,
-  };
+  });
+}
 
-  for (const auto& expr : conjuncts) {
-    SDB_ASSERT(expr);
+}  // namespace
 
-    if (auto s = FromConjunct({&root, irs::Occur::Must}, ctx, *expr); !s.ok()) {
-      return s;
+bool MatchesJsonText(const duckdb::Expression& expr) {
+  if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
+    StringPattern pattern;
+    if (ReadStringPattern(expr.Cast<duckdb::BoundFunctionExpression>(), pattern)
+          .ok() &&
+        pattern.builtin && ReadsJsonText(*pattern.input)) {
+      return true;
     }
   }
-  return absl::OkStatus();
+  return duckdb::ExpressionIterator::AnyChild(expr, MatchesJsonText);
+}
+
+absl::Status MakeSearchFilter(
+  irs::BooleanFilter& root,
+  std::span<const std::unique_ptr<duckdb::Expression>> conjuncts,
+  const ColumnGetter& column_getter, duckdb::ClientContext& context,
+  const ExpressionGetter& expr_getter, FilterScorers* scorers) {
+  return WithFilterContext(
+    column_getter, context, expr_getter, scorers,
+    [&](const FilterContext& ctx) {
+      for (const auto& expr : conjuncts) {
+        SDB_ASSERT(expr);
+        if (auto s = FromConjunct({&root, irs::Occur::Must}, ctx, *expr);
+            !s.ok()) {
+          return s;
+        }
+      }
+      return absl::OkStatus();
+    });
 }
 
 std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
@@ -3890,6 +3872,21 @@ std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
     return nullptr;
   }
   return node;
+}
+
+std::unique_ptr<irs::BooleanFilter> MakeNarrowingFilter(
+  const duckdb::Expression& conjunct, const ColumnGetter& column_getter,
+  duckdb::ClientContext& context, const ExpressionGetter& expr_getter) {
+  return WithFilterContext(
+    column_getter, context, expr_getter, nullptr,
+    [&](const FilterContext& ctx) -> std::unique_ptr<irs::BooleanFilter> {
+      auto scope = OpenScope();
+      if (!AddNarrowing(ScopeTarget(scope), ctx, conjunct)) {
+        return nullptr;
+      }
+      ApplyScoreOverride(ctx, *scope, &irs::Unscored::Instance());
+      return scope;
+    });
 }
 
 }  // namespace sdb::connector

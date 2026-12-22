@@ -66,6 +66,8 @@ class AutomatonFilter final : public FilterWithField<AutomatonOptions> {
   TermPredicate::ptr CompileTermPredicate() const final;
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+
+  void AccountTerms(const SegmentView& segment, TermBudget& budget) const final;
 };
 
 }  // namespace irs

@@ -60,13 +60,17 @@ namespace irs {
 
 struct PreparedStateVisitor;
 class QueryProfile;
+class TermBudget;
 
 struct PrepareContext {
   PrepareCollector* collector = nullptr;
   const AttributeProvider* ctx = nullptr;
   score_t boost = kNoBoost;
   uint32_t thread = 0;
+  uint32_t workers = 1;
   bool needs_terms = false;
+  uint64_t rows_to_check = std::numeric_limits<uint64_t>::max();
+  uint64_t rows_wanted = std::numeric_limits<uint64_t>::max();
   QueryProfile* profile = nullptr;
   Parallel parallel = Serial;
 
@@ -87,6 +91,7 @@ enum class QueryKind : uint32_t {
   All,
   Term,
   Terms,
+  CollectedTerms,
   Boolean,
   Phrase,
   NGram,
@@ -252,6 +257,8 @@ class Filter {
   virtual TermPredicate::ptr CompileTermPredicate() const { return nullptr; }
 
   virtual TermIterator::ptr CompileTermIterator(const TermReader& reader) const;
+
+  virtual void AccountTerms(const SegmentView&, TermBudget&) const {}
 
   static Filter::ptr empty();
 

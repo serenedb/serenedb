@@ -102,8 +102,9 @@ IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Projections: id
       Terms {Field: doc$.price(numeric); Values: 7}
       Terms {Field: doc$.price(text numeric); Values: 7}
 
-# A cast of a path's text reads strings and numbers alike, so it is checked row
-# by row and returns what the table returns.
+# A cast of a path's text reads strings and numbers alike: the index finds the
+# rows that can match, and each is checked, so it returns what the table
+# returns.
 statement ok
 CREATE TABLE jp_prices (id INTEGER PRIMARY KEY, doc JSON);
 
@@ -148,7 +149,12 @@ EXPLAIN (FORMAT compact)
 SELECT id FROM jp_prices_kw WHERE (doc->>'price')::DOUBLE > 10;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: jp_prices_kw; Lookup: search; Projections: id; Column Filter: (CAST((doc ->> 'price') AS DOUBLE) > 10)
+IRESEARCH_SCAN (est=1) Index: jp_prices_kw; Lookup: search; Column Filter: (CAST((doc ->> 'price') AS DOUBLE) > 10); Projections: id
+  Index Filter:
+    Candidates {Field: doc$.price(present); Kinds: Numbers, TextNumbers, JsonNulls; Score: unscored}
+      Or
+        Granular Range {Field: doc$.price(numeric); Range: >=10}
+        Granular Range {Field: doc$.price(text numeric); Range: >=10}
 
 # A cast of the path itself finds the same rows through the index.
 query
@@ -319,7 +325,8 @@ SELECT id FROM jp_docs_kw WHERE doc @@ ts_like('just a string') ORDER BY id;
 id
 3
 
-# A negation of a condition on a path's text is checked row by row.
+# A condition on a path's text cast to a number, negated or not: the index finds
+# the rows that can match, and each of them is checked.
 query
 SELECT id FROM jp_docs_kw WHERE NOT ((doc->>'price')::DOUBLE > 10) ORDER BY id;
 ----
@@ -331,7 +338,12 @@ EXPLAIN (FORMAT compact)
 SELECT id FROM jp_docs_kw WHERE NOT ((doc->>'price')::DOUBLE > 10);
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Projections: id; Column Filter: (CAST((doc ->> 'price') AS DOUBLE) <= 10)
+IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Column Filter: (CAST((doc ->> 'price') AS DOUBLE) <= 10); Projections: id
+  Index Filter:
+    Candidates {Field: doc$.price(present); Kinds: Numbers, TextNumbers, JsonNulls; Score: unscored}
+      Or
+        Granular Range {Field: doc$.price(numeric); Range: <=10}
+        Granular Range {Field: doc$.price(text numeric); Range: <=10}
 
 # IS NULL and a negation on the path itself use the index: it keeps the rows
 # that have each path, and a row without it matches no negation.
@@ -472,7 +484,7 @@ WHERE json_extract(doc::VARCHAR, '$.items[*].name') IS NULL;
 id
 5
 
-# Text comparisons on a path are checked row by row too.
+# A comparison of a path's text uses the index.
 query
 SELECT id FROM jp_docs_kw WHERE doc->>'label' = 'cheap' ORDER BY id;
 ----

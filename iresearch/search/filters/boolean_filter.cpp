@@ -458,6 +458,15 @@ bool BooleanFilter::Prefetch(const SegmentView& segment) const {
   return fetching;
 }
 
+void BooleanFilter::AccountTerms(const SegmentView& segment,
+                                 TermBudget& budget) const {
+  for (const auto occur : kAllOccur) {
+    for (const auto& child : Filters(occur)) {
+      child->AccountTerms(segment, budget);
+    }
+  }
+}
+
 QueryBuilder::ptr BooleanFilter::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
   SDB_ASSERT(Valid());
@@ -474,6 +483,11 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
   const auto advance = [&] {
     child.collector = compound ? compound->Child(idx++) : nullptr;
   };
+  const auto narrow = [&](Occur occur, uint64_t rows) {
+    if (occur == Occur::Must) {
+      child.rows_to_check = std::min(child.rows_to_check, rows);
+    }
+  };
   ClauseReader readers{segment};
   WalkClauses(
     *this,
@@ -484,6 +498,7 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
         for (size_t i = 0; i != run.size(); ++i) {
           builder.AddTerm(nullptr, kNoPosting, kNoBoost, occur, {});
         }
+        narrow(occur, 0);
         return;
       }
       auto* const collector =
@@ -496,6 +511,7 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
       }
       const auto add = [&](size_t i, const PostingMeta& meta,
                            const PostingPositions& positions) {
+        narrow(occur, meta.docs_count);
         builder.AddTerm(
           reader, meta,
           occur == Occur::MustNot ? kNoBoost : composite_boost * run[i].boost,
@@ -530,7 +546,9 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
     [&](const Filter& filter, Occur occur) {
       advance();
       child.boost = composite_boost;
-      builder.Add(PrepareFilter(filter, segment, child), occur);
+      auto query = PrepareFilter(filter, segment, child);
+      narrow(occur, query->EstimateMax());
+      builder.Add(std::move(query), occur);
     });
 
   return builder.Finish();

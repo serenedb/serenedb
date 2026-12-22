@@ -645,7 +645,7 @@ std::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
     return std::make_unique<duckdb::NodeStatistics>(1, 1);
   }
   const auto live = Read(context).version->LiveDocs();
-  const auto* filter = search.filter.get();
+  const auto* filter = search.narrows_only ? nullptr : search.filter.get();
   const auto estimate =
     filter ? EstimateFilterMatchCount(*filter, live,
                                       KeyTermFields(*this, KeyKinds::Unique))
@@ -849,6 +849,11 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
   if (!status.ok()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(status.message()));
+  }
+  for (const auto& e : claim.narrowing) {
+    if (auto node = MakeNarrowingFilter(*e, getter, context, expr_getter)) {
+      root->Add(std::move(node), irs::Occur::Must);
+    }
   }
   irs::Filter::ptr filter = std::move(root);
   EnsureIncludeSides(*filter);

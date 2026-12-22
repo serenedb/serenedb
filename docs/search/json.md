@@ -151,7 +151,19 @@ Give a `JSON` column a dictionary in the index, `USING inverted (doc dict)`, and
 
 `IS NULL`, `NOT` and `<>` on a path use the index too. `(doc -> 'tags') IS NULL` matches the documents without `tags`, not the ones where it is `{}`, `[]` or `null`, and `doc ->> 'tags' IS NULL` matches the ones with `null` as well. `NOT ((doc -> 'plan') @@ 'pro')` and `(doc -> 'price')::DOUBLE <> 7` match only documents that have the path, also where it holds a value that is no string or does not convert to a number, except that a `null` matches no comparison with a number. A path through a wildcard is an empty list where a document has nothing at it, so its negation matches those documents, and it is `NULL` only where the document is.
 
-A comparison of the text of a path or of a cast of its text, `<>`, `NOT IN` and `IS NULL` on a `TRY_CAST`, and a comparison of a cast to any type but `DOUBLE` or `BOOLEAN` are checked on each row and give the table's answer, and so are a path that indexes into an array, such as `doc -> 'tags' -> 0`, and a `#>` path with a key that reads as a number. `@@` takes the path itself and not its text, `(doc -> 's') @@ 'x'` and not `doc ->> 's' @@ 'x'`. `ts_like` and `ts_regexp` on a path of a column whose dictionary generates wildcard n-grams raise an error: index the path as an expression to use them. Of two equal keys in one object, the index keeps the first, the one `->` returns. A document with a path longer than 4096 bytes, such as one nested more than 2048 arrays deep, raises an error when its row is written or the index is created. [`sdb_index_paths()`](../reference/system-catalogs/sdb-functions.md#sdb_index_paths) lists the paths an index holds.
+Every other condition on a path gives the table's answer: one on its text, which `->>` returns, and one on any other cast. The condition decides how much of the work the index does:
+
+| Checked | Conditions |
+| :--- | :--- |
+| In the index alone | With a [`keyword()`](../reference/sql/statements/create-text-search-dictionary/keyword.md) dictionary: `=`, `<>`, `IN` and `NOT IN` with a text that no number, object or array can have, such as `doc ->> 'plan' = 'pro'` |
+| On the rows the index finds | `=` and `IN` with any other text, such as `'42'`, or with another dictionary; with a `keyword()` dictionary, a pattern, such as `doc ->> 'plan' LIKE 'pro%'`, `<`, `>` and `BETWEEN` on the text; `=`, `IN`, `<`, `>` and `BETWEEN` on a cast to a number, such as `(doc ->> 'price')::INTEGER < 10`; a cast to `BOOLEAN` |
+| On every row | Everything else, such as any other `<>` or `NOT IN`, `IS NULL` on a `TRY_CAST`, a cast to another type, such as `DATE`, a path that indexes into an array, such as `doc -> 'tags' -> 0`, and a `#>` path with a key that reads as a number |
+
+<SqlLogicTest id="search/json/example_010" />
+
+Where some rows hold another kind of value at the path than the condition compares with, such as an object among numbers, the index finds every row that has the path. A pattern or a range of texts is looked up only where that takes less work than checking the rows, so not where it matches most of the texts or where another condition leaves only a few rows; `(doc -> 'plan') @@ ts_starts_with('pro')` always stays in the index. A number outside the range of the cast's type raises an error only when its row is checked.
+
+`@@` takes the path itself and not its text, `(doc -> 's') @@ 'x'` and not `doc ->> 's' @@ 'x'`. `ts_like` and `ts_regexp` on a path of a column whose dictionary generates wildcard n-grams raise an error: index the path as an expression to use them. Of two equal keys in one object, the index keeps the first, the one `->` returns. A document with a path longer than 4096 bytes, such as one nested more than 2048 arrays deep, raises an error when its row is written or the index is created. [`sdb_index_paths()`](../reference/system-catalogs/sdb-functions.md#sdb_index_paths) lists the paths an index holds.
 
 ## Indexing a `JSON` column as `VARIANT`
 

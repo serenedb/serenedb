@@ -710,7 +710,8 @@ void SereneDBCatalog::DropOwned(duckdb::CatalogTransaction transaction,
   }
   cluster.DropOwned(cluster_transaction, info);
   if (!info.cascade) {
-    RefuseDroppingTogether(transaction, entries);
+    RefuseDroppingTogether(transaction, entries,
+                           DroppedTogether(transaction, entries));
   }
   std::vector<duckdb::DropInfo> drops;
   for (auto& entry : DropOrder(transaction, entries)) {

@@ -66,8 +66,13 @@ void RefuseDependents(
   duckdb::CatalogTransaction transaction, duckdb::CatalogEntry& entry,
   absl::FunctionRef<bool(const duckdb::CatalogEntry&)> refuses);
 
+std::vector<duckdb::idx_t> DroppedTogether(
+  duckdb::CatalogTransaction transaction,
+  const duckdb::catalog_entry_vector_t& entries);
+
 void RefuseDroppingTogether(duckdb::CatalogTransaction transaction,
-                            const duckdb::catalog_entry_vector_t& entries);
+                            const duckdb::catalog_entry_vector_t& entries,
+                            std::span<const duckdb::idx_t> together);
 
 struct PendingDefault {
   duckdb::idx_t table = 0;

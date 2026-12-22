@@ -464,13 +464,9 @@ void BaseCatalog::DropEntries(
   duckdb::ClientContext& context, const duckdb::catalog_entry_vector_t& entries,
   duckdb::catalog_entry_map_t<std::vector<duckdb::DropInfo>>& drops) {
   auto transaction = GetCatalogTransaction(context);
+  const auto together = DroppedTogether(transaction, entries);
   if (entries.size() > 1 && !drops[entries.front()].front().cascade) {
-    RefuseDroppingTogether(transaction, entries);
-  }
-  std::vector<duckdb::idx_t> together;
-  together.reserve(entries.size());
-  for (const auto& entry : entries) {
-    together.push_back(entry.get().oid);
+    RefuseDroppingTogether(transaction, entries, together);
   }
   for (auto& entry : DropOrder(transaction, entries)) {
     for (auto& drop : drops[entry]) {

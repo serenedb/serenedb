@@ -1508,20 +1508,40 @@ void RefuseDependents(
   }
 }
 
-void RefuseDroppingTogether(duckdb::CatalogTransaction transaction,
-                            const duckdb::catalog_entry_vector_t& entries) {
-  auto& context = transaction.GetContext();
-  const auto listed = [&](const duckdb::CatalogEntry& entry) {
-    return absl::c_any_of(entries, [&](const auto& candidate) {
-      return candidate.get().oid == entry.oid;
-    });
+std::vector<duckdb::idx_t> DroppedTogether(
+  duckdb::CatalogTransaction transaction,
+  const duckdb::catalog_entry_vector_t& entries) {
+  std::vector<duckdb::idx_t> together;
+  together.reserve(entries.size());
+  irs::containers::FlatHashSet<duckdb::idx_t> seen;
+  const auto add = [&](this const auto& self,
+                       duckdb::CatalogEntry& entry) -> void {
+    if (!seen.insert(entry.oid).second) {
+      return;
+    }
+    together.push_back(entry.oid);
+    for (const auto& edge : DirectDependents(transaction, entry)) {
+      if (edge.part == Part::Owned) {
+        self(*edge.dependent);
+      }
+    }
   };
+  for (const auto& entry : entries) {
+    add(entry);
+  }
+  return together;
+}
+
+void RefuseDroppingTogether(duckdb::CatalogTransaction transaction,
+                            const duckdb::catalog_entry_vector_t& entries,
+                            std::span<const duckdb::idx_t> together) {
+  auto& context = transaction.GetContext();
   std::vector<std::string> lines;
   irs::containers::FlatHashSet<duckdb::idx_t> hidden;
   for (auto& entry : entries) {
     const Closure closure{transaction, entry};
     for (const auto& edge : closure.edges) {
-      if (listed(*edge.dependent)) {
+      if (absl::c_linear_search(together, edge.dependent->oid)) {
         continue;
       }
       if (!Shown(transaction, *edge.dependent)) {

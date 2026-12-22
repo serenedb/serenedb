@@ -20,18 +20,17 @@
 
 #pragma once
 
-#include <absl/hash/hash.h>
-
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/types.hpp>
-#include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/string_type.hpp>
+#include <string_view>
 #include <utility>
 
 #include "iresearch/formats/column/list_ingest.hpp"
+#include "iresearch/utils/containers/table_hash.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
@@ -50,9 +49,11 @@ bool ListKeys::Node::RangeValid(uint64_t e, uint64_t length) const {
 
 uint64_t ListKeys::Node::ElementHash(uint64_t e) const {
   if (kind == Kind::String) {
-    return duckdb::Hash(*reinterpret_cast<const duckdb::string_t*>(At(e)));
+    return containers::TableHash(
+      *reinterpret_cast<const duckdb::string_t*>(At(e)));
   }
-  return duckdb::Hash(reinterpret_cast<const char*>(At(e)), width);
+  return containers::TableHash(
+    std::string_view{reinterpret_cast<const char*>(At(e)), width});
 }
 
 template<typename H>
@@ -203,7 +204,7 @@ struct ListKeys::Range {
 
 IRS_FORCE_INLINE uint64_t ListKeys::Hash(uint64_t offset,
                                          uint64_t length) const {
-  return absl::HashOf(Range{_chunks[kSource], offset, length});
+  return containers::TableHash(Range{_chunks[kSource], offset, length});
 }
 
 IRS_FORCE_INLINE bool ListKeys::Equal(size_t chunk, uint64_t offset,

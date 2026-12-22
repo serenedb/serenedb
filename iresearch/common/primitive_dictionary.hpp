@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
+#include "iresearch/utils/containers/table_hash.hpp"
 
 namespace duckdb {
 
@@ -167,7 +167,7 @@ public:
 	}
 	//! Look up a value in the dictionary using linear probing
 	primitive_dictionary_entry_t &Lookup(const SRC &value) const {
-		auto offset = Hash(value) & capacity_mask;
+		auto offset = irs::containers::TableHash(value) & capacity_mask;
 		while (!dictionary[offset].IsEmpty() && dictionary[offset].value != value) {
 			++offset &= capacity_mask;
 		}
@@ -189,7 +189,7 @@ private:
 			if (entry.IsEmpty()) {
 				continue;
 			}
-			auto offset = Hash(entry.value) & grown_mask;
+			auto offset = irs::containers::TableHash(entry.value) & grown_mask;
 			while (!grown_dictionary[offset].IsEmpty()) {
 				++offset &= grown_mask;
 			}

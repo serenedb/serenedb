@@ -26,10 +26,10 @@
 
 #include <cstdint>
 #include <iresearch/common/types/string_heap.hpp>
-#include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/table_hash.hpp>
 #include <string_view>
 
 namespace sdb::search {
@@ -42,7 +42,7 @@ struct HashedKey {
 inline HashedKey MakeHashedKey(std::string_view key) {
   return {
     .key = duckdb::string_t{key},
-    .hash = duckdb::Hash(key),
+    .hash = irs::containers::TableHash(key),
   };
 }
 

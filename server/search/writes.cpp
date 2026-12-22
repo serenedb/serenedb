@@ -32,13 +32,13 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
-#include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/containers/table_hash.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -1583,8 +1583,9 @@ void ConflictArbiter::Encode(duckdb::DataChunk& chunk,
     for (duckdb::idx_t row = 0; row != count; ++row) {
       if (const auto entry = values[row]; entry.IsValid()) {
         const auto& value = entry.GetValue();
-        scratch.keys[row * width + a] = value.AsView();
-        scratch.hashes[row * width + a] = duckdb::Hash(value);
+        const auto key = value.AsView();
+        scratch.keys[row * width + a] = key;
+        scratch.hashes[row * width + a] = irs::containers::TableHash(key);
       }
     }
   }

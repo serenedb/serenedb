@@ -23,8 +23,11 @@
 
 #include <array>
 #include <cstdint>
+#include <iresearch/common/string_map_set.hpp>
 #include <iresearch/common/types/hash.hpp>
+#include <iresearch/common/types/interval.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/sql_value_map.hpp>
 #include <iresearch/common/types/type_map.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/value_map.hpp>
@@ -36,6 +39,7 @@
 #include <iresearch/parser/parser.hpp>
 #include <limits>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -354,6 +358,31 @@ TEST(Hash, NestedValuesKeepEmptyAndNullApart) {
   EXPECT_NE(empty, one);
   EXPECT_NE(one, two);
   EXPECT_NE(two, swapped);
+}
+
+TEST(Hash, TableHashersFollowTheirEquality) {
+  const auto alike = []<typename T>(const T& a, const T& b) {
+    ASSERT_TRUE(duckdb::SQLValueEquality<T>{}(a, b));
+    EXPECT_EQ(duckdb::SQLValueHashFunction<T>{}(a),
+              duckdb::SQLValueHashFunction<T>{}(b));
+  };
+  const auto nan = std::numeric_limits<double>::quiet_NaN();
+  alike(0.0, -0.0);
+  alike(nan, -nan);
+  alike(0.0F, -0.0F);
+  alike(static_cast<float>(nan), -static_cast<float>(nan));
+  alike(duckdb::interval_t{1, 0, 0}, duckdb::interval_t{0, 30, 0});
+  alike(duckdb::interval_t{0, 1, 0},
+        duckdb::interval_t{0, 0, duckdb::Interval::MICROS_PER_DAY});
+  for (const std::string_view text :
+       {"", "short", "twelve bytes", "a string longer than twelve bytes"}) {
+    const std::string first{text};
+    const std::string second{text};
+    const duckdb::string_t a{first};
+    const duckdb::string_t b{second};
+    alike(a, b);
+    EXPECT_EQ(duckdb::StringHash{}(a), duckdb::StringHash{}(b)) << text;
+  }
 }
 
 TEST(Hash, ValuesHashLikeValueMapsCompare) {

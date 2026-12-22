@@ -22,7 +22,7 @@
 
 #include <cstdint>
 #include <iresearch/common/types.hpp>
-#include <iresearch/common/types/hash.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
@@ -37,6 +37,7 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/table_hash.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 
 namespace irs::codecs::text {
@@ -82,7 +83,7 @@ class Values final : public State {
     using is_transparent = void;
 
     size_t operator()(const duckdb::string_t& value) const noexcept {
-      return duckdb::Hash(value);
+      return containers::TableHash(value);
     }
 
     size_t operator()(uint32_t code) const noexcept {

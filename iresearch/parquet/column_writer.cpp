@@ -23,7 +23,6 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types/datetime.hpp"
 #include "iresearch/common/types/double_na_equal.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
@@ -578,15 +577,5 @@ struct NumericLimits<double_na_equal> {
 		return std::is_integral<double>::value;
 	}
 };
-
-template <>
-hash_t Hash(float_na_equal val) {
-	return Hash(val.val);
-}
-
-template <>
-hash_t Hash(double_na_equal val) {
-	return Hash(val.val);
-}
 
 } // namespace duckdb

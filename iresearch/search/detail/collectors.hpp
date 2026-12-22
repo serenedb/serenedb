@@ -24,7 +24,6 @@
 
 #include <absl/base/optimization.h>
 #include <absl/functional/function_ref.h>
-#include <absl/hash/stable_hash.h>
 
 #include <algorithm>
 #include <memory>
@@ -37,6 +36,7 @@
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/table_hash.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -61,8 +61,7 @@ struct TermHash {
   using is_transparent = void;
 
   size_t operator()(bytes_view term) const noexcept {
-    return absl::stable_hash::HashBytes(
-      reinterpret_cast<const char*>(term.data()), term.size());
+    return containers::TableHash(term);
   }
 };
 

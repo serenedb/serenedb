@@ -23,6 +23,8 @@
 #include <array>
 #include <cstring>
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <string_view>
 #include <utility>
 
@@ -258,6 +260,9 @@ public:
 
 	template <typename H>
 	friend H AbslHashValue(H state, const string_t &value) {
+		if (value.IsInlined()) {
+			return H::combine(std::move(state), std::bit_cast<std::array<uint64_t, 2>>(value));
+		}
 		return H::combine(std::move(state), value.AsView());
 	}
 

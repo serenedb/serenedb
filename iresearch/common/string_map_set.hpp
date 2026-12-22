@@ -9,10 +9,10 @@
 #pragma once
 
 #include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/table_hash.hpp"
 
 #include <absl/strings/match.h>
 
@@ -20,7 +20,7 @@ namespace duckdb {
 
 struct StringHash {
 	std::size_t operator()(const string_t &k) const {
-		return Hash(k);
+		return irs::containers::TableHash(k);
 	}
 };
 

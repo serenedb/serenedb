@@ -9,7 +9,9 @@
 #pragma once
 
 #include "iresearch/common/types.hpp"
+#include "iresearch/common/types/hash.hpp"
 #include <cmath>
+#include <utility>
 
 namespace duckdb {
 
@@ -35,6 +37,11 @@ struct double_na_equal {
 		return !(*this == right);
 	}
 
+	template <typename H>
+	friend H AbslHashValue(H state, const double_na_equal &value) {
+		return H::combine(std::move(state), WordOf(value.val));
+	}
+
 	double val;
 };
 
@@ -57,6 +64,11 @@ struct float_na_equal {
 
 	bool operator!=(const float &right) const {
 		return !(*this == right);
+	}
+
+	template <typename H>
+	friend H AbslHashValue(H state, const float_na_equal &value) {
+		return H::combine(std::move(state), WordOf(value.val));
 	}
 
 	float val;

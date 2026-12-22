@@ -713,7 +713,7 @@ static void ValidateTPCHTableSchema(const TableCatalogEntry &table, const std::s
 			    table_name, T::Columns[i], column.Type().ToString(), T::Types[i].ToString());
 		}
 
-		if (column.Category() == TableColumnType::GENERATED_VIRTUAL) {
+		if (column.Generated()) {
 			throw InvalidInputException("TPC-H table \"%s\" has an incompatible schema: column \"%s\" is a generated "
 			                            "column", table_name, T::Columns[i]);
 		}

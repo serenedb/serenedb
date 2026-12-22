@@ -172,6 +172,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
   _col_reader = &segment.Base().Reader();
   _cols.clear();
   _rows.clear();
+  _ahead.Reset();
   _cols.reserve(specs.size());
   for (const auto& spec : specs) {
     if (spec.is_score) {
@@ -190,6 +191,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
                                    : irs::ColumnReader::ScanState{});
       }
       row.points.resize(row.readers.size());
+      row.asked.resize(row.readers.size());
       row.leaves.reserve(spec.row_leaves.size());
       for (const auto& leaf : spec.row_leaves) {
         row.leaves.emplace_back(*leaf, segment);
@@ -329,6 +331,7 @@ duckdb::idx_t ColFilterChain::DenseMask(
       std::min<uint64_t>(STANDARD_VECTOR_SIZE, end - row));
     auto* chunk = mask + (row - first) / 64;
     const auto chunk_words = (n + 63) / 64;
+    AskForBlocks(row, {}, n);
     if (row >= f.checked.end || row < f.checked.begin) {
       f.checked = f.reader->Locate(row, f.checked);
       const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
@@ -369,6 +372,7 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
                                            duckdb::idx_t survivors,
                                            duckdb::DataChunk* output) {
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
+  AskForBlocks(anchor, sel, survivors);
   duckdb::AdaptiveFilterState timing;
   if (_adaptive) {
     timing = _adaptive->BeginFilter();
@@ -784,6 +788,46 @@ void ColFilterChain::Rewind(irs::ReadContext& ctx) {
       }
     }
   }
+}
+
+void ColFilterChain::AskForBlocks(uint64_t anchor,
+                                  const duckdb::SelectionVector& sel,
+                                  duckdb::idx_t rows) {
+  if (_ahead.Passed(anchor + sel.get_index(rows - 1))) [[unlikely]] {
+    _ahead.Ask(anchor, sel, rows,
+               [&](uint64_t row, std::vector<duckdb::FileRange>& out) {
+                 return CollectBlocks(row, out);
+               });
+  }
+}
+
+uint64_t ColFilterChain::CollectBlocks(uint64_t row,
+                                       std::vector<duckdb::FileRange>& out) {
+  if (const auto dead = DeadUntil(row); dead != 0) {
+    return dead;
+  }
+  auto end = std::numeric_limits<uint64_t>::max();
+  for (auto& f : _cols) {
+    if (row >= f.asked) {
+      const bool unread =
+        f.verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE &&
+        row < f.checked.end && f.output_slots.empty();
+      f.asked = unread ? f.checked.end : f.reader->CollectBlocks(row, row, out);
+    }
+    end = std::min(end, f.asked);
+  }
+  for (auto& r : _rows) {
+    for (size_t j = 0; j != r.readers.size(); ++j) {
+      if (!r.readers[j]) {
+        continue;
+      }
+      if (row >= r.asked[j]) {
+        r.asked[j] = r.readers[j]->CollectBlocks(row, row, out);
+      }
+      end = std::min(end, r.asked[j]);
+    }
+  }
+  return end;
 }
 
 uint64_t ColFilterChain::DeadUntil(uint64_t row) {

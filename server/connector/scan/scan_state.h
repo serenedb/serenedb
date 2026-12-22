@@ -769,6 +769,7 @@ struct AnnLocalState final : public RankedLocalState {
 
 struct TsDictLocalState;
 
+uint64_t RowsWanted(const ScanGlobalState& g);
 const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
                                             ScanLocalState* l,
                                             uint32_t seg_idx);
@@ -795,6 +796,8 @@ void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row);
 void DeclareProjected(const ScanGlobalState& g, ScanLocalState& l,
                       uint64_t row);
+irs::RowsToCome FoundRows(const ScanGlobalState& g, const ScanLocalState& l,
+                          const irs::QueryBuilder& query);
 
 void ClassifySegmentColFilters(
   const irs::SegmentView& seg, ScanGlobalState& g,

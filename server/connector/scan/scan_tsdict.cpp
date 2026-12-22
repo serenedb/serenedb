@@ -528,6 +528,17 @@ void TsDictLocalState::StartRows() {
   _rows->stop_row = _range.end;
   auto& live = Live();
   live.SkipTo(_range.begin);
+  if (_g->remote) {
+    _rows->batcher.ReadAhead({.next =
+                                [&live, end = _range.end](uint64_t& row) {
+                                  row = static_cast<uint64_t>(live.Probe(
+                                    static_cast<irs::doc_id_t>(row), end));
+                                  return true;
+                                },
+                              .end = static_cast<uint64_t>(_range.end),
+                              .bytes = _g->ahead_bytes,
+                              .max_bytes = _g->ahead_bytes});
+  }
   _next_row = live.Probe(_range.begin, _range.end);
   _rows_field = fields.size();
 }
@@ -579,6 +590,10 @@ void TsDictLocalState::StartUnit(ScanGlobalState& g) {
     _reach = g.UnitSpan(unit);
     StartSegment(g.reader[unit.seg], unit.seg, g);
     _bound_seg = unit.seg;
+  }
+  if (g.remote && _segment_live && !_col_verify.Empty()) {
+    _col_verify.ReadAhead(
+      FoundRows(g, *this, where_query ? *where_query : *_all_query));
   }
   _bound_end = _range.end;
   _emit_fields = _next_field;

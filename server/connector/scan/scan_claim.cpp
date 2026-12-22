@@ -575,9 +575,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     }
   }
 
-  if (g.remote && (g.shape == ScanShape::Stream ||
-                   (bind.IsMatchAll() && (g.shape == ScanShape::ColScan ||
-                                          g.shape == ScanShape::Count)))) {
+  if (g.remote) {
     PlanReadAhead(g, context);
   }
 }

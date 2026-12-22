@@ -170,6 +170,7 @@ add_library(
     index/path_field_tests.cpp
     index/path_tree_test.cpp
     index/piece_tests.cpp
+    index/rows_ahead_test.cpp
     index/segment_writer_tests.cpp
     index/sorted_index_tests.cpp
     index/vector_kernels_test.cpp

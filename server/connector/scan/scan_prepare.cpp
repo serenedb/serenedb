@@ -34,7 +34,6 @@
 #include "connector/scan/scan_state.h"
 
 namespace sdb::connector {
-namespace {
 
 uint64_t RowsWanted(const ScanGlobalState& g) {
   const auto& search = g.Bind().search;
@@ -44,6 +43,8 @@ uint64_t RowsWanted(const ScanGlobalState& g) {
            ? search.rows_wanted
            : std::numeric_limits<uint64_t>::max();
 }
+
+namespace {
 
 bool ChecksEveryRow(const ScanGlobalState& g, const ScanSegment& segment,
                     bool limited) {

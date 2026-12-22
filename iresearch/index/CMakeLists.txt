@@ -27,6 +27,7 @@ target_sources(
         norm.cpp
         path_fields.cpp
         path_tree.cpp
+        rows_ahead.cpp
         segment.cpp
         segment_list.cpp
         segment_meta.cpp

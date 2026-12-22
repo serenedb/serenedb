@@ -20,9 +20,13 @@
 
 #include "iresearch/icu/icu-bucket.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/strip.h>
+
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/date_trunc_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
+#include "iresearch/common/operator/subtract.hpp"
 #include <optional>
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/core_functions/scalar/zoned_date_functions.hpp"
@@ -52,7 +56,7 @@ namespace {
 
 struct ICUBucket : public ICUDateFunc {
 	struct BucketSpec {
-		enum class Kind : uint8_t { INSTANT, LOCAL_DAY, LOCAL_MONTH };
+		enum class Kind : uint8_t { INSTANT, LOCAL_TIME, LOCAL_DAY, LOCAL_MONTH };
 		Kind kind = Kind::INSTANT;
 		DatePartSpecifier part = DatePartSpecifier::HOUR;
 		int64_t width = 1;
@@ -66,6 +70,7 @@ struct ICUBucket : public ICUDateFunc {
 
 	static constexpr std::string_view TIME_BUCKET_DAY = "time_bucket_day";
 	static constexpr std::string_view TIME_BUCKET_MONTH = "time_bucket_month";
+	static constexpr std::string_view LOCAL_PREFIX = "local_";
 
 	static bool TryParseBucketPart(std::string_view name, BucketSpec &spec) {
 		if (name == TIME_BUCKET_DAY || name == TIME_BUCKET_MONTH) {
@@ -74,7 +79,22 @@ struct ICUBucket : public ICUDateFunc {
 			spec.origin_days = true;
 			return true;
 		}
-		return TryGetBucketSpec(GetDatePartSpecifier(name), spec);
+		const bool local = absl::ConsumePrefix(&name, LOCAL_PREFIX);
+		if (!TryGetBucketSpec(GetDatePartSpecifier(name), spec)) {
+			return false;
+		}
+		if (local && spec.kind == BucketSpec::Kind::INSTANT) {
+			spec.kind = BucketSpec::Kind::LOCAL_TIME;
+		}
+		return true;
+	}
+
+	static bool TryCountLocally(const ZoneLUT &lut, BucketSpec &spec) {
+		if (spec.kind != BucketSpec::Kind::INSTANT || (lut.HasFixedOffset() && BucketFirstDay(lut, spec) == 0)) {
+			return false;
+		}
+		spec.kind = BucketSpec::Kind::LOCAL_TIME;
+		return true;
 	}
 
 	static bool TryGetBucketSpec(DatePartSpecifier part, BucketSpec &spec) {
@@ -116,13 +136,16 @@ struct ICUBucket : public ICUDateFunc {
 		return hour;
 	}
 
-	[[gnu::always_inline]] static inline int64_t LocalDay(const ZoneLUT &lut, int64_t micros) {
-		int64_t day = 0;
+	[[gnu::always_inline]] static inline int64_t LocalMicros(const ZoneLUT &lut, int64_t micros) {
 		int64_t offset = 0;
-		if (!lut.TryInstantDay(micros, day, offset)) {
+		if (!lut.TryOffset(micros, offset)) {
 			ThrowBucketRange();
 		}
-		return DateTrunc::FloorDiv(micros + offset, Interval::MICROS_PER_DAY);
+		return micros + offset;
+	}
+
+	[[gnu::always_inline]] static inline int64_t LocalDay(const ZoneLUT &lut, int64_t micros) {
+		return DateTrunc::FloorDiv(LocalMicros(lut, micros), Interval::MICROS_PER_DAY);
 	}
 
 	[[gnu::always_inline]] static inline int64_t OriginDay(const ZoneLUT &lut, int64_t micros) {
@@ -161,6 +184,9 @@ struct ICUBucket : public ICUDateFunc {
 				func([&](int64_t micros) { return DateTrunc::FloorDiv(micros - anchor, width); });
 			}
 			break;
+		case BucketSpec::Kind::LOCAL_TIME:
+			func([&](int64_t micros) { return DateTrunc::FloorDiv(LocalMicros(lut, micros) - anchor, width); });
+			break;
 		case BucketSpec::Kind::LOCAL_DAY:
 			if (spec.origin_days) {
 				func([&](int64_t micros) { return DateTrunc::FloorDiv(OriginDay(lut, micros) - anchor, width); });
@@ -188,6 +214,16 @@ struct ICUBucket : public ICUDateFunc {
 		return result;
 	}
 
+	static int64_t BucketOf(const BucketSpec &spec, const LocalTimestamp &local) {
+		int64_t value = local.date.days;
+		if (spec.kind == BucketSpec::Kind::LOCAL_TIME) {
+			value = value * Interval::MICROS_PER_DAY + local.time.value;
+		} else if (spec.kind == BucketSpec::Kind::LOCAL_MONTH) {
+			value = DateTrunc::MonthIndex(value);
+		}
+		return DateTrunc::FloorDiv(value - spec.anchor, spec.width);
+	}
+
 	static timestamp_tz_t UnbucketOf(const BindData &info, const BucketSpec &spec, int64_t bucket,
 	                                 CalendarPtr &calendar) {
 		const auto &lut = *info.lut;
@@ -199,6 +235,11 @@ struct ICUBucket : public ICUDateFunc {
 		int64_t day = 0;
 		switch (spec.kind) {
 		case BucketSpec::Kind::INSTANT:
+			return timestamp_tz_t(value);
+		case BucketSpec::Kind::LOCAL_TIME:
+			if (!info.lut->TryFirstInstant(value, value)) {
+				ThrowBucketRange();
+			}
 			return timestamp_tz_t(value);
 		case BucketSpec::Kind::LOCAL_DAY:
 			day = value;
@@ -334,7 +375,7 @@ struct ICUBucket : public ICUDateFunc {
 	class Rewrite : public BucketRewrite {
 	public:
 		Rewrite(BucketSpec spec_p, const BindData &info_p, Value part_p)
-		    : spec(spec_p), info(std::make_unique<BindData>(info_p)), part(std::move(part_p)) {
+		    : asked(spec_p), spec(spec_p), info(std::make_unique<BindData>(info_p)), part(std::move(part_p)) {
 		}
 
 		idx_t InputIndex() const override {
@@ -359,26 +400,32 @@ struct ICUBucket : public ICUDateFunc {
 			const auto fine_kind = static_cast<BucketSpec::Kind>(finer.variant);
 			switch (spec.kind) {
 			case BucketSpec::Kind::INSTANT:
-				return fine_kind == BucketSpec::Kind::INSTANT && info->lut && info->lut->HasFixedOffset() &&
-				       Grid().Nests(finer);
+			case BucketSpec::Kind::LOCAL_TIME:
+				return fine_kind <= spec.kind && Grid().Nests(finer);
 			case BucketSpec::Kind::LOCAL_DAY:
 				if (fine_kind == BucketSpec::Kind::LOCAL_DAY) {
 					return Grid().Nests(finer);
 				}
-				return fine_kind == BucketSpec::Kind::INSTANT;
+				return fine_kind < BucketSpec::Kind::LOCAL_DAY;
 			default:
 				if (fine_kind == BucketSpec::Kind::LOCAL_MONTH) {
 					return Grid().Nests(finer);
 				}
-				return fine_kind == BucketSpec::Kind::INSTANT ||
-				       (fine_kind == BucketSpec::Kind::LOCAL_DAY && finer.width == 1);
+				return fine_kind < BucketSpec::Kind::LOCAL_DAY || finer.width == 1;
 			}
 		}
 		int64_t GranularityMicros() const override {
-			if (spec.kind != BucketSpec::Kind::INSTANT) {
+			if (spec.kind >= BucketSpec::Kind::LOCAL_DAY) {
 				return Interval::MICROS_PER_DAY;
 			}
 			return std::gcd(spec.width, spec.anchor);
+		}
+		std::unique_ptr<BucketRewrite> TryLocalTime() const override {
+			auto local = spec;
+			if (!TryCountLocally(*info->lut, local)) {
+				return nullptr;
+			}
+			return std::make_unique<Rewrite>(local, *info, Value(PartName(local)));
 		}
 		std::unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext &context, Expression &input) const override {
 			Value session_zone;
@@ -395,16 +442,16 @@ struct ICUBucket : public ICUDateFunc {
 		void RequireYearSpanBelow(int64_t years) {
 			max_year_span = years;
 		}
-		bool TryBucketRange(const BaseStatistics &stats, int64_t &min_bucket, int64_t &max_bucket) const override {
+		bool TryBucketRange(const BaseStatistics &stats, int64_t &min_bucket, int64_t &max_bucket) override {
 			int64_t min_micros = 0;
 			int64_t max_micros = 0;
 			bool zoned = false;
 			if (!TryGetMicrosRange(stats, min_micros, max_micros, zoned)) {
 				return false;
 			}
-			if (!zoned) {
-				min_micros -= Interval::MICROS_PER_DAY;
-				max_micros += Interval::MICROS_PER_DAY;
+			if (!zoned && (!TrySubtractOperator::Operation(min_micros, Interval::MICROS_PER_DAY, min_micros) ||
+			               !TryAddOperator::Operation(max_micros, Interval::MICROS_PER_DAY, max_micros))) {
+				return false;
 			}
 			const timestamp_tz_t min(min_micros);
 			const timestamp_tz_t max(max_micros);
@@ -413,6 +460,7 @@ struct ICUBucket : public ICUDateFunc {
 			                         max_year_span - 1) {
 				return false;
 			}
+			spec = asked;
 			const auto &lut = *info->lut;
 			const auto first_day = MaxValue<int64_t>(BucketFirstDay(lut, spec), 1);
 			const auto min_day = DateTrunc::FloorDiv(min.value, Interval::MICROS_PER_DAY) - DateTruncTable::FIRST_DAY;
@@ -424,8 +472,22 @@ struct ICUBucket : public ICUDateFunc {
 			                                                 max_day + DateTruncTable::FIRST_DAY + 1)) {
 				return false;
 			}
-			min_bucket = BucketOf(lut, spec, min.value);
-			max_bucket = BucketOf(lut, spec, max.value);
+			if (spec.kind == BucketSpec::Kind::LOCAL_TIME) {
+				const auto offsets = lut.Offsets(min.value - Interval::MICROS_PER_DAY, max.value);
+				if (offsets.min == offsets.max) {
+					spec.kind = BucketSpec::Kind::INSTANT;
+					spec.anchor -= offsets.min;
+				}
+				part = Value(PartName(spec));
+			}
+			if (spec.kind == BucketSpec::Kind::INSTANT || spec.origin_days) {
+				min_bucket = BucketOf(lut, spec, min.value);
+				max_bucket = BucketOf(lut, spec, max.value);
+				return true;
+			}
+			const LocalRange range(min.value, max.value, info->zone.get());
+			min_bucket = BucketOf(spec, range.min);
+			max_bucket = BucketOf(spec, range.max);
 			return true;
 		}
 		std::unique_ptr<Expression> Bucket(std::unique_ptr<Expression> input) const override {
@@ -452,6 +514,7 @@ struct ICUBucket : public ICUDateFunc {
 			return MakeBucketCall(function, std::move(arguments), std::make_unique<BindData>(*info));
 		}
 
+		const BucketSpec asked;
 		BucketSpec spec;
 		std::unique_ptr<BindData> info;
 		Value part;
@@ -552,11 +615,11 @@ struct ICUBucket : public ICUDateFunc {
 		return std::make_unique<CyclicRewrite>(*info, part, std::move(unbucket), lo, hi);
 	}
 
-	static std::string_view PartName(const BucketSpec &spec) {
+	static std::string PartName(const BucketSpec &spec) {
 		if (spec.origin_days) {
-			return spec.kind == BucketSpec::Kind::LOCAL_MONTH ? TIME_BUCKET_MONTH : TIME_BUCKET_DAY;
+			return std::string(spec.kind == BucketSpec::Kind::LOCAL_MONTH ? TIME_BUCKET_MONTH : TIME_BUCKET_DAY);
 		}
-		return DateTruncPartName(spec.part);
+		return absl::StrCat(spec.kind == BucketSpec::Kind::LOCAL_TIME ? LOCAL_PREFIX : "", DateTruncPartName(spec.part));
 	}
 
 	static std::unique_ptr<BucketRewrite> StrfTimeRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
@@ -580,7 +643,8 @@ struct ICUBucket : public ICUDateFunc {
 			}
 			return ZonedTimeOfDay(context, *info, width, format_value, nullptr);
 		}
-		auto inner = std::make_unique<Rewrite>(spec, *info, Value(DateTruncPartName(part)));
+		TryCountLocally(*info->lut, spec);
+		auto inner = std::make_unique<Rewrite>(spec, *info, Value(PartName(spec)));
 		if (two_digit_year) {
 			inner->RequireYearSpanBelow(100);
 		}

@@ -1,0 +1,591 @@
+# Groupings by the local time of a TIMESTAMPTZ around clock changes. Strings,
+# labels and parts without the offset put the repeated hour into one group, day
+# groups hold when the clocks go back over midnight, and an interval of whole
+# days that takes two times to the same instant merges their groups.
+# The answers are the same with compressed materialization off.
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+statement ok
+CREATE TABLE autumn AS SELECT TIMESTAMPTZ '2025-10-25 23:40:00+00' + INTERVAL (i * 20) MINUTE AS ts, i AS v FROM range(9) t(i);
+
+statement ok
+CREATE TABLE spring AS SELECT TIMESTAMPTZ '2025-03-29 00:40:00+00' + INTERVAL (i * 20) MINUTE AS ts, i AS v FROM range(6) t(i);
+
+query
+SELECT strftime(ts, '%Y-%m-%d %H') AS h, count(*) AS c, sum(v) AS s FROM autumn GROUP BY 1 ORDER BY 1;
+----
+h	c	s
+2025-10-26 01	1	0
+2025-10-26 02	6	21
+2025-10-26 03	2	15
+
+query
+SELECT strftime(ts, '%Y-%m-%d %I %p') AS h, count(*) AS c, sum(v) AS s FROM autumn GROUP BY 1 ORDER BY 1;
+----
+h	c	s
+2025-10-26 01 AM	1	0
+2025-10-26 02 AM	6	21
+2025-10-26 03 AM	2	15
+
+query
+SELECT strftime(ts, '%Y-%m-%d %H:%M') AS m, count(*) AS c, sum(v) AS s FROM autumn GROUP BY 1 ORDER BY 1;
+----
+m	c	s
+2025-10-26 01:40	1	0
+2025-10-26 02:00	2	5
+2025-10-26 02:20	2	7
+2025-10-26 02:40	2	9
+2025-10-26 03:00	1	7
+2025-10-26 03:20	1	8
+
+query
+SELECT strftime(ts, '%Y-%m-%d %H:%M:%S') AS s, count(*) AS c, sum(v) AS v FROM autumn GROUP BY 1 ORDER BY 1;
+----
+s	c	v
+2025-10-26 01:40:00	1	0
+2025-10-26 02:00:00	2	5
+2025-10-26 02:20:00	2	7
+2025-10-26 02:40:00	2	9
+2025-10-26 03:00:00	1	7
+2025-10-26 03:20:00	1	8
+
+query
+SELECT strftime(ts, '%Y-%m-%d %H %z') AS h, count(*) AS c, sum(v) AS s FROM autumn GROUP BY 1 ORDER BY 1;
+----
+h	c	s
+2025-10-26 01 +02	1	0
+2025-10-26 02 +01	3	15
+2025-10-26 02 +02	3	6
+2025-10-26 03 +01	2	15
+
+query
+SELECT year(ts) || '-' || month(ts) || '-' || day(ts) || ' ' || hour(ts) AS h, count(*) AS c, sum(v) AS s FROM autumn GROUP BY 1 ORDER BY 1;
+----
+h	c	s
+2025-10-26 1	1	0
+2025-10-26 2	6	21
+2025-10-26 3	2	15
+
+query
+SELECT year(ts) AS y, month(ts) AS mo, day(ts) AS d, hour(ts) AS h, count(*) AS c, sum(v) AS s FROM autumn GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4;
+----
+y	mo	d	h	c	s
+2025	10	26	1	1	0
+2025	10	26	2	6	21
+2025	10	26	3	2	15
+
+query
+SELECT hour(ts) AS h, date_part('day', ts) AS d, monthname(ts) AS mo, year(ts) AS y, minute(ts) AS mi, count(*) AS c, sum(v) AS s FROM autumn GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5;
+----
+h	d	mo	y	mi	c	s
+1	26	October	2025	40	1	0
+2	26	October	2025	0	2	5
+2	26	October	2025	20	2	7
+2	26	October	2025	40	2	9
+3	26	October	2025	0	1	7
+3	26	October	2025	20	1	8
+
+query
+SELECT date_trunc('day', ts) AS d, strftime(ts, '%Y-%m-%d %H') AS h, count(*) AS c, sum(v) AS s FROM autumn GROUP BY 1, 2 ORDER BY 1, 2;
+----
+d	h	c	s
+2025-10-26 00:00:00+02	2025-10-26 01	1	0
+2025-10-26 00:00:00+02	2025-10-26 02	6	21
+2025-10-26 00:00:00+02	2025-10-26 03	2	15
+
+query
+EXPLAIN (FORMAT compact) SELECT date_trunc('day', ts) AS d, strftime(ts, '%Y-%m-%d %H') AS h, count(*) AS c FROM autumn GROUP BY 1, 2;
+----
+QUERY PLAN
+PROJECTION (est=4) Projections: d, strftime(__internal_icu_date_trunc_unbucket('local_hour', #0), '%Y-%m-%d %H'), #1
+  PERFECT_HASH_GROUP_BY (est=4) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=9) Projections: __internal_icu_date_trunc_bucket('local_hour', ts)
+      IRESEARCH_SCAN (est=9) Table: autumn; Projections: ts
+
+query
+EXPLAIN (FORMAT compact) SELECT year(ts) AS y, month(ts) AS mo, day(ts) AS d, hour(ts) AS h, count(*) AS c FROM autumn GROUP BY 1, 2, 3, 4;
+----
+QUERY PLAN
+PROJECTION (est=4) Projections: y, mo, d, h, #1
+  PERFECT_HASH_GROUP_BY (est=4) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=9) Projections: __internal_icu_date_trunc_bucket('local_hour', ts)
+      IRESEARCH_SCAN (est=9) Table: autumn; Projections: ts
+
+query
+SELECT date_trunc('minute', ts) + INTERVAL '1 day' AS m, count(*) AS c, sum(v) AS s FROM autumn GROUP BY 1 ORDER BY 1;
+----
+m	c	s
+2025-10-27 01:40:00+01	1	0
+2025-10-27 02:00:00+01	2	5
+2025-10-27 02:20:00+01	2	7
+2025-10-27 02:40:00+01	2	9
+2025-10-27 03:00:00+01	1	7
+2025-10-27 03:20:00+01	1	8
+
+query
+SELECT date_trunc('minute', ts) + INTERVAL '1 day' AS m, count(*) AS c, sum(v) AS s FROM spring GROUP BY 1 ORDER BY 1;
+----
+m	c	s
+2025-03-30 01:40:00+01	1	0
+2025-03-30 03:00:00+02	2	5
+2025-03-30 03:20:00+02	2	7
+2025-03-30 03:40:00+02	1	3
+
+query
+SELECT date_trunc('minute', ts) + INTERVAL '24 hours' AS m, count(*) AS c, sum(v) AS s FROM spring GROUP BY 1 ORDER BY 1;
+----
+m	c	s
+2025-03-30 01:40:00+01	1	0
+2025-03-30 03:00:00+02	1	1
+2025-03-30 03:20:00+02	1	2
+2025-03-30 03:40:00+02	1	3
+2025-03-30 04:00:00+02	1	4
+2025-03-30 04:20:00+02	1	5
+
+query
+SELECT date_trunc('day', ts) + INTERVAL '1 day' AS d, count(*) AS c, sum(v) AS s FROM spring GROUP BY 1 ORDER BY 1;
+----
+d	c	s
+2025-03-30 00:00:00+01	6	15
+
+query
+SELECT to_timestamp((epoch(ts)::BIGINT // 3600) * 3600) + INTERVAL '1 day' AS h, count(*) AS c, sum(v) AS s FROM spring GROUP BY 1 ORDER BY 1;
+----
+h	c	s
+2025-03-30 01:00:00+01	1	0
+2025-03-30 03:00:00+02	5	15
+
+query
+EXPLAIN (FORMAT compact) SELECT date_trunc('minute', ts) + INTERVAL '1 day' AS m, count(*) AS c FROM autumn GROUP BY 1;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=4) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=9) Projections: m
+    IRESEARCH_SCAN (est=9) Table: autumn; Projections: ts
+
+query
+EXPLAIN (FORMAT compact) SELECT date_trunc('day', ts) + INTERVAL '1 day' AS d, count(*) AS c FROM autumn GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=4) Projections: d, #1
+  PERFECT_HASH_GROUP_BY (est=4) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=9) Projections: __internal_icu_date_trunc_bucket('day', ts)
+      IRESEARCH_SCAN (est=9) Table: autumn; Projections: ts
+
+statement ok
+SET TimeZone = 'America/St_Johns';
+
+statement ok
+CREATE TABLE midnight AS SELECT TIMESTAMPTZ '2009-11-01 02:30:10+00' + INTERVAL (i * 10) SECOND AS ts, i AS v FROM range(400) t(i);
+
+query
+SELECT date_trunc('day', ts) AS d, count(*) AS c, sum(v) AS s FROM midnight GROUP BY 1 ORDER BY 1;
+----
+d	c	s
+2009-10-31 00:00:00-02:30	354	64251
+2009-11-01 00:00:00-03:30	46	15549
+
+query
+SELECT ts::DATE AS d, count(*) AS c, sum(v) AS s FROM midnight GROUP BY 1 ORDER BY 1;
+----
+d	c	s
+2009-10-31	354	64251
+2009-11-01	46	15549
+
+query
+SELECT date_trunc('month', ts) AS m, count(*) AS c, sum(v) AS s FROM midnight GROUP BY 1 ORDER BY 1;
+----
+m	c	s
+2009-10-01 00:00:00-02:30	354	64251
+2009-11-01 00:00:00-03:30	46	15549
+
+query
+SELECT strftime(ts, '%Y-%m-%d %H') AS h, count(*) AS c, sum(v) AS s FROM midnight GROUP BY 1 ORDER BY 1;
+----
+h	c	s
+2009-10-31 23	354	64251
+2009-11-01 00	46	15549
+
+query
+SELECT year(ts) AS y, month(ts) AS mo, day(ts) AS d, hour(ts) AS h, count(*) AS c, sum(v) AS s FROM midnight GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4;
+----
+y	mo	d	h	c	s
+2009	10	31	23	354	64251
+2009	11	1	0	46	15549
+
+statement ok
+SET TimeZone = 'Antarctica/Casey';
+
+statement ok
+CREATE TABLE skipped AS SELECT TIMESTAMPTZ '2020-10-03 15:40:00+00' + INTERVAL (i * 7) MINUTE AS ts, i AS v FROM range(20) t(i);
+
+query
+SELECT strftime(ts, '%Y-%m-%d %H') AS h, year(ts) || '/' || month(ts) || '/' || day(ts) || '/' || hour(ts) AS l, count(*) AS c, sum(v) AS s FROM skipped GROUP BY 1, 2 ORDER BY 1, 2;
+----
+h	l	c	s
+2020-10-03 23	2020/10/3/23	3	3
+2020-10-04 03	2020/10/4/3	9	63
+2020-10-04 04	2020/10/4/4	8	124
+
+statement ok
+SET TimeZone = 'Pacific/Apia';
+
+statement ok
+CREATE TABLE no_friday AS SELECT TIMESTAMPTZ '2011-12-27 12:00:00+00' + INTERVAL (i * 6) HOUR AS ts, i AS v FROM range(20) t(i);
+
+query
+SELECT date_trunc('day', ts) AS d, count(*) AS c, sum(v) AS s FROM no_friday GROUP BY 1 ORDER BY 1;
+----
+d	c	s
+2011-12-27 00:00:00-10	4	6
+2011-12-28 00:00:00-10	4	22
+2011-12-29 00:00:00-10	4	38
+2011-12-31 00:00:00+14	4	54
+2012-01-01 00:00:00+14	4	70
+
+query
+SELECT date_trunc('day', ts) + INTERVAL '2 days' AS d, count(*) AS c, sum(v) AS s FROM no_friday GROUP BY 1 ORDER BY 1;
+----
+d	c	s
+2011-12-29 00:00:00-10	4	6
+2011-12-31 00:00:00+14	4	22
+2012-01-01 00:00:00+14	4	38
+2012-01-02 00:00:00+14	4	54
+2012-01-03 00:00:00+14	4	70
+
+# While one offset holds for all rows, the groups are spans of plain instants.
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+statement ok
+CREATE TABLE summer AS SELECT TIMESTAMPTZ '2025-07-01 21:40:00+00' + INTERVAL (i * 20) MINUTE AS ts, i AS v FROM range(6) t(i);
+
+query
+SELECT strftime(ts, '%Y-%m-%d %H') AS h, count(*) AS c, sum(v) AS s FROM summer GROUP BY 1 ORDER BY 1;
+----
+h	c	s
+2025-07-01 23	1	0
+2025-07-02 00	3	6
+2025-07-02 01	2	9
+
+
+query
+EXPLAIN (FORMAT compact) SELECT strftime(ts, '%Y-%m-%d %H') AS h, count(*) AS c FROM summer GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: strftime(__internal_icu_date_trunc_unbucket('hour', #0, 3600000000, -7200000000), '%Y-%m-%d %H'), #1
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=6) Projections: __internal_icu_date_trunc_bucket('hour', ts, 3600000000, -7200000000)
+      IRESEARCH_SCAN (est=6) Table: summer; Projections: ts
+
+
+query
+SELECT date_trunc('hour', ts) + INTERVAL '1 day' AS h, count(*) AS c, sum(v) AS s FROM summer GROUP BY 1 ORDER BY 1;
+----
+h	c	s
+2025-07-02 23:00:00+02	1	0
+2025-07-03 00:00:00+02	3	6
+2025-07-03 01:00:00+02	2	9
+
+
+query
+EXPLAIN (FORMAT compact) SELECT date_trunc('hour', ts) + INTERVAL '1 day' AS h, count(*) AS c FROM summer GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: h, #1
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=6) Projections: __internal_icu_date_trunc_bucket('hour', ts)
+      IRESEARCH_SCAN (est=6) Table: summer; Projections: ts
+
+
+# The clocks change on the day the interval leads to, or right before the first row.
+
+query
+EXPLAIN (FORMAT compact) SELECT date_trunc('minute', ts) + INTERVAL '1 day' AS m, count(*) AS c FROM spring GROUP BY 1;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=6) Projections: m
+    IRESEARCH_SCAN (est=6) Table: spring; Projections: ts
+
+
+statement ok
+SET TimeZone = 'Africa/Monrovia';
+
+statement ok
+CREATE TABLE skipped_minutes AS SELECT TIMESTAMPTZ '1972-01-07 00:44:30+00' + INTERVAL (i * 10) MINUTE AS ts, i AS v FROM range(8) t(i);
+
+query
+SELECT strftime(ts, '%Y-%m-%d %H') AS h, day(ts) AS d, hour(ts) AS hh, count(*) AS c, sum(v) AS s FROM skipped_minutes GROUP BY 1, 2, 3 ORDER BY 1, 2, 3;
+----
+h	d	hh	c	s
+1972-01-07 00	7	0	2	1
+1972-01-07 01	7	1	6	27
+
+
+statement ok
+SET TimeZone = 'UTC';
+
+query
+SELECT date_trunc('hour', ts) + INTERVAL '1 day' AS h, count(*) AS c, sum(v) AS s FROM autumn GROUP BY 1 ORDER BY 1;
+----
+h	c	s
+2025-10-26 23:00:00+00	1	0
+2025-10-27 00:00:00+00	3	6
+2025-10-27 01:00:00+00	3	15
+2025-10-27 02:00:00+00	2	15
+
+query
+EXPLAIN (FORMAT compact) SELECT date_trunc('hour', ts) + INTERVAL '1 day' AS h, count(*) AS c FROM autumn GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=4) Projections: h, #1
+  PERFECT_HASH_GROUP_BY (est=4) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=9) Projections: __internal_icu_date_trunc_bucket('hour', ts)
+      IRESEARCH_SCAN (est=9) Table: autumn; Projections: ts
+
+statement ok
+SET TimeZone = 'Asia/Kolkata';
+
+query
+SELECT strftime(ts, '%Y-%m-%d %H') AS h, count(*) AS c, sum(v) AS s FROM autumn GROUP BY 1 ORDER BY 1;
+----
+h	c	s
+2025-10-26 05	3	3
+2025-10-26 06	3	12
+2025-10-26 07	3	21
+
+query
+EXPLAIN (FORMAT compact) SELECT strftime(ts, '%Y-%m-%d %H') AS h, count(*) AS c FROM autumn GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=4) Projections: strftime(__internal_icu_date_trunc_unbucket('hour', #0, 3600000000, -19800000000), '%Y-%m-%d %H'), #1
+  PERFECT_HASH_GROUP_BY (est=4) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=9) Projections: __internal_icu_date_trunc_bucket('hour', ts, 3600000000, -19800000000)
+      IRESEARCH_SCAN (est=9) Table: autumn; Projections: ts
+
+query
+SELECT __internal_icu_date_trunc_bucket('local_hour', TIMESTAMPTZ '2025-10-25 23:40:00+00') AS h, __internal_icu_date_trunc_unbucket('local_hour', 489485) AS start, __internal_icu_date_trunc_bucket('local_day', TIMESTAMPTZ '2025-10-25 23:40:00+00') AS d;
+----
+h	start	d
+489293	2025-11-03 05:00:00+05:30	20387
+
+# A bucket of whole days that is read on another clock: UTC days or a day moved
+# by hours as a local date, a local midnight as a UTC day. Two buckets next to
+# a clock change can give one date, and their rows are one group.
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+statement ok
+CREATE TABLE autumn_days AS SELECT TIMESTAMPTZ '2025-10-24 00:00:00+00' + INTERVAL (i * 3) HOUR AS ts, i AS v FROM range(40) t(i);
+
+query
+SELECT (date_trunc('day', ts) + INTERVAL '24 hours')::DATE AS d, count(*) AS c, sum(v) AS s FROM autumn_days GROUP BY 1 ORDER BY 1;
+----
+d	c	s
+2025-10-25	8	28
+2025-10-26	16	248
+2025-10-28	8	220
+2025-10-29	8	284
+
+query
+SELECT ((date_trunc('day', ts) + INTERVAL '24 hours')::DATE)::VARCHAR AS d, count(*) AS c, sum(v) AS s FROM autumn_days GROUP BY 1 ORDER BY 1;
+----
+d	c	s
+2025-10-25	8	28
+2025-10-26	16	248
+2025-10-28	8	220
+2025-10-29	8	284
+
+query
+SELECT (date_trunc('day', ts) + INTERVAL '1 day')::DATE AS d, count(*) AS c, sum(v) AS s FROM autumn_days GROUP BY 1 ORDER BY 1;
+----
+d	c	s
+2025-10-25	8	28
+2025-10-26	8	92
+2025-10-27	8	156
+2025-10-28	8	220
+2025-10-29	8	284
+
+query
+SELECT time_bucket(INTERVAL '1 day', ts)::DATE AS d, count(*) AS c, sum(v) AS s FROM autumn_days GROUP BY 1 ORDER BY 1;
+----
+d	c	s
+2025-10-24	8	28
+2025-10-25	8	92
+2025-10-26	8	156
+2025-10-27	8	220
+2025-10-28	8	284
+
+query
+SELECT epoch(time_bucket(INTERVAL '1 day', ts) - INTERVAL '2 days')::BIGINT // 86400 AS d, count(*) AS c, sum(v) AS s FROM autumn_days GROUP BY 1 ORDER BY 1;
+----
+d	c	s
+20383	8	28
+20384	8	92
+20385	16	376
+20386	8	284
+
+query
+EXPLAIN (FORMAT compact) SELECT (date_trunc('day', ts) + INTERVAL '24 hours')::DATE AS d, count(*) AS c FROM autumn_days GROUP BY 1;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=20) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=40) Projections: d
+    IRESEARCH_SCAN (est=40) Table: autumn_days; Projections: ts
+
+query
+EXPLAIN (FORMAT compact) SELECT (date_trunc('day', ts) + INTERVAL '1 day')::DATE AS d, count(*) AS c FROM autumn_days GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=20) Projections: d, #1
+  PERFECT_HASH_GROUP_BY (est=20) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=40) Projections: __internal_icu_date_trunc_bucket('day', ts)
+      IRESEARCH_SCAN (est=40) Table: autumn_days; Projections: ts
+
+query
+EXPLAIN (FORMAT compact) SELECT time_bucket(INTERVAL '1 day', ts)::DATE AS d, count(*) AS c FROM autumn_days GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=20) Projections: d, #1
+  PERFECT_HASH_GROUP_BY (est=20) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=40) Projections: __internal_date_trunc_bucket(ts, 86400000000, 946857600000000)
+      IRESEARCH_SCAN (est=40) Table: autumn_days; Projections: ts
+
+query
+EXPLAIN (FORMAT compact) SELECT epoch(date_trunc('day', ts)::TIMESTAMP)::BIGINT // 86400 AS d, count(*) AS c FROM autumn_days GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=20) Projections: d, #1
+  PERFECT_HASH_GROUP_BY (est=20) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=40) Projections: __internal_icu_date_trunc_bucket('day', ts)
+      IRESEARCH_SCAN (est=40) Table: autumn_days; Projections: ts
+
+statement ok
+SET TimeZone = 'Atlantic/Azores';
+
+query
+SELECT time_bucket(INTERVAL '1 day', ts)::DATE AS d, count(*) AS c, sum(v) AS s FROM autumn_days GROUP BY 1 ORDER BY 1;
+----
+d	c	s
+2025-10-24	8	28
+2025-10-25	8	92
+2025-10-26	16	376
+2025-10-27	8	284
+
+query
+SELECT time_bucket(INTERVAL '1 day', ts)::TIMESTAMP::DATE AS d, count(*) AS c, sum(v) AS s FROM autumn_days GROUP BY 1 ORDER BY 1;
+----
+d	c	s
+2025-10-24	8	28
+2025-10-25	8	92
+2025-10-26	16	376
+2025-10-27	8	284
+
+query
+EXPLAIN (FORMAT compact) SELECT time_bucket(INTERVAL '1 day', ts)::DATE AS d, count(*) AS c FROM autumn_days GROUP BY 1;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=20) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=40) Projections: d
+    IRESEARCH_SCAN (est=40) Table: autumn_days; Projections: ts
+
+statement ok
+SET TimeZone = 'Europe/London';
+
+statement ok
+CREATE TABLE spring_days AS SELECT TIMESTAMPTZ '2025-03-29 00:00:00+00' + INTERVAL (i * 6) HOUR AS ts, i AS v FROM range(12) t(i);
+
+query
+SELECT epoch(date_trunc('day', ts))::BIGINT // 86400 AS d, count(*) AS c, sum(v) AS s FROM spring_days GROUP BY 1 ORDER BY 1;
+----
+d	c	s
+20176	4	6
+20177	8	60
+
+query
+SELECT epoch(date_trunc('day', ts)::TIMESTAMP)::BIGINT // 86400 AS d, count(*) AS c, sum(v) AS s FROM spring_days GROUP BY 1 ORDER BY 1;
+----
+d	c	s
+20176	4	6
+20177	4	22
+20178	4	38
+
+# The clocks skip midnight.
+
+statement ok
+SET TimeZone = 'America/Sao_Paulo';
+
+statement ok
+CREATE TABLE no_midnight AS SELECT TIMESTAMPTZ '2018-11-03 00:00:00+00' + INTERVAL (i * 6) HOUR AS ts, i AS v FROM range(12) t(i);
+
+query
+SELECT date_trunc('day', ts)::DATE AS d, epoch(date_trunc('day', ts)::TIMESTAMP)::BIGINT AS local, count(*) AS c, sum(v) AS s FROM no_midnight GROUP BY 1, 2 ORDER BY 1;
+----
+d	local	c	s
+2018-11-02	1541116800	1	0
+2018-11-03	1541203200	4	10
+2018-11-04	1541293200	4	26
+2018-11-05	1541376000	3	30
+
+query
+SELECT epoch(date_trunc('day', ts)::TIMESTAMP)::BIGINT // 86400 AS d, count(*) AS c, sum(v) AS s FROM no_midnight GROUP BY 1 ORDER BY 1;
+----
+d	c	s
+17837	1	0
+17838	4	10
+17839	4	26
+17840	3	30
+
+query
+EXPLAIN (FORMAT compact) SELECT date_trunc('day', ts)::DATE AS d, count(*) AS c FROM no_midnight GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=6) Projections: d, #1
+  PERFECT_HASH_GROUP_BY (est=6) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=12) Projections: __internal_icu_date_trunc_bucket('day', ts)
+      IRESEARCH_SCAN (est=12) Table: no_midnight; Projections: ts
+
+# December 30, 2011 does not exist in Samoa, and reads as December 31.
+
+statement ok
+SET TimeZone = 'Pacific/Apia';
+
+query
+SELECT (ts::DATE + 2)::TIMESTAMPTZ AS d, count(*) AS c, sum(v) AS s FROM no_friday GROUP BY 1 ORDER BY 1;
+----
+d	c	s
+2011-12-29 00:00:00-10	4	6
+2011-12-31 00:00:00+14	8	60
+2012-01-02 00:00:00+14	4	54
+2012-01-03 00:00:00+14	4	70
+
+# The offset goes from +01:00:12 to +01:00, and the text of a cast has no seconds in it.
+
+statement ok
+SET TimeZone = 'Africa/Ndjamena';
+
+statement ok
+CREATE TABLE repeated_seconds AS SELECT to_timestamp(-1830387624 + i * 4) AS ts, i AS v FROM range(8) t(i);
+
+query
+SELECT date_trunc('second', ts)::VARCHAR AS t, count(*) AS c, sum(v) AS s FROM repeated_seconds GROUP BY 1 ORDER BY 1;
+----
+t	c	s
+1911-12-31 23:59:48+01	2	3
+1911-12-31 23:59:52+01	2	5
+1911-12-31 23:59:56+01	2	7
+1912-01-01 00:00:00+01	1	6
+1912-01-01 00:00:04+01	1	7
+
+query
+SELECT date_trunc('minute', ts)::VARCHAR AS t, count(*) AS c, sum(v) AS s FROM repeated_seconds GROUP BY 1 ORDER BY 1;
+----
+t	c	s
+1911-12-31 23:59:00+01	3	3
+1911-12-31 23:59:12+01	3	12
+1912-01-01 00:00:00+01	2	13

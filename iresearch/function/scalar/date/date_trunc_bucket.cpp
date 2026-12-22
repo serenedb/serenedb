@@ -499,7 +499,7 @@ std::unique_ptr<BucketRewrite> DateBinBucketRewrite(ClientContext &context, cons
 }
 
 bool CyclicBucketRewrite::TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket_p,
-                                         int64_t &max_bucket_p) const {
+                                         int64_t &max_bucket_p) {
 	return TryConstantRange(min_bucket_p, max_bucket_p);
 }
 
@@ -1005,7 +1005,7 @@ optional_ptr<Expression> TimeOfDayBucketRewrite::CustomInput() const {
 }
 
 bool TimeOfDayBucketRewrite::TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket,
-                                            int64_t &max_bucket) const {
+                                            int64_t &max_bucket) {
 	int64_t min = 0;
 	int64_t max = 0;
 	bool zoned = false;
@@ -1209,7 +1209,7 @@ bool TryGetMicrosRange(const BaseStatistics &stats, int64_t &min, int64_t &max, 
 	return min <= max && min >= -limit && max <= limit;
 }
 
-bool DateBucketRewrite::TryBucketRange(const BaseStatistics &stats, int64_t &min_bucket, int64_t &max_bucket) const {
+bool DateBucketRewrite::TryBucketRange(const BaseStatistics &stats, int64_t &min_bucket, int64_t &max_bucket) {
 	int64_t min = 0;
 	int64_t max = 0;
 	bool zoned = false;

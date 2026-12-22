@@ -9,12 +9,15 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 
 namespace duckdb {
 
-static void TrySetMinimum(PhysicalOperator &plan, const std::vector<std::unique_ptr<Expression>> &filters) {
+namespace {
+
+void TrySetMinimum(PhysicalOperator &plan, const std::vector<std::unique_ptr<Expression>> &filters) {
 	auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
 	if (!aggregate) {
 		return;
@@ -25,23 +28,15 @@ static void TrySetMinimum(PhysicalOperator &plan, const std::vector<std::unique_
 			continue;
 		}
 		auto &comparison = filter->Cast<BoundFunctionExpression>();
-		auto type = comparison.GetExpressionType();
-		std::reference_wrapper<const Expression> column = BoundComparisonExpression::Left(comparison);
-		std::reference_wrapper<const Expression> bound = BoundComparisonExpression::Right(comparison);
-		if (column.get().GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-			std::swap(column, bound);
-			type = FlipComparisonExpression(type);
-		}
-		if (column.get().GetExpressionType() != ExpressionType::BOUND_REF ||
-		    bound.get().GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+		ExpressionType type;
+		const auto constant = ExpressionFilter::TryGetColumnConstantComparison(comparison, type);
+		if (!constant || constant->GetValue().IsNull()) {
 			continue;
 		}
-		const auto &value = bound.get().Cast<BoundConstantExpression>().GetValue();
-		if (value.IsNull()) {
-			continue;
-		}
-		const auto source =
-		    PhysicalHashAggregate::AggregateColumn(plan, column.get().Cast<BoundReferenceExpression>().Index());
+		const auto &value = constant->GetValue();
+		const Expression &left = BoundComparisonExpression::Left(comparison);
+		const Expression &column = &left == constant.get() ? BoundComparisonExpression::Right(comparison) : left;
+		const auto source = PhysicalHashAggregate::AggregateColumn(plan, column.Cast<BoundReferenceExpression>().Index());
 		if (!source.column.IsValid() || source.decompressed || source.column.GetIndex() < data.groups.size() ||
 		    source.column.GetIndex() >= data.groups.size() + data.aggregates.size()) {
 			continue;
@@ -64,6 +59,8 @@ static void TrySetMinimum(PhysicalOperator &plan, const std::vector<std::unique_
 		}
 	}
 }
+
+} // namespace
 
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalFilter &op) {
 	D_ASSERT(op.children.size() == 1);

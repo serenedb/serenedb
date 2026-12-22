@@ -11,13 +11,13 @@
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 
 namespace duckdb {
 class Optimizer;
-class LogicalCTERef;
 
-enum class EqualityPropagation { DISABLED, ENABLED };
+enum class EqualityPropagation : uint8_t { DISABLED, ENABLED };
 
 //! The JoinFilterPushdownOptimizer links comparison joins to data sources to enable dynamic execution-time filter
 //! pushdown
@@ -32,13 +32,15 @@ public:
 	//! Equality propagation can return multiple equivalent columns per scan; single-column callers leave it disabled.
 	//! Only the join filter pushdown continues into secure views (cross_secure_views): the other callers act on what
 	//! they find, e.g. a target's estimated cardinality, which must not depend on a view's contents
-	static void GetPushdownFilterTargets(LogicalOperator &op, const std::vector<JoinFilterPushdownColumn> &columns,
-	                                     std::vector<PushdownFilterTarget> &targets,
-	                                     EqualityPropagation equality_propagation = EqualityPropagation::DISABLED,
-	                                     bool cross_secure_views = false, bool for_scan_order = false);
+	static std::vector<PushdownFilterTarget>
+	GetPushdownFilterTargets(LogicalOperator &op, const std::vector<JoinFilterPushdownColumn> &columns,
+	                         EqualityPropagation equality_propagation = EqualityPropagation::DISABLED,
+	                         bool cross_secure_views = false);
+	static std::vector<PushdownFilterTarget> GetPushdownFilterTargets(LogicalOperator &op, ColumnBinding column,
+	                                                                  bool for_scan_order = false);
 	//! Find the scans of the pipeline that a group by or DISTINCT reads from, for the bound it sets while it reads them
-	static void GetBoundFilterTargets(LogicalOperator &producer, const std::vector<JoinFilterPushdownColumn> &columns,
-	                                  std::vector<PushdownFilterTarget> &targets, bool for_scan_order);
+	static std::vector<PushdownFilterTarget> GetBoundFilterTargets(LogicalOperator &producer, ColumnBinding column,
+	                                                               bool for_scan_order = false);
 
 	static bool IsFiltering(const LogicalOperator &op, reference_map_t<const LogicalOperator, bool> &filtering);
 

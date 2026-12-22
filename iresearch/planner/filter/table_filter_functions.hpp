@@ -99,8 +99,8 @@ public:
 		}
 
 		bool LookupOne(hash_t hash) const;
-		idx_t LookupHashes(const Vector &hashes, SelectionVector &result, idx_t count) const;
-		idx_t LookupHashes(const Vector &hashes, const SelectionVector &sel, SelectionVector &result,
+		//! result contains local positions into sel rather than source row ids.
+		idx_t LookupHashes(const Vector &hashes, optional_ptr<const SelectionVector> sel, SelectionVector &result,
 		                   idx_t count) const;
 
 	private:
@@ -109,7 +109,7 @@ public:
 	};
 
 	//! Deferred buffers must be cleared through InitializeRange before inserting any keys.
-	enum class Initialization { IMMEDIATE, DEFERRED };
+	enum class Initialization : uint8_t { IMMEDIATE, DEFERRED };
 
 	//! Cap the bitmap size without reducing its desired bits per key.
 	void Initialize(ClientContext &context_p, idx_t number_of_rows,
@@ -123,13 +123,8 @@ public:
 	void InsertHashes(const Vector &hashes_v, const SelectionVector &sel, idx_t count);
 	//! Inserts every hash the vector carries
 	void InsertHashes(const Vector &hashes_v);
-	idx_t LookupHashes(const Vector &hashes_v, SelectionVector &result_sel, idx_t count) const;
-	//! result_sel contains local positions into sel rather than source row ids.
-	idx_t LookupHashes(const Vector &hashes_v, const SelectionVector &sel, SelectionVector &result_sel,
-	                   idx_t count) const;
 
 	void InsertOne(hash_t hash);
-	bool LookupOne(hash_t hash) const;
 	//! Folds the filter down to the smallest size that still meets the target false positive rate, releases excess
 	//! spare capacity, and marks the filter complete.
 	void Seal(ClientContext &context);
@@ -164,8 +159,7 @@ public:
 
 private:
 	//! Halves the filter until only new_num_sectors sectors remain. Bit-exact with a filter that was built at
-	//! the smaller size from the start, because the sector index is the low bits of the hash and the bits set
-	//! within a sector are taken from the high bits.
+	//! the smaller size from the start.
 	void Fold(idx_t new_num_sectors);
 	//! Fraction of bits that are set, over the sectors currently in use
 	double Density() const;
@@ -227,9 +221,8 @@ public:
 	//! Consumes a completed state after all writers have finished.
 	virtual void MergeBuildState(std::unique_ptr<BuildState> state) = 0;
 	virtual idx_t GetBuildStateSize() const = 0;
-	virtual idx_t LookupKeys(Vector &keys, SelectionVector &result_sel, idx_t count) const = 0;
 	//! result_sel contains local positions into sel rather than source row ids.
-	virtual idx_t LookupKeys(Vector &keys, const SelectionVector &sel, SelectionVector &result_sel,
+	virtual idx_t LookupKeys(Vector &keys, optional_ptr<const SelectionVector> sel, SelectionVector &result_sel,
 	                         idx_t count) const = 0;
 	virtual FilterPropagateResult LookupRange(const BaseStatistics &stats) const = 0;
 	virtual bool IsInitialized() const = 0;

@@ -147,7 +147,7 @@ public:
 			task.thread_idx = next_task % group_threads;
 			task.group_idx = group_idx;
 			task.begin_idx = task.thread_idx * per_thread;
-			task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, ChunkCount());
+			task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, ChunkCount());
 			++next_task;
 			return true;
 		}
@@ -520,7 +520,7 @@ void WindowGlobalSourceState::CreateTaskList() {
 
 	const auto &max_block = partition_blocks.front();
 	const auto per_thread =
-	    MaxValue(WindowHashGroup::BinValue(max_block.first, threads), total_blocks / (threads * TASKS_PER_THREAD));
+	    std::max(WindowHashGroup::BinValue(max_block.first, threads), total_blocks / (threads * TASKS_PER_THREAD));
 	if (!per_thread) {
 		throw InternalException("No blocks per thread! %ld threads, %ld groups, %ld blocks, %ld hash group", threads,
 		                        partition_blocks.size(), max_block.first, max_block.second);
@@ -617,7 +617,7 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin, const idx_t block_en
 	const auto order_begin = gsink.op.partition_info.RequiresPartitionColumns() ? 0 : wexpr.Partitions().size();
 	auto order_end = order_begin;
 	for (auto &order_mask : order_masks) {
-		order_end = MaxValue(order_end, order_mask.first);
+		order_end = std::max<idx_t>(order_end, order_mask.first);
 	}
 	const auto scan_begin = partition_begins.empty() ? 0 : order_begin;
 	if (order_end == scan_begin) {
@@ -663,7 +663,7 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin, const idx_t block_en
 	WindowDeltaScanner(collection, block_begin, block_end, scan_cols, key_count,
 	                   [&](const idx_t row_idx, DataChunk &prev, DataChunk &curr, const idx_t ndistinct,
 	                       SelectionVector &distinct, const SelectionVector &matching) {
-		                   const auto count = MinValue<idx_t>(prev.size(), curr.size());
+		                   const auto count = std::min<idx_t>(prev.size(), curr.size());
 		                   const auto shared = row_idx < own_begin || row_idx + count > own_end;
 
 		                   //	Process the partition boundaries

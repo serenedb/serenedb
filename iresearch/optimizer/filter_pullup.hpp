@@ -17,8 +17,7 @@ namespace duckdb {
 
 class FilterPullup {
 public:
-	explicit FilterPullup(bool pullup = false, bool add_column = false)
-	    : can_pullup(pullup), can_add_column(add_column) {
+	explicit FilterPullup(bool pullup = false) : can_pullup(pullup) {
 	}
 
 	//! Perform filter pullup
@@ -29,9 +28,6 @@ private:
 
 	// only pull up filters when there is a fork
 	bool can_pullup = false;
-
-	// identify case the branch is a set operation (INTERSECT or EXCEPT)
-	bool can_add_column = false;
 
 private:
 	// Generate logical filters pulled up

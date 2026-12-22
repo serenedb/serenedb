@@ -267,7 +267,10 @@
         "description": "Forces the VARIANT shredding that happens during checkpointing to use the provided schema for the shredding.",
         "type": "VARCHAR",
         "scope": "global",
-        "custom_implementation": true,
+        "default_value": "",
+        "on_callbacks": [
+            "set"
+        ],
         "is_debug": true,
         "struct": "ForceVariantShredding"
     },
@@ -412,9 +415,6 @@
         "default_scope": "global",
         "custom_implementation": [
             "set"
-        ],
-        "aliases": [
-            "null_order"
         ],
         "rebind": true,
         "context": "user"
@@ -904,9 +904,6 @@
         "type": "VARCHAR",
         "scope": "local",
         "custom_implementation": true,
-        "aliases": [
-            "streaming_buffer_size"
-        ],
         "context": "user"
     },
     {
@@ -1050,9 +1047,6 @@
         "type": "VARCHAR",
         "scope": "local",
         "custom_implementation": true,
-        "aliases": [
-            "profile_output"
-        ],
         "superuser_read": true
     },
     {
@@ -1144,9 +1138,6 @@
         "type": "BIGINT",
         "scope": "global_local",
         "custom_implementation": true,
-        "aliases": [
-            "worker_threads"
-        ],
         "context": "user"
     },
     {

@@ -8,6 +8,7 @@
 #include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 #include "iresearch/planner/logical_plan_sql_exporter.hpp"
 #include "iresearch/common/limits.hpp"
+#include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
@@ -164,7 +165,7 @@ LogicalPlanSQLExportResult LogicalFilter::ToSQL(LogicalPlanSQLExportContext &exp
 		expression->SetAlias(LogicalPlanSQLExportHelpers::FieldIdentifier(field_index));
 		select->select_list.push_back(std::move(expression));
 	}
-	select->where_clause = SQLExportHelpers::Conjoin(std::move(predicates));
+	select->where_clause = ConjunctionExpression::Conjoin(std::move(predicates));
 	LogicalPlanSQLExportHelpers::SetChildScope(*select, std::move(child.GetValue()), composed ? composed : plain);
 	LogicalPlanSQLExportRelation relation {std::move(select), std::move(fields.GetValue())};
 	return LogicalPlanSQLExportResult::Success(std::move(relation));

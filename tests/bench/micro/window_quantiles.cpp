@@ -312,13 +312,22 @@ struct MergeSortTreeIndex : duckdb::MergeSortTree<uint32_t, uint32_t> {
 struct WaveletIndex {
   explicit WaveletIndex(const Partition& partition) {
     auto ranks = partition.ranks_by_row;
-    std::vector<uint32_t> scratch(ranks.size());
-    matrix = irs::WaveletMatrix{
-      std::span{ranks}, std::span{scratch},
-      static_cast<size_t>(std::bit_width(partition.ranks_by_row.size() - 1))};
+    const auto size = ranks.size();
+    std::vector<uint32_t> scratch(size);
+    matrix =
+      irs::WaveletMatrix{size, static_cast<size_t>(std::bit_width(size - 1))};
+    for (size_t level = 0; level != matrix.Levels(); ++level) {
+      matrix.SetZeros(level, matrix.CountZeros(level, ranks.data(), 0, size));
+      matrix.Partition(level, ranks.data(), scratch.data(), 0, size, 0);
+      ranks.swap(scratch);
+    }
   }
 
-  size_t MemoryUsage() const { return matrix.MemoryUsage(); }
+  size_t MemoryUsage() const {
+    constexpr size_t kLineBytes = 64;
+    return matrix.Levels() *
+           (matrix.Size() / irs::RankBitVector::kLineBits + 1) * kLineBytes;
+  }
 
   uint64_t Select(size_t begin, size_t end, size_t k) const {
     return matrix.Select(std::array{irs::WaveletMatrix::Range{begin, end}}, 1,

@@ -130,6 +130,13 @@ SELECT ST_AsText(ST_GeomFromWKB(wkb)) FROM be_lines_wkb;
 ----
 LINESTRING (0 0, 1 1)
 
+query
+SELECT ST_Intersects_Extent(ST_GeomFromWKB(wkb), 'POINT (1 1)'::GEOMETRY),
+       ST_Intersects_Extent(ST_GeomFromWKB(wkb), 'POINT (1 2)'::GEOMETRY)
+FROM be_lines_wkb;
+----
+true	false
+
 # stats() is a VARIANT, sent as JSON
 query
 SELECT stats(vertex_extract(ST_GeomFromWKB(wkb), 'x')) FROM be_lines_wkb LIMIT 1;
@@ -179,6 +186,13 @@ CREATE TABLE ewkb_point_z(wkb BLOB);
 statement ok
 INSERT INTO ewkb_point_z VALUES
   (from_hex('0101000080000000000000F03F00000000000000400000000000000840')::BLOB);
+
+query
+SELECT vertex_extract(ST_GeomFromWKB(wkb), 'x'), vertex_extract(ST_GeomFromWKB(wkb), 'y'),
+       vertex_extract(ST_GeomFromWKB(wkb), 'z'), vertex_extract(ST_GeomFromWKB(wkb), 'm')
+FROM ewkb_point_z;
+----
+1	2	3	NULL
 
 # The same for the EWKB M high bit (0x40000000): 'm' is carried (not folded) while 'z' is absent (folded to NULL).
 statement ok

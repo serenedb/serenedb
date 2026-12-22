@@ -97,14 +97,12 @@ void OuterJoinMarker::Scan(OuterJoinGlobalScanState &gstate, OuterJoinLocalScanS
 	D_ASSERT(gstate.data);
 	// fill in NULL values for the LHS
 	while (gstate.data->Scan(gstate.global_scan, lstate.local_scan, lstate.scan_chunk)) {
-		idx_t result_count = 0;
 		// figure out which tuples didn't find a match in the RHS
 		const auto row_count = lstate.scan_chunk.size();
-		for (idx_t i = 0; i < row_count; i++) {
-			if (!found_match[lstate.local_scan.current_row_index + i]) {
-				lstate.match_sel.set_index(result_count++, i);
-			}
-		}
+		const auto result_count =
+		    row_count - SelectionVector::SelectFromBoolean(
+		                    found_match.get() + lstate.local_scan.current_row_index, nullptr, row_count, {},
+		                    array_ptr<sel_t>(lstate.match_sel.data(), lstate.match_sel.Capacity()));
 		if (result_count > 0) {
 			// if there were any tuples that didn't find a match, output them
 			idx_t left_column_count = result.ColumnCount() - lstate.scan_chunk.ColumnCount();

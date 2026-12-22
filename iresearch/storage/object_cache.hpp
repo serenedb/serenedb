@@ -67,7 +67,7 @@ public:
 		if (maximum_memory == DConstants::INVALID_INDEX) {
 			return DEFAULT_MAX_MEMORY;
 		}
-		return MaxValue<idx_t>(MIN_AUTOMATIC_MAX_MEMORY, maximum_memory / 8);
+		return std::max<idx_t>(MIN_AUTOMATIC_MAX_MEMORY, maximum_memory / 8);
 	}
 
 	explicit ObjectCache(BufferPool &buffer_pool_p) : ObjectCache(DEFAULT_MAX_MEMORY, buffer_pool_p) {

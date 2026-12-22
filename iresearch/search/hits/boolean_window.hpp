@@ -116,11 +116,11 @@ class BooleanWindow
             }
           }
         } else {
-          for (auto held = live; held != 0; held = PopBit(held)) {
-            _word = from + std::countr_zero(held);
+          ForEachSetBit(live, [&](uint32_t w) IRS_FORCE_INLINE {
+            _word = from + w;
             Emit(out, scores, n, window, min, _word * BitsRequired<uint64_t>(),
                  _mask[_word]);
-          }
+          });
           _word = limit;
         }
       }

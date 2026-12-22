@@ -71,7 +71,7 @@ public:
 		return true;
 	}
 
-	virtual bool Persistent() const {
+	bool Persistent() const {
 		return persistent;
 	}
 

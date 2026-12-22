@@ -187,37 +187,20 @@ void NormColumnReader::Decode(doc_id_t first, size_t n,
   }
   const auto& r = Locate(first);
   SDB_ASSERT(n <= static_cast<uint32_t>(r.end_doc - first));
-  const uint32_t at = first;
-  switch (r.bits) {
-    case 0:
-      std::fill_n(values, n, r.value);
-      return;
-    case 8: {
-      const auto* p = r.base + at;
-      for (size_t i = 0; i != n; ++i) {
-        values[i] = p[i];
-      }
-    } break;
-    case 16: {
-      const auto* p = r.base + size_t{at} * 2;
-      for (size_t i = 0; i != n; ++i) {
-        values[i] = absl::little_endian::Load16(p + i * 2);
-      }
-    } break;
-    default: {
-      const auto* p = r.base + size_t{at} * 4;
-      for (size_t i = 0; i != n; ++i) {
-        values[i] = absl::little_endian::Load32(p + i * 4);
-      }
-    }
-  }
-  if (!r.exceptions) {
+  if (r.bits == 0) {
+    std::fill_n(values, n, r.value);
     return;
   }
-  for (uint32_t i = 0; i != n; ++i) {
-    if (values[i] >= r.first_code) [[unlikely]] {
-      values[i] = r.Exception(first + i, values[i]);
+  Resolve<NormBytesAxis>(r.bits, [&]<uint32_t Bytes>() IRS_FORCE_INLINE {
+    const auto* const base = r.base + static_cast<size_t>(first) * Bytes;
+    for (size_t i = 0; i != n; ++i) {
+      values[i] = LoadNormSlot<Bytes>(base + i * Bytes, 0);
     }
+  });
+  if (r.exceptions) {
+    PatchNormSlots(
+      r, [first](size_t i) { return first + static_cast<doc_id_t>(i); }, values,
+      n);
   }
 }
 

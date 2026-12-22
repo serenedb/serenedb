@@ -1,6 +1,7 @@
 #include "iresearch/avro/avro_reader.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
+#include "absl/base/internal/endian.h"
 #include "absl/cleanup/cleanup.h"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/types/decimal.hpp"
@@ -22,7 +23,7 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -100,7 +101,7 @@ inline idx_t ReadBranch(const AvroNode &node, const char *&pos, const char *end)
 }
 
 [[gnu::always_inline]] inline void CheckUtf8(const char *pos, idx_t length) {
-	if (!Utf8Proc::IsValid(pos, length)) {
+	if (!irs::utf8_utils::IsValid(pos, length)) {
 		ThrowData("a string is not valid UTF-8");
 	}
 }
@@ -281,7 +282,7 @@ template <AvroDecode KIND>
 	} else if constexpr (KIND == AvroDecode::FLOAT || KIND == AvroDecode::DOUBLE) {
 		using T = std::conditional_t<KIND == AvroDecode::FLOAT, float, double>;
 		Need(pos, end, sizeof(T));
-		memcpy(data + row * sizeof(T), pos, sizeof(T));
+		reinterpret_cast<T *>(data)[row] = absl::little_endian::Load<T>(pos);
 		pos += sizeof(T);
 	} else if constexpr (KIND == AvroDecode::STRING || KIND == AvroDecode::BYTES) {
 		const idx_t length = ReadLength(pos, end);
@@ -903,8 +904,8 @@ idx_t AvroReader::Ensure(idx_t from, idx_t to) {
 	}
 	while (window.read_to < to && window.read_to < global.ranges->Size()) {
 		const idx_t before = window.read_to;
-		const idx_t ahead = range_end > window.read_to ? MinValue(READ_BYTES, range_end - window.read_to) : 0;
-		window.Read(from, MaxValue(to - window.read_to, ahead));
+		const idx_t ahead = range_end > window.read_to ? std::min(READ_BYTES, range_end - window.read_to) : 0;
+		window.Read(from, std::max(to - window.read_to, ahead));
 		if (window.read_to == before) {
 			break;
 		}
@@ -988,7 +989,7 @@ idx_t AvroReader::CutBlocks(idx_t begin) const {
 		const char *start = head;
 		const char *limit = head;
 		if (parted) {
-			const idx_t copied = MinValue<idx_t>(sizeof(head), read_to - end);
+			const idx_t copied = std::min<idx_t>(sizeof(head), read_to - end);
 			memset(head, 0, sizeof(head));
 			window.Copy(end, copied, head);
 			limit = head + copied;
@@ -1028,11 +1029,11 @@ bool AvroReader::FindSync(idx_t &position) {
 	D_ASSERT(range_end > global.ranges->start);
 	const idx_t last = range_end - AVRO_SYNC_SIZE;
 	while (sync_from < last) {
-		const idx_t available = Ensure(sync_from, MinValue(sync_from + READ_BYTES, range_end));
+		const idx_t available = Ensure(sync_from, std::min(sync_from + READ_BYTES, range_end));
 		if (available < sync_from + AVRO_SYNC_SIZE) {
 			return false;
 		}
-		const idx_t stop = MinValue(available - AVRO_SYNC_SIZE + 1, last);
+		const idx_t stop = std::min(available - AVRO_SYNC_SIZE + 1, last);
 		const char *base = At(sync_from);
 		const idx_t span = stop - sync_from;
 		for (idx_t i = 0; i < span;) {
@@ -1113,7 +1114,7 @@ void AvroReader::InstallBlock(const char *data, idx_t size, std::shared_ptr<RowB
 	}
 	cursor = data;
 	block_end = data + size;
-	block_ascii = global.ascii_blocks && Utf8Proc::IsAscii(data, size);
+	block_ascii = global.ascii_blocks && irs::utf8_utils::IsAscii(data, size);
 	block_bytes = std::move(source);
 	Pin(block_bytes);
 }
@@ -1233,7 +1234,7 @@ idx_t AvroReader::Fill(DataChunk &output) {
 		if (block_left == 0 && !NextBlock()) {
 			break;
 		}
-		const idx_t take = MinValue(block_left, STANDARD_VECTOR_SIZE - rows);
+		const idx_t take = std::min(block_left, STANDARD_VECTOR_SIZE - rows);
 		if (global.walk) {
 			try {
 				Walk(rows, take, output);

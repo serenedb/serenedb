@@ -55,7 +55,7 @@ static double ProgressFraction(const ProgressData &progress) {
 	if (progress.total <= 0) {
 		return 0;
 	}
-	return MinValue<double>(progress.done / progress.total, 1.0);
+	return std::min<double>(1.0, progress.done / progress.total);
 }
 
 static std::string FormatPercentage(double fraction) {
@@ -181,8 +181,8 @@ static idx_t CountConstant(const std::vector<double> &fractions, bool &constant,
 			continue;
 		}
 		count++;
-		min_value = MinValue(min_value, fraction);
-		max_value = MaxValue(max_value, fraction);
+		min_value = std::min(fraction, min_value);
+		max_value = std::max(fraction, max_value);
 	}
 	constant = count > 0 && max_value - min_value < PROGRESS_EPSILON;
 	value = min_value;

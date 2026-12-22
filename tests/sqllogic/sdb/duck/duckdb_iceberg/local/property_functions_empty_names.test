@@ -69,3 +69,17 @@ RESET ROLE;
 
 statement ok
 DROP ROLE iceberg_empty_names_role;
+
+
+# These need more than a plain role.
+
+statement error
+SELECT * FROM iceberg_load_table_response('iceberg_empty_names..t');
+----
+db error: ERROR: Expected fully qualified table name (catalog.schema.table), got: iceberg_empty_names..t
+
+
+statement error
+SELECT * FROM iceberg_view_metadata('iceberg_empty_names..v');
+----
+db error: ERROR: Expected fully qualified view name (catalog.schema.view), got: iceberg_empty_names..v

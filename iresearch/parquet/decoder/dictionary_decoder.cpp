@@ -31,8 +31,8 @@ DictionaryDecoder::DictionaryDecoder(ColumnReader &reader)
       dictionary_selection_vector(STANDARD_VECTOR_SIZE), dictionary_size(0) {
 }
 
-void DictionaryDecoder::InitializeDictionary(idx_t new_dictionary_size, optional_ptr<const TableFilter> filter,
-                                             optional_ptr<TableFilterState> filter_state, bool has_defines) {
+void DictionaryDecoder::InitializeDictionary(idx_t new_dictionary_size, optional_ptr<TableFilterState> filter_state,
+                                             bool has_defines) {
 	dictionary_size = new_dictionary_size;
 	filter_cache.reset();
 	filter_rejects_null = false;
@@ -51,7 +51,7 @@ void DictionaryDecoder::InitializeDictionary(idx_t new_dictionary_size, optional
 	// now read the non-NULL values from Parquet
 	reader.Plain(reader.block, nullptr, dictionary_size, 0, dictionary_data);
 
-	if (filter && CanFilter(*filter_state)) {
+	if (filter_state && CanFilter(*filter_state)) {
 		CreateFilterCache(*filter_state);
 	}
 }
@@ -102,7 +102,7 @@ idx_t DictionaryDecoder::Read(uint8_t *defines, idx_t read_count, Vector &result
 		// we do still need to verify the offsets though
 		uint32_t max_index = 0;
 		for (idx_t idx = 0; idx < valid_count; idx++) {
-			max_index = MaxValue(max_index, dictionary_selection_vector[idx]);
+			max_index = std::max(max_index, dictionary_selection_vector[idx]);
 		}
 		if (max_index >= dictionary_size) {
 			throw std::runtime_error("Parquet file is likely corrupted, dictionary offset out of range");
@@ -158,8 +158,7 @@ void DictionaryDecoder::ResetFilter(const TableFilterState &state) {
 }
 
 bool DictionaryDecoder::HasFilter(TableFilterState &state) {
-	ResetFilter(state);
-	if (!dictionary || dictionary_size == 0 || !state.can_cache) {
+	if (!dictionary || !CanFilter(state)) {
 		return false;
 	}
 	if (!filter_cache) {

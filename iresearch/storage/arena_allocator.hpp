@@ -33,6 +33,7 @@ public:
 
 public:
 	DUCKDB_API explicit ArenaAllocator(Allocator &allocator, idx_t initial_capacity = ARENA_ALLOCATOR_INITIAL_CAPACITY);
+	DUCKDB_API ArenaAllocator(ArenaAllocator &&other);
 	DUCKDB_API ~ArenaAllocator();
 
 	data_ptr_t Allocate(idx_t len) {
@@ -57,7 +58,7 @@ public:
 
 	//! Increment the internal cursor (if required) so the next allocation is guaranteed to be aligned to 8 bytes
 	void AlignNext() {
-		if (head && !ValueIsAligned<idx_t>(head->current_position)) {
+		if (head) {
 			// move the current position forward so that the next allocation is aligned
 			head->current_position = AlignValue<idx_t>(head->current_position);
 		}

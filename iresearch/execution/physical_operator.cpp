@@ -81,7 +81,7 @@ idx_t PhysicalOperator::EstimatedThreadCount() const {
 	idx_t result = 0;
 	if (children.empty()) {
 		// Terminal operator, e.g., base table, these decide the degree of parallelism of pipelines
-		result = MaxValue<idx_t>(estimated_cardinality / (DEFAULT_ROW_GROUP_SIZE * 2), 1);
+		result = std::max<idx_t>(estimated_cardinality / (DEFAULT_ROW_GROUP_SIZE * 2), 1);
 	} else if (type == PhysicalOperatorType::UNION) {
 		// We can run union pipelines in parallel, so we sum up the thread count of the children
 		for (auto &child : children) {
@@ -90,7 +90,7 @@ idx_t PhysicalOperator::EstimatedThreadCount() const {
 	} else {
 		// For other operators we take the maximum of the children
 		for (auto &child : children) {
-			result = MaxValue(child.get().EstimatedThreadCount(), result);
+			result = std::max(child.get().EstimatedThreadCount(), result);
 		}
 	}
 	estimated_thread_count = result;
@@ -326,10 +326,6 @@ bool PhysicalOperator::AllSourcesSupport(const OperatorPartitionInfo &partition_
 		}
 	}
 	return true;
-}
-
-bool PhysicalOperator::AllSourcesSupportBatchIndex() const {
-	return AllSourcesSupport(OperatorPartitionInfo::BatchIndex());
 }
 
 void PhysicalOperator::Verify() {

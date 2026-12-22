@@ -178,153 +178,108 @@ public:
 	}
 
 	template <typename T, typename CONVERTER>
-	idx_t LookupKeys(Vector &keys, SelectionVector &result_sel, idx_t count) const {
-		D_ASSERT(count <= keys.size());
-		auto key_entries = keys.Values<T>();
-		if (dense) {
-			return LookupDense<T, CONVERTER>(key_entries, SelectionVector(), result_sel, count);
-		}
-		if (count >= PREFETCH_MIN_COUNT && ShouldPrefetch<T, CONVERTER>(key_entries, SelectionVector(), count)) {
-			return LookupPrefetched<T, CONVERTER>(key_entries, SelectionVector(), result_sel, count);
-		}
-		idx_t found_count = 0;
-		for (idx_t i = 0; i < count; i++) {
-			const auto key_entry = key_entries[i];
-			if (!key_entry.IsValid()) {
-				continue;
-			}
-			const U comparable = CONVERTER::Convert(key_entry.GetValue());
-			const U y = comparable - min;
-			const U bit_idx = y >> shift;
-			const uint8_t in_range = y <= span;
-			const uint32_t word_idx = (bit_idx >> WORD_SHIFT) & (0U - in_range);
-			const uint8_t bit = (bitmap[word_idx] >> (bit_idx & WORD_MASK)) & 1ULL;
-
-			result_sel.set_index(found_count, i);
-			found_count += bit & in_range;
-		}
-		return found_count;
+	idx_t LookupKeys(Vector &keys, optional_ptr<const SelectionVector> sel, SelectionVector &result_sel,
+	                 idx_t count) const {
+		const auto entries = keys.Values<T>();
+		return irs::Resolve(sel && sel->IsSet(), [&]<bool HAS_SEL> IRS_FORCE_INLINE {
+			return irs::Resolve(entries.CanHaveNull(), [&]<bool HAS_NULL> {
+				const auto rows = HAS_SEL ? sel->data() : nullptr;
+				const auto low = min;
+				// Reads the distance of a row's key from the lower bound, and whether the key is within the bounds.
+				const auto read = [&entries, rows, low, range = span](idx_t i, U &distance) IRS_FORCE_INLINE {
+					const auto entry = entries[HAS_SEL ? rows[i] : i];
+					distance = CONVERTER::Convert(entry.GetValueUnsafe()) - low;
+					return (distance <= range) & (!HAS_NULL || entry.IsValid());
+				};
+				if (dense) {
+					return LookupDense(read, result_sel, count);
+				}
+				if (ShouldPrefetch(read, count)) {
+					return LookupPrefetched(read, result_sel, count);
+				}
+				return LookupSparse(read, result_sel, count);
+			});
+		});
 	}
 
-	template <typename T, typename CONVERTER>
-	idx_t LookupKeys(Vector &keys, const SelectionVector &sel, SelectionVector &result_sel, idx_t count) const {
-		auto key_entries = keys.Values<T>();
-		if (dense) {
-			return LookupDense<T, CONVERTER>(key_entries, sel, result_sel, count);
-		}
-		if (count >= PREFETCH_MIN_COUNT && ShouldPrefetch<T, CONVERTER>(key_entries, sel, count)) {
-			return LookupPrefetched<T, CONVERTER>(key_entries, sel, result_sel, count);
-		}
-		idx_t found_count = 0;
-		for (idx_t i = 0; i < count; i++) {
-			const auto key_entry = key_entries[sel.get_index_unsafe(i)];
-			if (!key_entry.IsValid()) {
-				continue;
-			}
-			const U comparable = CONVERTER::Convert(key_entry.GetValue());
-			const U y = comparable - min;
-			const U bit_idx = y >> shift;
-			const uint8_t in_range = y <= span;
-			const uint32_t word_idx = (bit_idx >> WORD_SHIFT) & (0U - in_range);
-			const uint8_t bit = (bitmap[word_idx] >> (bit_idx & WORD_MASK)) & 1ULL;
-
-			result_sel.set_index(found_count, i);
-			found_count += bit & in_range;
-		}
-		return found_count;
-	}
-
-	template <typename T, typename CONVERTER>
-	bool ShouldPrefetch(const VectorIterator<T> &keys, const SelectionVector &sel, idx_t count) const {
-#if defined(__GNUC__) || defined(__clang__)
-		if (word_count * sizeof(uint64_t) < PREFETCH_MIN_BYTES) {
+	template <typename READ>
+	bool ShouldPrefetch(const READ &read, idx_t count) const {
+		if (count < PREFETCH_MIN_COUNT || word_count * sizeof(uint64_t) < PREFETCH_MIN_BYTES) {
 			return false;
 		}
-		const auto step = MaxValue<idx_t>(count / 16, 1);
+		const auto step = std::max<idx_t>(count / 16, 1);
 		idx_t min_word = word_count;
 		idx_t max_word = 0;
 		for (idx_t i = 0; i < count; i += step) {
-			const auto entry = keys[sel.get_index(i)];
-			if (!entry.IsValid()) {
+			U distance;
+			if (!read(i, distance)) {
 				continue;
 			}
-			const U y = CONVERTER::Convert(entry.GetValue()) - min;
-			if (y > span) {
-				continue;
-			}
-			const auto word_idx = UnsafeNumericCast<idx_t>((y >> shift) >> WORD_SHIFT);
-			min_word = MinValue(min_word, word_idx);
-			max_word = MaxValue(max_word, word_idx);
+			const auto word_idx = UnsafeNumericCast<idx_t>((distance >> shift) >> WORD_SHIFT);
+			min_word = std::min(min_word, word_idx);
+			max_word = std::max(max_word, word_idx);
 			if (max_word - min_word >= PREFETCH_MIN_BYTES / sizeof(uint64_t)) {
 				return true;
 			}
 		}
-#endif
 		return false;
 	}
 
-	template <bool HAS_NULL, typename T, typename CONVERTER>
-	void PreparePositions(const VectorIterator<T> &keys, const SelectionVector &sel, idx_t offset, idx_t count,
-	                      std::array<uint8_t, STANDARD_VECTOR_SIZE> &bit_offsets,
-	                      std::array<uint32_t, STANDARD_VECTOR_SIZE> &word_indices,
-	                      std::array<uint8_t, STANDARD_VECTOR_SIZE> &in_range) const {
-		for (idx_t i = 0; i < count; i++) {
-			const auto entry = keys[sel.get_index(offset + i)];
-			if (HAS_NULL && !entry.IsValid()) {
-				bit_offsets[i] = 0;
-				word_indices[i] = 0;
-				in_range[i] = 0;
-				continue;
-			}
-			const U y = CONVERTER::Convert(entry.GetValueUnsafe()) - min;
-			const U bit_idx = y >> shift;
-			const uint8_t valid = y <= span;
-			bit_offsets[i] = bit_idx & WORD_MASK;
-			word_indices[i] = (bit_idx >> WORD_SHIFT) & (0U - valid);
-			in_range[i] = valid;
-		}
-	}
-
-	template <typename T, typename CONVERTER>
-	idx_t LookupPrefetched(const VectorIterator<T> &key_entries, const SelectionVector &sel,
-	                       SelectionVector &result_sel, idx_t count) const {
-		std::array<uint8_t, STANDARD_VECTOR_SIZE> bit_offsets;
-		std::array<uint32_t, STANDARD_VECTOR_SIZE> word_indices;
-		std::array<uint8_t, STANDARD_VECTOR_SIZE> in_range;
+	template <typename READ>
+	idx_t LookupDense(const READ &read, SelectionVector &result_sel, idx_t count) const {
+		// A bitmap with every bucket set is equivalent to its bounds.
+		const auto result = result_sel.data();
 		idx_t found_count = 0;
-		for (idx_t offset = 0; offset < count;) {
-			const auto batch_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, count - offset);
-			if (key_entries.CanHaveNull()) {
-				PreparePositions<true, T, CONVERTER>(key_entries, sel, offset, batch_count, bit_offsets, word_indices,
-				                                     in_range);
-			} else {
-				PreparePositions<false, T, CONVERTER>(key_entries, sel, offset, batch_count, bit_offsets, word_indices,
-				                                      in_range);
-			}
-			for (idx_t i = 0; i < batch_count; i++) {
-				const uint8_t bit = (bitmap[word_indices[i]] >> bit_offsets[i]) & 1ULL;
-				result_sel.set_index(found_count, offset + i);
-				found_count += bit & in_range[i];
-				PrefetchHashTableEntry(i, batch_count, [&](idx_t next_idx) { return bitmap + word_indices[next_idx]; });
-			}
-			offset += batch_count;
+		for (idx_t i = 0; i < count; i++) {
+			U distance;
+			result[found_count] = UnsafeNumericCast<sel_t>(i);
+			found_count += read(i, distance);
 		}
 		return found_count;
 	}
 
-	template <typename T, typename CONVERTER>
-	idx_t LookupDense(const VectorIterator<T> &keys, const SelectionVector &sel, SelectionVector &result_sel,
-	                  idx_t count) const {
-		// A bitmap with every bucket set is equivalent to its bounds.
+	template <typename READ>
+	idx_t LookupSparse(const READ &read, SelectionVector &result_sel, idx_t count) const {
+		const auto result = result_sel.data();
+		const auto words = bitmap;
+		const auto bucket_shift = shift;
 		idx_t found_count = 0;
 		for (idx_t i = 0; i < count; i++) {
-			const auto entry = keys[sel.get_index(i)];
-			if (!entry.IsValid()) {
-				continue;
+			U distance;
+			const uint32_t in_range = read(i, distance);
+			const U bit_idx = distance >> bucket_shift;
+			const auto word_idx = static_cast<uint32_t>(bit_idx >> WORD_SHIFT) & (0U - in_range);
+			result[found_count] = UnsafeNumericCast<sel_t>(i);
+			found_count += (words[word_idx] >> (bit_idx & WORD_MASK)) & in_range;
+		}
+		return found_count;
+	}
+
+	template <typename READ>
+	idx_t LookupPrefetched(const READ &read, SelectionVector &result_sel, idx_t count) const {
+		std::array<uint8_t, STANDARD_VECTOR_SIZE> bit_offsets;
+		std::array<uint32_t, STANDARD_VECTOR_SIZE> word_indices;
+		std::array<uint8_t, STANDARD_VECTOR_SIZE> in_range;
+		const auto result = result_sel.data();
+		const auto words = bitmap;
+		const auto bucket_shift = shift;
+		idx_t found_count = 0;
+		for (idx_t offset = 0; offset < count; offset += STANDARD_VECTOR_SIZE) {
+			const auto batch_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, count - offset);
+			for (idx_t i = 0; i < batch_count; i++) {
+				U distance;
+				const uint32_t valid = read(offset + i, distance);
+				const U bit_idx = distance >> bucket_shift;
+				bit_offsets[i] = bit_idx & WORD_MASK;
+				word_indices[i] = static_cast<uint32_t>(bit_idx >> WORD_SHIFT) & (0U - valid);
+				in_range[i] = valid;
 			}
-			const U y = CONVERTER::Convert(entry.GetValue()) - min;
-			result_sel.set_index(found_count, i);
-			found_count += y <= span;
+			VisitPrefetched(
+			    batch_count, true, [&](idx_t i) { return words + word_indices[i]; },
+			    [&](idx_t i) {
+				    result[found_count] = UnsafeNumericCast<sel_t>(offset + i);
+				    found_count += (words[word_indices[i]] >> bit_offsets[i]) & in_range[i];
+			    });
 		}
 		return found_count;
 	}
@@ -387,9 +342,6 @@ public:
 	}
 
 private:
-	// Staging only pays off once bitmap loads are expensive enough.
-	static constexpr idx_t PREFETCH_MIN_BYTES = 1024ULL * 1024ULL;
-	static constexpr idx_t PREFETCH_MIN_COUNT = 128;
 	static constexpr idx_t WORD_SHIFT = 6;
 	static constexpr idx_t WORD_MASK = 63;
 
@@ -479,14 +431,7 @@ public:
 		return bitmap.GetBuildStateSize();
 	}
 
-	idx_t LookupKeys(Vector &keys, SelectionVector &result_sel, idx_t count) const override {
-		if (keys.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-			return bitmap.template LookupOne<T, NumericConverter<T>>(keys.GetValue(0)) ? count : 0;
-		}
-		return bitmap.template LookupKeys<T, NumericConverter<T>>(keys, result_sel, count);
-	}
-
-	idx_t LookupKeys(Vector &keys, const SelectionVector &sel, SelectionVector &result_sel,
+	idx_t LookupKeys(Vector &keys, optional_ptr<const SelectionVector> sel, SelectionVector &result_sel,
 	                 idx_t count) const override {
 		if (keys.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 			return bitmap.template LookupOne<T, NumericConverter<T>>(keys.GetValue(0)) ? count : 0;
@@ -507,8 +452,8 @@ public:
 			return FilterPropagateResult::FILTER_ALWAYS_TRUE;
 		}
 
-		const auto adjusted_lb = NumericConverter<T>::Convert(MaxValue<T>(lb, bitmap_min));
-		const auto adjusted_ub = NumericConverter<T>::Convert(MinValue<T>(ub, bitmap_max));
+		const auto adjusted_lb = NumericConverter<T>::Convert(std::max<T>(lb, bitmap_min));
+		const auto adjusted_ub = NumericConverter<T>::Convert(std::min<T>(ub, bitmap_max));
 		return bitmap.LookupRange(adjusted_lb, adjusted_ub);
 	}
 
@@ -558,14 +503,7 @@ public:
 		return bitmap.GetBuildStateSize();
 	}
 
-	idx_t LookupKeys(Vector &keys, SelectionVector &result_sel, idx_t count) const override {
-		if (keys.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-			return bitmap.template LookupOne<string_t, StringPrefixConverter>(keys.GetValue(0)) ? count : 0;
-		}
-		return bitmap.template LookupKeys<string_t, StringPrefixConverter>(keys, result_sel, count);
-	}
-
-	idx_t LookupKeys(Vector &keys, const SelectionVector &sel, SelectionVector &result_sel,
+	idx_t LookupKeys(Vector &keys, optional_ptr<const SelectionVector> sel, SelectionVector &result_sel,
 	                 idx_t count) const override {
 		if (keys.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 			return bitmap.template LookupOne<string_t, StringPrefixConverter>(keys.GetValue(0)) ? count : 0;
@@ -586,8 +524,8 @@ public:
 			return FilterPropagateResult::FILTER_ALWAYS_FALSE;
 		}
 
-		lower_bound_comparable = MaxValue<uint32_t>(lower_bound_comparable, bitmap_min);
-		upper_bound_comparable = MinValue<uint32_t>(upper_bound_comparable, bitmap_max);
+		lower_bound_comparable = std::max<uint32_t>(lower_bound_comparable, bitmap_min);
+		upper_bound_comparable = std::min<uint32_t>(upper_bound_comparable, bitmap_max);
 		return bitmap.LookupRange(lower_bound_comparable, upper_bound_comparable);
 	}
 
@@ -613,9 +551,6 @@ bool ComputeSpan(const Value &lower_bound, const Value &upper_bound, uhugeint_t 
 }
 
 bool ComputeStringPrefixSpan(const Value &lower_bound, const Value &upper_bound, uhugeint_t &result) {
-#ifdef DUCKDB_DEBUG_NO_INLINE
-	return false;
-#else
 	auto lb_value = lower_bound.GetValueUnsafe<string_t>().GetPrefixIntegerComparable();
 	auto ub_value = upper_bound.GetValueUnsafe<string_t>().GetPrefixIntegerComparable();
 	uint32_t res;
@@ -625,7 +560,6 @@ bool ComputeStringPrefixSpan(const Value &lower_bound, const Value &upper_bound,
 	} else {
 		return false;
 	}
-#endif
 }
 
 std::unique_ptr<PrefixRangeFilter> PrefixRangeFilter::CreatePrefixRangeFilter(const LogicalType &key_type) {
@@ -647,11 +581,7 @@ std::unique_ptr<PrefixRangeFilter> PrefixRangeFilter::CreatePrefixRangeFilter(co
 	case PhysicalType::INT64:
 		return std::make_unique<NumericPrefixRangeFilter<int64_t>>();
 	case PhysicalType::VARCHAR:
-#ifdef DUCKDB_DEBUG_NO_INLINE
-		throw NotImplementedException("Prefix range filter is not implemented for type %s", key_type.ToString());
-#else
 		return std::make_unique<StringPrefixRangeFilter>();
-#endif
 	case PhysicalType::INT128:
 	case PhysicalType::UINT128:
 	default:
@@ -700,13 +630,8 @@ bool PrefixRangeFilter::SupportedType(const LogicalType &type) {
 	case PhysicalType::INT16:
 	case PhysicalType::INT32:
 	case PhysicalType::INT64:
-		return true;
 	case PhysicalType::VARCHAR:
-#ifdef DUCKDB_DEBUG_NO_INLINE
-		return false;
-#else
 		return true;
-#endif
 	case PhysicalType::INT128:
 	case PhysicalType::UINT128:
 	default:
@@ -732,10 +657,17 @@ bool PrefixRangeFunctionData::Equals(const FunctionData &other_p) const {
 	       key_column_name == other.key_column_name && key_type == other.key_type;
 }
 
-static idx_t SelectPrefixRange(Vector &input, const PrefixRangeFunctionData &func_data, SelectionVector &result_sel,
-                               idx_t count) {
+struct PrefixRangeLocalState : public SelectivityTrackingLocalState {
+	using SelectivityTrackingLocalState::SelectivityTrackingLocalState;
+
+	SelectionVector filter_sel;
+	SelectionVector result_sel;
+};
+
+static idx_t SelectPrefixRange(Vector &input, const PrefixRangeFunctionData &func_data, SelectionVector &filter_sel,
+                               SelectionVector &result_sel, idx_t count) {
 	D_ASSERT(func_data.filter);
-	const auto filter_count = func_data.filter->LookupKeys(input, result_sel, count);
+	const auto filter_count = func_data.filter->LookupKeys(input, nullptr, result_sel, count);
 	if (func_data.filters_null_values || filter_count == count) {
 		return filter_count;
 	}
@@ -746,10 +678,10 @@ static idx_t SelectPrefixRange(Vector &input, const PrefixRangeFunctionData &fun
 		return filter_count;
 	}
 
-	SelectionVector filter_sel(filter_count);
-	for (idx_t i = 0; i < filter_count; i++) {
-		filter_sel.set_index(i, result_sel.get_index_unsafe(i));
+	if (filter_sel.Capacity() < count) {
+		filter_sel.Initialize(count);
 	}
+	std::copy_n(result_sel.data(), filter_count, filter_sel.data());
 	idx_t result_count = 0;
 	idx_t filter_idx = 0;
 	for (idx_t i = 0; i < count; i++) {
@@ -769,31 +701,31 @@ PrefixRangeInitLocalState(ExpressionState &state, const BoundFunctionExpression 
 	if (!data.filter) {
 		return nullptr;
 	}
-	return InitSelectivityTrackingLocalState(data.n_vectors_to_check, data.selectivity_threshold);
+	return std::make_unique<PrefixRangeLocalState>(data.n_vectors_to_check, data.selectivity_threshold);
 }
 
 static idx_t PrefixRangeSelect(DataChunk &args, ExpressionState &state, optional_ptr<const SelectionVector> sel,
                                optional_ptr<SelectionVector> true_sel, optional_ptr<SelectionVector> false_sel) {
 	auto &func_expr = state.expr.Cast<BoundFunctionExpression>();
 	auto &func_data = func_expr.BindInfo()->Cast<PrefixRangeFunctionData>();
-	auto local_state_ptr = ExecuteFunctionState::GetFunctionState(state);
-	auto tracking_state = local_state_ptr ? &local_state_ptr->Cast<SelectivityTrackingLocalState>() : nullptr;
-
 	auto count = args.size();
 	if (!func_data.filter || !func_data.filter->IsInitialized()) {
 		return SetAllTrueSelection(count, sel, true_sel, false_sel);
 	}
-	if (tracking_state && !tracking_state->IsActive()) {
-		tracking_state->Update(0, 0);
+	auto local_state_ptr = ExecuteFunctionState::GetFunctionState(state);
+	D_ASSERT(local_state_ptr);
+	auto &local_state = local_state_ptr->Cast<PrefixRangeLocalState>();
+	if (func_data.n_vectors_to_check != 0 && !local_state.IsActive()) {
+		local_state.Update(0, 0);
 		return SetAllTrueSelection(count, sel, true_sel, false_sel);
 	}
 
-	SelectionVector temp_true;
-	auto &result_true_sel = GetFilterResultSelection(count, sel, true_sel, temp_true);
-	auto approved_count = SelectPrefixRange(args.data[0], func_data, result_true_sel, count);
+	auto &result_true_sel = GetFilterResultSelection(count, sel, true_sel, local_state.result_sel);
+	auto approved_count =
+	    SelectPrefixRange(args.data[0], func_data, local_state.filter_sel, result_true_sel, count);
 	approved_count = TranslateSelection(count, sel, result_true_sel, approved_count, true_sel, false_sel);
-	if (tracking_state) {
-		tracking_state->Update(approved_count, count);
+	if (func_data.n_vectors_to_check != 0) {
+		local_state.Update(approved_count, count);
 	}
 	return approved_count;
 }

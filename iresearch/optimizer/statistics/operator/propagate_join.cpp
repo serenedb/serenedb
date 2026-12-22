@@ -225,7 +225,7 @@ void StatisticsPropagator::MultiplyCardinalities(std::unique_ptr<NodeStatistics>
 		stats = nullptr;
 		return;
 	}
-	stats->estimated_cardinality = MaxValue<idx_t>(stats->estimated_cardinality, new_stats.estimated_cardinality);
+	stats->estimated_cardinality = std::max<idx_t>(stats->estimated_cardinality, new_stats.estimated_cardinality);
 	auto new_max = Hugeint::Multiply(NumericCast<int64_t>(stats->max_cardinality),
 	                                 NumericCast<int64_t>(new_stats.max_cardinality));
 	if (new_max < NumericLimits<int64_t>::Maximum()) {
@@ -259,11 +259,11 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::JoinCardinalities(const Jo
 		return nullptr;
 	}
 	const auto unmatched_rows = left->max_cardinality + right->max_cardinality;
-	left->max_cardinality = MaxValue<idx_t>(left->max_cardinality, IsRightOuterJoin(join_type));
-	right->max_cardinality = MaxValue<idx_t>(right->max_cardinality, IsLeftOuterJoin(join_type));
+	left->max_cardinality = std::max<idx_t>(left->max_cardinality, IsRightOuterJoin(join_type));
+	right->max_cardinality = std::max<idx_t>(right->max_cardinality, IsLeftOuterJoin(join_type));
 	MultiplyCardinalities(left, *right);
 	if (left && join_type == JoinType::OUTER) {
-		left->max_cardinality = MaxValue(left->max_cardinality, unmatched_rows);
+		left->max_cardinality = std::max(left->max_cardinality, unmatched_rows);
 	}
 	return left;
 }
@@ -332,8 +332,8 @@ static void MaxCardinalities(std::unique_ptr<NodeStatistics> &stats, NodeStatist
 		stats = nullptr;
 		return;
 	}
-	stats->estimated_cardinality = MaxValue<idx_t>(stats->estimated_cardinality, new_stats.estimated_cardinality);
-	stats->max_cardinality = MaxValue<idx_t>(stats->max_cardinality, new_stats.max_cardinality);
+	stats->estimated_cardinality = std::max<idx_t>(stats->estimated_cardinality, new_stats.estimated_cardinality);
+	stats->max_cardinality = std::max<idx_t>(stats->max_cardinality, new_stats.max_cardinality);
 }
 
 std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalPositionalJoin &join,

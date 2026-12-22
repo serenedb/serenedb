@@ -511,7 +511,7 @@ private:
 		}
 		auto sequence = QualifiedName::Parse(literal.text, IdentifierCaseMode::LOWERCASE);
 		if (Qualify(sequence, NameKind::SEQUENCE, QueryLocation())) {
-			*argument = ConstantExpression::String(sequence.ToString());
+			*argument = ConstantExpression::String(Binder::SequenceText(sequence));
 		}
 	}
 
@@ -962,7 +962,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 					const bool is_void_return = is_scalar && MacroFunction::IsVoid(declared[0]);
 					// PG checks per-column types first (up to min columns),
 					// then reports column count mismatch.
-					const auto check_count = MinValue(bound.types.size(), declared.size());
+					const auto check_count = std::min(bound.types.size(), declared.size());
 					if (is_scalar && !is_void_return) {
 						if (check_count >= 1 && !types_compatible(bound.types[0], declared[0])) {
 							throw BinderException("return type mismatch in function declared to return %s\n"
@@ -1258,6 +1258,79 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 	return schema;
 }
 
+std::unique_ptr<CreateTypeInfo> Binder::BindCreateTypeInfo(std::unique_ptr<CreateInfo> info) {
+	auto &schema = BindCreateSchema(*info);
+	return BindCreateTypeInfo(std::move(info), schema);
+}
+
+std::unique_ptr<CreateTypeInfo> Binder::BindCreateTypeInfo(std::unique_ptr<CreateInfo> info_p,
+                                                           SchemaCatalogEntry &schema) {
+	auto result = irs::utils::downCast<CreateTypeInfo>(std::move(info_p));
+	auto &info = *result;
+	auto &catalog = schema.ParentCatalog();
+	info.dependencies = LogicalDependencyList();
+	auto &dependencies = info.dependencies;
+	if (info.domain_info) {
+		if (catalog.Compatibility() != SqlCompatibility::POSTGRES) {
+			throw NotImplementedException("domains are supported only in a PostgreSQL-compatible database");
+		}
+		QualifyUserFunctions(schema, *info.domain_info);
+	}
+	SetCatalogLookupCallback([&dependencies, &catalog](CatalogEntry &entry) {
+		if (!CanDepend(catalog, entry.ParentCatalog())) {
+			return;
+		}
+		dependencies.AddDependency(entry);
+	});
+
+	auto type_binder = Binder::CreateBinder(context, *this);
+	type_binder->SetSearchPath(schema);
+	type_binder->BindLogicalType(info.type);
+	RequireStoredTypes(info, catalog);
+	if (!info.domain_info && TypeCatalogEntry::IsDomain(info.type)) {
+		throw BinderException("type %s cannot be defined as a domain, use CREATE DOMAIN instead",
+		                      info.GetTypeName().GetIdentifierName());
+	}
+	if (!info.domain_info) {
+		return result;
+	}
+	if (info.temporary) {
+		throw NotImplementedException("temporary domains are not supported");
+	}
+	if (info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
+		throw ParserException("syntax error at or near \"DOMAIN\"");
+	}
+	auto &domain_info = *info.domain_info;
+	if (!info.collation.empty()) {
+		if (info.type.id() != LogicalTypeId::VARCHAR) {
+			throw BinderException("collations are not supported by type %s", info.type.ToString());
+		}
+		ExpressionBinder::TestCollation(context, info.collation);
+
+		auto collated = LogicalType::VARCHAR_COLLATION(info.collation);
+		if (info.type.HasAlias()) {
+			collated = collated.WithAlias(info.type.GetAlias());
+		}
+		if (info.type.HasExtensionInfo()) {
+			collated = collated.WithExtensionInfo(std::make_unique<ExtensionTypeInfo>(*info.type.GetExtensionInfo()));
+		}
+		info.type = collated;
+	}
+	auto base_domain = TypeCatalogEntry::TryGetDomain(context, info.type);
+	if (base_domain && &base_domain->ParentCatalog() != &catalog) {
+		throw NotImplementedException("cross-database references are not implemented: %s.%s.%s",
+		                              base_domain->ParentCatalog().GetName().GetIdentifierName(),
+		                              base_domain->ParentSchema(context).name.GetIdentifierName(),
+		                              base_domain->name.GetIdentifierName());
+	}
+	domain_info.base_domain_oid = base_domain ? base_domain->oid : 0;
+	if (!domain_info.default_value && base_domain && base_domain->domain_info->default_value) {
+		domain_info.default_value = base_domain->domain_info->default_value->Copy();
+	}
+	BindDomainInfo(schema, info.GetTypeName(), domain_info, TypeCatalogEntry::WithoutDomain(info.type), dependencies);
+	return result;
+}
+
 BoundStatement Binder::Bind(CreateStatement &stmt) {
 	BoundStatement result;
 	result.names = {"Count"};
@@ -1471,18 +1544,10 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 	}
 	case CatalogType::TYPE_ENTRY: {
 		auto &schema = BindCreateSchema(*stmt.info);
-		auto &create_type_info = stmt.info->Cast<CreateTypeInfo>();
-		result.plan = std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_TYPE, std::move(stmt.info), &schema);
-
-		auto &catalog = Catalog::GetCatalog(context, create_type_info.GetQualifiedName().Catalog());
-		auto &dependencies = create_type_info.dependencies;
-		auto dependency_callback = [&dependencies, &catalog](CatalogEntry &entry) {
-			if (!CanDepend(catalog, entry.ParentCatalog())) {
-				return;
-			}
-			dependencies.AddDependency(entry);
-		};
-		if (create_type_info.query) {
+		if (stmt.info->Cast<CreateTypeInfo>().query) {
+			auto &create_type_info = stmt.info->Cast<CreateTypeInfo>();
+			result.plan =
+			    std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_TYPE, std::move(stmt.info), &schema);
 			// CREATE TYPE mood AS ENUM (SELECT 'happy')
 			auto query_obj = Bind(*create_type_info.query);
 			auto query = std::move(query_obj.plan);
@@ -1506,59 +1571,8 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 
 			result.plan->AddChild(std::move(query));
 		} else {
-			if (create_type_info.domain_info) {
-				if (catalog.Compatibility() != SqlCompatibility::POSTGRES) {
-					throw NotImplementedException("domains are supported only in a PostgreSQL-compatible database");
-				}
-				QualifyUserFunctions(schema, *create_type_info.domain_info);
-			}
-			SetCatalogLookupCallback(dependency_callback);
-			// Bind the underlying type
-			BindLogicalType(create_type_info.type);
-			RequireStoredTypes(create_type_info, catalog);
-			if (!create_type_info.domain_info && TypeCatalogEntry::IsDomain(create_type_info.type)) {
-				throw BinderException("type %s cannot be defined as a domain, use CREATE DOMAIN instead",
-				                      create_type_info.GetTypeName().GetIdentifierName());
-			}
-			if (create_type_info.domain_info) {
-				if (create_type_info.temporary) {
-					throw NotImplementedException("temporary domains are not supported");
-				}
-				if (create_type_info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
-					throw ParserException("syntax error at or near \"DOMAIN\"");
-				}
-				auto &domain_info = *create_type_info.domain_info;
-				if (!create_type_info.collation.empty()) {
-					if (create_type_info.type.id() != LogicalTypeId::VARCHAR) {
-						throw BinderException("collations are not supported by type %s",
-						                      create_type_info.type.ToString());
-					}
-					ExpressionBinder::TestCollation(context, create_type_info.collation);
-
-					auto collated = LogicalType::VARCHAR_COLLATION(create_type_info.collation);
-					if (create_type_info.type.HasAlias()) {
-						collated = collated.WithAlias(create_type_info.type.GetAlias());
-					}
-					if (create_type_info.type.HasExtensionInfo()) {
-						collated = collated.WithExtensionInfo(
-						    std::make_unique<ExtensionTypeInfo>(*create_type_info.type.GetExtensionInfo()));
-					}
-					create_type_info.type = collated;
-				}
-				auto base_domain = TypeCatalogEntry::TryGetDomain(context, create_type_info.type);
-				if (base_domain && &base_domain->ParentCatalog() != &catalog) {
-					throw NotImplementedException("cross-database references are not implemented: %s.%s.%s",
-					                              base_domain->ParentCatalog().GetName().GetIdentifierName(),
-					                              base_domain->ParentSchema(context).name.GetIdentifierName(),
-					                              base_domain->name.GetIdentifierName());
-				}
-				domain_info.base_domain_oid = base_domain ? base_domain->oid : 0;
-				if (!domain_info.default_value && base_domain && base_domain->domain_info->default_value) {
-					domain_info.default_value = base_domain->domain_info->default_value->Copy();
-				}
-				BindDomainInfo(schema, create_type_info.GetTypeName(), domain_info,
-				               TypeCatalogEntry::WithoutDomain(create_type_info.type), dependencies);
-			}
+			result.plan = std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_TYPE,
+			                                              BindCreateTypeInfo(std::move(stmt.info), schema), &schema);
 		}
 		break;
 	}

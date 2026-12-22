@@ -60,7 +60,7 @@ This query produces a result that is identical to the one above:
 <SqlLogicTest id="reference/sql/statements/pivot/example_005" />
 
 <DocCallout type="tip">
-The SQL syntax permits [`FILTER` clauses](../select/index.md) with aggregate functions in the `USING` clause. The `PIVOT` statement ignores them without an error.
+A [`FILTER` clause](../select/index.md) on an aggregate in `USING` limits which rows contribute to that aggregate in each pivot column. Other aggregates in the same `PIVOT` still see all rows for that column.
 </DocCallout>
 
 ### Expressions in the `USING` clause
@@ -87,14 +87,15 @@ Let's say for example that we wanted to forget about the year 2020 for no partic
 
 <SqlLogicTest id="reference/sql/statements/pivot/example_007" />
 
+The empty string gets the column name `''`. If a value has the same name as a grouping column, the grouping column keeps its name and the pivot column gets a suffix such as `:1`. Use aliases in the `IN` list to choose your own names, for example `IN ('' AS blank, 'NULL' AS literal, NULL AS missing)`.
+
 ### Multiple Expressions per Clause
 
 Multiple columns can be specified in the `ON` and `GROUP BY` clauses, and multiple aggregate expressions can be included in the `USING` clause.
 
 #### Multiple `ON` Columns and `ON` Expressions
 
-Multiple columns can be pivoted out into their own columns.
-SereneDB will find the distinct values in each `ON` clause column and create one new column for all combinations of those values (a Cartesian product).
+SereneDB creates one column for each combination of distinct values from the `ON` columns (a Cartesian product). Combinations such as `('a_b', 'c')` and `('a', 'b_c')` get separate columns even when their generated names coincide.
 
 In the below example, all combinations of unique countries and unique cities receive their own column.
 Some combinations may not be present in the underlying data, so those columns are populated with `NULL` values.
@@ -160,8 +161,7 @@ The full syntax diagram is below, but the SQL Standard `PIVOT` syntax can be sum
 
 <SqlLogicTest id="reference/sql/statements/pivot/example_015" hideResult />
 
-Unlike the simplified syntax, the `IN` clause must be specified for each column to be pivoted.
-If you are interested in dynamic pivoting, the simplified syntax is recommended.
+Each `FOR` clause requires at least one expression and an `IN` list. A row such as `(city, year)` takes pairs of values in its `IN` list. An empty `row()` is invalid. Use the simplified syntax for dynamic pivoting.
 
 Note that no commas separate the expressions in the `FOR` clause, but that `value` and `GROUP BY` expressions must be comma-separated!
 

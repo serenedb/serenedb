@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <bit>
 #include <cstddef>
@@ -31,6 +33,8 @@
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 
 namespace irs {
@@ -48,6 +52,7 @@ class RankedMultiset {
   size_t Size() const noexcept { return _size; }
 
   void Clear() {
+    containers::ReserveMore(_spare, _blocks.size());
     for (auto& block : _blocks) {
       block->size = 0;
       _spare.push_back(std::move(block));
@@ -90,10 +95,12 @@ class RankedMultiset {
   void Stage(const T& value) { _staged.push_back(value); }
 
   void Load() {
-    std::sort(_staged.begin(), _staged.end(), _less);
+    absl::c_sort(_staged, _less);
     Clear();
     const auto count = _staged.size();
     const auto blocks = (count + kLoadFill - 1) / kLoadFill;
+    _blocks.reserve(blocks);
+    _maxes.reserve(blocks);
     for (size_t b = 0, begin = 0; b != blocks; ++b) {
       const auto end = (b + 1) * count / blocks;
       auto block = TakeBlock();
@@ -233,9 +240,13 @@ class RankedMultiset {
   void RebuildTree() {
     const auto count = _blocks.size();
     _top = std::bit_floor(count);
-    _tree.assign(2 * _top, std::numeric_limits<size_t>::max());
+    const auto slots = 2 * _top;
+    _tree.resize(slots);
     for (size_t i = 1; i <= count; ++i) {
       _tree[i] = _blocks[i - 1]->size;
+    }
+    for (size_t i = count + 1; i < slots; ++i) {
+      _tree[i] = std::numeric_limits<size_t>::max();
     }
     for (size_t i = 1; i <= count; ++i) {
       const auto parent = i + (i & (~i + 1));
@@ -254,7 +265,7 @@ class RankedMultiset {
 
   std::vector<std::unique_ptr<Block>> _blocks;
   std::vector<T> _maxes;
-  std::vector<size_t> _tree;
+  ScratchVector<size_t> _tree;
   std::vector<std::unique_ptr<Block>> _spare;
   std::vector<T> _staged;
   size_t _top = 0;

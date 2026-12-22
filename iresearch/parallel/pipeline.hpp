@@ -88,9 +88,12 @@ public:
 	void AddExternalInputCandidate(Pipeline &pipeline, PhysicalOperator &materialized_source,
 	                               PhysicalOperator &external_source, std::shared_ptr<Pipeline> cte_dependency,
 	                               PhysicalCTE &cte, idx_t consumer_idx);
+	void AddBufferedConsumer(Pipeline &pipeline, PhysicalOperator &materialized_source,
+	                         std::shared_ptr<Pipeline> cte_dependency, PhysicalCTE &cte, idx_t consumer_idx);
 	void AddCTEPipelineSelection(PhysicalCTE &cte, Pipeline &pipeline, std::shared_ptr<Pipeline> cte_dependency,
 	                             bool dependency_added);
-	void ResolveExternalInputs(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines);
+	void ResolveExternalInputs(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines,
+	                           bool schedule_runtime_filters);
 
 private:
 	std::unique_ptr<PipelineBuildStateData> data;
@@ -123,6 +126,7 @@ public:
 
 	void AddDependency(std::shared_ptr<Pipeline> &pipeline);
 	void AddDataflowDependency(std::shared_ptr<Pipeline> &pipeline);
+	void RemoveDataflowDependency(const std::shared_ptr<Pipeline> &pipeline);
 	//! The dependencies of this pipeline on pipelines of other MetaPipelines
 	std::vector<std::weak_ptr<Pipeline>> GetDependencies() const;
 	//! The dependencies of this pipeline on pipelines of the same MetaPipeline
@@ -179,7 +183,8 @@ public:
 	}
 
 	bool HasSourceState() {
-		return bool(GetSourceState());
+		const absl::ReaderMutexLock guard(&source_state_lock);
+		return static_cast<bool>(source_state);
 	}
 
 	//! Returns whether any of the operators in the pipeline care about preserving order

@@ -283,8 +283,8 @@ void TaskScheduler::Wake(idx_t count, optional_ptr<SchedulerAccount> account) {
 	const auto pending = waking.load(std::memory_order_relaxed);
 	const auto busy = running.load(std::memory_order_relaxed) + pending;
 	const auto queued = queue.GetTasksInQueue();
-	count = MinValue<idx_t>(count, slots > busy ? slots - busy : 0);
-	count = MinValue<idx_t>(count, queued > pending ? queued - pending : 0);
+	count = std::min<idx_t>(count, slots > busy ? slots - busy : 0);
+	count = std::min<idx_t>(count, queued > pending ? queued - pending : 0);
 	idx_t index;
 	while (count != 0 && idle_count.load(std::memory_order_seq_cst) != 0 && ClaimIdle(index)) {
 		idle_count.fetch_sub(1, std::memory_order_relaxed);
@@ -594,7 +594,7 @@ void TaskScheduler::RunTask(SchedulerWorker &worker, std::shared_ptr<Task> &task
 	} else {
 		worker.slice_start = TimePoint::Now();
 		result = task->Execute(TaskExecutionMode::PROCESS_PARTIAL);
-		worker.bound_used += MaxValue<int64_t>(TimePoint::Now() - worker.slice_start - worker.blocked_ticks, 0);
+		worker.bound_used += std::max<int64_t>(TimePoint::Now() - worker.slice_start - worker.blocked_ticks, 0);
 		if (worker.holds_slot) {
 			running.fetch_sub(1, std::memory_order_relaxed);
 			worker.holds_slot = false;
@@ -771,7 +771,7 @@ int64_t TaskScheduler::IdleWaitMicros(SchedulerWorker &worker) {
 	if (worker.idle_phase == 1) {
 		auto decay_delay = Allocator::DecayDelay();
 		if (decay_delay.IsValid()) {
-			return MaxValue<int64_t>(UnsafeNumericCast<int64_t>(decay_delay.GetIndex()) * 1000000 - INITIAL_FLUSH_WAIT,
+			return std::max<int64_t>(UnsafeNumericCast<int64_t>(decay_delay.GetIndex()) * 1000000 - INITIAL_FLUSH_WAIT,
 			                         INITIAL_FLUSH_WAIT);
 		}
 	}
@@ -900,7 +900,7 @@ bool TaskScheduler::HasWorkers() const {
 idx_t TaskScheduler::QueryThreads(ClientContext &context) {
 	const auto pool = GetScheduler(context).NumberOfThreads();
 	const auto &cap = ClientConfig::GetConfig(context).threads;
-	return cap.IsValid() ? MinValue<idx_t>(pool, cap.GetIndex()) : pool;
+	return cap.IsValid() ? std::min<idx_t>(pool, cap.GetIndex()) : pool;
 }
 
 idx_t TaskScheduler::NumberOfAsyncThreads() {
@@ -942,30 +942,21 @@ void TaskScheduler::YieldThread() {
 }
 
 idx_t TaskScheduler::GetEstimatedCPUId() {
-#if defined(__EMSCRIPTEN__)
-	// FIXME: Wasm + multithreads can likely be implemented as
-	//   return return (idx_t)std::hash<std::thread::id>()(std::this_thread::get_id());
-	return 0;
-#else
 	// this code comes from jemalloc
 #if defined(_WIN32)
 	return (idx_t)GetCurrentProcessorNumber();
-#elif defined(_GNU_SOURCE)
-	auto cpu = sched_getcpu();
-	if (cpu < 0) {
-		// fallback to thread id
-		return (idx_t)std::hash<std::thread::id>()(std::this_thread::get_id());
-	}
-	return (idx_t)cpu;
 #elif defined(__aarch64__) && defined(__APPLE__)
 	/* Other oses most likely use tpidr_el0 instead */
 	uintptr_t c;
 	asm volatile("mrs %x0, tpidrro_el0" : "=r"(c)::"memory");
 	return (idx_t)(c & ((1 << 3) - 1));
 #else
-	// fallback to thread id
-	return (idx_t)std::hash<std::thread::id>()(std::this_thread::get_id());
+#if defined(__linux__) && defined(_GNU_SOURCE)
+	if (const auto cpu = sched_getcpu(); cpu >= 0) {
+		return static_cast<idx_t>(cpu);
+	}
 #endif
+	return std::hash<std::thread::id>()(std::this_thread::get_id());
 #endif
 }
 

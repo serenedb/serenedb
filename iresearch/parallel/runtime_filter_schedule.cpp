@@ -1,5 +1,7 @@
 #include "iresearch/parallel/pipeline_schedule.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 #include "iresearch/parallel/pipeline.hpp"
@@ -88,38 +90,46 @@ static std::vector<bool> CollectJoinBuildStages(const PipelineSchedule &schedule
 	return build_stages;
 }
 
-static PipelineSchedule RuntimeFilterDependencyCheck(const PipelineSchedule &schedule) {
-	PipelineSchedule result;
-	result.stages = schedule.stages;
-	reference_map_t<Pipeline, idx_t> completions;
-	for (idx_t i = 0; i < result.stages.size(); i++) {
-		auto &stage = result.stages[i];
-		if (stage.type == PipelineScheduleStageType::COMPLETE) {
-			completions.emplace(*stage.pipeline, i);
-		}
+class RuntimeFilterEdges {
+public:
+	explicit RuntimeFilterEdges(PipelineSchedule &schedule) : schedule(schedule), visited(schedule.stages.size()) {
 	}
-	for (auto &stage : result.stages) {
-		if (stage.type != PipelineScheduleStageType::EXECUTE) {
-			continue;
-		}
-		// Streaming consumers can wait for producer rows despite depending only on initialization.
-		for (auto &dependency : stage.pipeline->GetDataflowDependencies()) {
-			auto producer = dependency.lock();
-			D_ASSERT(producer);
-			auto completion = completions.find(*producer);
-			if (completion != completions.end()) {
-				stage.dependencies.push_back(completion->second);
-			}
-		}
-	}
-	return result;
-}
 
-// The dependency check above refuses edges that would cycle through streaming EOF waits. Edges that pass it can
-// still gate a buffered exchange consumer through producer backpressure, which is not a cycle in the augmented
-// graph; the exchange liveness analysis in ResolveExternalInputs handles those. Both edge-adding call paths go
-// through this one function, so the analysis always sees the edge set the executor runs.
-static void ScheduleRuntimeFiltersInternal(PipelineSchedule &schedule, bool clear_filters, bool add_edges) {
+	void Add(idx_t dependent, idx_t dependency) {
+		auto &dependencies = schedule.stages[dependent].dependencies;
+		if (dependent != dependency && !absl::c_linear_search(dependencies, dependency) &&
+		    !WaitsFor(dependency, dependent)) {
+			dependencies.push_back(dependency);
+		}
+	}
+
+private:
+	bool WaitsFor(idx_t dependent, idx_t dependency) {
+		visited.assign(visited.size(), false);
+		pending.assign(1, dependent);
+		while (!pending.empty()) {
+			auto current = pending.back();
+			pending.pop_back();
+			if (current == dependency) {
+				return true;
+			}
+			if (visited[current]) {
+				continue;
+			}
+			visited[current] = true;
+			pending.append_range(schedule.stages[current].dependencies);
+			// Streaming consumers can wait for producer rows despite depending only on initialization.
+			pending.append_range(schedule.stages[current].analysis_dependencies);
+		}
+		return false;
+	}
+
+	PipelineSchedule &schedule;
+	std::vector<bool> visited;
+	std::vector<idx_t> pending;
+};
+
+void AddRuntimeFilterDependencies(PipelineSchedule &schedule) {
 	reference_map_t<PhysicalComparisonJoin, std::vector<idx_t>> publications;
 	std::vector<std::reference_wrapper<PhysicalComparisonJoin>> producers;
 	for (idx_t stage_idx = 0; stage_idx < schedule.stages.size(); stage_idx++) {
@@ -140,19 +150,13 @@ static void ScheduleRuntimeFiltersInternal(PipelineSchedule &schedule, bool clea
 		return;
 	}
 
-	// The clear-only path never adds edges, so the admission state is not needed there.
-	PipelineSchedule dependency_check;
-	std::vector<bool> join_build_stages;
-	if (add_edges) {
-		dependency_check = RuntimeFilterDependencyCheck(schedule);
-		join_build_stages = CollectJoinBuildStages(schedule);
-	}
+	const auto join_build_stages = CollectJoinBuildStages(schedule);
 	struct FilterSource {
 		idx_t stage_idx;
 		bool small_build_only;
 	};
 	reference_map_t<DynamicTableFilterSet, std::vector<FilterSource>> sources;
-	for (idx_t stage_idx = 0; add_edges && stage_idx < schedule.stages.size(); stage_idx++) {
+	for (idx_t stage_idx = 0; stage_idx < schedule.stages.size(); stage_idx++) {
 		auto &stage = schedule.stages[stage_idx];
 		auto &pipeline = *stage.pipeline;
 		auto source = pipeline.GetSource();
@@ -175,23 +179,17 @@ static void ScheduleRuntimeFiltersInternal(PipelineSchedule &schedule, bool clea
 		}
 	}
 
+	RuntimeFilterEdges edges(schedule);
 	for (auto &producer_ref : producers) {
 		auto &producer = producer_ref.get();
 		auto &publication = publications[producer];
 		auto build_estimate = producer.children[1].get().estimated_cardinality;
 		auto probe_estimate = producer.children[0].get().estimated_cardinality;
-		const auto small_build = add_edges && IsSmallBuild(producer.children[1].get());
+		const auto small_build = IsSmallBuild(producer.children[1].get());
 		for (auto &target : producer.filter_pushdown->probe_info) {
-			if (clear_filters) {
-				// Clear previous executions before any scan can take its filter snapshot.
-				target.dynamic_filters->ClearFilters(producer);
-			}
-			if (!add_edges) {
-				continue;
-			}
 			auto source = sources.find(*target.dynamic_filters);
 			if (publication.size() != 1 || source == sources.end() ||
-			    build_estimate >= MaxValue(probe_estimate, target.estimated_scan_cardinality)) {
+			    build_estimate >= std::max(probe_estimate, target.estimated_scan_cardinality)) {
 				continue;
 			}
 			for (auto &filter_source : source->second) {
@@ -199,31 +197,25 @@ static void ScheduleRuntimeFiltersInternal(PipelineSchedule &schedule, bool clea
 				if (filter_source.small_build_only && !small_build) {
 					continue;
 				}
-				auto execution = filter_source.stage_idx;
-				if (dependency_check.TryAddDependency(execution, publication[0])) {
-					schedule.TryAddDependency(execution, publication[0]);
-				}
+				edges.Add(filter_source.stage_idx, publication[0]);
 			}
 		}
 	}
 }
 
 void ScheduleRuntimeFilters(PipelineSchedule &schedule) {
-	// Executor entry point when no resolved schedule was handed over: adds the ordering edges and clears stale
-	// filters before any scan snapshot (clearing is idempotent and sink initialization clears again).
-	ScheduleRuntimeFiltersInternal(schedule, true, true);
-}
-
-void ClearRuntimeFilters(PipelineSchedule &schedule) {
-	// Executor entry point for a schedule reused from ResolveExternalInputs: the ordering edges are already in
-	// the graph the analysis validated, so only the stale filters need clearing.
-	ScheduleRuntimeFiltersInternal(schedule, true, false);
-}
-
-void AddRuntimeFilterScheduleDependencies(PipelineSchedule &schedule) {
-	// Pure edge addition for the schedules ResolveExternalInputs analyzes: no filter clearing, which belongs to
-	// the executor pass on the final schedule.
-	ScheduleRuntimeFiltersInternal(schedule, false, true);
+	for (auto &stage : schedule.stages) {
+		auto producer = stage.type == PipelineScheduleStageType::COMPLETE ? RuntimeFilterProducer(*stage.pipeline)
+		                                                                  : nullptr;
+		if (!producer) {
+			continue;
+		}
+		// Clear previous executions before any scan can take its filter snapshot.
+		for (auto &target : producer->filter_pushdown->probe_info) {
+			target.dynamic_filters->ClearFilters(*producer);
+		}
+	}
+	AddRuntimeFilterDependencies(schedule);
 }
 
 } // namespace duckdb

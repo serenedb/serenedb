@@ -116,21 +116,21 @@ void CheckRuns(unsigned width) {
 template<typename T>
 std::vector<T> DeltaValues(std::mt19937_64& rng, unsigned kind, idx_t count) {
   std::vector<T> values(count);
-  T value = static_cast<T>(rng());
+  uint64_t value = rng();
   for (auto& slot : values) {
     switch (kind) {
       case 0:
-        value = static_cast<T>(value + static_cast<T>(rng() % 17));
+        value += rng() % 17;
         break;
       case 1:
-        value = static_cast<T>(rng());
+        value = rng();
         break;
       case 2:
         break;
       default:
-        value = static_cast<T>(value - static_cast<T>(rng() % 1'000'000));
+        value -= rng() % 1'000'000;
     }
-    slot = value;
+    slot = static_cast<T>(value);
   }
   return values;
 }

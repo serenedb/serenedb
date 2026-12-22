@@ -88,3 +88,16 @@ NULL	NULL
 a	false
 b	NULL
 z	false
+
+query
+EXPLAIN SELECT * FROM not_in_null_strings WHERE length(s) NOT IN (2, NULL, 3);
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM not_in_null_strings WHERE length(s) NOT IN (2, NULL, 3);
+----
+0
+
+statement error Could not convert string
+SELECT count(*) FROM not_in_null_strings WHERE s::INTEGER NOT IN (2, NULL, 3);

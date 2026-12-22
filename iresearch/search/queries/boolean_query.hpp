@@ -163,7 +163,7 @@ class BooleanBuilder {
  private:
   void Push(BooleanQuery::PreparedBucket& bucket, const TermReader* reader,
             const PostingMeta& meta, score_t boost, detail::StatsRecord stats,
-            uint32_t group, const PostingPositions& positions = {});
+            uint32_t group, const PostingPositions& positions);
 
   bool Absorb(QueryKind kind, Occur occur);
 

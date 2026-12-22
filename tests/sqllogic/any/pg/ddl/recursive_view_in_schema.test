@@ -1,0 +1,34 @@
+statement ok
+CREATE SCHEMA rvis;
+
+
+statement ok
+CREATE RECURSIVE VIEW rvis.nums (n) AS VALUES (1) UNION ALL SELECT n + 1 FROM nums WHERE n < 5;
+
+
+query
+SELECT count(*) AS n, sum(n) AS total FROM rvis.nums;
+----
+n	total
+5	15
+
+
+statement ok
+CREATE VIEW rvis.r (n) AS SELECT 7;
+
+
+statement ok
+CREATE OR REPLACE RECURSIVE VIEW rvis.r (n) AS VALUES (1) UNION ALL SELECT n + 1 FROM r WHERE n < 3;
+
+
+query
+SELECT n FROM rvis.r ORDER BY n;
+----
+n
+1
+2
+3
+
+
+statement ok
+DROP SCHEMA rvis CASCADE;

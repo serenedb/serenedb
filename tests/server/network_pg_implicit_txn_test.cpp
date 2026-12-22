@@ -30,11 +30,12 @@ using namespace sdb::network::pg;
 namespace {
 
 // A fresh autocommit connection per test; ImplicitTxnState borrows its
-// TransactionContext (the connection is destroyed at scope end, rolling back
+// ClientContext (the connection is destroyed at scope end, rolling back
 // anything still open).
 struct Conn {
   decltype(irs::Runtime::Get().CreateConnection()) handle =
     irs::Runtime::Get().CreateConnection();
+  duckdb::ClientContext& context() { return *handle->context; }
   duckdb::TransactionContext& txn() { return handle->context->transaction; }
 };
 
@@ -43,7 +44,7 @@ struct Conn {
 TEST(NetworkPgImplicitTxn, ArmOnAutocommitOpensTheBlock) {
   Conn c;
   ASSERT_TRUE(c.txn().IsAutoCommit());
-  ImplicitTxnState state{c.txn()};
+  ImplicitTxnState state{c.context()};
   EXPECT_FALSE(state.OpenedByUs());
   state.Arm();
   EXPECT_TRUE(state.OpenedByUs());
@@ -57,7 +58,7 @@ TEST(NetworkPgImplicitTxn, ArmOnAutocommitOpensTheBlock) {
 TEST(NetworkPgImplicitTxn, ArmYieldsToAUserBegin) {
   Conn c;
   c.txn().SetAutoCommit(false);  // a user BEGIN is already active
-  ImplicitTxnState state{c.txn()};
+  ImplicitTxnState state{c.context()};
   state.Arm();
   EXPECT_FALSE(state.OpenedByUs());  // we did not open it
   EXPECT_TRUE(state.Explicit());
@@ -67,7 +68,7 @@ TEST(NetworkPgImplicitTxn, ArmYieldsToAUserBegin) {
 
 TEST(NetworkPgImplicitTxn, CommitAndRollbackGuards) {
   Conn c;
-  ImplicitTxnState state{c.txn()};
+  ImplicitTxnState state{c.context()};
   EXPECT_FALSE(state.ShouldCommitAtSync());  // nothing open yet
   EXPECT_FALSE(state.ShouldRollback());
   state.Arm();
@@ -77,7 +78,7 @@ TEST(NetworkPgImplicitTxn, CommitAndRollbackGuards) {
 
 TEST(NetworkPgImplicitTxn, TrackTxnStatement) {
   Conn c;
-  ImplicitTxnState state{c.txn()};
+  ImplicitTxnState state{c.context()};
   c.txn().SetAutoCommit(false);  // a BEGIN left the transaction open
   state.TrackTxnStatement();
   EXPECT_TRUE(state.Explicit());
@@ -92,7 +93,7 @@ TEST(NetworkPgImplicitTxn, TrackTxnStatement) {
 
 TEST(NetworkPgImplicitTxn, CommitResolvesTheBlock) {
   Conn c;
-  ImplicitTxnState state{c.txn()};
+  ImplicitTxnState state{c.context()};
   state.Arm();
   c.handle->Query("SELECT 1");  // materialise the deferred transaction
   EXPECT_FALSE(state.Commit().has_value());  // nullopt = success
@@ -102,7 +103,7 @@ TEST(NetworkPgImplicitTxn, CommitResolvesTheBlock) {
 
 TEST(NetworkPgImplicitTxn, AnErrorRollsOurBlockBackOrAbortsTheUsers) {
   Conn ours;
-  ImplicitTxnState implicit{ours.txn()};
+  ImplicitTxnState implicit{ours.context()};
   EXPECT_FALSE(implicit.RollbackOrAbort());
   implicit.Arm();
   ours.handle->Query("SELECT 1");
@@ -112,7 +113,7 @@ TEST(NetworkPgImplicitTxn, AnErrorRollsOurBlockBackOrAbortsTheUsers) {
 
   Conn users;
   users.handle->Query("BEGIN");
-  ImplicitTxnState user_block{users.txn()};
+  ImplicitTxnState user_block{users.context()};
   user_block.Arm();
   EXPECT_FALSE(user_block.RollbackOrAbort());
   ASSERT_TRUE(users.txn().HasActiveTransaction());
@@ -122,7 +123,7 @@ TEST(NetworkPgImplicitTxn, AnErrorRollsOurBlockBackOrAbortsTheUsers) {
 
 TEST(NetworkPgImplicitTxn, RollbackResolvesTheBlock) {
   Conn c;
-  ImplicitTxnState state{c.txn()};
+  ImplicitTxnState state{c.context()};
   state.Arm();
   c.handle->Query("SELECT 1");
   state.Rollback();

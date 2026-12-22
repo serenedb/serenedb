@@ -1076,9 +1076,6 @@ void SessionTransaction::PassTableGates(
 }
 
 void SessionTransaction::PrepareCommit(duckdb::ClientContext& context) {
-  if (_commit_error) {
-    std::rethrow_exception(_commit_error);
-  }
   _search.PrepareCommit(context);
   PassTableGates(context, {});
   _search.CatchUpRows(context);

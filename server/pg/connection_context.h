@@ -273,7 +273,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   void OnQueryBegin() final;
   void OnQueryEnd() final;
   void OnTransactionPreCommit(duckdb::MetaTransaction& meta) final;
-  bool CommitNeedsPlan() final {
+  bool CommitRequiresStatement() final {
     auto* transaction = CurrentTransaction();
     return transaction && transaction->SearchTxn().HasPendingChecks();
   }

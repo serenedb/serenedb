@@ -31,7 +31,6 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
-#include <exception>
 #include <iresearch/common/enums/checkpoint_abort.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/optional_ptr.hpp>
@@ -159,10 +158,6 @@ class SessionTransaction final {
 
   SessionState State() const noexcept { return _state; }
 
-  // The COMMIT's checks found `error`: the commit fails with it.
-  void FailCommit(std::exception_ptr error) noexcept {
-    _commit_error = std::move(error);
-  }
   // The tables whose rows the planned COMMIT checks.
   void SetTablesToClose(std::vector<std::shared_ptr<search::Store>> tables);
   // The rows of `store` the COMMIT's checks read: the first read closes the
@@ -204,7 +199,6 @@ class SessionTransaction final {
     ABSL_GUARDED_BY(_commit_check_reads_mutex);
   absl::btree_map<duckdb::idx_t, search::StoreRead> _commit_check_reads
     ABSL_GUARDED_BY(_commit_check_reads_mutex);
-  std::exception_ptr _commit_error;
   bool _released_versions = false;
   SessionState _state = SessionState::Active;
 };

@@ -142,20 +142,11 @@ class SereneDBCommitChecks final : public duckdb::PhysicalOperator {
 
   std::string GetName() const final { return "COMMIT CHECKS"; }
 
-  duckdb::SinkResultType Sink(duckdb::ExecutionContext& context,
+  duckdb::SinkResultType Sink(duckdb::ExecutionContext&,
                               duckdb::DataChunk& violation,
                               duckdb::OperatorSinkInput&) const final {
-    try {
-      _constraints_by_number[violation.GetValue(0, 0).GetValue<int32_t>()]
-        .ThrowViolation();
-    } catch (...) {
-      // Thrown here, the error would leave the transaction open; the commit
-      // fails with it instead.
-      ConnectionContext::Get(context.client)
-        .Transaction()
-        .FailCommit(std::current_exception());
-    }
-    return duckdb::SinkResultType::FINISHED;
+    _constraints_by_number[violation.GetValue(0, 0).GetValue<int32_t>()]
+      .ThrowViolation();
   }
 
   duckdb::SourceResultType GetDataInternal(
@@ -261,6 +252,7 @@ void AttachCommitChecks(duckdb::Binder& binder,
   if (!transaction || !transaction->SearchTxn().HasPendingChecks()) {
     return;
   }
+  context.transaction.SetAutoRollback(true);
   SDB_PARK_ONCE_ON_FAILURE("pause_before_commit_checks");
   irs::containers::FlatHashSet<duckdb::idx_t> added_oids;
   irs::containers::FlatHashMap<duckdb::idx_t, const catalog::SearchTableEntry*>

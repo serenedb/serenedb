@@ -404,7 +404,8 @@ inline bool IsTransactionExit(const duckdb::SQLStatement& statement) {
 // session never reaches into duckdb::ValidChecker / the TransactionContext.
 class ImplicitTxnState {
  public:
-  explicit ImplicitTxnState(duckdb::TransactionContext& txn) : _txn{txn} {}
+  explicit ImplicitTxnState(duckdb::ClientContext& context)
+    : _context{context}, _txn{context.transaction} {}
 
   bool OpenedByUs() const { return _open; }
   bool Explicit() const { return _explicit; }
@@ -479,8 +480,8 @@ class ImplicitTxnState {
   bool Closed() const { return !_open && !_explicit; }
 
   // Commit the deferred block. Clears the open bit FIRST so a commit failure
-  // still leaves the block resolved, then commits it as a COMMIT between
-  // queries would (the SereneDB commit hook + autocommit restore). Returns the
+  // still leaves the block resolved, then commits it as a COMMIT statement
+  // would (the SereneDB commit hook + autocommit restore). Returns the
   // converted error rather than writing it, so the caller's single write site
   // handles it and this stays socket-free / unit-testable.
   std::optional<irs::pg::SqlErrorData> Commit() {
@@ -497,7 +498,7 @@ class ImplicitTxnState {
       };
     }
     try {
-      _txn.GetContext().CommitActiveTransaction();
+      _context.CommitAsStatement();
       return std::nullopt;
     } catch (const std::exception& exception) {
       return irs::pg::ToSqlError(exception);
@@ -527,6 +528,7 @@ class ImplicitTxnState {
   }
 
  private:
+  duckdb::ClientContext& _context;
   duckdb::TransactionContext& _txn;
   bool _open = false;
   bool _explicit = false;

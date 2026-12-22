@@ -346,7 +346,7 @@ bool SyncSession::SetupApplyConnection() {
                             .database_id = _target.database_oid});
     _connection_ctx = &ConnectionContext::Get(*_conn->context);
     _connection_ctx->SetSetting("session_replication_role", "replica");
-    _txn_state.emplace(_conn->context->transaction);
+    _txn_state.emplace(*_conn->context);
     _progress =
       sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
     return true;

@@ -808,6 +808,47 @@ statement ok
 DROP TABLE acip_commit_b
 
 
+# A COMMIT whose check fails with an error of its own, not a violation, still
+# ends the transaction: the table is not left closed to other commits.
+statement ok
+CREATE TABLE acip_commit_error (a int)
+
+
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE acip_commit_error ADD CONSTRAINT acip_commit_error_div CHECK (10 / a > 0)
+
+
+connection writer
+statement ok
+INSERT INTO acip_commit_error VALUES (0)
+
+
+connection default
+statement error (22012)
+COMMIT
+
+
+query
+SELECT count(*) FROM pg_constraint WHERE conname = 'acip_commit_error_div'
+----
+count
+0
+
+
+connection writer
+statement ok
+INSERT INTO acip_commit_error VALUES (5)
+
+
+connection default
+statement ok
+DROP TABLE acip_commit_error
+
+
 # The rows committed after the statement's check are checked at COMMIT.
 statement ok
 CREATE TABLE acip_passes (a int, b int)

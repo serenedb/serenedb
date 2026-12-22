@@ -99,10 +99,10 @@ iresearch/common/enums/{access_mode,checkpoint_abort}  server/database/*
 iresearch/common/enums/database_*         server/database/*
 server/query/server_engine                server/database/server_engine
 iresearch/logging/*                       server/database/logging/*
+iresearch/logging/logger.cpp              server/database/logging/logger
 iresearch/main/database_file_opener       server/database/files/opener
-iresearch/common/{compressed_file_system,gzip_file_system,opener_file_system,pipe_file_system,virtual_file_system}  server/database/files/*
+iresearch/common/{compressed_file_system,gzip_file_system,local_glob,opener_file_system,pipe_file_system,virtual_file_system}  server/database/files/*
 iresearch/common/exception/catalog_exception  server/database/catalog_exception
-iresearch/common/exception/list           server/database/exception_list
 
 # server/session: a client and what it holds
 
@@ -174,6 +174,7 @@ iresearch/parser/peg/transformer/peg_transformer_factory  server/parser/peg/tran
 iresearch/parser/peg/{grammar_literal_table,keyword_categories,keyword_helper}  server/parser/peg/keyword_helper/*
 iresearch/parser/peg/keyword_helper/duckdb_keyword_helper  server/parser/peg/keyword_helper/sql
 iresearch/parser/peg/keyword_helper/parsed_grammar_keyword_helper  server/parser/peg/keyword_helper/parsed_grammar
+iresearch/common/tree_delete              server/parser/tree_delete
 
 iresearch/common/enums/{aggregate_handling,constraint_check_mode,cte_materialize,identifier_case_mode,index_constraint_type}  server/parser/*
 iresearch/common/enums/{joinref_type,merge_action_type,ordinality_request_type,set_operation_type}  server/parser/*
@@ -211,6 +212,7 @@ iresearch/common/{index_vector,projection_index,table_index}  server/planner/*
 iresearch/planner/table_filter            server/planner/filter/table_filter
 iresearch/planner/table_filter_*          server/planner/filter/*
 iresearch/planner/filter/table_filter_*   server/planner/filter/*
+iresearch/planner/filter/zonemap_checker.cpp  server/planner/filter/zonemap_checker
 iresearch/common/enums/filter_reorder    server/planner/filter/reorder
 
 iresearch/planner/binder/*/bind_*         server/planner/binder/*/*
@@ -300,6 +302,7 @@ iresearch/execution/operator/aggregate/physical_{window,streaming_window}  serve
 iresearch/common/types/{column,row}/*     server/execution/collection/@2
 iresearch/common/row_operations/*         server/execution/collection/*
 iresearch/common/radix_partitioning       server/execution/collection/radix_partitioning
+iresearch/common/enums/tuple_data_layout_enums  server/execution/collection/tuple_data_layout_enums
 
 iresearch/execution/join_*                server/execution/join/*
 iresearch/execution/operator/join/join_*  server/execution/join/*
@@ -341,7 +344,7 @@ iresearch/parallel/*                      server/execution/pipeline/*
 iresearch/parallel/pipeline_*             server/execution/pipeline/*
 iresearch/parallel/{pipeline_event,pipeline_executor}  server/execution/pipeline/*
 iresearch/parallel/base_pipeline_event    server/execution/pipeline/base_event
-iresearch/parallel/thread_context         server/execution/thread_context
+iresearch/parallel/{async_result,callback_async_task,sleep_async_task,thread_context}  server/execution/*
 iresearch/execution/executor              server/execution/pipeline/executor
 
 iresearch/common/{sort,sorting}/*         server/execution/sort/@2
@@ -376,14 +379,6 @@ iresearch/common/types/date_lookup_cache  server/function/scalar/date/date_looku
 iresearch/common/enums/integer_overflow_mode  server/function/integer_overflow_mode
 
 iresearch/common/named_parameter_map      server/function/named_parameter_map
-iresearch/function/cast/*_{cast,casts}    server/function/cast/*
-iresearch/function/cast/cast_*            server/function/cast/*
-iresearch/function/cast/cast_function_set  server/function/cast/function_set
-iresearch/function/cast/variant/variant_to_variant  server/function/cast/variant/variant_to_variant
-iresearch/function/cast/bound_cast_data  server/function/cast/bound_data
-iresearch/function/cast/vector_cast_helpers  server/function/cast/vector_helpers
-iresearch/function/cast/union/from_struct  server/function/cast/union_from_struct
-iresearch/function/cast/variant/variant_json_writer  server/function/cast/variant/json_writer
 iresearch/function/window/window_*        server/function/window/*
 iresearch/function/window/window_merge_sort_tree  server/function/window/window_merge_sort_tree
 iresearch/common/enums/window_aggregation_mode  server/function/window/aggregation_mode
@@ -398,12 +393,12 @@ iresearch/function/scalar/generic_common  server/function/scalar/generic/common
 iresearch/function/scalar/{operators,overflow_check_function}  server/function/scalar/operator/*
 iresearch/function/scalar/row_comparison  server/function/scalar/comparison/row_comparison
 iresearch/function/scalar/sequence_utils  server/function/scalar/sequence/utils
+iresearch/function/scalar/sort_key_functions  server/function/scalar/generic/sort_key
 iresearch/function/scalar/struct_utils    server/function/scalar/struct/utils
 iresearch/function/scalar/{crypto_hash,like_matcher,lower_equality_to_ilike,regexp,string_common}  server/function/scalar/string/*
 iresearch/function/scalar/regexp_replace_constant  server/function/scalar/string/regexp/regexp_replace_constant
 iresearch/core_functions/scalar/{ascii_translate,bit_parallel_levenshtein,fast_reverse,fast_trim,simple_printf}  server/function/scalar/string/*
 iresearch/core_functions/scalar/list_distinct_strings  server/function/scalar/list/list_distinct_strings
-iresearch/utils/jaro_winkler              server/function/scalar/string/jaro_similarity
 
 iresearch/autocomplete/autocomplete_extension  server/function/table/autocomplete
 iresearch/{tpch,tpcds}/*_extension        server/function/table/@2
@@ -455,10 +450,9 @@ iresearch/inet/inet_extension             server/function/types/inet_functions
 iresearch/inet/inet_ipaddress             server/function/types/ip_address
 iresearch/inet/inet_type                  server/function/types/inet_type
 
-iresearch/analysis/sql_tokenizer          server/function/search/sql_tokenizer
 iresearch/utils/minhash_utils             server/function/search/minhash_utils
 server/connector/functions/ai/*           server/function/ai/*
-server/connector/functions/{minhash,search,tokenizer_functions,list_token_sink,ts_*}  server/function/search/*
+server/connector/functions/{minhash,search,sql_expression,tokenizer_functions,list_token_sink,ts_*}  server/function/search/*
 server/connector/highlight/*              server/function/search/highlight/*
 server/connector/highlight/highlight_*    server/function/search/highlight/*
 server/connector/functions/array          server/function/scalar/list/pg_array
@@ -488,7 +482,6 @@ iresearch/pg/binary_copy_decoder          server/formats/binary/decoder
 iresearch/pg/copy_binary                  server/formats/binary/header
 server/connector/duckdb_pg_binary_copy    server/formats/binary/copy
 iresearch/formats/text_rows               server/formats/rows/writer
-iresearch/formats/array_tokenizer         server/function/cast/array_tokenizer
 
 iresearch/formats/copy_*                  server/formats/copy/*
 iresearch/common/serializer/{async_file_writer,async_memory_governor,async_write_queue}  server/formats/copy/*
@@ -684,6 +677,7 @@ iresearch/formats/column/codecs/numeric/numeric_*  iresearch/formats/column/code
 iresearch/formats/column/codecs/text/text_function  iresearch/formats/column/codecs/text/function
 iresearch/formats/column/codecs/validity/empty_validity  iresearch/formats/column/codecs/validity/empty
 iresearch/formats/column/internal/column_*  iresearch/formats/column/internal/*
+iresearch/planner/filter/zonemap_checker.hpp  iresearch/formats/column/zonemap_checker
 iresearch/formats/hnsw/hnsw_*             iresearch/formats/hnsw/*
 iresearch/formats/ivf/ivf_*               iresearch/formats/ivf/*
 iresearch/formats/index/index_*           iresearch/formats/index/*
@@ -704,7 +698,6 @@ iresearch/index/index_source              server/execution/index_scan/source/ind
 iresearch/index/segment                   iresearch/index/segment/segment
 iresearch/index/segment_*                 iresearch/index/segment/*
 
-iresearch/analysis/filter_tokens_tokenizer  server/function/search/filter_tokens_tokenizer
 iresearch/analysis/tokenizer_pool         server/catalog/tokenizer/pool
 iresearch/utils/numeric_utils             iresearch/analysis/numeric_term_encoding
 iresearch/utils/snowball_stemmer          iresearch/analysis/snowball_stemmer
@@ -747,8 +740,7 @@ iresearch/search/detail/vector_filter_{options,util}  iresearch/search/filters/v
 
 # iresearch/parallel
 
-iresearch/parallel/{async_result,callback_async_task,concurrentqueue,interrupt,interrupt_listeners}  iresearch/parallel/*
-iresearch/parallel/{sharded_counter,shared_steps,sleep_async_task,task}  iresearch/parallel/*
+iresearch/parallel/{concurrentqueue,interrupt,interrupt_listeners,sharded_counter,shared_steps,task}  iresearch/parallel/*
 iresearch/parallel/task_*                 iresearch/parallel/task_*
 iresearch/parallel/parallel_destroy_task  iresearch/parallel/destroy_task
 iresearch/execution/task_error_manager    iresearch/parallel/task_error_manager
@@ -761,8 +753,8 @@ iresearch/utils/parallel_for              iresearch/parallel/parallel_for
 
 iresearch/common/types                    iresearch/types/logical_type
 iresearch/common/types/{bit,bignum,blob,cast_helpers,civil_date,date,datetime,decimal,double_na_equal}  iresearch/types/*
-iresearch/common/types/{geometry,geometry_crs,hash,hugeint,interval,null_value,size,sql_value_map,string,string_copy}  iresearch/types/*
-iresearch/common/types/{string_heap,string_type,time,time_zone_names,timestamp,timestamp_base,type_map,uhugeint,uuid}  iresearch/types/*
+iresearch/common/types/{geometry,geometry_crs,hash,hugeint,interval,json_decimal,null_value,size,sql_value_map,string,string_copy}  iresearch/types/*
+iresearch/common/types/{string_heap,string_type,time,time_zone_names,timestamp,timestamp_base,timestamp_tz_text,type_map,uhugeint,uuid}  iresearch/types/*
 iresearch/common/types/{value,value_map}  iresearch/types/*
 iresearch/common/{bignum,hugeint,uhugeint}  iresearch/types/*_t
 iresearch/common/logical_type_info/*      iresearch/types/*
@@ -774,6 +766,20 @@ iresearch/common/enums/date_part_specifier  iresearch/types/date_part_specifier
 iresearch/common/column_index             iresearch/types/column_index
 iresearch/storage/storage_index           iresearch/types/storage_index
 iresearch/common/enums/expression_type    iresearch/types/expression_type
+
+iresearch/function/cast/**                iresearch/types/cast/**
+iresearch/function/cast/*_{cast,casts}    iresearch/types/cast/*
+iresearch/function/cast/cast_*            iresearch/types/cast/*
+iresearch/function/cast/cast_function_set  iresearch/types/cast/function_set
+iresearch/function/cast/bound_cast_data   iresearch/types/cast/bound_data
+iresearch/function/cast/vector_cast_helpers  iresearch/types/cast/vector_helpers
+iresearch/function/cast/union/from_struct  iresearch/types/cast/union_from_struct
+iresearch/function/cast/variant/variant_to_variant  iresearch/types/cast/variant/variant_to_variant
+iresearch/function/cast/variant/variant_json_writer  iresearch/types/cast/variant/json_writer
+iresearch/function/cast_rules             iresearch/types/cast/rules
+iresearch/function/{combine_types_rule,combine_types_rules}  iresearch/types/cast/combine_types
+iresearch/function/function_local_state   iresearch/types/cast/local_state
+iresearch/formats/array_tokenizer         iresearch/types/cast/array_tokenizer
 
 iresearch/common/operator/*               iresearch/types/operator/*
 iresearch/common/operator/*_operators     iresearch/types/operator/*
@@ -805,8 +811,6 @@ iresearch/common/types/vector_*           iresearch/vector/*
 iresearch/common/types/vector_constants   iresearch/vector/constant_selections
 iresearch/common/types/selection_vector   iresearch/vector/selection
 iresearch/common/types/sel_cache          iresearch/vector/selection_cache
-iresearch/common/types/row/tuple_data_layout  iresearch/vector/tuple_data_layout
-iresearch/common/enums/tuple_data_layout_enums  iresearch/vector/tuple_data_layout_enums
 iresearch/common/enums/{debug,scan}_vector_{verification,type}  iresearch/vector/*_*
 iresearch/common/enums/vector_type        iresearch/vector/type
 iresearch/common/vector_size              iresearch/vector/size
@@ -815,7 +819,7 @@ iresearch/common/vector_operations/*_{operations,operators}  iresearch/vector/op
 iresearch/common/vector_operations/vector_*  iresearch/vector/operations/*
 iresearch/common/vector_operations/*_executor  iresearch/vector/executor/*
 iresearch/common/vector_operations/aggregate_executor  server/function/aggregate/executor
-iresearch/common/vector_operations/vector_cast  server/function/cast/vector_operations
+iresearch/common/vector_operations/vector_cast  iresearch/types/cast/vector_operations
 iresearch/common/enums/function_errors    iresearch/vector/executor/errors
 iresearch/function/{create_sort_key,scalar/create_sort_key}  iresearch/vector/operations/create_sort_key
 
@@ -825,9 +829,11 @@ iresearch/common/{file_buffer,file_system,handle_file_writer,local_file_system,m
 iresearch/common/{open_file_info,page_residency,path,query_context}  iresearch/io/files/*
 iresearch/common/file_{open_flags,opener}  iresearch/io/files/*
 iresearch/common/enums/file_*             iresearch/io/files/*
+iresearch/common/enums/file_glob_options  server/formats/multi_file/glob_options
 iresearch/common/serializer/buffered_file_{reader,writer}  iresearch/io/files/buffered_file_*
+iresearch/logging/file_system_logger      iresearch/io/files/logger
 iresearch/storage/external_file_cache/*   iresearch/io/cache/*
-iresearch/storage/external_file_cache/{caching_file_system,caching_file_system_wrapper}  server/database/files/*
+iresearch/storage/external_file_cache/{caching_file_system,caching_file_system_wrapper,external_file_cache_util}  server/database/files/*
 iresearch/storage/external_file_cache/cache_validation  iresearch/io/cache/validation
 iresearch/storage/caching_mode            iresearch/io/cache/caching_mode
 iresearch/common/enums/cache_validation_mode  iresearch/io/cache/validation_mode
@@ -838,7 +844,7 @@ iresearch/storage/buffer_manager          iresearch/io/buffer/manager
 iresearch/storage/standard_buffer_manager  iresearch/io/buffer/standard_manager
 iresearch/storage/buffer/*                iresearch/io/buffer/*
 iresearch/storage/buffer/buffer_*         iresearch/io/buffer/*
-iresearch/common/enums/{debug_initialize,destroy_buffer_upon,memory_tag,storage_block_prefetch}  iresearch/io/buffer/*
+iresearch/common/enums/{destroy_buffer_upon,memory_tag}  iresearch/io/buffer/*
 
 # iresearch/utils: general code, by subject
 
@@ -880,6 +886,7 @@ iresearch/common/enums/debug_verification_mode  iresearch/utils/debug/verificati
 
 iresearch/index/vector_kernels           iresearch/utils/distance/vector_kernels
 iresearch/core_functions/array_kernels    iresearch/utils/distance/array_kernels
+iresearch/utils/jaro_winkler              iresearch/utils/distance/jaro_winkler
 
 iresearch/utils/pg/*                      iresearch/utils/error/*
 iresearch/utils/pg/error_*                iresearch/utils/error/*
@@ -905,6 +912,8 @@ server/utils/simdjson_sink                iresearch/utils/json/simdjson_sink
 
 iresearch/utils/{log,topic}               iresearch/utils/log/*
 iresearch/utils/log_flags                 iresearch/utils/log/flags
+iresearch/logging/logging                 iresearch/utils/log/logging
+iresearch/logging/logger.hpp              iresearch/utils/log/logger
 
 iresearch/common/checked_integer          iresearch/utils/math/checked_integer
 iresearch/common/numeric_utils            iresearch/utils/math/numeric_cast
@@ -912,7 +921,7 @@ iresearch/common/random_engine            iresearch/utils/math/random_engine
 iresearch/utils/{blas,lower_bound,shuffle}  iresearch/utils/math/*
 iresearch/utils/math_utils                iresearch/utils/math/arithmetic
 
-iresearch/common/{allocator,arena_stl_allocator,optional_ptr,optionally_owned_ptr,tree_delete}  iresearch/utils/memory/*
+iresearch/common/{allocator,arena_stl_allocator,optional_ptr,optionally_owned_ptr}  iresearch/utils/memory/*
 iresearch/common/allocator/*              iresearch/utils/memory/*
 iresearch/storage/arena_allocator         iresearch/utils/memory/arena_allocator
 iresearch/utils/{default_init_allocator,huge_page_allocator,memory}  iresearch/utils/memory/*
@@ -1021,7 +1030,6 @@ tests/iresearch/{analysis,formats,index,parallel,search}/**  tests/iresearch/*/*
 
 tests/iresearch/analysis/fast_text_model_test  tests/iresearch/analysis/fast_text/model_test
 tests/iresearch/analysis/fast_text_writer  tests/iresearch/analysis/fast_text/writer
-tests/iresearch/analysis/sql_tokenizer_*  tests/server/function/search/sql_tokenizer_*
 tests/iresearch/analysis/text/{break_test_utils,normalize_tests,unicode_text_tests}  tests/iresearch/utils/icu/*
 tests/iresearch/analysis/text/{case,words}_tests  tests/iresearch/utils/icu/segment/*_test
 tests/iresearch/analysis/text/sentence_tests  tests/iresearch/utils/icu/segment/sentences_test
@@ -1034,7 +1042,6 @@ tests/iresearch/formats/posting_alloc_test  tests/iresearch/formats/posting/allo
 tests/iresearch/formats/formats_{10,11,12,13,15}_tests  tests/iresearch/formats/version_*_test
 tests/iresearch/formats/formats_test_case_base  tests/iresearch/formats/test_case_base
 tests/iresearch/formats/term_dict_test    tests/iresearch/formats/index/term_dict_test
-tests/iresearch/formats/shapefile_test    tests/server/formats/shapefile_test
 tests/iresearch/formats/column/col_*      tests/iresearch/formats/column/*
 tests/iresearch/formats/column/col_file_writer_test  tests/iresearch/formats/column/col_file_writer_test
 tests/iresearch/formats/column/column_reader_test  tests/iresearch/formats/column/reader_test
@@ -1048,7 +1055,6 @@ tests/iresearch/index/inverter_oracle_test  tests/iresearch/index/inverter/oracl
 tests/iresearch/index/inverter_tests      tests/iresearch/index/inverter/fields_inverter_test
 tests/iresearch/index/merge_writer_tests  tests/iresearch/index/merge/writer_test
 tests/iresearch/index/merge/merge_*       tests/iresearch/index/merge/*
-tests/iresearch/index/merge/merge_executor_tests  tests/server/storage/merge_executor_test
 tests/iresearch/index/norm_column_test    tests/iresearch/formats/column/norm_column_test
 tests/iresearch/index/segment_writer_tests  tests/iresearch/index/segment/writer_test
 tests/iresearch/index/vector_kernels_test  tests/iresearch/utils/distance/vector_kernels_test
@@ -1079,7 +1085,6 @@ tests/iresearch/search/explain_test       tests/iresearch/search/explain/explain
 tests/iresearch/search/document_mask_test  tests/iresearch/index/docs_mask/document_mask_test
 tests/iresearch/search/index_reader_test  tests/iresearch/index/segment/reader_test
 
-tests/iresearch/parser/*                  tests/server/parser/*
 tests/iresearch/parser/lucene_parser_test  tests/iresearch/search/parser/lucene_parser_test
 tests/iresearch/store/*                   tests/iresearch/io/files/*
 tests/iresearch/store/directory_tests     tests/iresearch/index/files_test
@@ -1105,34 +1110,18 @@ tests/iresearch/utils/serializer_tests    tests/iresearch/utils/serializer/serde
 tests/iresearch/utils/string_tests        tests/iresearch/utils/string/string_test
 tests/iresearch/utils/{blocking_once,group_commit,lazy}_test  tests/iresearch/utils/sync/*_test
 tests/iresearch/utils/{number_of_cores,remap_executable}_test  tests/iresearch/utils/system/*_test
-tests/iresearch/utils/jaro_winkler_test   tests/server/function/scalar/string/jaro_similarity_test
-tests/iresearch/utils/minhash_utils_test  tests/server/function/search/minhash_utils_test
+tests/iresearch/utils/jaro_winkler_test   tests/iresearch/utils/distance/jaro_winkler_test
 tests/iresearch/utils/numeric_utils_test  tests/iresearch/analysis/numeric_term_encoding_test
 
-tests/iresearch/duckdb/adaptive_filter_tests  tests/server/execution/expression/adaptive_filter_test
 tests/iresearch/duckdb/bitpacking_tests   tests/iresearch/utils/compression/bitpacking_test
-tests/iresearch/duckdb/catalog_less_instance_tests  tests/server/database/catalog_less_instance_test
 tests/iresearch/duckdb/checked_arithmetic_tests  tests/iresearch/types/operator/checked_arithmetic_test
 tests/iresearch/duckdb/{immutable_strings,validity_mask}_tests  tests/iresearch/vector/*_test
-tests/iresearch/duckdb/parquet_decoder_tests  tests/server/formats/parquet/decoder_test
-tests/iresearch/duckdb/row_lexer_tests    tests/server/formats/rows/lexer_test
 tests/iresearch/duckdb/string_type_tests  tests/iresearch/types/string_type_test
-tests/iresearch/duckdb/table_function_tests  tests/server/function/table_function_test
-tests/iresearch/duckdb/tuple_data_collection_tests  tests/server/execution/collection/tuple_data_collection_test
-tests/iresearch/duckdb/wire_format_tests  tests/server/formats/wire_format_test
 
-tests/iresearch/cloud/*                   tests/server/remote/cloud/*
-tests/iresearch/cloud/{aws,gcp}_credentials_test  tests/server/remote/cloud/*/credentials_test
-tests/iresearch/cloud/azure_test          tests/server/remote/cloud/azure/credentials_test
-tests/iresearch/cloud/sigv4_test          tests/server/remote/cloud/aws/sigv4_test
-tests/iresearch/cloud/httpfs_test         tests/server/remote/files/file_system_test
-tests/iresearch/network/*                 tests/server/network/*
-tests/iresearch/network/http_client_test  tests/server/network/http/client_test
-tests/iresearch/network/http_server       tests/server/network/http/test_server
-tests/iresearch/pg/*                      tests/server/network/pg/*
-tests/iresearch/pg/scram_test             tests/server/network/pg/auth/scram_test
+tests/server/{database,execution,formats,function,network,parser,remote}/**  tests/server/*/**
+tests/server/formats/arrow_validity_test  tests/server/formats/arrow/validity_test
 
-tests/server/{engine_context,tests_main}  tests/server/*
+tests/server/{database_dir,engine_context,tests_main}  tests/server/*
 tests/server/assertions_tests             tests/iresearch/utils/debug/assert_test
 tests/server/backup/*                     tests/server/storage/backup/*
 tests/server/backup/backup_label_test     tests/server/storage/backup/label_test
@@ -1151,7 +1140,8 @@ tests/server/frame_stream_test            tests/server/storage/frame_stream_test
 tests/server/{lifecycle,metrics}_test     tests/server/app/*_test
 tests/server/json_serde_*                 tests/iresearch/utils/serializer/json_serde_*
 tests/server/{serializer,serializer_binary}_test  tests/iresearch/utils/serializer/*_test
-tests/server/{loser_tree,presorted_merge}_test  tests/iresearch/utils/sort/*_test
+tests/server/loser_tree_test              tests/iresearch/utils/sort/loser_tree_test
+tests/server/presorted_merge_test         tests/server/execution/sort/presorted_merge_test
 tests/server/row_sort_test                tests/iresearch/utils/sort/rows_test
 tests/server/meta_transaction_snapshot_test  tests/server/session/transaction/meta_test
 tests/server/stack_trace_test             tests/server/app/thread_stacks_test
@@ -1171,12 +1161,16 @@ tests/server/query_result_on_finished_test  tests/server/session/result/on_finis
 tests/server/scorer_bounds_test           tests/server/optimizer/search/scorer_options_test
 tests/server/search_*                     tests/server/storage/*
 tests/server/search_table_changes_test    tests/server/storage/table_changes_test
-tests/server/search/compaction/merge_executor_test  tests/server/storage/merge_executor_compaction_test
+tests/server/search/columns/*             tests/server/storage/columns/*
+tests/server/search/compaction/*          tests/server/storage/*
+tests/server/search/filtered_top_test     tests/server/execution/index_scan/filtered_top_test
 tests/server/sql_functions_test           tests/server/function/sql_functions_test
 tests/server/text_tree_renderer_test      tests/server/execution/explain/tree_renderer/text_test
 
 tests/server/connector/ai_functions_test  tests/server/function/ai/ai_test
-tests/server/connector/col_filter_share_test  tests/server/execution/index_scan/col_filter_share_test
+tests/server/connector/functions/*        tests/server/function/search/*
+tests/server/connector/functions/tokenizer_{lifecycle,pool}_test  tests/server/catalog/tokenizer/*_test
+tests/server/connector/col_filter_{leaf,share}_test  tests/server/execution/index_scan/col_filter_*_test
 tests/server/connector/scan_profile_test  tests/server/execution/index_scan/profile_test
 tests/server/connector/copy_in_batches_test  tests/server/formats/copy/in_batches_test
 tests/server/connector/duckdb_search_filter_builder_test  tests/server/optimizer/search/filter_builder_test

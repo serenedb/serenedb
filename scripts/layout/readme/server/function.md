@@ -2,7 +2,7 @@
 
 The SQL functions. A file is named after its function, or after what its functions have in common, and `functions.json` in each directory declares them with their arguments and descriptions. Functions of the system schemas are in `server/catalog`.
 
-The files outside the directories are what a kind of function is (scalar, aggregate, table, window, macro), and choosing one by name and arguments.
+The files outside the directories are what a kind of function is (scalar, aggregate, table, window, macro), and choosing one by name and arguments. Casts are in `iresearch/types/cast`: the library needs them too.
 
 | Directory | What is in it |
 |---|---|
@@ -14,8 +14,6 @@ The files outside the directories are what a kind of function is (scalar, aggreg
 | `aggregate/regression` | regr_* |
 | `aggregate/variant` | over VARIANT |
 | `ai` | calls to language and embedding models |
-| `cast` | casts, one file per source type |
-| `cast/variant` | casts from and to VARIANT |
 | `pragma` | PRAGMA |
 | `search` | the functions of full-text search: ts_*, tokenizers, minhash |
 | `search/highlight` | highlighting a match in a text |

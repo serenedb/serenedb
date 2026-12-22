@@ -14,7 +14,7 @@
                                            READMEs, for the last commit; REV is always the commit before clear
 
 moves.txt holds one rule per line: a pattern and a target. The last rule that matches a file decides.
-A pattern sees C++ files without their extension. `*` matches inside a path component, `**` across them,
+A pattern sees C++ files without their extension, unless it names one. `*` matches inside a path component, `**` across them,
 `{a,b}` one of the names; the `*` and `**` of the target take what the pattern's matched, in order, and `@2`
 takes the second one. A target that ends with `/` keeps the file's name. Headers become .hpp, and the name of
 a test ends with _test. What stands before a pattern says that its files leave the tree:
@@ -104,7 +104,7 @@ class Plan:
         extension = CPP.search(path)
         stem = path[: extension.start()] if extension else path
         for rule in reversed(self.rules):
-            target = rule.apply(stem)
+            target = rule.apply(path if CPP.search(rule.pattern) else stem)
             if target is not None:
                 break
         else:
@@ -154,7 +154,7 @@ class Plan:
         for path, target in self.moves.items():
             if path not in self.gone:
                 owners[target].append(path)
-                if CPP.search(path):
+                if CPP.search(path) and not CPP.search(self.decided[path]):
                     stems[CPP.sub("", path)].add(CPP.sub("", target))
         for target, paths in sorted(owners.items()):
             if len(paths) > 1:

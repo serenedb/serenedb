@@ -9,7 +9,7 @@ General code, which would be as useful in another program. Code that only one ot
 | `compression` | compression without a file format around it: bit packing, FSST, LZ4 |
 | `containers` | maps, sets, lists, caches and buffers the standard library doesn't have |
 | `debug` | assertions, and faults the tests switch on |
-| `distance` | distances between vectors of numbers |
+| `distance` | how far apart two vectors of numbers or two strings are |
 | `error` | errors: the exceptions, PostgreSQL's error codes, and the place in the query |
 | `geo` | shapes on the globe: GeoJSON, WKB and their encoding |
 | `geo/s2` | shapes the S2 library doesn't have |

@@ -1223,11 +1223,18 @@ std::unique_ptr<Expression> BindCopyTimeFormat(ClientContext &context, std::uniq
 	if (format.empty()) {
 		return nullptr;
 	}
+	FunctionBinder binder(context);
 	std::vector<std::unique_ptr<Expression>> children;
 	children.reserve(2);
+	if ((id == LogicalTypeId::TIMESTAMP_TZ || id == LogicalTypeId::TIMESTAMP_TZ_NS) && format == ISO_TIMESTAMP_FORMAT) {
+		children.push_back(std::make_unique<BoundConstantExpression>(Value("UTC")));
+		children.push_back(std::move(expr));
+		expr = binder.BindScalarFunction(Identifier::DefaultSchema(), "timezone", std::move(children));
+		children.clear();
+	}
 	children.push_back(std::move(expr));
 	children.push_back(std::make_unique<BoundConstantExpression>(Value(format)));
-	return FunctionBinder(context).BindScalarFunction(Identifier::DefaultSchema(), "strftime", std::move(children));
+	return binder.BindScalarFunction(Identifier::DefaultSchema(), "strftime", std::move(children));
 }
 
 } // namespace duckdb

@@ -255,3 +255,14 @@ CREATE OR REPLACE FUNCTION sdb_docs.summary(doc_content TEXT) RETURNS TEXT LANGU
 ----
 db error: ERROR: permission denied to create "sdb_docs.summary"
 DETAIL: System catalog modifications are currently disallowed.
+
+
+# Every sdb_ function of the metadata functions page is a function object.
+connection docs database=postgres
+query
+SELECT count(*) >= 30, bool_and(kind = 'function'), bool_and(summary IS NOT NULL),
+       count(*) FILTER (WHERE name IN ('sdb_tables', 'sdb_columns', 'sdb_settings')) = 3
+FROM sdb_docs.objects WHERE page = 'reference/system-catalogs/sdb-functions.md';
+----
+?column?	bool_and	bool_and	?column?
+t	t	t	t

@@ -10,6 +10,7 @@
 
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/common/enums/collation_type.hpp"
+#include "iresearch/planner/expression.hpp"
 
 namespace duckdb {
 struct MapCastInfo;

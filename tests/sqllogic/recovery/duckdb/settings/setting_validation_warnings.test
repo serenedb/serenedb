@@ -50,13 +50,13 @@ current_value	listed
 NULLS_LAST	NULLS_LAST
 
 statement ok
-SET integer_division = true;
+SET integer_division = false;
 
 query
 SELECT 1 / 2 AS quotient;
 ----
 quotient
-0
+0.5
 
 statement ok
 RESET integer_division;

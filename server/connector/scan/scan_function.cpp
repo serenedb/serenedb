@@ -320,8 +320,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
 
   ClassifyColumnstoreProjections(*state, bind_data);
   state->shape = DecideShape(*state, ss);
-  state->batched = ss.insertion_order && EmitsUnits(state->shape) &&
-                   input.partition_info &&
+  state->batched = EmitsUnits(state->shape) && input.partition_info &&
                    input.partition_info->RequiresBatchIndex() &&
                    !input.partition_info->any_batch_order;
 
@@ -613,10 +612,10 @@ duckdb::OperatorPartitionData IResearchGetPartitionData(
   duckdb::ClientContext&, duckdb::TableFunctionGetPartitionInput& input) {
   const auto& g = input.global_state->Cast<ScanGlobalState>();
   const auto& l = input.local_state->Cast<ScanLocalState>();
-  return duckdb::OperatorPartitionData{
-    EmitsUnits(g.shape) || input.partition_info.any_batch_order
-      ? l.batch
-      : uint64_t{g.units.Size()} + l.worker};
+  return duckdb::OperatorPartitionData{EmitsUnits(g.shape) ||
+                                           input.partition_info.any_batch_order
+                                         ? l.batch
+                                         : uint64_t{g.units.Size()} + l.worker};
 }
 
 double IResearchScanProgress(duckdb::ClientContext&,

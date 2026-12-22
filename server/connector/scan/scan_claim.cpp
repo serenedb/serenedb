@@ -76,9 +76,8 @@ irs::DocRange ScanGlobalState::RangeOf(const ScanUnit& unit) const noexcept {
 
 irs::doc_id_t ScanGlobalState::UnitSpan(const ScanUnit& unit) const noexcept {
   const auto& segment = segments[unit.seg];
-  if (unit.whole ||
-      (unit.rg_begin == 0 && !ClaimsSingleUnits() && !segment.skips &&
-       segment.groups.Count() <= fold_rgs)) {
+  if (unit.whole || (unit.rg_begin == 0 && !ClaimsSingleUnits() &&
+                     !segment.skips && segment.groups.Count() <= fold_rgs)) {
     return 0;
   }
   return static_cast<irs::doc_id_t>(rg_size);

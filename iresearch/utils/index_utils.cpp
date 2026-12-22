@@ -424,8 +424,7 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
 
     tier::CompactionCandidate best(eligible.begin());
 
-    for (auto i = eligible.begin(), end = eligible.end();
-         i != end; ++i) {
+    for (auto i = eligible.begin(), end = eligible.end(); i != end; ++i) {
       tier::CompactionCandidate candidate(i);
 
       while (candidate.segments.second != end &&

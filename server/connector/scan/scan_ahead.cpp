@@ -259,10 +259,10 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
       g.ahead_projections.push_back(field);
     }
   }
-  g.ahead_projected =
-    !g.ClaimsSingleUnits() &&
-    absl::c_none_of(g.col_filters,
-                    [](const auto& filter) { return filter.is_dynamic; });
+  g.ahead_projected = !g.ClaimsSingleUnits() &&
+                      absl::c_none_of(g.col_filters, [](const auto& filter) {
+                        return filter.is_dynamic;
+                      });
   g.ahead_bytes =
     std::clamp(kScanAhead / g.workers, kMinWorkerAhead, kMaxWorkerAhead);
   if (g.ahead_fields.empty()) {

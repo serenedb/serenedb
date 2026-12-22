@@ -308,8 +308,7 @@ std::vector<OrderedSinkRows::Run> OrderedSinkRows::CutRest() {
 
 bool OrderedSinkRows::WriteFull(duckdb::ClientContext& context,
                                 duckdb::idx_t minimum) {
-  const bool enough =
-    _memory.GetUnflushedMemory() >= _threads * _piece_bytes;
+  const bool enough = _memory.GetUnflushedMemory() >= _threads * _piece_bytes;
   return WriteReady(
     context, minimum,
     enough ? _piece_bytes : std::numeric_limits<uint64_t>::max());

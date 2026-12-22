@@ -203,26 +203,26 @@ std::vector<std::span<const irs::FieldPatch>> Folded(
 
 irs::CompactionPolicy AmongNeighbours(const irs::CompactionPolicy& policy,
                                       const StoreVersion& cold) {
-  return [&](irs::Compaction& candidates,
-             std::span<const irs::SegmentView> segments,
-             const irs::CompactingSegments& busy) {
-    SDB_ASSERT(segments.size() == cold.entries.size());
-    size_t begin = 0;
-    for (size_t g = 0; g <= cold.gaps.size() && candidates.empty(); ++g) {
-      const auto end = g < cold.gaps.size() ? cold.gaps[g] : segments.size();
-      if (begin == end) {
-        continue;
+  return
+    [&](irs::Compaction& candidates, std::span<const irs::SegmentView> segments,
+        const irs::CompactingSegments& busy) {
+      SDB_ASSERT(segments.size() == cold.entries.size());
+      size_t begin = 0;
+      for (size_t g = 0; g <= cold.gaps.size() && candidates.empty(); ++g) {
+        const auto end = g < cold.gaps.size() ? cold.gaps[g] : segments.size();
+        if (begin == end) {
+          continue;
+        }
+        policy(candidates, segments.subspan(begin, end - begin), busy);
+        const auto apart = absl::c_adjacent_find(
+          candidates,
+          [](const auto* lhs, const auto* rhs) { return lhs + 1 != rhs; });
+        if (apart != candidates.end()) {
+          candidates.erase(apart + 1, candidates.end());
+        }
+        begin = end;
       }
-      policy(candidates, segments.subspan(begin, end - begin), busy);
-      const auto apart = absl::c_adjacent_find(
-        candidates,
-        [](const auto* lhs, const auto* rhs) { return lhs + 1 != rhs; });
-      if (apart != candidates.end()) {
-        candidates.erase(apart + 1, candidates.end());
-      }
-      begin = end;
-    }
-  };
+    };
 }
 
 std::vector<std::vector<uint64_t>> MergeBuckets(const StoreVersion& state,

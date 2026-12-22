@@ -367,9 +367,9 @@ class PositionsReplay {
     duckdb::BinaryDeserializer object{stream};
     object.Begin();
     auto& context = *_connection.context;
-    sdb::search::ReplayStoreDelta(
-      context, &_replay, &duckdb::Catalog::GetSystemCatalog(context), object,
-      stream, irs::BuildVersions().written);
+    sdb::search::ReplayStoreDelta(context, &_replay,
+                                  &duckdb::Catalog::GetSystemCatalog(context),
+                                  object, stream, irs::BuildVersions().written);
     object.End();
   }
 
@@ -440,8 +440,8 @@ TEST(SearchLogEntry, ReplayRefusesSegmentsWithoutTheirPositions) {
   const uint64_t sizes[] = {50};
   const uint64_t positions[] = {0, 5};
   const std::span<const uint64_t> listed{positions};
-  EXPECT_EQ("", Refusal(AddRecord(irs::kSegFile, sizes, listed.first(1)),
-                        written));
+  EXPECT_EQ("",
+            Refusal(AddRecord(irs::kSegFile, sizes, listed.first(1)), written));
   EXPECT_EQ("search WAL: segments without their positions",
             Refusal(AddRecord(irs::kSegFile, sizes, listed), written));
 }

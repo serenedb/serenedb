@@ -442,10 +442,9 @@ RowPlaces PlaceRows(const StoreVersion& state, const StoreCommit& commit) {
   RowPlaces places{
     .segments = state.memory_end,
     .piece = state.memory_end,
-    .insertion_order =
-      state.insertion_order ||
-      (commit.insertion_order &&
-       (commit.piece.segment || !commit.segments.empty())),
+    .insertion_order = state.insertion_order ||
+                       (commit.insertion_order &&
+                        (commit.piece.segment || !commit.segments.empty())),
   };
   if (!places.insertion_order) {
     return places;

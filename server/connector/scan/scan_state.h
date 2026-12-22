@@ -182,8 +182,9 @@ class ScanUnits {
   }
   uint32_t Claimed() const noexcept {
     const auto next = _next.load(std::memory_order_relaxed);
-    return _slices.empty() ? std::min(next, _size)
-                           : _slices[std::min<size_t>(next, _slices.size() - 1)];
+    return _slices.empty()
+             ? std::min(next, _size)
+             : _slices[std::min<size_t>(next, _slices.size() - 1)];
   }
   Range SliceOf(uint32_t slice) const noexcept {
     return slice + 1 < _slices.size()

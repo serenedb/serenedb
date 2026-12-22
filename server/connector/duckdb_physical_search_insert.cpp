@@ -131,10 +131,9 @@ void CountRows(const SearchInsertGlobalState& gstate,
     // The chunk is the whole row in table-column order -- the defaults and the
     // STORED generated columns were resolved into the plan below this sink --
     // which is exactly what RETURNING projects over.
-    lstate.returned->Append(chunk,
-                            gstate.ordered
-                              ? lstate.partition_info.batch_index.GetIndex()
-                              : lstate.thread);
+    lstate.returned->Append(
+      chunk, gstate.ordered ? lstate.partition_info.batch_index.GetIndex()
+                            : lstate.thread);
   }
   lstate.insert_count += chunk.size();
 }
@@ -251,8 +250,9 @@ void SereneDBSearchInsert::InitLocalState(duckdb::ClientContext& context,
                                           duckdb::LocalSinkState& state) const {
   if (_return_chunk) {
     auto& lstate = state.Cast<SearchInsertLocalState>();
-    lstate.thread = sink_state->Cast<SearchInsertGlobalState>()
-                      .threads.fetch_add(1, std::memory_order_relaxed);
+    lstate.thread =
+      sink_state->Cast<SearchInsertGlobalState>().threads.fetch_add(
+        1, std::memory_order_relaxed);
     lstate.returned.emplace(
       context, GetTypes(),
       duckdb::ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR);

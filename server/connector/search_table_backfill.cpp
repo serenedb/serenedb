@@ -846,9 +846,9 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
       if (slice->work.pieces.empty() && slice->work.kept.empty()) {
         continue;
       }
-      executor.ScheduleTask(std::make_unique<FeedSliceTask>(
-        executor, context, target, *slice, keep.part, insertion_order,
-        progress));
+      executor.ScheduleTask(
+        std::make_unique<FeedSliceTask>(executor, context, target, *slice,
+                                        keep.part, insertion_order, progress));
     }
     executor.WorkOnTasks();
   }

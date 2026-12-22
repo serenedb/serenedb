@@ -174,9 +174,13 @@ public:
 	void BeginFromItem() {
 		from_item_counter++;
 	}
+	bool CaseSensitiveColumns() const {
+		return case_sensitive_columns;
+	}
 
 private:
 	Binder &binder;
+	bool case_sensitive_columns;
 	//! The list of bindings in insertion order
 	std::vector<std::unique_ptr<Binding>> bindings_list;
 	//! The FROM item each entry of bindings_list belongs to
@@ -184,7 +188,7 @@ private:
 	idx_t from_item_counter = 0;
 	//! The set of columns used in USING join conditions, in USING clause order
 	InsertionOrderPreservingMap<reference_set_t<UsingColumnSet>, Identifier> using_columns {
-	    IdentifierHashFunction(true), IdentifierEquality(true)};
+	    IdentifierHashFunction(case_sensitive_columns), IdentifierEquality(case_sensitive_columns)};
 	//! The set of CTE bindings
 	std::vector<std::unique_ptr<CTEBinding>> cte_bindings;
 };

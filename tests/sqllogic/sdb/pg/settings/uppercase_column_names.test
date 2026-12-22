@@ -1,0 +1,64 @@
+statement ok
+CREATE TABLE ucn_t (a INTEGER, "Mixed" INTEGER);
+
+statement ok
+INSERT INTO ucn_t VALUES (1, 2);
+
+statement ok
+CREATE VIEW ucn_v AS SELECT a AS "x" FROM ucn_t;
+
+statement ok
+SET preserve_identifier_case = 'uppercase';
+
+query
+SELECT a, mixed FROM "ucn_t";
+----
+a	Mixed
+1	2
+
+query
+SELECT x FROM "ucn_v";
+----
+x
+1
+
+query
+SELECT x FROM (SELECT 1 AS "x") s;
+----
+x
+1
+
+query
+WITH c AS (SELECT 1 AS "x") SELECT x FROM c;
+----
+x
+1
+
+query
+WITH RECURSIVE r AS (SELECT 1 AS "n" UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT n FROM r ORDER BY n;
+----
+n
+1
+2
+3
+
+query
+SELECT x FROM (SELECT 1 AS "x") l JOIN (SELECT 1 AS "x") r USING (x);
+----
+x
+1
+
+query
+SELECT count(*) * 0 AS zero FROM sdb_logs(denormalized_table = true);
+----
+ZERO
+0
+
+statement ok
+RESET preserve_identifier_case;
+
+statement ok
+DROP VIEW ucn_v;
+
+statement ok
+DROP TABLE ucn_t;

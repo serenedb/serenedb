@@ -4,6 +4,7 @@
 #include "iresearch/catalog/standard_entry.hpp"
 #include <utility>
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
@@ -23,7 +24,9 @@
 
 namespace duckdb {
 
-BindContext::BindContext(Binder &binder) : binder(binder) {
+BindContext::BindContext(Binder &binder)
+    : binder(binder), case_sensitive_columns(Settings::Get<PreserveIdentifierCaseSetting>(binder.context) !=
+                                             IdentifierCaseMode::UPPERCASE) {
 }
 
 std::string MinimumUniqueAlias(const BindingAlias &alias, const BindingAlias &other) {
@@ -740,7 +743,8 @@ TableBinding &BindContext::AddBaseTable(TableIndex index, const Identifier &alia
                                         const std::vector<LogicalType> &types, std::vector<ColumnIndex> &bound_column_ids,
                                         TableCatalogEntry &entry, virtual_column_map_t virtual_columns) {
 	auto binding = std::make_unique<TableBinding>(GetEntryAlias(binder.context, alias, &entry), types, names, bound_column_ids,
-	                                       &entry, index, std::move(virtual_columns));
+	                                       &entry, index, std::move(virtual_columns), std::vector<column_t>(),
+	                                       case_sensitive_columns);
 	auto &result = *binding;
 	AddBinding(std::move(binding));
 	return result;
@@ -761,7 +765,8 @@ void BindContext::AddTableFunction(TableIndex index, const Identifier &alias, co
                                    optional_ptr<StandardEntry> entry, virtual_column_map_t virtual_columns,
                                    std::vector<column_t> row_id_columns) {
 	auto binding = std::make_unique<TableBinding>(GetEntryAlias(binder.context, alias, entry), types, names, bound_column_ids,
-	                                       entry, index, std::move(virtual_columns), std::move(row_id_columns));
+	                                       entry, index, std::move(virtual_columns), std::move(row_id_columns),
+	                                       case_sensitive_columns);
 	if (entry && entry->type == CatalogType::TABLE_ENTRY) {
 		binding->checks = binder.ReadChecks(*entry, TableRefUse::READ, AclMode::NoRights);
 	}
@@ -786,7 +791,8 @@ void BindContext::AddSubquery(TableIndex index, const Identifier &alias, Subquer
 
 EntryBinding &BindContext::AddEntryBinding(TableIndex index, const Identifier &alias, const std::vector<Identifier> &names,
                                            const std::vector<LogicalType> &types, StandardEntry &entry) {
-	auto binding = std::make_unique<EntryBinding>(GetEntryAlias(binder.context, alias, &entry), types, names, index, entry);
+	auto binding = std::make_unique<EntryBinding>(GetEntryAlias(binder.context, alias, &entry), types, names, index, entry,
+	                                              case_sensitive_columns);
 	auto &result = *binding;
 	AddBinding(std::move(binding));
 	return result;
@@ -806,7 +812,8 @@ void BindContext::AddSubquery(TableIndex index, const Identifier &alias, TableFu
 
 void BindContext::AddGenericBinding(TableIndex index, const Identifier &alias, const std::vector<Identifier> &names,
                                     const std::vector<LogicalType> &types) {
-	AddBinding(std::make_unique<Binding>(BindingType::BASE, BindingAlias(alias), types, names, index));
+	AddBinding(
+	    std::make_unique<Binding>(BindingType::BASE, BindingAlias(alias), types, names, index, case_sensitive_columns));
 }
 
 optional_ptr<Binding> BindContext::GetBinding(TableIndex index) {
@@ -839,7 +846,7 @@ void BindContext::AddCTEBinding(std::unique_ptr<CTEBinding> binding) {
 
 void BindContext::AddCTEBinding(TableIndex index, BindingAlias alias_p, const std::vector<Identifier> &names,
                                 const std::vector<LogicalType> &types, CTEType cte_type) {
-	auto binding = std::make_unique<CTEBinding>(std::move(alias_p), types, names, index, cte_type);
+	auto binding = std::make_unique<CTEBinding>(std::move(alias_p), types, names, index, cte_type, case_sensitive_columns);
 	AddCTEBinding(std::move(binding));
 }
 

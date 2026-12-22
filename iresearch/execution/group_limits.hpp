@@ -73,7 +73,7 @@ class SelectedGroups {
                const std::vector<duckdb::idx_t>& filter,
                const duckdb::SelectionVector& sel, size_t count);
   size_t AddTo(duckdb::GroupedAggregateHashTable& table,
-               duckdb::DataChunk& groups, duckdb::Vector& hashes,
+               duckdb::DataChunk& groups, duckdb::Vector& selected_hashes,
                duckdb::DataChunk& payload,
                const std::vector<duckdb::idx_t>& filter,
                const duckdb::SelectionVector& sel, size_t count);

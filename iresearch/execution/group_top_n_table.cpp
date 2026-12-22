@@ -50,9 +50,7 @@ public:
 	          std::vector<std::unique_ptr<Vector>> &cast_vectors) const;
 
 private:
-	idx_t AddSample(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter, idx_t count, idx_t size);
-	void Add(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter, const SelectionVector &added,
-	         idx_t count);
+	void CreateSampled(const DataChunk &groups, idx_t count, idx_t size);
 	void AddNewGroups(idx_t created);
 	void DropDeadGroups();
 	void CollectRows();
@@ -70,8 +68,9 @@ private:
 	irs::GroupBoundFilter bound_filter;
 	SelectionVector sel {STANDARD_VECTOR_SIZE};
 	SelectionVector sample_sel {STANDARD_VECTOR_SIZE};
-	SelectionVector rest_sel {STANDARD_VECTOR_SIZE};
-	DataChunk rest;
+	SelectionVector created_sel {STANDARD_VECTOR_SIZE};
+	DataChunk sample;
+	Vector group_rows {LogicalType::POINTER};
 
 	std::unique_ptr<GroupedAggregateHashTable> table;
 	irs::SelectedGroups selected;
@@ -121,7 +120,7 @@ GroupTopNRun::GroupTopNRun(ClientContext &context_p, const GroupTopNTable &top_n
     : context(context_p), top_n(top_n_p), bound(gstate.bound), keyed_rows(gstate.keyed_rows),
       maximum_capacity(RunCapacity(gstate.RunGroups())), bound_filter(BufferAllocator::Get(context), bound),
       top(BufferAllocator::Get(context), keyed_rows, bound.limit, gstate.bound.boundary) {
-	rest.InitializeEmpty(top_n.group_types);
+	sample.InitializeEmpty(top_n.group_types);
 	new_groups.InitializeEmpty(top_n.group_types);
 	auto key_types = bound.keys.OrderTypes();
 	key_types.push_back(LogicalType::POINTER);
@@ -137,48 +136,35 @@ std::unique_ptr<GroupedAggregateHashTable> GroupTopNRun::CreateTable(idx_t capac
 void GroupTopNRun::Sink(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter) {
 	static constexpr idx_t SAMPLES_PER_GROUP = 4;
 	static constexpr idx_t SMALLEST_SAMPLE = 64;
-	static constexpr idx_t SMALLEST_REST = 3;
-	const auto sample =
-	    MaxValue(SAMPLES_PER_GROUP * MinValue<idx_t>(bound.limit, STANDARD_VECTOR_SIZE), SMALLEST_SAMPLE);
+	static constexpr idx_t ROWS_PER_SAMPLE = 4;
 	auto count = bound_filter.Select(groups, sel);
-	if (count >= (1 + SMALLEST_REST) * sample) {
-		count = AddSample(groups, payload, filter, count, sample);
-	}
-	Add(groups, payload, filter, sel, count);
-}
-
-idx_t GroupTopNRun::AddSample(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter,
-                              const idx_t count, const idx_t size) {
-	const auto step = count / size;
-	const auto is_whole = count == groups.size();
-	idx_t sampled = 0;
-	idx_t left = 0;
-	for (idx_t i = 0; i < count; i++) {
-		const auto row = is_whole ? i : sel.get_index(i);
-		const auto is_sampled = i % step == 0;
-		sample_sel.set_index(sampled, row);
-		rest_sel.set_index(left, row);
-		sampled += is_sampled;
-		left += !is_sampled;
-	}
-	Add(groups, payload, filter, sample_sel, sampled);
-	rest.Slice(groups, rest_sel, left);
-	const auto kept = bound_filter.Select(rest, sel);
-	for (idx_t i = 0; i < kept; i++) {
-		sel.set_index(i, rest_sel.get_index(kept == left ? i : sel.get_index(i)));
-	}
-	return kept;
-}
-
-void GroupTopNRun::Add(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter,
-                       const SelectionVector &added, const idx_t count) {
 	if (count == 0) {
 		return;
 	}
 	if (!table) {
 		table = CreateTable(RunCapacity(MinValue<idx_t>(bound.limit, STANDARD_VECTOR_SIZE)));
 	}
-	AddNewGroups(selected.AddTo(*table, groups, payload, filter, added, count));
+	const auto samples =
+	    MaxValue(SAMPLES_PER_GROUP * MinValue<idx_t>(bound.limit, STANDARD_VECTOR_SIZE), SMALLEST_SAMPLE);
+	if (count >= ROWS_PER_SAMPLE * samples) {
+		CreateSampled(groups, count, samples);
+		count = bound_filter.Select(groups, sel);
+		if (count == 0) {
+			return;
+		}
+	}
+	AddNewGroups(selected.AddTo(*table, groups, payload, filter, sel, count));
+}
+
+void GroupTopNRun::CreateSampled(const DataChunk &groups, const idx_t count, const idx_t size) {
+	const auto step = count / size;
+	const auto is_whole = count == groups.size();
+	idx_t sampled = 0;
+	for (idx_t i = 0; i < count; i += step) {
+		sample_sel.set_index(sampled++, is_whole ? i : sel.get_index(i));
+	}
+	sample.Slice(groups, sample_sel, sampled);
+	AddNewGroups(table->FindOrCreateGroups(sample, group_rows, created_sel));
 }
 
 void GroupTopNRun::AddNewGroups(const idx_t created) {
@@ -233,8 +219,6 @@ void GroupTopNRun::Merge(GroupTopNRun &other) {
 	DataChunk groups;
 	groups.Initialize(BufferAllocator::Get(context), top_n.group_types);
 	AggregateHTLookupState lookup_state;
-	Vector targets(LogicalType::POINTER);
-	SelectionVector created_sel(STANDARD_VECTOR_SIZE);
 	for (idx_t begin = 0; begin < other.rows.size(); begin += STANDARD_VECTOR_SIZE) {
 		const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, other.rows.size() - begin);
 		Vector sources(LogicalType::POINTER, data_ptr_cast(other.rows.data() + begin), count);
@@ -248,9 +232,9 @@ void GroupTopNRun::Merge(GroupTopNRun &other) {
 			sources.Slice(sel, kept);
 			sources.Flatten();
 		}
-		const auto created = table->FindOrCreateGroups(groups, targets, created_sel);
+		const auto created = table->FindOrCreateGroups(groups, group_rows, created_sel);
 		RowOperationsState row_state(*table->GetAggregateAllocator());
-		RowOperations::CombineStates(row_state, *table->GetLayoutPtr(), sources, targets);
+		RowOperations::CombineStates(row_state, *table->GetLayoutPtr(), sources, group_rows);
 		AddNewGroups(created);
 	}
 	table->AdoptAllocators(*other.table);

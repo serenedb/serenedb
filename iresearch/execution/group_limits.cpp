@@ -121,16 +121,16 @@ size_t SelectedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
 }
 
 size_t SelectedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
-                             duckdb::DataChunk& groups, duckdb::Vector& hashes,
+                             duckdb::DataChunk& groups,
+                             duckdb::Vector& selected_hashes,
                              duckdb::DataChunk& payload,
                              const std::vector<duckdb::idx_t>& filter,
                              const duckdb::SelectionVector& sel, size_t count) {
   if (count == groups.size()) {
-    return table.AddChunk(groups, hashes, payload, filter);
+    return table.AddChunk(groups, selected_hashes, payload, filter);
   }
   Slice(groups, payload, sel, count);
-  duckdb::Vector selected{hashes, sel, count};
-  return table.AddChunk(_groups, selected, _payload, filter);
+  return table.AddChunk(_groups, selected_hashes, _payload, filter);
 }
 
 BoundedGroups::BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
@@ -249,10 +249,17 @@ bool FirstGroupsOnly::AddTo(duckdb::GroupedAggregateHashTable& table,
                             const std::vector<duckdb::idx_t>& filter) {
   groups.Hash(_hashes);
   _hashes.Flatten();
-  const size_t count = _first.Select(
-    {FlatVector::GetData<duckdb::hash_t>(_hashes), groups.size()}, _sel);
+  const std::span hashes{FlatVector::GetDataMutable<duckdb::hash_t>(_hashes),
+                         groups.size()};
+  const size_t count = _first.Select(hashes, _sel);
   if (count == 0) {
     return false;
+  }
+  if (count != hashes.size()) {
+    for (size_t i = 0; i < count; ++i) {
+      hashes[i] = hashes[_sel.get_index(i)];
+    }
+    FlatVector::SetSize(_hashes, count);
   }
   _selected.AddTo(table, groups, _hashes, payload, filter, _sel, count);
   return true;

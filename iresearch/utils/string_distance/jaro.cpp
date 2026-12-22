@@ -161,11 +161,11 @@ IRS_FORCE_INLINE void ScoreLanes(const LaneGroup& group,
 template<JaroMetric kMetric>
 class JaroPair {
  public:
-  explicit JaroPair(const DistanceContext& context)
+  explicit JaroPair(duckdb::ClientContext* context)
     : _budget{context},
-      _positions{context.allocator, context.allocator, context.allocator},
-      _units{context.allocator},
-      _matches{context.allocator} {}
+      _positions{context, context, context},
+      _units{context},
+      _matches{context} {}
 
   InterruptBudget& Budget() noexcept { return _budget; }
 
@@ -279,7 +279,7 @@ class JaroKernel {
   static constexpr size_t kMaxUnits = kWordBits;
 
   JaroKernel(TextUnit unit, const double* cutoffs, double* out,
-             const DistanceContext& context)
+             duckdb::ClientContext* context)
     : _unit{unit},
       _cutoffs{cutoffs},
       _out{out},
@@ -333,8 +333,7 @@ class JaroKernel {
 double JaroSimilarity(JaroMetric metric, TextUnit unit, std::string_view a,
                       std::string_view b) {
   return Resolve(metric, [&]<JaroMetric kMetric> {
-    const auto context = string_distance::UncheckedContext();
-    return string_distance::JaroPair<kMetric>{context}.Run(unit, a, b, 0);
+    return string_distance::JaroPair<kMetric>{nullptr}.Run(unit, a, b, 0);
   });
 }
 

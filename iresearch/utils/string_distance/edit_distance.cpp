@@ -523,12 +523,12 @@ struct UnitLanesAxis : Axis<size_t{8}, size_t{16}, size_t{32}, size_t{64}> {
 template<typename Core>
 class PairRun {
  public:
-  explicit PairRun(const DistanceContext& context)
+  explicit PairRun(duckdb::ClientContext* context)
     : _budget{context},
-      _states_buffer{context.allocator},
-      _reached{context.allocator},
-      _rows{context.allocator, context.allocator, context.allocator},
-      _units{context.allocator} {}
+      _states_buffer{context},
+      _reached{context},
+      _rows{context, context, context},
+      _units{context} {}
 
   static size_t HeadUnits(uint64_t limit) noexcept {
     return kBlock + 2 * limit;
@@ -910,7 +910,7 @@ class EditKernel {
   static constexpr size_t kMaxUnits = std::numeric_limits<uint32_t>::max();
 
   EditKernel(TextUnit unit, const uint64_t* limits, int64_t* out,
-             const DistanceContext& context)
+             duckdb::ClientContext* context)
     : _unit{unit}, _limits{limits}, _out{out}, _pair{context} {}
 
   bool IsLimited() const noexcept { return _limits; }
@@ -1033,8 +1033,7 @@ class EditKernel {
 uint64_t EditDistance(EditMetric metric, TextUnit unit, std::string_view a,
                       std::string_view b) {
   return string_distance::WithCore(metric, [&]<typename Core> {
-    const auto context = string_distance::UncheckedContext();
-    return string_distance::PairRun<Core>{context}.Run(
+    return string_distance::PairRun<Core>{nullptr}.Run(
       unit, a, b, string_distance::kNoLimit);
   });
 }

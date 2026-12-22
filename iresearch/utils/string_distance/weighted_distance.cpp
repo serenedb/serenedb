@@ -124,12 +124,12 @@ IRS_FORCE_INLINE void FillLanes(const LanePatterns& pattern, LaneGroup& group,
 
 class WeightedPair {
  public:
-  WeightedPair(const SymmetricCosts& costs, const DistanceContext& context)
+  WeightedPair(const SymmetricCosts& costs, duckdb::ClientContext* context)
     : _costs{costs},
       _budget{context},
-      _units{context.allocator},
-      _cells{context.allocator},
-      _reversed{context.allocator} {}
+      _units{context},
+      _cells{context},
+      _reversed{context} {}
 
   InterruptBudget& Budget() noexcept { return _budget; }
 
@@ -218,7 +218,7 @@ class WeightedKernel {
   static constexpr size_t kMaxUnits = kWordBits;
 
   WeightedKernel(TextUnit unit, const SymmetricCosts& costs, int64_t* out,
-                 const DistanceContext& context)
+                 duckdb::ClientContext* context)
     : _unit{unit},
       _costs{costs},
       _out{out},

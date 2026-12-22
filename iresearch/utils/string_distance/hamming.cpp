@@ -89,8 +89,8 @@ IRS_FORCE_INLINE Comparison Compare(const Unit* IRS_RESTRICT a,
 template<typename Unit>
 class DecodedPairs {
  public:
-  explicit DecodedPairs(duckdb::Allocator& allocator) noexcept
-    : _buffers{allocator} {}
+  explicit DecodedPairs(duckdb::ClientContext* context) noexcept
+    : _buffers{context} {}
 
   IRS_FORCE_INLINE bool Count(std::string_view a, bool constant,
                               std::string_view b, int64_t& different) {
@@ -121,8 +121,8 @@ class DecodedPairs {
 IRS_FORCE_INLINE inline void CompareRows(const DistanceBatch& batch,
                                          int64_t* out) {
   const auto [unit, a, b, rows, count, context] = ConstantFirst(batch);
-  DecodedPairs<char16_t> short_units{context.allocator};
-  DecodedPairs<char32_t> long_units{context.allocator};
+  DecodedPairs<char16_t> short_units{context};
+  DecodedPairs<char32_t> long_units{context};
   InterruptBudget budget{context};
   for (size_t i = 0; i < count; ++i) {
     const size_t at = rows ? rows[i] : i;

@@ -20,14 +20,12 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
 
-#include "iresearch/common/allocator.hpp"
 #include "iresearch/common/types/string_type.hpp"
+#include "iresearch/main/client_context.hpp"
 
 namespace irs {
 
@@ -41,11 +39,6 @@ enum class EditMetric : uint8_t {
   DamerauLevenshtein,
   OptimalAlignment,
   Indel,
-};
-
-struct DistanceContext {
-  absl::FunctionRef<void()> check_interrupt;
-  duckdb::Allocator& allocator;
 };
 
 struct StringArgument {
@@ -64,7 +57,7 @@ struct DistanceBatch {
   StringArgument b;
   const uint32_t* rows;
   size_t count;
-  const DistanceContext& context;
+  duckdb::ClientContext* context;
 };
 
 uint64_t EditDistance(EditMetric metric, TextUnit unit, std::string_view a,

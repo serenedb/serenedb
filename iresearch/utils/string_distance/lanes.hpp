@@ -35,6 +35,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
@@ -62,21 +63,23 @@ inline DistanceBatch ConstantFirst(DistanceBatch batch) noexcept {
 
 class InterruptBudget {
  public:
-  explicit InterruptBudget(const DistanceContext& context) noexcept
+  explicit InterruptBudget(duckdb::ClientContext* context) noexcept
     : _context{context} {}
 
   IRS_FORCE_INLINE void Spend(size_t words) {
     _spent += words;
     if (_spent >= kWordsPerCheck) [[unlikely]] {
       _spent = 0;
-      _context.check_interrupt();
+      if (_context) {
+        _context->InterruptCheck();
+      }
     }
   }
 
  private:
   static constexpr size_t kWordsPerCheck = size_t{1} << 21;
 
-  const DistanceContext& _context;
+  duckdb::ClientContext* _context;
   size_t _spent = 0;
 };
 
@@ -480,9 +483,7 @@ template<typename Kernel>
 class LaneRun {
  public:
   LaneRun(Kernel& kernel, const DistanceBatch& batch)
-    : _kernel{kernel},
-      _batch{ConstantFirst(batch)},
-      _heads{batch.context.allocator} {
+    : _kernel{kernel}, _batch{ConstantFirst(batch)}, _heads{batch.context} {
     if (Kernel::kSharesPattern && _batch.a.constant) {
       PrepareConstant(_batch.a[0].AsView());
     }

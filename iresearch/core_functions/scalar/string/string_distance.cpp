@@ -24,7 +24,6 @@
 #include <array>
 #include <limits>
 
-#include "iresearch/common/allocator.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/vector_operations/binary_executor.hpp"
@@ -90,12 +89,6 @@ void WithBatch(DataChunk& args, ExpressionState& state, Vector& result,
       .constant = args.data[i].GetVectorType() == VectorType::CONSTANT_VECTOR,
     };
   };
-  const auto check_interrupt = [&] { state.InterruptCheck(); };
-  const irs::DistanceContext context{
-    .check_interrupt = check_interrupt,
-    .allocator = state.HasContext() ? BufferAllocator::Get(state.GetContext())
-                                    : Allocator::DefaultAllocator(),
-  };
   const irs::DistanceBatch batch{
     .unit = args.data[0].GetType().id() == LogicalTypeId::BLOB
               ? irs::TextUnit::Byte
@@ -104,7 +97,7 @@ void WithBatch(DataChunk& args, ExpressionState& state, Vector& result,
     .b = text(1),
     .rows = nulls ? valid_rows.data() : nullptr,
     .count = valid_count,
-    .context = context,
+    .context = state.HasContext() ? &state.GetContext() : nullptr,
   };
   compute(batch, arguments);
 }

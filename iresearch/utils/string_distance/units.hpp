@@ -35,6 +35,7 @@
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/bit_utils.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/cpu_features.hpp"
@@ -51,19 +52,10 @@ inline constexpr uint8_t kNonAscii = 0x80;
 inline constexpr size_t kDecodeWindow = 8;
 inline constexpr size_t kDecodeMargin = 32;
 
-inline constexpr auto kNoInterrupt = [] {};
-
-inline DistanceContext UncheckedContext() {
-  return {
-    .check_interrupt = kNoInterrupt,
-    .allocator = duckdb::Allocator::DefaultAllocator(),
-  };
-}
-
 class TrackedBuffer {
  public:
-  explicit TrackedBuffer(duckdb::Allocator& allocator) noexcept
-    : _allocator{allocator} {}
+  explicit TrackedBuffer(duckdb::ClientContext* context) noexcept
+    : _context{context} {}
 
   template<typename T>
   T* Reserve(size_t count) {
@@ -76,7 +68,9 @@ class TrackedBuffer {
       return reinterpret_cast<T*>(_small.data());
     }
     if (_large.GetSize() < bytes) {
-      _large = _allocator.Allocate(bytes);
+      auto& allocator = _context ? duckdb::BufferAllocator::Get(*_context)
+                                 : duckdb::Allocator::DefaultAllocator();
+      _large = allocator.Allocate(bytes);
     }
     return reinterpret_cast<T*>(_large.get());
   }
@@ -84,7 +78,7 @@ class TrackedBuffer {
  private:
   static constexpr size_t kUntrackedBytes = size_t{64} << 10;
 
-  duckdb::Allocator& _allocator;
+  duckdb::ClientContext* _context;
   ScratchVector<uint64_t> _small;
   duckdb::AllocatedData _large;
 };
@@ -334,8 +328,8 @@ struct UnitBuffers {
   TrackedBuffer a;
   TrackedBuffer b;
 
-  explicit UnitBuffers(duckdb::Allocator& allocator) noexcept
-    : a{allocator}, b{allocator} {}
+  explicit UnitBuffers(duckdb::ClientContext* context) noexcept
+    : a{context}, b{context} {}
 };
 
 template<typename F>

@@ -21,7 +21,6 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
-#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/utils/string_distance.hpp>
 #include <random>
@@ -97,10 +96,6 @@ void Run(benchmark::State& state, Compute&& compute) {
                         static_cast<size_t>(state.range(1)),
                         static_cast<size_t>(state.range(2))};
   const bool constant = state.range(3) != 0;
-  const auto no_interrupt = [] {};
-  const irs::DistanceContext context{
-    .check_interrupt = no_interrupt,
-    .allocator = duckdb::Allocator::DefaultAllocator()};
   const irs::DistanceBatch batch{
     .unit = irs::TextUnit::Character,
     .a = {.data = columns.a.data(),
@@ -109,7 +104,7 @@ void Run(benchmark::State& state, Compute&& compute) {
     .b = {.data = columns.b.data(), .sel = nullptr, .constant = false},
     .rows = nullptr,
     .count = columns.b.size(),
-    .context = context};
+    .context = nullptr};
   for (auto _ : state) {
     compute(batch);
   }

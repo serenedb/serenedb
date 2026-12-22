@@ -29,7 +29,7 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/common/allocator.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/utils/string_distance/units.hpp"
 
 namespace irs::string_distance {
@@ -72,8 +72,8 @@ class UnitSlots {
 template<typename Unit>
 class UnitPositions {
  public:
-  explicit UnitPositions(duckdb::Allocator& allocator)
-    : _next_buffer{allocator} {}
+  explicit UnitPositions(duckdb::ClientContext* context)
+    : _next_buffer{context} {}
 
   void Build(std::span<const Unit> pattern) {
     _slots.Cover(pattern);
@@ -118,8 +118,8 @@ class MatchRows {
   static constexpr size_t kScratchRows = 16;
   static constexpr size_t kPadWords = kScratchRows + 1;
 
-  explicit MatchRows(duckdb::Allocator& allocator)
-    : _next_buffer{allocator}, _word_buffer{allocator} {}
+  explicit MatchRows(duckdb::ClientContext* context)
+    : _next_buffer{context}, _word_buffer{context} {}
 
   void Build(std::span<const Unit> pattern) {
     _pattern = pattern;

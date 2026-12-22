@@ -89,7 +89,7 @@ IRS_FORCE_INLINE double Overlap(const Set& a, const Set& b) noexcept {
 
 class CharacterSets {
  public:
-  explicit CharacterSets(duckdb::Allocator& allocator) : _buffer{allocator} {}
+  explicit CharacterSets(duckdb::ClientContext* context) : _buffer{context} {}
 
   void SetFirst(std::string_view text) {
     ++_first;
@@ -141,7 +141,7 @@ class CharacterSets {
 template<TextUnit kUnit>
 IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, double* out) {
   const auto [unit, a, b, rows, count, context] = ConstantFirst(batch);
-  CharacterSets characters{context.allocator};
+  CharacterSets characters{context};
   InterruptBudget budget{context};
   ByteSet<kUnit> bytes;
   bool narrow = false;

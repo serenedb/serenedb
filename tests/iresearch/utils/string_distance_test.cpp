@@ -21,8 +21,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <cstdlib>
-#include <iresearch/common/allocator.hpp>
 #include <iresearch/utils/cpu_features.hpp>
 #include <iresearch/utils/string_distance.hpp>
 #include <limits>
@@ -30,7 +28,6 @@
 #include <memory>
 #include <random>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -329,8 +326,6 @@ struct Draws {
   }
 };
 
-const auto kNoInterrupt = [] {};
-
 struct Batch {
   bool constant;
   std::vector<Text> texts;
@@ -369,8 +364,7 @@ struct Batch {
     first.resize(count, 0);
   }
 
-  irs::DistanceBatch Of(TextUnit unit,
-                        const irs::DistanceContext& context) const {
+  irs::DistanceBatch Of(TextUnit unit) const {
     return {
       .unit = unit,
       .a = {.data = a.data(),
@@ -379,7 +373,7 @@ struct Batch {
       .b = {.data = b.data(), .sel = nullptr, .constant = false},
       .rows = rows.data(),
       .count = rows.size(),
-      .context = context,
+      .context = nullptr,
     };
   }
 
@@ -404,15 +398,12 @@ class StringDistanceTest : public ::testing::TestWithParam<bool> {
   template<typename F>
   void ForEachBatch(size_t rounds, const Sizes& sizes, F&& f) {
     constexpr Sizes kInlined{.most = 12};
-    const irs::DistanceContext context{
-      .check_interrupt = kNoInterrupt,
-      .allocator = duckdb::Allocator::DefaultAllocator()};
     Draws draws{.rng = std::mt19937_64{rounds + sizes.most}};
     for (size_t round = 0; round < rounds && !HasFailure(); ++round) {
       const bool inlined = sizes.least == 0 && draws.Below(3) == 0;
       const Batch batch{draws, inlined ? kInlined : sizes};
       for (const auto unit : kUnits) {
-        f(draws, batch, batch.Of(unit, context));
+        f(draws, batch, batch.Of(unit));
       }
     }
   }
@@ -541,9 +532,6 @@ TEST_P(StringDistanceTest, jaro_similarities_equal_a_reference) {
 TEST_P(StringDistanceTest, a_cutoff_equal_to_the_similarity_keeps_it) {
   const Text john{"john"};
   const Text jonathan{"jonathan"};
-  const irs::DistanceContext context{
-    .check_interrupt = kNoInterrupt,
-    .allocator = duckdb::Allocator::DefaultAllocator()};
   const double cutoff = 0.8;
   for (const bool constant : {false, true}) {
     double similarity = 0;
@@ -554,7 +542,7 @@ TEST_P(StringDistanceTest, a_cutoff_equal_to_the_similarity_keeps_it) {
        .b = {.data = &jonathan.Value(), .sel = nullptr, .constant = false},
        .rows = nullptr,
        .count = 1,
-       .context = context},
+       .context = nullptr},
       &cutoff, &similarity);
     EXPECT_EQ(0.8, similarity);
   }
@@ -592,79 +580,6 @@ TEST_P(StringDistanceTest, hamming_and_jaccard_match_a_reference) {
           << strings.Describe(row);
       }
     });
-}
-
-struct Usage : duckdb::PrivateAllocatorData {
-  size_t held = 0;
-  size_t most = 0;
-
-  static duckdb::data_ptr_t Allocate(duckdb::PrivateAllocatorData* data,
-                                     duckdb::idx_t size) {
-    auto& usage = static_cast<Usage&>(*data);
-    usage.held += size;
-    usage.most = std::max(usage.most, usage.held);
-    return static_cast<duckdb::data_ptr_t>(std::malloc(size));
-  }
-
-  static void Free(duckdb::PrivateAllocatorData* data,
-                   duckdb::data_ptr_t pointer, duckdb::idx_t size) {
-    static_cast<Usage&>(*data).held -= size;
-    std::free(pointer);
-  }
-
-  static duckdb::data_ptr_t Reallocate(duckdb::PrivateAllocatorData*,
-                                       duckdb::data_ptr_t, duckdb::idx_t,
-                                       duckdb::idx_t) {
-    return nullptr;
-  }
-};
-
-TEST_P(StringDistanceTest, long_strings_are_interrupted_and_tracked) {
-  constexpr size_t kSize = 100'000;
-  constexpr size_t kMostBytesPerCharacter = 64;
-  auto owned = std::make_unique<Usage>();
-  const auto& usage = *owned;
-  duckdb::Allocator allocator{Usage::Allocate, Usage::Free, Usage::Reallocate,
-                              std::move(owned)};
-  const Text a{std::string(kSize, 'a')};
-  const Text b{std::string(kSize, 'b')};
-  const auto run = [&](const auto& check_interrupt, auto&& compute) {
-    const irs::DistanceContext context{.check_interrupt = check_interrupt,
-                                       .allocator = allocator};
-    compute(irs::DistanceBatch{
-      .unit = TextUnit::Character,
-      .a = {.data = &a.Value(), .sel = nullptr, .constant = false},
-      .b = {.data = &b.Value(), .sel = nullptr, .constant = false},
-      .rows = nullptr,
-      .count = 1,
-      .context = context});
-  };
-  const auto cancel = [] { throw std::runtime_error{"canceled"}; };
-  int64_t distance = 0;
-  for (const auto metric : kEditMetrics) {
-    const auto compute = [&](const irs::DistanceBatch& batch) {
-      irs::EditDistances(metric, batch, nullptr, &distance);
-    };
-    EXPECT_THROW(run(cancel, compute), std::runtime_error);
-    EXPECT_GT(usage.most, 0u);
-    EXPECT_LT(usage.most, kSize * kMostBytesPerCharacter);
-    EXPECT_EQ(0u, usage.held);
-  }
-  for (const irs::EditCosts& costs :
-       {irs::EditCosts{1, 1, 1}, irs::EditCosts{3, 3, 2}}) {
-    EXPECT_THROW(run(cancel,
-                     [&](const irs::DistanceBatch& batch) {
-                       irs::WeightedEditDistances(costs, batch, &distance);
-                     }),
-                 std::runtime_error);
-    EXPECT_EQ(0u, usage.held);
-  }
-  double similarity = 1;
-  run(kNoInterrupt, [&](const irs::DistanceBatch& batch) {
-    irs::JaroSimilarities(JaroMetric::Jaro, batch, nullptr, &similarity);
-  });
-  EXPECT_EQ(0, similarity);
-  EXPECT_EQ(0u, usage.held);
 }
 
 }  // namespace

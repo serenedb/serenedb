@@ -70,6 +70,7 @@ class TermReaderImpl final : public TermReader {
   void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final;
   bool CoverRange(bytes_view from, bytes_view to,
                   TermVisitor visit) const final;
+  void VisitRecords(RecordVisitor visit) const final;
 
   bool Prefetch(bytes_view term) const final;
   PostingsHandles Handles() const noexcept final;

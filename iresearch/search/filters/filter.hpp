@@ -258,6 +258,8 @@ class Filter {
 
   virtual TermIterator::ptr CompileTermIterator(const TermReader& reader) const;
 
+  virtual uint64_t TermsToRead(const TermReader& reader) const;
+
   virtual void AccountTerms(const SegmentView&, TermBudget&) const {}
 
   static Filter::ptr empty();

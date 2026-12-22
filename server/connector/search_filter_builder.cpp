@@ -531,7 +531,7 @@ void CollectNullableMarkers(const FilterContext& ctx,
     }
     return;
   }
-  if (SearchColumnInfo text; FoldJsonText(ctx, expr, text)) {
+  if (SearchColumnInfo text; FoldJsonText(ctx.column_getter, expr, text)) {
     markers.push_back(NullMarkerOf(text));
     return;
   }
@@ -1005,7 +1005,7 @@ absl::Status FromIsNull(BoolTarget filter, const FilterContext& ctx,
   const auto& operand = *op_expr.GetChildren()[0];
   const auto* column_info = FindColumnInfoForExpr(ctx, operand);
   SearchColumnInfo text;
-  if (!column_info && FoldJsonPath(ctx, operand, text)) {
+  if (!column_info && FoldJsonPath(ctx.column_getter, operand, text)) {
     column_info = &text;
   }
   if (!column_info) {
@@ -1095,8 +1095,8 @@ absl::Status FromBinaryEq(BoolTarget filter, const FilterContext& ctx,
     column_info = FindKeyColumnInfo(ctx, left_expr);
   }
   const auto* const_val = TryGetConstant(right_expr);
-  if (SearchColumnInfo text;
-      !column_info && const_val && FoldJsonText(ctx, left_expr, text)) {
+  if (SearchColumnInfo text; !column_info && const_val &&
+                             FoldJsonText(ctx.column_getter, left_expr, text)) {
     return FromJsonText(filter, ctx, text, {&const_val, 1},
                         ctx.negated != not_equal);
   }
@@ -1361,7 +1361,7 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
     ReadConstants(std::span{op_expr.GetChildren()}.subspan(1), values);
   if (SearchColumnInfo text;
       !column_info && constants &&
-      FoldJsonText(ctx, *op_expr.GetChildren()[0], text)) {
+      FoldJsonText(ctx.column_getter, *op_expr.GetChildren()[0], text)) {
     return FromJsonText(filter, ctx, text, values, ctx.negated);
   }
   if (!column_info) {
@@ -1895,7 +1895,7 @@ absl::Status FromFunctionExpression(
       return FromStringPattern(filter, ctx, *column_info, pattern);
     }
     SearchColumnInfo text;
-    if (!FoldJsonText(ctx, *pattern.input, text)) {
+    if (!FoldJsonText(ctx.column_getter, *pattern.input, text)) {
       return absl::InvalidArgumentError(absl::StrCat(
         pattern.name, ": first arg is not a reference to an indexed column"));
     }
@@ -2558,18 +2558,21 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
                "(ts_phrase, ts_like, ...)."));
   }
   const auto* column_info = left_info ? left_info : right_info;
+  SearchColumnInfo text;
+  if (column_info
+        ? !column_info->path.empty() &&
+            column_info->logical_type == duckdb::LogicalType::VARCHAR
+        : FoldJsonPath(ctx.column_getter, UnwrapTSQueryCast(lhs), text) ||
+            FoldJsonPath(ctx.column_getter, UnwrapTSQueryCast(rhs), text)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("@@ searches the strings of an indexed JSON column, not the "
+              "text of a path"),
+      ERR_HINT("Write -> in place of ->> and #> in place of #>>, or index "
+               "the text as an expression, as in "
+               "USING inverted ((doc ->> 'key') dict)."));
+  }
   if (!column_info) {
-    if (SearchColumnInfo text;
-        FoldJsonPath(ctx, UnwrapTSQueryCast(lhs), text) ||
-        FoldJsonPath(ctx, UnwrapTSQueryCast(rhs), text)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("@@ searches the strings of an indexed JSON column, not the "
-                "text of a path"),
-        ERR_HINT("Write -> in place of ->> and #> in place of #>>, or index "
-                 "the text as an expression, as in "
-                 "USING inverted ((doc ->> 'key') dict)."));
-    }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("@@ requires an inverted-indexed column on one side"),
@@ -2967,10 +2970,11 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
     }
   }
   if (!info) {
-    if (SearchColumnInfo folded; FoldJsonPath(ctx, expr, folded)) {
+    if (SearchColumnInfo folded;
+        FoldJsonPath(ctx.column_getter, expr, folded)) {
       info = std::move(folded);
     } else if (unwrapped.expr != &expr &&
-               FoldJsonPath(ctx, *unwrapped.expr, folded)) {
+               FoldJsonPath(ctx.column_getter, *unwrapped.expr, folded)) {
       info = std::move(folded);
       matched_unwrapped = true;
     }
@@ -3775,7 +3779,7 @@ bool AddPatternCandidates(BoolTarget filter, const FilterContext& ctx,
   if (!ReadStringPattern(expr.Cast<duckdb::BoundFunctionExpression>(), pattern)
          .ok() ||
       !pattern.builtin || pattern.negated ||
-      !FoldJsonText(ctx, *pattern.input, text)) {
+      !FoldJsonText(ctx.column_getter, *pattern.input, text)) {
     return false;
   }
   auto condition = OpenScope();

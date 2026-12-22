@@ -76,8 +76,8 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
     SDB_ASSERT(recipe.segment != nullptr && recipe.field != nullptr);
     _provider.freq.value = _gather;
     const auto& field = recipe.field->meta();
-    auto score = irs::detail::PrepareScore(recipe.args, *recipe.segment, field,
-                                           _provider);
+    auto score =
+      irs::detail::PrepareScore(recipe.args, *recipe.segment, field, _provider);
     _norms = recipe.args.fetcher->Find(field.norm);
     return score;
   }

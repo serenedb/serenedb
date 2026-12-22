@@ -175,6 +175,10 @@ TermIterator::ptr ByPrefix::CompileTermIterator(
   return std::make_unique<ByPrefixIterator>(reader, options().term);
 }
 
+uint64_t ByPrefix::TermsToRead(const TermReader& reader) const {
+  return reader.CountTerms(options().term, UpperBoundOf(options().term));
+}
+
 void ByPrefix::AccountTerms(const SegmentView& segment,
                             TermBudget& budget) const {
   if (const auto* reader = Reader(segment)) {

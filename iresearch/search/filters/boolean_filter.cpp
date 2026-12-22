@@ -303,9 +303,7 @@ TermPredicate::ptr BooleanFilter::CompileTermPredicate() const {
 
 TermIterator::ptr BooleanFilter::CompileTermIterator(
   const TermReader& reader) const {
-  if (_must.empty() && _must_not.empty() && _min_should_match == 1 &&
-      _should.filters.empty() && !_should.terms.empty() &&
-      SingleField(_should.terms)) {
+  if (ListsTerms()) {
     return std::make_unique<TermsIterator>(reader, _should.terms);
   }
   if (_must.empty() || !_should.empty()) {
@@ -352,6 +350,22 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
   }
   return std::make_unique<FilteredTermIterator>(std::move(lead),
                                                 std::move(predicate));
+}
+
+bool BooleanFilter::ListsTerms() const noexcept {
+  return _must.empty() && _must_not.empty() && _min_should_match == 1 &&
+         _should.filters.empty() && !_should.terms.empty() &&
+         SingleField(_should.terms);
+}
+
+uint64_t BooleanFilter::TermsToRead(const TermReader& reader) const {
+  if (ListsTerms()) {
+    return _should.terms.size();
+  }
+  if (_must.empty() || !_should.empty()) {
+    return reader.size();
+  }
+  return _must.terms.empty() ? _must.filters.front()->TermsToRead(reader) : 1;
 }
 
 bool BooleanFilter::Valid() const noexcept {

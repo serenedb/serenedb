@@ -57,6 +57,7 @@ using irs::doc_id_t;
 using Docs = std::vector<doc_id_t>;
 
 constexpr irs::field_id kField = 3;
+constexpr irs::field_id kOther = 4;
 constexpr irs::DictRef kStrings = irs::StringLayout::kStrings;
 constexpr doc_id_t kRows = 20000;
 constexpr doc_id_t kWindow = irs::detail::kWindowDocs;
@@ -78,6 +79,13 @@ std::vector<std::string> WordsOf(doc_id_t row) {
   return words;
 }
 
+std::vector<std::string> OtherWordsOf(doc_id_t row) {
+  if (row % 5 != 0) {
+    return {};
+  }
+  return {Padded("z", row / 5 % 3000)};
+}
+
 irs::bytes_view Bytes(std::string_view text) noexcept {
   return irs::ViewCast<irs::byte_type>(text);
 }
@@ -89,9 +97,9 @@ irs::Filter::ptr Prefix(std::string_view prefix) {
   return filter;
 }
 
-irs::Filter::ptr Term(std::string_view term) {
+irs::Filter::ptr Term(std::string_view term, irs::field_id field = kField) {
   auto filter = std::make_unique<irs::ByTerm>();
-  *filter->mutable_field_id() = kField;
+  *filter->mutable_field_id() = field;
   filter->mutable_options()->term = Bytes(term);
   return filter;
 }
@@ -214,17 +222,21 @@ class CollectedUnionTest : public ::testing::Test {
     for (doc_id_t first = 0; first != kRows; first += kBatch) {
       auto rows = session.Insert(kBatch);
       ASSERT_EQ(first, rows.DocId());
-      ASSERT_TRUE(rows.WithField(
-        kField, kStrings, irs::IndexFeatures::None,
-        [&](irs::FieldInverter& inverter) {
-          return inverter.InvertKeywords([&](auto&& emit) {
-            for (auto row = first; row != first + kBatch; ++row) {
-              for (const auto& word : WordsOf(row)) {
-                emit(duckdb::string_t{word}, row);
+      const auto insert = [&](irs::field_id field, auto&& words_of) {
+        return rows.WithField(
+          field, kStrings, irs::IndexFeatures::None,
+          [&](irs::FieldInverter& inverter) {
+            return inverter.InvertKeywords([&](auto&& emit) {
+              for (auto row = first; row != first + kBatch; ++row) {
+                for (const auto& word : words_of(row)) {
+                  emit(duckdb::string_t{word}, row);
+                }
               }
-            }
+            });
           });
-        }));
+      };
+      ASSERT_TRUE(insert(kField, WordsOf));
+      ASSERT_TRUE(insert(kOther, OtherWordsOf));
     }
     _dir.Commit(session);
     _reader = _dir.Read();
@@ -322,6 +334,90 @@ TEST_F(CollectedUnionTest, WorkersShareTheRowsOfAUnionOfRareTerms) {
     EXPECT_EQ(own->Leaves(), shared->Leaves());
     Check(*filter, rows);
   }
+}
+
+TEST_F(CollectedUnionTest, WorkersShareTheRowsOfAListOfTerms) {
+  constexpr doc_id_t kListed = 60;
+  const auto listed = [](std::string_view word, std::string_view head) {
+    return Padded(head, 0) <= word && word < Padded(head, kListed);
+  };
+  const auto list = [&](auto&&... terms) {
+    std::vector<Clause> clauses;
+    for (doc_id_t value = 0; value != kListed; ++value) {
+      (clauses.push_back(
+         {Term(Padded(terms.first, value), terms.second), irs::Occur::Should}),
+       ...);
+    }
+    return clauses;
+  };
+  const auto rows_with = [&](auto&& accepts) {
+    Docs rows;
+    for (doc_id_t row = 0; row != kRows; ++row) {
+      if (accepts(row)) {
+        rows.emplace_back(row);
+      }
+    }
+    return rows;
+  };
+  const auto one_field = rows_with([&](doc_id_t row) {
+    return absl::c_any_of(WordsOf(row), [&](std::string_view word) {
+      return listed(word, "w") || listed(word, "x");
+    });
+  });
+  const auto two_fields = rows_with([&](doc_id_t row) {
+    return absl::c_any_of(
+             WordsOf(row),
+             [&](std::string_view word) { return listed(word, "w"); }) ||
+           absl::c_any_of(OtherWordsOf(row), [&](std::string_view word) {
+             return listed(word, "z");
+           });
+  });
+  Docs removed;
+  const auto check = [&] {
+    const auto left = [&](Docs rows) {
+      std::erase_if(rows, [&](doc_id_t row) {
+        return absl::c_binary_search(removed, row);
+      });
+      return rows;
+    };
+    const struct {
+      std::string_view name;
+      irs::Filter::ptr filter;
+      Docs rows;
+    } lists[]{
+      {"one field",
+       Boolean(list(std::pair{"w", kField}, std::pair{"x", kField}), 1),
+       left(one_field)},
+      {"two fields",
+       Boolean(list(std::pair{"w", kField}, std::pair{"z", kOther}), 1),
+       left(two_fields)},
+    };
+    for (const auto& [name, filter, rows] : lists) {
+      SCOPED_TRACE(name);
+      if (removed.empty()) {
+        const auto shared = Prepare(*filter, kShared);
+        ASSERT_NE(nullptr, Collected(*shared));
+        EXPECT_EQ(rows.size(), shared->EstimateMatches());
+        const auto own = Prepare(*filter, {});
+        EXPECT_EQ(nullptr, Collected(*own));
+        EXPECT_EQ(own->Postings(), shared->Postings());
+        EXPECT_EQ(own->Leaves(), shared->Leaves());
+        EXPECT_EQ(nullptr, Collected(*Prepare(
+                             *filter, {.workers = 8, .needs_terms = true})));
+      }
+      Check(*filter, rows);
+    }
+  };
+  check();
+  for (doc_id_t row = 0; row < kRows; row += 3) {
+    removed.emplace_back(row);
+  }
+  RemoveRows(removed);
+  check();
+
+  auto twice = list(std::pair{"w", kField}, std::pair{"z", kOther});
+  EXPECT_EQ(nullptr,
+            Collected(*Prepare(*Boolean(std::move(twice), 2), kShared)));
 }
 
 TEST_F(CollectedUnionTest, OtherUnionsKeepTheirTerms) {

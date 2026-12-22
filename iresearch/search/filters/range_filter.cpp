@@ -127,6 +127,12 @@ TermIterator::ptr ByRange::CompileTermIterator(const TermReader& reader) const {
   return std::make_unique<ByRangeIterator>(reader, options().range);
 }
 
+uint64_t ByRange::TermsToRead(const TermReader& reader) const {
+  const auto& range = options().range;
+  return reader.CountTerms(RangeLower(range.min, range.min_type),
+                           RangeUpper(range.max, range.max_type));
+}
+
 void ByRange::AccountTerms(const SegmentView& segment,
                            TermBudget& budget) const {
   if (const auto* reader = Reader(segment)) {

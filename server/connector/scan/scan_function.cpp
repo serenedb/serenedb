@@ -346,18 +346,18 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
         return !req.having_filter && req.term_uses != TsDictTermUses::None &&
                (req.term_uses & TsDictTermUses::Full) == TsDictTermUses::None;
       });
-    state->splittable =
-      !seeks_one_term && (ss.search.filter || !state->col_filters.empty() ||
-                          absl::c_any_of(state->reader, [](const auto& seg) {
-                            return seg.HasDeletes();
-                          }));
     OpenSegmentFiles(*state, true);
     BuildTsDictFields(*state);
+    BuildTsDictSegments(*state);
+    state->splittable =
+      !seeks_one_term &&
+      (ss.search.filter || !state->col_filters.empty() ||
+       absl::c_any_of(state->reader,
+                      [](const auto& seg) { return seg.HasDeletes(); }) ||
+       absl::c_any_of(state->ts_dict_segments,
+                      &ScanGlobalState::TsDictSegment::rows_only));
     ClassifySegments(*state);
     BuildClaimPlan(*state, context);
-    if (state->splittable) {
-      BuildTsDictCounts(*state);
-    }
     return state;
   }
 

@@ -24,7 +24,7 @@ A `products` catalog backs every query here: `category`, `brand` and `price_band
 
 ## Count every category
 
-The bread and butter of a facet sidebar: how many products in each category. On a keyword column the optimizer resolves a plain `GROUP BY` inside the dictionary itself, so it never opens a document. `EXPLAIN` shows `TsDict:` on the `IRESEARCH_SCAN` when the rewrite fires.
+The bread and butter of a facet sidebar: how many products in each category. On a keyword column the optimizer resolves a plain `GROUP BY` inside the dictionary itself, so it never opens a document. `EXPLAIN` shows `TsDict:` on the `IRESEARCH_SCAN` when the rewrite fires. A path of a `JSON` column, such as `doc ->> 'category'`, is counted [the same way](./json.md#indexing-every-path-of-a-json-column).
 
 <SqlLogicTest id="search/facets/example_001" />
 
@@ -46,7 +46,7 @@ One query per dimension works, but a sidebar usually wants them all. `GROUP BY G
 
 <SqlLogicTest id="search/facets/example_009" />
 
-Every grouped column has to be `NOT NULL` for the rewrite to fire — a nullable facet drops the query to a document scan and collapses the `NULL` groups. Fill missing values with a sentinel such as `''` at write time and skip that row when you render.
+At most one grouped column may be nullable for the rewrite to fire; with two the query reads the documents. A `NULL` group comes back as a row where every column is `NULL`, which does not say whose group it is. Fill missing values with a sentinel such as `''` at write time and skip that row when you render.
 
 This counts each dimension on its own, the marginal totals a sidebar shows. It is not `GROUP BY category, brand`, which asks for every category-and-brand *combination*: that needs the per-document pairing the separate dictionaries do not hold, so it always scans documents. When you do need the combination, precompute the pair as one keyword column (`category || '\x1f' || brand`, the same trick as the [price band](#bucket-a-numeric-field-into-range-facets) below) and group that.
 

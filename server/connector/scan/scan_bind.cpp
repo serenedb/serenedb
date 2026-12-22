@@ -28,6 +28,7 @@
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/execution/operator/scan/physical_table_scan.hpp>
+#include <iresearch/index/path_tree.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/parser/constraints/not_null_constraint.hpp>
 #include <iresearch/parser/parsed_data/create_view_info.hpp>
@@ -37,6 +38,8 @@
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/boolean_rules.hpp>
+#include <iresearch/search/filters/candidates_filter.hpp>
+#include <iresearch/search/filters/resolve_field.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/filters/vector_exact_filter.hpp>
 #include <iresearch/search/filters/vector_radius_filter.hpp>
@@ -270,10 +273,13 @@ std::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
       }
       uint64_t terms = 0;
       for (const auto& segment : reader) {
-        if (const auto* field = segment.Field(
-              req.field_id,
-              {.layout = req.layout, .member = irs::DictMember::Strings})) {
-          terms += field->size();
+        const auto field = irs::ResolveField(segment, req.field);
+        for (const auto member :
+             {irs::DictMember::Strings, irs::DictMember::Numbers}) {
+          if (const auto* values = segment.Field(
+                field, {.layout = req.layout, .member = member})) {
+            terms += values->size();
+          }
         }
       }
       return std::max<uint64_t>(terms, 1);
@@ -486,15 +492,14 @@ void RefreshVectorKnobs(VectorScorerOptions& vs,
   vs.rescore_width = AnnRescoreWidth(context, vs);
 }
 
-TsDictRequest& TsDictSpec::For(irs::field_id field_id) {
+TsDictRequest& TsDictSpec::For(const irs::FieldRef& field) {
   const auto it = absl::c_find_if(
-    requests,
-    [field_id](const TsDictRequest& req) { return req.field_id == field_id; });
+    requests, [&](const TsDictRequest& req) { return req.field == field; });
   if (it != requests.end()) {
     return *it;
   }
   return requests.emplace_back(
-    TsDictRequest{.field_id = field_id, .display_id = field_id});
+    TsDictRequest{.field = field, .display_id = field.id});
 }
 
 bool ScanBindData::Equals(const duckdb::FunctionData& other) const {
@@ -590,6 +595,14 @@ std::string ScanBindData::DisplayColumnName(ColumnId col_id) const {
     return expr;
   }
   return absl::StrCat("col", col_id);
+}
+
+std::string ScanBindData::DisplayName(const TsDictRequest& request) const {
+  auto name = DisplayColumnName(request.display_id);
+  if (!request.field.path.empty()) {
+    absl::StrAppend(&name, irs::PathText(request.field.path));
+  }
+  return name;
 }
 
 bool ScanBindData::IsColumnNotNull(ColumnId col_id) const {
@@ -760,6 +773,15 @@ std::optional<PkSpec> ViewPkSpecOf(const ScanBindData& bind) {
 
 bool RowsOnlySegment(const irs::SegmentView& segment) {
   return segment.FieldIds().empty();
+}
+
+bool HoldsOnlyTexts(const irs::SegmentView& segment,
+                    const irs::FieldRef& path) {
+  using enum irs::DictMember;
+  static constexpr irs::DictMember kTexts[]{Strings, False, True, JsonNulls};
+  const auto* present =
+    segment.Field(irs::ResolveField(segment, path), irs::JsonLayout::kPresent);
+  return !present || irs::HoldsOnly(segment, *present, kTexts);
 }
 
 std::optional<uint64_t> UniqueMatchBound(const ScanBindData& scan,

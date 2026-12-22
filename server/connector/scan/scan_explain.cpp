@@ -492,10 +492,9 @@ void ScanBindData::AppendSummary(
     if (!req.having_filter) {
       continue;
     }
-    auto key =
-      ts_dict.requests.size() == 1
-        ? std::string{"Index Filter"}
-        : absl::StrCat("Index Filter(", DisplayColumnName(req.display_id), ")");
+    auto key = ts_dict.requests.size() == 1
+                 ? std::string{"Index Filter"}
+                 : absl::StrCat("Index Filter(", DisplayName(req), ")");
     out.insert(std::move(key),
                duckdb::ExplainValue(irs::ToExplainNode(
                  *req.having_filter, name_of, type_of, key_of)));
@@ -549,9 +548,8 @@ void ScanBindData::AppendSummary(
   }
   if (ts_dict.Active()) {
     auto names = absl::StrJoin(
-      ts_dict.requests | std::views::transform([&](const auto& req) {
-        return DisplayColumnName(req.display_id);
-      }),
+      ts_dict.requests | std::views::transform(
+                           [&](const auto& req) { return DisplayName(req); }),
       ", ");
     out.insert("TsDict", std::move(names));
   }

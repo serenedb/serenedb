@@ -475,6 +475,10 @@ struct TermIterator : Iterator<bytes_view, AttributeProvider> {
 
   using ptr = std::unique_ptr<TermIterator, Deleter>;
 
+  virtual bool skip() { return next(); }
+
+  virtual void read() {}
+
   [[nodiscard]] virtual const PostingMeta& cookie() const = 0;
 
   [[nodiscard]] virtual PostingPositions positions() const = 0;

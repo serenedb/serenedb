@@ -584,6 +584,11 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     ASSERT_EQ(irs::bytes_view{entries.front().key}, reader.min());
     ASSERT_EQ(irs::bytes_view{entries.back().key}, reader.max());
 
+    std::vector<irs::PostingMeta> records;
+    reader.VisitRecords(
+      [&](const irs::PostingMeta& meta) { records.push_back(meta); });
+    ASSERT_EQ(entries.size(), records.size());
+
     {
       auto it = reader.iterator();
       size_t i = 0;
@@ -591,10 +596,33 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
         ASSERT_LT(i, entries.size());
         ASSERT_EQ(irs::bytes_view{entries[i].key}, it->value());
         ASSERT_EQ(entries[i].docs.size(), it->cookie().docs_count);
+        AssertSameMeta(it->cookie(), records[i]);
         AssertBlockIndex(reader, entries[i], it->cookie());
       }
       ASSERT_EQ(entries.size(), i);
       ASSERT_FALSE(it->next());
+    }
+
+    for (const size_t every : {1, 2, 3, 7, 50}) {
+      SCOPED_TRACE(testing::Message("read every ") << every);
+      auto it = reader.iterator();
+      for (size_t i = 0; i != entries.size(); ++i) {
+        ASSERT_TRUE(it->skip());
+        AssertSameMeta(it->cookie(), records[i]);
+        const bool more = i + 1 != entries.size();
+        if (i % every == every - 1) {
+          it->read();
+          ASSERT_EQ(irs::bytes_view{entries[i].key}, it->value());
+        } else if (more && i % 11 == 0) {
+          ASSERT_TRUE(it->next());
+          ASSERT_EQ(irs::bytes_view{entries[++i].key}, it->value());
+        } else if (more && i % 13 == 0) {
+          ASSERT_EQ(irs::SeekResult::Found, it->seek_ge(entries[++i].key));
+          ASSERT_EQ(irs::bytes_view{entries[i].key}, it->value());
+        }
+      }
+      ASSERT_FALSE(it->skip());
+      ASSERT_FALSE(it->skip());
     }
 
     for (const auto& entry : entries) {

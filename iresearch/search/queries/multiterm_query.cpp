@@ -73,8 +73,8 @@ bool MultiTermQuery::CollectsOnce(const SegmentView& segment, uint64_t terms,
 QueryBuilder::ptr MultiTermQuery::Collected(
   const SegmentView& segment, std::span<const detail::PostingClause> terms,
   uint64_t docs) {
-  auto query = std::make_unique<MultiTermQuery>(segment, kNoBoost,
-                                                ScoreMergeType::Noop);
+  auto query =
+    std::make_unique<MultiTermQuery>(segment, kNoBoost, ScoreMergeType::Noop);
   query->_postings = docs;
   query->_leaves = static_cast<uint32_t>(terms.size());
   query->Collect(terms, nullptr);

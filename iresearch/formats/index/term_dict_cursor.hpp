@@ -241,13 +241,18 @@ class Cursor {
   }
 
   bool Advance() {
-    if (_entries.AtEnd()) {
-      if (_block + 1 >= _field->Blocks()) {
-        return false;
-      }
-      Load(_block + 1);
+    if (!HasNext()) {
+      return false;
     }
     _entries.Next();
+    return true;
+  }
+
+  bool Skip() {
+    if (!HasNext()) {
+      return false;
+    }
+    _entries.Skip();
     return true;
   }
 
@@ -287,6 +292,17 @@ class Cursor {
   }
 
  private:
+  bool HasNext() {
+    if (!_entries.AtEnd()) {
+      return true;
+    }
+    if (_block + 1 >= _field->Blocks()) {
+      return false;
+    }
+    Load(_block + 1);
+    return true;
+  }
+
   const TermReaderImpl* _field;
   BlockStream _stream;
   BlockCursor _entries;

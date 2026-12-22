@@ -83,6 +83,8 @@ class ByPrefix : public FilterWithField<ByPrefixOptions> {
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
 
+  uint64_t TermsToRead(const TermReader& reader) const final;
+
   void AccountTerms(const SegmentView& segment, TermBudget& budget) const final;
 };
 

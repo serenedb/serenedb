@@ -55,6 +55,7 @@ struct TermReader {
   virtual ~TermReader() = default;
   using Acceptor = absl::FunctionRef<bool(doc_id_t)>;
   using TermVisitor = absl::FunctionRef<bool(bytes_view, const PostingMeta&)>;
+  using RecordVisitor = absl::FunctionRef<void(const PostingMeta&)>;
   using TermAt = absl::FunctionRef<bytes_view(size_t)>;
   using PositionsOf = absl::FunctionRef<PostingPositions()>;
   using FoundTerm =
@@ -102,6 +103,12 @@ struct TermReader {
 
   virtual bool CoverRange(bytes_view from, bytes_view to,
                           TermVisitor visit) const = 0;
+
+  virtual void VisitRecords(RecordVisitor visit) const {
+    for (const auto it = iterator(); it->next();) {
+      visit(it->cookie());
+    }
+  }
 
   virtual SeekTermIterator::ptr iterator(
     const RegexpAcceptor& acceptor) const = 0;

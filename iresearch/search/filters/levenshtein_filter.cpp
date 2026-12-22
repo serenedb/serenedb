@@ -499,4 +499,10 @@ TermIterator::ptr LevenshteinAutomatonFilter::CompileTermIterator(
                                                  std::move(selected));
 }
 
+uint64_t LevenshteinAutomatonFilter::TermsToRead(
+  const TermReader& reader) const {
+  return options().source ? options().source->TermsToRead(reader)
+                          : reader.size();
+}
+
 }  // namespace irs

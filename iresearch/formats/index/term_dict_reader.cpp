@@ -80,21 +80,20 @@ class TermIteratorImpl : public SeekTermIterator {
   bytes_view value() const noexcept final { return _term.value; }
 
   bool next() final {
-    switch (_position) {
-      case Position::After:
-        return false;
-      case Position::Before:
-        _cursor.First();
-        break;
-      case Position::At:
-        if (!_cursor.Advance()) {
-          return End();
-        }
-        break;
+    if (!Step([&] { return _cursor.Advance(); })) {
+      return false;
     }
-    _position = Position::At;
     _term.value = _cursor.Term();
     return true;
+  }
+
+  bool skip() final {
+    return Step([&] { return _cursor.Skip(); });
+  }
+
+  void read() final {
+    _cursor.Entries().Materialize();
+    _term.value = _cursor.Term();
   }
 
   SeekResult seek_ge(bytes_view term) final { return Seek(term); }
@@ -106,6 +105,24 @@ class TermIteratorImpl : public SeekTermIterator {
   PostingPositions positions() const final { return _cursor.Positions(); }
 
  private:
+  template<typename Advance>
+  bool Step(Advance&& advance) {
+    switch (_position) {
+      case Position::After:
+        return false;
+      case Position::Before:
+        _cursor.First();
+        break;
+      case Position::At:
+        if (!advance()) {
+          return End();
+        }
+        break;
+    }
+    _position = Position::At;
+    return true;
+  }
+
   SeekResult Seek(bytes_view term) {
     const auto result = _cursor.SeekGe(term);
     if (result == SeekResult::End) {
@@ -366,6 +383,22 @@ SeekTermIterator::ptr TermReaderImpl::IteratorUntil(bytes_view upper) const {
     it->ReadaheadUntil(_index.BlockEnd(upper));
   }
   return it;
+}
+
+void TermReaderImpl::VisitRecords(RecordVisitor visit) const {
+  BlockStream stream{Blocks()};
+  RecordCursor records{_meta.index_features};
+  PinnedRange pinned;
+  for (uint32_t from = kNoBlock, block = 0; block != Blocks(); from = block++) {
+    stream.Enter(*this, from, block);
+    const auto view = Parse(Block(block, pinned), Fsst());
+    const uint32_t end = block + 1 == Blocks() ? _last_entry + 1 : view.count;
+    records.Reset();
+    for (uint32_t entry = block == 0 ? _first_entry : 0; entry != end;
+         ++entry) {
+      visit(records.Read(*this, view, block, entry));
+    }
+  }
 }
 
 bool TermReaderImpl::Excludes(bytes_view term) const noexcept {

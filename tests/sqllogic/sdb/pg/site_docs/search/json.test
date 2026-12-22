@@ -415,3 +415,16 @@ ORDER BY id;
 ----
 id
 3
+
+# DOCS_TEST: example_012
+
+query
+SELECT doc -> 'user' ->> 'plan' AS plan, count(*) AS visits
+FROM visits_idx
+GROUP BY plan
+ORDER BY plan;
+----
+plan	visits
+free	1
+pro	1
+NULL	1

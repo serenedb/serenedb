@@ -72,6 +72,8 @@ class ByTerm : public FilterWithField<ByTermOptions> {
   TermPredicate::ptr CompileTermPredicate() const final;
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+
+  uint64_t TermsToRead(const TermReader&) const final { return 1; }
 };
 
 }  // namespace irs

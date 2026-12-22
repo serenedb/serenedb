@@ -77,6 +77,10 @@ TermIterator::ptr Filter::CompileTermIterator(const TermReader& reader) const {
                                                 std::move(predicate));
 }
 
+uint64_t Filter::TermsToRead(const TermReader& reader) const {
+  return reader.size();
+}
+
 QueryBuilder::ptr Empty::PrepareSegment(const SegmentView&,
                                         const PrepareContext&) const {
   return QueryBuilder::Empty();

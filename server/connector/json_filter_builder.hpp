@@ -37,10 +37,10 @@ bool ReadsJsonPath(const duckdb::Expression& expr);
 
 bool ReadsJsonText(const duckdb::Expression& expr);
 
-bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
+bool FoldJsonPath(const ColumnGetter& columns, const duckdb::Expression& expr,
                   SearchColumnInfo& info);
 
-bool FoldJsonText(const FilterContext& ctx, const duckdb::Expression& expr,
+bool FoldJsonText(const ColumnGetter& columns, const duckdb::Expression& expr,
                   SearchColumnInfo& info);
 
 void SearchEveryPath(SearchColumnInfo& info);

@@ -180,6 +180,8 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
 
+  uint64_t TermsToRead(const TermReader& reader) const final;
+
   void AccountTerms(const SegmentView& segment, TermBudget& budget) const final;
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
@@ -201,6 +203,8 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
   bool equals(const Filter& rhs) const noexcept final;
 
  private:
+  bool ListsTerms() const noexcept;
+
   Clauses _must;
   Clauses _should;
   Clauses _must_not;

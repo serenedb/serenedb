@@ -23,11 +23,13 @@
 #include <array>
 #include <functional>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/execution/physical_operator.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/table_filter.hpp>
+#include <iresearch/search/filters/field_ref.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/storage/storage_info.hpp>
@@ -173,14 +175,20 @@ class TsDictColumns {
   Columns _columns = kNone;
 };
 
+struct TsDictGroup {
+  duckdb::Value value;
+  std::shared_ptr<const irs::Filter> rows;
+};
+
 struct TsDictRequest {
-  irs::field_id field_id = irs::field_limits::invalid();
+  irs::FieldRef field;
   irs::field_id display_id = irs::field_limits::invalid();
   std::shared_ptr<irs::Filter> having_filter;
+  std::shared_ptr<const duckdb::Expression> value;
+  std::vector<TsDictGroup> groups;
   TsDictColumns bind_columns;
   TsDictTermUses term_uses = TsDictTermUses::None;
   irs::DictLayout layout = irs::DictLayout::String;
-  bool nulls = false;
   bool bytes = false;
 };
 
@@ -189,7 +197,7 @@ struct TsDictSpec {
 
   bool Active() const noexcept { return !requests.empty(); }
 
-  TsDictRequest& For(irs::field_id field_id);
+  TsDictRequest& For(const irs::FieldRef& field);
 };
 
 struct DeferredColumn {
@@ -315,6 +323,7 @@ struct ScanBindData final : duckdb::FunctionData {
   duckdb::LogicalType ColumnTypeById(ColumnId col_id) const;
   duckdb::LogicalType FieldType(ColumnId col_id, irs::DictRef dict) const;
   std::string DisplayColumnName(ColumnId col_id) const;
+  std::string DisplayName(const TsDictRequest& request) const;
   bool IsColumnNotNull(ColumnId col_id) const;
   void IterateColumns(const ColumnVisitor& cb) const;
 
@@ -383,6 +392,7 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
                                   const search::StoreVersion& reader);
 
 bool RowsOnlySegment(const irs::SegmentView& segment);
+bool HoldsOnlyTexts(const irs::SegmentView& segment, const irs::FieldRef& path);
 
 std::optional<uint64_t> UniqueMatchBound(const ScanBindData& scan,
                                          const irs::Filter& filter);

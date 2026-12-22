@@ -427,3 +427,47 @@ SELECT count(*) AS found FROM jpw_many_idx WHERE NOT (doc @@ 'word3');
 ----
 found
 4286
+
+# Offsets are those of a document that is one string.
+statement ok
+CREATE TEXT SEARCH DICTIONARY jpw_places AS split_text(case := 'lower')
+  WITH (frequency, position, offset);
+
+statement ok
+CREATE TABLE jpw_marked (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpw_marked_idx ON jpw_marked USING inverted (id, doc jpw_places);
+
+statement ok
+INSERT INTO jpw_marked VALUES
+  (1, '"the red fox"'),
+  (2, '{"kind": "red fox"}'),
+  (3, '"a dog"'),
+  (4, '"fox, red fox"');
+
+query
+SELECT id, ts_offsets(doc) AS offsets FROM jpw_marked_idx
+WHERE doc @@ 'fox' ORDER BY id;
+----
+id	offsets
+1	{8,11}
+2	{}
+4	{0,3,9,12}
+
+query
+SELECT id, ts_offsets(doc) AS offsets FROM jpw_many_idx
+WHERE doc @@ 'word3' AND doc @@ 'tail' AND id < 20 ORDER BY id;
+----
+id	offsets
+3	{}
+10	{}
+17	{}
+
+query
+SELECT id, ts_highlight(doc) AS marked FROM jpw_marked_idx
+WHERE doc @@ 'fox' AND doc @@ 'red' AND id <> 2 ORDER BY id;
+----
+id	marked
+1	the <b>red fox</b>
+4	<b>fox, red fox</b>

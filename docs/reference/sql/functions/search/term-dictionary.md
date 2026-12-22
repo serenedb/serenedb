@@ -97,17 +97,19 @@ For keyword-analyzed columns on the index relation, ordinary aggregates are answ
 | :--- | :--- |
 | `count(DISTINCT col)`, `min(col)`, `max(col)` | keyword column |
 | `array_agg(DISTINCT col)` | keyword column, `NOT NULL` |
-| `SELECT col, count(*) ... GROUP BY col` (facets) | keyword column |
-| `SELECT col ... GROUP BY col` | keyword column |
-| `GROUP BY GROUPING SETS ((a), (b), ...)` | distinct single-column sets over `NOT NULL` keyword columns |
+| `SELECT col, count(*) ... GROUP BY col` (facets) | keyword column, or the text of a path of a `JSON` column |
+| `SELECT col ... GROUP BY col` | keyword column, or the text of a path of a `JSON` column |
+| `GROUP BY GROUPING SETS ((a), (b), ...)` | distinct single-column sets, at most one of them over a column that is not `NOT NULL` or over a path |
 
-A keyword column here is a `VARCHAR` column; on a `JSON` column these queries read the documents. Every aggregate of the query must be one of these (adding `count(*)` without a `GROUP BY`, `sum(id)` or a second group key makes the query read the documents, with unchanged results). A `WHERE` may hold conditions on the aggregated or grouped column and `@@` matches on any indexed column; a `GROUP BY` also takes the other conditions the index evaluates and conditions on `INCLUDE`d columns, at most one of which computes over its column (such as `abs(amount) >= 100`). Any other condition, and any condition calling a volatile function such as `random()` or `nextval()`, makes the query read the documents. `EXPLAIN` shows `TsDict:` on the scan when the dictionary answers the query.
+A keyword column here is a `VARCHAR` column. The text of a path is an expression such as `doc ->> 'plan'` over a `JSON` column that [indexes every path](../../../../search/json.md#indexing-every-path-of-a-json-column) with a `keyword()` dictionary; the other queries of the table read the documents of a `JSON` column. Every aggregate of the query must be one of these (adding `count(*)` without a `GROUP BY`, `sum(id)` or a second group key makes the query read the documents, with unchanged results). A `WHERE` may hold conditions on the aggregated or grouped column and `@@` matches on any indexed column; a `GROUP BY` also takes the other conditions the index evaluates and conditions on `INCLUDE`d columns, at most one of which computes over its column (such as `abs(amount) >= 100`). Any other condition, and any condition calling a volatile function such as `random()` or `nextval()`, makes the query read the documents. `EXPLAIN` shows `TsDict:` on the scan when the dictionary answers the query.
+
+With a `WHERE`, a `GROUP BY` takes the way that is less work in each part of the index: it counts the rows of every value in the dictionary, or, where the condition leaves few rows for the number of values, it reads the values of those rows. A facet over a column with many values, such as a URL, therefore stays fast under a selective condition.
 
 `GROUPING SETS` of single-column sets are answered together, counting every dimension's marginal in one pass over the dictionaries — the [faceted sidebar](../../../../search/facets.md#count-every-dimension-in-one-query) shape. Combining columns inside one set (`GROUP BY a, b`) asks for the cross-product, which the per-column dictionaries cannot answer, so that query reads the documents.
 
 <SqlLogicTest id="sql/functions/term_dictionary/facets" />
 
-Facets over a nullable column include the `NULL` group — no `NOT NULL` constraint needed. A nullable facet is answered from the dictionary only in the bare shape: with a `WHERE` clause or `count(col)` the query reads the documents.
+Facets over a nullable column include the `NULL` group — no `NOT NULL` constraint needed. With `count(col)`, or with a `WHERE` condition on the faceted column itself, a nullable facet reads the documents.
 
 <SqlLogicTest id="sql/functions/term_dictionary/facets_null" />
 

@@ -149,7 +149,7 @@ Give a `JSON` column a dictionary in the index, `USING inverted (doc dict)`, and
 
 <SqlLogicTest id="search/json/example_009" />
 
-`@@` on the column itself searches every string of the document, under any key and in any array, and a document that is one string. Keys, numbers and booleans are not searched. Two words may be in different strings, while a phrase is in one string, or runs on from one string of an array to the next as in an array column; it needs a dictionary with positions. `NOT` matches the documents where no string matches, also the ones without any string. For [`BM25`](../reference/sql/functions/search/scoring.md) each path is a text of its own, and a document's score is the sum over its paths.
+`@@` on the column itself searches every string of the document, under any key and in any array, and a document that is one string. Keys, numbers and booleans are not searched. Two words may be in different strings, while a phrase is in one string, or runs on from one string of an array to the next as in an array column; it needs a dictionary with positions. `NOT` matches the documents where no string matches, also the ones without any string. For [`BM25`](../reference/sql/functions/search/scoring.md) each path is a text of its own, and a document's score is the sum over its paths. The search looks a word up under every path the index holds: with a few dozen different paths that takes about as long as a search of one path, with ten thousand ten times as long or more.
 
 <SqlLogicTest id="search/json/example_011" />
 
@@ -164,6 +164,10 @@ Every other condition on a path gives the table's answer: one on its text, which
 | On every row | Everything else, such as any other `<>` or `NOT IN`, `IS NULL` on a `TRY_CAST`, a cast to another type, such as `DATE`, a path that indexes into an array, such as `doc -> 'tags' -> 0`, and a `#>` path with a key that reads as a number |
 
 <SqlLogicTest id="search/json/example_010" />
+
+`GROUP BY` on the text of a path counts its values [in the dictionary](../reference/sql/functions/search/term-dictionary.md#implicit-rewrites) when the dictionary is a `keyword()` one, instead of reading every document. The documents without the path and the ones with a `null` make the `NULL` group. A segment where the path also holds a number, an object or an array is read from the documents.
+
+<SqlLogicTest id="search/json/example_012" />
 
 Where some rows hold another kind of value at the path than the condition compares with, such as an object among numbers, the index finds every row that has the path. A pattern or a range of texts is looked up only where that takes less work than checking the rows, so not where it matches most of the texts or where another condition leaves only a few rows; `(doc -> 'plan') @@ ts_starts_with('pro')` always stays in the index. A number outside the range of the cast's type raises an error only when its row is checked.
 

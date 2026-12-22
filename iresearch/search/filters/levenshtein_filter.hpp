@@ -156,6 +156,8 @@ class LevenshteinAutomatonFilter final
   TermPredicate::ptr CompileTermPredicate() const final;
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+
+  uint64_t TermsToRead(const TermReader& reader) const final;
 };
 
 Filter::ptr LowerLevenshtein(const FieldRef& field, DictRef dict,

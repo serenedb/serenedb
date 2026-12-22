@@ -20,12 +20,16 @@
 
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs {
+
+bool HoldsOnly(const SegmentView& segment, const TermReader& present,
+               std::span<const DictMember> kinds);
 
 class Candidates;
 
@@ -53,10 +57,6 @@ class Candidates final : public FilterWithField<CandidatesOptions> {
   void VisitChildren(ChildVisitor visit) final {
     visit(mutable_options()->condition, false);
   }
-
- private:
-  bool Covers(const SegmentView& segment, irs::field_id id,
-              uint64_t rows) const;
 };
 
 }  // namespace irs

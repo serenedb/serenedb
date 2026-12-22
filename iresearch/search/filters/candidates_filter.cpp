@@ -28,19 +28,17 @@
 
 namespace irs {
 
-bool Candidates::Covers(const SegmentView& segment, irs::field_id id,
-                        uint64_t rows) const {
-  if (options().kinds.empty()) {
-    return true;
-  }
-  uint64_t covered = 0;
-  for (const auto kind : options().kinds) {
-    if (const auto* list =
-          segment.Field(id, {.layout = dict().layout, .member = kind})) {
-      covered += list->docs_count();
+bool HoldsOnly(const SegmentView& segment, const TermReader& present,
+               std::span<const DictMember> kinds) {
+  const auto& meta = present.meta();
+  uint64_t rows = 0;
+  for (const auto kind : kinds) {
+    if (const auto* list = segment.Field(
+          meta.id, {.layout = meta.dict.layout, .member = kind})) {
+      rows += list->docs_count();
     }
   }
-  return covered == rows;
+  return rows == present.docs_count();
 }
 
 QueryBuilder::ptr Candidates::PrepareSegment(const SegmentView& segment,
@@ -49,9 +47,9 @@ QueryBuilder::ptr Candidates::PrepareSegment(const SegmentView& segment,
   if (!present) {
     return QueryBuilder::Empty();
   }
-  const auto rows = present->docs_count();
-  if (Covers(segment, present->meta().id, rows)) {
-    TermBudget budget{ctx, rows};
+  const auto& kinds = options().kinds;
+  if (kinds.empty() || HoldsOnly(segment, *present, kinds)) {
+    TermBudget budget{ctx, present->docs_count()};
     options().condition->AccountTerms(segment, budget);
     if (!budget.Exceeded()) {
       return PrepareFilter(*options().condition, segment, ctx);

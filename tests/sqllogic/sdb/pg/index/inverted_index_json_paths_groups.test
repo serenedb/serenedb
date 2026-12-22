@@ -1,0 +1,606 @@
+control substitution on
+
+# Rows grouped by the text of a path of a JSON column: counted in the dictionary
+# of the index, and read from the documents where the path also holds a number,
+# an object or an array.
+statement ok
+CREATE TEXT SEARCH DICTIONARY jpg_whole AS keyword();
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY jpg_words AS split_text(case := 'lower');
+
+statement ok
+CREATE TABLE jpg (id INTEGER PRIMARY KEY, name VARCHAR NOT NULL, doc JSON)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX jpg_idx ON jpg USING inverted (id, name, doc jpg_whole);
+
+statement ok
+INSERT INTO jpg VALUES
+  (1, 'a', '{"kind": "book", "on": true, "size": 7, "user": {"plan": "pro"}}'),
+  (2, 'b', '{"kind": "book", "on": false, "size": "7", "user": {"plan": "free"}}'),
+  (3, 'a', '{"kind": "film", "on": "true", "size": "big", "user": "nobody"}'),
+  (4, 'b', '{"kind": null, "on": "maybe", "size": {"w": 1}}'),
+  (5, 'a', '{}'),
+  (6, 'b', NULL),
+  (7, 'a', '"book"'),
+  (8, 'b', '{"kind": "", "on": null}');
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx GROUP BY 1 ORDER BY 1;
+----
+kind	n
+(empty)	1
+book	2
+film	1
+NULL	4
+
+query
+EXPLAIN (FORMAT compact)
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: 0, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=3) Index: jpg_idx; Lookup: search; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
+
+# The table itself uses its index too.
+query
+EXPLAIN (FORMAT compact)
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: 0, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=3) Table: jpg; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
+
+query
+SELECT doc->>'kind' AS kind FROM jpg GROUP BY 1 ORDER BY 1;
+----
+kind
+(empty)
+book
+film
+NULL
+
+# Booleans have a text as well, and share a group with the string of it.
+query
+SELECT doc->>'on' AS flag, count(*) AS n FROM jpg_idx GROUP BY 1 ORDER BY 1;
+----
+flag	n
+false	1
+maybe	1
+true	2
+NULL	4
+
+# A path below another key, and a key no document has.
+query
+SELECT doc->'user'->>'plan' AS plan, count(*) AS n FROM jpg_idx
+GROUP BY 1 ORDER BY 1;
+----
+plan	n
+free	1
+pro	1
+NULL	6
+
+query
+SELECT doc#>>'{user,plan}' AS plan, count(*) AS n FROM jpg_idx
+GROUP BY doc#>>'{user,plan}' ORDER BY 1;
+----
+plan	n
+free	1
+pro	1
+NULL	6
+
+query
+SELECT doc->>'nothing' AS nothing, count(*) AS n FROM jpg_idx GROUP BY 1;
+----
+nothing	n
+NULL	8
+
+# Numbers and objects have a text too.
+query
+SELECT doc->>'size' AS size, count(*) AS n FROM jpg_idx GROUP BY 1 ORDER BY 1;
+----
+size	n
+7	2
+big	1
+{"w": 1}	1
+NULL	4
+
+query
+EXPLAIN (FORMAT compact)
+SELECT doc->>'size' AS size, count(*) AS n FROM jpg_idx GROUP BY 1;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=4) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=8) Projections: size
+    IRESEARCH_SCAN (est=8) Index: jpg_idx; Lookup: search; Projections: doc
+
+# The JSON value itself and a computed value are grouped from the documents.
+query
+EXPLAIN (FORMAT compact)
+SELECT doc->'kind' AS kind, count(*) AS n FROM jpg_idx GROUP BY 1;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=4) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=8) Projections: kind
+    IRESEARCH_SCAN (est=8) Index: jpg_idx; Lookup: search; Projections: doc
+
+query
+EXPLAIN (FORMAT compact)
+SELECT upper(doc->>'kind') AS kind, count(*) AS n FROM jpg_idx GROUP BY 1;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=4) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=8) Projections: kind
+    IRESEARCH_SCAN (est=8) Index: jpg_idx; Lookup: search; Projections: doc
+
+# Conditions on the rows.
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx
+WHERE name = 'a' GROUP BY 1 ORDER BY 1;
+----
+kind	n
+book	1
+film	1
+NULL	2
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx
+WHERE (doc->'user'->'plan') @@ ts_any(['pro', 'free']) GROUP BY 1 ORDER BY 1;
+----
+kind	n
+book	2
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx
+WHERE doc->>'kind' = 'book' GROUP BY 1 ORDER BY 1;
+----
+kind	n
+book	2
+
+query
+EXPLAIN (FORMAT compact)
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx
+WHERE doc->>'kind' = 'book' GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: 0, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=3) Index: jpg_idx; Lookup: search; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
+      Index Filter:
+        Term {Field: doc$.kind; Value: book}
+
+# Conditions on the groups.
+query
+SELECT doc->>'on' AS flag, count(*) AS n FROM jpg_idx
+GROUP BY 1 HAVING doc->>'on' = 'true';
+----
+flag	n
+true	2
+
+query
+SELECT flag, n FROM
+  (SELECT doc->>'on' AS flag, count(*) AS n FROM jpg_idx GROUP BY 1)
+WHERE flag LIKE '%a%' ORDER BY 1;
+----
+flag	n
+false	1
+maybe	1
+
+query
+SELECT flag, n FROM
+  (SELECT doc->>'on' AS flag, count(*) AS n FROM jpg_idx GROUP BY 1)
+WHERE flag IS NULL OR n = 2 ORDER BY 1;
+----
+flag	n
+true	2
+NULL	4
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx
+GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 2;
+----
+kind	n
+NULL	4
+book	2
+
+# `@@` on the text of a path is an error, whatever answers the groups.
+statement error
+SELECT kind, n FROM
+  (SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx GROUP BY 1)
+WHERE kind @@ 'book';
+----
+db error: ERROR: @@ searches the strings of an indexed JSON column, not the text of a path
+HINT: Write -> in place of ->> and #> in place of #>>, or index the text as an expression, as in USING inverted ((doc ->> 'key') dict).
+
+
+statement error
+SELECT size, n FROM
+  (SELECT doc->>'size' AS size, count(*) AS n FROM jpg_idx GROUP BY 1)
+WHERE size @@ 'big';
+----
+db error: ERROR: @@ searches the strings of an indexed JSON column, not the text of a path
+HINT: Write -> in place of ->> and #> in place of #>>, or index the text as an expression, as in USING inverted ((doc ->> 'key') dict).
+
+
+statement error
+SELECT kind, n FROM
+  (SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx GROUP BY 1)
+WHERE phrase_matches(kind, 'book');
+----
+db error: ERROR: @@ searches the strings of an indexed JSON column, not the text of a path
+HINT: Write -> in place of ->> and #> in place of #>>, or index the text as an expression, as in USING inverted ((doc ->> 'key') dict).
+
+
+# Grouping sets: one path beside a column that is never NULL.
+query
+SELECT doc->>'kind' AS kind, name, count(*) AS n FROM jpg_idx
+GROUP BY GROUPING SETS ((doc->>'kind'), (name)) ORDER BY 1, 2;
+----
+kind	name	n
+(empty)	NULL	1
+book	NULL	2
+film	NULL	1
+NULL	a	4
+NULL	b	4
+NULL	NULL	4
+
+query
+EXPLAIN (FORMAT compact)
+SELECT doc->>'kind' AS kind, name, count(*) AS n FROM jpg_idx
+GROUP BY GROUPING SETS ((doc->>'kind'), (name));
+----
+QUERY PLAN
+PROJECTION (est=4) Projections: kind, name, CAST(#2 AS BIGINT)
+  HASH_GROUP_BY (est=4) Groups: #0, #1; Aggregates: sum(#2)
+    PROJECTION (est=5) Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term$name, COALESCE(sdb_inverted_index_term_count$doc$.kind, sdb_inverted_index_term_count$name)
+      IRESEARCH_SCAN (est=5) Index: jpg_idx; Lookup: search; TsDict: doc$.kind, name; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind, sdb_inverted_index_term$name, sdb_inverted_index_term_count$name
+
+query
+SELECT doc->>'kind' AS kind, doc->>'on' AS flag, count(*) AS n FROM jpg_idx
+GROUP BY GROUPING SETS ((doc->>'kind'), (doc->>'on')) ORDER BY 1, 2;
+----
+kind	flag	n
+(empty)	NULL	1
+book	NULL	2
+film	NULL	1
+NULL	false	1
+NULL	maybe	1
+NULL	true	2
+NULL	NULL	4
+NULL	NULL	4
+
+# A prepared query follows the data: a number under the key, then none again.
+statement ok
+PREPARE jpg_kinds AS
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx GROUP BY 1 ORDER BY 1;
+
+query
+EXECUTE jpg_kinds;
+----
+kind	n
+(empty)	1
+book	2
+film	1
+NULL	4
+
+statement ok
+INSERT INTO jpg VALUES (9, 'a', '{"kind": 9.50}');
+
+query
+EXECUTE jpg_kinds;
+----
+kind	n
+(empty)	1
+9.50	1
+book	2
+film	1
+NULL	4
+
+query
+EXPLAIN (FORMAT compact)
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=2) Projections: 0, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=2) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=4) Index: jpg_idx; Lookup: search; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
+
+statement ok
+DELETE FROM jpg WHERE id IN (1, 9);
+
+query
+EXECUTE jpg_kinds;
+----
+kind	n
+(empty)	1
+book	1
+film	1
+NULL	4
+
+statement ok
+VACUUM (COMPACT_TABLE) jpg;
+
+query
+EXECUTE jpg_kinds;
+----
+kind	n
+(empty)	1
+book	1
+film	1
+NULL	4
+
+query
+EXPLAIN (FORMAT compact)
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: 0, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=3) Index: jpg_idx; Lookup: search; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
+
+# Rows are read from the documents of one part of the table, where the condition
+# finds none.
+statement ok
+CREATE TABLE jpg_two (id INTEGER PRIMARY KEY, name VARCHAR NOT NULL, doc JSON)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX jpg_two_idx ON jpg_two USING inverted (id, name, doc jpg_whole);
+
+statement ok
+INSERT INTO jpg_two VALUES
+  (1, 'a', '{"kind": "book", "size": "big"}'),
+  (2, 'b', '{"kind": "film", "size": "big"}'),
+  (3, 'a', '{"kind": "book", "size": "big"}'),
+  (4, 'a', '{"kind": "film", "size": "big"}');
+
+statement ok
+PREPARE jpg_two_kinds AS
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_two_idx
+WHERE name = 'a' AND doc->>'size' = 'big' GROUP BY 1 ORDER BY 1;
+
+query
+EXECUTE jpg_two_kinds;
+----
+kind	n
+book	2
+film	1
+
+statement ok
+INSERT INTO jpg_two VALUES
+  (5, 'a', '{"kind": 7, "size": "small"}'),
+  (6, 'b', '{"kind": "film", "size": "big"}');
+
+query
+EXECUTE jpg_two_kinds;
+----
+kind	n
+book	2
+film	1
+
+# A key with one value in many rows.
+statement ok
+CREATE TABLE jpg_one (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpg_one_idx ON jpg_one USING inverted (id, doc jpg_whole);
+
+statement ok
+INSERT INTO jpg_one
+SELECT i, json_object('kind', 'book', 'size', 's' || i % 10)
+FROM range(3000) t(i);
+
+query
+EXPLAIN (FORMAT compact)
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_one_idx
+WHERE doc->>'size' = 's3' GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: 0, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: jpg_one_idx; Lookup: search; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
+      Index Filter:
+        Term {Field: doc$.size; Value: s3}
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_one_idx
+WHERE doc->>'size' = 's3' GROUP BY 1;
+----
+kind	n
+book	300
+
+# Rows of the transaction itself.
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO jpg VALUES (10, 'a', '{"kind": "game"}'), (11, 'b', '{"kind": "book"}');
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx GROUP BY 1 ORDER BY 1;
+----
+kind	n
+(empty)	1
+book	2
+film	1
+game	1
+NULL	4
+
+statement ok
+INSERT INTO jpg VALUES (12, 'a', '{"kind": 12}');
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg GROUP BY 1 ORDER BY 1;
+----
+kind	n
+(empty)	1
+12	1
+book	2
+film	1
+game	1
+NULL	4
+
+statement ok
+ROLLBACK;
+
+# A dictionary that splits a text into words has no whole texts.
+statement ok
+CREATE TABLE jpg_split (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpg_split_idx ON jpg_split USING inverted (id, doc jpg_words);
+
+statement ok
+INSERT INTO jpg_split VALUES
+  (1, '{"kind": "Old book"}'), (2, '{"kind": "old Book"}'), (3, '{"kind": "Old book"}');
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_split_idx
+GROUP BY 1 ORDER BY 1;
+----
+kind	n
+Old book	2
+old Book	1
+
+query
+EXPLAIN (FORMAT compact)
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_split_idx GROUP BY 1;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=3) Projections: kind
+    IRESEARCH_SCAN (est=3) Index: jpg_split_idx; Lookup: search; Projections: doc
+
+# Documents without anything to index.
+statement ok
+CREATE TABLE jpg_bare (doc JSON);
+
+statement ok
+CREATE INDEX jpg_bare_idx ON jpg_bare USING inverted (doc jpg_whole);
+
+statement ok
+INSERT INTO jpg_bare VALUES ('{}'), ('{}');
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_bare_idx GROUP BY 1;
+----
+kind	n
+NULL	2
+
+statement ok
+INSERT INTO jpg_bare VALUES ('{"kind": "book"}');
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_bare_idx GROUP BY 1 ORDER BY 1;
+----
+kind	n
+book	1
+NULL	2
+
+# Documents of a file, through an index on a view: a key that also holds a
+# number is read from the file.
+statement count 3
+COPY (SELECT * FROM (VALUES
+  (1, '{"kind": "book", "size": "big"}'),
+  (2, '{"kind": "film", "size": 7}'),
+  (3, '{"kind": "book"}')) v(id, doc))
+TO '${__TEST_DIR__}/jpg.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW jpg_view AS
+SELECT id, doc::JSON AS doc FROM read_parquet('${__TEST_DIR__}/jpg.parquet');
+
+statement ok
+CREATE INDEX jpg_view_idx ON jpg_view USING inverted (id, doc jpg_whole);
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_view_idx
+GROUP BY 1 ORDER BY 1;
+----
+kind	n
+book	2
+film	1
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_view_idx
+WHERE id > 1 GROUP BY 1 ORDER BY 1;
+----
+kind	n
+book	1
+film	1
+
+query
+EXPLAIN (FORMAT compact)
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_view_idx
+WHERE id > 1 GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: 0, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: jpg_view_idx; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
+      Index Filter:
+        Granular Range {Field: id(numeric); Range: >1}
+
+query
+SELECT doc->>'size' AS size, count(*) AS n FROM jpg_view_idx
+GROUP BY 1 ORDER BY 1;
+----
+size	n
+7	1
+big	1
+NULL	1
+
+query
+EXPLAIN (FORMAT compact)
+SELECT doc->>'size' AS size, count(*) AS n FROM jpg_view_idx GROUP BY 1;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=3) Projections: size
+    IRESEARCH_SCAN (est=3) Index: jpg_view_idx; Lookup: parquet; Projections: doc
+
+# A prepared query follows a refresh that brings a number under the key.
+statement count 2
+COPY (SELECT * FROM (VALUES
+  (1, '{"kind": "book"}'),
+  (2, '{"kind": "film"}')) v(id, doc))
+TO '${__TEST_DIR__}/jpg_part1.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW jpg_parts AS
+SELECT id, doc::JSON AS doc FROM read_parquet('${__TEST_DIR__}/jpg_part*.parquet');
+
+statement ok
+CREATE INDEX jpg_parts_idx ON jpg_parts USING inverted (id, doc jpg_whole);
+
+statement ok
+PREPARE jpg_parts_kinds AS
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_parts_idx GROUP BY 1 ORDER BY 1;
+
+query
+EXECUTE jpg_parts_kinds;
+----
+kind	n
+book	1
+film	1
+
+statement count 2
+COPY (SELECT * FROM (VALUES
+  (3, '{"kind": 7}'),
+  (4, '{"kind": "book"}')) v(id, doc))
+TO '${__TEST_DIR__}/jpg_part2.parquet' (FORMAT parquet);
+
+statement ok
+REINDEX INDEX jpg_parts_idx;
+
+query
+EXECUTE jpg_parts_kinds;
+----
+kind	n
+7	1
+book	2
+film	1

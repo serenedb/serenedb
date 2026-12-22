@@ -20,13 +20,18 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
 #include <iresearch/index/field_meta.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/term_iterator.hpp>
 #include <iresearch/search/detail/term_predicate.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/automaton_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
+#include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/levenshtein_filter.hpp>
 #include <iresearch/search/filters/prefix_filter.hpp>
 #include <iresearch/search/filters/range_filter.hpp>
@@ -39,6 +44,7 @@
 
 #include "filter_test_case_base.hpp"
 #include "index/doc_generator.hpp"
+#include "index_dir.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -715,6 +721,113 @@ TEST_P(TermsFilterTestCase, levenshtein_iterator_boosts) {
   }
   EXPECT_EQ(expected, actual);
   EXPECT_TRUE(exact_scored_highest);
+}
+
+TEST(TermsToReadTest, EachConditionNamesTheTermsItWalks) {
+  constexpr irs::field_id kWordsId = 3;
+  constexpr irs::doc_id_t kWords = 260;
+  std::vector<std::string> words;
+  for (irs::doc_id_t row = 0; row != kWords; ++row) {
+    const char letter = static_cast<char>('a' + row % 26);
+    words.emplace_back(absl::StrCat(std::string_view{&letter, 1},
+                                    absl::Dec(row, absl::kZeroPad3)));
+  }
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  auto session = dir.Session();
+  {
+    auto rows = session.Insert(kWords);
+    const auto first = rows.DocId();
+    ASSERT_TRUE(rows.WithField(
+      kWordsId, irs::StringLayout::kStrings, irs::IndexFeatures::None,
+      [&](irs::FieldInverter& inverter) {
+        return inverter.InvertKeywords([&](auto&& emit) {
+          for (irs::doc_id_t row = 0; row != kWords; ++row) {
+            emit(duckdb::string_t{words[row]}, first + row);
+          }
+        });
+      }));
+  }
+  dir.Commit(session);
+  const auto index = dir.Read();
+  ASSERT_EQ(1, index.size());
+  const auto* reader = index[0].Field(kWordsId);
+  ASSERT_NE(nullptr, reader);
+  ASSERT_EQ(kWords, reader->size());
+
+  irs::ByTerm term;
+  *term.mutable_field_id() = kWordsId;
+  term.mutable_options()->term = irs::bstring{B("a000")};
+  EXPECT_EQ(1, term.TermsToRead(*reader));
+
+  EXPECT_EQ(
+    3, MakeFilter(kWordsId, {{"a000", 1.f}, {"v021", 1.f}, {"missing", 1.f}})
+         .TermsToRead(*reader));
+
+  irs::ByPrefix prefix;
+  *prefix.mutable_field_id() = kWordsId;
+  prefix.mutable_options()->term = irs::bstring{B("a")};
+  EXPECT_EQ(10, prefix.TermsToRead(*reader));
+
+  irs::ByRange range;
+  *range.mutable_field_id() = kWordsId;
+  range.mutable_options()->range.min = irs::bstring{B("a")};
+  range.mutable_options()->range.min_type = irs::BoundType::Inclusive;
+  range.mutable_options()->range.max = irs::bstring{B("w")};
+  range.mutable_options()->range.max_type = irs::BoundType::Exclusive;
+  EXPECT_EQ(220, range.TermsToRead(*reader));
+
+  const auto pattern = [&](std::string_view regexp) {
+    irs::AutomatonFilter filter;
+    *filter.mutable_field_id() = kWordsId;
+    *filter.mutable_options() =
+      irs::AutomatonOptions{B(regexp), irs::PatternKind::RegexpPerl};
+    return filter;
+  };
+  EXPECT_EQ(220, pattern("a.*|v.*").TermsToRead(*reader));
+  EXPECT_EQ(kWords, pattern(".*2.*").TermsToRead(*reader));
+  EXPECT_EQ(2, pattern("a000|v021").TermsToRead(*reader));
+
+  irs::BooleanFilter both;
+  both.Add(std::make_unique<irs::ByPrefix>(prefix), irs::Occur::Must);
+  both.Add(std::make_unique<irs::ByTerm>(term), irs::Occur::MustNot);
+  EXPECT_EQ(10, both.TermsToRead(*reader));
+  both.Add(std::make_unique<irs::ByTerm>(term), irs::Occur::Must);
+  EXPECT_EQ(1, both.TermsToRead(*reader));
+
+  irs::BooleanFilter either;
+  either.Add(std::make_unique<irs::ByPrefix>(prefix), irs::Occur::Should);
+  either.Add(std::make_unique<irs::ByTerm>(term), irs::Occur::Should);
+  EXPECT_EQ(kWords, either.TermsToRead(*reader));
+
+  irs::BooleanFilter none;
+  none.Add(std::make_unique<irs::ByTerm>(term), irs::Occur::MustNot);
+  EXPECT_EQ(kWords, none.TermsToRead(*reader));
+
+  irs::ByEditDistance near;
+  *near.mutable_field_id() = kWordsId;
+  near.mutable_options()->term = irs::bstring{B("a000")};
+  near.mutable_options()->max_distance = 1;
+  const auto fused = [&](const auto&... conditions) {
+    auto root = std::make_unique<irs::BooleanFilter>();
+    (root->Add(std::make_unique<std::decay_t<decltype(conditions)>>(conditions),
+               irs::Occur::Must),
+     ...);
+    irs::Filter::ptr filter = std::move(root);
+    irs::Optimize(filter, {.scored = false,
+                           .fuse_seekable_acceptors = true,
+                           .fuse_acceptor_intersections = true});
+    return filter->TermsToRead(*reader);
+  };
+  EXPECT_EQ(64, fused(near));
+  EXPECT_EQ(64, fused(near, pattern(".*2.*")));
+  EXPECT_EQ(10, fused(near, prefix));
+  EXPECT_EQ(10, fused(near, prefix, pattern(".*2.*")));
+  auto near_start = near;
+  near_start.mutable_options()->starts_with = true;
+  EXPECT_EQ(64, fused(near_start));
+  EXPECT_EQ(10, fused(near_start, prefix));
+  EXPECT_EQ(10, fused(pattern(".*2.*"), prefix));
+  EXPECT_EQ(kWords, fused(pattern(".*2.*"), pattern(".*0.*")));
 }
 
 static constexpr auto kTestDirs = tests::kDirParams;

@@ -46,6 +46,8 @@ class TermAcceptorSource {
 
   virtual TermPredicate::ptr Predicate() const = 0;
 
+  virtual uint64_t TermsToRead(const TermReader& reader) const = 0;
+
   virtual void AccountTerms(const TermReader& reader,
                             TermBudget& budget) const {
     budget.Read(reader, {}, {}, Predicate().get());

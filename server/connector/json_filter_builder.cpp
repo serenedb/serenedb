@@ -206,7 +206,7 @@ bool ResolveOperand(const FilterContext& ctx, const duckdb::Expression& expr,
       cur->Cast<duckdb::BoundFunctionExpression>());
   }
   operand.text = GivesText(JsonAccessorOf(*cur));
-  return FoldJsonPath(ctx, *cur, operand.info) &&
+  return FoldJsonPath(ctx.column_getter, *cur, operand.info) &&
          operand.info.layout == irs::DictLayout::Json;
 }
 
@@ -575,7 +575,7 @@ std::string_view JsonPlaceOf(const SearchColumnInfo& info) noexcept {
                                            : "a path of a JSON column";
 }
 
-bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
+bool FoldJsonPath(const ColumnGetter& columns, const duckdb::Expression& expr,
                   SearchColumnInfo& info) {
   absl::InlinedVector<AccessorCall, 4> chain;
   const auto* cur = &expr;
@@ -623,7 +623,7 @@ bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
   if (path.empty()) {
     return false;
   }
-  auto column = ctx.column_getter(*col_ref);
+  auto column = columns(*col_ref);
   if (!column || !column->paths) {
     return false;
   }
@@ -640,9 +640,9 @@ bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
   return true;
 }
 
-bool FoldJsonText(const FilterContext& ctx, const duckdb::Expression& expr,
+bool FoldJsonText(const ColumnGetter& columns, const duckdb::Expression& expr,
                   SearchColumnInfo& info) {
-  return GivesText(JsonAccessorOf(expr)) && FoldJsonPath(ctx, expr, info) &&
+  return GivesText(JsonAccessorOf(expr)) && FoldJsonPath(columns, expr, info) &&
          info.layout == irs::DictLayout::Json;
 }
 

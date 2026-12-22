@@ -188,5 +188,5 @@ Going further:
 - [Indexing External Data](../search/files-and-data-lakes.md) — search Parquet, CSV or Iceberg data without loading it
 - [S3 and S3-compatible storage](../data/object-storage/index.md) — read and write files in object storage
 - [Maintenance & Introspection](../search/visibility-and-maintenance.md) — flushing, compaction and inspecting indexes
-- [Migrating from Elasticsearch](./migration/elasticsearch.md) — feature mapping, including aggregations
+- [Migrating from Elasticsearch](./migration/elasticsearch/index.md) — feature mapping, including aggregations
 - [AI Functions](../reference/sql/functions/ai.md) — generate embeddings with `ai_embed`

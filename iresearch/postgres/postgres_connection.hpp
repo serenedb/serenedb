@@ -62,8 +62,6 @@ public:
 	void CopyChunk(ClientContext &context, PostgresCopyState &state, DataChunk &chunk);
 	void FinishCopyTo(PostgresCopyState &state);
 
-	void BeginCopyFrom(ClientContext &context, const std::string &query);
-
 	bool IsOpen();
 	void Close();
 	bool PingServer(const std::string &health_check_query);
@@ -85,6 +83,7 @@ public:
 
 	static void LogQuery(optional_ptr<ClientContext> context, const std::string &query,
 	                     std::chrono::steady_clock::time_point start);
+	[[noreturn]] void ThrowRefused(ClientContext &context, const std::string &message);
 
 private:
 	bool Run(optional_ptr<ClientContext> context, const std::string &query, const PostgresParameters &params,

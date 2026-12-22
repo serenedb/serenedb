@@ -1,7 +1,10 @@
 #include "iresearch/postgres/postgres_binary_reader.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
 
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/pg/copy_binary.hpp"
@@ -95,6 +98,12 @@ std::vector<const PostgresType *> PaddedColumns(const std::vector<column_t> &col
 	return types;
 }
 
+void ForgetDefinition(ClientContext &context, const LogicalType &type) {
+	if (TypeVisitor::Contains(type, LogicalTypeId::ENUM) || TypeVisitor::Contains(type, LogicalTypeId::STRUCT)) {
+		PostgresClearCacheFunction::ClearPostgresCaches(context);
+	}
+}
+
 std::vector<column_t> Positions(idx_t count) {
 	std::vector<column_t> positions(count);
 	for (idx_t i = 0; i < count; i++) {
@@ -141,6 +150,7 @@ void PostgresRowDecoder::DecodeColumn(idx_t column, idx_t count, Vector &output,
 	if (failed_row == count) {
 		return;
 	}
+	ForgetDefinition(*context.client, output.GetType());
 	if (context.column_error) {
 		std::rethrow_exception(context.column_error);
 	}
@@ -188,8 +198,19 @@ void PostgresBinaryReader::BeginCopy(ClientContext &context, const std::string &
 	ended = false;
 	builder.emplace(irs::pg::CopyBatchFormat::Binary, BINARY_BATCH_BYTES);
 	builder->ExpectFields(column_ids.size());
-	con.BeginCopyFrom(context, sql);
+	const auto copy = absl::StrCat("COPY (", sql, R"() TO STDOUT (FORMAT "binary");)");
 	auto &conn = con.GetConn();
+	irs::pg::Result described;
+	const auto start = std::chrono::steady_clock::now();
+	const bool ok = types_checked ? conn.StartCopyOut(copy) : conn.StartCopyOut(sql, copy, described);
+	PostgresConnection::LogQuery(context, copy, start);
+	if (!ok) {
+		con.ThrowRefused(context, absl::StrCat("Failed to prepare COPY \"", copy, "\": ", conn.ErrorText()));
+	}
+	if (!types_checked) {
+		bind_data.CheckTypes(context, con, column_ids, described.Fields());
+		types_checked = true;
+	}
 	conn.UsePool(&chunks);
 	conn.RetainConsumed(&retained);
 	attached = true;
@@ -256,7 +277,11 @@ PostgresReadResult PostgresBinaryReader::Read(DataChunk &output) {
 			row = decoder.Parse(output, row);
 			output.SetChildCardinality(row);
 			if (decoder.Failed()) {
-				std::rethrow_exception(decoder.Error().error);
+				const auto &failure = decoder.Error();
+				if (failure.column != irs::pg::kNoColumn) {
+					ForgetDefinition(*decoder.Context().client, output.data[failure.column].GetType());
+				}
+				std::rethrow_exception(failure.error);
 			}
 			padding.Trim(output, begin, row);
 			if (row == STANDARD_VECTOR_SIZE) {
@@ -285,7 +310,13 @@ PostgresRowsReader::PostgresRowsReader(ClientContext &context, PostgresConnectio
 }
 
 void PostgresRowsReader::BeginCopy(ClientContext &context, const std::string &sql) {
-	result = con.Query(context, sql, bind_data.params, format == irs::pg::VarFormat::Binary ? 1 : 0);
+	std::string error;
+	result = con.TryQuery(context, absl::StrCat(sql, ";"), &error, bind_data.params,
+	                      format == irs::pg::VarFormat::Binary ? 1 : 0);
+	if (!result) {
+		con.ThrowRefused(context, error);
+	}
+	bind_data.CheckTypes(context, con, column_ids, result->result.Fields());
 	row = 0;
 }
 

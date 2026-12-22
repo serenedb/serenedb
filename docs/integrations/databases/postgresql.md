@@ -90,6 +90,17 @@ A `numeric` value with more digits after the point than its `DECIMAL` is rounded
 
 `INSERT` and `UPDATE` write each value as the PostgreSQL type of its column. A `DECIMAL` keeps every digit of its scale, so a `numeric` value read as `DECIMAL(38, 10)` and written back shows ten digits after the point. `CREATE TABLE … AS` creates each column with the PostgreSQL type that maps to the column's type in the table above, so an `INET` column becomes `inet` and an `INET[]` column `inet[]`. Types PostgreSQL lacks become the nearest one: `TINYINT` becomes `smallint`; `UTINYINT`, `USMALLINT` and `UINTEGER` become `bigint`; `UBIGINT` becomes `numeric(20, 0)`; `HUGEINT` becomes `double precision`; `TIMESTAMP_S`, `TIMESTAMP_MS` and `TIMESTAMP_NS` become `timestamp`. An unnamed `STRUCT` or `ENUM` cannot be created this way, and any other type becomes `varchar`.
 
+### Changes of a table in PostgreSQL {#remote-changes}
+
+SereneDB reads the definition of an attached table once. After an `ALTER TABLE` on the PostgreSQL server:
+
+- **A column whose new type maps to another SereneDB type:** the first query that reads the column fails with SQLSTATE `40001` and the message `the type of column "price" of "orders" changed`. Repeat the query to get the values in the new type. The same goes for the result columns of `postgres_query`.
+- **An enum type with a new label or a composite type with a new field:** the first query that reads a value with it fails with `incorrect binary data format`. Repeat the query.
+- **A dropped or renamed column:** the first query that names the column fails with the error of PostgreSQL. The next query knows the columns the table has.
+- **An added column:** `SELECT *` leaves it out until `CALL pg_clear_cache()`, which makes SereneDB read the definitions of all attached PostgreSQL tables again.
+
+With [`pg_staleness_query_enabled`](../../reference/settings.md#database-connectors) on, SereneDB asks PostgreSQL for changed types and added columns before every query.
+
 ## Write to PostgreSQL tables {#write-to-the-attached-database}
 
 `INSERT`, `UPDATE` and `DELETE` change the tables of an attached database on the PostgreSQL server:

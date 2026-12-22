@@ -99,6 +99,8 @@ public:
 	                                    const std::string &table, const std::string &column);
 	static LogicalType RemoveAlias(const LogicalType &type);
 	static PostgresType CreateEmptyPostgresType(const LogicalType &type);
+	static int32_t GeometrySrid(const LogicalType &type);
+	static bool KeepsType(const LogicalType &type, const PostgresType &postgres_type, const irs::pg::Field &described);
 	static std::string QuotePostgresIdentifier(std::string_view text);
 
 	static PostgresVersion ExtractPostgresVersion(const std::string &version);

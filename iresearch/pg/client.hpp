@@ -159,6 +159,8 @@ class Connection {
   bool Describe(std::string_view sql, Result& result);
 
   bool StartCopyOut(std::string_view sql);
+  bool StartCopyOut(std::string_view select, std::string_view sql,
+                    Result& described);
   bool StartCopyBoth(std::string_view sql);
   CopyStatus NextCopyData(std::string_view& data, Deadline until);
   CopyStatus NextCopyPiece(std::string_view& piece, Deadline until,
@@ -189,6 +191,8 @@ class Connection {
   void Configure(const ConnInfo& conninfo);
   bool Begin();
   bool StartCopy(std::string_view sql, char expected);
+  bool AwaitCopy(std::string_view query, char expected,
+                 Result* described = nullptr);
   bool TakeFrame(char& type, std::string_view& payload);
   bool Fill();
   CopyStatus FillUntil(Deadline until, size_t rows = 1);

@@ -159,6 +159,30 @@ void PostgresBindData::SetTablePages(idx_t approx_num_pages) {
 	}
 }
 
+[[noreturn]] static void ThrowTypeChanged(const PostgresBindData &bind_data, column_t column) {
+	const auto &table = bind_data.table_name;
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+	                ERR_MSG("the type of column \"", bind_data.names[column], table.empty() ? "" : "\" of \"", table,
+	                        "\" changed"),
+	                ERR_HINT("Repeat the query."));
+}
+
+void PostgresBindData::CheckTypes(ClientContext &context, PostgresConnection &connection,
+                                  std::span<const column_t> columns, std::span<const irs::pg::Field> described) const {
+	if (columns.size() != described.size()) {
+		return;
+	}
+	for (idx_t i = 0; i < columns.size(); i++) {
+		const auto column = columns[i];
+		if (column != COLUMN_IDENTIFIER_ROW_ID &&
+		    !PostgresUtils::KeepsType(types[column], postgres_types[column], described[i])) [[unlikely]] {
+			connection.GetConn().Close();
+			PostgresClearCacheFunction::ClearPostgresCaches(context);
+			ThrowTypeChanged(*this, column);
+		}
+	}
+}
+
 PostgresConnection &PostgresGlobalState::GetConnection() {
 	return connection;
 }
@@ -249,20 +273,17 @@ static void PostgresInitInternal(ClientContext &context, const PostgresBindData 
 	if (!filter_string.empty()) {
 		absl::StrAppend(&filter, filter.empty() ? "WHERE " : " AND ", filter_string);
 	}
-	const bool binary = !bind_data->use_text_protocol && bind_data->params.Empty() && !bind_data->plain_query;
 	std::string query;
 	if (bind_data->table_name.empty()) {
 		D_ASSERT(!bind_data->sql.empty());
-		query = absl::StrCat(binary ? "COPY (" : "", "SELECT ", col_names, " FROM (", bind_data->sql,
-		                     ") AS __unnamed_subquery ", filter);
+		query = absl::StrCat("SELECT ", col_names, " FROM (", bind_data->sql, ") AS __unnamed_subquery ", filter);
 
 	} else {
-		query = absl::StrCat(binary ? "COPY (" : "", "SELECT ", col_names, " FROM ", TableName(*bind_data), " ", filter);
+		query = absl::StrCat("SELECT ", col_names, " FROM ", TableName(*bind_data), " ", filter);
 	}
 	const auto &order_by = bind_data->order_by_and_limit_bind_data.order_by_clause;
 	absl::StrAppend(&query, order_by, order_by.empty() ? "" : " NULLS LAST",
-	                bind_data->order_by_and_limit_bind_data.limit_clause,
-	                binary ? R"() TO STDOUT (FORMAT "binary");)" : ";");
+	                bind_data->order_by_and_limit_bind_data.limit_clause);
 	lstate.sql = std::move(query);
 }
 
@@ -519,6 +540,7 @@ struct PostgresTableLookupGlobalState : public GlobalTableFunctionState {
 	}
 
 	std::string columns;
+	std::vector<column_t> column_ids;
 	std::vector<LogicalType> types;
 	std::vector<const PostgresType *> postgres_types;
 	std::vector<column_t> key;
@@ -545,10 +567,12 @@ static std::unique_ptr<GlobalTableFunctionState> PostgresTableLookupInitGlobal(C
 	auto &bind_data = input.bind_data->Cast<PostgresBindData>();
 	auto result = std::make_unique<PostgresTableLookupGlobalState>();
 	const auto columns = input.OutputColumns();
+	result->column_ids.reserve(columns.size());
 	result->types.reserve(columns.size());
 	result->postgres_types.reserve(columns.size());
 	for (auto &column : columns) {
 		const auto column_id = column.GetPrimaryIndex();
+		result->column_ids.push_back(column_id);
 		result->types.push_back(bind_data.types[column_id]);
 		result->postgres_types.push_back(&bind_data.postgres_types[column_id]);
 		absl::StrAppend(&result->columns, ", t.", ColumnToSQL(bind_data, column_id));
@@ -643,11 +667,19 @@ static OperatorResultType PostgresTableLookup(ExecutionContext &context, TableFu
                                               DataChunk &output) {
 	auto &gstate = data.global_state->Cast<PostgresTableLookupGlobalState>();
 	auto &lstate = data.local_state->Cast<PostgresTableLookupLocalState>();
+	auto &bind_data = data.bind_data->Cast<PostgresBindData>();
 	if (!lstate.keys) {
-		PrepareTableLookup(context.client, data.bind_data->Cast<PostgresBindData>(), gstate, lstate, input);
+		PrepareTableLookup(context.client, bind_data, gstate, lstate, input);
 	}
-	const auto response =
-	    lstate.connection.Query(context.client, lstate.sql, lstate.keys->Encode(input), 1, &lstate.described);
+	std::string error;
+	const auto response = lstate.connection.TryQuery(context.client, lstate.sql, &error, lstate.keys->Encode(input), 1,
+	                                                 &lstate.described);
+	if (!response) {
+		lstate.connection.ThrowRefused(context.client, error);
+	}
+	if (const auto fields = lstate.described.Fields(); !fields.empty()) {
+		bind_data.CheckTypes(context.client, lstate.connection, gstate.column_ids, fields.subspan(1));
+	}
 	const auto &result = response->result;
 	if (result.Rows() != 0 && result.Columns() != gstate.types.size() + 1) [[unlikely]] {
 		ThrowUnexpectedRow(lstate.sql);
@@ -662,7 +694,7 @@ static OperatorResultType PostgresTableLookup(ExecutionContext &context, TableFu
 			ThrowUnexpectedRow(lstate.sql);
 		}
 		if (lstate.seen[key]) [[unlikely]] {
-			ThrowRepeatedKey(data.bind_data->Cast<PostgresBindData>(), gstate.key);
+			ThrowRepeatedKey(bind_data, gstate.key);
 		}
 		lstate.seen[key] = true;
 		data.pk_survivors[lstate.rows.size()] = key;

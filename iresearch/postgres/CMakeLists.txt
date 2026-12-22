@@ -7,7 +7,6 @@ build_extension_library(
   postgres_aws.cpp
   postgres_binary_reader.cpp
   postgres_connection.cpp
-  postgres_copy_from.cpp
   postgres_copy_to.cpp
   postgres_extension.cpp
   postgres_filter_pushdown.cpp

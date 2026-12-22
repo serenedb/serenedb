@@ -1,0 +1,107 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS admin (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('admin', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgis', use_transaction = false);
+
+
+statement ok
+DETACH admin;
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS pg (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('pg', 'CREATE TABLE places (id int, plain geometry, g geometry(Point, 4326))');
+
+
+statement ok
+CALL postgres_execute('pg', 'INSERT INTO places VALUES (1, ''POINT (1 1)'', ''SRID=4326;POINT (2 2)'')');
+
+
+query
+SELECT id, plain::VARCHAR AS plain, g::VARCHAR AS g, typeof(g) AS type FROM pg.public.places;
+----
+id	plain	g	type
+1	POINT (1 1)	POINT (2 2)	GEOMETRY('EPSG:4326')
+
+
+# The kind of the geometries alone changes nothing for SereneDB, their SRID does.
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE places ALTER plain TYPE geometry(Point), ALTER g TYPE geometry(Point, 3857) USING ST_SetSRID(g, 3857)');
+
+
+query
+SELECT plain::VARCHAR AS plain FROM pg.public.places;
+----
+plain
+POINT (1 1)
+
+
+statement error
+SELECT g::VARCHAR AS g FROM pg.public.places;
+----
+db error: ERROR: the type of column "g" of "places" changed
+HINT: Repeat the query.
+
+
+query
+SELECT g::VARCHAR AS g, typeof(g) AS type FROM pg.public.places;
+----
+g	type
+POINT (2 2)	GEOMETRY('EPSG:3857')
+
+
+# A coordinate system without an SRID in PostGIS.
+statement ok
+CREATE TABLE pg.public.made (id INTEGER, plain GEOMETRY, crs GEOMETRY('OGC:CRS84'));
+
+
+statement ok
+INSERT INTO pg.public.made VALUES (1, 'POINT (1 1)'::GEOMETRY, 'POINT (3 3)'::GEOMETRY('OGC:CRS84'));
+
+
+query
+SELECT id, plain::VARCHAR AS plain, crs::VARCHAR AS crs FROM pg.public.made;
+----
+id	plain	crs
+1	POINT (1 1)	POINT (3 3)
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE made ALTER plain TYPE text USING ST_AsText(plain)');
+
+
+statement error
+SELECT plain FROM pg.public.made;
+----
+db error: ERROR: the type of column "plain" of "made" changed
+HINT: Repeat the query.
+
+
+query
+SELECT plain FROM pg.public.made;
+----
+plain
+POINT(1 1)
+
+
+statement ok
+DETACH pg;
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS admin (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('admin', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+
+statement ok
+DETACH admin;

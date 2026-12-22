@@ -38,6 +38,7 @@ private:
 	message::Chain retained;
 	std::string header;
 	size_t extension = 0;
+	bool types_checked = false;
 	bool attached = false;
 	bool ended = false;
 };

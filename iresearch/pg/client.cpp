@@ -932,12 +932,14 @@ bool Connection::StartCopy(std::string_view sql, char expected) {
     return false;
   }
   WriteQuery(_out, sql);
-  if (!Flush()) {
-    return false;
-  }
-  _query = sql;
+  return Flush() && AwaitCopy(sql, expected);
+}
+
+bool Connection::AwaitCopy(std::string_view query, char expected,
+                           Result* described) {
+  _query = query;
   char copy = 0;
-  if (!Collect(sql, nullptr, nullptr, &copy)) {
+  if (!Collect(query, nullptr, nullptr, &copy, described)) {
     return false;
   }
   if (copy != expected) {
@@ -955,6 +957,21 @@ bool Connection::StartCopy(std::string_view sql, char expected) {
 
 bool Connection::StartCopyOut(std::string_view sql) {
   return StartCopy(sql, PQ_MSG_COPY_OUT_RESPONSE);
+}
+
+bool Connection::StartCopyOut(std::string_view select, std::string_view sql,
+                              Result& described) {
+  if (!Begin()) {
+    return false;
+  }
+  WriteParse(_out, {}, select, {});
+  WriteDescribe(_out, 'S', {});
+  WriteParse(_out, {}, sql, {});
+  WriteBind(_out, {}, {}, {});
+  WriteExecute(_out, {}, 0);
+  WriteEmptyFrame(_out, PQ_MSG_SYNC);
+  described.Clear();
+  return Flush() && AwaitCopy(select, PQ_MSG_COPY_OUT_RESPONSE, &described);
 }
 
 bool Connection::StartCopyBoth(std::string_view sql) {

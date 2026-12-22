@@ -8,10 +8,12 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/postgres/postgres_connection.hpp"
 #include "iresearch/postgres/postgres_logging.hpp"
+#include "iresearch/postgres/postgres_scanner.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include <memory>
 #include "iresearch/common/helper.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
 
 namespace duckdb {
 
@@ -50,6 +52,15 @@ void PostgresConnection::LogQuery(optional_ptr<ClientContext> context, const std
 	auto duration =
 	    std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 	DUCKDB_LOG(*context, PostgresQueryLogType, query, duration);
+}
+
+void PostgresConnection::ThrowRefused(ClientContext &context, const std::string &message) {
+	const auto code = GetConn().Error().errcode;
+	if (ERRCODE_TO_CATEGORY(code) == ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION &&
+	    code != ERRCODE_INSUFFICIENT_PRIVILEGE) {
+		PostgresClearCacheFunction::ClearPostgresCaches(context);
+	}
+	throw std::runtime_error(message);
 }
 
 bool PostgresConnection::Run(optional_ptr<ClientContext> context, const std::string &query,

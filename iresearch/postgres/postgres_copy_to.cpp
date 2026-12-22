@@ -1,13 +1,11 @@
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <cstring>
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
@@ -128,19 +126,6 @@ void ReplaceNullBytes(const PostgresCopyState &state, Vector &vector, idx_t coun
 	}
 }
 
-int32_t GeometrySrid(const LogicalType &type) {
-	if (type.id() != LogicalTypeId::GEOMETRY || !GeoType::HasCRS(type)) {
-		return 0;
-	}
-	auto &id = GeoType::GetCRS(type).GetIdentifier();
-	const auto colon = id.find(':');
-	int32_t srid = 0;
-	if (colon == std::string::npos || !absl::SimpleAtoi(std::string_view(id).substr(colon + 1), &srid)) {
-		return 0;
-	}
-	return srid;
-}
-
 void GeometryToEwkb(Vector &input, Vector &result, idx_t count, int32_t srid) {
 	constexpr uint32_t SRID_FLAG = 0x20000000;
 	UnaryExecutor::Execute<string_t, string_t>(input, result, count, [&](string_t wkb) {
@@ -177,7 +162,7 @@ void PostgresConnection::CopyChunk(ClientContext &context, PostgresCopyState &st
 		bool ewkb = false;
 		irs::containers::ReserveMore(state.srids, types.size());
 		for (auto &type : types) {
-			state.srids.push_back(binary ? GeometrySrid(type) : 0);
+			state.srids.push_back(binary ? PostgresUtils::GeometrySrid(type) : 0);
 			if (state.srids.back() != 0) {
 				type = LogicalType::BLOB;
 				ewkb = true;

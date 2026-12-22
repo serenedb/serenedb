@@ -32,6 +32,7 @@ void PostgresClearCacheFunction::ClearPostgresCaches(ClientContext &context) {
 		}
 		catalog.Cast<PostgresCatalog>().ClearCache();
 	}
+	context.BumpBindingGeneration();
 }
 
 static void ClearCacheFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {

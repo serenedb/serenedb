@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/client_context.hpp"
 
@@ -70,6 +72,8 @@ public:
 
 public:
 	void SetTablePages(idx_t approx_num_pages);
+	void CheckTypes(ClientContext &context, PostgresConnection &connection, std::span<const column_t> columns,
+	                std::span<const irs::pg::Field> described) const;
 
 	std::unique_ptr<FunctionData> Copy() const override {
 		return std::make_unique<PostgresBindData>(*this);

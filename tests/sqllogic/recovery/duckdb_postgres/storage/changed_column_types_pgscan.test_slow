@@ -1,0 +1,464 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pg (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pg.s${__DATABASE__}_ct;
+
+
+statement ok
+CALL postgres_execute('pg', 'CREATE TABLE s${__DATABASE__}_ct.w (id int, price int, qty numeric(10,2), total numeric, note varchar(10), extra text)');
+
+
+statement ok
+CALL postgres_execute('pg', 'INSERT INTO s${__DATABASE__}_ct.w VALUES (1, 100, 10.5, 1.25, ''ten'', ''x''), (2, NULL, NULL, NULL, NULL, NULL)');
+
+
+query
+SELECT * FROM pg.s${__DATABASE__}_ct.w ORDER BY id;
+----
+id	price	qty	total	note	extra
+1	100	10.50	1.2500000000	ten	x
+2	NULL	NULL	NULL	NULL	NULL
+
+
+# A scan of the table: only the columns it reads.
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ct.w ALTER price TYPE real USING price + 0.5');
+
+
+query
+SELECT id, qty FROM pg.s${__DATABASE__}_ct.w ORDER BY id;
+----
+id	qty
+1	10.50
+2	NULL
+
+
+statement error
+SELECT id, price FROM pg.s${__DATABASE__}_ct.w ORDER BY id;
+----
+db error: ERROR: the type of column "price" of "w" changed
+HINT: Repeat the query.
+
+
+query
+SELECT id, price FROM pg.s${__DATABASE__}_ct.w ORDER BY id;
+----
+id	price
+1	100.5
+2	NULL
+
+
+# The precision and the scale of a numeric.
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ct.w ALTER qty TYPE numeric(12,4)');
+
+
+statement error
+SELECT sum(qty) FROM pg.s${__DATABASE__}_ct.w;
+----
+db error: ERROR: the type of column "qty" of "w" changed
+HINT: Repeat the query.
+
+
+query
+SELECT sum(qty) FROM pg.s${__DATABASE__}_ct.w;
+----
+sum
+10.5000
+
+
+# Changes that leave the type of the column in SereneDB as it is.
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ct.w ALTER note TYPE varchar(20), ALTER total TYPE numeric(8,3)');
+
+
+query
+SELECT note, total FROM pg.s${__DATABASE__}_ct.w WHERE id = 1;
+----
+note	total
+ten	1.2500000000
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ct.w ALTER note TYPE text');
+
+
+query
+SELECT note, total FROM pg.s${__DATABASE__}_ct.w WHERE id = 1;
+----
+note	total
+ten	1.2500000000
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ct.w ALTER note TYPE char(5)');
+
+
+statement error
+SELECT note || '.' AS padded FROM pg.s${__DATABASE__}_ct.w WHERE id = 1;
+----
+db error: ERROR: the type of column "note" of "w" changed
+HINT: Repeat the query.
+
+
+query
+SELECT note || '.' AS padded FROM pg.s${__DATABASE__}_ct.w WHERE id = 1;
+----
+padded
+ten.
+
+
+# The text protocol.
+statement ok
+SET pg_use_text_protocol = true;
+
+
+query
+SELECT price FROM pg.s${__DATABASE__}_ct.w WHERE id = 1;
+----
+price
+100.5
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ct.w ALTER price TYPE date USING date ''2024-02-29''');
+
+
+statement error
+SELECT price FROM pg.s${__DATABASE__}_ct.w WHERE id = 1;
+----
+db error: ERROR: the type of column "price" of "w" changed
+HINT: Repeat the query.
+
+
+query
+SELECT price FROM pg.s${__DATABASE__}_ct.w WHERE id = 1;
+----
+price
+2024-02-29
+
+
+statement ok
+RESET pg_use_text_protocol;
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ct.w ALTER price TYPE int USING id * 100');
+
+
+# postgres_query, without and with parameters.
+query
+SELECT price FROM postgres_query('pg', 'SELECT price FROM s${__DATABASE__}_ct.w WHERE id = 1');
+----
+price
+100
+
+
+query
+SELECT price FROM postgres_query('pg', 'SELECT price FROM s${__DATABASE__}_ct.w WHERE id = $1', params := row(1));
+----
+price
+100
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ct.w ALTER price TYPE real USING price + 0.5');
+
+
+statement error
+SELECT price FROM postgres_query('pg', 'SELECT price FROM s${__DATABASE__}_ct.w WHERE id = 1');
+----
+db error: ERROR: the type of column "price" changed
+HINT: Repeat the query.
+
+
+query
+SELECT price FROM postgres_query('pg', 'SELECT price FROM s${__DATABASE__}_ct.w WHERE id = 1');
+----
+price
+100.5
+
+
+query
+SELECT price FROM postgres_query('pg', 'SELECT price FROM s${__DATABASE__}_ct.w WHERE id = $1', params := row(1));
+----
+price
+100.5
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ct.w ALTER price TYPE int USING id * 100');
+
+
+statement error
+SELECT price FROM postgres_query('pg', 'SELECT price FROM s${__DATABASE__}_ct.w WHERE id = $1', params := row(1));
+----
+db error: ERROR: the type of column "price" changed
+HINT: Repeat the query.
+
+
+query
+SELECT price FROM postgres_query('pg', 'SELECT price FROM s${__DATABASE__}_ct.w WHERE id = $1', params := row(1));
+----
+price
+100
+
+
+# Prepared statements.
+statement ok
+PREPARE price_of_query AS SELECT price::VARCHAR AS price FROM postgres_query('pg', 'SELECT price FROM s${__DATABASE__}_ct.w WHERE id = 1');
+
+
+statement ok
+PREPARE price_of_table AS SELECT price FROM pg.s${__DATABASE__}_ct.w WHERE id = 1;
+
+
+query
+EXECUTE price_of_query;
+----
+price
+100
+
+
+query
+EXECUTE price_of_table;
+----
+price
+100
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ct.w ALTER price TYPE real USING price + 0.5');
+
+
+statement error
+EXECUTE price_of_query;
+----
+db error: ERROR: the type of column "price" changed
+HINT: Repeat the query.
+
+
+query
+EXECUTE price_of_query;
+----
+price
+100.5
+
+
+statement error
+EXECUTE price_of_table;
+----
+db error: ERROR: cached plan must not change result type
+
+
+# A column that is gone.
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ct.w RENAME extra TO more');
+
+
+statement error
+SELECT extra FROM pg.s${__DATABASE__}_ct.w LIMIT 1;
+----
+db error: ERROR: Failed to prepare COPY "COPY (SELECT "extra" FROM "s<slt:ignore>_ct"."w"  LIMIT 1) TO STDOUT (FORMAT "binary");": ERROR:  column "extra" does not exist
+LINE 1: SELECT "extra" FROM "schanged_column_types_pgscan_test_slow_...
+               ^
+
+
+query
+SELECT more FROM pg.s${__DATABASE__}_ct.w WHERE id = 1;
+----
+more
+x
+
+
+# Types of the PostgreSQL server that got a label or a field.
+statement ok
+CALL postgres_execute('pg', 'CREATE TYPE s${__DATABASE__}_ct.mood AS ENUM (''ok'')');
+
+
+statement ok
+CALL postgres_execute('pg', 'CREATE TYPE s${__DATABASE__}_ct.pair AS (a int, b text)');
+
+
+statement ok
+CALL postgres_execute('pg', 'CREATE TABLE s${__DATABASE__}_ct.kinds (id int, m s${__DATABASE__}_ct.mood, p s${__DATABASE__}_ct.pair)');
+
+
+statement ok
+CALL postgres_execute('pg', 'INSERT INTO s${__DATABASE__}_ct.kinds VALUES (1, ''ok'', ''(1,x)'')');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+query
+SELECT id, m, p FROM pg.s${__DATABASE__}_ct.kinds;
+----
+id	m	p
+1	ok	(1,x)
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TYPE s${__DATABASE__}_ct.mood ADD VALUE ''new''');
+
+
+statement ok
+CALL postgres_execute('pg', 'INSERT INTO s${__DATABASE__}_ct.kinds VALUES (2, ''new'', ''(2,y)'')');
+
+
+statement error
+SELECT id, m FROM pg.s${__DATABASE__}_ct.kinds ORDER BY id;
+----
+db error: ERROR: incorrect binary data format
+
+
+query
+SELECT id, m FROM pg.s${__DATABASE__}_ct.kinds ORDER BY id;
+----
+id	m
+1	ok
+2	new
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TYPE s${__DATABASE__}_ct.pair ADD ATTRIBUTE c int');
+
+
+statement error
+SELECT id, p FROM pg.s${__DATABASE__}_ct.kinds ORDER BY id;
+----
+db error: ERROR: incorrect binary data format
+
+
+query
+SELECT id, p FROM pg.s${__DATABASE__}_ct.kinds ORDER BY id;
+----
+id	p
+1	(1,x,)
+2	(2,y,)
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ct.kinds ALTER m TYPE text USING m || ''!''');
+
+
+statement error
+SELECT id, m FROM pg.s${__DATABASE__}_ct.kinds ORDER BY id;
+----
+db error: ERROR: the type of column "m" of "kinds" changed
+HINT: Repeat the query.
+
+
+query
+SELECT id, m FROM pg.s${__DATABASE__}_ct.kinds ORDER BY id;
+----
+id	m
+1	ok!
+2	new!
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ct.kinds ALTER m TYPE regtype USING (ARRAY[''integer'', ''text''])[id]::regtype');
+
+
+statement error
+SELECT id, m FROM pg.s${__DATABASE__}_ct.kinds ORDER BY id;
+----
+db error: ERROR: the type of column "m" of "kinds" changed
+HINT: Repeat the query.
+
+
+query
+SELECT id, m FROM pg.s${__DATABASE__}_ct.kinds ORDER BY id;
+----
+id	m
+1	integer
+2	text
+
+
+# A table created through SereneDB.
+statement ok
+CREATE TABLE pg.s${__DATABASE__}_ct.made (id INTEGER, a INTEGER[], d DECIMAL(10,2), j JSON);
+
+
+statement ok
+INSERT INTO pg.s${__DATABASE__}_ct.made VALUES (1, [1, NULL], 1.5, '{"a": 1}');
+
+
+query
+SELECT * FROM pg.s${__DATABASE__}_ct.made;
+----
+id	a	d	j
+1	{1,NULL}	1.50	{"a": 1}
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ct.made ALTER a TYPE bigint[], ALTER d TYPE numeric(10,3)');
+
+
+statement error
+SELECT a FROM pg.s${__DATABASE__}_ct.made;
+----
+db error: ERROR: the type of column "a" of "made" changed
+HINT: Repeat the query.
+
+
+query
+SELECT * FROM pg.s${__DATABASE__}_ct.made;
+----
+id	a	d	j
+1	{1,NULL}	1.500	{"a": 1}
+
+
+# Definitions read from information_schema.
+statement ok
+SET pg_use_information_schema_introspection = true;
+
+
+query
+SELECT price, qty, total, note FROM pg.s${__DATABASE__}_ct.w WHERE id = 1;
+----
+price	qty	total	note
+100.5	10.5000000000	1.2500000000	ten
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ct.w ALTER price TYPE double precision, ALTER qty TYPE numeric(10,2)');
+
+
+query
+SELECT qty FROM pg.s${__DATABASE__}_ct.w WHERE id = 1;
+----
+qty
+10.5000000000
+
+
+statement error
+SELECT price FROM pg.s${__DATABASE__}_ct.w WHERE id = 1;
+----
+db error: ERROR: the type of column "price" of "w" changed
+HINT: Repeat the query.
+
+
+query
+SELECT price FROM pg.s${__DATABASE__}_ct.w WHERE id = 1;
+----
+price
+100.5
+
+
+statement ok
+RESET pg_use_information_schema_introspection;
+
+
+statement ok
+DROP SCHEMA pg.s${__DATABASE__}_ct CASCADE;
+
+
+statement ok
+DETACH pg;

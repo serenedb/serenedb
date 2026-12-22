@@ -2,6 +2,7 @@
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <fast_float/fast_float.h>
@@ -60,18 +61,8 @@ std::string PostgresUtils::TypeToString(const LogicalType &input) {
 	// branch below and emit an untyped `geometry` column (typmod -1).  When
 	// CRS is present, emit a typmod-bearing PostGIS column type so the SRID
 	// survives a CREATE TABLE round trip; otherwise fall through.
-	if (input.id() == LogicalTypeId::GEOMETRY && GeoType::HasCRS(input)) {
-		auto &crs = GeoType::GetCRS(input);
-		const std::string_view id = crs.GetIdentifier();
-		auto colon = id.find(':');
-		if (colon != std::string::npos) {
-			int32_t srid;
-			const auto srid_text = id.substr(colon + 1);
-			const auto parsed = fast_float::from_chars(srid_text.data(), srid_text.data() + srid_text.size(), srid);
-			if (parsed.ec == std::errc() && srid > 0) {
-				return absl::StrCat("geometry(Geometry, ", srid, ")");
-			}
-		}
+	if (const auto srid = GeometrySrid(input)) {
+		return absl::StrCat("geometry(Geometry, ", srid, ")");
 	}
 	if (input.HasAlias()) {
 		return IsBuiltinType(input) ? BuiltinTypeName(*irs::pg::FindBaseType(irs::pg::CatalogTypeOid(input)))
@@ -491,6 +482,45 @@ std::string_view PostgresUtils::VarcharCast(const LogicalType &type, const Postg
 		                              table, column, type.ToString());
 	}
 	return {};
+}
+
+int32_t PostgresUtils::GeometrySrid(const LogicalType &type) {
+	if (type.id() != LogicalTypeId::GEOMETRY || !GeoType::HasCRS(type)) {
+		return 0;
+	}
+	const std::string_view id = GeoType::GetCRS(type).GetIdentifier();
+	const auto colon = id.find(':');
+	int32_t srid = 0;
+	return colon != std::string_view::npos && absl::SimpleAtoi(id.substr(colon + 1), &srid) && srid > 0 ? srid : 0;
+}
+
+bool PostgresUtils::KeepsType(const LogicalType &type, const PostgresType &postgres_type,
+                              const irs::pg::Field &described) {
+	const auto info = InnermostArrayElement(type, postgres_type).info;
+	if (info == PostgresTypeAnnotation::CAST_TO_VARCHAR) {
+		return true;
+	}
+	PostgresTypeData type_info;
+	type_info.type_oid = described.type;
+	auto *element = &type;
+	for (; element->id() == LogicalTypeId::LIST; element = &ListType::GetChildType(*element)) {
+		type_info.array_dimensions++;
+	}
+	if (*element == DefaultTypeGenerator::PostgresNumericType()) {
+		type_info.type_modifier = -1;
+	} else {
+		type_info.type_modifier = described.modifier;
+	}
+	if (type.id() == LogicalTypeId::GEOMETRY) {
+		type_info.type_name = "geometry";
+	}
+	PostgresType current;
+	const auto current_type = TypeToLogicalType(nullptr, nullptr, type_info, current);
+	if (current.oid == 0) {
+		return (postgres_type.oid == 0 || postgres_type.oid == described.type) &&
+		       GeometrySrid(current_type) == GeometrySrid(type);
+	}
+	return current_type == type && InnermostArrayElement(current_type, current).info == info;
 }
 
 PostgresVersion PostgresUtils::ExtractPostgresVersion(const std::string &version_str) {

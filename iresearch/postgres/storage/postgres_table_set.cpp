@@ -45,7 +45,7 @@ SELECT pg_namespace.oid AS namespace_id, relname, relpages, attname,
     col_desc.description AS column_comment,
     tbl_desc.description AS table_comment, pg_type.typtype AS type_kind,
     elem_type.typtype AS element_kind,
-    relkind IN ('r', 'm') AND NOT relhassubclass AS unique_ctid
+    relkind IN ('r', 'm') AND NOT relhassubclass AS unique_ctid, atttypid AS type_id
 FROM pg_class
 JOIN pg_namespace ON relnamespace = pg_namespace.oid
 JOIN pg_attribute ON pg_class.oid=pg_attribute.attrelid
@@ -61,7 +61,7 @@ SELECT pg_namespace.oid AS namespace_id, relname, NULL relpages, NULL attname, N
     pg_constraint.oid AS constraint_id, contype AS constraint_type,
     conkey AS constraint_key, NULL AS type_schema,
     NULL AS column_comment, NULL AS table_comment, NULL AS type_kind, NULL AS element_kind,
-    NULL AS unique_ctid
+    NULL AS unique_ctid, NULL AS type_id
 FROM pg_class
 JOIN pg_namespace ON relnamespace = pg_namespace.oid
 JOIN pg_constraint ON (pg_class.oid=pg_constraint.conrelid)
@@ -87,7 +87,7 @@ SELECT table_schema AS namespace_id, table_name AS relname, 0 AS relpages, colum
     CASE WHEN is_nullable = 'NO' THEN 't' ELSE 'f' END AS notnull,
     NULL AS constraint_id, NULL AS constraint_type, NULL AS constraint_key,
     NULL AS type_schema, NULL AS column_comment, NULL AS table_comment, NULL AS type_kind, NULL AS element_kind,
-    NULL AS unique_ctid
+    NULL AS unique_ctid, NULL AS type_id
 FROM information_schema.columns
 WHERE table_schema NOT IN ('information_schema', 'pg_catalog', 'pg_toast') ${CONDITION}
 ORDER BY table_schema, table_name, ordinal_position;
@@ -133,6 +133,9 @@ void PostgresTableSet::AddColumn(optional_ptr<PostgresTransaction> transaction,
 		                                      PostgresUtils::WriteIdentifier(declared_type));
 	} else if (postgres_type.oid != 0) {
 		postgres_type.sql_name = PostgresUtils::WriteIdentifier(type_info.type_name);
+	}
+	if (!result.IsNull(row, 18)) {
+		postgres_type.oid = result.GetInt64(row, 18);
 	}
 	table_info.postgres_types.push_back(std::move(postgres_type));
 	table_info.postgres_names.push_back(column_name);

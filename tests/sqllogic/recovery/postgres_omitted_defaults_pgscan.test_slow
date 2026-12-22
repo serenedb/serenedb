@@ -1,0 +1,82 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS defaults_${__DATABASE__} (TYPE postgres);
+
+foreach plain false true
+
+statement ok
+SET pg_use_text_protocol = ${plain};
+
+statement ok
+SET pg_use_information_schema_introspection = ${plain};
+
+statement ok
+CREATE TABLE defaults_${__DATABASE__}.omitted_${__DATABASE__}(i BIGINT PRIMARY KEY, j BIGINT DEFAULT 42);
+
+statement ok
+CALL pg_clear_cache();
+
+statement ok
+INSERT INTO defaults_${__DATABASE__}.omitted_${__DATABASE__}(i) VALUES (1);
+
+statement ok
+CALL postgres_execute('defaults_${__DATABASE__}', 'INSERT INTO omitted_${__DATABASE__}(i) VALUES (2)');
+
+statement ok
+INSERT INTO defaults_${__DATABASE__}.omitted_${__DATABASE__}(j, i) VALUES (NULL, 3), (77, 4);
+
+query
+SELECT i, j FROM defaults_${__DATABASE__}.omitted_${__DATABASE__} ORDER BY i;
+----
+i	j
+1	42
+2	42
+3	NULL
+4	77
+
+statement ok
+DROP TABLE defaults_${__DATABASE__}.omitted_${__DATABASE__};
+
+statement ok
+CALL postgres_execute('defaults_${__DATABASE__}', $$
+  CREATE TABLE generated_${__DATABASE__}(
+    id BIGSERIAL,
+    "Mixed""Case" TEXT DEFAULT current_database(),
+    n INTEGER DEFAULT 42,
+    payload BIGINT DEFAULT 5,
+    label TEXT DEFAULT 'from postgres'
+  )
+$$);
+
+statement ok
+CALL pg_clear_cache();
+
+statement ok
+INSERT INTO defaults_${__DATABASE__}.generated_${__DATABASE__}(payload, "Mixed""Case")
+VALUES (7, 'alpha'), (8, 'beta');
+
+statement ok
+INSERT INTO defaults_${__DATABASE__}.generated_${__DATABASE__}(label, n)
+SELECT 'gamma', NULL;
+
+statement ok
+INSERT INTO defaults_${__DATABASE__}.generated_${__DATABASE__} DEFAULT VALUES;
+
+query
+SELECT id, "Mixed""Case" AS name, n, payload, label
+FROM defaults_${__DATABASE__}.generated_${__DATABASE__} ORDER BY id;
+----
+id	name	n	payload	label
+1	alpha	42	7	from postgres
+2	beta	42	8	from postgres
+3	postgres	NULL	5	gamma
+4	postgres	42	5	from postgres
+
+statement ok
+DROP TABLE defaults_${__DATABASE__}.generated_${__DATABASE__};
+
+endloop
+
+statement ok
+DETACH defaults_${__DATABASE__};

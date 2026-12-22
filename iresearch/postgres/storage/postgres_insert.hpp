@@ -38,6 +38,8 @@ public:
 	bool keep_copy_alive = true;
 	//! Whether to use plain INSERTs instead of COPY
 	bool use_plain_inserts = false;
+	bool default_values = false;
+	std::vector<PhysicalIndex> target_columns;
 
 public:
 	// Source interface
@@ -50,13 +52,7 @@ public:
 
 public:
 	// Sink interface
-	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override {
-		if (use_plain_inserts) {
-			return GetGlobalSinkStatePlain(context);
-		} else {
-			return GetGlobalSinkStateCopy(context);
-		}
-	}
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override {
 		if (use_plain_inserts) {
@@ -88,8 +84,6 @@ public:
 
 private:
 	static bool UsePlainInserts(PostgresCatalog &pg_catalog, ClientContext &context);
-	std::unique_ptr<GlobalSinkState> GetGlobalSinkStateCopy(ClientContext &context) const;
-	std::unique_ptr<GlobalSinkState> GetGlobalSinkStatePlain(ClientContext &context) const;
 	SinkResultType SinkCopy(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const;
 	SinkResultType SinkPlain(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const;
 	SinkFinalizeType FinalizeCopy(Pipeline &pipeline, Event &event, ClientContext &context,

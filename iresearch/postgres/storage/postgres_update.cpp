@@ -135,10 +135,8 @@ SinkResultType PostgresUpdate::Sink(ExecutionContext &context, DataChunk &chunk,
 	auto &connection = transaction.GetConnection();
 	if (!gstate.copy_is_active) {
 		// begin the COPY TO
-		std::string schema_name;
-		std::vector<std::string> column_names;
-		connection.BeginCopyTo(context.client, gstate.copy_state, PostgresCopyFormat::TEXT, schema_name,
-		                       gstate.update_table_name, column_names);
+		connection.BeginCopyTo(context.client, gstate.copy_state, PostgresCopyFormat::TEXT,
+		                       PostgresUtils::WriteIdentifier(gstate.update_table_name));
 		gstate.copy_is_active = true;
 	}
 	connection.CopyChunk(context.client, gstate.copy_state, gstate.insert_chunk);

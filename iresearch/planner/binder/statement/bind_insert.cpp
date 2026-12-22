@@ -13,6 +13,7 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/tableref/expressionlistref.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/expression/bound_default_expression.hpp"
 #include "iresearch/planner/expression_binder/insert_binder.hpp"
 #include "iresearch/planner/operator/logical_insert.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
@@ -45,6 +46,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <ranges>
+#include <utility>
 
 namespace duckdb {
 
@@ -168,6 +170,10 @@ std::unique_ptr<LogicalOperator> Binder::ResolveInputProjection(LogicalInsert &i
 		auto storage_idx = col.StorageOid();
 		auto mapped_index = column_index_map.empty() ? storage_idx : column_index_map[col.Physical()];
 		if (mapped_index == DConstants::INVALID_INDEX) {
+			if (col.Category() == TableColumnType::REMOTE_DEFAULT) {
+				return std::exchange(insert.bound_defaults[storage_idx],
+				                     std::make_unique<BoundDefaultExpression>(col.Type()));
+			}
 			return std::move(insert.bound_defaults[storage_idx]);
 		}
 		auto &original_type = source_types[mapped_index];

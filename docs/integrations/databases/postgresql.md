@@ -99,6 +99,10 @@ When you write a date before AD 1 to an attached table, the binary and text prot
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/write" />
 
+`DESCRIBE` and `sdb_columns()` show the default expressions reported by PostgreSQL. Those expressions may include PostgreSQL casts and functions.
+
+When an `INSERT` omits a column with a default reported by PostgreSQL, PostgreSQL evaluates the default for each row. An explicit `NULL` stays `NULL` in a nullable column.
+
 `CREATE SCHEMA`, `CREATE TABLE` and `DROP TABLE` work on an attached database too, and create or drop the objects on the PostgreSQL server.
 
 An `ALTER TABLE` on an attached PostgreSQL table takes effect within the transaction. After `ROLLBACK`, the next query sees the original columns again.

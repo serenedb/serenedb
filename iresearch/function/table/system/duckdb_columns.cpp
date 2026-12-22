@@ -142,11 +142,8 @@ std::optional<std::string> ListColumnDefault(const ListedColumn &column) {
 	if (!column.definition) {
 		return std::nullopt;
 	}
-	if (column.definition->Generated()) {
-		return column.definition->GeneratedExpression().ToString();
-	}
-	return column.definition->HasDefaultValue() ? std::optional {column.definition->DefaultValue().ToString()}
-	                                            : std::nullopt;
+	const auto sql = column.definition->DefaultSQL();
+	return sql.IsNull() ? std::nullopt : std::optional {StringValue::Get(sql)};
 }
 
 const InsertionOrderPreservingMap<std::string> &ListColumnTags(const ListedColumn &column) {

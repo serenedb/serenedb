@@ -1,10 +1,13 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
 # description: Merging a string update over a NULL base row read from DICT_FSST storage
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 # rows 0 and 2 are NULL
 # the rest are low-cardinality strings so DICT_FSST is used

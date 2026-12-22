@@ -29,10 +29,10 @@ insert into tbl SELECT '1970/06/21'::DATE from range(5000)
 statement ok
 insert into tbl SELECT [1, {'a': 21}::VARIANT, 3] from range(5000)
 
-# serened's rowids don't number a table's rows in order (https://github.com/serenedb/serenedb/issues/2105), so the
-# record selects the rows that DuckDB's rowid filter returns, true values, by their value
+# serened's rowids number storage segments (docs/reference/sql/select/index.md), so the record takes the rows that
+# DuckDB's filter on rowid returns by their offset
 query rowsort
-select col from tbl where col::VARCHAR = 'true' limit 10
+select col from tbl limit 10 offset 1_015_001
 ----
 true
 true

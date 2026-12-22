@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
 show-column-names false
 control comparemode duckdb
 
@@ -8,6 +7,10 @@ control substitution on
 
 statement ok
 create table integers as select range i from range(100000) order by random()
+
+# a restart resets preserve_insertion_order to serened's default, off
+statement ok
+SET preserve_insertion_order = true;
 
 loop i 0 20
 
@@ -21,7 +24,7 @@ statement error connection closed
 SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SELECT 1;
+SET preserve_insertion_order = true;
 
 # empty result if sorted
 query
@@ -53,7 +56,7 @@ statement error connection closed
 SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SELECT 1;
+SET preserve_insertion_order = true;
 
 # empty result if sorted
 query

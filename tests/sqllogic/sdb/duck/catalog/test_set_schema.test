@@ -8,6 +8,9 @@ control substitution on
 # See also test_set_search_path.test
 
 statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
 CREATE SCHEMA test;
 
 statement ok
@@ -118,9 +121,9 @@ SELECT i FROM test_table;
 ----
 3
 
-# public is serened's default schema, 5 stays since its DELETE above failed, and ORDER BY pins the order serened doesn't keep (https://github.com/serenedb/serenedb/issues/2105)
+# public is serened's default schema, and 5 stays since its DELETE above failed
 query
-SELECT j FROM public.main_table ORDER BY j;
+SELECT j FROM public.main_table;
 ----
 5
 6

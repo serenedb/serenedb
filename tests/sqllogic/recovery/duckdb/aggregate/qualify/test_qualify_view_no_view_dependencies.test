@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test QUALIFY clause in a view over different runs
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # load the DB from disk
 # create a schema and view
 statement ok
@@ -16,9 +20,8 @@ CREATE TABLE test.t (a INTEGER, b INTEGER);
 statement ok
 INSERT INTO test.t VALUES (11, 22), (13, 22), (12, 21)
 
-# serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105): ORDER BY a picks the same row of each partition
 statement ok
-CREATE VIEW test.v AS SELECT * FROM test.t QUALIFY row_number() OVER (PARTITION BY b ORDER BY a) = 1;
+CREATE VIEW test.v AS SELECT * FROM test.t QUALIFY row_number() OVER (PARTITION BY b) = 1;
 
 query
 SELECT b, SUM(a) 
@@ -51,6 +54,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 # after recreating the table, we can query the view again
 # the table stayed, as above

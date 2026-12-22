@@ -21,9 +21,8 @@ SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM t
 ----
 499999500000	0	999999	1000000	1000000
 
-# ORDER BY i gives DuckDB's rows: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query rowsort
-SELECT * FROM t ORDER BY i OFFSET 77777 LIMIT 5
+SELECT * FROM t OFFSET 77777 LIMIT 5
 ----
 77777
 77778
@@ -31,9 +30,8 @@ SELECT * FROM t ORDER BY i OFFSET 77777 LIMIT 5
 77780
 77781
 
-# as above
 query rowsort
-SELECT i, row_number() OVER (ORDER BY i) FROM t ORDER BY i OFFSET 777776 LIMIT 5
+SELECT i, row_number() OVER () FROM t OFFSET 777776 LIMIT 5
 ----
 777776	777777
 777777	777778

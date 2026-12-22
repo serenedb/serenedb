@@ -82,9 +82,8 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-# ORDER BY gives the rows DuckDB inserts at these offsets: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query rowsort
-select [x.a::INTEGER for x in col] from variant_list order by all offset 50 limit 10
+select [x.a::INTEGER for x in col] from variant_list offset 50 limit 10
 ----
 {50,50,50}
 {51,51,51}
@@ -127,9 +126,8 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-# ORDER BY gives the row DuckDB inserts last: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query
-select [x.a::INTEGER for x in col] from variant_list order by all offset 122880
+select [x.a::INTEGER for x in col] from variant_list offset 122880
 ----
 {122880,122880,122880}
 

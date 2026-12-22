@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
 show-column-names false
 control comparemode duckdb
 
@@ -34,7 +33,8 @@ analyzed_plan	<REGEX>:.*Fanout Mode: BUFFERED.*Scan Mode: BATCH.*
 
 loop run 0 5
 
-query
+# serened gives the row count of CREATE TABLE AS in the command tag, as PostgreSQL does
+statement count 1200000
 CREATE OR REPLACE TABLE cte_parallel_copy AS
 WITH t AS MATERIALIZED (
 	SELECT * FROM cte_parallel_left
@@ -42,8 +42,6 @@ WITH t AS MATERIALIZED (
 	SELECT * FROM cte_parallel_right
 )
 SELECT i, i % 97 AS bucket FROM t;
-----
-1200000
 
 query
 SELECT count(*), min(i), max(i) FROM cte_parallel_copy;
@@ -52,8 +50,8 @@ SELECT count(*), min(i), max(i) FROM cte_parallel_copy;
 
 query
 SELECT count(*)
-FROM cte_parallel_copy
-WHERE i != rowid;
+FROM (SELECT i, row_number() OVER (ORDER BY rowid) - 1 AS pos FROM cte_parallel_copy)
+WHERE i != pos;
 ----
 0
 

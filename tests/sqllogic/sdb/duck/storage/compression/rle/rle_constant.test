@@ -61,12 +61,13 @@ statement ok
 PRAGMA disable_optimizer
 
 # The first 4 vectors are constant
-# The other vectors are not constant
-# serened's scan returns a table's rows in no fixed order (https://github.com/serenedb/serenedb/issues/2105), so in place of
-# the first 8192 rows and the rest, the record counts each kind of vector for the runs that fill whole vectors (0, 1 and 2)
-# and for the others
 query
-select vector_type(a) as types, a < 3 as full_runs, count(*) from test group by all order by all
+select distinct on (types) types from (select vector_type(a) from test limit 8192) tbl(types);
 ----
-CONSTANT_VECTOR	t	8192
-FLAT_VECTOR	f	4096
+CONSTANT_VECTOR
+
+# The other vectors are not constant
+query
+select distinct on (types) types from (select vector_type(a) from test offset 8192) tbl(types);
+----
+FLAT_VECTOR

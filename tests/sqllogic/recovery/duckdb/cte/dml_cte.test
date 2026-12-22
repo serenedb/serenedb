@@ -15,15 +15,17 @@ CREATE TABLE t (i INTEGER, j INTEGER);
 statement ok
 CREATE TABLE dml_exchange_t (i INTEGER);
 
-# serened's RETURNING rows keep no insertion order (https://github.com/serenedb/serenedb/issues/2105): the first five were
-# 0 to 4, 2048 to 2052 or 4096 to 4100, so the record counts the rows the LIMIT keeps
 query
 WITH ins AS MATERIALIZED (
     INSERT INTO dml_exchange_t SELECT i::INTEGER FROM range(10000) tbl(i) RETURNING i
 )
-SELECT count(*) FROM (SELECT * FROM ins LIMIT 5);
+SELECT * FROM ins LIMIT 5;
 ----
-5
+0
+1
+2
+3
+4
 
 query
 SELECT count(*) FROM dml_exchange_t;
@@ -947,8 +949,7 @@ SELECT * FROM ins;
 2	20
 
 # serened runs a WITH clause's statements on one snapshot, as PostgreSQL does: the UPDATE and the DELETE don't see the rows the INSERT wrote
-# the rows compare sorted, since serened keeps no insertion order: https://github.com/serenedb/serenedb/issues/2105
-query rowsort
+query
 SELECT * FROM t1;
 ----
 1	10

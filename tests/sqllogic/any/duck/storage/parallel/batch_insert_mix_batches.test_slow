@@ -55,9 +55,8 @@ SELECT * FROM v1 LIMIT 5 OFFSET 99998
 99998
 99999
 
-# ORDER BY i gives both engines these rows: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query rowsort
-SELECT * FROM integers ORDER BY i LIMIT 5 OFFSET 99998
+SELECT * FROM integers LIMIT 5 OFFSET 99998
 ----
 100000
 100001
@@ -89,9 +88,8 @@ SELECT * FROM v2 LIMIT 5 OFFSET 99998
 200001
 200002
 
-# as above
 query rowsort
-SELECT * FROM integers2 ORDER BY i LIMIT 5 OFFSET 99998
+SELECT * FROM integers2 LIMIT 5 OFFSET 99998
 ----
 189998
 189999
@@ -123,9 +121,8 @@ SELECT * FROM v3 LIMIT 5 OFFSET 9999
 20003
 9999
 
-# as above
 query rowsort
-SELECT * FROM integers3 ORDER BY i LIMIT 5 OFFSET 9999
+SELECT * FROM integers3 LIMIT 5 OFFSET 9999
 ----
 20000
 20001
@@ -187,9 +184,8 @@ SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM integers4
 ----
 499999500000	0	999999	1000000	1000000
 
-# as above
 query rowsort
-SELECT * FROM integers4 ORDER BY i LIMIT 5 OFFSET 99998
+SELECT * FROM integers4 LIMIT 5 OFFSET 99998
 ----
 100000
 100001

@@ -1,5 +1,9 @@
 # description: Test window function without
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # mpg has a scale: serened's DECIMAL without one keeps ten fractional digits and prints them all
 statement ok
 CREATE TABLE mtcars (mpg DECIMAL(3, 1), cyl INTEGER, disp DECIMAL, hp INTEGER, drat DECIMAL, wt DECIMAL, qsec DECIMAL, vs INTEGER, am INTEGER, gear INTEGER, carb INTEGER);
@@ -100,45 +104,43 @@ INSERT INTO mtcars VALUES ('15.0', '8', '301.0', '335', '3.54', '3.570', '14.60'
 statement ok
 INSERT INTO mtcars VALUES ('21.4', '4', '121.0', '109', '4.11', '2.780', '18.60', '1', '1', '4', '2');
 
-# ORDER BY gives the frame the same rows on every engine: serened keeps no insertion order
-# (https://github.com/serenedb/serenedb/issues/2105); mpg and qsec tell every row apart
-query rowsort
+query
 SELECT
 	mpg,
-	SUM(mpg) OVER (ORDER BY mpg, qsec ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS mpg_roll
+	SUM(mpg) OVER (ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS mpg_roll
 FROM
 	mtcars
 ----
 mpg	mpg_roll
-10.4	10.4
-10.4	20.8
-13.3	23.7
-14.3	27.6
-14.7	29.0
-15.0	29.7
-15.2	30.2
-15.2	30.4
-15.5	30.7
-15.8	31.3
-16.4	32.2
-17.3	33.7
-17.8	35.1
-18.1	35.9
-18.7	36.8
-19.2	37.9
-19.2	38.4
-19.7	38.9
-21.0	40.7
+21.0	21.0
 21.0	42.0
-21.4	42.4
-21.4	42.8
-21.5	42.9
-22.8	44.3
-22.8	45.6
-24.4	47.2
-26.0	50.4
-27.3	53.3
-30.4	57.7
-30.4	60.8
-32.4	62.8
-33.9	66.3
+22.8	43.8
+21.4	44.2
+18.7	40.1
+18.1	36.8
+14.3	32.4
+24.4	38.7
+22.8	47.2
+19.2	42.0
+17.8	37.0
+16.4	34.2
+17.3	33.7
+15.2	32.5
+10.4	25.6
+10.4	20.8
+14.7	25.1
+32.4	47.1
+30.4	62.8
+33.9	64.3
+21.5	55.4
+15.5	37.0
+15.2	30.7
+13.3	28.5
+19.2	32.5
+27.3	46.5
+26.0	53.3
+30.4	56.4
+15.8	46.2
+19.7	35.5
+15.0	34.7
+21.4	36.4

@@ -234,8 +234,7 @@ AREAS = [
     ("trigger/trigger_update_from_multi_match.test", "sdb",
      "serened's `UPDATE ... FROM` updates each row once, as PostgreSQL's does"),
     ("storage/compression/rle/rle_constant.test", "sdb",
-     "the file writes its rows out with serened's VACUUM (FLUSH_TABLE) and counts kinds of vectors, since serened's "
-     "scan keeps no insertion order (serenedb/serenedb#2105)"),
+     "the file writes its rows out with serened's VACUUM (FLUSH_TABLE)"),
     ("storage/compression/skip_explicit_compression_analyze.test", "drop",
      "DuckDB's Dictionary codec and the compression analysis it skips, which serened doesn't have"),
     ("storage/compression/storage_version_compatibility.test_slow", "drop",

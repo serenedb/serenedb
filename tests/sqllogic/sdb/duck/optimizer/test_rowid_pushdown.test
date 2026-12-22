@@ -4,15 +4,12 @@ control comparemode duckdb
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
-# serened stores the rows of a parallel CTAS in the order its threads finish (https://github.com/serenedb/serenedb/issues/2105): one thread stores them in order, so the rowid of each row is i
+skipif postgres
 statement ok
-SET threads = 1;
+SET SESSION preserve_insertion_order = true;
 
 statement ok
 CREATE TABLE t1 AS SELECT i + 100 as x FROM range(250000) AS t(i);
-
-statement ok
-RESET threads;
 
 query
 SELECT * FROM t1 where rowid = 6;

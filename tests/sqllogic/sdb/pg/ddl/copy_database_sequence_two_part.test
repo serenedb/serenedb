@@ -1,0 +1,50 @@
+control substitution on
+
+statement ok
+CREATE DATABASE cds_src_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE cds_dst_${__DATABASE__};
+
+
+statement ok
+CREATE SEQUENCE cds_src_${__DATABASE__}.public.cds_two;
+
+
+statement ok
+CREATE SEQUENCE cds_src_${__DATABASE__}.public.cds_three;
+
+
+statement ok
+CREATE TABLE cds_src_${__DATABASE__}.public.cds_t (two INT DEFAULT nextval('cds_src_${__DATABASE__}.cds_two'), three INT DEFAULT nextval('cds_src_${__DATABASE__}.public.cds_three'), v TEXT);
+
+
+statement ok
+COPY FROM DATABASE cds_src_${__DATABASE__} TO cds_dst_${__DATABASE__};
+
+
+statement ok
+INSERT INTO cds_dst_${__DATABASE__}.public.cds_t (v) VALUES ('copy');
+
+
+query
+SELECT nextval('cds_src_${__DATABASE__}.public.cds_two') AS two, nextval('cds_src_${__DATABASE__}.public.cds_three') AS three;
+----
+two	three
+1	1
+
+
+statement ok
+DROP DATABASE cds_src_${__DATABASE__};
+
+
+query
+INSERT INTO cds_dst_${__DATABASE__}.public.cds_t (v) VALUES ('again') RETURNING two, three, v;
+----
+two	three	v
+2	2	again
+
+
+statement ok
+DROP DATABASE cds_dst_${__DATABASE__};

@@ -285,30 +285,37 @@ std::unique_ptr<ParsedExpression> Binder::QualifyTableExpression(ClientContext &
 	return QualifySchemaExpression(context, table.ParentSchema(context), std::move(expression));
 }
 
-static void RerootNames(ParsedExpression &expression, const Identifier &source, const Identifier &target,
-                        IdentifierCaseMode mode) {
+static void RerootNames(ParsedExpression &expression, CatalogEntryRetriever &scope, const Catalog &source,
+                        const Identifier &target, IdentifierCaseMode mode) {
 	ForEachNameSite(expression, mode, true, [&](NameSite site) {
-		if (site.name.Catalog() == source) {
-			site.Rename(site.name.WithCatalog(target));
+		Binder::BindSchemaOrCatalog(scope, site.name);
+		if (site.name.Catalog() != source.GetName()) {
+			return;
 		}
+		const auto default_schema = site.name.Schema().empty() ? source.GetDefaultSchema() : std::nullopt;
+		site.Rename(default_schema ? QualifiedName(target, *default_schema, site.name.Name())
+		                           : site.name.WithCatalog(target));
 	});
 }
 
-void Binder::RerootTableExpressions(ClientContext &context, CreateTableInfo &info, const Identifier &source,
+void Binder::RerootTableExpressions(ClientContext &context, CreateTableInfo &info, const SchemaCatalogEntry &schema,
                                     const Identifier &target) {
+	auto &source = schema.ParentCatalog();
+	CatalogEntryRetriever scope(NoCheck, context);
+	scope.SetTableSearchPath(schema);
 	const auto mode = Settings::Get<PreserveIdentifierCaseSetting>(context);
 	for (idx_t i = 0; i < info.columns.LogicalColumnCount(); i++) {
 		auto &column = info.columns.GetColumnMutable(LogicalIndex(i));
 		if (column.HasDefaultValue()) {
-			RerootNames(column.DefaultValueMutable(), source, target, mode);
+			RerootNames(column.DefaultValueMutable(), scope, source, target, mode);
 		}
 		if (column.Generated()) {
-			RerootNames(column.GeneratedExpressionMutable(), source, target, mode);
+			RerootNames(column.GeneratedExpressionMutable(), scope, source, target, mode);
 		}
 	}
 	for (auto &constraint : info.constraints) {
 		if (constraint->type == ConstraintType::CHECK) {
-			RerootNames(*constraint->Cast<CheckConstraint>().expression, source, target, mode);
+			RerootNames(*constraint->Cast<CheckConstraint>().expression, scope, source, target, mode);
 		}
 	}
 }

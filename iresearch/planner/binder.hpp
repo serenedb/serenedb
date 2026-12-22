@@ -914,7 +914,7 @@ private:
 	std::shared_ptr<Binder> CreateBinderWithSearchPath(const Identifier &catalog_name, const Identifier &schema_name);
 	static std::unique_ptr<ParsedExpression> QualifyTableExpression(ClientContext &context, const TableCatalogEntry &table,
 	                                                           std::unique_ptr<ParsedExpression> expression);
-	static void RerootTableExpressions(ClientContext &context, CreateTableInfo &info, const Identifier &source,
+	static void RerootTableExpressions(ClientContext &context, CreateTableInfo &info, const SchemaCatalogEntry &schema,
 	                                   const Identifier &target);
 
 	bool DebugAggregateStateExportVerify(BoundSelectNode &statement, std::unique_ptr<LogicalOperator> &root);

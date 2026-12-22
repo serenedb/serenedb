@@ -51,8 +51,8 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_da
 					column.SetType(type);
 				}
 			}
-			RerootTableExpressions(context, create_info->Cast<CreateTableInfo>(), from_database.GetName(),
-			                       target_database_name);
+			RerootTableExpressions(context, create_info->Cast<CreateTableInfo>(),
+			                       entry.get().ParentSchema(transaction), target_database_name);
 		} else if (create_info->type == CatalogType::TYPE_ENTRY) {
 			auto &type_info = create_info->Cast<CreateTypeInfo>();
 			PhysicalExport::RemoveNotValidatedConstraints(type_info);

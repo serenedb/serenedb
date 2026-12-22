@@ -252,8 +252,15 @@ void SerializeCopyCsvHeader(SerializationContext& context,
 
 void ByteaOutHex(char* buf, std::string_view value);
 
-char* ByteaOutEscape(char* out, std::string_view value);
+enum class ByteaEscape : uint8_t {
+  Output,
+  Encode,
+};
 
-size_t ByteaOutEscapeLength(std::string_view value);
+char* ByteaOutEscape(char* out, std::string_view value,
+                     ByteaEscape form = ByteaEscape::Output);
+
+size_t ByteaOutEscapeLength(std::string_view value,
+                            ByteaEscape form = ByteaEscape::Output);
 
 }  // namespace irs::pg

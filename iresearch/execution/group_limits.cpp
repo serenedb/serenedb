@@ -133,7 +133,7 @@ std::vector<duckdb::data_ptr_t> SortedPointers(const KeyedRows& columns,
 SharedGroups::SharedGroups(duckdb::Allocator& allocator, size_t most,
                            size_t threads)
   : _most{most},
-    _mask{std::bit_ceil(2 * (most + kSharedStep * threads)) - 1},
+    _mask{std::bit_ceil(4 * (most + kSharedStep * threads)) - 1},
     _data{allocator.TryAllocateHuge((_mask + 1) * sizeof(Slot))},
     _slots{reinterpret_cast<Slot*>(_data.get())} {
   std::uninitialized_value_construct_n(_slots, _mask + 1);
@@ -312,7 +312,7 @@ GroupBound::GroupBound(duckdb::Allocator& allocator,
     boundary{keys.OrderTypes()[0], keys.OrderModifiers()[0],
              group_limit.filter},
     rows_in_ranges{limit, boundary},
-    known_groups{allocator, 4 * limit + 16384, threads},
+    known_groups{allocator, 2 * limit + 8192, threads},
     rows_by_hash{limit, boundary} {}
 
 bool GroupBound::Contains(const std::string& key) const {

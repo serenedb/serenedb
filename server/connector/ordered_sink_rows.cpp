@@ -119,8 +119,9 @@ void OrderedSinkRows::Append(duckdb::ClientContext& context,
   }
   batch.piece.place = {.batch = index};
   writer = OpenWriter(context, _table);
-  WriteRows(context, _table, writer, *batch.rows, 0, batch.rows->Count());
-  batch.rows.reset();
+  const std::shared_ptr<const duckdb::ColumnDataCollection> full{
+    std::move(batch.rows)};
+  WriteRows(context, _table, writer, *full, 0, full->Count(), full);
   Release(std::exchange(batch.bytes, 0));
 }
 
@@ -207,8 +208,7 @@ void OrderedSinkRows::Advance(duckdb::idx_t minimum) {
 
 OrderedSinkRows::Run OrderedSinkRows::TakeReady() {
   Run run;
-  uint64_t bytes = 0;
-  while (bytes < _piece_bytes && !_waiting.empty()) {
+  while (run.bytes < _piece_bytes && !_waiting.empty()) {
     const auto front = _waiting.begin();
     auto& [index, waiting] = *front;
     if (index >= _ready_end || (!waiting.rows && !run.parts.empty())) {
@@ -219,16 +219,12 @@ OrderedSinkRows::Run OrderedSinkRows::TakeReady() {
         run.place = {.batch = index};
       }
       const auto rows = waiting.rows->Count();
-      bytes += waiting.bytes;
-      run.parts.push_back({
-        .rows = std::move(waiting.rows),
-        .end = rows,
-        .bytes = waiting.bytes,
-      });
+      run.bytes += waiting.bytes;
+      run.parts.push_back({.rows = std::move(waiting.rows), .end = rows});
     }
     _waiting.erase(front);
   }
-  _ready_bytes -= bytes;
+  _ready_bytes -= run.bytes;
   return run;
 }
 
@@ -334,11 +330,12 @@ void OrderedSinkRows::Write(duckdb::ClientContext& context, Run&& run) {
   OrderedPiece piece{.place = run.place, .writer = OpenWriter(context, _table)};
   for (auto& part : run.parts) {
     context.InterruptCheck();
-    WriteRows(context, _table, piece.writer, *part.rows, part.begin, part.end);
+    WriteRows(context, _table, piece.writer, *part.rows, part.begin, part.end,
+              part.rows);
     part.rows.reset();
-    Release(part.bytes);
   }
   Close(std::move(piece));
+  Release(run.bytes);
 }
 
 void OrderedSinkRows::Close(OrderedPiece&& piece) {

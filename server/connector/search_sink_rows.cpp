@@ -20,6 +20,7 @@
 
 #include "connector/search_sink_rows.h"
 
+#include <iresearch/formats/column/immutable_payloads.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <utility>
@@ -53,7 +54,7 @@ SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
 void WriteRows(duckdb::ClientContext& context, const SearchSinkTable& table,
                SearchSinkWriter& writer,
                const duckdb::ColumnDataCollection& rows, duckdb::idx_t begin,
-               duckdb::idx_t end) {
+               duckdb::idx_t end, const std::shared_ptr<const void>& owner) {
   duckdb::ColumnDataScanState scan;
   rows.InitializeScan(scan);
   duckdb::DataChunk chunk;
@@ -61,6 +62,11 @@ void WriteRows(duckdb::ClientContext& context, const SearchSinkTable& table,
   for (bool more = begin != end && rows.Seek(begin, scan, chunk); more;
        more = scan.next_row_index < end && rows.Scan(scan, chunk)) {
     SDB_ASSERT(scan.current_row_index >= begin && scan.next_row_index <= end);
+    if (owner) {
+      for (auto& column : chunk.data) {
+        irs::CertifyPayloads(column, owner);
+      }
+    }
     WriteChunkToSearchSink(*writer.sink, chunk, table.column_ids,
                            table.table_id, context);
   }
@@ -83,7 +89,7 @@ void SearchSinkRows::Append(duckdb::ClientContext& context,
     return;
   }
   _writer = OpenWriter(context, table);
-  WriteRows(context, table, _writer, *_rows, 0, _rows->Count());
+  WriteRows(context, table, _writer, *_rows, 0, _rows->Count(), nullptr);
   _rows.reset();
   _bytes = 0;
 }
@@ -117,7 +123,7 @@ void SearchSinkRows::Combine(duckdb::ClientContext& context,
   }
   if (full) {
     auto writer = OpenWriter(context, table);
-    WriteRows(context, table, writer, *full, 0, full->Count());
+    WriteRows(context, table, writer, *full, 0, full->Count(), nullptr);
     HandOver(context, table, writer, writes);
   }
 }

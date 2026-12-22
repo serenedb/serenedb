@@ -89,11 +89,11 @@ class OrderedSinkRows {
     std::shared_ptr<const duckdb::ColumnDataCollection> rows;
     duckdb::idx_t begin = 0;
     duckdb::idx_t end = 0;
-    uint64_t bytes = 0;
   };
 
   struct Run {
     RowPlace place;
+    uint64_t bytes = 0;
     std::vector<Part> parts;
   };
 

@@ -73,7 +73,7 @@ SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
 void WriteRows(duckdb::ClientContext& context, const SearchSinkTable& table,
                SearchSinkWriter& writer,
                const duckdb::ColumnDataCollection& rows, duckdb::idx_t begin,
-               duckdb::idx_t end);
+               duckdb::idx_t end, const std::shared_ptr<const void>& owner);
 
 class SearchSinkRows {
  public:

@@ -374,7 +374,7 @@ void RegisterICUDatePartFunctions(BuiltinFunctions &loader) {
 
 	//  register combinations
 	ICUDatePart::AddUnaryPartCodeFunctions("yearweek", loader, LogicalType::BIGINT,
-	                                       ArgProperties().NonDecreasing()); //  ISO year and week
+	                                       ArgProperties().NonDecreasingAboveZero()); //  ISO year and week
 
 	//  register various aliases
 	ICUDatePart::AddUnaryPartCodeFunctions("dayofmonth", loader);

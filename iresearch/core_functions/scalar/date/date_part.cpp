@@ -477,7 +477,8 @@ struct DatePart {
 
 		template <class T>
 		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
-			return PropagateDatePartStatistics<T, YearWeekOperator>(input.child_stats);
+			auto result = PropagateDatePartStatistics<T, YearWeekOperator>(input.child_stats);
+			return result && NumericStats::GetMin<int64_t>(*result) > 0 ? std::move(result) : nullptr;
 		}
 	};
 
@@ -2851,7 +2852,7 @@ ScalarFunctionSet HoursFun::GetFunctions() {
 
 ScalarFunctionSet YearWeekFun::GetFunctions() {
 	auto set = GetDatePartFunction<DatePart::YearWeekOperator>();
-	set.SetUnaryArgProperties(ArgProperties().NonDecreasing());
+	set.SetUnaryArgProperties(ArgProperties().NonDecreasingAboveZero());
 	return set;
 }
 

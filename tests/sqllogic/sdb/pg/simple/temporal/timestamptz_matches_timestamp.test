@@ -152,6 +152,64 @@ SELECT count(*) AS rows FROM instants WHERE date_part('year', ts) = -43;
 rows
 10
 
+# Years grow with time across 1 AD, so a filter on them is a range of instants.
+# yearweek counts the weeks of a year before 1 AD down: -335 is followed by -336.
+
+statement ok
+CREATE TABLE early AS SELECT ts, ts::TIMESTAMP AS local, ts::DATE AS day FROM (SELECT TIMESTAMPTZ '0005-01-01 (BC) 12:00:00+00' + INTERVAL (i) DAY AS ts FROM range(5000) t(i));
+
+query
+SELECT 'year' AS part, count(*) AS rows FROM early WHERE extract(year FROM ts) = 2
+UNION ALL SELECT 'isoyear', count(*) FROM early WHERE extract(isoyear FROM ts) = 2
+UNION ALL SELECT 'decade', count(*) FROM early WHERE extract(decade FROM ts) = 0
+UNION ALL SELECT 'century', count(*) FROM early WHERE extract(century FROM ts) = 1
+UNION ALL SELECT 'millennium', count(*) FROM early WHERE extract(millennium FROM ts) = 1
+UNION ALL SELECT 'yearweek', count(*) FROM early WHERE extract(yearweek FROM ts) = 235
+UNION ALL SELECT 'yearweek BC', count(*) FROM early WHERE extract(yearweek FROM ts) = -335
+UNION ALL SELECT 'yearweek BC, timestamp', count(*) FROM early WHERE yearweek(local) = -335
+UNION ALL SELECT 'yearweek BC, date', count(*) FROM early WHERE yearweek(day) = -335
+ORDER BY part;
+----
+part	rows
+century	3173
+decade	5000
+isoyear	364
+millennium	3173
+year	365
+yearweek	7
+yearweek BC	7
+yearweek BC, date	7
+yearweek BC, timestamp	7
+
+query
+SELECT count(*) AS weeks, sum(c) AS rows, min(w) AS first, max(w) AS last FROM (SELECT yearweek(ts) AS w, count(*) AS c FROM early GROUP BY 1);
+----
+weeks	rows	first	last
+715	5000	-452	937
+
+query
+SELECT count(*) AS filter, (SELECT count(*) FILTER (WHERE yearweek(ts) <= -335) FROM early) AS rows FROM early WHERE yearweek(ts) <= -335;
+----
+filter	rows
+490	490
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS c FROM early WHERE yearweek(ts) = 235;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1000) Table: early; Output: row-count only; Column Filter: ((ts >= '0002-08-26 00:00:00+00'::TIMESTAMP WITH TIME ZONE) AND (ts <= '0002-09-01 23:59:59.999999+00'::TIMESTAMP WITH TIME ZONE))
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS c FROM early WHERE yearweek(ts) = -335;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Table: early; Output: row-count only; Column Filter: (yearweek(ts) = -335)
+
+statement ok
+DROP TABLE early;
+
 statement ok
 DROP TABLE instants;
 

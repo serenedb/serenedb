@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 
+#include <absl/hash/hash.h>
 #include <type_traits>
 
 namespace duckdb {
@@ -229,8 +230,13 @@ bool Expression::IsVolatile(F &&child_is_volatile) const {
 template <class F>
 hash_t Expression::Hash(F &&child_hash) const {
 	hash_t hash = NodeHash();
+	if (GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
+		hash_t children = 0;
+		ExpressionIterator::EnumerateChildren(*this, [&](const Expression &child) { children += child_hash(child); });
+		return absl::HashOf(hash, children);
+	}
 	ExpressionIterator::EnumerateChildren(
-	    *this, [&](const Expression &child) { hash += duckdb::Hash<hash_t>(child_hash(child)); });
+	    *this, [&](const Expression &child) { hash = absl::HashOf(hash, child_hash(child)); });
 	return hash;
 }
 

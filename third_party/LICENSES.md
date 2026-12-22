@@ -102,10 +102,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 * [ICU and Unicode data](https://icu.unicode.org): `resources/licenses/icu/LICENSE`
 
-### Unlicense
-
-* [wyhash](https://github.com/wangyi-fudan/wyhash): `resources/licenses/wyhash/LICENSE`
-
 ### Zlib
 
 * [pdqsort](https://github.com/orlp/pdqsort): `third_party/pdqsort/LICENSE`

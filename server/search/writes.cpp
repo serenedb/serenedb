@@ -24,7 +24,6 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
-#include <absl/hash/hash.h>
 
 #include <bitset>
 #include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
@@ -33,6 +32,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -1583,9 +1583,8 @@ void ConflictArbiter::Encode(duckdb::DataChunk& chunk,
     for (duckdb::idx_t row = 0; row != count; ++row) {
       if (const auto entry = values[row]; entry.IsValid()) {
         const auto& value = entry.GetValue();
-        const auto key = value.AsView();
-        scratch.keys[row * width + a] = key;
-        scratch.hashes[row * width + a] = absl::HashOf(key);
+        scratch.keys[row * width + a] = value.AsView();
+        scratch.hashes[row * width + a] = duckdb::Hash(value);
       }
     }
   }

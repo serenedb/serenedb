@@ -12,13 +12,14 @@
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
+#include <absl/hash/hash.h>
+
 namespace duckdb {
 class CatalogEntry;
 
 struct CatalogEntryHashFunction {
 	uint64_t operator()(const std::reference_wrapper<CatalogEntry> &a) const {
-		std::hash<void *> hash_func;
-		return hash_func((void *)&a.get());
+		return absl::HashOf(&a.get());
 	}
 };
 

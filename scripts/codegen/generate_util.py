@@ -13,13 +13,14 @@ HEADER = '''//===---------------------------------------------------------------
 
 #include "iresearch/parser/expression/list.hpp"
 #include "iresearch/parser/expression_util.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
+
+#include <absl/hash/hash.h>
 
 namespace duckdb {
 '''
@@ -397,28 +398,6 @@ def generate_subclass_copy(entry):
 # Hash generation
 # ---------------------------------------------------------------------------
 
-ENUM_TYPES = frozenset(
-    {
-        'ExpressionType',
-        'ExpressionClass',
-        'WindowBoundary',
-        'WindowExcludeMode',
-        'SubqueryType',
-        'LambdaSyntaxType',
-    }
-)
-
-
-def generate_order_by_hash(field_name, indent):
-    ii = indent + '\t'
-    return [
-        f'{indent}for (idx_t i = 0; i < {field_name}.size(); i++) {{',
-        f'{ii}hash = CombineHash(hash, duckdb::Hash<uint32_t>(static_cast<uint32_t>({field_name}[i].type)));',
-        f'{ii}hash = CombineHash(hash, duckdb::Hash<uint32_t>(static_cast<uint32_t>({field_name}[i].null_order)));',
-        f'{indent}}}',
-    ]
-
-
 def generate_member_hash(member, indent='\t'):
     """Return lines folding this member into `hash`. Empty list = skip."""
     if member.get('hash_skip', False):
@@ -427,7 +406,7 @@ def generate_member_hash(member, indent='\t'):
     type_str = member['type']
 
     if type_str == 'TypeExpression*':
-        return [f'{indent}hash = CombineHash(hash, {field_name} ? {field_name}->Hash() : 0);']
+        return [f'{indent}hash = absl::HashOf(hash, {field_name} ? {field_name}->Hash() : 0);']
     # Covered by EnumerateChildren in ParsedExpression::Hash
     if is_parsed_expression_ptr(type_str):
         return []
@@ -447,56 +426,56 @@ def generate_member_hash(member, indent='\t'):
     if 'qualified_column_map_t' in type_str or 'qualified_column_set_t' in type_str:
         return []
 
-    if type_str in ('Identifier', 'duckdb::Identifier', 'Literal'):
-        return [f'{indent}hash = CombineHash(hash, {field_name}.Hash());']
-    if type_str == 'std::vector<Identifier>':
+    if type_str == 'std::vector<OrderByNode>':
         return [
-            f'{indent}for (auto &s : {field_name}) {{',
-            f'{indent}\thash = CombineHash(hash, s.Hash());',
+            f'{indent}for (auto &order : {field_name}) {{',
+            f'{indent}\thash = absl::HashOf(hash, order.type, order.null_order);',
             f'{indent}}}',
         ]
-
-    if type_str == 'std::string':
-        return [f'{indent}hash = CombineHash(hash, duckdb::Hash<const char *>({field_name}.c_str()));']
-    if type_str == 'Value':
-        return [f'{indent}hash = CombineHash(hash, {field_name}.Hash());']
-    if type_str == 'LogicalType':
-        return [f'{indent}hash = CombineHash(hash, {field_name}.Hash());']
-    if type_str == 'QualifiedName':
-        return [f'{indent}hash = CombineHash(hash, {field_name}.Hash());']
-    if type_str == 'bool':
-        return [f'{indent}hash = CombineHash(hash, duckdb::Hash<bool>({field_name}));']
-    if type_str == 'idx_t':
-        return [f'{indent}hash = CombineHash(hash, duckdb::Hash<uint64_t>({field_name}));']
-    if type_str == 'std::vector<OrderByNode>':
-        return generate_order_by_hash(field_name, indent)
     if 'case_insensitive_set_t' in type_str:
         return [
             f'{indent}for (auto &entry : {field_name}) {{',
-            f'{indent}\thash = CombineHash(hash, StringUtil::CIHash(entry));',
+            f'{indent}\thash += StringUtil::CIHash(entry);',
             f'{indent}}}',
         ]
-    if type_str in ENUM_TYPES:
-        return [f'{indent}hash = CombineHash(hash, duckdb::Hash<uint32_t>(static_cast<uint32_t>({field_name})));']
-
-    # Generic fallback
-    return [f'{indent}hash = CombineHash(hash, duckdb::Hash({field_name}));']
+    return [f'{indent}hash = absl::HashOf(hash, {field_name});']
 
 
-def generate_base_hash(base_entry):
-    lines = [
-        'hash_t ParsedExpression::Hash() const {',
-        '\thash_t hash = NodeHash();',
-        '\tParsedExpressionIterator::EnumerateChildren(',
-        '\t    *this, [&](const ParsedExpression &child) { hash += duckdb::Hash<hash_t>(child.Hash()); });',
-        '\treturn hash;',
-        '}',
-        '',
-        'hash_t ParsedExpression::NodeHash() const {',
-        '\thash_t hash = duckdb::Hash<uint32_t>(static_cast<uint32_t>(expression_class));',
-        '\treturn CombineHash(hash, duckdb::Hash<uint32_t>(static_cast<uint32_t>(type)));',
-        '}',
+def generate_base_hash(entries):
+    unordered = [
+        entry.get('enum', entry['class'].upper())
+        for entry in entries
+        if any(is_expression_map(member['type']) for member in entry.get('members', []))
     ]
+    lines = ['hash_t ParsedExpression::Hash() const {', '\thash_t hash = NodeHash();']
+    if unordered:
+        lines.append('\tswitch (GetExpressionClass()) {')
+        lines.extend(f'\tcase ExpressionClass::{enum_val}:' for enum_val in unordered)
+        lines[-1] += ' {'
+        lines.extend(
+            [
+                '\t\thash_t children = 0;',
+                '\t\tParsedExpressionIterator::EnumerateChildren(',
+                '\t\t    *this, [&](const ParsedExpression &child) { children += child.Hash(); });',
+                '\t\treturn absl::HashOf(hash, children);',
+                '\t}',
+                '\tdefault:',
+                '\t\tbreak;',
+                '\t}',
+            ]
+        )
+    lines.extend(
+        [
+            '\tParsedExpressionIterator::EnumerateChildren(',
+            '\t    *this, [&](const ParsedExpression &child) { hash = absl::HashOf(hash, child.Hash()); });',
+            '\treturn hash;',
+            '}',
+            '',
+            'hash_t ParsedExpression::NodeHash() const {',
+            '\treturn absl::HashOf(expression_class, type);',
+            '}',
+        ]
+    )
     return lines
 
 
@@ -895,7 +874,7 @@ def main():
 
         if 'Hash' in functions:
             if is_base:
-                emit(output_lines, generate_base_hash(entry), first)
+                emit(output_lines, generate_base_hash(entries), first)
             else:
                 emit(output_lines, generate_subclass_hash(entry), first)
 

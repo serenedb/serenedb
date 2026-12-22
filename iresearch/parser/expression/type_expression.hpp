@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/common/types.hpp"
 #include <vector>
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/qualified_name.hpp"

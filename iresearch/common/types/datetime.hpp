@@ -11,6 +11,7 @@
 #include "iresearch/common/numeric_utils.hpp"
 
 #include <functional>
+#include <utility>
 
 namespace duckdb {
 
@@ -186,32 +187,14 @@ struct dtime_tz_t { // NOLINT
 	}
 };
 
+template <typename H, int64_t P>
+H AbslHashValue(H state, const dtime_base_t<P> &value) {
+	return H::combine(std::move(state), value.value);
+}
+
+template <typename H>
+H AbslHashValue(H state, const dtime_tz_t &value) {
+	return H::combine(std::move(state), value.bits);
+}
+
 } // namespace duckdb
-
-namespace std {
-
-//! Time
-template <>
-struct hash<duckdb::dtime_t> {
-	std::size_t operator()(const duckdb::dtime_t &k) const {
-		using std::hash;
-		return hash<int64_t>()((int64_t)k);
-	}
-};
-
-template <>
-struct hash<duckdb::dtime_ns_t> {
-	std::size_t operator()(const duckdb::dtime_t &k) const {
-		using std::hash;
-		return hash<int64_t>()((int64_t)k);
-	}
-};
-
-template <>
-struct hash<duckdb::dtime_tz_t> {
-	std::size_t operator()(const duckdb::dtime_tz_t &k) const {
-		using std::hash;
-		return hash<uint64_t>()(k.bits);
-	}
-};
-} // namespace std

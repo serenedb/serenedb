@@ -647,6 +647,15 @@ IRS_FORCE_INLINE inline U32x8 Gather(const uint32_t* base,
 #endif
 }
 
+#if defined(__x86_64__)
+IRS_TARGET_AVX512_VAES IRS_FORCE_INLINE inline U64x8 AesEncRound(
+  U64x8 state, U64x8 key) noexcept {
+  return __builtin_bit_cast(
+    U64x8, _mm512_aesenc_epi128(__builtin_bit_cast(__m512i, state),
+                                __builtin_bit_cast(__m512i, key)));
+}
+#endif
+
 IRS_FORCE_INLINE inline U32x8 SpreadLane(U32x8 v, uint32_t lane) noexcept {
 #if defined(__AVX2__)
   return Permute(v, Opaque(U32x8{} + lane));

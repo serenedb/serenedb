@@ -22,6 +22,7 @@
 
 #include <absl/base/internal/endian.h>
 
+#include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
@@ -35,12 +36,8 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
 
-#include "server/utils/wyhash.h"
-
 namespace sdb::connector {
 namespace {
-
-constexpr uint64_t kHashSeed = 0xdeadbeef;
 
 struct MinHashBindData final : public duckdb::FunctionData {
   uint32_t num_hashes = 1;
@@ -117,7 +114,7 @@ void MinHashFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
         continue;
       }
       const auto& token = element.GetValue();
-      sketch.Insert(utils::WyHash(token.GetData(), token.GetSize(), kHashSeed));
+      sketch.Insert(duckdb::Hash(token));
     }
     const auto row_offset = offset;
     const auto produced =

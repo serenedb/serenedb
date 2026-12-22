@@ -11,8 +11,10 @@
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/common/types/hash.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 #include <span>
 
@@ -573,7 +575,7 @@ public:
 	PlanSignature(const MemoryStream &stream_p, idx_t offset_p, idx_t length_p,
 	              std::vector<std::reference_wrapper<PlanSignature>> &&child_signatures_p, idx_t operator_count_p)
 	    : stream(stream_p), offset(offset_p), length(length_p),
-	      signature_hash(CombineChildHashes(Hash(stream_p.GetData() + offset, length), child_signatures_p)),
+	      signature_hash(CombineChildHashes(Hash(char_ptr_cast(stream_p.GetData() + offset), length), child_signatures_p)),
 	      child_signatures(std::move(child_signatures_p)), operator_count(operator_count_p) {
 	}
 
@@ -642,7 +644,7 @@ public:
 private:
 	static hash_t CombineChildHashes(hash_t hash, const std::vector<std::reference_wrapper<PlanSignature>> &child_signatures) {
 		for (auto &child : child_signatures) {
-			hash += duckdb::Hash<hash_t>(child.get().HashSignature());
+			hash = absl::HashOf(hash, child.get().HashSignature());
 		}
 		return hash;
 	}

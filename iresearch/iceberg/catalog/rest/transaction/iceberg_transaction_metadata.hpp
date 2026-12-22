@@ -39,7 +39,7 @@ private:
 	friend struct VersionedIcebergManifestDeletes;
 
 	//! File identities tagged with the alter that invalidated them.
-	irs::containers::NodeHashMap<IcebergFileIdentity, optional_idx, IcebergFileIdentityHash> data_files;
+	irs::containers::NodeHashMap<IcebergFileIdentity, optional_idx> data_files;
 };
 
 struct VersionedIcebergManifestDeletes {

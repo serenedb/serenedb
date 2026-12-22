@@ -16,6 +16,7 @@
 #include "iresearch/common/atomic.hpp"
 
 #include <absl/base/attributes.h>
+#include <absl/hash/hash.h>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 
@@ -443,7 +444,12 @@ struct LogicalType {
 	DUCKDB_API bool IsNumeric() const;
 	DUCKDB_API static bool IsNumeric(LogicalTypeId type);
 	DUCKDB_API bool IsTemporal() const;
-	DUCKDB_API hash_t Hash() const;
+	template <typename H>
+	friend H AbslHashValue(H state, const LogicalType &type) {
+		type.HashTo(absl::HashState::Create(&state));
+		return state;
+	}
+	DUCKDB_API void HashTo(absl::HashState state) const;
 	//! Returns a copy of this type with "alias" as its alias - never modifies types that share our type info
 	DUCKDB_API LogicalType WithAlias(std::string alias) const;
 	DUCKDB_API bool HasAlias() const;

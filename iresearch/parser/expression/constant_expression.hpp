@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/types.hpp"
 #include "iresearch/parser/literal.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 

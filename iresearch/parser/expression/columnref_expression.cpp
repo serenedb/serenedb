@@ -2,7 +2,6 @@
 
 #include <absl/strings/str_join.h>
 
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/binding_alias.hpp"
 #include "iresearch/parser/keyword_helper.hpp"

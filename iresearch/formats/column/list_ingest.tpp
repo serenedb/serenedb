@@ -27,8 +27,8 @@
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/types.hpp>
+#include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/string_type.hpp>
-#include <string_view>
 #include <utility>
 
 #include "iresearch/formats/column/list_ingest.hpp"
@@ -48,12 +48,11 @@ bool ListKeys::Node::RangeValid(uint64_t e, uint64_t length) const {
   return true;
 }
 
-std::string_view ListKeys::Node::Bytes(uint64_t e) const {
+uint64_t ListKeys::Node::ElementHash(uint64_t e) const {
   if (kind == Kind::String) {
-    const auto& s = *reinterpret_cast<const duckdb::string_t*>(At(e));
-    return s.AsView();
+    return duckdb::Hash(*reinterpret_cast<const duckdb::string_t*>(At(e)));
   }
-  return {reinterpret_cast<const char*>(At(e)), width};
+  return duckdb::Hash(reinterpret_cast<const char*>(At(e)), width);
 }
 
 template<typename H>
@@ -64,7 +63,7 @@ H ListKeys::Node::Hash(H h, uint64_t e) const {
   switch (kind) {
     case Kind::Fixed:
     case Kind::String:
-      return H::combine(std::move(h), absl::HashOf(Bytes(e)));
+      return H::combine(std::move(h), ElementHash(e));
     case Kind::Struct:
       for (const auto& child : children) {
         h = child.Hash(std::move(h), e);
@@ -115,7 +114,7 @@ H ListKeys::Node::HashRange(H h, uint64_t e, uint64_t length) const {
   }
   if (all_valid && flat && kind == Kind::String) {
     for (uint64_t k = e; k < e + length; ++k) {
-      h = H::combine(std::move(h), absl::HashOf(Bytes(k)));
+      h = H::combine(std::move(h), ElementHash(k));
     }
     return h;
   }

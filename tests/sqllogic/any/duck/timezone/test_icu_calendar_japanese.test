@@ -136,6 +136,6 @@ SELECT count(*), count(distinct era) FROM (SELECT era(ts) era FROM generate_seri
 17674	236
 
 query
-SELECT sum(hash(ts::VARCHAR)) FROM generate_series('0600-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 13 DAY) t(ts)
+SELECT md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('0600-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 13 DAY) t(ts)
 ----
-388480068353742324350185
+a64c2b0e24bfc9041d26cfad8513bf1f

@@ -30,6 +30,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 
 namespace duckdb {
 
@@ -523,10 +524,8 @@ struct EquivalentFilterColumn {
 	struct Hash {
 		hash_t operator()(const EquivalentFilterColumn &column) const {
 			auto &source = column.source.get();
-			auto result = CombineHash(duckdb::Hash(source.join_filter_idx), ColumnBindingHashFunction()(column.binding));
-			result = CombineHash(result, source.storage_type.Hash());
-			result = CombineHash(result, duckdb::Hash(uint8_t(source.mode)));
-			return source.input_expression ? CombineHash(result, source.input_expression->Hash()) : result;
+			return absl::HashOf(source.join_filter_idx, column.binding, source.storage_type, source.mode,
+			                    source.input_expression ? source.input_expression->Hash() : 0);
 		}
 	};
 	struct Equality {

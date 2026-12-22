@@ -1,8 +1,8 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/main/config.hpp"
 
+#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -36,7 +36,7 @@ bool BoundReferenceExpression::Equals(const BaseExpression &other_p) const {
 }
 
 hash_t BoundReferenceExpression::NodeHash() const {
-	return CombineHash(Expression::NodeHash(), duckdb::Hash<idx_t>(index));
+	return absl::HashOf(Expression::NodeHash(), index);
 }
 
 std::unique_ptr<Expression> BoundReferenceExpression::Copy() const {

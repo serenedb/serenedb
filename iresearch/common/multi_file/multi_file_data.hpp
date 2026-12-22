@@ -10,6 +10,7 @@
 
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/projection_index.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/common/open_file_info.hpp"
@@ -264,6 +265,10 @@ public:
 	inline bool operator<(const MultiFileGlobalIndex &rhs) const {
 		return index < rhs.index;
 	};
+	template <typename H>
+	friend H AbslHashValue(H state, const MultiFileGlobalIndex &value) {
+		return H::combine(std::move(state), value.index);
+	}
 	bool operator!=(const MultiFileGlobalIndex &other) const {
 		return !(*this == other);
 	}
@@ -423,13 +428,3 @@ private:
 };
 
 } // namespace duckdb
-
-namespace std {
-
-template <>
-struct hash<duckdb::MultiFileGlobalIndex> {
-	size_t operator()(const duckdb::MultiFileGlobalIndex &global_idx) const {
-		return std::hash<uint64_t> {}(global_idx.GetIndex());
-	}
-};
-} // namespace std

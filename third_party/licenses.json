@@ -521,12 +521,6 @@
       "paths": ["third_party/vergesort"]
     },
     {
-      "name": "wyhash",
-      "url": "https://github.com/wangyi-fudan/wyhash",
-      "license": "Unlicense",
-      "files": ["resources/licenses/wyhash/LICENSE"]
-    },
-    {
       "name": "YACLib",
       "url": "https://github.com/YACLib/YACLib",
       "license": "MIT",

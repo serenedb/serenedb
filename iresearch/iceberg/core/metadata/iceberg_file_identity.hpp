@@ -2,8 +2,7 @@
 
 #include <optional>
 #include <string>
-
-#include <functional>
+#include <utility>
 
 namespace duckdb {
 
@@ -17,16 +16,13 @@ struct IcebergFileIdentity {
 	bool operator==(const IcebergFileIdentity &other) const {
 		return file_path == other.file_path && content_offset == other.content_offset;
 	}
+	template <typename H>
+	friend H AbslHashValue(H state, const IcebergFileIdentity &value) {
+		return H::combine(std::move(state), value.file_path, value.content_offset);
+	}
 
 	std::string file_path;
 	std::optional<int64_t> content_offset;
-};
-
-struct IcebergFileIdentityHash {
-	size_t operator()(const IcebergFileIdentity &identity) const {
-		return std::hash<std::string>()(identity.file_path) ^
-		       (identity.content_offset ? std::hash<int64_t>()(*identity.content_offset) : 0);
-	}
 };
 
 } // namespace duckdb

@@ -14,21 +14,9 @@
 
 namespace duckdb {
 
-struct PerfectHash {
-	std::size_t operator()(const idx_t &h) const {
-		return h;
-	}
-};
-
-struct PerfectEquality {
-	bool operator()(const idx_t &a, const idx_t &b) const {
-		return a == b;
-	}
-};
-
 template <typename T>
-using perfect_map_t = irs::containers::NodeHashMap<idx_t, T, PerfectHash, PerfectEquality>;
+using perfect_map_t = irs::containers::NodeHashMap<idx_t, T>;
 
-using perfect_set_t = irs::containers::NodeHashSet<idx_t, PerfectHash, PerfectEquality>;
+using perfect_set_t = irs::containers::NodeHashSet<idx_t>;
 
 } // namespace duckdb

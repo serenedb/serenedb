@@ -20,18 +20,14 @@
 
 #pragma once
 
-#include <absl/hash/hash.h>
-
-#include <array>
-#include <bit>
 #include <cstdint>
 #include <iresearch/common/types.hpp>
+#include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
@@ -86,10 +82,7 @@ class Values final : public State {
     using is_transparent = void;
 
     size_t operator()(const duckdb::string_t& value) const noexcept {
-      if (value.IsInlined()) {
-        return absl::HashOf(std::bit_cast<std::array<uint64_t, 2>>(value));
-      }
-      return absl::HashOf(value.AsView());
+      return duckdb::Hash(value);
     }
 
     size_t operator()(uint32_t code) const noexcept {

@@ -96,16 +96,8 @@ struct MapCastNode {
 	int64_t implicit_cast_cost;
 };
 
-struct MapCastTypeHash {
-	uint64_t operator()(const LogicalType &type) const {
-		auto &alias = type.GetTypeInfo().alias;
-		auto hash = type.Hash();
-		return alias.empty() ? hash : CombineHash(hash, Hash(alias.c_str(), alias.size()));
-	}
-};
-
 template <class T>
-using cast_type_map_t = irs::containers::NodeHashMap<LogicalType, T, MapCastTypeHash, LogicalTypeEquality>;
+using cast_type_map_t = irs::containers::NodeHashMap<LogicalType, T>;
 
 static bool ContainsAlias(const LogicalType &type) {
 	return TypeVisitor::Contains(type, [](const LogicalType &child) { return !child.GetTypeInfo().alias.empty(); });

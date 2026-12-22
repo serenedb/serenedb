@@ -11,7 +11,6 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/types/column/column_data_collection_segment.hpp"
-#include "iresearch/common/types/value_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
@@ -1336,69 +1335,18 @@ void ColumnDataCollection::ResetForReuse() {
 	allocator->ResetPreserveLastBlock();
 }
 
-struct ValueResultEquals {
-	bool operator()(const Value &a, const Value &b) const {
-		return Value::DefaultValuesAreEqual(a, b);
-	}
-};
-
-bool ColumnDataCollection::ResultEquals(const ColumnDataCollection &left, const ColumnDataCollection &right,
-                                        std::string &error_message, bool ordered) {
-	if (left.ColumnCount() != right.ColumnCount()) {
-		error_message = absl::StrCat("Column count mismatch (", left.Count(), " vs ", right.Count(), ")");
-		return false;
-	}
-	if (left.Count() != right.Count()) {
-		error_message = absl::StrCat("Row count mismatch (", left.Count(), " vs ", right.Count(), ")");
+bool ColumnDataCollection::ResultEquals(const ColumnDataCollection &left, const ColumnDataCollection &right) {
+	if (left.ColumnCount() != right.ColumnCount() || left.Count() != right.Count()) {
 		return false;
 	}
 	auto left_rows = left.GetRows();
 	auto right_rows = right.GetRows();
 	for (idx_t r = 0; r < left.Count(); r++) {
 		for (idx_t c = 0; c < left.ColumnCount(); c++) {
-			auto lvalue = left_rows.GetValue(c, r);
-			auto rvalue = right_rows.GetValue(c, r);
-
-			if (!Value::DefaultValuesAreEqual(lvalue, rvalue)) {
-				error_message =
-				    absl::StrCat(lvalue.ToString(), " <> ", rvalue.ToString(), " (row: ", r, ", col: ", c, ")\n");
-				break;
-			}
-		}
-		if (!error_message.empty()) {
-			if (ordered) {
+			if (!Value::DefaultValuesAreEqual(left_rows.GetValue(c, r), right_rows.GetValue(c, r))) {
 				return false;
-			} else {
-				break;
 			}
 		}
-	}
-	if (!error_message.empty()) {
-		// do an unordered comparison
-		bool found_all = true;
-		for (idx_t c = 0; c < left.ColumnCount(); c++) {
-			std::unordered_multiset<Value, ValueHashFunction, ValueResultEquals> lvalues;
-			for (idx_t r = 0; r < left.Count(); r++) {
-				auto lvalue = left_rows.GetValue(c, r);
-				lvalues.insert(lvalue);
-			}
-			for (idx_t r = 0; r < right.Count(); r++) {
-				auto rvalue = right_rows.GetValue(c, r);
-				auto entry = lvalues.find(rvalue);
-				if (entry == lvalues.end()) {
-					found_all = false;
-					break;
-				}
-				lvalues.erase(entry);
-			}
-			if (!found_all) {
-				break;
-			}
-		}
-		if (!found_all) {
-			return false;
-		}
-		error_message.clear();
 	}
 	return true;
 }

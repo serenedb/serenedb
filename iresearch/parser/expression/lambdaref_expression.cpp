@@ -1,6 +1,5 @@
 #include "iresearch/parser/expression/lambdaref_expression.hpp"
 
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/planner/table_binding.hpp"
 
 namespace duckdb {

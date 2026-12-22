@@ -12,7 +12,6 @@ add_library_unity(
   data_chunk.cpp
   date.cpp
   decimal.cpp
-  hash.cpp
   hugeint.cpp
   uhugeint.cpp
   uuid.cpp

@@ -24,7 +24,7 @@
 
 #include <absl/base/optimization.h>
 #include <absl/functional/function_ref.h>
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 
 #include <algorithm>
 #include <memory>
@@ -61,7 +61,8 @@ struct TermHash {
   using is_transparent = void;
 
   size_t operator()(bytes_view term) const noexcept {
-    return absl::HashOf(term);
+    return absl::stable_hash::HashBytes(
+      reinterpret_cast<const char*>(term.data()), term.size());
   }
 };
 

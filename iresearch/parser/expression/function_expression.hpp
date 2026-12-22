@@ -11,6 +11,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/common/optional_ptr.hpp"
 #include <vector>
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/qualified_name.hpp"

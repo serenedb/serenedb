@@ -25,8 +25,6 @@ public:
 
 	ArrowExtensionMetadata(std::string extension_name, std::string vendor_name, std::string type_name, std::string arrow_format);
 
-	hash_t GetHash() const;
-
 	std::string ToString() const;
 
 	std::string GetExtensionName() const;
@@ -42,6 +40,10 @@ public:
 	bool IsCanonical() const;
 
 	bool operator==(const ArrowExtensionMetadata &other) const;
+	template <typename H>
+	friend H AbslHashValue(H state, const ArrowExtensionMetadata &metadata) {
+		return H::combine(std::move(state), metadata.extension_name, metadata.vendor_name, metadata.type_name);
+	}
 
 	//! Arrow Extension for non-canonical types.
 	static constexpr const char *ARROW_EXTENSION_NON_CANONICAL = "arrow.opaque";
@@ -111,24 +113,15 @@ private:
 	std::shared_ptr<ArrowTypeExtensionData> type_extension;
 };
 
-struct HashArrowTypeExtension {
-	size_t operator()(ArrowExtensionMetadata const &arrow_extension_info) const noexcept {
-		return arrow_extension_info.GetHash();
-	}
-};
-
 struct TypeInfo {
 	explicit TypeInfo(const LogicalType &type);
 	explicit TypeInfo(std::string alias);
 	std::string alias;
 	LogicalTypeId type;
-	hash_t GetHash() const;
 	bool operator==(const TypeInfo &other) const;
-};
-
-struct HashTypeInfo {
-	size_t operator()(TypeInfo const &type_info) const noexcept {
-		return type_info.GetHash();
+	template <typename H>
+	friend H AbslHashValue(H state, const TypeInfo &info) {
+		return H::combine(std::move(state), info.type, info.alias);
 	}
 };
 

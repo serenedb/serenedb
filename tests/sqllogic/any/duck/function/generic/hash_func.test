@@ -39,14 +39,15 @@ CREATE TABLE structs AS
 		(NULL)
 ) tbl(s);
 
-query rowsort
-SELECT s, HASH(s) FROM structs
+query
+SELECT count(*), count(DISTINCT HASH(s)) FROM structs WHERE s.i IS NOT NULL OR s.s IS NOT NULL
 ----
-(,"not null")	12187543307399756733
-(,)	18212156630472451589
-(-2,)	13311620765177879553
-(5,string)	312378390946197788
-NULL	18212156630472451589
+3	3
+
+query
+SELECT count(*) FROM structs a, structs b WHERE a.s IS NOT DISTINCT FROM b.s AND HASH(a.s) <> HASH(b.s)
+----
+0
 
 # Lists
 statement ok
@@ -60,26 +61,20 @@ CREATE TABLE lists AS
 		(NULL, NULL)
 ) tbl(li, lg);
 
-query rowsort
-SELECT li, HASH(li) FROM lists
+query
+SELECT count(*), count(DISTINCT HASH(li)) FROM lists WHERE len(li) > 0
 ----
-NULL	13787848793156543929
-{1,2,3,4,5}	6649915151332802727
-{1,2,3}	12722334483198565868
-{1,2}	6530802887144669425
-{1}	4717996019076358352
-{}	13787848793156543929
+4	4
 
-# These should all be different
-query rowsort
-SELECT lg, HASH(lg) FROM lists
+query
+SELECT count(*) FROM lists a, lists b WHERE a.li IS NOT DISTINCT FROM b.li AND HASH(a.li) <> HASH(b.li)
 ----
-NULL	13787848793156543929
-{AGGG}	6734708784738468094
-{CCTC}	12469451733100292545
-{CGGT}	17252230290449032892
-{TCTA}	16441147910138644840
-{TGTA}	2473061308111828075
+0
+
+query
+SELECT count(*), count(DISTINCT HASH(lg)) FROM lists
+----
+6	6
 
 # Maps
 statement ok
@@ -93,15 +88,10 @@ CREATE TABLE maps AS
 		(NULL)
 ) tbl(m);
 
-query rowsort
-SELECT m, HASH(m) FROM maps
+query
+SELECT count(*), count(DISTINCT HASH(m)) FROM maps WHERE cardinality(m) > 0
 ----
-NULL	13787848793156543929
-{"(1,CGGT)","(2,CCTC)"}	1011047862598495049
-{"(1,TCTA)","(2,)","(3,CGGT)"}	6001596667924474868
-{"(1,TGTA)","(2,CGGT)","(3,CCTC)","(4,TCTA)","(5,AGGG)"}	16287978232011168685
-{"(1,TGTA)"}	7235425910004250312
-{}	13787848793156543929
+4	4
 
 statement ok
 CREATE TABLE map_as_list AS
@@ -183,50 +173,10 @@ statement error
 SELECT r, HASH() FROM enums;
 
 # Multiple arguments of any kind are accepted
-query rowsort
-SELECT r, HASH(r, 'capacitor') FROM enums;
+query
+SELECT count(*), count(DISTINCT HASH(r, 'capacitor')), count(DISTINCT HASH('2022-02-12'::DATE, r)), count(DISTINCT HASH(r, r)) FROM enums;
 ----
-NULL	12320705626460735678
-black	16797622758688705282
-blue	10156864916169405730
-brown	12620868779234625953
-green	16089427619650030004
-grey	17281098274178594641
-orange	268160620305560594
-red	17584344400128560708
-violet	3549084991787980581
-white	1655957553588749778
-yellow	895888387990267895
-
-query rowsort
-SELECT r, HASH('2022-02-12'::DATE, r) FROM enums;
-----
-NULL	9630093706189153058
-black	4250466044961212059
-blue	4730260654388144290
-brown	8900520483163022923
-green	7471453529827791
-grey	17953657405078846666
-orange	5342755900462846045
-red	2766849995292148937
-violet	4882794310426623697
-white	14602512259699608250
-yellow	5515065604690625639
-
-query rowsort
-SELECT r, HASH(r, r) FROM enums;
-----
-NULL	18212156630472451589
-black	0
-blue	2211471294594404377
-brown	523193599206204019
-green	914862583577390562
-grey	14203064203985765890
-orange	11131893570948557270
-red	111573794787247892
-violet	11628961430775669869
-white	1133846801649713905
-yellow	10594212293773127177
+11	11	11	11
 
 #
 # Bugs
@@ -239,11 +189,10 @@ CREATE TABLE issue2498 AS SELECT * FROM (VALUES
 	(34, {'x': [{'l4': [52, 53]}, {'l4': [54, 55]}]})
 ) tbl(v, k);
 
-query rowsort
-SELECT k, HASH(k) FROM issue2498
+query
+SELECT count(*), count(DISTINCT HASH(k)) FROM issue2498
 ----
-("{""(\\\\""{52,53}\\\\"")"",""(\\\\""{54,55}\\\\"")""}")	14225696893928945203
-("{""(\\\\""{52,53}\\\\"")"",""(\\\\""{54,55}\\\\"")""}")	14225696893928945203
+2	1
 
 # CombineHashScalar used to have an issue that made combining a hash with itself yield hashes that all have
 # a similar number of trailing zero's, so approx_count_distinct was off by a lot (and we had more collisions in HTs)

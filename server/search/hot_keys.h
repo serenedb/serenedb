@@ -22,11 +22,11 @@
 
 #include <absl/base/thread_annotations.h>
 #include <absl/functional/function_ref.h>
-#include <absl/hash/hash.h>
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
 #include <iresearch/common/types/string_heap.hpp>
+#include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -42,7 +42,7 @@ struct HashedKey {
 inline HashedKey MakeHashedKey(std::string_view key) {
   return {
     .key = duckdb::string_t{key},
-    .hash = absl::HashOf(key),
+    .hash = duckdb::Hash(key),
   };
 }
 

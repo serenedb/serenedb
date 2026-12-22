@@ -447,7 +447,7 @@ size_t NormalizeUtf8(NormalizationForm form, std::string_view input, char *outpu
 	size_t copied = 0;
 	const auto flush = [&](size_t end) {
 		if (fold_ascii) {
-			absl::ascii_internal::AsciiStrToLower(output + length, input.data() + copied, end - copied);
+			absl::ascii_internal::AsciiStrToLower(output + length, {input.data() + copied, end - copied});
 		} else {
 			std::memcpy(output + length, input.data() + copied, end - copied);
 		}

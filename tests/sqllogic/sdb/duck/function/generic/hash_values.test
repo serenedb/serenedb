@@ -1,0 +1,79 @@
+query
+SELECT name, value
+FROM (VALUES
+  (1, 'boolean', hash(true)),
+  (2, 'smallint', hash(-7::SMALLINT)),
+  (3, 'integer', hash(42)),
+  (4, 'bigint', hash(42::BIGINT)),
+  (5, 'hugeint', hash(42::HUGEINT)),
+  (6, 'negative hugeint', hash(-42::HUGEINT)),
+  (7, 'decimal', hash(1.5::DECIMAL(4, 1))),
+  (8, 'real', hash(1.5::FLOAT)),
+  (9, 'double', hash(1.5::DOUBLE)),
+  (10, 'negative zero', hash(-0.0::DOUBLE)),
+  (11, 'zero', hash(0.0::DOUBLE)),
+  (12, 'date', hash('2022-02-12'::DATE)),
+  (13, 'timestamp', hash('2022-02-12 11:30:00'::TIMESTAMP)),
+  (14, 'interval', hash(INTERVAL '1 month 1 day')),
+  (15, 'uuid', hash('00112233-4455-6677-8899-aabbccddeeff'::UUID))
+) t(n, name, value)
+ORDER BY n;
+----
+name	value
+boolean	4717996019076358352
+smallint	10563357550827413168
+integer	7199933130570745587
+bigint	7199933130570745587
+hugeint	27242199172872215
+negative hugeint	17391565713758289337
+decimal	920453014978087379
+real	877323241837685928
+double	1706605666616485939
+negative zero	0
+zero	0
+date	12377411435774513606
+timestamp	6942123637149773066
+interval	14212847853264499892
+uuid	11535467522266714648
+
+query
+SELECT length(s) AS length, hash(s) AS value, hash(s::BLOB) = hash(s) AS blob_alike
+FROM (VALUES (''), ('a'), ('twelve bytes'), ('thirteen byte'), ('sixteen bytes ab'), (repeat('x', 17)), (repeat('x', 64)),
+  (repeat('x', 65)), (repeat('x', 128)), (repeat('x', 129)), (repeat('x', 512)), (repeat('x', 513)), (repeat('x', 1000))) t(s)
+ORDER BY length;
+----
+length	value	blob_alike
+0	4556685467408570453	t
+1	9902649204102387831	t
+12	7768226415178748693	t
+13	3179056443647789501	t
+16	5431742504363393999	t
+17	4214264430939086765	t
+64	1255001383651394488	t
+65	8762339300037355045	t
+128	5909980700059661659	t
+129	6343654389930216354	t
+512	17291756747522516044	t
+513	1058032550002558092	t
+1000	17390794972805618940	t
+
+query
+SELECT hash({'i': 5, 's': 'string'}) AS struct, hash([1, 2, 3]) AS list, hash(array_value(1, 2, 3)) AS array,
+       hash(MAP([1], ['TGTA'])) AS map;
+----
+struct	list	array	map
+6971693318351186773	240105867507648449	240105867507648449	11998504058911813346
+
+query
+SELECT hash(NULL) AS null_value, hash([NULL]::INTEGER[]) AS null_element, hash([]::INTEGER[]) AS empty,
+       hash({'i': NULL, 's': NULL}) AS null_fields;
+----
+null_value	null_element	empty	null_fields
+13787848793156543929	3206001905098616764	4556685467408570453	10024389491108068195
+
+query
+SELECT hash(1, 'capacitor') AS two, hash('capacitor', 1) AS swapped, hash(1, 2, 3, 4, 5, 6, 7, 8, 9) AS nine,
+       hash(1, 'capacitor') = hash(ROW(1, 'capacitor')) AS row_alike;
+----
+two	swapped	nine	row_alike
+1534172378093189889	10076276411249777517	1204203490232436117	t

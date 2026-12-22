@@ -52,16 +52,6 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // Utility Declarations
 //===--------------------------------------------------------------------===//
-struct VectorOfValuesHashFunction {
-	uint64_t operator()(const std::vector<Value> &values) const {
-		hash_t result = 0;
-		for (auto &val : values) {
-			result ^= val.Hash();
-		}
-		return result;
-	}
-};
-
 struct VectorOfValuesEquality {
 	bool operator()(const std::vector<Value> &a, const std::vector<Value> &b) const {
 		if (a.size() != b.size()) {
@@ -92,7 +82,7 @@ struct VectorOfValuesLess {
 };
 
 template <class T>
-using vector_of_value_map_t = irs::containers::NodeHashMap<std::vector<Value>, T, VectorOfValuesHashFunction, VectorOfValuesEquality>;
+using vector_of_value_map_t = irs::containers::NodeHashMap<std::vector<Value>, T, absl::Hash<std::vector<Value>>, VectorOfValuesEquality>;
 
 //===--------------------------------------------------------------------===//
 // Copy File State Types

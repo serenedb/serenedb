@@ -1,7 +1,6 @@
 #include "iresearch/planner/expression/bound_lambdaref_expression.hpp"
 
-#include "iresearch/common/types/hash.hpp"
-
+#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -23,11 +22,7 @@ std::unique_ptr<Expression> BoundLambdaRefExpression::Copy() const {
 }
 
 hash_t BoundLambdaRefExpression::NodeHash() const {
-	auto result = Expression::NodeHash();
-	result = CombineHash(result, duckdb::Hash<uint64_t>(lambda_idx));
-	result = CombineHash(result, duckdb::Hash<ProjectionIndex>(binding.column_index));
-	result = CombineHash(result, duckdb::Hash<TableIndex>(binding.table_index));
-	return CombineHash(result, duckdb::Hash<uint64_t>(depth));
+	return absl::HashOf(Expression::NodeHash(), lambda_idx, binding, depth);
 }
 
 bool BoundLambdaRefExpression::Equals(const BaseExpression &other_p) const {

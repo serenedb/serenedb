@@ -580,29 +580,13 @@ struct NumericLimits<double_na_equal> {
 };
 
 template <>
-hash_t Hash(ParquetIntervalTargetType val) {
-	return Hash(const_char_ptr_cast(val.bytes), ParquetIntervalTargetType::PARQUET_INTERVAL_SIZE);
-}
-
-template <>
-hash_t Hash(ParquetUUIDTargetType val) {
-	return Hash(const_char_ptr_cast(val.bytes), ParquetUUIDTargetType::PARQUET_UUID_SIZE);
-}
-
-template <>
 hash_t Hash(float_na_equal val) {
-	if (std::isnan(val.val)) {
-		return Hash<float>(std::numeric_limits<float>::quiet_NaN());
-	}
-	return Hash<float>(val.val);
+	return Hash(val.val);
 }
 
 template <>
 hash_t Hash(double_na_equal val) {
-	if (std::isnan(val.val)) {
-		return Hash<double>(std::numeric_limits<double>::quiet_NaN());
-	}
-	return Hash<double>(val.val);
+	return Hash(val.val);
 }
 
 } // namespace duckdb

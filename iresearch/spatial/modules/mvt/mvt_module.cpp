@@ -2,7 +2,6 @@
 
 #include "iresearch/spatial/modules/mvt/mvt_module.hpp"
 
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/vector_operations/generic_executor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/aggregate_function.hpp"
@@ -14,6 +13,10 @@
 #include "iresearch/formats/protobuf.hpp"
 #include "iresearch/spatial/util/binary_reader.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+
+#include <absl/hash/hash.h>
+
+#include <string_view>
 
 namespace duckdb {
 
@@ -217,27 +220,19 @@ struct MVTValueEq {
 
 struct MVTValueHash {
 	size_t operator()(const MVTValue &val) const {
-		// Use duckdb::Hash
-		size_t h1 = duckdb::Hash(static_cast<uint32_t>(val.type));
-		size_t h2 = 0;
 		switch (val.type) {
 		case MVTValueType::STRING:
-			h2 = duckdb::Hash(val.string_value, val.size);
-			break;
+			return absl::HashOf(val.type, std::string_view(val.string_value, val.size));
 		case MVTValueType::FLOAT:
-			h2 = duckdb::Hash(val.float_value);
-			break;
+			return absl::HashOf(val.type, val.float_value);
 		case MVTValueType::DOUBLE:
-			h2 = duckdb::Hash(val.double_value);
-			break;
+			return absl::HashOf(val.type, val.double_value);
 		case MVTValueType::INT:
-			h2 = duckdb::Hash(val.int_value);
-			break;
+			return absl::HashOf(val.type, val.int_value);
 		case MVTValueType::BOOL:
-			h2 = duckdb::Hash(val.bool_value);
-			break;
+			return absl::HashOf(val.type, val.bool_value);
 		}
-		return h1 ^ (h2 << 1); // Combine the two hashes
+		return absl::HashOf(val.type);
 	}
 };
 

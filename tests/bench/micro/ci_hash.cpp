@@ -159,7 +159,7 @@ inline uint64_t HashE(const char* d, size_t n) {
 // into our scratch buffer (no std::string materialization, same as every other
 // candidate) + absl::Hash.
 inline uint64_t HashF(const char* d, size_t n) {
-  absl::ascii_internal::AsciiStrToLower(g_scratch, d, n);
+  absl::ascii_internal::AsciiStrToLower(g_scratch, {d, n});
   return absl::HashOf(std::string_view(g_scratch, n));
 }
 // H: FUSED single pass -- SWAR-lowercase each 8-byte word inline, mix straight

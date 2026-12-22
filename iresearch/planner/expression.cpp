@@ -1,11 +1,12 @@
 #include "iresearch/planner/expression.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/parser/expression_util.hpp"
+
+#include <absl/hash/hash.h>
 
 namespace duckdb {
 
@@ -114,7 +115,7 @@ hash_t Expression::Hash() const {
 }
 
 hash_t Expression::NodeHash() const {
-	return CombineHash(duckdb::Hash<uint32_t>(static_cast<uint32_t>(type)), return_type.Hash());
+	return absl::HashOf(type, return_type);
 }
 
 bool Expression::Equals(const std::unique_ptr<Expression> &left, const std::unique_ptr<Expression> &right) {

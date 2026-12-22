@@ -229,8 +229,12 @@ public:
 		return Value(*this);
 	}
 
-	//! Hashes the Value
-	DUCKDB_API hash_t Hash() const;
+	template <typename H>
+	friend H AbslHashValue(H state, const Value &value) {
+		value.HashTo(absl::HashState::Create(&state));
+		return state;
+	}
+	DUCKDB_API void HashTo(absl::HashState state) const;
 	//! Convert this value to a string
 	DUCKDB_API std::string ToString() const;
 	//! Convert this value to a SQL-parseable string
@@ -357,13 +361,9 @@ private:
 private:
 	template <class T>
 	T GetValueInternal() const;
-};
 
-// Abseil hash support: delegates to Value::Hash(). Found via ADL.
-template <typename H>
-H AbslHashValue(H h, const Value &v) {
-	return H::combine(std::move(h), v.Hash());
-}
+	absl::HashState HashDataTo(absl::HashState state) const;
+};
 
 //===--------------------------------------------------------------------===//
 // Type-specific getters

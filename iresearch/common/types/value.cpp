@@ -13,6 +13,7 @@
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/decimal.hpp"
+#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/types/interval.hpp"
@@ -788,26 +789,22 @@ void MapKeyCheck(value_set_t &unique_keys, const Value &key) {
 	}
 
 	// Duplicate key check.
-	if (unique_keys.find(key) != unique_keys.end()) {
+	if (!unique_keys.insert(key).second) {
 		MapVector::EvalMapInvalidReason(MapInvalidReason::DUPLICATE_KEY);
 	}
-	unique_keys.insert(key);
 }
 
 Value Value::MAP(const LogicalType &child_type, std::vector<Value> values) { // NOLINT
 	std::vector<Value> map_keys;
 	std::vector<Value> map_values;
-	value_set_t unique_keys;
+	map_keys.reserve(values.size());
+	map_values.reserve(values.size());
 
 	for (auto &val : values) {
 		D_ASSERT(val.type().InternalType() == PhysicalType::STRUCT);
 		auto &children = StructValue::GetChildren(val);
 		D_ASSERT(children.size() == 2);
-
-		auto &key = children[0];
-		MapKeyCheck(unique_keys, key);
-
-		map_keys.push_back(key);
+		map_keys.push_back(children[0]);
 		map_values.push_back(children[1]);
 	}
 
@@ -1669,18 +1666,61 @@ interval_t Value::GetValueUnsafe() const {
 //===--------------------------------------------------------------------===//
 // Hash
 //===--------------------------------------------------------------------===//
-hash_t Value::Hash() const {
-	if (IsNull()) {
-		return 0;
-	}
-	Vector input(*this, count_t(1));
-	Vector result(LogicalType::HASH, 1);
-	VectorOperations::Hash(input, result);
+void Value::HashTo(absl::HashState state) const {
+	HashDataTo(absl::HashState::combine(std::move(state), type_));
+}
 
-	if (result.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-		return *ConstantVector::GetData<hash_t>(result);
+absl::HashState Value::HashDataTo(absl::HashState state) const {
+	state = absl::HashState::combine(std::move(state), is_null);
+	if (is_null) {
+		return state;
 	}
-	return FlatVector::GetData<hash_t>(result)[0];
+	const auto combine_children = [&](const std::vector<Value> &children) {
+		for (const auto &child : children) {
+			state = child.HashDataTo(std::move(state));
+		}
+		return absl::HashState::combine(std::move(state), children.size());
+	};
+	switch (type_.InternalType()) {
+	case PhysicalType::BOOL:
+		return absl::HashState::combine(std::move(state), value_.boolean);
+	case PhysicalType::INT8:
+		return absl::HashState::combine(std::move(state), value_.tinyint);
+	case PhysicalType::INT16:
+		return absl::HashState::combine(std::move(state), value_.smallint);
+	case PhysicalType::INT32:
+		return absl::HashState::combine(std::move(state), value_.integer);
+	case PhysicalType::INT64:
+		return absl::HashState::combine(std::move(state), value_.bigint);
+	case PhysicalType::UINT8:
+		return absl::HashState::combine(std::move(state), value_.utinyint);
+	case PhysicalType::UINT16:
+		return absl::HashState::combine(std::move(state), value_.usmallint);
+	case PhysicalType::UINT32:
+		return absl::HashState::combine(std::move(state), value_.uinteger);
+	case PhysicalType::UINT64:
+		return absl::HashState::combine(std::move(state), value_.ubigint);
+	case PhysicalType::INT128:
+		return absl::HashState::combine(std::move(state), value_.hugeint);
+	case PhysicalType::UINT128:
+		return absl::HashState::combine(std::move(state), value_.uhugeint);
+	case PhysicalType::FLOAT:
+		return absl::HashState::combine(std::move(state), WordOf(value_.float_));
+	case PhysicalType::DOUBLE:
+		return absl::HashState::combine(std::move(state), WordOf(value_.double_));
+	case PhysicalType::INTERVAL:
+		return absl::HashState::combine(std::move(state), value_.interval);
+	case PhysicalType::VARCHAR:
+		return absl::HashState::combine(std::move(state), std::string_view {StringValue::Get(*this)});
+	case PhysicalType::STRUCT:
+		return combine_children(StructValue::GetChildren(*this));
+	case PhysicalType::LIST:
+		return combine_children(ListValue::GetChildren(*this));
+	case PhysicalType::ARRAY:
+		return combine_children(ArrayValue::GetChildren(*this));
+	default:
+		return state;
+	}
 }
 
 std::string Value::ToString() const {

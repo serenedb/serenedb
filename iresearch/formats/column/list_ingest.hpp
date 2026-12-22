@@ -32,7 +32,6 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -113,7 +112,7 @@ class ListKeys {
         format.data)[Index(e)];
     }
 
-    inline std::string_view Bytes(uint64_t e) const;
+    inline uint64_t ElementHash(uint64_t e) const;
 
     template<typename H>
     inline H Hash(H h, uint64_t e) const;

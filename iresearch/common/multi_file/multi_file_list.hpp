@@ -14,6 +14,7 @@
 #include "iresearch/common/open_file_info.hpp"
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/common/enums/file_glob_options.hpp"
+#include "iresearch/common/table_index.hpp"
 
 namespace duckdb {
 class MultiFileList;

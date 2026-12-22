@@ -6,6 +6,8 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/privileges.hpp"
 
+#include <absl/hash/hash.h>
+
 namespace duckdb {
 
 std::vector<Identifier> GetSchemaPath(const CatalogEntry &entry) {
@@ -33,17 +35,7 @@ bool CanDepend(Catalog &dependent, Catalog &subject) {
 }
 
 uint64_t LogicalDependencyHashFunction::operator()(const LogicalDependency &a) const {
-	auto &name = a.entry.name;
-	auto &type = a.entry.type;
-	auto &catalog = a.catalog;
-
-	hash_t hash = duckdb::Hash(name.c_str());
-	for (auto &schema : a.entry.schema_path) {
-		hash = CombineHash(hash, duckdb::Hash(schema.c_str()));
-	}
-	hash = CombineHash(hash, duckdb::Hash(catalog.c_str()));
-	hash = CombineHash(hash, duckdb::Hash<uint8_t>(static_cast<uint8_t>(type)));
-	return hash;
+	return absl::HashOf(a.entry.type, a.entry.name, a.entry.schema_path, a.catalog);
 }
 
 bool LogicalDependencyEquality::operator()(const LogicalDependency &a, const LogicalDependency &b) const {

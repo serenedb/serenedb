@@ -20,10 +20,9 @@
 
 #pragma once
 
-#include <absl/hash/hash.h>
-
 #include <algorithm>
 #include <cstring>
+#include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/storage/arena_allocator.hpp>
 #include <span>
@@ -123,12 +122,7 @@ class TermDictionary : util::Noncopyable {
   }
 
   static uint32_t TermHash(const duckdb::string_t& term) noexcept {
-    if (term.GetSize() <= duckdb::string_t::INLINE_LENGTH) [[likely]] {
-      __uint128_t v;
-      std::memcpy(&v, &term, sizeof v);
-      return static_cast<uint32_t>(absl::HashOf(v));
-    }
-    return static_cast<uint32_t>(absl::Hash<bytes_view>{}(term.AsBytesView()));
+    return static_cast<uint32_t>(duckdb::Hash(term));
   }
 
   IRS_FORCE_INLINE uint32_t InsertHashed(const HashedTerm& key) {

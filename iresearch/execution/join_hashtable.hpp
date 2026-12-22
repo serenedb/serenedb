@@ -184,14 +184,9 @@ public:
 		}
 	};
 
-#ifdef DUCKDB_HASH_ZERO
-	//! Verify salt when all hashes are 0
-	static constexpr const idx_t USE_SALT_THRESHOLD = 0;
-#else
 	//! only compare salts with the ht entries if the capacity is larger than 8192 so
 	//! that it does not fit into the CPU cache
 	static constexpr const idx_t USE_SALT_THRESHOLD = 8192;
-#endif
 
 	//! Scan structure that can be used to resume scans, as a single probe can
 	//! return 1024*N values (where N is the size of the HT). This is
@@ -559,8 +554,6 @@ private:
 	void InitializeScanStructure(ScanStructure &scan_structure, DataChunk &keys, TupleDataChunkState &key_state,
 	                             optional_ptr<const SelectionVector> &current_sel);
 	void Hash(DataChunk &keys, const SelectionVector &sel, idx_t count, Vector &hashes) const;
-	//! Combine the hashes of all equality keys after the first into the hashes of the first
-	void CombineKeyHashes(DataChunk &keys, const SelectionVector &sel, idx_t count, Vector &hashes) const;
 
 	bool TryProbePerfectHashTable(ScanStructure &scan_structure, DataChunk &keys);
 	bool CanUsePerfectDictionaryLookup() const;

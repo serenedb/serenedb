@@ -2,13 +2,13 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/function/function_serialization.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 
+#include <absl/hash/hash.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -111,7 +111,7 @@ bool BoundFunctionExpression::PropagatesNullValues() const {
 }
 
 hash_t BoundFunctionExpression::NodeHash() const {
-	return CombineHash(Expression::NodeHash(), function.Hash());
+	return absl::HashOf(Expression::NodeHash(), function);
 }
 
 bool BoundFunctionExpression::Equals(const BaseExpression &other_p) const {

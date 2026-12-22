@@ -38,9 +38,6 @@ public:
 	void Serialize(Serializer &serializer) const override;
 	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
 
-protected:
-	hash_t NodeHash() const override;
-
 private:
 	std::unique_ptr<Expression> child;
 };

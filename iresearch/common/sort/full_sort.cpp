@@ -330,6 +330,7 @@ private:
 	std::array<uint8_t, PARTITION_SLOTS> partition_slots {};
 	idx_t partitioned_rows = 0;
 	SelectionVector partition_rows {STANDARD_VECTOR_SIZE};
+	DataChunk partition_keys;
 	Vector partition_hashes {LogicalType::HASH};
 	std::shared_ptr<ColumnDataAllocator> collected_allocator;
 	SelectionVector backwards {STANDARD_VECTOR_SIZE};
@@ -361,6 +362,12 @@ FullSortLocalSinkState::FullSortLocalSinkState(ExecutionContext &context, const 
 	auto &sort = *full_sort.sort;
 	sort_local = sort.GetLocalSinkState(context);
 	payload_chunk.Initialize(context.client, payload_types);
+	std::vector<LogicalType> partition_types;
+	partition_types.reserve(full_sort.partition_key_count);
+	for (idx_t i = 0; i < full_sort.partition_key_count; ++i) {
+		partition_types.push_back(payload_types[full_sort.sort_ids[i]]);
+	}
+	partition_keys.InitializeEmpty(partition_types);
 	run_rows.InitializeEmpty(payload_types);
 	std::vector<LogicalType> key_types;
 	for (const auto &order : full_sort.orders) {
@@ -501,10 +508,10 @@ idx_t FullSortLocalSinkState::FindPartition(const hash_t hash) {
 bool FullSortLocalSinkState::CollectPartitions(FullSortGlobalSinkState &gstate) {
 	const auto count = payload_chunk.size();
 	const auto is_first = partitions.empty();
-	VectorOperations::Hash(payload_chunk.data[full_sort.sort_ids[0]], partition_hashes, count);
-	for (idx_t i = 1; i < full_sort.partition_key_count; ++i) {
-		VectorOperations::CombineHash(partition_hashes, payload_chunk.data[full_sort.sort_ids[i]], count);
+	for (idx_t i = 0; i < full_sort.partition_key_count; ++i) {
+		partition_keys.data[i].Reference(payload_chunk.data[full_sort.sort_ids[i]]);
 	}
+	VectorOperations::Hash(partition_keys.data, partition_hashes, count);
 	UnifiedVectorFormat hashes;
 	partition_hashes.ToUnifiedFormat(hashes);
 	const auto hash_data = UnifiedVectorFormat::GetData<hash_t>(hashes);

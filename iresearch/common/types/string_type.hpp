@@ -16,7 +16,6 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/read_within_page.hpp"
-#include "iresearch/common/types/hash.hpp"
 
 #include <absl/base/attributes.h>
 #include <absl/base/internal/endian.h>
@@ -25,6 +24,7 @@
 #include <cstring>
 #include <algorithm>
 #include <string_view>
+#include <utility>
 
 namespace duckdb {
 
@@ -108,11 +108,6 @@ public:
 
 	uint32_t GetPrefixIntegerComparable() const {
 		return BSwapIfLE(Load<uint32_t>(const_data_ptr_cast(GetPrefix())));
-	}
-
-	std::array<uint64_t, 2> GetInlinedWords() const {
-		D_ASSERT(IsInlined());
-		return {value.words[0] >> 32 | value.words[1] << 32, value.words[1] >> 32};
 	}
 
 	idx_t GetSize() const {
@@ -261,6 +256,11 @@ public:
 		return !(*this < r);
 	}
 
+	template <typename H>
+	friend H AbslHashValue(H state, const string_t &value) {
+		return H::combine(std::move(state), value.AsView());
+	}
+
 private:
 	static constexpr auto INLINED_MASKS = [] {
 		std::array<std::array<uint64_t, 2>, INLINE_BYTES + 1> masks {};
@@ -296,12 +296,3 @@ private:
 };
 
 } // namespace duckdb
-
-namespace std {
-template <>
-struct hash<duckdb::string_t> {
-	size_t operator()(const duckdb::string_t &val) const {
-		return Hash(val);
-	}
-};
-} // namespace std

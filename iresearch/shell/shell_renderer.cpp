@@ -6,7 +6,6 @@
 #include "iresearch/shell/shell_highlight.hpp"
 #include "iresearch/logging/log_storage.hpp"
 #include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/formats/csv_encoder.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
@@ -765,21 +764,14 @@ public:
 	//! result. The sum over the row hashes is independent of the row order (which is arbitrary without ORDER BY)
 	//! while it keeps counting duplicate rows.
 	void HashChunk(duckdb::DataChunk &chunk) {
+		if (chunk.ColumnCount() == 0) {
+			return;
+		}
+		duckdb::Vector hashes(duckdb::LogicalType::HASH, chunk.size());
+		chunk.Hash(hashes);
+		auto values = hashes.Values<duckdb::hash_t>();
 		for (idx_t r = 0; r < chunk.size(); r++) {
-			duckdb::hash_t row_hash = 0;
-			for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-				auto &vector = chunk.data[c];
-				duckdb::hash_t value_hash;
-				if (duckdb::FlatVector::IsNull(vector, r)) {
-					value_hash = NULL_HASH;
-				} else {
-					auto &str = duckdb::FlatVector::GetData<duckdb::string_t>(vector)[r];
-					value_hash = duckdb::Hash(str.GetData(), str.GetSize());
-				}
-				// positional mix, so that swapping two columns changes the hash
-				row_hash = duckdb::Hash<uint64_t>(row_hash ^ value_hash);
-			}
-			result_hash += row_hash;
+			result_hash += values[r].GetValue();
 		}
 	}
 
@@ -910,8 +902,6 @@ public:
 	}
 
 private:
-	//! Hash of a NULL cell, distinct from any string's hash
-	static constexpr duckdb::hash_t NULL_HASH = 0x9E3779B97F4A7C15ULL;
 	//! How many rows past the cap are still read (counted and hashed) before the query is stopped
 	static constexpr idx_t LOOKAHEAD_ROWS = 100000;
 	//! How many first and last rows a result that exceeds the cap is sampled to (each side)

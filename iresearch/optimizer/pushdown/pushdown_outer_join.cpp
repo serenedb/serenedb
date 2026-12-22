@@ -32,6 +32,14 @@ public:
 		return true;
 	}
 
+	template <typename H>
+	friend H AbslHashValue(H state, const FlattenedCoalesce &coalesce) {
+		for (auto arg : coalesce.args) {
+			state = H::combine(std::move(state), arg.get().Hash());
+		}
+		return H::combine(std::move(state), coalesce.args.size());
+	}
+
 	static FlattenedCoalesce Of(const std::vector<std::reference_wrapper<Expression>> &expressions) {
 		std::vector<std::reference_wrapper<Expression>> args {};
 		for (auto expr : expressions) {
@@ -48,16 +56,6 @@ private:
 		} else {
 			callback(expr);
 		}
-	}
-};
-
-struct FlattenedCoalesceHash {
-	hash_t operator()(const FlattenedCoalesce &coalesce) const {
-		hash_t hash = 0;
-		for (auto arg : coalesce.args) {
-			hash = CombineHash(hash, arg.get().Hash());
-		}
-		return hash;
 	}
 };
 
@@ -99,7 +97,7 @@ PushDownFiltersOnCoalescedEqualJoinKeys(std::vector<std::unique_ptr<Filter>> &fi
                                         const std::function<void(std::unique_ptr<Expression> filter)> &pushdown_right) {
 	// Generate set of all possible coalesced join keys expressions to later
 	// discover filters on such expressions which are candidates for pushdown
-	irs::containers::NodeHashMap<FlattenedCoalesce, std::reference_wrapper<const JoinCondition>, FlattenedCoalesceHash>
+	irs::containers::NodeHashMap<FlattenedCoalesce, std::reference_wrapper<const JoinCondition>>
 	    join_cond_by_coalesced_join_keys;
 
 	for (auto &cond : join_conditions) {

@@ -66,7 +66,7 @@ private:
 		//! The place in the copies no block holds
 		std::list<BlockCopyName>::iterator unheld;
 	};
-	using Entries = irs::containers::NodeHashMap<BlockCopyName, Entry, BlockCopyNameHash>;
+	using Entries = irs::containers::NodeHashMap<BlockCopyName, Entry>;
 
 	std::string PathOf(const BlockCopyName &name) const;
 	//! Makes the block that called a holder of [entry]

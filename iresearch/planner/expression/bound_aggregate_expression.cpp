@@ -2,11 +2,11 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/function/function_serialization.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
 
+#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -46,10 +46,7 @@ void AggregateNameFormatter::operator()(std::string *out, const std::unique_ptr<
 }
 
 hash_t BoundAggregateExpression::NodeHash() const {
-	hash_t result = Expression::NodeHash();
-	result = CombineHash(result, function.Hash());
-	result = CombineHash(result, duckdb::Hash(IsDistinct()));
-	return result;
+	return absl::HashOf(Expression::NodeHash(), function, IsDistinct());
 }
 
 bool BoundAggregateExpression::Equals(const BaseExpression &other_p) const {

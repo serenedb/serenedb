@@ -10,7 +10,6 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
@@ -257,8 +256,47 @@ LogicalType LogicalType::CreateImmortal(LogicalTypeId id, std::unique_ptr<Logica
 	return LogicalType(id, std::move(type_info));
 }
 
-hash_t LogicalType::Hash() const {
-	return duckdb::Hash<uint8_t>((uint8_t)id());
+void LogicalType::HashTo(absl::HashState state) const {
+	const auto &info = type_info_.get();
+	state = absl::HashState::combine(std::move(state), id(), std::string_view {info.alias});
+	switch (info.type) {
+	case LogicalTypeInfoType::DECIMAL_TYPE_INFO: {
+		const auto &decimal = info.Cast<DecimalTypeInfo>();
+		absl::HashState::combine(std::move(state), decimal.width, decimal.scale);
+		return;
+	}
+	case LogicalTypeInfoType::LIST_TYPE_INFO:
+		absl::HashState::combine(std::move(state), info.Cast<ListTypeInfo>().child_type);
+		return;
+	case LogicalTypeInfoType::STRUCT_TYPE_INFO:
+		absl::HashState::combine(std::move(state), info.Cast<StructTypeInfo>().child_types);
+		return;
+	case LogicalTypeInfoType::ARRAY_TYPE_INFO: {
+		const auto &array = info.Cast<ArrayTypeInfo>();
+		absl::HashState::combine(std::move(state), array.child_type, array.size);
+		return;
+	}
+	case LogicalTypeInfoType::ENUM_TYPE_INFO: {
+		const auto &enumeration = info.Cast<EnumTypeInfo>();
+		const auto size = enumeration.GetDictSize();
+		state = absl::HashState::combine(std::move(state), size);
+		if (size != 0) {
+			const auto *values = FlatVector::GetData<string_t>(enumeration.GetValuesInsertOrder());
+			absl::HashState::combine(std::move(state), values[0], values[size - 1]);
+		}
+		return;
+	}
+	case LogicalTypeInfoType::ANY_TYPE_INFO: {
+		const auto &any = info.Cast<AnyTypeInfo>();
+		absl::HashState::combine(std::move(state), any.target_type, any.cast_score);
+		return;
+	}
+	case LogicalTypeInfoType::TEMPLATE_TYPE_INFO:
+		absl::HashState::combine(std::move(state), std::string_view {info.Cast<TemplateTypeInfo>().name});
+		return;
+	default:
+		return;
+	}
 }
 
 bool LogicalType::HasParameters() const {

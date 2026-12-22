@@ -9,8 +9,8 @@
 #pragma once
 
 #include "iresearch/catalog/catalog_entry_map.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/enums/catalog_type.hpp"
+#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/catalog/dependency.hpp"
 
 namespace duckdb {

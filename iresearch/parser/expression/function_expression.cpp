@@ -3,7 +3,6 @@
 #include <utility>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 

@@ -436,6 +436,11 @@ using usmallint_t = CheckedInteger<uint16_t>;
 using uinteger_t = CheckedInteger<uint32_t>;
 using ubigint_t = CheckedInteger<uint64_t>;
 
+template <typename H, typename T, typename ExceptionT>
+H AbslHashValue(H state, const CheckedInteger<T, ExceptionT> &value) {
+	return H::combine(std::move(state), value.GetValue());
+}
+
 } // namespace duckdb
 
 namespace std { // NOLINT
@@ -663,13 +668,6 @@ struct numeric_limits<duckdb::CheckedInteger<T, ExceptionT>> : public numeric_li
 	}
 	static constexpr value_type denorm_min() noexcept { // NOLINT
 		return value_type(numeric_limits<T>::denorm_min());
-	}
-};
-
-template <typename T, typename ExceptionT>
-struct hash<duckdb::CheckedInteger<T, ExceptionT>> {
-	size_t operator()(const duckdb::CheckedInteger<T, ExceptionT> &v) const noexcept {
-		return hash<T> {}(v.GetValue());
 	}
 };
 

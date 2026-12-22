@@ -12,13 +12,15 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 
+#include <absl/hash/hash.h>
+
 namespace duckdb {
 class Expression;
 
 template <class T>
 struct ReferenceHashFunction {
 	uint64_t operator()(const std::reference_wrapper<T> &ref) const {
-		return std::hash<void *>()((void *)&ref.get());
+		return absl::HashOf(&ref.get());
 	}
 };
 

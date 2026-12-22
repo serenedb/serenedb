@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"

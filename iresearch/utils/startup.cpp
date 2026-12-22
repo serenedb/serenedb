@@ -163,6 +163,7 @@ CpuFeatures DetectCpuFeatures(const long* startup_stack) noexcept {
   features.avx512_vpopcntdq = extends(bit_AVX512VPOPCNTDQ);
   features.avx512_bitalg = extends(bit_AVX512BITALG);
   features.avx512_vnni = extends(bit_AVX512VNNI);
+  features.avx512_vaes = extends(bit_VAES);
 #else
   const auto hwcap = Auxiliary(startup_stack, AT_HWCAP);
   const auto hwcap2 = Auxiliary(startup_stack, AT_HWCAP2);

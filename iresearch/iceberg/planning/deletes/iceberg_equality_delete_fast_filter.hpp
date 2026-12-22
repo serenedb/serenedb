@@ -13,7 +13,6 @@
 #include <absl/synchronization/mutex.h>
 #include <set>
 #include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 
@@ -27,6 +26,10 @@ struct ProbeColumn {
 	bool operator==(const ProbeColumn &other) const {
 		return field_id == other.field_id && type == other.type;
 	}
+	template <typename H>
+	friend H AbslHashValue(H state, const ProbeColumn &value) {
+		return H::combine(std::move(state), value.field_id, value.type);
+	}
 };
 
 //! Identifies one reusable hash table by its exact delete-file set and canonical key layout.
@@ -37,31 +40,11 @@ struct EqualityDeleteFastFilterKey {
 	bool operator==(const EqualityDeleteFastFilterKey &other) const {
 		return delete_files == other.delete_files && columns == other.columns;
 	}
-};
-
-} // namespace duckdb
-
-namespace std {
-
-template <>
-struct hash<duckdb::EqualityDeleteFastFilterKey> {
-	size_t operator()(const duckdb::EqualityDeleteFastFilterKey &key) const {
-		duckdb::hash_t result = hash<size_t>()(key.delete_files.size());
-		for (auto delete_file : key.delete_files) {
-			result = duckdb::CombineHash(result, duckdb::Hash<uint64_t>(reinterpret_cast<uintptr_t>(delete_file)));
-		}
-		result = duckdb::CombineHash(result, hash<size_t>()(key.columns.size()));
-		for (auto &column : key.columns) {
-			result = duckdb::CombineHash(result, duckdb::Hash<int32_t>(column.field_id));
-			result = duckdb::CombineHash(result, column.type.Hash());
-		}
-		return result;
+	template <typename H>
+	friend H AbslHashValue(H state, const EqualityDeleteFastFilterKey &value) {
+		return H::combine(std::move(state), value.delete_files, value.columns);
 	}
 };
-
-} // namespace std
-
-namespace duckdb {
 
 class IcebergEqualityDeleteFastFilterCache;
 

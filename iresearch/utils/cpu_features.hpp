@@ -33,11 +33,14 @@
   __attribute__((target(IRS_AVX512_FEATURES ",avx512vpopcntdq")))
 #define IRS_TARGET_AVX512_VNNI \
   __attribute__((target(IRS_AVX512_FEATURES ",avx512vnni")))
+#define IRS_TARGET_AVX512_VAES \
+  __attribute__((target(IRS_AVX512_FEATURES ",vaes")))
 #else
 #define IRS_TARGET_AVX512
 #define IRS_TARGET_AVX512_VBMI2
 #define IRS_TARGET_AVX512_VPOPCNTDQ
 #define IRS_TARGET_AVX512_VNNI
+#define IRS_TARGET_AVX512_VAES
 #endif
 
 #if defined(__aarch64__)
@@ -59,6 +62,7 @@ struct CpuFeatures {
   bool avx512_vpopcntdq = false;
   bool avx512_bitalg = false;
   bool avx512_vnni = false;
+  bool avx512_vaes = false;
   bool dotprod = false;
   bool i8mm = false;
   bool sve = false;
@@ -81,6 +85,8 @@ inline bool HasAvx512Vpopcntdq() noexcept {
 }
 
 inline bool HasAvx512Vnni() noexcept { return gCpuFeatures.avx512_vnni; }
+
+inline bool HasAvx512Vaes() noexcept { return gCpuFeatures.avx512_vaes; }
 
 inline bool HasDotprod() noexcept { return gCpuFeatures.dotprod; }
 

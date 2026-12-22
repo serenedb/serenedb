@@ -5,7 +5,6 @@
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/hash.hpp"
 #include "iresearch/planner/binding_alias.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
@@ -119,15 +118,6 @@ std::vector<Identifier> QualifiedName::ParseComponents(std::string_view input, I
 
 bool QualifiedName::TryParseComponents(std::string_view input, std::vector<Identifier> &result) {
 	return ParseComponentsInto(input, IdentifierCaseMode::PRESERVE_CASE, result) == ComponentsError::None;
-}
-
-hash_t QualifiedName::Hash() const {
-	// hash the full path - the qualification can be deeper than [catalog, schema]
-	hash_t result = duckdb::Hash<idx_t>(path.size());
-	for (auto &component : path) {
-		result = CombineHash(result, component.Hash());
-	}
-	return result;
 }
 
 bool QualifiedName::operator==(const QualifiedName &rhs) const {

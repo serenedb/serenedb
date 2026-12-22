@@ -15,6 +15,7 @@ namespace duckdb {
 
 class Expression;
 struct LikeMatcher;
+struct LikeSegment;
 
 enum class RawPredicateKind : uint8_t { COMPARE, IS_NULL, IS_NOT_NULL, LIKE, NOT_LIKE };
 
@@ -38,6 +39,7 @@ public:
 
 	static std::shared_ptr<RawContains> TryCreate(const std::vector<RawPredicate> &predicates);
 
+	const LikeSegment &Needle() const;
 	idx_t Find(const char *base, const uint32_t *starts, const uint32_t *ends, idx_t count, uint32_t *matches) const;
 
 private:

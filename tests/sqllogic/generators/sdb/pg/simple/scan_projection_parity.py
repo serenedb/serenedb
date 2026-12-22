@@ -71,6 +71,8 @@ FILTERS = [
     ("i", "{0} <> '' AND {0} < 'https://example.com/path/01'"),
     ("i", "({0} = '' OR {0} >= 'https://example.com/path/01')"),
     ("i", "{} LIKE '%01%'"),
+    ("i", "{} LIKE '%0h%'"),
+    ("i", "{} NOT LIKE '%zz%'"),
     ("i", "12 <= length({})"),
     ("i, length({})", "{} IS NOT NULL"),
     ("i, length({})", "{} <> ''"),

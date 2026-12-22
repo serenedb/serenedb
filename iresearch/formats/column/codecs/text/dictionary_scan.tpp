@@ -1198,29 +1198,10 @@ struct DictionaryScan final : SegmentScanState {
       return false;
     }
     entries.Open();
-    if (entries.HeapSize() > std::numeric_limits<uint32_t>::max()) {
-      return false;
-    }
-    const uint32_t count = dict_count - kFirstEntry;
-    ScratchVector<uint32_t> starts(count);
-    ScratchVector<uint32_t> ends(count);
-    for (uint32_t f = 0; f < entries.frames.size(); ++f) {
-      auto at = static_cast<uint32_t>(entries.frame_off[f]);
-      const auto end = entries.FrameEnd(f) - kFirstEntry;
-      for (auto i = entries.frames[f].first_entry - kFirstEntry; i < end; ++i) {
-        starts[i] = at;
-        at += entries.values[kFirstEntry + i].GetSize();
-        ends[i] = at;
-      }
-    }
-    ScratchVector<uint32_t> matches(count);
-    const auto matched = contains->Find(entries.heap, starts.data(),
-                                        ends.data(), count, matches.data());
     auto* mask = verdicts.Mask(dict_count, negated);
-    for (idx_t i = 0; i < matched; ++i) {
-      const auto e = matches[i] + kFirstEntry;
+    entries.ForEachContaining(contains->Needle(), [&](uint32_t e) {
       mask[e / 64] ^= uint64_t{1} << e % 64;
-    }
+    });
     mask[0] &= ~uint64_t{1};
     if (!nullable) {
       mask[0] |= mask[0] >> kFirstEntry & 1;

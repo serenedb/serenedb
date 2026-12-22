@@ -208,13 +208,17 @@ std::shared_ptr<RawContains> RawContains::TryCreate(const std::vector<RawPredica
 	return std::make_shared<RawContains>(predicate.like);
 }
 
+const LikeSegment &RawContains::Needle() const {
+	return like->Segments()[0];
+}
+
 idx_t RawContains::Find(const char *base, const uint32_t *starts, const uint32_t *ends, idx_t count,
                         uint32_t *matches) const {
 	idx_t matched = 0;
 	if (count == 0) {
 		return matched;
 	}
-	const auto &segment = like->Segments()[0];
+	const auto &segment = Needle();
 	const auto &needle = segment.pattern;
 	const char *const end = base + ends[count - 1];
 	idx_t value = 0;

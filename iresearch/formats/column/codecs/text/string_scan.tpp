@@ -30,6 +30,7 @@
 #include <iresearch/common/vector/immutable_strings.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/function/scalar/like_matcher.hpp>
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
@@ -162,6 +163,44 @@ struct EntryFrames {
       }
       first = to;
       run_frame = f;
+    }
+  }
+
+  template<typename Visit>
+  void ForEachContaining(const duckdb::LikeSegment& needle, Visit&& visit) {
+    const char* const end = heap + frame_off.back() + frames.back().raw_len;
+    uint32_t e = 0;
+    const char* value = nullptr;
+    const char* frame_end = nullptr;
+    const auto enter = [&](uint32_t f) {
+      e = frames[f].first_entry;
+      value = heap + frame_off[f];
+      frame_end = value + frames[f].raw_len;
+    };
+    uint32_t f = 0;
+    enter(f);
+    while (const char* hit =
+             needle.finder.Find(needle.pattern, value, end)) {
+      if (hit >= frame_end) {
+        while (f + 1 < frames.size() && hit >= heap + frame_off[f + 1]) {
+          enter(++f);
+        }
+        if (hit >= frame_end) {
+          SDB_ASSERT(f + 1 < frames.size());
+          enter(++f);
+          continue;
+        }
+      }
+      auto size = values[e].GetSize();
+      while (value + size <= hit) {
+        value += size;
+        size = values[++e].GetSize();
+      }
+      value += size;
+      if (hit + needle.pattern.size() <= value) {
+        visit(e);
+      }
+      ++e;
     }
   }
 

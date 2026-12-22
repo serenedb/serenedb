@@ -38,6 +38,7 @@
 #include <bit>
 #include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
 #include <iresearch/common/string_util.hpp>
+#include <iresearch/common/text_parse.hpp>
 #include <iresearch/common/types/blob.hpp>
 #include <iresearch/common/vector_operations/binary_executor.hpp>
 #include <iresearch/common/vector_operations/generic_executor.hpp>
@@ -52,6 +53,7 @@
 #include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
 #include <iresearch/pg/encoding.hpp>
 #include <iresearch/pg/serialize.hpp>
+#include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -422,43 +424,28 @@ void DecodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         const duckdb::string_t& fmt) -> duckdb::string_t {
       auto format = fmt.AsView();
       auto input = data.AsView();
-      if (absl::EqualsIgnoreCase(format, "hex")) {
-        const auto is_space = [](char c) {
-          return c == ' ' || c == '\n' || c == '\t' || c == '\r';
-        };
-        const auto spaces =
-          static_cast<size_t>(absl::c_count_if(input, is_space));
-        const auto blob_size = (input.size() - spaces) / 2;
-        auto target = duckdb::StringVector::EmptyString(result, blob_size);
-        auto out = target.GetDataWriteable();
-        for (size_t i = 0; i < input.size();) {
-          if (is_space(input[i])) {
-            ++i;
-            continue;
-          }
-          auto hex_val = [](char c) -> int {
-            if (c >= '0' && c <= '9') {
-              return c - '0';
-            }
-            if (c >= 'a' && c <= 'f') {
-              return 10 + c - 'a';
-            }
-            if (c >= 'A' && c <= 'F') {
-              return 10 + c - 'A';
-            }
-            return -1;
-          };
-          int h1 = hex_val(input[i]);
-          int h2 = (i + 1 < input.size()) ? hex_val(input[i + 1]) : -1;
-          if (h1 < 0 || h2 < 0) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                            ERR_MSG("invalid hexadecimal data"));
-          }
-          *out++ = static_cast<char>((h1 << 4) | h2);
-          i += 2;
+      const auto read = [&](size_t capacity, auto&& parse) {
+        auto target = duckdb::StringVector::EmptyString(result, capacity);
+        duckdb::idx_t size = 0;
+        const duckdb::TextParsed parsed =
+          parse(target.GetDataWriteable(), size);
+        if (!parsed.Ok()) {
+          THROW_SQL_ERROR_FROM_DATA(irs::pg::ByteaInputError(input, parsed));
         }
-        target.Finalize();
+        target.SetSizeAndFinalize(static_cast<uint32_t>(size), capacity);
         return target;
+      };
+      if (absl::EqualsIgnoreCase(format, "hex")) {
+        return read(input.size() / 2, [&](char* out, duckdb::idx_t& size) {
+          return duckdb::TextParse::HexBlob(input.data(), 0, input.size(), out,
+                                            size);
+        });
+      }
+      if (absl::EqualsIgnoreCase(format, "escape")) {
+        return read(input.size(), [&](char* out, duckdb::idx_t& size) {
+          return duckdb::TextParse::EscapeBlob(input.data(), input.size(), out,
+                                               size);
+        });
       }
       if (absl::EqualsIgnoreCase(format, "base64")) {
         auto blob = duckdb::Blob::FromBase64(data);

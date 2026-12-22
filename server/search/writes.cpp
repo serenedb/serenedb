@@ -860,8 +860,7 @@ void Writes::AddRemoval(duckdb::ClientContext& context,
                         const std::shared_ptr<Store>& store,
                         irs::DocRemovalBuilder&& positions) {
   const auto& reader = PinnedVersion(context, *store);
-  auto removal =
-    std::move(positions).Finish(reader.Segments(), On(context));
+  auto removal = std::move(positions).Finish(reader.Segments(), On(context));
   auto& w = EnsureStoreWrites(store);
   std::vector<StoreWrites::RemovedKeys> removed;
   duckdb::StringHeap heap;

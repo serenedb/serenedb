@@ -418,8 +418,7 @@ void StoreVersion::Open() const {
     return;
   }
   irs::ParallelFor(irs::IoWorkers(irs::Runtime::Get().Db().GetScheduler()),
-                   _views.size(),
-                   [&](size_t i) { _views[i].Base().Reader(); });
+                   _views.size(), [&](size_t i) { _views[i].Base().Reader(); });
 }
 
 StoreVersion::Columns StoreVersion::BuildColumns() const {

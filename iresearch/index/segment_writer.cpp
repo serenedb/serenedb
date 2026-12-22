@@ -196,8 +196,7 @@ WrittenSegment SegmentWriter::Flush() {
 
   IndexInputs index;
   if (!KeepsIndex()) {
-    const auto& workers =
-      _options.workers ? *_options.workers : kSerialWorkers;
+    const auto& workers = _options.workers ? *_options.workers : kSerialWorkers;
     IndexWriter idx{*_tracker};
     idx.BuildVectors(KeepsColumns() ? _kept.from->Reader() : *columns,
                      ActiveFieldOptions(), {}, _directory->Hnsw(), workers,

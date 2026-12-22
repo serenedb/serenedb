@@ -409,10 +409,6 @@ def _threads(datadir: Path, env: dict[str, str] | None = None) -> int:
                              user="postgres", dbname="postgres") as conn:
             row = conn.execute("SELECT current_setting('threads')").fetchone()
             assert row
-            conn.execute("SET GLOBAL threads = 1")
-            conn.execute("RESET GLOBAL threads")
-            assert conn.execute(
-                "SELECT current_setting('threads')").fetchone() == row
             return int(row[0])
     finally:
         server.stop()

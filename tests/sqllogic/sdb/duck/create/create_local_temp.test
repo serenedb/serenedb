@@ -15,7 +15,7 @@ CREATE TABLE t4(i INTEGER);
 query
 SELECT table_name, temporary
 FROM sdb_tables()
-WHERE database_name = current_database() OR temporary
+WHERE NOT internal AND (database_name = current_database() OR temporary)
 ORDER BY table_name;
 ----
 table_name	temporary

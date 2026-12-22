@@ -747,6 +747,30 @@ TEST_F(PathFilterTest, CandidatesWithoutKindsTakeTheConditionAnywhere) {
             Matches(Candidates({}, Term(kName, "apple"))));
 }
 
+TEST_F(PathRowsTest, CandidatesOfAPathWithoutStringsMatchNothing) {
+  Commit(2, [](const irs::SegmentWriter::Batch& rows, irs::doc_id_t row) {
+    Keyword(rows, kNameKeys, "apple", row);
+    Keyword(rows, kNameKeys, "melon", row + 1);
+    Present(rows, kNameKeys, row, 2);
+  });
+  Commit(2, [](const irs::SegmentWriter::Batch& rows, irs::doc_id_t row) {
+    Number(rows, kNameKeys, 7, row);
+    Number(rows, kNameKeys, 8, row + 1);
+    Present(rows, kNameKeys, row, 2);
+  });
+  Open();
+  using enum irs::DictMember;
+  const std::vector<Docs> rows_with_strings{{0, 1}, {}};
+  EXPECT_EQ(rows_with_strings,
+            Matches(Candidates({Strings, Numbers}, Prefix(kName, "ap"))));
+  EXPECT_EQ(rows_with_strings,
+            Matches(Candidates({Strings, Numbers}, AtMost(kName, "b"))));
+  EXPECT_EQ(
+    rows_with_strings,
+    Matches(Candidates({Strings, Numbers},
+                       irs::CreateByWildcard(kName, kStrings, Bytes("%pl%")))));
+}
+
 TEST_F(PathFilterTest, TheConditionOfCandidatesIsOptimizedAndPrefetched) {
   auto apricot = Over<irs::ByWildcard>(kName, kStrings);
   apricot->mutable_options()->term = Bytes("apricot");
@@ -854,6 +878,12 @@ TEST_F(CandidatesLimitTest, APatternOfAFewTextsOnlyLooksThemUp) {
   EXPECT_EQ((Docs{77, 101, 102, 2077, 2101, 2102}),
             Found(regexp("v0(077|101|102)"), ctx));
   EXPECT_EQ(kRows, Found(regexp(".*0(077|101|102)"), ctx).size());
+}
+
+TEST_F(CandidatesLimitTest, APatternThatNeverMatchesFindsNothing) {
+  EXPECT_EQ(Docs{}, Found(irs::CreateByRegexp(kName, kStrings,
+                                              Bytes("[^\\x00-\\x{10FFFF}]v*")),
+                          {}));
 }
 
 TEST_F(CandidatesLimitTest, PatternsOfOneFieldWalkItsDictionaryOnce) {

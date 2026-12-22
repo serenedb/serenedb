@@ -301,6 +301,43 @@ irs::Filter::ptr BooleanOf(size_t min_match, Clauses&&... clauses) {
 
 }  // namespace
 
+TEST(CollectedUnionSizeTest, AFewRowsOfALargeSegmentAreReadFromTheirTerms) {
+  constexpr doc_id_t kStep = 100000;
+  constexpr doc_id_t kTerms = 64;
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  std::vector<std::string> words;
+  Docs expected;
+  for (doc_id_t i = 0; i != kTerms; ++i) {
+    words.emplace_back(Padded("w", i));
+    expected.emplace_back(i * kStep);
+  }
+  auto session = dir.Session();
+  {
+    auto rows = session.Insert(kTerms * kStep);
+    ASSERT_TRUE(
+      rows.WithField(kField, kStrings, irs::IndexFeatures::None,
+                     [&](irs::FieldInverter& inverter) {
+                       return inverter.InvertKeywords([&](auto&& emit) {
+                         for (doc_id_t i = 0; i != kTerms; ++i) {
+                           emit(duckdb::string_t{words[i]}, expected[i]);
+                         }
+                       });
+                     }));
+  }
+  dir.Commit(session);
+  const auto reader = dir.Read();
+  ASSERT_EQ(1, reader.size());
+  const auto query = irs::PrepareMasked(*Prefix("w"), reader[0], kShared);
+  EXPECT_EQ(nullptr, Collected(*query));
+  const auto node = query->PlanLead({});
+  Docs found;
+  for (auto doc = node->Next(); !irs::doc_limits::eof(doc);
+       doc = node->Next()) {
+    found.emplace_back(doc);
+  }
+  EXPECT_EQ(expected, found);
+}
+
 TEST_F(CollectedUnionTest, WorkersShareTheRowsOfAUnionOfRareTerms) {
   const struct {
     std::string_view name;

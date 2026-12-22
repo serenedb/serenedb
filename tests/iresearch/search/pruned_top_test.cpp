@@ -46,6 +46,7 @@
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/search/scorers/constant_score.hpp>
 #include <iresearch/search/scorers/indri_dirichlet.hpp>
+#include <iresearch/search/scorers/tfidf.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
@@ -1767,6 +1768,19 @@ TEST_P(PrunedTopTest, required_term_with_sparser_optional_ones) {
          {.must = {"half"}, .should = {"holes"}},
          {.must = {"dense"}, .should = {"mid", "single"}},
          {.must = {"half"}, .should = {"edge", "rare"}},
+       }) {
+    Check(shape);
+  }
+}
+
+TEST_P(PrunedTopTest, required_term_with_optional_ones_ranked_by_frequency) {
+  const irs::TFIDF by_frequency;
+  _ranking = &by_frequency;
+  Build();
+  for (const auto& shape : std::vector<Shape>{
+         {.must = {"half"}, .should = {"dense", "mid"}},
+         {.must = {"dense"}, .should = {"half"}},
+         {.must = {"common"}, .should = {"half", "cluster", "run"}},
        }) {
     Check(shape);
   }

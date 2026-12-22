@@ -713,7 +713,7 @@ TEST_F(NormColumnTest, RareValuesTakeSpaceOnlyWhereTheyAre) {
       irs::SegmentNormsWriter w{dir.Tracker("sparse")};
       auto& nw = w.Open(9, gaps ? kShapeRows : DEFAULT_ROW_GROUP_SIZE);
       for (uint64_t i = 0; i != kShapeRows; ++i) {
-        if (!gaps || expected[i] != 0) {
+        if (!gaps || expected[i] != 0 || i % 1000 == 999) {
           nw.Append(i, expected[i]);
         }
       }
@@ -739,6 +739,24 @@ TEST_F(NormColumnTest, RareValuesTakeSpaceOnlyWhereTheyAre) {
       ASSERT_NO_FATAL_FAILURE(AssertNormReads(*col, expected));
     }
   }
+}
+
+TEST_F(NormColumnTest, CorruptWindowsOfTheMetadataThrow) {
+  constexpr uint64_t kRowCount = 150'000;
+  const auto regions = [&](auto&& change) {
+    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    irs::SegmentNormsWriter w{dir.Tracker("windows")};
+    auto& nw = w.Open(9, kRowCount);
+    for (uint64_t row = 0; row < kRowCount; row += 100) {
+      nw.Append(row, 1 + row % 7);
+    }
+    auto written = w.Commit(kRowCount);
+    change(written.specs[0].meta.regions[0]);
+    const auto index = dir.CommitNorms("windows", std::move(written));
+    return index->Norms().Column(9)->RegionCount();
+  };
+  EXPECT_EQ(1, regions([](auto& region) { EXPECT_EQ(3, region.windows); }));
+  EXPECT_ANY_THROW(regions([](auto& region) { ++region.windows; }));
 }
 
 TEST_F(NormColumnTest, SmallRowGroupsShareASparseRegion) {
@@ -1008,6 +1026,13 @@ TEST(NormColumnReaderTest, CorruptExceptionIndexThrows) {
                                region.exceptions + 1);
   const auto changed = tests::OpenBytes(bytes);
   EXPECT_ANY_THROW((irs::NormColumnReader{1, meta, changed.get()}));
+
+  ASSERT_LT(1, irs::NormBuckets(region));
+  absl::little_endian::Store32(bytes.data() + region.table_offset,
+                               region.exceptions);
+  absl::little_endian::Store32(bytes.data() + region.table_offset + 4, 0);
+  const auto unordered = tests::OpenBytes(bytes);
+  EXPECT_ANY_THROW((irs::NormColumnReader{1, meta, unordered.get()}));
 }
 
 TEST(NormColumnReaderTest, CorruptOverflowThrows) {
@@ -1103,6 +1128,9 @@ TEST(NormColumnReaderTest, CorruptWindowsThrow) {
   auto fewer = meta;
   fewer.regions[0].windows = 2;
   EXPECT_ANY_THROW(open(fewer, [](auto&) {}));
+  auto more = meta;
+  ++more.regions[0].stats.non_zero;
+  EXPECT_ANY_THROW(open(more, [](auto&) {}));
 
   const auto starts = region.file_offset;
   const auto rows =

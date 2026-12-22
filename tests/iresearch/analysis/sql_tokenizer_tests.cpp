@@ -456,4 +456,18 @@ TEST(SqlTokenizerTest, nullRowsInLongColumnAreSkipped) {
   ASSERT_EQ(expected, FillColumnWithNulls(*a, values, is_null));
 }
 
+TEST(SqlTokenizerTest, columnOfFullBatchesOrOnlyNullsEndsCleanly) {
+  auto a = MakeBound("upper(input)");
+  std::vector<std::string> values;
+  std::vector<std::vector<std::string>> expected;
+  for (size_t i = 0; i != 2 * STANDARD_VECTOR_SIZE; ++i) {
+    values.push_back("a" + std::to_string(i));
+    expected.push_back({"A" + std::to_string(i)});
+  }
+  EXPECT_EQ(expected,
+            FillColumnWithNulls(*a, values, [](size_t) { return false; }));
+  EXPECT_EQ(std::vector<std::vector<std::string>>(values.size()),
+            FillColumnWithNulls(*a, values, [](size_t) { return true; }));
+}
+
 }  // namespace

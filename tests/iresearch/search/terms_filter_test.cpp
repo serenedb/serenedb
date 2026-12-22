@@ -786,6 +786,7 @@ TEST(TermsToReadTest, EachConditionNamesTheTermsItWalks) {
   EXPECT_EQ(220, pattern("a.*|v.*").TermsToRead(*reader));
   EXPECT_EQ(kWords, pattern(".*2.*").TermsToRead(*reader));
   EXPECT_EQ(2, pattern("a000|v021").TermsToRead(*reader));
+  EXPECT_EQ(0, pattern("[^\\x00-\\x{10FFFF}]a*").TermsToRead(*reader));
 
   irs::BooleanFilter both;
   both.Add(std::make_unique<irs::ByPrefix>(prefix), irs::Occur::Must);
@@ -793,6 +794,8 @@ TEST(TermsToReadTest, EachConditionNamesTheTermsItWalks) {
   EXPECT_EQ(10, both.TermsToRead(*reader));
   both.Add(std::make_unique<irs::ByTerm>(term), irs::Occur::Must);
   EXPECT_EQ(1, both.TermsToRead(*reader));
+  both.Add(std::make_unique<irs::ByTerm>(term), irs::Occur::Should);
+  EXPECT_EQ(kWords, both.TermsToRead(*reader));
 
   irs::BooleanFilter either;
   either.Add(std::make_unique<irs::ByPrefix>(prefix), irs::Occur::Should);
@@ -802,6 +805,21 @@ TEST(TermsToReadTest, EachConditionNamesTheTermsItWalks) {
   irs::BooleanFilter none;
   none.Add(std::make_unique<irs::ByTerm>(term), irs::Occur::MustNot);
   EXPECT_EQ(kWords, none.TermsToRead(*reader));
+  EXPECT_EQ(kWords, irs::BooleanFilter{}.TermsToRead(*reader));
+
+  const auto listed = [](irs::field_id other) {
+    irs::BooleanFilter filter;
+    for (const auto field : {kWordsId, other}) {
+      filter.Add(irs::TermClause{.field = {.id = field},
+                                 .dict = irs::StringLayout::kStrings,
+                                 .term = irs::bstring{B("a000")}},
+                 irs::Occur::Should);
+    }
+    filter.SetMinShouldMatch(1);
+    return filter;
+  };
+  EXPECT_EQ(2, listed(kWordsId).TermsToRead(*reader));
+  EXPECT_EQ(kWords, listed(kWordsId + 1).TermsToRead(*reader));
 
   irs::ByEditDistance near;
   *near.mutable_field_id() = kWordsId;

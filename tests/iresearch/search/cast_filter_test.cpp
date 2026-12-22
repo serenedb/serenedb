@@ -310,6 +310,14 @@ TEST(CastFilterRulesTest, AnArrayScoresAValueOnce) {
   EXPECT_EQ("any(strings a | best(numbers 5 | text numbers 5))", either(true));
   EXPECT_EQ("any(strings a | numbers 5 | text numbers 5)",
             Lowered(Some(1, Text("a"), Equal(5)), true));
+
+  auto best = std::make_unique<irs::BooleanFilter>();
+  best->Add(Text("a", kList), Occur::Should);
+  best->Add(Equal(5, kList), Occur::Should);
+  best->SetMinShouldMatch(1);
+  best->SetMergeType(irs::ScoreMergeType::Max);
+  EXPECT_EQ("best(strings a | numbers 5 | text numbers 5)",
+            Lowered(std::move(best), true));
 }
 
 TEST(CastFilterRulesTest, ABoostStaysOnEveryList) {
@@ -340,7 +348,7 @@ TEST(CastFilterRulesTest, AStoredListIsLeftAlone) {
 class CastFilterTest : public ::testing::Test {
  protected:
   static constexpr irs::doc_id_t kRows = 3000;
-  static constexpr uint32_t kKinds = 6;
+  static constexpr uint32_t kKinds = 7;
 
   static double ValueOf(irs::doc_id_t row) {
     return static_cast<double>(row / kKinds % 5);
@@ -365,6 +373,11 @@ class CastFilterTest : public ::testing::Test {
     return (kind == 0 && ValueOf(row) != 0) || kind == 2 || kind == 4;
   }
 
+  static bool CastsToFalse(irs::doc_id_t row) {
+    const auto kind = row % kKinds;
+    return (kind == 0 && ValueOf(row) == 0) || kind == 3 || kind == 6;
+  }
+
   static std::string TextOf(irs::doc_id_t row) {
     switch (row % kKinds) {
       case 1:
@@ -373,6 +386,8 @@ class CastFilterTest : public ::testing::Test {
         return "yes";
       case 5:
         return "abc";
+      case 6:
+        return "no";
       default:
         return {};
     }
@@ -394,6 +409,8 @@ class CastFilterTest : public ::testing::Test {
           each(3, [&](auto, auto doc) { docs.Push(DictMember::False, doc); });
           each(4,
                [&](auto, auto doc) { docs.Push(DictMember::TextTrue, doc); });
+          each(6,
+               [&](auto, auto doc) { docs.Push(DictMember::TextFalse, doc); });
         }));
       for (const auto& [kind, member] :
            {std::pair{0U, DictMember::Numbers},
@@ -465,10 +482,7 @@ TEST_F(CastFilterTest, ACastFindsTheRowsOfEveryKind) {
           [&](irs::doc_id_t row) { return CastsTo(row, value); });
   }
   Check(Every(Clause(DictMember::CastTrue)), CastsToTrue);
-  Check(Every(Clause(DictMember::CastFalse)), [](irs::doc_id_t row) {
-    const auto kind = row % kKinds;
-    return (kind == 0 && ValueOf(row) == 0) || kind == 3;
-  });
+  Check(Every(Clause(DictMember::CastFalse)), CastsToFalse);
   Check(Every(AtLeast(1), Below(3)),
         [](irs::doc_id_t row) { return CastsTo(row, 1) || CastsTo(row, 2); });
 }
@@ -477,6 +491,7 @@ TEST_F(CastFilterTest, AStringThatIsAlsoANumberCountsOnce) {
   Check(Some(1, Text("3"), Equal(3)),
         [](irs::doc_id_t row) { return CastsTo(row, 3); });
   Check(Some(1, Text("yes"), Clause(DictMember::CastTrue)), CastsToTrue);
+  Check(Some(1, Text("no"), Clause(DictMember::CastFalse)), CastsToFalse);
   Check(Some(1, Text("abc"), Equal(3)),
         [](irs::doc_id_t row) { return CastsTo(row, 3) || row % kKinds == 5; });
   Check(Some(1, Text("3"), AtLeast(2)), [](irs::doc_id_t row) {

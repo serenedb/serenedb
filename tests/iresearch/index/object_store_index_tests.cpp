@@ -346,6 +346,30 @@ TEST_F(ColdDocumentsTest, every_key_is_looked_up_ahead) {
   ExpectTwoReadsPerSegment(Over<irs::ByTerm>(EveryKey()));
 }
 
+TEST_F(ColdDocumentsTest, a_key_among_many_is_looked_up_before_its_field) {
+  std::vector<std::string> names;
+  for (size_t i = 0; i != 10000; ++i) {
+    names.emplace_back(absl::StrCat("key", absl::Dec(i, absl::kZeroPad5)));
+  }
+  Open({names.begin(), names.end()});
+  const auto& segment = _reader[0];
+  const auto rows_of = [&](const irs::Filter& filter) {
+    return filter.PrepareSegment(segment, {})->EstimateMatches();
+  };
+  EXPECT_NE(0, rows_of(Over<irs::ByTerm>(Key(names.back()))));
+  const auto asked = _store.Requests().get;
+  const auto first = Over<irs::ByTerm>(Key(names.front()));
+  EXPECT_TRUE(first.Prefetch(segment, false));
+  EXPECT_NE(0, rows_of(first));
+  EXPECT_EQ(asked + 2, _store.Requests().get);
+  EXPECT_FALSE(first.Prefetch(segment, false));
+
+  const auto& untouched = _reader[1];
+  EXPECT_TRUE(first.Prefetch(untouched, true));
+  EXPECT_NE(0, first.PrepareSegment(untouched, {})->EstimateMatches());
+  EXPECT_FALSE(first.Prefetch(untouched, true));
+}
+
 TEST_F(ColdDocumentsTest, documents_without_keys_are_asked_for_none) {
   Open({});
   const auto named = Over<irs::ByTerm>(Key("name"));

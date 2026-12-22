@@ -137,3 +137,32 @@ SELECT
 ----
 same
 t
+
+# A table whose index holds nothing but a vector graph.
+statement ok
+CREATE TABLE hnsw_alone (n INTEGER, vec FLOAT[4])
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX hnsw_alone_idx ON hnsw_alone
+  USING inverted (vec hnsw (metric = 'l2', quant = 'none'));
+
+statement ok
+INSERT INTO hnsw_alone
+SELECT i, [i, i % 7, i % 11, i % 13]::FLOAT[4] FROM range(3000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) hnsw_alone;
+
+statement ok
+ALTER TABLE hnsw_alone ADD COLUMN z INTEGER DEFAULT 7;
+
+query
+SELECT n, z FROM (
+  SELECT n, z FROM hnsw_alone_idx
+  ORDER BY vec <-> [500, 3, 5, 6]::FLOAT[4] LIMIT 3) ORDER BY n;
+----
+n	z
+499	7
+500	7
+501	7

@@ -604,3 +604,128 @@ kind	n
 7	1
 book	2
 film	1
+
+# A grouped value the index does not keep: over two tables, over none, and the
+# same path written in two ways.
+query
+SELECT coalesce(l.doc->>'kind', r.name) AS label, count(*) AS n
+FROM jpg_idx l JOIN jpg_idx r ON l.id = r.id
+GROUP BY 1 ORDER BY 1;
+----
+label	n
+(empty)	1
+a	2
+b	2
+book	1
+film	1
+
+query
+SELECT lower('A') AS label, count(*) AS n FROM jpg_idx GROUP BY 1;
+----
+label	n
+a	7
+
+query
+SELECT doc->>'kind' AS kind, json_extract_path_text(doc, 'kind') AS same,
+  count(*) AS n
+FROM jpg_idx GROUP BY GROUPING SETS ((1), (2)) ORDER BY 1, 2;
+----
+kind	same	n
+(empty)	NULL	1
+book	NULL	1
+film	NULL	1
+NULL	(empty)	1
+NULL	book	1
+NULL	film	1
+NULL	NULL	4
+NULL	NULL	4
+
+# An indexed expression over two columns of a file that the index leaves out.
+statement ok
+CREATE INDEX jpg_parts_label_idx ON jpg_parts
+  USING inverted ((lower(doc->>'kind' || id)) jpg_whole);
+
+query
+SELECT lower(doc->>'kind' || id) AS label, count(*) AS n
+FROM jpg_parts_label_idx GROUP BY 1 ORDER BY 1;
+----
+label	n
+73	1
+book1	1
+book4	1
+film2	1
+
+# Rows written before the table had the column.
+statement ok
+CREATE TABLE jpg_late (id INTEGER, name VARCHAR) WITH (compaction_interval = 0);
+
+statement count 300
+INSERT INTO jpg_late SELECT i, 'n' || i % 5 FROM range(300) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) jpg_late;
+
+statement ok
+ALTER TABLE jpg_late ADD COLUMN doc JSON;
+
+statement ok
+CREATE INDEX jpg_late_idx ON jpg_late USING inverted (id, name, doc jpg_whole);
+
+statement count 300
+INSERT INTO jpg_late
+SELECT i, 'n' || i % 5, json_object('kind', 'k' || i % 3)
+FROM range(300, 600) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) jpg_late;
+
+foreach rel jpg_late_idx jpg_late
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM ${rel} GROUP BY 1 ORDER BY 1;
+----
+kind	n
+k0	100
+k1	100
+k2	100
+NULL	300
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM ${rel}
+WHERE name = 'n2' GROUP BY 1 ORDER BY 1;
+----
+kind	n
+k0	20
+k1	20
+k2	20
+NULL	60
+
+endloop
+
+# The groups of booleans and of documents without the key come after the
+# strings: as many strings as rows go out at once, and one fewer or more.
+foreach texts 2045 2046 2047 2048 2049
+
+statement ok
+CREATE TABLE jpg_many_${texts} (id INTEGER, doc JSON);
+
+statement ok
+CREATE INDEX jpg_many_${texts}_idx ON jpg_many_${texts}
+  USING inverted (id, doc jpg_whole);
+
+statement ok
+INSERT INTO jpg_many_${texts}
+SELECT i, json_object('kind', 'k' || i) FROM range(${texts}) t(i)
+UNION ALL SELECT i, json_object('kind', i % 2 = 0) FROM range(10) t(i)
+UNION ALL SELECT i, '{}' FROM range(10) t(i);
+
+query
+SELECT count(*) - ${texts} AS others, count(kind) - ${texts} AS booleans,
+  sum(n) - ${texts} AS rows, max(n) AS most
+FROM (SELECT doc->>'kind' AS kind, count(*) AS n
+      FROM jpg_many_${texts}_idx GROUP BY 1);
+----
+others	booleans	rows	most
+3	2	20	10
+
+endloop

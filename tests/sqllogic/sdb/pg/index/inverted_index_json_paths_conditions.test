@@ -1,0 +1,275 @@
+control substitution on
+
+# Conditions on paths of a JSON column in the forms a query, a tool or a
+# prepared statement may bring them: the index finds the rows the table finds.
+statement ok
+CREATE TEXT SEARCH DICTIONARY jpc_whole AS keyword();
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY jpc_no_jar AS (lambda x: nullif(x, 'jar'));
+
+statement ok
+CREATE TABLE jpc_plain (
+  id INTEGER PRIMARY KEY, name VARCHAR NOT NULL, doc JSON,
+  pair STRUCT(a JSON, b JSON));
+
+statement ok
+INSERT INTO jpc_plain VALUES
+  (1, 'ann', '{"kind": "mug", "sku": "7", "tags": ["red"]}',
+   {'a': '{"x": 1}', 'b': '{"y": 1}'}),
+  (2, 'bob', '{"kind": "jar", "sku": 7, "tags": ["red", "blue"]}',
+   {'a': '{"x": 1}', 'b': '{"y": 2}'}),
+  (3, 'ann', '{"kind": true, "sku": "1e", "tags": []}',
+   {'a': '{"x": 1}', 'b': '{"y": 2}'}),
+  (4, 'cat', '{"kind": "zoo", "sku": 12}',
+   {'a': '{"x": 1}', 'b': '{"y": 1}'}),
+  (5, 'bob', '{"kind": null, "sku": "z"}', NULL),
+  (6, 'dan', '["mug"]', NULL);
+
+statement ok
+CREATE TABLE jpc AS FROM jpc_plain;
+
+statement ok
+CREATE INDEX jpc_idx ON jpc
+  USING inverted (id, name, doc jpc_whole) INCLUDE (pair);
+
+statement ok
+CREATE INDEX jpc_rejects_idx ON jpc USING inverted (id, name, doc jpc_no_jar);
+
+foreach rel jpc_idx jpc_plain
+
+query
+SELECT id FROM ${rel} WHERE (doc->'kind') = '"mug"'::JSON ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM ${rel}
+WHERE json_extract(doc::VARCHAR, '$.tags[*]')::VARCHAR = '["red"]' ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM ${rel}
+WHERE (doc->>'kind') IN (NULL) OR (doc->>'sku') = '7' ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM ${rel}
+WHERE ((doc->>'kind') LIKE '%u%') = (id = 1) ORDER BY id;
+----
+id
+1
+2
+4
+
+# Two JSON fields of one struct column.
+query
+SELECT id FROM ${rel}
+WHERE name = 'ann' AND (pair.a->>'x') = '1' AND (pair.b->>'y') = '1'
+ORDER BY id;
+----
+id
+1
+
+# The second pattern reaches the shared subquery after the first one.
+query
+WITH kinds AS MATERIALIZED (
+  SELECT id, doc FROM ${rel} WHERE (doc->>'kind') LIKE '%u%')
+SELECT l.id FROM kinds l JOIN kinds r ON l.id = r.id
+WHERE (l.doc->>'sku') LIKE '%7' AND (r.doc->>'sku') LIKE '7%' ORDER BY l.id;
+----
+id
+1
+
+endloop
+
+# A dictionary that keeps no term of a value: its rows are found all the same.
+foreach rel jpc_rejects_idx jpc_plain
+
+query
+SELECT id FROM ${rel} WHERE (doc->>'kind') = 'jar' ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM ${rel} WHERE (doc->>'kind') IN ('jar', 'mug') ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM ${rel} WHERE (doc->>'kind') <> 'jar' ORDER BY id;
+----
+id
+1
+3
+4
+
+endloop
+
+# Casts and typed NULLs that no rule has folded.
+statement ok
+SET disabled_optimizers TO 'expression_rewriter';
+
+foreach rel jpc_idx jpc_plain
+
+query
+SELECT id FROM ${rel} WHERE (doc #>> NULL::VARCHAR[]) = 'mug';
+----
+id
+
+query
+SELECT id FROM ${rel} WHERE (doc #>> '{kind}'::VARCHAR[]) = 'mug';
+----
+id
+1
+
+query
+SELECT id FROM ${rel}
+WHERE (doc->>'kind') = NULL::VARCHAR OR (doc->>'sku') = '7' ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM ${rel} WHERE NOT (doc->>'kind') IN (NULL::VARCHAR);
+----
+id
+
+query
+SELECT id FROM ${rel}
+WHERE (doc->>'kind') LIKE NULL::VARCHAR OR (doc->>'sku') = '7' ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM ${rel} WHERE NOT (NOT (doc->>'kind') LIKE '%u%') ORDER BY id;
+----
+id
+1
+3
+
+endloop
+
+statement ok
+RESET disabled_optimizers;
+
+# A search needs the index for the whole condition.
+statement error
+SELECT id FROM jpc_idx WHERE (doc->>'kind') LIKE '%u%' OR name @@ 'ann';
+----
+db error: ERROR: TSQUERY expression evaluated outside an `@@` match against an inverted-indexed column.
+
+
+statement error
+SELECT id FROM jpc_idx WHERE name @@ 'ann' OR (doc->>'sku')::INTEGER = 7;
+----
+db error: ERROR: TSQUERY expression evaluated outside an `@@` match against an inverted-indexed column.
+
+
+# A prepared statement over the index of a file.
+statement count 6
+COPY (SELECT id, name, doc FROM jpc_plain)
+TO '${__TEST_DIR__}/jpc.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW jpc_file AS SELECT * FROM read_parquet('${__TEST_DIR__}/jpc.parquet');
+
+statement ok
+CREATE INDEX jpc_file_idx ON jpc_file USING inverted (id, name, doc jpc_whole);
+
+statement ok
+PREPARE jpc_after AS SELECT id FROM jpc_file_idx WHERE id > $1 ORDER BY id;
+
+query
+EXECUTE jpc_after(4);
+----
+id
+5
+6
+
+statement ok
+PREPARE jpc_later AS
+SELECT id FROM jpc_file_idx WHERE id > $1 AND (doc->>'kind') LIKE $2 ORDER BY id;
+
+query
+EXECUTE jpc_later(0, '%u%');
+----
+id
+1
+3
+
+query
+EXECUTE jpc_later(1, '%u%');
+----
+id
+3
+
+# A text or a range of many numbers under one key, half of them written as text.
+statement ok
+CREATE TABLE jpc_many (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpc_many_idx ON jpc_many USING inverted (id, doc jpc_whole);
+
+statement count 4000
+INSERT INTO jpc_many
+SELECT i, json_object('sku', CASE i % 4
+  WHEN 0 THEN i::JSON WHEN 1 THEN to_json(i::VARCHAR)
+  WHEN 2 THEN to_json('mug') ELSE to_json('jar') END)
+FROM range(4000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) jpc_many;
+
+foreach rel jpc_many_idx jpc_many
+
+query
+SELECT count(*) AS found FROM ${rel}
+WHERE (doc->>'sku') = 'mug' OR TRY_CAST((doc->'sku') AS DOUBLE) > 100;
+----
+found
+2949
+
+endloop
+
+# Groups of a column under a plain limit, with a condition inside the document.
+statement ok
+CREATE TABLE jpc_days (id INTEGER PRIMARY KEY, day INTEGER, doc JSON)
+WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX jpc_days_idx ON jpc_days
+USING inverted (id, doc jpc_whole) INCLUDE (day);
+
+loop part 0 2
+
+statement count 5000
+INSERT INTO jpc_days
+SELECT i, i, json_object('sku', CASE i % 3
+  WHEN 0 THEN 'jar' WHEN 1 THEN 'mug' ELSE 'cup' END)
+FROM range(5000 * ${part}, 5000 * (${part} + 1)) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) jpc_days;
+
+endloop
+
+query
+SELECT count(*) AS days, bool_and(found = 1 AND day % 3 > 0) AS right_days
+FROM (SELECT day, count(*) AS found FROM jpc_days_idx
+      WHERE (doc->>'sku') LIKE '%u%' GROUP BY day LIMIT 3);
+----
+days	right_days
+3	t

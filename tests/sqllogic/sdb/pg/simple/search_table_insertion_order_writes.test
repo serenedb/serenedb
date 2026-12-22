@@ -135,6 +135,9 @@ FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM siw WHERE id < 12000
 n	misplaced
 1028580	0
 
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
 FROM (SELECT id, lag(id) OVER () AS prev FROM siw WHERE id < 1200010);

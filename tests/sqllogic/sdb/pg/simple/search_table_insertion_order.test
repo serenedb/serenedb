@@ -163,7 +163,7 @@ DELETE FROM sio_squares WHERE i % 3 = 0;
 
 query
 SELECT count(*) AS n, count(*) FILTER (WHERE number <> place) AS misnumbered
-FROM (SELECT row_number() OVER () AS number, i - i / 3 - CASE WHEN i > 5 THEN 1 ELSE 0 END - CASE WHEN i > 1234567 THEN 1 ELSE 0 END AS place FROM sio_squares);
+FROM (SELECT row_number() OVER () AS number, i - i // 3 - CASE WHEN i > 5 THEN 1 ELSE 0 END - CASE WHEN i > 1234567 THEN 1 ELSE 0 END AS place FROM sio_squares);
 ----
 n	misnumbered
 1999998	0

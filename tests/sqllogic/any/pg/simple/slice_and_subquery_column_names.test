@@ -1,0 +1,33 @@
+# An array slice is named after its array, a scalar subquery after its column in the column's case.
+
+statement ok
+CREATE TABLE slice_names (n INT, j INT[]);
+
+
+statement count 1
+INSERT INTO slice_names VALUES (1, ARRAY[1, 2, 3]);
+
+
+query
+SELECT j[1:1], j[2:], (j[1:2])[1], (SELECT 1 AS "MixedCase"), (SELECT 2 AS lower) FROM slice_names;
+----
+j	j	j	MixedCase	lower
+{1}	{2,3}	1	1	2
+
+
+query
+SELECT "MixedCase" FROM (SELECT (SELECT 1 AS "MixedCase")) s;
+----
+MixedCase
+1
+
+
+query
+INSERT INTO slice_names VALUES (2, ARRAY[4, 5]) RETURNING j[1:1], j[2:];
+----
+j	j
+{4}	{5}
+
+
+statement ok
+DROP TABLE slice_names;

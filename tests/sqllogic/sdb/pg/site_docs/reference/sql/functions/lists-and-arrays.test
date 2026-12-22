@@ -912,7 +912,7 @@ list_slice
 query
 SELECT (['a', 'b', 'c', 'd', 'e', 'f'])[2:6:2];
 ----
-?column?
+list_value
 {b,d,f}
 
 # DOCS_TEST: example_016
@@ -920,7 +920,7 @@ SELECT (['a', 'b', 'c', 'd', 'e', 'f'])[2:6:2];
 query
 SELECT (['a', 'b', 'c', 'd', 'e', 'f'])[5:1:-2];
 ----
-?column?
+list_value
 {e,c,a}
 
 # DOCS_TEST: example_017
@@ -928,7 +928,7 @@ SELECT (['a', 'b', 'c', 'd', 'e', 'f'])[5:1:-2];
 query
 SELECT (['a', 'b', 'c', 'd', 'e', 'f'])[:];
 ----
-?column?
+list_value
 {a,b,c,d,e,f}
 
 # DOCS_TEST: example_018
@@ -936,7 +936,7 @@ SELECT (['a', 'b', 'c', 'd', 'e', 'f'])[:];
 query
 SELECT (['a', 'b', 'c', 'd', 'e', 'f'])[:-:3];
 ----
-?column?
+list_value
 {a,d}
 
 # DOCS_TEST: example_019
@@ -944,7 +944,7 @@ SELECT (['a', 'b', 'c', 'd', 'e', 'f'])[:-:3];
 query
 SELECT (['a', 'b', 'c', 'd', 'e', 'f'])[:-:-3];
 ----
-?column?
+list_value
 {f,c}
 
 # DOCS_TEST: slice_negative

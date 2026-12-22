@@ -104,7 +104,7 @@ static int FigureColnameInternal(const BaseExpression &expr, std::string &name) 
 				if (select.select_list.size() == 1) {
 					auto &target = *select.select_list[0];
 					if (!target.GetAlias().empty()) {
-						name = absl::AsciiStrToLower(target.GetAlias().GetIdentifierName());
+						name = target.GetAlias().GetIdentifierName();
 						return 2;
 					}
 					return FigureColnameInternal(target, name);
@@ -136,6 +136,7 @@ static int FigureColnameInternal(const BaseExpression &expr, std::string &name) 
 		// which uses the last string field name (if any) or falls back to
 		// the source expression's name.
 		case ExpressionType::ARRAY_EXTRACT:
+		case ExpressionType::ARRAY_SLICE:
 			if (!op.GetChildren().empty()) {
 				return FigureColnameInternal(*op.GetChildren()[0], name);
 			}

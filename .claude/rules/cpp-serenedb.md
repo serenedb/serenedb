@@ -67,7 +67,7 @@ DuckDB and its extensions are part of `iresearch/`, and their code is our code n
 - Never build a temporary key: absl containers take the `string_view` you have in `find`, `contains`, `operator[]`, `at`, `try_emplace`, `insert_or_assign` and `erase` (`std::map`/`std::set`: [cpp.md](cpp.md)).
 - One lookup per key: `try_emplace` or `operator[]`, never `find` and then insert.
 - Hash containers are absl's (`irs::containers::FlatHashMap`/`FlatHashSet`, `NodeHashMap` when references must survive inserts), never `std::unordered_*` (`check-banned-calls`) or `std::hash`; `absl::btree_*` over `std::map`/`std::set` unless iterators must survive changes.
-- A type that serves as a key hashes itself: `AbslHashValue` adds everything its `==` compares to the one state it is given, with `combine_unordered` where the order doesn't count. A separate hash or equality struct exists only where a table compares differently than `==`, and a finished hash goes into another hash only when it is kept and used again.
+- A type that serves as a key hashes itself: `AbslHashValue` adds everything its `==` compares to the one state it is given, with `combine_unordered` where the order doesn't count. A separate hash or equality struct exists only where a table compares differently than `==`, and it returns `absl::TableHash`: `absl::Hash` and `absl::HashOf` called directly give the hash that is the same in every process, which a lookup waits longer for. A finished hash goes into another hash only when it is kept and used again.
 
 ## Concurrency
 

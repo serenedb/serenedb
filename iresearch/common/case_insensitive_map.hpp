@@ -68,7 +68,7 @@ using case_insensitive_map_view_t =
 
 struct CaseInsensitivePairHash {
 	uint64_t operator()(const std::pair<std::string_view, std::string_view> &key) const {
-		return absl::HashOf(StringUtil::CIHash(key.first), StringUtil::CIHash(key.second));
+		return absl::TableHash(std::pair(StringUtil::CIHash(key.first), StringUtil::CIHash(key.second)));
 	}
 };
 

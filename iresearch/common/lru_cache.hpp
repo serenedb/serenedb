@@ -19,6 +19,8 @@
 #include <string>
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
+#include <absl/hash/hash.h>
+
 namespace duckdb {
 
 struct DefaultPayload {
@@ -29,15 +31,11 @@ struct DefaultPayload {
 
 // A LRU cache implementation, whose value could be accessed in a shared manner with shared pointer.
 // Notice, it's not thread-safe.
-template <typename Key, typename Val, typename Payload = DefaultPayload,
-          typename KeyHash = absl::container_internal::hash_default_hash<Key>,
-          typename KeyEqual = absl::container_internal::hash_default_eq<Key>>
+template <typename Key, typename Val, typename Payload = DefaultPayload>
 class SharedLruCache {
 public:
 	using key_type = Key;
 	using mapped_type = std::shared_ptr<Val>;
-	using hasher = KeyHash;
-	using key_equal = KeyEqual;
 
 	// @param max_total_weight_p: Maximum total weight (in relevant unit) of entries. 0 means unlimited.
 	explicit SharedLruCache(idx_t max_total_weight_p) : max_total_weight(max_total_weight_p), current_total_weight(0) {
@@ -164,11 +162,11 @@ private:
 		using is_transparent = void;
 
 		size_t operator()(KeyConstReference key) const {
-			return KeyHash()(key.get());
+			return absl::TableHash(key.get());
 		}
 		template <typename K>
 		size_t operator()(const K &key) const {
-			return KeyHash()(key);
+			return absl::TableHash(key);
 		}
 	};
 
@@ -176,15 +174,15 @@ private:
 		using is_transparent = void;
 
 		bool operator()(KeyConstReference lhs, KeyConstReference rhs) const {
-			return KeyEqual()(lhs.get(), rhs.get());
+			return lhs.get() == rhs.get();
 		}
 		template <typename K>
 		bool operator()(KeyConstReference lhs, const K &rhs) const {
-			return KeyEqual()(lhs.get(), rhs);
+			return lhs.get() == rhs;
 		}
 		template <typename K>
 		bool operator()(const K &lhs, KeyConstReference rhs) const {
-			return KeyEqual()(lhs, rhs.get());
+			return lhs == rhs.get();
 		}
 	};
 

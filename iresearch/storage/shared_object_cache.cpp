@@ -22,10 +22,10 @@ struct SharedObjectCache::KeyHash {
 	using is_transparent = void;
 
 	size_t operator()(const FullKey &k) const noexcept {
-		return absl::HashOf(k.type, std::string_view {k.key});
+		return (*this)(LookupKey {k.type, k.key});
 	}
 	size_t operator()(const LookupKey &k) const noexcept {
-		return absl::HashOf(k.first, k.second);
+		return absl::TableHash(k);
 	}
 };
 

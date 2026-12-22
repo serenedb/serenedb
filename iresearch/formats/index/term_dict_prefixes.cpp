@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
+#include <absl/hash/hash.h>
 
 #include <array>
 #include <bit>
@@ -43,10 +44,7 @@ constexpr uint32_t kAnchorMinSeparators = 2;
 constexpr uint32_t kRootAnchor = kNoNode - 1;
 
 IRS_FORCE_INLINE uint64_t AnchorHash(uint64_t hash, uint64_t chunk) noexcept {
-  hash = (hash ^ chunk) * 0x9E3779B97F4A7C15ULL;
-  hash ^= hash >> 29;
-  hash *= 0xBF58476D1CE4E5B9ULL;
-  return hash ^ (hash >> 32);
+  return absl::TableHash(std::pair{hash, chunk});
 }
 
 IRS_FORCE_INLINE uint64_t AnchorChunk(const byte_type* key,

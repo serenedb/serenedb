@@ -196,7 +196,7 @@ struct IdentifierHashFunction {
 
 	uint64_t operator()(const auto &id) const {
 		const auto name = IdentifierView(id);
-		return case_sensitive ? absl::Hash<std::string_view>()(name) : StringUtil::CIHash(name);
+		return case_sensitive ? absl::TableHash(name) : StringUtil::CIHash(name);
 	}
 
 	bool case_sensitive = false;

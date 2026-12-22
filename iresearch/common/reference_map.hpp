@@ -20,7 +20,7 @@ class Expression;
 template <class T>
 struct ReferenceHashFunction {
 	uint64_t operator()(const std::reference_wrapper<T> &ref) const {
-		return absl::HashOf(&ref.get());
+		return absl::TableHash(&ref.get());
 	}
 };
 

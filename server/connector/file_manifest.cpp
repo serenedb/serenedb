@@ -217,7 +217,7 @@ bool IcebergObserve::TryMask(size_t listing_idx,
   if (equality_new) {
     eq_covered.push_back({live, entry.file_id, listing_idx});
   }
-  if (mask.rows || mask.dv) {
+  if (mask.rows) {
     del_masks.push_back(std::move(mask));
   }
   return true;

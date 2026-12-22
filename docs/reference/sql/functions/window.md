@@ -53,7 +53,7 @@ Compute the percentage of the total `amount` of sales per `region` for each row:
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram" />
 
-Window functions can only be used in the `SELECT` clause. To share `OVER` specifications between functions, use the statement's [`WINDOW` clause](../select/window-and-qualify.md) and use the `OVER ⟨window_name⟩` syntax.
+Window functions can be used in the `SELECT` list, in `ORDER BY` and in [`QUALIFY`](../select/window-and-qualify.md), which filters on their results. `WHERE`, `GROUP BY` and `HAVING` are evaluated before them, so a window function there fails with `WHERE clause cannot contain window functions!`. To share `OVER` specifications between functions, use the statement's [`WINDOW` clause](../select/window-and-qualify.md) and use the `OVER ⟨window_name⟩` syntax.
 
 ## General-Purpose Window Functions
 
@@ -134,7 +134,7 @@ The table below shows the available general window functions.
 
 <div className="docs-table-properties">
 
-| **Description** | Returns `expr` evaluated at the row that is the last row (among rows with a non-null value of `expr` if `IGNORE NULLS` is set) of the window frame. If omitted, `offset` defaults to `1` and default to `NULL`. If an `ORDER BY` clause is specified, the last row is determined within the frame using the provided ordering instead of the frame ordering. |
+| **Description** | Returns `expr` evaluated at the row that is the last row (among rows with a non-null value of `expr` if `IGNORE NULLS` is set) of the window frame. If an `ORDER BY` clause is specified, the last row is determined within the frame using the provided ordering instead of the frame ordering. |
 | :--- | :--- |
 | **Return type** | Same type as `expr` |
 | **Example** | `last_value(column)` |
@@ -237,6 +237,8 @@ ordering applies to.
 
 <SqlLogicTest id="reference/sql/functions/window/example_008" />
 
+The frame still applies: with `ORDER BY date` in the window, the default frame ends at the current row, so on Ada's row `first_value` sees only Ada's result, and on Bob's row it sees both and picks Bob's faster time. Add `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING` to the window to rank the whole partition on every row.
+
 Note that there is no comma separating the arguments from the `ORDER BY` clause.
 
 ## Nulls
@@ -257,8 +259,7 @@ The distance can be specified as a number of _rows_,
 as a _range_ of values using the partition's ordering value and a distance,
 or as a number of _groups_ (sets of rows with the same sort value).
 
-The full syntax is shown in the diagram at the top of the page,
-and this diagram visually illustrates computation environment:
+The full syntax is shown in the diagram in [Syntax](#syntax), and this diagram illustrates the computation environment:
 
 <img src={useBaseUrl("/images/framing-light.png")} alt="The Window Computation Environment" title="Figure 1: The Window Computation Environment" className="lightmode-img" />
 <img src={useBaseUrl("/images/framing-dark.png")} alt="The Window Computation Environment" title="Figure 1: The Window Computation Environment" className="darkmode-img" />

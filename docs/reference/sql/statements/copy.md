@@ -32,7 +32,7 @@ Read a JSON file into the `lineitem` table, using auto-detected options:
 
 <SqlLogicTest id="reference/sql/statements/copy/example_004" />
 
-Read a CSV file into the `lineitem` table, using double quotes:
+Read a CSV file into the `lineitem` table, naming the file in double quotes. SereneDB accepts a double-quoted file name in `COPY`; PostgreSQL reads it as an identifier and needs single quotes, so use those in scripts that also run on PostgreSQL:
 
 <SqlLogicTest id="reference/sql/statements/copy/example_005" />
 

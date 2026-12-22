@@ -8,7 +8,7 @@ split: headings
 sidebar_position: 1
 ---
 
-# PostgreSQL Compatibility
+# SQL Support
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
@@ -890,7 +890,9 @@ Mathematical functions raise PostgreSQL's errors for an argument outside their d
 
 With `ieee_floating_point_ops` on, an argument outside the domain gives `NaN` or `±Infinity` instead, and `exp(1000)` gives `Infinity`.
 
-### Integer Division Operator (`//`)
+<a id="integer-division-operator-"></a>
+
+### The `//` Operator
 
 Integer division itself behaves exactly like PostgreSQL: when both operands are integers, `/` performs integer division, so both engines return `0` here:
 
@@ -941,7 +943,9 @@ A server runs with `preserve_identifier_case = 'lowercase'`, which stores unquot
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_008" />
 
-### Using Double Equality Sign for Comparison
+<a id="using-double-equality-sign-for-comparison"></a>
+
+### `==` as an Equality Operator
 
 SereneDB supports both `=` and `==` for equality comparison, while PostgreSQL only supports `=`.
 
@@ -953,7 +957,9 @@ SereneDB returns `true`, while on an attached PostgreSQL the same query errors (
 
 Note that the use of `==` is not encouraged due to its limited portability.
 
-### Vacuuming Tables
+<a id="vacuuming-tables"></a>
+
+### `VACUUM` and `ANALYZE`
 
 In PostgreSQL, the `VACUUM` statement garbage collects tables and analyzes tables. In SereneDB, `VACUUM` and `ANALYZE` without options do no work on SereneDB tables: their statistics follow their rows, and background compaction drops deleted rows as it merges segments. To reclaim space at once, use [`VACUUM (COMPACT_TABLE)`](../sql/statements/vacuum.md), which rewrites a table's segments without its deleted rows.
 
@@ -1005,7 +1011,9 @@ SereneDB runs the statement and creates the table successfully, confirmed by the
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_012" />
 
-### Exploiting Functional Dependencies for `GROUP BY`
+<a id="exploiting-functional-dependencies-for-group-by"></a>
+
+### `GROUP BY` and Primary Keys
 
 PostgreSQL can exploit functional dependencies, such as `i -> j` in the following query, and runs it. SereneDB instead raises the error shown below:
 

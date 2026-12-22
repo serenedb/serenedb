@@ -173,6 +173,21 @@ id
 600100
 600200
 
+# So do a type change and a new column with a value.
+
+statement ok
+ALTER TABLE siw_indexed ALTER COLUMN id TYPE INTEGER;
+
+statement ok
+ALTER TABLE siw_indexed ADD COLUMN twice INTEGER DEFAULT 2;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced, sum(twice) AS twice
+FROM (SELECT id, twice, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_indexed);
+----
+n	misplaced	twice
+814285	0	1628570
+
 # Segments of a megabyte: every thread writes many of them, from the batches of
 # a function and from those of a CTE.
 

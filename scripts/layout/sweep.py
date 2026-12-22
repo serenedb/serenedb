@@ -7,9 +7,11 @@
     scripts/layout/sweep.py where PATH...  the new path of a file, or of every file under a directory
     scripts/layout/sweep.py apart          sources without a header beside them that include one of the same name
     scripts/layout/sweep.py upward         the includes that point from iresearch/ to server/ after the move
-    scripts/layout/sweep.py move           moves every file, for a commit of its own
-    scripts/layout/sweep.py rewrite REV    after that commit, points every include at the new places and adds
-                                           the READMEs; REV is the commit before it
+    scripts/layout/sweep.py clear          checks, then moves the files whose path another file takes: git would
+                                           lose their history if both moved in one commit
+    scripts/layout/sweep.py move REV       moves the other files, for the next commit
+    scripts/layout/sweep.py rewrite REV    points every include at the new places, merges the lists and adds the
+                                           READMEs, for the last commit; REV is always the commit before clear
 
 moves.txt holds one rule per line: a pattern and a target. The last rule that matches a file decides.
 A pattern sees C++ files without their extension. `*` matches inside a path component, `**` across them,
@@ -79,6 +81,7 @@ class Rule:
 
 class Plan:
     def __init__(self, revision="HEAD", moved=False):
+        self.revision = revision
         self.moved = moved
         lines = enumerate(MAP.read_text().splitlines(), 1)
         self.rules = [Rule(line.strip(), n) for n, line in lines if line.strip() and not line.startswith("#")]
@@ -158,10 +161,11 @@ class Plan:
                 yield f"two files for {target}: {', '.join(paths)}"
             if re.search(r"duck(?!lake)", target) and not target.startswith("resources/licenses/"):
                 yield f"named after DuckDB: {target}"
-            if target in self.moves and self.moves[target] != target and re.search(r"[*{]", self.decided[paths[0]]):
-                yield f"git loses the history of {target}: {paths[0]} takes its path, and no rule names that file"
             if "*" in self.decided[paths[0]].rsplit("/", 1)[-1] and self.repeats(target):
                 yield f"repeats its directory, and no rule names that file: {target} <- {paths[0]}"
+        cleared = self.in_the_way()
+        chained = (source for source, target in cleared if any(target == path for path, _ in cleared))
+        yield from (f"git loses the history of what {source} replaces" for source in chained)
         yield from (f"split up: {s} -> {', '.join(sorted(t))}" for s, t in sorted(stems.items()) if len(t) > 1)
         known = {CPP.sub("", target) for target in owners}
         lost = (path for path in sorted(self.merged) if CPP.sub("", self.moves[path]) not in known)
@@ -235,22 +239,20 @@ class Plan:
             sources = ", ".join(f"{d} {n}" for d, n in origin.most_common(4))
             print(f"{origin.total():5d}  {directory}  <-  {sources}")
 
+    def moving(self):
+        return [(source, target) for source, target in self.moves.items() if source != target and source not in self.gone]
+
+    def in_the_way(self):
+        taken = {target for _, target in self.moving()}
+        return [(source, target) for source, target in self.moving() if source in taken]
+
+    def clear(self):
+        relocate(self.in_the_way())
+
     def move(self):
-        lists = [(self.moves[path], json.loads(read(ROOT / path))) for path in self.merged if path.endswith(".json")]
-        moving = [(s, t) for s, t in self.moves.items() if s != t and s not in self.gone]
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix=".layout-") as aside:
-            for number, (source, _) in enumerate(moving):
-                os.rename(ROOT / source, Path(aside) / str(number))
-            for path in self.dropped | self.gone:
-                os.remove(ROOT / path)
-            for number, (_, target) in enumerate(moving):
-                (ROOT / target).parent.mkdir(parents=True, exist_ok=True)
-                os.rename(Path(aside) / str(number), ROOT / target)
-        for target, entries in lists:
-            entries += json.loads(read(ROOT / target))
-            entries.sort(key=lambda entry: entry["name"])
-            write(ROOT / target, json.dumps(entries, indent=4, ensure_ascii=False) + "\n")
-        git("add", "-A", "--", *{path.split("/")[0] for pair in moving for path in pair})
+        for path in self.dropped | self.gone:
+            os.remove(ROOT / path)
+        relocate([(source, target) for source, target in self.moving() if (ROOT / source).exists()])
 
     def rewrite(self):
         for source in (*self.sources(), *self.users):
@@ -259,6 +261,11 @@ class Plan:
             changed = INCLUDE.sub(lambda match, s=source: self.include(s, match), text)
             if changed != text:
                 write(path, changed)
+        for source in sorted(path for path in self.merged if path.endswith(".json")):
+            target = ROOT / self.moves[source]
+            entries = json.loads(read(target)) + json.loads(git("show", f"{self.revision}:{source}"))
+            entries.sort(key=lambda entry: entry["name"])
+            write(target, json.dumps(entries, indent=4, ensure_ascii=False) + "\n")
         for file in README.rglob("*.md"):
             target = ROOT / file.relative_to(README).with_suffix("") / "README.md"
             before = read(target).rstrip("\n") + "\n\n" if target.exists() else ""
@@ -267,6 +274,16 @@ class Plan:
     def include(self, source, match):
         header = self.resolve(source, match[2] or match[3])
         return f'{match[1]}"{GENERATED.sub("", self.moves[header])}"' if header in self.moves else match[0]
+
+
+def relocate(moving):
+    with tempfile.TemporaryDirectory(dir=ROOT, prefix=".layout-") as aside:
+        for number, (source, _) in enumerate(moving):
+            os.rename(ROOT / source, Path(aside) / str(number))
+        for number, (_, target) in enumerate(moving):
+            (ROOT / target).parent.mkdir(parents=True, exist_ok=True)
+            os.rename(Path(aside) / str(number), ROOT / target)
+    git("add", "-A", "--", *{path.split("/")[0] for pair in moving for path in pair})
 
 
 def read(path):
@@ -284,15 +301,16 @@ def git(*args):
 
 
 def main():
-    commands = ("check", "tree", "where", "apart", "upward", "move", "rewrite")
+    commands = ("check", "tree", "where", "apart", "upward", "clear", "move", "rewrite")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=commands)
     parser.add_argument("arguments", nargs="*")
     args = parser.parse_args()
-    if args.command == "rewrite":
+    if args.command in ("move", "rewrite"):
         if len(args.arguments) != 1:
-            parser.error("rewrite needs the commit before the move")
-        Plan(args.arguments[0], moved=True).rewrite()
+            parser.error(f"{args.command} needs the commit before clear")
+        plan = Plan(args.arguments[0], moved=True)
+        plan.move() if args.command == "move" else plan.rewrite()
         return
     plan = Plan()
     if args.command == "tree":
@@ -313,8 +331,8 @@ def main():
         print(*problems, f"{len(plan.moves)} files, {len(plan.rules)} rules, {len(problems)} problems", sep="\n")
         if problems:
             sys.exit(1)
-        if args.command == "move":
-            plan.move()
+        if args.command == "clear":
+            plan.clear()
 
 
 if __name__ == "__main__":

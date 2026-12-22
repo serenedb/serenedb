@@ -28,8 +28,6 @@ server/docs/builder/docs_bootstrap        server/app/docs/bootstrap
 
 iresearch/catalog/*                       server/catalog/*
 iresearch/catalog/catalog_*               server/catalog/*
-iresearch/catalog/catalog                 server/catalog/catalog
-iresearch/catalog/catalog_transaction     server/catalog/transaction
 iresearch/catalog/similar_catalog_entry   server/catalog/similar_entry
 iresearch/common/table_column             server/catalog/table_column
 iresearch/common/enums/catalog_*          server/catalog/*
@@ -42,7 +40,6 @@ iresearch/utils/static_strings            server/catalog/static_strings
 iresearch/catalog/catalog_entry/*         server/catalog/entry/*
 iresearch/catalog/catalog_entry/*_entry   server/catalog/entry/*
 iresearch/catalog/catalog_entry/*_catalog_entry  server/catalog/entry/*
-iresearch/catalog/catalog_entry/role_entry  server/catalog/entry/role
 server/catalog/entry/*                    server/catalog/entry/*
 server/catalog/entry/role                 server/catalog/entry/role_helpers
 

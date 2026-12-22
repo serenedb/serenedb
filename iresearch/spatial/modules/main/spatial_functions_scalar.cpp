@@ -1,6 +1,7 @@
 // Spatial
 #include "iresearch/spatial/modules/main/spatial_functions.hpp"
 #include "iresearch/spatial/geometry/columnar_geometry.hpp"
+#include "iresearch/spatial/geometry/geometry_local_state.hpp"
 #include "iresearch/spatial/geometry/geometry_serialization.hpp"
 #include "iresearch/spatial/geometry/vertex.hpp"
 #include "iresearch/spatial/geometry/sgl.hpp"
@@ -32,77 +33,7 @@ namespace duckdb {
 
 namespace {
 
-//######################################################################################################################
-// Util
-//######################################################################################################################
-
-//======================================================================================================================
-// LocalState
-//======================================================================================================================
-
-class LocalState final : public FunctionLocalState {
-public:
-	explicit LocalState(ClientContext &context) : arena(BufferAllocator::Get(context)), allocator(arena) {
-	}
-
-	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
-	                                           FunctionData *bind_data);
-	static LocalState &ResetAndGet(ExpressionState &state);
-
-	// De/Serialize geometries
-	void Deserialize(const string_t &blob, sgl::geometry &geom);
-	void Deserialize(const string_t &blob, sgl::prepared_geometry &geom);
-	sgl::geometry *DeserializeToHeap(const string_t &blob);
-	string_t Serialize(Vector &vector, const sgl::geometry &geom);
-
-	ArenaAllocator &GetArena() {
-		return arena;
-	}
-	GeometryAllocator &GetAllocator() {
-		return allocator;
-	}
-
-private:
-	ArenaAllocator arena;
-	GeometryAllocator allocator;
-};
-
-std::unique_ptr<FunctionLocalState> LocalState::Init(ExpressionState &state, const BoundFunctionExpression &expr,
-                                                FunctionData *bind_data) {
-	return std::make_unique<LocalState>(state.GetContext());
-}
-
-LocalState &LocalState::ResetAndGet(ExpressionState &state) {
-	auto &local_state = ExecuteFunctionState::GetFunctionState(state)->Cast<LocalState>();
-	local_state.arena.Reset();
-	return local_state;
-}
-
-void LocalState::Deserialize(const string_t &blob, sgl::geometry &geom) {
-	Serde::Deserialize(geom, arena, blob.GetDataUnsafe(), blob.GetSize());
-}
-
-void LocalState::Deserialize(const string_t &blob, sgl::prepared_geometry &geom) {
-	Serde::DeserializePrepared(geom, arena, blob.GetDataUnsafe(), blob.GetSize());
-}
-
-sgl::geometry *LocalState::DeserializeToHeap(const string_t &blob) {
-	const auto mem = arena.AllocateAligned(sizeof(sgl::geometry));
-	const auto geom = new (mem) sgl::geometry();
-	Serde::Deserialize(*geom, arena, blob.GetDataUnsafe(), blob.GetSize());
-	return geom;
-}
-
-string_t LocalState::Serialize(Vector &vector, const sgl::geometry &geom) {
-	const auto size = Serde::GetRequiredSize(geom);
-	auto blob = StringVector::EmptyString(vector, size);
-	Serde::Serialize(geom, blob.GetDataWriteable(), size);
-	blob.Finalize();
-	return blob;
-}
-} // namespace
-
-namespace {
+using LocalState = GeometryLocalState;
 
 //######################################################################################################################
 // Functions

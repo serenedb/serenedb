@@ -6,8 +6,7 @@
 #include "iresearch/common/vector_operations/generic_executor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/spatial/geometry/geometry_serialization.hpp"
-#include "iresearch/spatial/geometry/sgl.hpp"
+#include "iresearch/spatial/geometry/geometry_local_state.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/util/function_builder.hpp"
 
@@ -20,49 +19,6 @@ namespace duckdb {
 namespace {
 
 //======================================================================================================================
-// LocalState
-//======================================================================================================================
-
-class LocalState final : public FunctionLocalState {
-public:
-	explicit LocalState(ClientContext &context) : arena(BufferAllocator::Get(context)), allocator(arena) {
-	}
-
-	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
-	                                           FunctionData *bind_data);
-	static LocalState &ResetAndGet(ExpressionState &state);
-
-	string_t Serialize(Vector &vector, const sgl::geometry &geom);
-
-	GeometryAllocator &GetAllocator() {
-		return allocator;
-	}
-
-private:
-	ArenaAllocator arena;
-	GeometryAllocator allocator;
-};
-
-std::unique_ptr<FunctionLocalState> LocalState::Init(ExpressionState &state, const BoundFunctionExpression &expr,
-                                                FunctionData *bind_data) {
-	return std::make_unique<LocalState>(state.GetContext());
-}
-
-LocalState &LocalState::ResetAndGet(ExpressionState &state) {
-	auto &local_state = ExecuteFunctionState::GetFunctionState(state)->Cast<LocalState>();
-	local_state.arena.Reset();
-	return local_state;
-}
-
-string_t LocalState::Serialize(Vector &vector, const sgl::geometry &geom) {
-	const auto size = Serde::GetRequiredSize(geom);
-	auto blob = StringVector::EmptyString(vector, size);
-	Serde::Serialize(geom, blob.GetDataWriteable(), size);
-	blob.Finalize();
-	return blob;
-}
-
-//======================================================================================================================
 // ST_TileEnvelope
 //======================================================================================================================
 
@@ -72,7 +28,7 @@ struct ST_TileEnvelope {
 	static constexpr double CIRCUMFERENCE = 2 * PI * RADIUS;
 
 	static void ExecuteWebMercator(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &lstate = LocalState::ResetAndGet(state);
+		auto &lstate = GeometryLocalState::ResetAndGet(state);
 
 		TernaryExecutor::Execute<int32_t, int32_t, int32_t, string_t>(
 		    args.data[0], args.data[1], args.data[2], result, [&](int32_t tile_zoom, int32_t tile_x, int32_t tile_y) {
@@ -157,7 +113,7 @@ struct ST_TileEnvelope {
 				variant.AddParameter("tile_x", LogicalType::INTEGER);
 				variant.AddParameter("tile_y", LogicalType::INTEGER);
 				variant.SetReturnType(LogicalType::GEOMETRY());
-				variant.SetInit(LocalState::Init);
+				variant.SetInit(GeometryLocalState::Init);
 				variant.SetFunction(ExecuteWebMercator);
 				variant.CanThrowErrors();
 			});

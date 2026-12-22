@@ -102,10 +102,6 @@ char Bignum::DigitToChar(int digit) {
 	return static_cast<char>(digit + '0');
 }
 
-static bool ShouldRoundDecimalDigits(const char *data, idx_t decimal_start, idx_t decimal_end) {
-	return decimal_start < decimal_end && data[decimal_start] >= '5';
-}
-
 static void IncrementDecimalString(std::string &digits) {
 	int carry = 1;
 	for (int64_t i = static_cast<int64_t>(digits.size()) - 1; i >= 0 && carry; i--) {
@@ -195,7 +191,7 @@ bool Bignum::VarcharFormatting(const string_t &value, idx_t &start_pos, idx_t &e
 				return false;
 			}
 		}
-		should_round_up = ShouldRoundDecimalDigits(int_value_char, decimal_start, end_pos);
+		should_round_up = has_digit_after_decimal && int_value_char[decimal_start] >= '5';
 		// No integer digits before the decimal (e.g. ".5", "0.5" after leading zero trim, "0.").
 		if (possible_end == start_pos) {
 			if (!at_least_one_zero && !has_digit_after_decimal) {

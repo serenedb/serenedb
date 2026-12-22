@@ -28,6 +28,7 @@ add_library_unity(
   row_id_deduplicator.cpp
   radix_partitioned_hashtable.cpp
   top_n_rows.cpp)
+target_link_libraries(duckdb_execution PRIVATE roaring::roaring)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_execution>
     PARENT_SCOPE)

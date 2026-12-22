@@ -242,6 +242,7 @@ add_library(
     store/index_input_tests.cpp
     store/simulated_object_store_tests.cpp
     store/store_utils_tests.cpp
+    utils/bit_tree_test.cpp
     utils/bit_utils_tests.cpp
     utils/bitpack_test.cpp
     utils/bitset_tests.cpp

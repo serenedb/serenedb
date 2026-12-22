@@ -719,8 +719,10 @@ EXPLAIN ALTER TABLE acip_explain ADD CONSTRAINT acip_explain_b_mod CHECK (b % 7 
 QUERY PLAN
 ╭─ ALTER ────────────────────╮
 ╰──────────────┬─────────────╯
+╭─ CONSTRAINT CHECKS ────────╮
+╰──────────────┬─────────────╯
 ╭─ PROJECTION ─┴─────────────╮
-│ Projections: 1             │
+│ Projections: 0             │
 │ ~0 rows                    │
 ╰──────────────┬─────────────╯
 ╭─ STREAMING_LIMIT ──────────╮
@@ -739,20 +741,24 @@ query
 EXPLAIN ALTER TABLE acip_explain ADD CONSTRAINT acip_explain_b_pos CHECK (b > 0)
 ----
 QUERY PLAN
-╭─ ALTER ────────╮
-╰────────┬───────╯
-╭─ EMPTY_RESULT ─╮
-╰────────────────╯
+╭─ ALTER ─────────────╮
+╰──────────┬──────────╯
+╭─ CONSTRAINT CHECKS ─╮
+╰──────────┬──────────╯
+╭─ EMPTY_RESULT ──────╮
+╰─────────────────────╯
 
 
 query
 EXPLAIN ALTER TABLE acip_explain ALTER COLUMN b SET NOT NULL
 ----
 QUERY PLAN
-╭─ ALTER ────────╮
-╰────────┬───────╯
-╭─ EMPTY_RESULT ─╮
-╰────────────────╯
+╭─ ALTER ─────────────╮
+╰──────────┬──────────╯
+╭─ CONSTRAINT CHECKS ─╮
+╰──────────┬──────────╯
+╭─ EMPTY_RESULT ──────╮
+╰─────────────────────╯
 
 
 query

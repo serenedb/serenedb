@@ -51,8 +51,7 @@ target_sources(
         view_fast_path.cpp
         view_index_bind.cpp
         duckdb_copy_filesystem.cpp
-        constraint_violations.cpp
-        duckdb_physical_search_alter.cpp
+        constraint_checks.cpp
         duckdb_physical_search_delete.cpp
         duckdb_physical_search_insert.cpp
         duckdb_physical_search_update.cpp

@@ -356,11 +356,6 @@ std::unique_ptr<LogicalOperator> Catalog::BindAlterConstraint(Binder &binder, Ta
 	return std::make_unique<LogicalAlter>(std::unique_ptr<AlterInfo>(std::move(info)));
 }
 
-PhysicalOperator &Catalog::PlanAlter(ClientContext &context, PhysicalPlanGenerator &planner, LogicalAlter &op,
-                                     PhysicalOperator &plan) {
-	throw InternalException("PlanAlter not supported by this catalog");
-}
-
 std::unique_ptr<TableRef> Catalog::RemoteExecute(ClientContext &context, std::unique_ptr<QueryNode> node) {
 	throw NotImplementedException("RemoteExecute(QueryNode) not supported by this catalog");
 }

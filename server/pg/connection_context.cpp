@@ -62,7 +62,7 @@
 #include "backup/commit_gate.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
-#include "connector/constraint_violations.h"
+#include "connector/constraint_checks.h"
 #include "connector/duckdb_copy_filesystem.h"
 #include "connector/iresearch_replacement_scan.h"
 #include "network/send_gate.h"

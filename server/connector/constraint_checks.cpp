@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/constraint_violations.h"
+#include "connector/constraint_checks.h"
 
 #include <absl/algorithm/container.h>
 
@@ -54,6 +54,7 @@
 #include "catalog/base_catalog.h"
 #include "pg/connection_context.h"
 #include "search/row_constraints.h"
+#include "search/store.h"
 #include "search/writes.h"
 
 namespace sdb::connector {
@@ -109,12 +110,12 @@ std::unique_ptr<duckdb::LogicalOperator> ProjectConstant(
 std::unique_ptr<duckdb::LogicalOperator> FirstViolation(
   duckdb::Binder& binder,
   std::vector<std::unique_ptr<duckdb::LogicalOperator>> violations) {
-  std::unique_ptr<duckdb::LogicalOperator> all =
-    violations.size() == 1
-      ? std::move(violations.front())
-      : std::make_unique<duckdb::LogicalSetOperation>(
-          binder.GenerateTableIndex(), 1, std::move(violations),
-          duckdb::LogicalOperatorType::LOGICAL_UNION, true);
+  if (violations.size() == 1) {
+    return std::move(violations.front());
+  }
+  auto all = std::make_unique<duckdb::LogicalSetOperation>(
+    binder.GenerateTableIndex(), 1, std::move(violations),
+    duckdb::LogicalOperatorType::LOGICAL_UNION, true);
   all->ResolveOperatorTypes();
   std::vector<duckdb::BoundOrderByNode> orders;
   orders.emplace_back(duckdb::OrderType::ASCENDING,
@@ -126,14 +127,14 @@ std::unique_ptr<duckdb::LogicalOperator> FirstViolation(
   return LimitOne(std::move(order));
 }
 
-struct AddedConstraint {
+struct ConstraintToCheck {
   const catalog::SearchTableEntry& table;
-  const duckdb::Constraint& constraint;
+  std::unique_ptr<duckdb::Constraint> constraint;
 };
 
-std::vector<AddedConstraint> AddedConstraints(duckdb::ClientContext& context,
-                                              const search::Writes& writes) {
-  std::vector<AddedConstraint> added_constraints;
+std::vector<ConstraintToCheck> ConstraintsToCheck(
+  duckdb::ClientContext& context, const search::Writes& writes) {
+  std::vector<ConstraintToCheck> constraints_to_check;
   for (const auto& check : writes.PendingChecks()) {
     auto& base = check.table->catalog.Cast<catalog::BaseCatalog>();
     const auto entry =
@@ -148,30 +149,39 @@ std::vector<AddedConstraint> AddedConstraints(duckdb::ClientContext& context,
         return constraint->oid == check.constraint_oid;
       });
     if (added != constraints.end()) {
-      added_constraints.emplace_back(table, **added);
+      constraints_to_check.emplace_back(table, (*added)->Copy());
     }
   }
-  return added_constraints;
+  return constraints_to_check;
 }
 
-class SereneDBCommitChecks final : public duckdb::PhysicalOperator {
+class SereneDBConstraintChecks final : public duckdb::PhysicalOperator {
  public:
-  SereneDBCommitChecks(duckdb::PhysicalPlan& plan,
-                       std::vector<AddedConstraint> added_constraints,
-                       duckdb::idx_t estimated_cardinality)
+  SereneDBConstraintChecks(duckdb::PhysicalPlan& plan,
+                           std::vector<ConstraintToCheck> constraints_to_check,
+                           duckdb::idx_t estimated_cardinality)
     : duckdb::PhysicalOperator(plan, duckdb::PhysicalOperatorType::EXTENSION,
                                {duckdb::LogicalType::BOOLEAN},
                                estimated_cardinality),
-      _added_constraints{std::move(added_constraints)} {}
+      _constraints_to_check{std::move(constraints_to_check)} {}
 
-  std::string GetName() const final { return "COMMIT CHECKS"; }
+  std::string GetName() const final { return "CONSTRAINT CHECKS"; }
+
+  std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
+    duckdb::ClientContext& context) const final {
+    for (const auto& [table, constraint] : _constraints_to_check) {
+      table.Storage()->ClaimLayout(context, table.name.GetIdentifierName(),
+                                   search::TableChange::Layout);
+    }
+    return std::make_unique<duckdb::GlobalSinkState>();
+  }
 
   duckdb::SinkResultType Sink(duckdb::ExecutionContext&,
                               duckdb::DataChunk& violation,
                               duckdb::OperatorSinkInput&) const final {
     const auto& [table, constraint] =
-      _added_constraints[violation.GetValue(0, 0).GetValue<int32_t>()];
-    search::ThrowRowConstraintViolation(table, constraint);
+      _constraints_to_check[violation.GetValue(0, 0).GetValue<int32_t>()];
+    search::ThrowRowConstraintViolation(table, *constraint);
   }
 
   duckdb::SourceResultType GetDataInternal(
@@ -184,19 +194,20 @@ class SereneDBCommitChecks final : public duckdb::PhysicalOperator {
   bool IsSource() const final { return true; }
 
  private:
-  std::vector<AddedConstraint> _added_constraints;
+  std::vector<ConstraintToCheck> _constraints_to_check;
 };
 
-class LogicalCommitChecks final : public duckdb::LogicalExtensionOperator {
+class LogicalConstraintChecks final : public duckdb::LogicalExtensionOperator {
  public:
-  explicit LogicalCommitChecks(std::vector<AddedConstraint> added_constraints)
-    : _added_constraints{std::move(added_constraints)} {}
+  explicit LogicalConstraintChecks(
+    std::vector<ConstraintToCheck> constraints_to_check)
+    : _constraints_to_check{std::move(constraints_to_check)} {}
 
   duckdb::PhysicalOperator& CreatePlan(
     duckdb::ClientContext&, duckdb::PhysicalPlanGenerator& planner) final {
     auto& child = planner.CreatePlan(*children[0]);
-    auto& checks = planner.Make<SereneDBCommitChecks>(
-      std::move(_added_constraints), estimated_cardinality);
+    auto& checks = planner.Make<SereneDBConstraintChecks>(
+      std::move(_constraints_to_check), estimated_cardinality);
     checks.children.emplace_back(child);
     return checks;
   }
@@ -205,14 +216,12 @@ class LogicalCommitChecks final : public duckdb::LogicalExtensionOperator {
   void ResolveTypes() final { types = {duckdb::LogicalType::BOOLEAN}; }
 
  private:
-  std::vector<AddedConstraint> _added_constraints;
+  std::vector<ConstraintToCheck> _constraints_to_check;
 };
-
-}  // namespace
 
 std::unique_ptr<duckdb::LogicalOperator> PlanViolation(
   duckdb::Binder& binder, const catalog::SearchTableEntry& table,
-  const duckdb::Constraint& constraint) {
+  const duckdb::Constraint& constraint, int32_t constraint_number) {
   auto scan_binder = duckdb::Binder::CreateBinder(binder.context, &binder);
   duckdb::BaseTableRef ref{
     duckdb::TableDescription{table.GetQualifiedName(table.name)}};
@@ -222,7 +231,31 @@ std::unique_ptr<duckdb::LogicalOperator> PlanViolation(
   auto filter = std::make_unique<duckdb::LogicalFilter>(
     duckdb::WhereBinder{*scan_binder, binder.context}.Bind(predicate));
   filter->AddChild(std::move(scan.plan));
-  return LimitOne(ProjectConstant(binder, std::move(filter), 1));
+  return LimitOne(
+    ProjectConstant(binder, std::move(filter), constraint_number));
+}
+
+std::unique_ptr<duckdb::LogicalOperator> PlanConstraintChecks(
+  duckdb::Binder& binder, std::vector<ConstraintToCheck> constraints_to_check) {
+  std::vector<std::unique_ptr<duckdb::LogicalOperator>> violations;
+  for (const auto& [table, constraint] : constraints_to_check) {
+    violations.push_back(PlanViolation(
+      binder, table, *constraint, static_cast<int32_t>(violations.size())));
+  }
+  auto checks =
+    std::make_unique<LogicalConstraintChecks>(std::move(constraints_to_check));
+  checks->AddChild(FirstViolation(binder, std::move(violations)));
+  return checks;
+}
+
+}  // namespace
+
+std::unique_ptr<duckdb::LogicalOperator> PlanConstraintCheck(
+  duckdb::Binder& binder, const catalog::SearchTableEntry& table,
+  std::unique_ptr<duckdb::Constraint> constraint) {
+  std::vector<ConstraintToCheck> constraints_to_check;
+  constraints_to_check.emplace_back(table, std::move(constraint));
+  return PlanConstraintChecks(binder, std::move(constraints_to_check));
 }
 
 void AttachCommitChecks(duckdb::Binder& binder,
@@ -238,26 +271,19 @@ void AttachCommitChecks(duckdb::Binder& binder,
   context.transaction.SetAutoRollback(true);
   SDB_PARK_ONCE_ON_FAILURE("pause_before_commit_checks");
   auto& transaction = ConnectionContext::Get(context).Transaction();
-  auto added_constraints = AddedConstraints(context, transaction.SearchTxn());
-  if (added_constraints.empty()) {
+  auto constraints_to_check =
+    ConstraintsToCheck(context, transaction.SearchTxn());
+  if (constraints_to_check.empty()) {
     return;
   }
   irs::containers::FlatHashSet<search::Store*> stores_to_check;
-  for (const auto& [table, constraint] : added_constraints) {
+  for (const auto& [table, constraint] : constraints_to_check) {
     stores_to_check.insert(table.Storage().get());
   }
   // Before the scans are bound: they read the rows it takes.
   transaction.AcquireTableGatesForChecks(context, stores_to_check);
-  std::vector<std::unique_ptr<duckdb::LogicalOperator>> violations;
-  for (const auto& [table, constraint] : added_constraints) {
-    violations.push_back(
-      ProjectConstant(binder, PlanViolation(binder, table, constraint),
-                      static_cast<int32_t>(violations.size())));
-  }
-  auto checks =
-    std::make_unique<LogicalCommitChecks>(std::move(added_constraints));
-  checks->AddChild(FirstViolation(binder, std::move(violations)));
-  commit.AddChild(std::move(checks));
+  commit.AddChild(
+    PlanConstraintChecks(binder, std::move(constraints_to_check)));
 }
 
 }  // namespace sdb::connector

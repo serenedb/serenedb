@@ -227,10 +227,6 @@ class SereneDBCatalog final : public BaseCatalog {
   std::unique_ptr<duckdb::LogicalOperator> BindAlterConstraint(
     duckdb::Binder& binder, duckdb::TableCatalogEntry& table,
     std::unique_ptr<duckdb::AlterTableInfo> info) final;
-  duckdb::PhysicalOperator& PlanAlter(duckdb::ClientContext& context,
-                                      duckdb::PhysicalPlanGenerator& planner,
-                                      duckdb::LogicalAlter& op,
-                                      duckdb::PhysicalOperator& plan) final;
 
   duckdb::ErrorData SupportsCreateTable(
     duckdb::BoundCreateTableInfo& info) final;

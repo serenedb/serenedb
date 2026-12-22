@@ -1241,10 +1241,20 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::ChangeColumns(
 std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AddVerifiedConstraint(
   duckdb::ClientContext& context, duckdb::AlterTableInfo& info) {
   auto definition = Definition();
-  if (auto added = search::RowConstraintAddedBy(*this, info)) {
-    definition->constraints.push_back(std::move(added));
+  auto added = search::RowConstraintAddedBy(*this, info);
+  if (!added) {
+    return Altered(context, info, std::move(definition));
   }
-  return Altered(context, info, std::move(definition));
+  definition->constraints.push_back(std::move(added));
+  auto altered = Altered(context, info, std::move(definition));
+  if (!IsReplay(info)) {
+    // Writers are not blocked: rows they commit after the snapshot the ALTER's
+    // plan checked are checked by the COMMIT.
+    SessionOf(context, catalog)
+      .SearchTxn()
+      .AddPendingCheck(*altered, altered->GetConstraints().back()->oid);
+  }
+  return altered;
 }
 
 std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterEntry(

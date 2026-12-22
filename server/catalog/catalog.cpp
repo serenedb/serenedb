@@ -42,6 +42,7 @@
 #include <iresearch/parser/parsed_data/create_index_info.hpp>
 #include <iresearch/parser/parsed_data/create_schema_info.hpp>
 #include <iresearch/parser/parsed_data/create_subscription_info.hpp>
+#include <iresearch/parser/parsed_data/create_table_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
 #include <iresearch/parser/statement/create_statement.hpp>
 #include <iresearch/planner/binder.hpp>
@@ -56,6 +57,7 @@
 #include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
 #include <iresearch/storage/database_size.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -72,7 +74,7 @@
 #include "catalog/record.h"
 #include "catalog/transaction.h"
 #include "connector/column_id.h"
-#include "connector/duckdb_physical_search_alter.h"
+#include "connector/constraint_checks.h"
 #include "connector/duckdb_physical_search_delete.h"
 #include "connector/duckdb_physical_search_insert.h"
 #include "connector/duckdb_physical_search_truncate.h"
@@ -88,6 +90,7 @@
 #include "pg/connection_context.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
+#include "search/row_constraints.h"
 #include "search/store.h"
 #include "search/table_keys.h"
 #include "search/writes.h"
@@ -227,6 +230,15 @@ void RefuseViewAlter(const duckdb::AlterTableInfo& info,
                   ERR_MSG("ALTER action ", action,
                           " cannot be performed on relation \"", name, "\""),
                   ERR_DETAIL("This operation is not supported for views."));
+}
+
+void NameCheckConstraint(const duckdb::TableCatalogEntry& table,
+                         duckdb::Constraint& constraint) {
+  auto definition =
+    irs::utils::downCast<duckdb::CreateTableInfo>(table.GetInfo());
+  definition->constraints.push_back(constraint.Copy());
+  definition->NameConstraints();
+  constraint.constraint_name = definition->constraints.back()->constraint_name;
 }
 
 }  // namespace
@@ -1040,16 +1052,22 @@ std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindAlterConstraint(
     return std::make_unique<duckdb::LogicalAlter>(
       std::unique_ptr<duckdb::AlterInfo>{std::move(info)});
   }
-  return connector::BindConstraintAlter(binder, table.Cast<SearchTableEntry>(),
-                                        std::move(info));
-}
-
-duckdb::PhysicalOperator& SereneDBCatalog::PlanAlter(
-  duckdb::ClientContext&, duckdb::PhysicalPlanGenerator& planner,
-  duckdb::LogicalAlter& op, duckdb::PhysicalOperator& plan) {
-  auto& alter = planner.Make<connector::SereneDBSearchAlter>(
-    *this, std::move(op.info), op.estimated_cardinality);
-  alter.children.emplace_back(plan);
+  auto added = search::RowConstraintAddedBy(table, *info);
+  if (added) {
+    binder.BindConstraint(*added, table.name, table.GetColumns());
+  }
+  if (info->alter_table_type == duckdb::AlterTableType::ADD_CONSTRAINT) {
+    auto& constraint = *info->Cast<duckdb::AddConstraintInfo>().constraint;
+    SDB_ASSERT(constraint.type == duckdb::ConstraintType::CHECK);
+    NameCheckConstraint(table, constraint);
+    added->constraint_name = constraint.constraint_name;
+  }
+  auto alter = std::make_unique<duckdb::LogicalAlter>(
+    std::unique_ptr<duckdb::AlterInfo>{std::move(info)});
+  if (added) {
+    alter->AddChild(connector::PlanConstraintCheck(
+      binder, table.Cast<SearchTableEntry>(), std::move(added)));
+  }
   return alter;
 }
 

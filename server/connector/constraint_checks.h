@@ -30,9 +30,9 @@
 
 namespace sdb::connector {
 
-std::unique_ptr<duckdb::LogicalOperator> PlanViolation(
+std::unique_ptr<duckdb::LogicalOperator> PlanConstraintCheck(
   duckdb::Binder& binder, const catalog::SearchTableEntry& table,
-  const duckdb::Constraint& row_constraint);
+  std::unique_ptr<duckdb::Constraint> constraint);
 
 void AttachCommitChecks(duckdb::Binder& binder,
                         duckdb::LogicalTransaction& commit);

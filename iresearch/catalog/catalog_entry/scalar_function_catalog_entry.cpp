@@ -36,7 +36,7 @@ std::unique_ptr<CatalogEntry> ScalarFunctionCatalogEntry::AlterEntry(CatalogTran
 	auto &add_overloads = function_info.Cast<AddScalarFunctionOverloadInfo>();
 
 	ScalarFunctionSet new_set = functions;
-	if (!new_set.MergeFunctionSet(add_overloads.new_overloads->functions, true)) {
+	if (!new_set.MergeFunctionSet(add_overloads.new_overloads->functions)) {
 		throw BinderException("Failed to add new function overloads to function %s: function overload already exists",
 		                      name);
 	}

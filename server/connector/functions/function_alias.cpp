@@ -35,7 +35,6 @@ void RegisterScalarAlias(duckdb::BuiltinFunctions& loader,
   duckdb::CreateScalarFunctionInfo info{std::move(functions)};
   info.descriptions = source.descriptions;
   info.alias_of = source.name;
-  info.on_conflict = duckdb::OnCreateConflict::IGNORE_ON_CONFLICT;
   loader.AddFunction(std::move(info));
 }
 

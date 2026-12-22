@@ -69,28 +69,16 @@ public:
 		TypeScopedLast();
 	}
 
-	bool MergeFunctionSet(const FunctionSet<T> &new_functions, bool override = false) {
+	bool MergeFunctionSet(const FunctionSet<T> &new_functions) {
 		D_ASSERT(!new_functions.functions.empty());
 		for (auto &new_func : new_functions.functions) {
-			bool overwritten = false;
-			for (auto &func : functions) {
-				// the same rule for every kind of function - see FunctionSignature::IsSameOverload
-				if (new_func->GetSignature().IsSameOverload(func->GetSignature())) {
-					// function overload already exists
-					if (override) {
-						// override it
-						overwritten = true;
-						func = new_func;
-					} else {
-						// throw an error
-						return false;
-					}
-					break;
-				}
+			// the same rule for every kind of function - see FunctionSignature::IsSameOverload
+			if (absl::c_any_of(functions, [&](const std::shared_ptr<const T> &func) {
+				    return new_func->GetSignature().IsSameOverload(func->GetSignature());
+			    })) {
+				return false;
 			}
-			if (!overwritten) {
-				functions.push_back(new_func);
-			}
+			functions.push_back(new_func);
 		}
 		TypeScopedLast();
 		return true;

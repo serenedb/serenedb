@@ -56,4 +56,27 @@ TEST(SqlFunctions, ARegisteredModuleAddsItsFunctionsAtStartup) {
   EXPECT_EQ(result->Collection().GetValue(0, 0).GetValue<int32_t>(), 42);
 }
 
+TEST(SqlFunctions, ARepeatedSignatureIsRefused) {
+  auto& db = irs::Runtime::Get().Db();
+  EXPECT_THROW(RegisterAnswer(db), duckdb::Exception);
+  duckdb::BuiltinFunctions loader{db};
+  EXPECT_THROW(loader.AddFunctionOverload(duckdb::ScalarFunction{
+                 duckdb::Identifier{"sdb_registered_answer"},
+                 {},
+                 duckdb::LogicalType::INTEGER,
+                 Answer}),
+               duckdb::Exception);
+}
+
+TEST(SqlFunctions, ARepeatedCastIsRefused) {
+  duckdb::CastFunctionSet casts;
+  const auto text = duckdb::LogicalType::VARCHAR;
+  const auto own =
+    duckdb::LogicalType{duckdb::LogicalTypeId::INTEGER}.WithAlias("own");
+  casts.RegisterCastFunction(text, own, duckdb::DefaultCasts::NopCast);
+  EXPECT_THROW(
+    casts.RegisterCastFunction(text, own, duckdb::DefaultCasts::NopCast),
+    duckdb::Exception);
+}
+
 }  // namespace

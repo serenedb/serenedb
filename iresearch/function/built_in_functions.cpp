@@ -201,9 +201,17 @@ AggregateFunctionCatalogEntry &BuiltinFunctions::GetAggregateFunction(const Iden
 	return entry->Cast<AggregateFunctionCatalogEntry>();
 }
 
+template <class SET>
+static void MergeOverloads(SET &functions, const SET &new_overloads) {
+	if (!functions.MergeFunctionSet(new_overloads)) {
+		throw InternalException("A function %s with the same parameters is already registered", functions.name);
+	}
+}
+
 void BuiltinFunctions::AddFunctionOverload(ScalarFunction function) {
-	auto &scalar_function = GetFunction(function.name);
-	scalar_function.functions.AddFunction(scalar_function.FinalizeFunction(std::move(function)));
+	ScalarFunctionSet set {function.name};
+	set.AddFunction(std::move(function));
+	AddFunctionOverload(std::move(set));
 }
 
 void BuiltinFunctions::AddFunctionOverload(ScalarFunctionSet functions) { // NOLINT
@@ -212,15 +220,15 @@ void BuiltinFunctions::AddFunctionOverload(ScalarFunctionSet functions) { // NOL
 	for (auto &function : functions.functions) {
 		function = scalar_function.FinalizeFunction(*function);
 	}
-	for (auto &function : functions.functions) {
-		scalar_function.functions.AddFunction(std::move(function));
-	}
+	MergeOverloads(scalar_function.functions, functions);
 }
 
 void BuiltinFunctions::AddFunctionOverload(AggregateFunction function) {
 	auto &aggregate_function = GetAggregateFunction(function.name);
 	aggregate_function.FinalizeFunction(function);
-	aggregate_function.functions.AddFunction(std::move(function));
+	AggregateFunctionSet set {function.name};
+	set.AddFunction(std::move(function));
+	MergeOverloads(aggregate_function.functions, set);
 }
 
 void BuiltinFunctions::AddType(std::string type_name, LogicalType type, bind_logical_type_function_t bind_modifiers) {

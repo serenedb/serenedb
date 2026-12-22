@@ -242,7 +242,9 @@ public:
 	}
 
 	void AddEntry(const LogicalType &source, const LogicalType &target, MapCastNode node) {
-		casts[source.id()][source][target.id()].insert(std::make_pair(target, std::move(node)));
+		if (!casts[source.id()][source][target.id()].emplace(target, std::move(node)).second) {
+			throw InternalException("A cast from %s to %s is already registered", source.ToString(), target.ToString());
+		}
 		auto source_id = static_cast<uint8_t>(source.id());
 		auto target_id = static_cast<uint8_t>(target.id());
 		source_ids.set(source_id);

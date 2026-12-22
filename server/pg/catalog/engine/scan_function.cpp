@@ -225,7 +225,6 @@ void RegisterSystemTableScanFunction(duckdb::DatabaseInstance& db) {
     }
     duckdb::CreateTableFunctionInfo info{std::move(function)};
     info.SetSchema(duckdb::Identifier{table->Sql().schema});
-    info.on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
     loader.AddFunction(std::move(info));
   }
 }

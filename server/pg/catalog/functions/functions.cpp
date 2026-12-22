@@ -59,7 +59,7 @@ void Register(duckdb::BuiltinFunctions& loader, std::string_view schema,
               duckdb::FunctionStability stability,
               duckdb::ScalarFunctionSet set) {
   Create(loader, schema, stability, std::move(set),
-         duckdb::OnCreateConflict::REPLACE_ON_CONFLICT);
+         duckdb::OnCreateConflict::ERROR_ON_CONFLICT);
 }
 
 void RegisterScalar(duckdb::BuiltinFunctions& loader, std::string_view schema,
@@ -82,7 +82,6 @@ void RegisterTable(duckdb::BuiltinFunctions& loader, std::string_view schema,
                    duckdb::TableFunction function) {
   duckdb::CreateTableFunctionInfo info{std::move(function)};
   info.SetSchema(duckdb::Identifier{schema});
-  info.on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
   loader.AddFunction(std::move(info));
 }
 

@@ -289,7 +289,7 @@ struct ST_ReadSHP {
 			for (uint32_t part = 0; part < shape.part_count; part++) {
 				outer[part] = IsOuterRing(shape, part);
 				if (outer[part]) {
-					first_outer = MinValue(first_outer, part);
+					first_outer = std::min(first_outer, part);
 					outer_count++;
 				}
 			}
@@ -530,7 +530,7 @@ struct ST_ReadSHP {
 		gstate.arena.Reset();
 
 		const auto first = gstate.shape_idx;
-		auto count = MinValue<uint32_t>(STANDARD_VECTOR_SIZE, bind_data.shape_count - first);
+		auto count = std::min<uint32_t>(STANDARD_VECTOR_SIZE, bind_data.shape_count - first);
 		std::span<const shp::Shape> shapes;
 		if (gstate.reads_shapes && count > 0) {
 			shapes = gstate.shapes.Read(first, count, kMaxShapeBytes);
@@ -701,7 +701,7 @@ struct Shapefile_Meta {
 		auto &record_count_vector = output.data[3];
 		auto record_count_data = FlatVector::GetDataMutable<int32_t>(record_count_vector);
 
-		auto output_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, bind_data.files.size() - state.current_file_idx);
+		auto output_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, bind_data.files.size() - state.current_file_idx);
 
 		for (idx_t out_idx = 0; out_idx < output_count; out_idx++) {
 			auto &file = bind_data.files[state.current_file_idx + out_idx];

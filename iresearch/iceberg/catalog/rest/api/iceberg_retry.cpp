@@ -59,10 +59,10 @@ IcebergRetryConfig IcebergRetryConfig::MostLenient(const IcebergRetryConfig &oth
 	//! retry-tolerant policy so no table's (more permissive) configuration is silently dropped: the
 	//! larger num-retries / max-wait / total-timeout, and the smaller min-wait.
 	IcebergRetryConfig merged;
-	merged.num_retries = MaxValue<idx_t>(num_retries, other.num_retries);
-	merged.min_wait_ms = MinValue<int64_t>(min_wait_ms, other.min_wait_ms);
-	merged.max_wait_ms = MaxValue<int64_t>(max_wait_ms, other.max_wait_ms);
-	merged.total_wait_ms = MaxValue<int64_t>(total_wait_ms, other.total_wait_ms);
+	merged.num_retries = std::max<idx_t>(num_retries, other.num_retries);
+	merged.min_wait_ms = std::min<int64_t>(min_wait_ms, other.min_wait_ms);
+	merged.max_wait_ms = std::max<int64_t>(max_wait_ms, other.max_wait_ms);
+	merged.total_wait_ms = std::max<int64_t>(total_wait_ms, other.total_wait_ms);
 	//! Preserve the min<=max invariant FromTableMetadata guarantees (both inputs satisfy it, but the
 	//! cross-table min/max combination must too).
 	if (merged.min_wait_ms > merged.max_wait_ms) {

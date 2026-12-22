@@ -42,7 +42,7 @@ inline RESULT_TYPE StringCompressInternal(const string_t &input) {
 		TemplatedReverseMemCpy<string_t::INLINE_LENGTH>(result_ptr + REMAINDER, const_data_ptr_cast(input.GetPrefix()));
 		memset(result_ptr, '\0', REMAINDER);
 	} else {
-		const auto size = MinValue<idx_t>(sizeof(RESULT_TYPE), input.GetSize());
+		const auto size = std::min<idx_t>(sizeof(RESULT_TYPE), input.GetSize());
 		const auto remainder = sizeof(RESULT_TYPE) - size;
 		ReverseMemCpy(result_ptr + remainder, data_ptr_cast(input.GetPointer()), size);
 		memset(result_ptr, '\0', remainder);

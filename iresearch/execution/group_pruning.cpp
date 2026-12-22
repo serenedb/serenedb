@@ -103,7 +103,7 @@ int64_t GroupPruning::NthLargest(int64_t amounts[], const idx_t count) const {
 
 void GroupPruning::Sample(const GroupedAggregateHashTable &table) {
 	static constexpr idx_t SAMPLED_GROUPS = 65536;
-	const auto sampled = MinValue<idx_t>(table.Count(), SAMPLED_GROUPS);
+	const auto sampled = std::min<idx_t>(table.Count(), SAMPLED_GROUPS);
 	if (sampled == 0 || sampled < limit) {
 		return;
 	}
@@ -136,7 +136,7 @@ void GroupPruning::Sample(const GroupedAggregateHashTable &table) {
 
 double GroupPruning::MeanAmount(const idx_t sink_rows, const idx_t rows) const {
 	if (value.amount == PrunedAmount::COUNT) {
-		return double(sink_rows) / double(MaxValue<idx_t>(rows, 1));
+		return double(sink_rows) / double(std::max<idx_t>(rows, 1));
 	}
 	const auto sampled = sampled_rows.load(std::memory_order_relaxed);
 	return sampled == 0 ? NumericLimits<double>::Maximum()
@@ -161,11 +161,11 @@ static bool HasNegative(const Vector &input, const idx_t count) {
 		const auto &validity = FlatVector::Validity(input);
 		if (validity.CannotHaveNull()) {
 			for (idx_t i = 0; i < count; i++) {
-				lowest = MinValue(lowest, values[i]);
+				lowest = std::min(lowest, values[i]);
 			}
 		} else {
 			for (idx_t i = 0; i < count; i++) {
-				lowest = MinValue(lowest, validity.RowIsValidUnsafe(i) ? values[i] : T(0));
+				lowest = std::min(lowest, validity.RowIsValidUnsafe(i) ? values[i] : T(0));
 			}
 		}
 		return lowest < T(0);
@@ -178,7 +178,7 @@ static bool HasNegative(const Vector &input, const idx_t count) {
 	const auto values = UnifiedVectorFormat::GetData<T>(format);
 	for (idx_t i = 0; i < count; i++) {
 		const auto index = format.sel->get_index(i);
-		lowest = MinValue(lowest, format.validity.RowIsValid(index) ? values[index] : T(0));
+		lowest = std::min(lowest, format.validity.RowIsValid(index) ? values[index] : T(0));
 	}
 	return lowest < T(0);
 }
@@ -197,8 +197,8 @@ void GroupPruning::Reset() {
 }
 
 void TopCandidates::Reset(const idx_t partition_rows) {
-	maximum = MaxValue<idx_t>(MaxValue<idx_t>(8 * pruning.limit, 2 * STANDARD_VECTOR_SIZE), partition_rows / 16);
-	const auto needed = MinValue<idx_t>(2 * maximum, partition_rows) + STANDARD_VECTOR_SIZE;
+	maximum = std::max<idx_t>(std::max<idx_t>(8 * pruning.limit, 2 * STANDARD_VECTOR_SIZE), partition_rows / 16);
+	const auto needed = std::min<idx_t>(2 * maximum, partition_rows) + STANDARD_VECTOR_SIZE;
 	if (needed > capacity) {
 		capacity = needed;
 		rows = std::make_unique_for_overwrite<data_ptr_t[]>(capacity);
@@ -250,7 +250,7 @@ void TopCandidates::Shrink() {
 		row_count = 0;
 		return;
 	}
-	next_compaction = MaxValue<idx_t>(2 * row_count, FirstCompaction());
+	next_compaction = std::max<idx_t>(2 * row_count, FirstCompaction());
 }
 
 void TopCandidates::Compact() {
@@ -331,8 +331,8 @@ double RowBins::RowsPerGroup(TupleDataCollection &data) {
 	const auto row_count = data.Count();
 	const auto chunk_count = data.ChunkCount();
 	const auto whole = row_count <= PIECES * PIECE_ROWS;
-	const auto pieces = whole ? chunk_count : MinValue(PIECES, chunk_count);
-	sampled_hashes.assign(NextPowerOfTwo(2 * MinValue(row_count, PIECES * PIECE_ROWS)), 0);
+	const auto pieces = whole ? chunk_count : std::min(PIECES, chunk_count);
+	sampled_hashes.assign(NextPowerOfTwo(2 * std::min(row_count, PIECES * PIECE_ROWS)), 0);
 	const auto mask = sampled_hashes.size() - 1;
 	idx_t sample_rows = 0;
 	idx_t sample_groups = 0;
@@ -345,7 +345,7 @@ double RowBins::RowsPerGroup(TupleDataCollection &data) {
 		const auto rows = iterator.GetRowLocations();
 		do {
 			const auto chunk_rows = iterator.GetCurrentChunkCount();
-			const auto count = whole ? chunk_rows : MinValue(chunk_rows, PIECE_ROWS);
+			const auto count = whole ? chunk_rows : std::min(chunk_rows, PIECE_ROWS);
 			const auto begin = random.NextRandomInteger(0, NumericCast<uint32_t>(chunk_rows - count + 1));
 			for (idx_t i = begin; i < begin + count; i++) {
 				const auto hash = Load<hash_t>(rows[i] + hash_offset);
@@ -397,10 +397,10 @@ bool RowBins::Prunes(const idx_t row_count, const double mean_amount, const doub
 		}
 		return true;
 	}
-	const auto floor = uint64_t(MaxValue<int64_t>(pruning.Floor(), 0));
+	const auto floor = uint64_t(std::max<int64_t>(pruning.Floor(), 0));
 	const auto scales = pruning.value.amount != PrunedAmount::COUNT;
 	const auto floor_bits = scales ? idx_t(std::bit_width(floor)) : 0;
-	amount_shift = MaxValue(floor_bits, SCALED_FLOOR_BITS) - SCALED_FLOOR_BITS;
+	amount_shift = std::max(floor_bits, SCALED_FLOOR_BITS) - SCALED_FLOOR_BITS;
 	mean_load = mean_amount / double(uint64_t(1) << amount_shift);
 	while (bits < MAXIMUM_WIDE_BITS && (ROWS_PER_WIDE_BIN << bits) < row_count) {
 		bits++;
@@ -420,7 +420,7 @@ bool RowBins::Prunes(const idx_t row_count, const double mean_amount, const doub
 	}
 	const auto other_groups = std::ceil(groups_to_reach()) - 1;
 	const auto needed = double(PACKED_BINS_PER_GROUP) * all_loads / group_load / other_groups;
-	bits = MaxValue<idx_t>(MINIMUM_BIN_BITS, idx_t(std::bit_width(uint64_t(needed))));
+	bits = std::max<idx_t>(MINIMUM_BIN_BITS, idx_t(std::bit_width(uint64_t(needed))));
 	return true;
 }
 
@@ -450,9 +450,9 @@ RowBins::Loads RowBins::MergedLoads(const uint32_t maximum) const {
 	case Round::HEAVIEST:
 		return {heaviest_load, UNBOUNDED, false};
 	case Round::REST:
-		return {MinValue<uint64_t>(Threshold(), maximum), heaviest_load, true};
+		return {std::min<uint64_t>(Threshold(), maximum), heaviest_load, true};
 	default:
-		return {MinValue<uint64_t>(Threshold(), maximum), UNBOUNDED, true};
+		return {std::min<uint64_t>(Threshold(), maximum), UNBOUNDED, true};
 	}
 }
 
@@ -488,7 +488,7 @@ idx_t PackedBins::KeptLoad(const std::vector<Word> &words, const uint64_t low) {
 idx_t RowBins::KeptRows(const idx_t row_count) const {
 	if (packed) {
 		const auto kept_load = PackedBins::KeptLoad(packed_words, MergedLoads(PackedBins::MAXIMUM).low);
-		return MinValue<idx_t>(row_count, idx_t(double(kept_load) / mean_load) + 1);
+		return std::min<idx_t>(row_count, idx_t(double(kept_load) / mean_load) + 1);
 	}
 	const auto loads = MergedLoads(WideBins::MAXIMUM);
 	idx_t filled_bins = 1;
@@ -585,7 +585,7 @@ static idx_t MarkRows(const LOADS &loads, const idx_t count, validity_t kept[], 
 	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
 	idx_t kept_count = 0;
 	for (idx_t begin = 0; begin < count; begin += BITS) {
-		const auto rows = MinValue(BITS, count - begin);
+		const auto rows = std::min(BITS, count - begin);
 		validity_t lower = 0;
 		validity_t higher = 0;
 		for (idx_t i = 0; i < rows; i++) {
@@ -608,7 +608,7 @@ static idx_t MarkRows(const LOADS &loads, const uint32_t words[], const uint32_t
 	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
 	static constexpr idx_t LANES = irs::simd::kLanes<U32x8>;
 	const auto low = uint32_t(loads.low);
-	const auto highest = uint32_t(MinValue<uint64_t>(loads.high - 1, WideBins::MAXIMUM));
+	const auto highest = uint32_t(std::min<uint64_t>(loads.high - 1, WideBins::MAXIMUM));
 	const auto full = count / BITS * BITS;
 	idx_t kept_count = 0;
 	for (idx_t begin = 0; begin < full; begin += BITS) {

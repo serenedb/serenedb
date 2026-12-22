@@ -36,7 +36,7 @@ void ClientConfig::SetDefaultStreamingBufferSize() {
 		max_streaming_buffer_size = default_size;
 		return;
 	}
-	max_streaming_buffer_size = MinValue(memory.GetIndex(), default_size);
+	max_streaming_buffer_size = std::min(memory.GetIndex(), default_size);
 }
 
 } // namespace duckdb

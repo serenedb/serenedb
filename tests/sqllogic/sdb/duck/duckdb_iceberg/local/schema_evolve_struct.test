@@ -1,13 +1,9 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 query
-select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_struct') order by all;
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_struct', allow_moved_paths=true) order by all;
 ----
+user_id	user_details	tags	preferences
 1	(Alice,,)	{21,42}	{"(theme,131)","(language,115)"}
 2	(Bob,,)	{13,24}	{"(theme,1)","(language,1337)"}
 3	(Charlie,charlie@example.com,)	{34,65}	{"(theme,104)","(theme_importance,3)","(language,13)","(language_importance,2)"}

@@ -539,8 +539,10 @@ void Prepare(Data& data, const Shape& shape,
   data.error = Validate(data);
 }
 
+std::unique_ptr<Data> gData;
+std::unique_ptr<Data> gWide;
+
 const Data& Load(const Shape& shape, Ladder ladder) {
-  static std::unique_ptr<Data> gData;
   const auto key =
     absl::StrCat(shape.name, "/", kLadders[static_cast<size_t>(ladder)]);
   if (gData && gData->key == key) {
@@ -599,7 +601,6 @@ std::string ValidateFold(const Data& data) {
 }
 
 const Data& LoadWide(uint64_t rows, const Shape& shape, Ladder ladder) {
-  static std::unique_ptr<Data> gWide;
   const auto key = absl::StrCat("wide/", rows, "/", shape.name, "/",
                                 kLadders[static_cast<size_t>(ladder)]);
   if (gWide && gWide->key == key) {
@@ -805,6 +806,9 @@ int Main(int argc, char** argv) {
   }
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
+  gData.reset();
+  gWide.reset();
+  sdb::bench::StopEngine();
   return 0;
 }
 

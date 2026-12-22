@@ -179,14 +179,14 @@ static std::shared_ptr<DynamicFilterData> PushGroupFilter(LogicalAggregate &aggr
 }
 
 static double PartOfGroups(const idx_t limit, const idx_t groups) {
-	return static_cast<double>(limit) / static_cast<double>(MaxValue<idx_t>(groups, 1));
+	return static_cast<double>(limit) / static_cast<double>(std::max<idx_t>(groups, 1));
 }
 
 static bool BeatsPerfectHash(ClientContext &context, const GroupLimitOrder &order) {
 	static constexpr double COST_OF_HASHING = 3;
 	const auto row_groups = static_cast<double>(order.row_groups);
 	const auto threads = static_cast<double>(TaskScheduler::QueryThreads(context));
-	return COST_OF_HASHING * MaxValue(order.part_read * row_groups, threads) < row_groups;
+	return COST_OF_HASHING * std::max(order.part_read * row_groups, threads) < row_groups;
 }
 
 void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {

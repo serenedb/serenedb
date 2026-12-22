@@ -21,7 +21,6 @@ SELECT generation_energy_source FROM 's3://pudl.catalyst.coop/nightly/core_eia93
 ----
 battery_storage
 
-onlyif duckdb
 statement ok
 SET enable_server_cert_verification = true;
 

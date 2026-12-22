@@ -7,7 +7,6 @@ SELECT current_setting('ca_cert_file');
 ----
 (empty)
 
-onlyif duckdb
 statement ok
 SET enable_server_cert_verification = true;
 

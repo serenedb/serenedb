@@ -48,7 +48,7 @@ A connection string is a list of `key=value` pairs separated by spaces, such as 
 | `user` | `username` | `default` | ClickHouse user |
 | `password` | `passwd` | empty | Password of the user |
 | `database` | `dbname`, `db` | `default` | Database whose tables you can also name as `server.table` |
-| `secure` | `ssl` | `false` | `true`, `1`, `yes` or `on` connects with TLS; the server certificate is checked as `enable_curl_server_cert_verification` and `ca_cert_file` say |
+| `secure` | `ssl` | `false` | `true`, `1`, `yes` or `on` connects with TLS; the server certificate is checked as `enable_server_cert_verification` and `ca_cert_file` say |
 | `compression` | | `lz4` | Compression of the rows that SereneDB and ClickHouse exchange, in both directions: `none`, `zstd` or `lz4` |
 
 An unknown key fails with `Unrecognized ClickHouse connection option "<key>"`.

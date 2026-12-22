@@ -27,16 +27,16 @@
     "superuser_read": true
   },
   {
-    "name": "enable_curl_server_cert_verification",
-    "description": "Verify the certificates of HTTPS servers; a secret's VERIFY_SSL overrides it for its paths.",
+    "name": "enable_global_s3_configuration",
+    "description": "Automatically fetch AWS credentials from environment variables.",
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "true",
     "superuser_read": true
   },
   {
-    "name": "enable_global_s3_configuration",
-    "description": "Automatically fetch AWS credentials from environment variables.",
+    "name": "enable_server_cert_verification",
+    "description": "Verify the certificates of HTTPS servers; a secret's VERIFY_SSL overrides it for its paths.",
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "true",

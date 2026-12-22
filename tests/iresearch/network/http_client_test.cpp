@@ -509,7 +509,7 @@ TEST(HttpClientTest, ReadsOptionsFromSettings) {
     "http_retry_wait_ms = 11",
     "http_retry_backoff = 2",
     "http_keep_alive = false",
-    "enable_curl_server_cert_verification = false",
+    "enable_server_cert_verification = false",
     "ca_cert_file = '/nowhere.pem'",
     "http_proxy = 'http://proxy.local:3128'",
     "http_proxy_username = 'user'",

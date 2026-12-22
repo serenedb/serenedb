@@ -40,7 +40,7 @@
     {"cat":"function","q":"tan","expect":["/docs/reference/sql/functions/numeric","/docs/reference/postgresql-compatibility/sql"]},
     {"cat":"setting","q":"max_execution_time","expect":["/docs/reference/settings"]},
     {"cat":"command","q":".rows","expect":["/docs/reference/cli/serenedb-shell"]},
-    {"cat":"setting","q":"enable_curl_server_cert_verification","expect":["/docs/reference/settings"]},
+    {"cat":"setting","q":"enable_server_cert_verification","expect":["/docs/reference/settings"]},
     {"cat":"setting","q":"parquet_prefetch_column_gap","expect":["/docs/reference/settings"]},
     {"cat":"statement","q":"DESCRIBE","expect":["/docs/reference/sql/statements/describe","/docs/reference/sql/statements/describe"]},
     {"cat":"function","q":"current_database","expect":["/docs/reference/sql/functions/utility"]},

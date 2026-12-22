@@ -1,0 +1,47 @@
+query
+SELECT 1 AS E'x', N'ab' AS a
+----
+x	a
+1	ab
+
+query
+SELECT struct_extract({E'ab': 1}, 'ab') AS e, struct_extract({N'ab': 2}, 'ab') AS n, struct_extract({E'Ab': 3}, 'Ab') AS c
+----
+e	n	c
+1	2	3
+
+query
+WITH E'c' AS (SELECT 1 AS a) SELECT * FROM c
+----
+a
+1
+
+query
+SELECT * EXCLUDE (E'a') FROM (SELECT 1 AS a, 2 AS b) t
+----
+b
+2
+
+statement ok
+CREATE TABLE E'prefixed_name'(a INTEGER)
+
+query
+SELECT count(*) AS n FROM prefixed_name
+----
+n
+0
+
+statement ok
+PREPARE E'prefixed_statement' AS SELECT 1 AS a
+
+query
+EXECUTE prefixed_statement
+----
+a
+1
+
+query
+SELECT e AS e, n AS n FROM (SELECT 1 AS e, 2 AS n) t
+----
+e	n
+1	2

@@ -45,7 +45,7 @@ public:
 		if (IsQuoted(text)) {
 			return true;
 		}
-		if (Tokenizer::CharacterIsInitialNumber(text[0])) {
+		if (text.back() == '\'' || Tokenizer::CharacterIsInitialNumber(text[0])) {
 			return false;
 		}
 		return Tokenizer::CharacterIsKeyword(text[0]);

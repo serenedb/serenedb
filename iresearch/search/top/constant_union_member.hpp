@@ -42,7 +42,7 @@ class ConstantUnionMember : public UnionMember {
 
   doc_id_t AdvanceBlock(doc_id_t) final { return doc_limits::kEOF; }
 
-  score_t MaxScore(doc_id_t) final { return _score; }
+  score_t MaxScore(doc_id_t) final { return std::max(_score, score_t{0}); }
 
   doc_id_t SkipNonCompetitive(doc_id_t first, doc_id_t second,
                               score_t threshold) final {

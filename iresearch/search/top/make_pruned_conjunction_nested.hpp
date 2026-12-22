@@ -122,8 +122,8 @@ inline bool ConstantTerms(const QueryBuilder& child, const SegmentView& segment,
                              .stats = entry.stats,
                              .fetcher = &ctx.fetcher,
                              .boost = entry.boost * boost});
-    bound =
-      merge == ScoreMergeType::Max ? std::max(bound, score) : bound + score;
+    bound = merge == ScoreMergeType::Max ? std::max(bound, score)
+                                         : bound + std::max(score, score_t{0});
   }
   out = {.docs = query.EstimateMax(), .constant = &child, .bound = bound};
   return true;

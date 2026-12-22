@@ -24,6 +24,7 @@
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/interval.hpp"
+#include "iresearch/common/types/zone_lut.hpp"
 #include "iresearch/optimizer/column_lifetime_analyzer.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
@@ -910,8 +911,7 @@ static bool IsLessThan(ExpressionType type) {
 
 //! Returns the relaxation margin in native units of the source type for a temporal cast.
 //! Returns -1 if the cast pair is not supported for relaxed pushdown.
-//! Margins: 2h for DST ambiguity (TIMESTAMP<->TIMESTAMPTZ), 24h for time-of-day loss (26h from TIMESTAMPTZ, whose
-//! local day can be 2h longer), 1s for rounding loss.
+//! Margins: 24h for time-of-day loss, 1s for rounding loss.
 static int64_t GetTemporalCastMargin(LogicalTypeId source, LogicalTypeId target) {
 	if (source == target) {
 		switch (source) {
@@ -935,10 +935,9 @@ static int64_t GetTemporalCastMargin(LogicalTypeId source, LogicalTypeId target)
 		switch (target) {
 		case LogicalTypeId::TIMESTAMP:
 		case LogicalTypeId::TIMESTAMP_TZ:
-			return 2LL * Interval::MICROS_PER_HOUR;
+			return 0;
 		case LogicalTypeId::DATE:
-			return source == LogicalTypeId::TIMESTAMP_TZ ? Interval::MICROS_PER_DAY + 2LL * Interval::MICROS_PER_HOUR
-			                                             : Interval::MICROS_PER_DAY;
+			return Interval::MICROS_PER_DAY;
 		case LogicalTypeId::TIMESTAMP_MS:
 		case LogicalTypeId::TIMESTAMP_SEC:
 			return Interval::MICROS_PER_SEC;
@@ -954,10 +953,7 @@ static int64_t GetTemporalCastMargin(LogicalTypeId source, LogicalTypeId target)
 		case LogicalTypeId::TIMESTAMP_SEC:
 			return Interval::MICROS_PER_SEC * 1000LL;
 		case LogicalTypeId::DATE:
-			return (source == LogicalTypeId::TIMESTAMP_TZ_NS
-			            ? Interval::MICROS_PER_DAY + 2LL * Interval::MICROS_PER_HOUR
-			            : Interval::MICROS_PER_DAY) *
-			       1000LL;
+			return Interval::MICROS_PER_DAY * 1000LL;
 		default:
 			return -1;
 		}
@@ -996,6 +992,28 @@ static int64_t GetTemporalCastMargin(LogicalTypeId source, LogicalTypeId target)
 	default:
 		return -1;
 	}
+}
+
+static int64_t GetClockChange(ClientContext &context, int64_t instant) {
+	std::shared_ptr<const ZoneLUT> lut;
+	Value time_zone;
+	if (context.TryGetCurrentSetting("TimeZone", time_zone) && !time_zone.IsNull()) {
+		auto name = time_zone.ToString();
+		lut = ZoneLUT::Get(name);
+	}
+	int64_t lowest = NumericLimits<int64_t>::Maximum();
+	int64_t highest = NumericLimits<int64_t>::Minimum();
+	for (const auto days : {-2, 0, 2}) {
+		int64_t micros;
+		int64_t offset;
+		if (!lut || !TryAddOperator::Operation(instant, days * Interval::MICROS_PER_DAY, micros) ||
+		    !lut->TryOffset(micros, offset)) {
+			return Interval::MICROS_PER_DAY;
+		}
+		lowest = std::min(lowest, offset);
+		highest = std::max(highest, offset);
+	}
+	return highest - lowest;
 }
 
 //! Create a temporal Value from a raw int64 (or int32 for DATE) value.
@@ -1116,6 +1134,15 @@ FilterPushdownResult FilterCombiner::TryPushdownTemporalCastFilter(TableFilterSe
 		return FilterPushdownResult::NO_PUSHDOWN;
 	}
 	auto cast_value = std::move(*cast_result);
+	if (source_type.id() != target_type.id()) {
+		if (source_type.id() == LogicalTypeId::TIMESTAMP_TZ) {
+			margin += GetClockChange(context, cast_value.GetValueUnsafe<timestamp_tz_t>().value);
+		} else if (source_type.id() == LogicalTypeId::TIMESTAMP_TZ_NS) {
+			margin += GetClockChange(context, cast_value.GetValueUnsafe<timestamp_tz_ns_t>().value / 1000LL) * 1000LL;
+		} else if (source_type.id() == LogicalTypeId::TIMESTAMP && target_type.id() == LogicalTypeId::TIMESTAMP_TZ) {
+			margin += GetClockChange(context, constant_value.GetValueUnsafe<timestamp_tz_t>().value);
+		}
+	}
 
 	auto push_optional = [&](ExpressionType filter_type, Value filter_val) {
 		auto filter_expr =

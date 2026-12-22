@@ -4429,7 +4429,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentDictionariesAreRejected) {
     const auto fetch = [&] {
       auto meta = dir.ReadMeta(kSeg);
       irs::SegmentReader r{
-        Db(),
+        Db().GetBufferManager(),
         irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
                                      irs::FileName(kSeg, irs::kColFile),
                                      dir.Written(kSeg).Size(irs::kColFile), {},
@@ -4523,7 +4523,7 @@ TEST_F(ColCodecsTest, CorruptedFsstPlusPrefixesAreRejected) {
     const auto fetch = [&] {
       auto meta = dir.ReadMeta(kSeg);
       irs::SegmentReader r{
-        Db(),
+        Db().GetBufferManager(),
         irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
                                      irs::FileName(kSeg, irs::kColFile),
                                      dir.Written(kSeg).Size(irs::kColFile), {},
@@ -4623,7 +4623,7 @@ TEST_F(ColCodecsTest, CorruptedOnPairDictionariesAreRejected) {
     const auto fetch = [&] {
       auto meta = dir.ReadMeta(kSeg);
       irs::SegmentReader r{
-        Db(),
+        Db().GetBufferManager(),
         irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
                                      irs::FileName(kSeg, irs::kColFile),
                                      dir.Written(kSeg).Size(irs::kColFile), {},
@@ -4784,7 +4784,7 @@ TEST_F(ColCodecsTest, CorruptedFsst12TablesAreRejected) {
     const auto fetch = [&] {
       auto meta = dir.ReadMeta(kSeg);
       irs::SegmentReader r{
-        Db(),
+        Db().GetBufferManager(),
         irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
                                      irs::FileName(kSeg, irs::kColFile),
                                      dir.Written(kSeg).Size(irs::kColFile), {},
@@ -4857,7 +4857,7 @@ TEST_F(ColCodecsTest, CorruptedFrameRangesAreRejectedByPointReads) {
     const auto fetch = [&] {
       auto meta = dir.ReadMeta(kSeg);
       irs::SegmentReader r{
-        Db(),
+        Db().GetBufferManager(),
         irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
                                      irs::FileName(kSeg, irs::kColFile),
                                      dir.Written(kSeg).Size(irs::kColFile), {},

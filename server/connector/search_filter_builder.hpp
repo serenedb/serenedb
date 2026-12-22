@@ -54,6 +54,7 @@ struct SearchColumnInfo {
   irs::field_id field_id = irs::field_limits::invalid();
   irs::bstring path;
   size_t null_path = 0;
+  bool paths = false;
   bool json_null = false;
   bool try_cast = false;
   // Set iff NULL rows can exist here: producers clear it when a table

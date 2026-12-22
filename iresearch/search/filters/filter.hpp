@@ -276,6 +276,11 @@ class Filter {
   score_t _boost = kNoBoost;
 };
 
+QueryBuilder::ptr PrepareAnyField(
+  const SegmentView& segment, const FieldRef& field, DictRef dict,
+  const PrepareContext& ctx,
+  absl::FunctionRef<QueryBuilder::ptr(const TermReader*)> prepare);
+
 class PreparedCollector {
  public:
   PreparedCollector(const Filter& filter, const Scorer& scorer,
@@ -340,8 +345,8 @@ class FilterWithField : public FilterWithOptions<Options> {
   DictRef dict() const noexcept { return _dict; }
   DictRef* mutable_dict() noexcept { return &_dict; }
 
-  irs::field_id ResolveField(const SegmentView& segment) const {
-    return irs::ResolveField(segment, _field);
+  const TermReader* Reader(const SegmentView& segment) const {
+    return segment.Field(ResolveField(segment, _field), _dict);
   }
 
   void ExplainStats(const PrepareCollector* collector,
@@ -353,16 +358,23 @@ class FilterWithField : public FilterWithOptions<Options> {
 
   void ExplainTerms(const SegmentView& segment,
                     explain::TermNames& out) const override {
-    const auto* reader = segment.Field(ResolveField(segment), _dict);
-    if (!reader) {
-      return;
-    }
-    if (auto terms = this->CompileTermIterator(*reader)) {
-      out.AddAll(*reader, *terms);
-    }
+    VisitReaders(segment, _field, _dict, [&](const TermReader& reader) {
+      if (auto terms = this->CompileTermIterator(reader)) {
+        out.AddAll(reader, *terms);
+      }
+    });
   }
 
  protected:
+  template<typename Prepare>
+  QueryBuilder::ptr PrepareField(const SegmentView& segment,
+                                 const PrepareContext& ctx,
+                                 Prepare&& prepare) const {
+    return NamesManyFields(_field)
+             ? PrepareAnyField(segment, _field, _dict, ctx, prepare)
+             : prepare(Reader(segment));
+  }
+
   bool equals(const Filter& rhs) const noexcept final {
     if (!FilterWithOptions<options_type>::equals(rhs)) {
       return false;

@@ -43,6 +43,10 @@ bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
 bool FoldJsonText(const FilterContext& ctx, const duckdb::Expression& expr,
                   SearchColumnInfo& info);
 
+void SearchEveryPath(SearchColumnInfo& info);
+
+std::string_view JsonPlaceOf(const SearchColumnInfo& info) noexcept;
+
 absl::Status TextNotKept();
 
 bool OnlyStringsStartWith(std::string_view prefix);

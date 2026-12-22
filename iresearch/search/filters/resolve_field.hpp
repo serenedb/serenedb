@@ -20,15 +20,27 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
+#include "iresearch/index/path_tree.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/filters/field_ref.hpp"
 
 namespace irs {
 
+inline bool NamesManyFields(const FieldRef& field) noexcept {
+  return HasDescendantStep(field.path);
+}
+
 inline field_id ResolveField(const SegmentView& segment,
                              const FieldRef& field) {
+  SDB_ASSERT(!NamesManyFields(field));
   return field.path.empty() ? field.id
                             : segment.Base().PathField(field.id, field.path);
 }
+
+void VisitReaders(const SegmentView& segment, const FieldRef& field,
+                  DictRef dict,
+                  absl::FunctionRef<void(const TermReader&)> visit);
 
 }  // namespace irs

@@ -225,10 +225,9 @@ std::vector<PhraseWordStat> PhraseWordStats(
   }
   words.resize(WordCount(phrase));
   for (const auto& segment : segments) {
-    if (const auto* reader =
-          segment.Field(ResolveField(segment, field), dict)) {
-      AddWordStats(phrase, *reader, words);
-    }
+    VisitReaders(segment, field, dict, [&](const TermReader& reader) {
+      AddWordStats(phrase, reader, words);
+    });
   }
   return words;
 }

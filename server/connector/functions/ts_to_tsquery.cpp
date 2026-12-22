@@ -31,6 +31,7 @@
 #include <optional>
 #include <vector>
 
+#include "connector/json_filter_builder.hpp"
 #include "ts_common.hpp"
 
 namespace sdb::connector {
@@ -246,9 +247,11 @@ class IndexFields final : public irs::ParserContext::FieldProvider {
     if (!info) {
       return false;
     }
+    SearchEveryPath(*info);
     auto* shingle = ShingleOf(*info);
     out = {
       .id = info->field_id,
+      .path = info->path,
       .bytes = TermsAreBytes(*info),
       .dict = TextOf(*info),
       .tokenizer = shingle ? &shingle->Base() : info->tokenizer.analyzer.get()};

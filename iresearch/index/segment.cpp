@@ -282,6 +282,23 @@ field_id Segment::PathField(field_id root, bytes_view path) const {
   return ReadPathField(root, meta);
 }
 
+void Segment::VisitPathFields(
+  field_id root, bytes_view prefix,
+  absl::FunctionRef<void(field_id field, bytes_view path)> visit) const {
+  const auto* paths = Field(field_limits::kPaths);
+  if (!paths) {
+    return;
+  }
+  absl::InlinedVector<byte_type, 128> from;
+  AppendPathKey(from, root, prefix);
+  const bytes_view keys{from.data(), from.size()};
+  const auto it = paths->iterator();
+  for (bool more = it->seek_ge(keys) != SeekResult::End;
+       more && it->value().starts_with(keys); more = it->next()) {
+    visit(ReadPathField(root, it->cookie()), PathKeyPath(it->value()));
+  }
+}
+
 bstring Segment::PathKeyOf(field_id field) const {
   SDB_ASSERT(field_limits::IsPath(field));
   if (const auto* paths = Field(field_limits::kPaths)) {

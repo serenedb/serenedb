@@ -208,4 +208,11 @@ class BooleanBuilder {
   bool _empty = false;
 };
 
+inline BooleanBuilder AnyFieldBuilder(const SegmentView& segment,
+                                      const PrepareContext& ctx) {
+  const auto merge = IsConstantScore(ctx.Record().scorer) ? ScoreMergeType::Max
+                                                          : ScoreMergeType::Sum;
+  return {segment, 1, kNoBoost, merge, ctx.collector, ctx.needs_terms};
+}
+
 }  // namespace irs

@@ -144,10 +144,6 @@ struct LevenshteinAutomatonOptions {
 class LevenshteinAutomatonFilter final
   : public FilterWithField<LevenshteinAutomatonOptions> {
  public:
-  static QueryBuilder::ptr PrepareSegment(
-    const SegmentView& segment, const PrepareContext& ctx, irs::field_id id,
-    DictRef dict, const LevenshteinAutomatonOptions& options, score_t boost);
-
   static field_visitor visitor(const LevenshteinAutomatonOptions& options);
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,

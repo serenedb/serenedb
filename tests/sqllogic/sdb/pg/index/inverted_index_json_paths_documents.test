@@ -271,6 +271,8 @@ query
 SELECT id FROM jpd_kinds_idx WHERE doc @@ '7' ORDER BY id;
 ----
 id
+1
+6
 11
 
 query

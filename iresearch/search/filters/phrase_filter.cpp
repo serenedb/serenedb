@@ -487,7 +487,7 @@ QueryBuilder::ptr MakeTokenPhraseQuery(
 
 QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
                                        const PrepareContext& ctx,
-                                       irs::field_id field, DictRef dict,
+                                       const TermReader* reader,
                                        const ByPhraseOptions& options) {
   const auto phrase_size = options.size();
   auto* collector = ctx.collector
@@ -496,7 +496,6 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   const auto is_ord_empty = !collector || !collector->GetScorer();
 
   PhraseState state;
-  const auto* reader = segment.Field(field, dict);
   state.reader = reader;
   const ColumnReader* column = nullptr;
   if (!detail::ResolvePhrase(reader, state.handles)) {
@@ -680,21 +679,20 @@ QueryBuilder::ptr ByPhrase::PrepareSegment(const SegmentView& segment,
   }
   SDB_ASSERT(options().slop() == 0 || !options().HasIntervals(),
              "slop and intervals are mutually exclusive");
-  return PhrasePrepareSegment(segment, sub_ctx, ResolveField(segment), dict(),
-                              options());
+  return PrepareField(segment, sub_ctx, [&](const TermReader* reader) {
+    return PhrasePrepareSegment(segment, sub_ctx, reader, options());
+  });
 }
 
 bool ByPhrase::Prefetch(const SegmentView& segment) const {
-  const auto* reader = segment.Field(ResolveField(segment), dict());
-  if (!reader) {
-    return false;
-  }
   bool fetching = false;
-  for (const auto& info : options()) {
-    if (ByPhraseOptions::KindOf(info.part) == SlotKind::Term) {
-      fetching |= reader->Prefetch(ByPhraseOptions::TermOf(info.part));
+  VisitReaders(segment, field(), dict(), [&](const TermReader& reader) {
+    for (const auto& info : options()) {
+      if (ByPhraseOptions::KindOf(info.part) == SlotKind::Term) {
+        fetching |= reader.Prefetch(ByPhraseOptions::TermOf(info.part));
+      }
     }
-  }
+  });
   return fetching;
 }
 

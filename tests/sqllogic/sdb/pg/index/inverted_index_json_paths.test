@@ -709,8 +709,9 @@ id	column	term	same
 2	doc$.t	fox	t
 3	doc$.t	fox	t
 
-# A path of a column with a dictionary of wildcard n-grams takes no LIKE
-# patterns or regular expressions.
+# A column with a dictionary of wildcard n-grams takes no LIKE patterns or
+# regular expressions, on the document or on one path; an indexed expression
+# does.
 statement ok
 CREATE TEXT SEARCH DICTIONARY jp_wild AS generate_wildcard_ngrams(keyword(), 3);
 
@@ -725,11 +726,19 @@ INSERT INTO jp_wild_docs VALUES
   (1, '"alphabet"'),
   (2, '{"name": "alphabet"}');
 
-query
+statement error
 SELECT id FROM jp_wild_docs_idx WHERE doc @@ ts_like('alpha%') ORDER BY id;
 ----
-id
-1
+db error: ERROR: ts_like is not supported on a JSON column with a wildcard dictionary
+HINT: Index the path as an expression, as in USING inverted ((doc -> 'key') dict).
+
+
+statement error
+SELECT id FROM jp_wild_docs_idx WHERE doc @@ ts_regexp('alpha.*') ORDER BY id;
+----
+db error: ERROR: ts_regexp is not supported on a JSON column with a wildcard dictionary
+HINT: Index the path as an expression, as in USING inverted ((doc -> 'key') dict).
+
 
 statement error
 SELECT id FROM jp_wild_docs_idx WHERE (doc->'name') @@ ts_like('alpha%');

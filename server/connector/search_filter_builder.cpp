@@ -637,6 +637,9 @@ const SearchColumnInfo* FindColumnRefInfo(
 const SearchColumnInfo* FindKeyColumnInfo(const FilterContext& ctx,
                                           const duckdb::Expression& expr);
 
+const SearchColumnInfo* FindSearchedColumnInfo(
+  const FilterContext& ctx, const duckdb::BoundColumnRefExpression& ref);
+
 namespace {
 
 absl::Status FailuresUnknown() {
@@ -2540,10 +2543,8 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
   const auto operand_info =
     [&](const duckdb::Expression& side) -> const SearchColumnInfo* {
     const auto& operand = UnwrapTSQueryCast(side);
-    if (operand.GetExpressionClass() ==
-        duckdb::ExpressionClass::BOUND_COLUMN_REF) {
-      return FindColumnRefInfo(
-        ctx, operand.Cast<duckdb::BoundColumnRefExpression>());
+    if (const auto* ref = TryGetColumnRef(operand)) {
+      return FindSearchedColumnInfo(ctx, *ref);
     }
     return FindIndexedExpressionInfo(ctx, operand);
   };
@@ -2782,12 +2783,35 @@ bool KeyOnly(const SearchColumnInfo& info) {
          irs::field_limits::valid(info.key_field);
 }
 
+const SearchColumnInfo* Keep(const FilterContext& ctx, SearchColumnInfo info) {
+  ExprCacheKey key{.field = info.field_id,
+                   .path = info.path,
+                   .null_path = info.null_path,
+                   .json_null = info.json_null,
+                   .try_cast = info.try_cast,
+                   .type = info.logical_type.id()};
+  return &ctx.expr_cache.try_emplace(std::move(key), std::move(info))
+            .first->second;
+}
+
 }  // namespace
 
 const SearchColumnInfo* FindColumnRefInfo(
   const FilterContext& ctx, const duckdb::BoundColumnRefExpression& ref) {
   const auto* info = LookupColumnRef(ctx, ref);
   return info && !KeyOnly(*info) ? info : nullptr;
+}
+
+const SearchColumnInfo* FindSearchedColumnInfo(
+  const FilterContext& ctx, const duckdb::BoundColumnRefExpression& ref) {
+  const auto* column = FindColumnRefInfo(ctx, ref);
+  if (!column || !column->paths) {
+    return column;
+  }
+  auto info = ctx.column_getter(ref);
+  SDB_ASSERT(info);
+  SearchEveryPath(*info);
+  return Keep(ctx, std::move(*info));
 }
 
 const duckdb::BoundColumnRefExpression* TryGetColumnRef(
@@ -2995,14 +3019,7 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
   if (!term_dict::IsIndexable(info->logical_type)) {
     return nullptr;
   }
-  ExprCacheKey key{.field = info->field_id,
-                   .path = info->path,
-                   .null_path = info->null_path,
-                   .json_null = info->json_null,
-                   .try_cast = info->try_cast,
-                   .type = info->logical_type.id()};
-  return &ctx.expr_cache.try_emplace(std::move(key), std::move(*info))
-            .first->second;
+  return Keep(ctx, std::move(*info));
 }
 
 namespace {

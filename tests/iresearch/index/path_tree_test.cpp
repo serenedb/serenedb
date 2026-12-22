@@ -73,6 +73,32 @@ TEST(PathTreeTest, AKeyIsItsRootAndSteps) {
   EXPECT_EQ("$.items[*].\"a\\u0000b\"", irs::PathText(irs::PathKeyPath(key)));
 }
 
+TEST(PathTreeTest, EveryPathBelowAKeyIsAStepOfItsOwn) {
+  irs::bstring path;
+  irs::AppendDescendantStep(path);
+  EXPECT_TRUE(irs::HasDescendantStep(path));
+  EXPECT_FALSE(irs::HasArrayStep(path));
+  EXPECT_EQ("$.**", irs::PathText(path));
+  EXPECT_TRUE(irs::WithoutDescendantStep(path).empty());
+
+  irs::bstring items;
+  irs::AppendKeyStep(items, "items");
+  irs::AppendArrayStep(items);
+  EXPECT_FALSE(irs::HasDescendantStep(items));
+  auto below = items;
+  irs::AppendDescendantStep(below);
+  EXPECT_TRUE(irs::HasDescendantStep(below));
+  EXPECT_TRUE(irs::HasArrayStep(below));
+  EXPECT_EQ("$.items[*].**", irs::PathText(below));
+  EXPECT_EQ(items, irs::WithoutDescendantStep(below));
+
+  for (const auto* key : {"\x01\x03", "**", "\x03", "a\x01\x03"}) {
+    irs::bstring named;
+    irs::AppendKeyStep(named, key);
+    EXPECT_FALSE(irs::HasDescendantStep(named)) << key;
+  }
+}
+
 TEST(PathTreeTest, FindsANodeAgain) {
   auto tree = MakeTree();
   const auto root = tree.Root(1);

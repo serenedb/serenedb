@@ -30,6 +30,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
 
+#include "connector/json_filter_builder.hpp"
 #include "ts_common.hpp"
 
 namespace magic_enum {
@@ -96,8 +97,8 @@ void FromRegexp(BoolTarget parent, const FilterContext& ctx,
     if (!column_info.path.empty()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("ts_regexp is not supported on a path of a JSON column with a "
-                "wildcard dictionary"),
+        ERR_MSG("ts_regexp is not supported on ", JsonPlaceOf(column_info),
+                " with a wildcard dictionary"),
         ERR_HINT("Index the path as an expression, as in "
                  "USING inverted ((doc -> 'key') dict)."));
     }

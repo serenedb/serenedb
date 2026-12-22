@@ -42,6 +42,7 @@
 
 #include "catalog/entry/tokenizer.h"
 #include "connector/functions/ts_query_codec.h"
+#include "connector/json_filter_builder.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "search.h"
 #include "ts_common.hpp"
@@ -191,12 +192,11 @@ void CheckTokens(const SearchColumnInfo& column_info,
       ERR_HINT("Index the column with a text search dictionary, ", hint, "."));
   }
   if (!MatchesPhrases(column_info)) {
-    const bool path = !column_info.path.empty();
-    if (path || column_info.layout == irs::DictLayout::JsonList) {
+    if (!column_info.path.empty() ||
+        column_info.layout == irs::DictLayout::JsonList) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG(label, path ? " on a path of a JSON column needs positions"
-                            : " on a list of JSON values needs positions"),
+        ERR_MSG(label, " on ", JsonPlaceOf(column_info), " needs positions"),
         ERR_HINT("Add `position` to the dictionary, ", hint, "."));
     }
     THROW_SQL_ERROR(

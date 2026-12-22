@@ -79,8 +79,9 @@ QueryBuilder::ptr ByRange::PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  return PrepareSegment(
-    segment, sub_ctx, segment.Field(ResolveField(segment), dict()), options());
+  return PrepareField(segment, sub_ctx, [&](const TermReader* reader) {
+    return PrepareSegment(segment, sub_ctx, reader, options());
+  });
 }
 
 QueryBuilder::ptr ByRange::PrepareSegment(const SegmentView& segment,
@@ -128,7 +129,7 @@ TermIterator::ptr ByRange::CompileTermIterator(const TermReader& reader) const {
 
 void ByRange::AccountTerms(const SegmentView& segment,
                            TermBudget& budget) const {
-  if (const auto* reader = segment.Field(ResolveField(segment), dict())) {
+  if (const auto* reader = Reader(segment)) {
     const auto& range = options().range;
     budget.Read(*reader, RangeLower(range.min, range.min_type),
                 RangeUpper(range.max, range.max_type), nullptr);

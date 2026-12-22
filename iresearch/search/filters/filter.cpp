@@ -23,6 +23,7 @@
 #include "filter.hpp"
 
 #include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/queries/boolean_query.hpp"
 #include "iresearch/search/queries/query_builder_impl.tpp"
 #include "iresearch/utils/singleton.hpp"
 
@@ -50,6 +51,17 @@ bool QueryBuilder::IsEmpty(const QueryBuilder& query) noexcept {
 PrepareCollector::ptr Filter::MakeCollectorImpl(const Scorer*, StatsArena&,
                                                 uint32_t) const {
   return nullptr;
+}
+
+QueryBuilder::ptr PrepareAnyField(
+  const SegmentView& segment, const FieldRef& field, DictRef dict,
+  const PrepareContext& ctx,
+  absl::FunctionRef<QueryBuilder::ptr(const TermReader*)> prepare) {
+  auto builder = AnyFieldBuilder(segment, ctx);
+  VisitReaders(segment, field, dict, [&](const TermReader& reader) {
+    builder.Add(prepare(&reader), Occur::Should);
+  });
+  return builder.Finish();
 }
 
 Filter::ptr Filter::empty() { return std::make_unique<Empty>(); }

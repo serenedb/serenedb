@@ -40,15 +40,16 @@ size_t MinMatchCount(size_t terms_count, float threshold) noexcept {
     size_t{1}, terms_count);
 }
 
-QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
-  const SegmentView& segment, const PrepareContext& ctx,
-  irs::field_id field_name, DictRef dict,
-  const std::vector<irs::bstring>& ngrams, float threshold, score_t boost) {
-  SDB_ASSERT(irs::field_limits::valid(field_name));
+namespace {
+
+QueryBuilder::ptr PrepareNGrams(const SegmentView& segment,
+                                const PrepareContext& ctx,
+                                const TermReader* field,
+                                const std::vector<irs::bstring>& ngrams,
+                                float threshold, score_t boost) {
   SDB_ASSERT(!ngrams.empty());
   const auto terms_count = ngrams.size();
   const auto min_match_count = MinMatchCount(terms_count, threshold);
-  const TermReader* field = segment.Field(field_name, dict);
 
   if (terms_count == 1) {
     return ByTerm::PrepareSegment(segment, ctx, field, ngrams.front());
@@ -105,6 +106,16 @@ QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
     segment, min_match_count, terms_count, std::move(state), ctx.boost * boost);
   query->SetStats(ctx.Record());
   return query;
+}
+
+}  // namespace
+
+QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
+  const SegmentView& segment, const PrepareContext& ctx) const {
+  return PrepareField(segment, ctx, [&](const TermReader* reader) {
+    return PrepareNGrams(segment, ctx, reader, options().ngrams,
+                         options().threshold, GetBoost());
+  });
 }
 
 PrepareCollector::ptr ByNGramSimilarity::MakeCollectorImpl(

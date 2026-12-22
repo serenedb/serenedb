@@ -317,10 +317,9 @@ uint32_t Utf8TargetSize(bytes_view prefix, bytes_view term, bool bytes) {
 }
 
 QueryBuilder::ptr PrepareLevenshteinSegment(
-  const SegmentView& segment, const PrepareContext& ctx, irs::field_id field,
-  DictRef dict, const LevenshteinAutomatonOptions& options, size_t terms_limit,
-  score_t boost) {
-  const auto* reader = segment.Field(field, dict);
+  const SegmentView& segment, const PrepareContext& ctx,
+  const TermReader* reader, const LevenshteinAutomatonOptions& options,
+  size_t terms_limit, score_t boost) {
   if (!reader) {
     return QueryBuilder::Empty();
   }
@@ -380,14 +379,6 @@ QueryBuilder::ptr ByEditDistance::PrepareSegment(const SegmentView&,
     ERR_MSG("ByEditDistance must be lowered by the optimizer before prepare"));
 }
 
-QueryBuilder::ptr LevenshteinAutomatonFilter::PrepareSegment(
-  const SegmentView& segment, const PrepareContext& ctx, irs::field_id id,
-  DictRef dict, const LevenshteinAutomatonOptions& options, score_t boost) {
-  SDB_ASSERT(options.parametric);
-  return PrepareLevenshteinSegment(segment, ctx, id, dict, options,
-                                   options.max_terms, boost);
-}
-
 field_visitor LevenshteinAutomatonFilter::visitor(
   const LevenshteinAutomatonOptions& options) {
   if (!options.parametric) {
@@ -402,8 +393,11 @@ field_visitor LevenshteinAutomatonFilter::visitor(
 
 QueryBuilder::ptr LevenshteinAutomatonFilter::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
-  return PrepareSegment(segment, ctx, ResolveField(segment), dict(), options(),
-                        GetBoost());
+  SDB_ASSERT(options().parametric);
+  return PrepareField(segment, ctx, [&](const TermReader* reader) {
+    return PrepareLevenshteinSegment(segment, ctx, reader, options(),
+                                     options().max_terms, GetBoost());
+  });
 }
 
 PrepareCollector::ptr LevenshteinAutomatonFilter::MakeCollectorImpl(

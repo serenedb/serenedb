@@ -68,8 +68,11 @@ QueryBuilder::ptr ByTerm::PrepareSegment(const SegmentView& segment,
 }
 
 bool ByTerm::Prefetch(const SegmentView& segment) const {
-  const auto* reader = segment.Field(ResolveField(segment), dict());
-  return reader && reader->Prefetch(options().term);
+  bool fetching = false;
+  VisitReaders(segment, field(), dict(), [&](const TermReader& reader) {
+    fetching |= reader.Prefetch(options().term);
+  });
+  return fetching;
 }
 
 PrepareCollector::ptr ByTerm::MakeCollectorImpl(const Scorer* scorer,

@@ -127,8 +127,9 @@ QueryBuilder::ptr ByPrefix::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  return PrepareSegment(
-    segment, sub_ctx, segment.Field(ResolveField(segment), dict()), options());
+  return PrepareField(segment, sub_ctx, [&](const TermReader* reader) {
+    return PrepareSegment(segment, sub_ctx, reader, options());
+  });
 }
 
 QueryBuilder::ptr ByPrefix::PrepareSegment(const SegmentView& segment,
@@ -176,28 +177,30 @@ TermIterator::ptr ByPrefix::CompileTermIterator(
 
 void ByPrefix::AccountTerms(const SegmentView& segment,
                             TermBudget& budget) const {
-  if (const auto* reader = segment.Field(ResolveField(segment), dict())) {
+  if (const auto* reader = Reader(segment)) {
     budget.Read(*reader, options().term, UpperBoundOf(options().term), nullptr);
   }
 }
 
 QueryBuilder::ptr ByPrefixes::PrepareSegment(const SegmentView& segment,
                                              const PrepareContext& ctx) const {
-  const auto* reader = segment.Field(ResolveField(segment), dict());
-  if (!reader) {
-    return QueryBuilder::Empty();
-  }
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  auto query = std::make_unique<MultiTermQuery>(segment, sub_ctx.boost,
-                                                ScoreMergeType::Max);
-  MultiTermVisitor mtv{sub_ctx, query->State(), *reader};
-  ByPrefixesIterator terms{*reader, options().Prefixes()};
-  if (!terms.next()) {
-    return QueryBuilder::Empty();
-  }
-  VisitTerms(terms, mtv);
-  return MultiTermQuery::Finish(std::move(query), sub_ctx);
+  return PrepareField(
+    segment, sub_ctx, [&](const TermReader* reader) -> QueryBuilder::ptr {
+      if (!reader) {
+        return QueryBuilder::Empty();
+      }
+      auto query = std::make_unique<MultiTermQuery>(segment, sub_ctx.boost,
+                                                    ScoreMergeType::Max);
+      MultiTermVisitor mtv{sub_ctx, query->State(), *reader};
+      ByPrefixesIterator terms{*reader, options().Prefixes()};
+      if (!terms.next()) {
+        return QueryBuilder::Empty();
+      }
+      VisitTerms(terms, mtv);
+      return MultiTermQuery::Finish(std::move(query), sub_ctx);
+    });
 }
 
 PrepareCollector::ptr ByPrefixes::MakeCollectorImpl(const Scorer* scorer,

@@ -70,6 +70,15 @@ class ClauseReader {
     return _reader;
   }
 
+  template<typename Visitor>
+  void Visit(const TermClause& clause, Visitor&& visit) {
+    if (NamesManyFields(clause.field)) {
+      VisitReaders(_segment, clause.field, clause.dict, visit);
+    } else if (const auto* reader = Of(clause)) {
+      visit(*reader);
+    }
+  }
+
  private:
   const SegmentView& _segment;
   const TermClause* _opened = nullptr;
@@ -428,11 +437,11 @@ void BooleanFilter::ExplainTerms(const SegmentView& segment,
         return;
       }
       const auto& front = run.front();
-      if (const auto* reader =
-            segment.Field(ResolveField(segment, front.field), front.dict)) {
-        TermsIterator terms{*reader, run};
-        out.AddAll(*reader, terms);
-      }
+      VisitReaders(segment, front.field, front.dict,
+                   [&](const TermReader& reader) {
+                     TermsIterator terms{reader, run};
+                     out.AddAll(reader, terms);
+                   });
     },
     [&](const Filter& filter, Occur occur) {
       if (occur != Occur::MustNot) {
@@ -447,9 +456,9 @@ bool BooleanFilter::Prefetch(const SegmentView& segment) const {
     const auto& bucket = Bucket(occur);
     ClauseReader readers{segment};
     for (const auto& clause : bucket.terms) {
-      if (const auto* reader = readers.Of(clause)) {
-        fetching |= reader->Prefetch(clause.term);
-      }
+      readers.Visit(clause, [&](const TermReader& reader) {
+        fetching |= reader.Prefetch(clause.term);
+      });
     }
     for (const auto& child : bucket.filters) {
       fetching |= child->Prefetch(segment);
@@ -489,11 +498,77 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
     }
   };
   ClauseReader readers{segment};
+  const auto lookup = [&](const TermReader& reader,
+                          std::span<const TermClause> run, Occur occur,
+                          auto&& add) {
+    auto* const collector =
+      child.collector
+        ? &irs::utils::downCast<ByTermsCollector>(*child.collector)
+        : nullptr;
+    if (collector) {
+      SDB_ASSERT(collector->Size() == run.size());
+      collector->Field(ctx.thread).Collect(reader);
+    }
+    const auto add_term = [&](size_t i, const PostingMeta& meta,
+                              const PostingPositions& positions) {
+      add(i, meta,
+          occur == Occur::MustNot ? kNoBoost : composite_boost * run[i].boost,
+          collector ? collector->Record(i) : detail::StatsRecord{}, positions);
+    };
+    FileRanges docs;
+    size_t next = 0;
+    reader.LookupBatch(
+      run.size(), [&](size_t i) -> bytes_view { return run[i].term; },
+      [&](size_t i, const PostingMeta& meta,
+          TermReader::PositionsOf positions) {
+        for (; next != i; ++next) {
+          add_term(next, kNoPosting, {});
+        }
+        if (collector) {
+          collector->Term(ctx.thread, i).Collect(meta);
+        }
+        if (const auto extent = DocExtent(meta); extent != 0) {
+          docs.push_back({.offset = meta.doc_start, .size = extent});
+        }
+        add_term(i, meta, ctx.needs_terms ? positions() : PostingPositions{});
+        ++next;
+      });
+    for (; next != run.size(); ++next) {
+      add_term(next, kNoPosting, {});
+    }
+    if (const auto* doc = reader.Handles().doc; doc && run.size() > 1) {
+      doc->Hint(docs);
+    }
+  };
   WalkClauses(
     *this,
     [&](std::span<const TermClause> run, Occur occur) {
       advance();
-      const auto* const reader = readers.Of(run.front());
+      const auto& front = run.front();
+      if (NamesManyFields(front.field)) {
+        std::vector<BooleanBuilder> terms;
+        terms.reserve(run.size());
+        for (size_t i = 0; i != run.size(); ++i) {
+          terms.push_back(AnyFieldBuilder(segment, child));
+        }
+        VisitReaders(
+          segment, front.field, front.dict, [&](const TermReader& reader) {
+            lookup(reader, run, occur,
+                   [&](size_t i, const PostingMeta& meta, score_t boost,
+                       detail::StatsRecord stats,
+                       const PostingPositions& positions) {
+                     terms[i].AddTerm(&reader, meta, boost, Occur::Should,
+                                      stats, positions);
+                   });
+          });
+        for (auto& term : terms) {
+          auto query = term.Finish();
+          narrow(occur, query->EstimateMax());
+          builder.Add(std::move(query), occur);
+        }
+        return;
+      }
+      const auto* const reader = readers.Of(front);
       if (!reader) {
         for (size_t i = 0; i != run.size(); ++i) {
           builder.AddTerm(nullptr, kNoPosting, kNoBoost, occur, {});
@@ -501,47 +576,12 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
         narrow(occur, 0);
         return;
       }
-      auto* const collector =
-        child.collector
-          ? &irs::utils::downCast<ByTermsCollector>(*child.collector)
-          : nullptr;
-      if (collector) {
-        SDB_ASSERT(collector->Size() == run.size());
-        collector->Field(ctx.thread).Collect(*reader);
-      }
-      const auto add = [&](size_t i, const PostingMeta& meta,
-                           const PostingPositions& positions) {
-        narrow(occur, meta.docs_count);
-        builder.AddTerm(
-          reader, meta,
-          occur == Occur::MustNot ? kNoBoost : composite_boost * run[i].boost,
-          occur, collector ? collector->Record(i) : detail::StatsRecord{},
-          positions);
-      };
-      FileRanges docs;
-      size_t next = 0;
-      reader->LookupBatch(
-        run.size(), [&](size_t i) -> bytes_view { return run[i].term; },
-        [&](size_t i, const PostingMeta& meta,
-            TermReader::PositionsOf positions) {
-          for (; next != i; ++next) {
-            add(next, kNoPosting, {});
-          }
-          if (collector) {
-            collector->Term(ctx.thread, i).Collect(meta);
-          }
-          if (const auto extent = DocExtent(meta); extent != 0) {
-            docs.push_back({.offset = meta.doc_start, .size = extent});
-          }
-          add(i, meta, ctx.needs_terms ? positions() : PostingPositions{});
-          ++next;
-        });
-      for (; next != run.size(); ++next) {
-        add(next, kNoPosting, {});
-      }
-      if (const auto* doc = reader->Handles().doc; doc && run.size() > 1) {
-        doc->Hint(docs);
-      }
+      lookup(*reader, run, occur,
+             [&](size_t, const PostingMeta& meta, score_t boost,
+                 detail::StatsRecord stats, const PostingPositions& positions) {
+               narrow(occur, meta.docs_count);
+               builder.AddTerm(reader, meta, boost, occur, stats, positions);
+             });
     },
     [&](const Filter& filter, Occur occur) {
       advance();
@@ -578,7 +618,9 @@ void PreparePositiveLeaves(const Filter& filter, const SegmentView& segment,
   for (const auto occur : {Occur::Must, Occur::Should}) {
     ClauseReader readers{segment};
     for (const auto& term : boolean.Terms(occur)) {
-      sink(ByTerm::PrepareSegment(segment, ctx, readers.Of(term), term.term));
+      readers.Visit(term, [&](const TermReader& reader) {
+        sink(ByTerm::PrepareSegment(segment, ctx, &reader, term.term));
+      });
     }
     for (const auto& child : boolean.Filters(occur)) {
       PreparePositiveLeaves(*child, segment, ctx, sink);

@@ -21,7 +21,9 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
 
+#include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/path_fields.hpp>
@@ -46,6 +48,7 @@
 #include <iresearch/search/filters/prefix_filter.hpp>
 #include <iresearch/search/filters/range_filter.hpp>
 #include <iresearch/search/filters/regexp_filter.hpp>
+#include <iresearch/search/filters/resolve_field.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/filters/vector_exact_filter.hpp>
 #include <iresearch/search/filters/vector_radius_filter.hpp>
@@ -57,12 +60,15 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/levenshtein_default_pdp.hpp>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "filter_test_case_base.hpp"
@@ -118,8 +124,17 @@ std::unique_ptr<Filter> Over(const irs::FieldRef& field,
   return filter;
 }
 
-irs::Filter::ptr Term(const irs::FieldRef& field, std::string_view term) {
-  auto filter = Over<irs::ByTerm>(field);
+irs::FieldRef EveryPathBelow(const Keys& keys) {
+  auto field = Path(keys);
+  irs::AppendDescendantStep(field.path);
+  return field;
+}
+
+const irs::FieldRef kEveryPath = EveryPathBelow({});
+
+irs::Filter::ptr Term(const irs::FieldRef& field, std::string_view term,
+                      irs::DictRef dict = kStrings) {
+  auto filter = Over<irs::ByTerm>(field, dict);
   filter->mutable_options()->term = Bytes(term);
   return filter;
 }
@@ -221,35 +236,8 @@ void Number(const irs::SegmentWriter::Batch& rows, const Keys& keys,
                              }));
 }
 
-class PathFilterTest : public ::testing::Test {
+class PathRowsTest : public ::testing::Test {
  protected:
-  void SetUp() final {
-    Commit([](const irs::SegmentWriter::Batch& rows, irs::doc_id_t row) {
-      Keyword(rows, kNameKeys, "apple", row);
-      Keyword(rows, kNickKeys, "melon", row);
-      Keyword(rows, kNameKeys, "apricot", row + 1);
-      Keyword(rows, kNickKeys, "apple", row + 2);
-      Number(rows, kNameKeys, 7, row + 2);
-      Present(rows, kNameKeys, row, 2);
-    });
-    Commit([](const irs::SegmentWriter::Batch& rows, irs::doc_id_t row) {
-      Keyword(rows, kNickKeys, "apple", row);
-      Keyword(rows, kNameKeys, "apple", row + 1);
-      Number(rows, kNickKeys, 7, row + 1);
-      Number(rows, kNameKeys, 8, row + 2);
-    });
-    Commit([](const irs::SegmentWriter::Batch& rows, irs::doc_id_t row) {
-      Keyword(rows, {"user"}, "apple", row);
-      Keyword(rows, {"user", "names"}, "apple", row + 1);
-    });
-    _reader = _dir.Read();
-    ASSERT_EQ(3, _reader.size());
-    ASSERT_NE(_reader[0].Base().PathField(kRoot, kName.path),
-              _reader[1].Base().PathField(kRoot, kName.path));
-    ASSERT_EQ(irs::field_limits::invalid(),
-              _reader[2].Base().PathField(kRoot, kName.path));
-  }
-
   const tests::Reader& Segments() const noexcept { return _reader; }
 
   std::vector<Docs> Matches(irs::Filter::ptr filter) const {
@@ -265,19 +253,197 @@ class PathFilterTest : public ::testing::Test {
     return found;
   }
 
- private:
   template<typename Fill>
-  void Commit(Fill&& fill) {
+  void Commit(irs::doc_id_t count, Fill&& fill) {
     auto session = _dir.Session();
     {
-      auto rows = session.Insert(3);
+      auto rows = session.Insert(count);
       fill(rows, rows.DocId());
     }
     _dir.Commit(session);
   }
 
+  void Open() { _reader = _dir.Read(); }
+
+ private:
   tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   tests::Reader _reader;
+};
+
+class PathFilterTest : public PathRowsTest {
+ protected:
+  void SetUp() final {
+    Commit(3, [](const irs::SegmentWriter::Batch& rows, irs::doc_id_t row) {
+      Keyword(rows, kNameKeys, "apple", row);
+      Keyword(rows, kNickKeys, "melon", row);
+      Keyword(rows, kNameKeys, "apricot", row + 1);
+      Keyword(rows, kNickKeys, "apple", row + 2);
+      Number(rows, kNameKeys, 7, row + 2);
+      Present(rows, kNameKeys, row, 2);
+    });
+    Commit(3, [](const irs::SegmentWriter::Batch& rows, irs::doc_id_t row) {
+      Keyword(rows, kNickKeys, "apple", row);
+      Keyword(rows, kNameKeys, "apple", row + 1);
+      Number(rows, kNickKeys, 7, row + 1);
+      Number(rows, kNameKeys, 8, row + 2);
+    });
+    Commit(3, [](const irs::SegmentWriter::Batch& rows, irs::doc_id_t row) {
+      Keyword(rows, {"user"}, "apple", row);
+      Keyword(rows, {"user", "names"}, "apple", row + 1);
+    });
+    Open();
+    ASSERT_EQ(3, Segments().size());
+    ASSERT_NE(Segments()[0].Base().PathField(kRoot, kName.path),
+              Segments()[1].Base().PathField(kRoot, kName.path));
+    ASSERT_EQ(irs::field_limits::invalid(),
+              Segments()[2].Base().PathField(kRoot, kName.path));
+  }
+};
+
+struct Text {
+  Keys keys;
+  std::string_view value;
+  bool element = false;
+};
+using Document = std::vector<Text>;
+
+std::vector<std::string_view> WordsOf(const Text& text) {
+  return absl::StrSplit(text.value, ' ');
+}
+
+bool Holds(const Document& document, std::string_view word) {
+  return absl::c_any_of(document, [&](const Text& text) {
+    return absl::c_linear_search(WordsOf(text), word);
+  });
+}
+
+class EveryPathTest : public PathRowsTest {
+ protected:
+  static const std::vector<std::vector<Document>>& Documents() {
+    static const std::vector<std::vector<Document>> kDocuments{
+      {
+        {{.keys = {}, .value = "apple"}},
+        {{.keys = {"user", "name"}, .value = "apple"},
+         {.keys = {"user", "nick"}, .value = "melon"}},
+        {{.keys = {"tags"}, .value = "melon", .element = true},
+         {.keys = {"tags"}, .value = "apricot", .element = true}},
+        {},
+      },
+      {
+        {{.keys = {"title"}, .value = "quick brown fox"}},
+        {{.keys = {"title"}, .value = "quick"},
+         {.keys = {"body"}, .value = "brown fox"}},
+        {{.keys = {"user", "name"}, .value = "aple"},
+         {.keys = {"tags"}, .value = "plum", .element = true}},
+        {{.keys = {"title"}, .value = "apple"},
+         {.keys = {"user", "name"}, .value = "apple"},
+         {.keys = {"user", "nick"}, .value = "apple"}},
+        {{.keys = {"title"}, .value = "apple"}},
+      },
+      {
+        {{.keys = {"user"}, .value = "melon"},
+         {.keys = {"username"}, .value = "plum"}},
+        {},
+      },
+    };
+    return kDocuments;
+  }
+
+  void SetUp() final {
+    for (const auto& documents : Documents()) {
+      Commit(static_cast<irs::doc_id_t>(documents.size()),
+             [&](const irs::SegmentWriter::Batch& rows, irs::doc_id_t first) {
+               Write(rows, documents, first);
+             });
+    }
+    Open();
+    ASSERT_EQ(Documents().size(), Segments().size());
+  }
+
+  template<typename Accepts>
+  static std::vector<Docs> Where(Accepts&& accepts) {
+    std::vector<Docs> found;
+    for (const auto& documents : Documents()) {
+      auto& rows = found.emplace_back();
+      irs::doc_id_t row = 0;
+      for (const auto& document : documents) {
+        if (accepts(document)) {
+          rows.emplace_back(row);
+        }
+        ++row;
+      }
+    }
+    return found;
+  }
+
+  template<typename Accepts>
+  static std::vector<Docs> WhereAnyText(Accepts&& accepts) {
+    return Where([&](const Document& document) {
+      return absl::c_any_of(document, accepts);
+    });
+  }
+
+  template<typename Accepts>
+  static std::vector<Docs> WhereAnyWord(Accepts&& accepts) {
+    return WhereAnyText(
+      [&](const Text& text) { return absl::c_any_of(WordsOf(text), accepts); });
+  }
+
+  std::vector<std::map<irs::doc_id_t, irs::score_t>> Scores(
+    irs::Filter::ptr filter, const irs::Scorer& scorer) const {
+    irs::Optimize(filter, {.scored = true});
+    const tests::PreparedFilter prepared{*filter, Segments().Segments(),
+                                         &scorer};
+    std::vector<std::map<irs::doc_id_t, irs::score_t>> scores(
+      Segments().size());
+    for (size_t i = 0; i != scores.size(); ++i) {
+      irs::ColumnArgsFetcher fetcher;
+      const auto docs = prepared.ExecuteScored(i, fetcher);
+      auto score = docs->PrepareScore();
+      while (!irs::doc_limits::eof(docs->Next())) {
+        fetcher.Fetch(docs->Value());
+        docs->FetchScoreArgs(0);
+        score.Score(&scores[i][docs->Value()], 1);
+      }
+    }
+    return scores;
+  }
+
+ private:
+  static void Write(const irs::SegmentWriter::Batch& rows,
+                    const std::vector<Document>& documents,
+                    irs::doc_id_t first) {
+    std::map<std::pair<Keys, bool>,
+             std::vector<std::pair<std::string_view, irs::doc_id_t>>>
+      fields;
+    for (size_t i = 0; i != documents.size(); ++i) {
+      for (const auto& text : documents[i]) {
+        fields[{text.keys, text.element}].emplace_back(text.value, first + i);
+      }
+    }
+    for (const auto& [place, values] : fields) {
+      const auto& [keys, element] = place;
+      irs::field_id field = kRoot;
+      if (!keys.empty()) {
+        auto& paths = rows.Paths();
+        auto node = paths.Root(kRoot);
+        for (const auto key : keys) {
+          node = paths.Member(node, key);
+        }
+        field = irs::PathFieldOf(element ? paths.Elements(node) : node);
+      }
+      irs::analysis::DelimitedTokenizer words{" "};
+      ASSERT_TRUE(rows.WithTokens(
+        field, element ? kElements : kStrings,
+        irs::IndexFeatures::Freq | irs::IndexFeatures::Pos, nullptr,
+        [&](irs::FieldInverter& inverter, irs::TokenSink& sink) {
+          inverter.Configure(words.Traits());
+          for (const auto& [value, row] : values) {
+            words.Fill(duckdb::string_t{value}, row, sink, {inverter.Layout()});
+          }
+        }));
+    }
+  }
 };
 
 class NamedCollector final : public irs::PrepareCollector {
@@ -457,8 +623,9 @@ TYPED_TEST(FieldFilterTest, ResolvesAndExplainsItsPath) {
   TypeParam filter;
   *filter.mutable_field() = kName;
   for (const auto& segment : this->Segments()) {
-    EXPECT_EQ(segment.Base().PathField(kRoot, kName.path),
-              filter.ResolveField(segment));
+    EXPECT_EQ(
+      segment.Field(segment.Base().PathField(kRoot, kName.path), filter.dict()),
+      filter.Reader(segment));
   }
   const NamedCollector collector;
   irs::explain::StatsIndex stats;
@@ -746,6 +913,214 @@ TEST_F(CandidatesLimitTest, RequiredClausesLeaveFewerRowsToCheck) {
   auto any = Holding("0077");
   any.insert(any.begin(), few.begin(), few.end());
   EXPECT_EQ(any, rows(Any(Term(kNick, "few"), pattern())));
+}
+
+TEST_F(EveryPathTest, AWordIsFoundInAnyStringOfTheDocument) {
+  for (const auto* word :
+       {"apple", "melon", "apricot", "quick", "fox", "plum", "none"}) {
+    SCOPED_TRACE(word);
+    EXPECT_EQ(Where([&](const Document& row) { return Holds(row, word); }),
+              Matches(Term(kEveryPath, word, kElements)));
+  }
+}
+
+TEST_F(EveryPathTest, OnlyThePathsBelowAreSearched) {
+  const auto below_user = [](const Text& text) {
+    return !text.keys.empty() && text.keys.front() == "user";
+  };
+  for (const auto* word : {"apple", "melon", "plum"}) {
+    SCOPED_TRACE(word);
+    EXPECT_EQ(WhereAnyText([&](const Text& text) {
+                return below_user(text) &&
+                       absl::c_linear_search(WordsOf(text), word);
+              }),
+              Matches(Term(EveryPathBelow({"user"}), word, kElements)));
+  }
+  EXPECT_EQ((std::vector<Docs>{{}, {}, {}}),
+            Matches(Term(EveryPathBelow({"use"}), "melon", kElements)));
+}
+
+TEST_F(EveryPathTest, PatternsRangesAndFuzzyWordsLookIntoEveryString) {
+  EXPECT_EQ(
+    WhereAnyWord([](std::string_view word) { return word.starts_with("ap"); }),
+    Matches(Prefix(kEveryPath, "ap", kElements)));
+  auto prefixes = Over<irs::ByPrefixes>(kEveryPath, kElements);
+  prefixes->mutable_options()->SetPrefixes(
+    {irs::bstring{Bytes("ap")}, irs::bstring{Bytes("pl")}});
+  EXPECT_EQ(WhereAnyWord([](std::string_view word) {
+              return word.starts_with("ap") || word.starts_with("pl");
+            }),
+            Matches(std::move(prefixes)));
+  EXPECT_EQ(WhereAnyWord([](std::string_view word) { return word >= "m"; }),
+            Matches(AtLeast(kEveryPath, "m", kElements)));
+  EXPECT_EQ(WhereAnyWord([](std::string_view word) { return word <= "apple"; }),
+            Matches(AtMost(kEveryPath, "apple", kElements)));
+  EXPECT_EQ(
+    WhereAnyWord(
+      [](std::string_view word) { return absl::StrContains(word, "pl"); }),
+    Matches(irs::CreateByWildcard(kEveryPath, kElements, Bytes("%pl%"))));
+  EXPECT_EQ(
+    WhereAnyWord(
+      [](std::string_view word) { return word == "apple" || word == "aple"; }),
+    Matches(irs::CreateByRegexp(kEveryPath, kElements, Bytes("ap+le"))));
+  EXPECT_EQ(WhereAnyWord([](std::string_view word) {
+              return word == "apple" || word == "aple";
+            }),
+            Matches(Fuzzy(kEveryPath, "aple", kElements)));
+}
+
+TEST_F(EveryPathTest, WordsMeetAcrossStringsAndAPhraseStaysInOne) {
+  EXPECT_EQ(Where([](const Document& row) {
+              return Holds(row, "quick") && Holds(row, "brown");
+            }),
+            Matches(All(Term(kEveryPath, "quick", kElements),
+                        Term(kEveryPath, "brown", kElements))));
+  const auto in_one_string = WhereAnyText([](const Text& text) {
+    return absl::StrContains(text.value, "quick brown");
+  });
+  EXPECT_EQ((std::vector<Docs>{{}, {0}, {}}), in_one_string);
+  auto phrase = Over<irs::ByPhrase>(kEveryPath, kElements);
+  phrase->mutable_options()->push_back<irs::ByTermOptions>().term =
+    Bytes("quick");
+  phrase->mutable_options()->push_back<irs::ByTermOptions>().term =
+    Bytes("brown");
+  for (const auto& segment : Segments()) {
+    EXPECT_EQ(Term(kName, "quick")->Prefetch(segment),
+              phrase->Prefetch(segment));
+  }
+  EXPECT_EQ(in_one_string, Matches(std::move(phrase)));
+  auto ngrams = Over<irs::ByNGramSimilarity>(kEveryPath, kElements);
+  ngrams->mutable_options()->ngrams = {irs::bstring{Bytes("quick")},
+                                       irs::bstring{Bytes("brown")}};
+  EXPECT_EQ(in_one_string, Matches(std::move(ngrams)));
+}
+
+TEST_F(EveryPathTest, ClausesOfABooleanCombineWholeRows) {
+  using enum irs::Occur;
+  const std::vector<std::string_view> words{"apple", "melon", "quick", "fox"};
+  for (size_t min_match = 1; min_match <= 3; ++min_match) {
+    SCOPED_TRACE(min_match);
+    auto filter = std::make_unique<irs::BooleanFilter>();
+    for (const auto word : words) {
+      filter->Add(Term(kEveryPath, word, kElements), Should);
+    }
+    filter->SetMinShouldMatch(min_match);
+    EXPECT_EQ(Where([&](const Document& row) {
+                return min_match <=
+                       static_cast<size_t>(absl::c_count_if(
+                         words, [&](auto word) { return Holds(row, word); }));
+              }),
+              Matches(std::move(filter)));
+  }
+  const auto without = [](std::string_view required,
+                          irs::Filter::ptr excluded) {
+    auto filter = std::make_unique<irs::BooleanFilter>();
+    filter->Add(Term(kEveryPath, required, kElements), Must);
+    filter->Add(std::move(excluded), MustNot);
+    return filter;
+  };
+  EXPECT_EQ(Where([](const Document& row) {
+              return Holds(row, "apple") && !Holds(row, "melon");
+            }),
+            Matches(without("apple", Term(kEveryPath, "melon", kElements))));
+  EXPECT_EQ(Where([](const Document& row) {
+              return Holds(row, "melon") && !Holds(row, "apple") &&
+                     !Holds(row, "apricot");
+            }),
+            Matches(without("melon", Prefix(kEveryPath, "ap", kElements))));
+  EXPECT_EQ(
+    Where([](const Document& row) {
+      return Holds(row, "apple") && absl::c_any_of(row, [](const Text& text) {
+               return text.keys == kNickKeys;
+             });
+    }),
+    Matches(All(Term(kEveryPath, "apple", kElements), AtLeast(kNick, "a"))));
+}
+
+TEST_F(EveryPathTest, EachPathAddsItsScore) {
+  const irs::BM25 frequency{irs::BM25::K(), 0};
+  const auto scores = Scores(Term(kEveryPath, "apple", kElements), frequency);
+  const auto one = scores[1].at(4);
+  EXPECT_LT(0, one);
+  EXPECT_EQ((std::map<irs::doc_id_t, irs::score_t>{{0, one}, {1, one}}),
+            scores[0]);
+  ASSERT_EQ(2, scores[1].size());
+  EXPECT_FLOAT_EQ(3 * one, scores[1].at(3));
+  EXPECT_TRUE(scores[2].empty());
+  const auto both = Scores(Any(Term(kEveryPath, "apple", kElements),
+                               Term(kEveryPath, "melon", kElements)),
+                           frequency);
+  EXPECT_FLOAT_EQ(one, both[0].at(0));
+  EXPECT_FLOAT_EQ(one + both[0].at(2), both[0].at(1));
+  EXPECT_FLOAT_EQ(3 * one, both[1].at(3));
+}
+
+TEST_F(EveryPathTest, AConstantScoreCountsOnce) {
+  const auto& constant = irs::ForceConstScore();
+  for (auto* make : {+[] { return Term(kEveryPath, "apple", kElements); },
+                     +[] { return Prefix(kEveryPath, "appl", kElements); }}) {
+    const auto scores = Scores(make(), constant);
+    EXPECT_EQ((std::map<irs::doc_id_t, irs::score_t>{{0, 1}, {1, 1}}),
+              scores[0]);
+    EXPECT_EQ((std::map<irs::doc_id_t, irs::score_t>{{3, 1}, {4, 1}}),
+              scores[1]);
+  }
+}
+
+TEST_F(EveryPathTest, TheStatisticsOfAWordCoverEveryPath) {
+  const irs::BM25 frequency{irs::BM25::K(), 0};
+  const auto filter = Term(kEveryPath, "apple", kElements);
+  const tests::PreparedFilter prepared{*filter, Segments().Segments(),
+                                       &frequency};
+  irs::explain::StatsIndex stats;
+  filter->ExplainStats(prepared.Collector(), stats);
+  ASSERT_EQ(1, stats.size());
+  const auto& slot = stats.begin()->second;
+  EXPECT_EQ(kEveryPath, slot.field);
+  uint64_t strings = 0;
+  uint64_t apples = 0;
+  for (const auto& documents : Documents()) {
+    for (const auto& document : documents) {
+      std::set<std::pair<Keys, bool>> places;
+      for (const auto& text : document) {
+        places.emplace(text.keys, text.element);
+        apples += text.value == "apple";
+      }
+      strings += places.size();
+    }
+  }
+  EXPECT_EQ(strings, slot.docs_with_field);
+  ASSERT_EQ(1, slot.terms.size());
+  EXPECT_EQ(apples, slot.terms.front().docs_with_term);
+  EXPECT_EQ(apples, slot.terms.front().total_term_freq);
+}
+
+TEST_F(EveryPathTest, EveryPathNamesItsWords) {
+  const auto word = Term(kEveryPath, "apple", kElements);
+  const auto words = All(Term(kEveryPath, "apple", kElements),
+                         Term(kEveryPath, "melon", kElements));
+  for (const auto& segment : Segments()) {
+    irs::explain::TermNames names;
+    word->ExplainTerms(segment, names);
+    irs::explain::TermNames both;
+    words->ExplainTerms(segment, both);
+    irs::VisitReaders(
+      segment, kEveryPath, kElements, [&](const irs::TermReader& reader) {
+        const auto terms = reader.iterator();
+        for (const auto* term : {"apple", "melon"}) {
+          if (!terms->seek(Bytes(term))) {
+            continue;
+          }
+          const auto* named =
+            both.Find(reader, terms->cookie(), terms->positions());
+          ASSERT_NE(nullptr, named);
+          EXPECT_EQ(Bytes(term), *named);
+          EXPECT_EQ(
+            term == std::string_view{"apple"},
+            nullptr != names.Find(reader, terms->cookie(), terms->positions()));
+        }
+      });
+  }
 }
 
 TEST(PathFilterRulesTest, CandidatesDifferByKindsAndCondition) {

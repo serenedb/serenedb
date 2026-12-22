@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <array>
 #include <iresearch/storage/versions/storage_version.hpp>
 #include <memory>
@@ -99,6 +101,9 @@ class Segment {
   }
   const TermReader* Field(field_id field, DictRef dict = {}) const;
   field_id PathField(field_id root, bytes_view path) const;
+  void VisitPathFields(
+    field_id root, bytes_view prefix,
+    absl::FunctionRef<void(field_id field, bytes_view path)> visit) const;
   bstring PathKeyOf(field_id field) const;
   const HnswIndex* Hnsw(field_id field) const { return Reader().Hnsw(field); }
   const CentroidsTree* Centroids(field_id field) const {

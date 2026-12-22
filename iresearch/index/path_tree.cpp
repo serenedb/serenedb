@@ -33,6 +33,11 @@
 namespace irs {
 namespace {
 
+inline constexpr bytes_view kArrayStep{kPathArrayStep,
+                                       std::size(kPathArrayStep)};
+inline constexpr bytes_view kDescendantStep{kPathDescendantStep,
+                                            std::size(kPathDescendantStep)};
+
 [[noreturn]] IRS_NO_INLINE void ThrowPathTooLong(size_t size) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
@@ -109,9 +114,9 @@ void AppendKeyStep(bstring& path, std::string_view key) {
                             });
 }
 
-void AppendArrayStep(bstring& path) {
-  path.append(std::begin(kPathArrayStep), std::end(kPathArrayStep));
-}
+void AppendArrayStep(bstring& path) { path += kArrayStep; }
+
+void AppendDescendantStep(bstring& path) { path += kDescendantStep; }
 
 bool HasArrayStep(bytes_view path) noexcept {
   for (size_t i = 0; i + 1 < path.size(); ++i) {
@@ -125,16 +130,28 @@ bool HasArrayStep(bytes_view path) noexcept {
   return false;
 }
 
+bool HasDescendantStep(bytes_view path) noexcept {
+  return path.ends_with(kDescendantStep);
+}
+
+bytes_view WithoutDescendantStep(bytes_view path) noexcept {
+  SDB_ASSERT(HasDescendantStep(path));
+  return path.substr(0, path.size() - kDescendantStep.size());
+}
+
 std::string PathText(bytes_view path) {
   std::string out{"$"};
   std::string key;
   size_t i = 0;
   while (i < path.size()) {
-    if (path[i] == kPathEscape && i + 1 < path.size() &&
-        path[i + 1] == kPathStepEnd) {
+    if (path.substr(i).starts_with(kArrayStep)) {
       out += "[*]";
-      i += 2;
+      i += kArrayStep.size();
       continue;
+    }
+    if (path.substr(i) == kDescendantStep) {
+      out += ".**";
+      break;
     }
     key.clear();
     for (; i < path.size() && path[i] != kPathStepEnd; ++i) {

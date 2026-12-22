@@ -307,6 +307,7 @@ std::optional<connector::SearchColumnInfo> TermColumnInfo(
   if (scan.relation.Stores(col_id)) {
     column_info.text = col_id;
   }
+  column_info.paths = column_info.layout == irs::DictLayout::Json;
   column_info.key_field = key;
   return column_info;
 }

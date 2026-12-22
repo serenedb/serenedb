@@ -385,3 +385,33 @@ ORDER BY id;
 ----
 id
 3
+
+# DOCS_TEST: example_011
+
+query
+SELECT id
+FROM visits_idx
+WHERE doc @@ 'new'
+ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id
+FROM visits_idx
+WHERE doc @@ ts_all(['new', 'free'])
+ORDER BY id;
+----
+id
+2
+
+query
+SELECT id
+FROM visits_idx
+WHERE NOT (doc @@ 'new')
+ORDER BY id;
+----
+id
+3

@@ -45,13 +45,12 @@ bool Candidates::Covers(const SegmentView& segment, irs::field_id id,
 
 QueryBuilder::ptr Candidates::PrepareSegment(const SegmentView& segment,
                                              const PrepareContext& ctx) const {
-  const auto id = ResolveField(segment);
-  const auto* present = segment.Field(id, dict());
+  const auto* present = Reader(segment);
   if (!present) {
     return QueryBuilder::Empty();
   }
   const auto rows = present->docs_count();
-  if (Covers(segment, id, rows)) {
+  if (Covers(segment, present->meta().id, rows)) {
     TermBudget budget{ctx, rows};
     options().condition->AccountTerms(segment, budget);
     if (!budget.Exceeded()) {

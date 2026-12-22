@@ -537,6 +537,15 @@ bool AddNumberCandidates(BoolTarget filter, const JsonOperand& operand,
   return true;
 }
 
+void SetPath(SearchColumnInfo& info, irs::bstring path,
+             irs::DictLayout layout) {
+  info.path = std::move(path);
+  info.layout = layout;
+  info.text = irs::field_limits::invalid();
+  info.key_field = irs::field_limits::invalid();
+  info.column_stored = false;
+}
+
 }  // namespace
 
 bool ReadsJsonPath(const duckdb::Expression& expr) {
@@ -547,6 +556,23 @@ bool ReadsJsonPath(const duckdb::Expression& expr) {
 bool ReadsJsonText(const duckdb::Expression& expr) {
   return GivesText(JsonAccessorOf(expr)) ||
          duckdb::ExpressionIterator::AnyChild(expr, ReadsJsonText);
+}
+
+void SearchEveryPath(SearchColumnInfo& info) {
+  if (!info.paths) {
+    return;
+  }
+  irs::bstring path;
+  irs::AppendDescendantStep(path);
+  SetPath(info, std::move(path), irs::DictLayout::JsonList);
+}
+
+std::string_view JsonPlaceOf(const SearchColumnInfo& info) noexcept {
+  if (info.path.empty()) {
+    return "a list of JSON values";
+  }
+  return irs::HasDescendantStep(info.path) ? "a JSON column"
+                                           : "a path of a JSON column";
 }
 
 bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
@@ -598,22 +624,19 @@ bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
     return false;
   }
   auto column = ctx.column_getter(*col_ref);
-  if (!column || column->layout != irs::DictLayout::Json) {
+  if (!column || !column->paths) {
     return false;
   }
-  info = std::move(*column);
-  info.layout =
+  const auto layout =
     irs::HasArrayStep(path) ? irs::DictLayout::JsonList : irs::DictLayout::Json;
-  info.path = std::move(path);
+  info = std::move(*column);
+  SetPath(info, std::move(path), layout);
   info.null_path = null_path;
   info.json_null = elements;
   info.try_cast = elements && duckdb::BoundCastExpression::IsTryCast(
                                 expr.Cast<duckdb::BoundFunctionExpression>());
   info.logical_type = expr.GetReturnType();
   info.nullable = true;
-  info.text = irs::field_limits::invalid();
-  info.key_field = irs::field_limits::invalid();
-  info.column_stored = false;
   return true;
 }
 

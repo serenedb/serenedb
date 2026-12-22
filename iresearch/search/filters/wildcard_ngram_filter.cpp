@@ -178,7 +178,7 @@ class GramQueryPreparer {
                     const PrepareContext& ctx, const PrepareContext& sub_ctx)
     : _filter{filter},
       _segment{segment},
-      _reader{segment.Field(filter.ResolveField(segment), filter.dict())},
+      _reader{filter.Reader(segment)},
       _ctx{ctx},
       _sub_ctx{sub_ctx} {}
 

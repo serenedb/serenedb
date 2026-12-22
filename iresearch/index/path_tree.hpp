@@ -42,14 +42,18 @@ inline constexpr byte_type kPathEscape = 1;
 inline constexpr byte_type kPathEscapedEnd = 1;
 inline constexpr byte_type kPathEscapedEscape = 2;
 inline constexpr byte_type kPathArrayStep[] = {kPathEscape, kPathStepEnd};
+inline constexpr byte_type kPathDescendantStep[] = {kPathEscape, 3};
 
 size_t KeyStepSize(std::string_view key) noexcept;
 byte_type* WriteKeyStep(byte_type* out, std::string_view key) noexcept;
 
 void AppendKeyStep(bstring& path, std::string_view key);
 void AppendArrayStep(bstring& path);
+void AppendDescendantStep(bstring& path);
 
 bool HasArrayStep(bytes_view path) noexcept;
+bool HasDescendantStep(bytes_view path) noexcept;
+bytes_view WithoutDescendantStep(bytes_view path) noexcept;
 
 std::string PathText(bytes_view path);
 

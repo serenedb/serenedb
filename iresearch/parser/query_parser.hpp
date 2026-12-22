@@ -69,6 +69,7 @@ enum class Modifier {
 struct ParserContext {
   struct Field {
     irs::field_id id{irs::field_limits::invalid()};
+    irs::bstring path;
     bool bytes{false};
     irs::DictRef dict;
     irs::analysis::Tokenizer* tokenizer{nullptr};
@@ -231,8 +232,8 @@ struct ParserContext {
   }
 
   irs::FieldRef TargetField() {
-    if (const auto field = CurrentField(); irs::field_limits::valid(field.id)) {
-      return {.id = field.id};
+    if (auto field = CurrentField(); irs::field_limits::valid(field.id)) {
+      return {.id = field.id, .path = std::move(field.path)};
     }
     if (!irs::field_limits::valid(default_field_id)) {
       THROW_SQL_ERROR(

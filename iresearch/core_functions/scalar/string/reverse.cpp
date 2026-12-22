@@ -4,23 +4,43 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/simd.hpp"
 
-#include <string.h>
+#include <array>
+#include <bit>
 
 namespace duckdb {
 
+static constexpr auto REVERSE_INLINED = [] {
+	constexpr idx_t LENGTH_BYTES = sizeof(string_t) - string_t::INLINE_LENGTH;
+	std::array<irs::simd::U8x16, string_t::INLINE_LENGTH + 1> order {};
+	for (idx_t length = 0; length <= string_t::INLINE_LENGTH; length++) {
+		for (idx_t i = 0; i < sizeof(string_t); i++) {
+			order[length][i] = i < LENGTH_BYTES            ? i
+			                   : i < LENGTH_BYTES + length ? 2 * LENGTH_BYTES + length - 1 - i
+			                                               : 0xFF;
+		}
+	}
+	return order;
+}();
+
+IRS_NO_INLINE static string_t Reverse(const string_t &input, StringHeap &heap) {
+	auto target = heap.EmptyString(input.GetSize());
+	FastReverse::Reverse(input.GetData(), input.GetSize(), target.GetDataWriteable());
+	target.Finalize();
+	return target;
+}
+
 struct ReverseOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
-		auto input_data = input.GetData();
-		auto input_length = input.GetSize();
-
-		auto target = heap.EmptyString(input_length);
-		auto target_data = target.GetDataWriteable();
-		FastReverse::Reverse(input_data, input_length, target_data);
-		target.Finalize();
-		return target;
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
+		if (input.IsInlined()) {
+			const auto text = std::bit_cast<irs::simd::U8x16>(input);
+			if (!irs::simd::AnyHighBit(text)) {
+				return std::bit_cast<string_t>(irs::simd::Lookup16(text, REVERSE_INLINED[input.GetSize()]));
+			}
+		}
+		return Reverse(input, heap);
 	}
 };
 

@@ -1,460 +1,207 @@
-#include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/common/atomic.hpp"
-
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/parser/constraints/not_null_constraint.hpp"
-#include "iresearch/planner/binder.hpp"
+#include "iresearch/function/table/catalog_listing.hpp"
 #include "iresearch/main/query_result.hpp"
+#include "iresearch/parser/constraints/not_null_constraint.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
+namespace {
 
-struct DuckDBColumnsData : public GlobalTableFunctionState {
-	DuckDBColumnsData() : offset(0), column_offset(0) {
-	}
-
-	struct ListedRelation {
-		std::reference_wrapper<SchemaCatalogEntry> schema;
-		std::reference_wrapper<CatalogEntry> entry;
-	};
-	std::vector<ListedRelation> entries;
-	std::atomic<idx_t> offset;
-	idx_t column_offset;
+struct ListedColumn {
+	SchemaCatalogEntry &schema;
+	StandardEntry &entry;
+	idx_t index;
+	const Identifier *name;
+	const LogicalType *type;
+	const ColumnDefinition *definition;
+	bool is_nullable;
 };
 
-static std::unique_ptr<FunctionData> DuckDBColumnsBind(ClientContext &context, TableFunctionBindInput &input,
-                                                  std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
-	names.emplace_back("database_name");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("database_oid");
-	return_types.emplace_back(LogicalType::BIGINT);
-
-	names.emplace_back("schema_name");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("schema_oid");
-	return_types.emplace_back(LogicalType::BIGINT);
-
-	names.emplace_back("table_name");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("table_oid");
-	return_types.emplace_back(LogicalType::BIGINT);
-
-	names.emplace_back("column_name");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("column_index");
-	return_types.emplace_back(LogicalType::INTEGER);
-
-	names.emplace_back("comment");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("internal");
-	return_types.emplace_back(LogicalType::BOOLEAN);
-
-	names.emplace_back("column_default");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("is_nullable");
-	return_types.emplace_back(LogicalType::BOOLEAN);
-
-	names.emplace_back("data_type");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("data_type_id");
-	return_types.emplace_back(LogicalType::BIGINT);
-
-	names.emplace_back("character_maximum_length");
-	return_types.emplace_back(LogicalType::INTEGER);
-
-	names.emplace_back("numeric_precision");
-	return_types.emplace_back(LogicalType::INTEGER);
-
-	names.emplace_back("numeric_precision_radix");
-	return_types.emplace_back(LogicalType::INTEGER);
-
-	names.emplace_back("numeric_scale");
-	return_types.emplace_back(LogicalType::INTEGER);
-
-	names.emplace_back("tags");
-	return_types.emplace_back(LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR));
-
-	names.emplace_back("is_generated");
-	return_types.emplace_back(LogicalType::BOOLEAN);
-
-	names.emplace_back("generation_expression");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	auto result = std::make_unique<DuckDBSystemIncludeHiddenBindData>();
-	result->include_hidden = DuckDBSystemIncludeHiddenBindData::ReadParameter(input);
-	return std::move(result);
-}
-
-static std::unique_ptr<GlobalTableFunctionState> DuckDBColumnsInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = std::make_unique<DuckDBColumnsData>();
-
-	// scan all the schemas for tables and views and collect them
-	auto &bind_data = input.bind_data->Cast<DuckDBSystemIncludeHiddenBindData>();
-	CatalogEntryRetriever retriever(NoCheck, context);
-	auto schemas = Catalog::GetAllSchemas(retriever, bind_data.include_hidden, bind_data.DatabaseFilter(context));
-	for (auto &schema : schemas) {
-		Catalog::ScanListedEntries(retriever, schema.get(), CatalogType::TABLE_ENTRY, [&](CatalogEntry &entry) {
-			result->entries.push_back(DuckDBColumnsData::ListedRelation {schema, entry});
-		});
-	}
-	return std::move(result);
-}
-
-class ColumnHelper {
+class ListedColumns {
 public:
-	static std::unique_ptr<ColumnHelper> Create(ClientContext &context, SchemaCatalogEntry &schema, CatalogEntry &entry);
-
-	virtual ~ColumnHelper() {
+	explicit ListedColumns(std::vector<ListedEntry<StandardEntry>> relations) : relations(std::move(relations)) {
 	}
 
-	virtual StandardEntry &Entry() = 0;
-	virtual idx_t NumColumns() = 0;
-	virtual Value ColumnName(idx_t col) = 0;
-	virtual const LogicalType &ColumnType(idx_t col) = 0;
-	virtual const Value ColumnDefault(idx_t col) = 0;
-	virtual bool IsNullable(idx_t col) = 0;
-	virtual const Value ColumnComment(idx_t col) = 0;
-	virtual const Value ColumnTags(idx_t col) = 0;
-	virtual bool IsGenerated(idx_t col) = 0;
-	virtual const Value GenerationExpression(idx_t col) = 0;
-
-	void WriteColumns(idx_t start_col, idx_t end_col, DataChunk &output);
-
-	optional_ptr<SchemaCatalogEntry> listed_schema;
-};
-
-class TableColumnHelper : public ColumnHelper {
-public:
-	explicit TableColumnHelper(TableCatalogEntry &entry) : entry(entry) {
-		for (auto &constraint : entry.GetConstraints()) {
-			if (constraint->type == ConstraintType::NOT_NULL) {
-				auto &not_null = constraint->Cast<NotNullConstraint>();
-				not_null_cols.insert(not_null.index.index);
+	const ListedColumn *Next(ClientContext &context) {
+		for (; relation < relations.size(); relation++, column = 0) {
+			if (column == 0) {
+				Open(context, relations[relation].entry);
+			}
+			if (column < column_count) {
+				return &Describe(column++);
 			}
 		}
+		return nullptr;
 	}
-
-	StandardEntry &Entry() override {
-		return entry;
-	}
-	idx_t NumColumns() override {
-		return entry.GetColumns().LogicalColumnCount();
-	}
-	Value ColumnName(idx_t col) override {
-		return Value(entry.GetColumn(LogicalIndex(col)).Name());
-	}
-	const LogicalType &ColumnType(idx_t col) override {
-		return entry.GetColumn(LogicalIndex(col)).Type();
-	}
-	const Value ColumnDefault(idx_t col) override {
-		auto &column = entry.GetColumn(LogicalIndex(col));
-		if (column.Generated()) {
-			return Value(column.GeneratedExpression().ToString());
-		} else if (column.HasDefaultValue()) {
-			return Value(column.DefaultValue().ToString());
-		}
-		return Value();
-	}
-	bool IsNullable(idx_t col) override {
-		return !not_null_cols.contains(col);
-	}
-	const Value ColumnComment(idx_t col) override {
-		return entry.GetColumn(LogicalIndex(col)).Comment();
-	}
-	const Value ColumnTags(idx_t col) override {
-		return Value::MAP(entry.GetColumn(LogicalIndex(col)).Tags());
-	}
-	bool IsGenerated(idx_t col) override {
-		return entry.GetColumn(LogicalIndex(col)).Generated();
-	}
-	const Value GenerationExpression(idx_t col) override {
-		auto &column = entry.GetColumn(LogicalIndex(col));
-		if (!column.Generated()) {
-			return Value();
-		}
-		return Value(column.GeneratedExpression().ToString());
+	double Progress() const {
+		return relations.empty() ? 100.0
+		                         : 100.0 * static_cast<double>(relation) / static_cast<double>(relations.size());
 	}
 
 private:
-	TableCatalogEntry &entry;
-	irs::containers::FlatHashSet<idx_t> not_null_cols;
-};
-
-class ViewColumnHelper : public ColumnHelper {
-public:
-	explicit ViewColumnHelper(ClientContext &context, ViewCatalogEntry &entry) : entry(entry) {
-		try {
-			// try to bind the view if it is not yet bound
-			entry.BindView(context);
-		} catch (std::exception &ex) {
-		}
-		auto view_columns = entry.GetColumnInfo();
-		if (view_columns) {
-			column_names = view_columns->names;
-			types = view_columns->types;
-			// an explicit alias list names the view's columns, and it is not required to be unique
-			for (idx_t i = 0; i < column_names.size() && i < entry.aliases.size(); i++) {
-				column_names[i] = entry.aliases[i];
-			}
-			QueryResult::DeduplicateColumns(column_names);
-			bound_view = true;
-		} else {
-			// view is not bound - emit a single placeholder column
-			types.push_back(LogicalTypeId::INVALID);
-		}
-	}
-
-	StandardEntry &Entry() override {
-		return entry;
-	}
-	idx_t NumColumns() override {
-		return types.size();
-	}
-	Value ColumnName(idx_t col) override {
-		if (types[0].id() == LogicalTypeId::INVALID) {
-			return Value();
-		}
-		return Value(column_names[col]);
-	}
-	const LogicalType &ColumnType(idx_t col) override {
-		return types[col];
-	}
-	const Value ColumnDefault(idx_t col) override {
-		return Value();
-	}
-	bool IsNullable(idx_t col) override {
-		return true;
-	}
-	const Value ColumnComment(idx_t col) override {
-		return bound_view ? entry.GetColumnComment(col) : Value();
-	}
-	const Value ColumnTags(idx_t col) override {
-		InsertionOrderPreservingMap<std::string> empty;
-		return Value::MAP(empty);
-	}
-	bool IsGenerated(idx_t col) override {
-		return false;
-	}
-	const Value GenerationExpression(idx_t col) override {
-		return Value();
-	}
-
-private:
-	ViewCatalogEntry &entry;
-	std::vector<Identifier> column_names;
-	std::vector<LogicalType> types;
-	bool bound_view = false;
-};
-
-std::unique_ptr<ColumnHelper> ColumnHelper::Create(ClientContext &context, SchemaCatalogEntry &schema, CatalogEntry &entry) {
-	std::unique_ptr<ColumnHelper> result;
-	switch (entry.type) {
-	case CatalogType::TABLE_ENTRY:
-		result = std::make_unique<TableColumnHelper>(entry.Cast<TableCatalogEntry>());
-		break;
-	case CatalogType::VIEW_ENTRY:
-		result = std::make_unique<ViewColumnHelper>(context, entry.Cast<ViewCatalogEntry>());
-		break;
-	default:
-		throw NotImplementedException({{"catalog_type", std::string(CatalogTypeToString(entry.type))}},
-		                              "Unsupported catalog type for sdb_columns");
-	}
-	result->listed_schema = schema;
-	return result;
-}
-
-void ColumnHelper::WriteColumns(idx_t start_col, idx_t end_col, DataChunk &output) {
-	// database_name, VARCHAR
-	auto &database_name = output.data[0];
-	// database_oid, BIGINT
-	auto &database_oid = output.data[1];
-	// schema_name, VARCHAR
-	auto &schema_name = output.data[2];
-	// schema_oid, BIGINT
-	auto &schema_oid = output.data[3];
-	// table_name, VARCHAR
-	auto &table_name = output.data[4];
-	// table_oid, BIGINT
-	auto &table_oid = output.data[5];
-	// column_name, VARCHAR
-	auto &column_name = output.data[6];
-	// column_index, INTEGER
-	auto &column_index = output.data[7];
-	// comment, VARCHAR
-	auto &comment = output.data[8];
-	// internal, BOOLEAN
-	auto &internal = output.data[9];
-	// column_default, VARCHAR
-	auto &column_default = output.data[10];
-	// is_nullable, BOOLEAN
-	auto &is_nullable = output.data[11];
-	// data_type, VARCHAR
-	auto &data_type = output.data[12];
-	// data_type_id, BIGINT
-	auto &data_type_id = output.data[13];
-	// character_maximum_length, INTEGER
-	auto &character_maximum_length = output.data[14];
-	// numeric_precision, INTEGER
-	auto &numeric_precision_col = output.data[15];
-	// numeric_precision_radix, INTEGER
-	auto &numeric_precision_radix_col = output.data[16];
-	// numeric_scale, INTEGER
-	auto &numeric_scale_col = output.data[17];
-	// tags, MAP(VARCHAR, VARCHAR)
-	auto &tags = output.data[18];
-	// is_generated, BOOLEAN
-	auto &is_generated = output.data[19];
-	// generation_expression, VARCHAR
-	auto &generation_expression = output.data[20];
-
-	for (idx_t i = start_col; i < end_col; i++) {
-		auto &entry = Entry();
-
-		database_name.Append(Value(listed_schema->ParentCatalog().GetName()));
-		database_oid.Append(Value::BIGINT(NumericCast<int64_t>(listed_schema->ParentCatalog().GetOid())));
-		schema_name.Append(Value(listed_schema->name));
-		schema_oid.Append(Value::BIGINT(NumericCast<int64_t>(listed_schema->oid)));
-		table_name.Append(Value(entry.name));
-		table_oid.Append(Value::BIGINT(NumericCast<int64_t>(entry.oid)));
-		column_name.Append(ColumnName(i));
-		column_index.Append(Value::INTEGER(UnsafeNumericCast<int32_t>(i + 1)));
-		comment.Append(ColumnComment(i));
-		internal.Append(Value::BOOLEAN(entry.internal));
-		column_default.Append(ColumnDefault(i));
-		is_nullable.Append(Value::BOOLEAN(IsNullable(i)));
-		const LogicalType &type = ColumnType(i);
-		data_type.Append(type.id() == LogicalTypeId::INVALID ? Value() : Value(type.ToString()));
-		data_type_id.Append(type.id() == LogicalTypeId::INVALID ? Value() : Value::BIGINT(int(type.id())));
-		// FIXME: need check constraints in place to set this correctly for VARCHAR
-		character_maximum_length.Append(Value());
-
-		Value numeric_precision, numeric_scale, numeric_precision_radix;
-		switch (type.id()) {
-		case LogicalTypeId::DECIMAL:
-			numeric_precision = Value::INTEGER(DecimalType::GetWidth(type));
-			numeric_scale = Value::INTEGER(DecimalType::GetScale(type));
-			numeric_precision_radix = Value::INTEGER(10);
-			break;
-		case LogicalTypeId::HUGEINT:
-			numeric_precision = Value::INTEGER(128);
-			numeric_scale = Value::INTEGER(0);
-			numeric_precision_radix = Value::INTEGER(2);
-			break;
-		case LogicalTypeId::BIGINT:
-			numeric_precision = Value::INTEGER(64);
-			numeric_scale = Value::INTEGER(0);
-			numeric_precision_radix = Value::INTEGER(2);
-			break;
-		case LogicalTypeId::INTEGER:
-			numeric_precision = Value::INTEGER(32);
-			numeric_scale = Value::INTEGER(0);
-			numeric_precision_radix = Value::INTEGER(2);
-			break;
-		case LogicalTypeId::SMALLINT:
-			numeric_precision = Value::INTEGER(16);
-			numeric_scale = Value::INTEGER(0);
-			numeric_precision_radix = Value::INTEGER(2);
-			break;
-		case LogicalTypeId::TINYINT:
-			numeric_precision = Value::INTEGER(8);
-			numeric_scale = Value::INTEGER(0);
-			numeric_precision_radix = Value::INTEGER(2);
-			break;
-		case LogicalTypeId::FLOAT:
-			numeric_precision = Value::INTEGER(24);
-			numeric_scale = Value::INTEGER(0);
-			numeric_precision_radix = Value::INTEGER(2);
-			break;
-		case LogicalTypeId::DOUBLE:
-			numeric_precision = Value::INTEGER(53);
-			numeric_scale = Value::INTEGER(0);
-			numeric_precision_radix = Value::INTEGER(2);
-			break;
+	void Open(ClientContext &context, StandardEntry &entry) {
+		switch (entry.type) {
+		case CatalogType::TABLE_ENTRY:
+			return OpenTable(entry.Cast<TableCatalogEntry>());
+		case CatalogType::VIEW_ENTRY:
+			return OpenView(context, entry.Cast<ViewCatalogEntry>());
 		default:
-			numeric_precision = Value();
-			numeric_scale = Value();
-			numeric_precision_radix = Value();
-			break;
-		}
-
-		numeric_precision_col.Append(numeric_precision);
-		numeric_precision_radix_col.Append(numeric_precision_radix);
-		numeric_scale_col.Append(numeric_scale);
-		tags.Append(ColumnTags(i));
-		is_generated.Append(Value::BOOLEAN(IsGenerated(i)));
-		generation_expression.Append(GenerationExpression(i));
-	}
-}
-
-static void DuckDBColumnsFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
-	auto &data = data_p.global_state->Cast<DuckDBColumnsData>();
-	if (data.offset >= data.entries.size()) {
-		// finished returning values
-		return;
-	}
-
-	// We need to track the offset of the relation we're writing as well as the last column
-	// we wrote from that relation (if any); it's possible that we can fill up the output
-	// with a partial list of columns from a relation and will need to pick up processing the
-	// next chunk at the same spot.
-	idx_t next = data.offset;
-	idx_t column_offset = data.column_offset;
-	idx_t index = 0;
-	while (next < data.entries.size() && index < STANDARD_VECTOR_SIZE) {
-		auto column_helper = ColumnHelper::Create(context, data.entries[next].schema, data.entries[next].entry);
-		idx_t columns = column_helper->NumColumns();
-
-		// Check to see if we are going to exceed the maximum index for a DataChunk
-		if (index + (columns - column_offset) > STANDARD_VECTOR_SIZE) {
-			idx_t column_limit = column_offset + (STANDARD_VECTOR_SIZE - index);
-			column_helper->WriteColumns(column_offset, column_limit, output);
-
-			// Make the current column limit the column offset when we process the next chunk
-			column_offset = column_limit;
-			break;
-		} else {
-			// Otherwise, write all of the columns from the current relation and
-			// then move on to the next one.
-			column_helper->WriteColumns(column_offset, columns, output);
-			index += columns - column_offset;
-			next++;
-			column_offset = 0;
+			throw NotImplementedException({{"catalog_type", std::string(CatalogTypeToString(entry.type))}},
+			                              "Unsupported catalog type for sdb_columns");
 		}
 	}
-	// WriteColumns appends to the child vectors - record the resulting cardinality on the chunk
-	data.offset.store(next, std::memory_order_relaxed);
-	data.column_offset = column_offset;
+
+	void OpenTable(TableCatalogEntry &table) {
+		column_count = table.GetColumns().LogicalColumnCount();
+		not_null_columns.clear();
+		for (auto &constraint : table.GetConstraints()) {
+			if (constraint->type == ConstraintType::NOT_NULL) {
+				not_null_columns.insert(constraint->Cast<NotNullConstraint>().index.index);
+			}
+		}
+	}
+
+	void OpenView(ClientContext &context, ViewCatalogEntry &view) {
+		try {
+			view.BindView(context);
+		} catch (const std::exception &) {
+		}
+		view_columns = view.GetColumnInfo();
+		if (!view_columns) {
+			column_count = 1;
+			return;
+		}
+		view_names = view_columns->names;
+		std::copy_n(view.aliases.begin(), std::min(view.aliases.size(), view_names.size()), view_names.begin());
+		QueryResult::DeduplicateColumns(view_names);
+		column_count = view_columns->types.size();
+	}
+
+	const ListedColumn &Describe(idx_t index) {
+		auto &[schema, entry] = relations[relation];
+		if (entry.type == CatalogType::VIEW_ENTRY) {
+			return row.emplace(schema, entry, index, view_columns ? &view_names[index] : nullptr,
+			                   view_columns ? &view_columns->types[index] : nullptr, nullptr, true);
+		}
+		auto &definition = entry.Cast<TableCatalogEntry>().GetColumn(LogicalIndex(index));
+		return row.emplace(schema, entry, index, &definition.Name(), &definition.Type(), &definition,
+		                   !not_null_columns.contains(index));
+	}
+
+	std::vector<ListedEntry<StandardEntry>> relations;
+	idx_t relation = 0;
+	idx_t column = 0;
+	idx_t column_count = 0;
+	irs::containers::FlatHashSet<idx_t> not_null_columns;
+	std::shared_ptr<ViewColumnInfo> view_columns;
+	std::vector<Identifier> view_names;
+	std::optional<ListedColumn> row;
+};
+
+struct NumericTypeInfo {
+	std::optional<int32_t> precision;
+	std::optional<int32_t> radix;
+	std::optional<int32_t> scale;
+};
+
+NumericTypeInfo DescribeNumericType(const LogicalType *type) {
+	switch (type ? type->id() : LogicalTypeId::INVALID) {
+	case LogicalTypeId::DECIMAL:
+		return {DecimalType::GetWidth(*type), 10, DecimalType::GetScale(*type)};
+	case LogicalTypeId::HUGEINT:
+		return {128, 2, 0};
+	case LogicalTypeId::BIGINT:
+		return {64, 2, 0};
+	case LogicalTypeId::INTEGER:
+		return {32, 2, 0};
+	case LogicalTypeId::SMALLINT:
+		return {16, 2, 0};
+	case LogicalTypeId::TINYINT:
+		return {8, 2, 0};
+	case LogicalTypeId::FLOAT:
+		return {24, 2, 0};
+	case LogicalTypeId::DOUBLE:
+		return {53, 2, 0};
+	default:
+		return {};
+	}
 }
 
-static double DuckDBColumnsProgress(ClientContext &context, const FunctionData *bind_data,
-                                    const GlobalTableFunctionState *global_state) {
-	auto &data = global_state->Cast<DuckDBColumnsData>();
-	if (data.entries.empty()) {
-		return 100.0;
+std::optional<std::string> ListColumnComment(const ListedColumn &column) {
+	Value comment;
+	if (column.definition) {
+		comment = column.definition->Comment();
+	} else if (column.type) {
+		comment = column.entry.Cast<ViewCatalogEntry>().GetColumnComment(column.index);
 	}
-	return 100.0 * static_cast<double>(data.offset) / static_cast<double>(data.entries.size());
+	return comment.IsNull() ? std::nullopt : std::optional {StringValue::Get(comment)};
 }
+
+std::optional<std::string> ListColumnDefault(const ListedColumn &column) {
+	if (!column.definition) {
+		return std::nullopt;
+	}
+	if (column.definition->Generated()) {
+		return column.definition->GeneratedExpression().ToString();
+	}
+	return column.definition->HasDefaultValue() ? std::optional {column.definition->DefaultValue().ToString()}
+	                                            : std::nullopt;
+}
+
+const InsertionOrderPreservingMap<std::string> &ListColumnTags(const ListedColumn &column) {
+	static const InsertionOrderPreservingMap<std::string> NONE;
+	return column.definition ? column.definition->Tags() : NONE;
+}
+
+bool IsGeneratedColumn(const ListedColumn &column) {
+	return column.definition && column.definition->Generated();
+}
+
+constexpr std::tuple COLUMN_COLUMNS {
+    Col {"database_name", listed::DATABASE_NAME},
+    Col {"database_oid", listed::DATABASE_OID},
+    Col {"schema_name", listed::SCHEMA_NAME},
+    Col {"schema_oid", listed::SCHEMA_OID},
+    Col {"table_name", listed::NAME},
+    Col {"table_oid", listed::OID},
+    Col {"column_name", [](auto &row) { return row.name ? &row.name->GetIdentifierName() : nullptr; }},
+    Col {"column_index", [](auto &row) { return UnsafeNumericCast<int32_t>(row.index + 1); }},
+    Col {"comment", ListColumnComment},
+    Col {"internal", listed::INTERNAL},
+    Col {"column_default", ListColumnDefault},
+    Col {"is_nullable", &ListedColumn::is_nullable},
+    Col {"data_type", [](auto &row) { return row.type ? std::optional {row.type->ToString()} : std::nullopt; }},
+    Col {"data_type_id",
+         [](auto &row) { return row.type ? std::optional {static_cast<int64_t>(row.type->id())} : std::nullopt; }},
+    Col {"character_maximum_length", [](auto &) { return std::optional<int32_t> {}; }},
+    Col {"numeric_precision", [](auto &row) { return DescribeNumericType(row.type).precision; }},
+    Col {"numeric_precision_radix", [](auto &row) { return DescribeNumericType(row.type).radix; }},
+    Col {"numeric_scale", [](auto &row) { return DescribeNumericType(row.type).scale; }},
+    Col {"tags", ListColumnTags},
+    Col {"is_generated", IsGeneratedColumn},
+    Col {"generation_expression",
+         [](auto &row) {
+	         return IsGeneratedColumn(row) ? std::optional {row.definition->GeneratedExpression().ToString()}
+	                                       : std::nullopt;
+         }},
+};
+
+ListedColumns ListColumns(ClientContext &context, TableFunctionInitInput &input) {
+	std::vector<ListedEntry<StandardEntry>> relations;
+	for (SchemaCatalogEntry &schema :
+	     ListedSchemas(context, input, {CatalogType::TABLE_ENTRY, CatalogType::VIEW_ENTRY})) {
+		Catalog::ScanListedEntries(
+		    CatalogEntryRetriever(NoCheck, context), schema, CatalogType::TABLE_ENTRY,
+		    [&](CatalogEntry &entry) { relations.emplace_back(schema, entry.Cast<StandardEntry>()); });
+	}
+	return ListedColumns(std::move(relations));
+}
+
+} // namespace
 
 void DuckDBColumnsFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction columns(Identifier("sdb_columns"), {}, DuckDBColumnsFunction, DuckDBColumnsBind,
-	                      DuckDBColumnsInit);
-	columns.table_scan_progress = DuckDBColumnsProgress;
-	columns.pushdown_complex_filter = DuckDBSystemIncludeHiddenBindData::PushdownDatabaseFilters;
-	columns.GetSignature().AddKeywordOnly("include_hidden", LogicalType::BOOLEAN, Value::BOOLEAN(false));
-	columns.required_capability = RoleCapability::Superuser;
-	set.AddFunction(columns);
+	set.AddFunction(CatalogListing<COLUMN_COLUMNS, ListColumns>("sdb_columns"));
 }
 
 } // namespace duckdb

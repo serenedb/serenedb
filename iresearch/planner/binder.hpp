@@ -596,7 +596,7 @@ public:
 	std::unique_ptr<LogicalOperator> UnionOperators(std::vector<std::unique_ptr<LogicalOperator>> nodes, idx_t column_count = 1,
 	                                           TableIndex table_index = TableIndex());
 
-	void SetSearchPath(const Catalog &catalog, const Identifier &schema);
+	void SetSearchPath(const SchemaCatalogEntry &schema);
 	void SetBodySearchPath(const Catalog &catalog, const Identifier &schema, bool as_owner);
 	static bool BindsBodiesAsOwner(const Catalog &catalog);
 

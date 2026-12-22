@@ -15,6 +15,12 @@ void string_t::ThrowTooLarge(idx_t size) {
 	                          MAX_STRING_SIZE);
 }
 
+string_t string_t::CopyInlined(const char *data, uint32_t len) {
+	string_t result(len);
+	memcpy(result.value.inlined.inlined, data, len);
+	return result;
+}
+
 void string_t::Verify() const {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();

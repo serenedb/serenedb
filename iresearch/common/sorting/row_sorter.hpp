@@ -61,7 +61,6 @@ class RowSorter {
 
   std::vector<KeyRange> Ranges() const;
 
-  size_t Rows() const { return _rows.load(std::memory_order_relaxed); }
   size_t SortedRows() const {
     return _sorted_rows.load(std::memory_order_relaxed);
   }
@@ -126,7 +125,6 @@ class RowSorter {
   const bool _can_spill;
   const bool _always_spills;
   std::unique_ptr<duckdb::TemporaryMemoryState> _memory;
-  std::atomic<size_t> _rows{0};
   std::atomic<size_t> _sorted_rows{0};
   std::atomic<size_t> _sorted_bytes{0};
   std::atomic<size_t> _collecting{0};

@@ -35,8 +35,6 @@ public:
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const final;
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const final;
 	SinkFinalizeType Finalize(ClientContext &client, OperatorSinkFinalizeInput &finalize) const final;
-	ProgressData GetSinkProgress(ClientContext &context, GlobalSinkState &gstate,
-	                             const ProgressData source_progress) const final;
 
 	DataChunk &ComputePayload(DataChunk &chunk, LocalSinkState &lstate) const;
 	bool TryCollect(OperatorSinkInput &input) const;
@@ -58,8 +56,7 @@ public:
 	// Non-Standard Interface
 	//===--------------------------------------------------------------------===//
 	void SortColumnData(ExecutionContext &context, hash_t hash_bin, OperatorSinkFinalizeInput &finalize) const final;
-	SourceResultType MaterializeColumnData(ExecutionContext &context, idx_t hash_bin,
-	                                       OperatorSourceInput &source) const final;
+	void MaterializeColumnData(ExecutionContext &context, idx_t hash_bin, OperatorSourceInput &source) const final;
 	HashGroupPtr GetColumnData(idx_t hash_bin, OperatorSourceInput &source) const final;
 
 	SortedGroup GetSortedGroup(idx_t hash_bin, GlobalSinkState &gstate) const final;

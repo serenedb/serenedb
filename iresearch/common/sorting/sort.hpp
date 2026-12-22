@@ -50,13 +50,6 @@ public:
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const;
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const;
 	SinkFinalizeType Finalize(ClientContext &context, OperatorSinkFinalizeInput &input) const;
-	ProgressData GetSinkProgress(ClientContext &context, GlobalSinkState &gstate,
-	                             const ProgressData source_progress) const;
-	//! The number of tuples that have been sorted so far
-	idx_t GetSortedCount(GlobalSinkState &gstate) const;
-	//! Sink progress of a sort: half of the effort is sinking, half is sorting the sunk tuples
-	static ProgressData GetSinkProgress(const ProgressData &source_progress, idx_t sorted_count, idx_t sunk_count,
-	                                    MonotonicProgress &monotonic_progress);
 
 public:
 	//===--------------------------------------------------------------------===//
@@ -75,7 +68,7 @@ public:
 	//===--------------------------------------------------------------------===//
 	// Non-Standard Interface
 	//===--------------------------------------------------------------------===//
-	SourceResultType MaterializeColumnData(ExecutionContext &context, OperatorSourceInput &input) const;
+	void MaterializeColumnData(ExecutionContext &context, OperatorSourceInput &input) const;
 	std::unique_ptr<ColumnDataCollection> GetColumnData(OperatorSourceInput &input) const;
 
 	std::vector<irs::KeyRange> GetKeyRanges(GlobalSinkState &sink) const;

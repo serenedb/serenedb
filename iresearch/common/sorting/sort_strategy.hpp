@@ -61,8 +61,6 @@ public:
 	virtual SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const = 0;
 	virtual SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const = 0;
 	virtual SinkFinalizeType Finalize(ClientContext &client, OperatorSinkFinalizeInput &finalize) const = 0;
-	virtual ProgressData GetSinkProgress(ClientContext &context, GlobalSinkState &gstate,
-	                                     const ProgressData source_progress) const;
 	virtual void Synchronize(ClientContext &client, const GlobalSinkState &source, GlobalSinkState &target) const;
 
 public:
@@ -79,8 +77,7 @@ public:
 	//===--------------------------------------------------------------------===//
 	virtual void SortColumnData(ExecutionContext &context, hash_t hash_bin, OperatorSinkFinalizeInput &finalize) const;
 
-	virtual SourceResultType MaterializeColumnData(ExecutionContext &context, idx_t hash_bin,
-	                                               OperatorSourceInput &source) const = 0;
+	virtual void MaterializeColumnData(ExecutionContext &context, idx_t hash_bin, OperatorSourceInput &source) const;
 	virtual HashGroupPtr GetColumnData(idx_t hash_bin, OperatorSourceInput &source) const = 0;
 	virtual std::vector<idx_t> GetPartitionBegins(idx_t hash_bin, OperatorSourceInput &source) const;
 

@@ -41,14 +41,11 @@ public:
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &sink) const final;
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &combine) const final;
 	SinkFinalizeType Finalize(ClientContext &client, OperatorSinkFinalizeInput &finalize) const final;
-	ProgressData GetSinkProgress(ClientContext &client, GlobalSinkState &gstate,
-	                             const ProgressData source_progress) const final;
 
 	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &client, GlobalSinkState &sink) const final;
 
 	void SortColumnData(ExecutionContext &context, hash_t hash_bin, OperatorSinkFinalizeInput &finalize) const final;
-	SourceResultType MaterializeColumnData(ExecutionContext &context, idx_t hash_bin,
-	                                       OperatorSourceInput &source) const final;
+	void MaterializeColumnData(ExecutionContext &context, idx_t hash_bin, OperatorSourceInput &source) const final;
 	HashGroupPtr GetColumnData(idx_t hash_bin, OperatorSourceInput &source) const final;
 	std::vector<idx_t> GetPartitionBegins(idx_t hash_bin, OperatorSourceInput &source) const final;
 	const ChunkRows &GetHashGroups(GlobalSourceState &gstate) const final;

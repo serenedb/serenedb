@@ -27,8 +27,6 @@ public:
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
 	SinkFinalizeType Finalize(ClientContext &client, OperatorSinkFinalizeInput &finalize) const override;
-	ProgressData GetSinkProgress(ClientContext &context, GlobalSinkState &gstate,
-	                             const ProgressData source_progress) const override;
 	void Synchronize(ClientContext &client, const GlobalSinkState &source, GlobalSinkState &target) const override;
 
 public:
@@ -43,8 +41,7 @@ public:
 	//===--------------------------------------------------------------------===//
 	void SortColumnData(ExecutionContext &context, hash_t hash_bin, OperatorSinkFinalizeInput &finalize) const override;
 	const ChunkRows &GetHashGroups(GlobalSourceState &global_state) const override;
-	SourceResultType MaterializeColumnData(ExecutionContext &context, idx_t hash_bin,
-	                                       OperatorSourceInput &source) const override;
+	void MaterializeColumnData(ExecutionContext &context, idx_t hash_bin, OperatorSourceInput &source) const override;
 	HashGroupPtr GetColumnData(idx_t hash_bin, OperatorSourceInput &source) const override;
 	SortedGroup GetSortedGroup(idx_t hash_bin, GlobalSinkState &gstate) const override;
 

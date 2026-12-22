@@ -197,20 +197,6 @@ void PartitionedSort::Synchronize(ClientContext &client, const GlobalSinkState &
 }
 
 //===--------------------------------------------------------------------===//
-// GetSinkProgress
-//===--------------------------------------------------------------------===//
-ProgressData PartitionedSort::GetSinkProgress(ClientContext &context, GlobalSinkState &gstate,
-                                              const ProgressData source_progress) const {
-	auto &gsink = gstate.Cast<PartitionedSortGlobalSinkState>();
-	auto progress = source_progress;
-	absl::MutexLock sinks_guard(gsink.lock);
-	for (auto &strategy_sink : gsink.strategy_sinks) {
-		progress.Add(child_strategy->GetSinkProgress(context, *strategy_sink.second, progress));
-	}
-	return progress;
-}
-
-//===--------------------------------------------------------------------===//
 // PartitionedSortGlobalSourceState
 //===--------------------------------------------------------------------===//
 class PartitionedSortGlobalSourceState : public GlobalSourceState {
@@ -276,13 +262,13 @@ const PartitionedSort::ChunkRows &PartitionedSort::GetHashGroups(GlobalSourceSta
 //===--------------------------------------------------------------------===//
 // MaterializeColumnData
 //===--------------------------------------------------------------------===//
-SourceResultType PartitionedSort::MaterializeColumnData(ExecutionContext &execution, idx_t hash_bin,
-                                                        OperatorSourceInput &source) const {
+void PartitionedSort::MaterializeColumnData(ExecutionContext &execution, idx_t hash_bin,
+                                            OperatorSourceInput &source) const {
 	auto &gsource = source.global_state.Cast<PartitionedSortGlobalSourceState>();
 	auto &child_strategy = gsource.gsink.child_strategy;
 
 	OperatorSourceInput child_source {*gsource.child_sources[hash_bin], source.local_state, source.interrupt_state};
-	return child_strategy.MaterializeColumnData(execution, 0, child_source);
+	child_strategy.MaterializeColumnData(execution, 0, child_source);
 }
 
 //===--------------------------------------------------------------------===//

@@ -149,7 +149,6 @@ bool RowSorter::HasRoomFor(size_t thread_bytes) {
 
 void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
   local.unit->Append(rows);
-  _rows.fetch_add(rows.size(), std::memory_order_relaxed);
   if (local.unit->Bytes() >= UnitBytes(local.unit->IsWide())) {
     AddPiece(local, local.unit->Sort());
   }

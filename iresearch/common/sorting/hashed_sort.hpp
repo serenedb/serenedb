@@ -52,8 +52,7 @@ public:
 	//===--------------------------------------------------------------------===//
 	void SortColumnData(ExecutionContext &context, hash_t hash_bin, OperatorSinkFinalizeInput &finalize) const final;
 
-	SourceResultType MaterializeColumnData(ExecutionContext &context, idx_t hash_bin,
-	                                       OperatorSourceInput &source) const final;
+	void MaterializeColumnData(ExecutionContext &context, idx_t hash_bin, OperatorSourceInput &source) const final;
 	HashGroupPtr GetColumnData(idx_t hash_bin, OperatorSourceInput &source) const final;
 	std::vector<idx_t> GetPartitionBegins(idx_t hash_bin, OperatorSourceInput &source) const final;
 

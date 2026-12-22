@@ -253,12 +253,6 @@ SinkFinalizeType ClusteredSort::Finalize(ClientContext &client, OperatorSinkFina
 	return gstate.ChosenSort().Finalize(client, chosen);
 }
 
-ProgressData ClusteredSort::GetSinkProgress(ClientContext &client, GlobalSinkState &gstate_p,
-                                            const ProgressData source_progress) const {
-	const auto &gstate = gstate_p.Cast<ClusteredSortGlobalSinkState>();
-	return gstate.ChosenSort().GetSinkProgress(client, gstate.ChosenState(), source_progress);
-}
-
 std::unique_ptr<GlobalSourceState> ClusteredSort::GetGlobalSourceState(ClientContext &client,
                                                                        GlobalSinkState &sink) const {
 	const auto &gstate = sink.Cast<ClusteredSortGlobalSinkState>();
@@ -274,11 +268,11 @@ void ClusteredSort::SortColumnData(ExecutionContext &context, const hash_t hash_
 	gstate.ChosenSort().SortColumnData(context, hash_bin, chosen);
 }
 
-SourceResultType ClusteredSort::MaterializeColumnData(ExecutionContext &context, const idx_t hash_bin,
-                                                      OperatorSourceInput &source) const {
+void ClusteredSort::MaterializeColumnData(ExecutionContext &context, const idx_t hash_bin,
+                                          OperatorSourceInput &source) const {
 	auto &gsource = source.global_state.Cast<ClusteredSortGlobalSourceState>();
 	OperatorSourceInput chosen {*gsource.state, source.local_state, source.interrupt_state};
-	return gsource.sort.MaterializeColumnData(context, hash_bin, chosen);
+	gsource.sort.MaterializeColumnData(context, hash_bin, chosen);
 }
 
 ClusteredSort::HashGroupPtr ClusteredSort::GetColumnData(const idx_t hash_bin, OperatorSourceInput &source) const {

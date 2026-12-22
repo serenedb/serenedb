@@ -53,10 +53,6 @@ SortStrategy::SortStrategy(const Types &input_types) : payload_types(input_types
 	}
 }
 
-ProgressData SortStrategy::GetSinkProgress(ClientContext &, GlobalSinkState &, const ProgressData source_progress) const {
-	return source_progress;
-}
-
 void SortStrategy::Synchronize(ClientContext &client, const GlobalSinkState &source, GlobalSinkState &target) const {
 }
 
@@ -64,6 +60,9 @@ void SortStrategy::SortColumnData(ExecutionContext &context, hash_t hash_bin,
                                   OperatorSinkFinalizeInput &finalize) const {
 	//	Nothing to sort
 	return;
+}
+
+void SortStrategy::MaterializeColumnData(ExecutionContext &, idx_t, OperatorSourceInput &) const {
 }
 
 SortStrategy::SortedGroup SortStrategy::GetSortedGroup(idx_t, GlobalSinkState &) const {

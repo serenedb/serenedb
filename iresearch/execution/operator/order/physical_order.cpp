@@ -42,11 +42,6 @@ SinkFinalizeType PhysicalOrder::Finalize(Pipeline &, Event &, ClientContext &con
 	return sort.Finalize(context, input);
 }
 
-ProgressData PhysicalOrder::GetSinkProgress(ClientContext &context, GlobalSinkState &gstate,
-                                            const ProgressData source_progress) const {
-	return sort.GetSinkProgress(context, gstate, source_progress);
-}
-
 //===--------------------------------------------------------------------===//
 // Source
 //===--------------------------------------------------------------------===//

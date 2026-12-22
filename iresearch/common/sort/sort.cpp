@@ -40,8 +40,6 @@ public:
 
 	irs::RowSorter sorter;
 	std::optional<SortKeyBoundary> boundary;
-	//! Keeps the sink progress monotonic
-	MonotonicProgress sink_progress;
 };
 
 class SortLocalSinkState : public LocalSinkState {
@@ -135,45 +133,10 @@ SinkCombineResultType Sort::Combine(ExecutionContext &, OperatorSinkCombineInput
 
 SinkFinalizeType Sort::Finalize(ClientContext &context, OperatorSinkFinalizeInput &input) const {
 	auto &gstate = input.global_state.Cast<SortGlobalSinkState>();
-	if (gstate.sorter.Rows() == 0) {
+	if (gstate.sorter.SortedRows() == 0) {
 		return SinkFinalizeType::NO_OUTPUT_POSSIBLE;
 	}
 	return SinkFinalizeType::READY;
-}
-
-ProgressData Sort::GetSinkProgress(ClientContext &, GlobalSinkState &gstate_p,
-                                   const ProgressData source_progress) const {
-	if (top) {
-		return source_progress;
-	}
-	auto &gstate = gstate_p.Cast<SortGlobalSinkState>();
-	return GetSinkProgress(source_progress, gstate.sorter.SortedRows(), gstate.sorter.Rows(), gstate.sink_progress);
-}
-
-idx_t Sort::GetSortedCount(GlobalSinkState &gstate) const {
-	return gstate.Cast<SortGlobalSinkState>().sorter.SortedRows();
-}
-
-ProgressData Sort::GetSinkProgress(const ProgressData &source_progress, idx_t sorted_count, idx_t sunk_count,
-                                   MonotonicProgress &monotonic_progress) {
-	ProgressData res;
-	res.total = source_progress.total;
-	res.invalid = source_progress.invalid;
-	if (source_progress.total <= 0) {
-		return res;
-	}
-	const auto source_fraction = MinValue<double>(source_progress.done / source_progress.total, 1.0);
-	// the total number of tuples is unknown - relate the sorted tuples to the tuples sunk so far
-	double sorted_fraction;
-	if (sunk_count == 0) {
-		// there is nothing to sort if the source finished without producing any tuples
-		sorted_fraction = source_fraction >= 1.0 ? 1.0 : 0.0;
-	} else {
-		sorted_fraction = MinValue<double>(static_cast<double>(sorted_count) / static_cast<double>(sunk_count), 1.0);
-	}
-	res.done = source_progress.total * source_fraction * (1.0 + sorted_fraction) / 2;
-	// the sorted fraction drops when tuples are sunk faster than they are sorted
-	return monotonic_progress.Update(res);
 }
 
 //===--------------------------------------------------------------------===//
@@ -182,18 +145,14 @@ ProgressData Sort::GetSinkProgress(const ProgressData &source_progress, idx_t so
 class SortGlobalSourceState : public GlobalSourceState {
 public:
 	SortGlobalSourceState(irs::RowSorter &sorter, idx_t batch_rows, irs::RowRange range)
-	    : merging(range.begin >= MinValue<idx_t>(range.end, sorter.Rows()) ? irs::RowSorter::Merging {}
-	                                                                       : sorter.StartMerge(batch_rows, range)),
-	      total_rows(merging.merge ? merging.merge->Rows() : 0), parts(merging.merge ? merging.merge->Parts() : 0),
-	      unfinished_parts(parts) {
+	    : merging(range.begin >= MinValue<idx_t>(range.end, sorter.SortedRows())
+	                  ? irs::RowSorter::Merging {}
+	                  : sorter.StartMerge(batch_rows, range)),
+	      parts(merging.merge ? merging.merge->Parts() : 0), unfinished_parts(parts) {
 	}
 
 	idx_t MaxThreads() override {
 		return MaxValue<idx_t>(MinValue<idx_t>(parts, merging.threads), 1);
-	}
-
-	bool IsFinished() const {
-		return scanned_rows.load(std::memory_order_relaxed) == total_rows;
 	}
 
 	void FinishPart() {
@@ -208,11 +167,9 @@ public:
 	}
 
 	irs::RowSorter::Merging merging;
-	const idx_t total_rows;
 	const idx_t parts;
 	std::atomic<idx_t> next_part {0};
 	std::atomic<idx_t> unfinished_parts;
-	std::atomic<idx_t> scanned_rows {0};
 
 	//! Materialized column data (optional)
 	std::unique_ptr<BatchedDataCollection> column_data;
@@ -283,26 +240,24 @@ static bool NextRows(SortGlobalSourceState &gstate, SortLocalSourceState &lstate
 SourceResultType Sort::GetData(ExecutionContext &, DataChunk &chunk, OperatorSourceInput &input) const {
 	auto &gstate = input.global_state.Cast<SortGlobalSourceState>();
 	auto &lstate = input.local_state.Cast<SortLocalSourceState>();
-	auto result = SourceResultType::HAVE_MORE_OUTPUT;
-	if (lstate.ahead) {
-		result = lstate.ahead->Next(chunk, input.interrupt_state);
-		lstate.part = lstate.ahead->Part();
-		if (result == SourceResultType::FINISHED) {
-			lstate.ahead.reset();
-			gstate.FreeRows();
-		}
-	} else if (!NextRows(gstate, lstate, chunk)) {
-		result = SourceResultType::FINISHED;
+	if (!lstate.ahead) {
+		return NextRows(gstate, lstate, chunk) ? SourceResultType::HAVE_MORE_OUTPUT : SourceResultType::FINISHED;
 	}
-	gstate.scanned_rows.fetch_add(chunk.size(), std::memory_order_relaxed);
+	const auto result = lstate.ahead->Next(chunk, input.interrupt_state);
+	lstate.part = lstate.ahead->Part();
+	gstate.unfinished_parts.store(gstate.parts - lstate.part, std::memory_order_relaxed);
+	if (result == SourceResultType::FINISHED) {
+		lstate.ahead.reset();
+		gstate.FreeRows();
+	}
 	return result;
 }
 
 ProgressData Sort::GetProgress(ClientContext &, GlobalSourceState &gstate_p) const {
 	auto &gstate = gstate_p.Cast<SortGlobalSourceState>();
 	ProgressData progress;
-	progress.done = static_cast<double>(gstate.scanned_rows.load(std::memory_order_relaxed));
-	progress.total = static_cast<double>(gstate.total_rows);
+	progress.done = static_cast<double>(gstate.parts - gstate.unfinished_parts.load(std::memory_order_relaxed));
+	progress.total = static_cast<double>(gstate.parts);
 	return progress;
 }
 
@@ -314,7 +269,7 @@ OperatorPartitionData Sort::GetPartitionData(ExecutionContext &, DataChunk &, Gl
 //===--------------------------------------------------------------------===//
 // Non-Standard Interface
 //===--------------------------------------------------------------------===//
-SourceResultType Sort::MaterializeColumnData(ExecutionContext &context, OperatorSourceInput &input) const {
+void Sort::MaterializeColumnData(ExecutionContext &context, OperatorSourceInput &input) const {
 	auto &gstate = input.global_state.Cast<SortGlobalSourceState>();
 	const auto &types = rows.OutputTypes();
 	DataChunk chunk;
@@ -336,7 +291,6 @@ SourceResultType Sort::MaterializeColumnData(ExecutionContext &context, Operator
 	} else {
 		gstate.column_data->Merge(*local_column_data);
 	}
-	return gstate.IsFinished() ? SourceResultType::FINISHED : SourceResultType::HAVE_MORE_OUTPUT;
 }
 
 std::unique_ptr<ColumnDataCollection> Sort::GetColumnData(OperatorSourceInput &input) const {

@@ -58,9 +58,6 @@ class FullSortGlobalSinkState : public GlobalSinkState {
 public:
 	FullSortGlobalSinkState(ClientContext &client, const FullSort &full_sort);
 
-	// OVER(PARTITION BY...) (hash grouping)
-	ProgressData GetSinkProgress(const ProgressData source_progress);
-
 	bool CanPrecede(const FullSortRun &lhs, const FullSortRun &rhs) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	FullSortRuns::iterator AddRun(std::unique_ptr<FullSortRun> run);
 	void ExtendRunFront(FullSortRuns::iterator run, std::string first);
@@ -87,8 +84,6 @@ public:
 
 	// Threading
 	std::atomic<idx_t> count {0};
-	//! Keeps the sink progress monotonic
-	MonotonicProgress sink_progress;
 };
 
 FullSortGlobalSinkState::FullSortGlobalSinkState(ClientContext &client, const FullSort &full_sort)
@@ -143,14 +138,6 @@ GlobalSourceState &FullSortGlobalSinkState::GetSortSource(InterruptState &interr
 	return *sort_source;
 }
 
-ProgressData FullSortGlobalSinkState::GetSinkProgress(const ProgressData source) {
-	absl::MutexLock guard(lock);
-	if (ordered) {
-		return sink_progress.Update(source);
-	}
-	return Sort::GetSinkProgress(source, full_sort.sort->GetSortedCount(*sort_global), count, sink_progress);
-}
-
 SinkFinalizeType FullSort::Finalize(ClientContext &client, OperatorSinkFinalizeInput &finalize) const {
 	auto &gsink = finalize.global_state.Cast<FullSortGlobalSinkState>();
 
@@ -195,11 +182,6 @@ void FullSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Operat
 	}
 	OperatorSinkCombineInput combine {sort_global, *sort_local, finalize.interrupt_state};
 	sort->Combine(context, combine);
-}
-
-ProgressData FullSort::GetSinkProgress(ClientContext &client, GlobalSinkState &gstate,
-                                       const ProgressData source) const {
-	return gstate.Cast<FullSortGlobalSinkState>().GetSinkProgress(source);
 }
 
 //===--------------------------------------------------------------------===//
@@ -595,6 +577,7 @@ public:
 	ClientContext &client;
 	const FullSort &full_sort;
 	SortPayload payload;
+	idx_t count = 0;
 	std::unique_ptr<FullSortRunCollector> collector;
 
 	// OVER(ORDER BY...) (only sorting)
@@ -659,7 +642,7 @@ bool FullSort::TryCollect(OperatorSinkInput &sink) const {
 		gstate.ordered = false;
 		return false;
 	}
-	gstate.count += lstate.payload.Rows().size();
+	lstate.count += lstate.payload.Rows().size();
 	return true;
 }
 
@@ -673,7 +656,7 @@ SinkResultType FullSort::Sink(ExecutionContext &context, DataChunk &input_chunk,
 	lstate.FinishRuns(gstate);
 
 	//	OVER(ORDER BY...)
-	gstate.count += input_chunk.size();
+	lstate.count += input_chunk.size();
 
 	auto &sort_local = lstate.sort_local;
 	if (!sort_local) {
@@ -690,6 +673,7 @@ SinkCombineResultType FullSort::Combine(ExecutionContext &context, OperatorSinkC
 	auto &lstate = combine.local_state.Cast<FullSortLocalSinkState>();
 
 	//	OVER(ORDER BY...)
+	gstate.count += lstate.count;
 	lstate.FinishRuns(gstate);
 	if (!lstate.sort_local) {
 		return SinkCombineResultType::FINISHED;
@@ -756,16 +740,15 @@ const FullSort::ChunkRows &FullSort::GetHashGroups(GlobalSourceState &gstate) co
 	return gsource.chunk_rows;
 }
 
-SourceResultType FullSort::MaterializeColumnData(ExecutionContext &context, idx_t hash_bin,
-                                                 OperatorSourceInput &source) const {
+void FullSort::MaterializeColumnData(ExecutionContext &context, idx_t hash_bin, OperatorSourceInput &source) const {
 	auto &gsink = source.global_state.Cast<FullSortGlobalSourceState>().gsink;
 	if (gsink.ordered) {
-		return SourceResultType::FINISHED;
+		return;
 	}
 	auto &sort_global = gsink.GetSortSource(source.interrupt_state);
 	auto sort_local = sort->GetLocalSourceState(context, sort_global);
 	OperatorSourceInput input {sort_global, *sort_local, source.interrupt_state};
-	return sort->MaterializeColumnData(context, input);
+	sort->MaterializeColumnData(context, input);
 }
 
 FullSort::HashGroupPtr FullSort::GetColumnData(idx_t hash_bin, OperatorSourceInput &source) const {

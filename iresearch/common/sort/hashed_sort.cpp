@@ -13,6 +13,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace duckdb {
 
@@ -60,14 +61,13 @@ void ScanPlaces::Fill(idx_t row, const idx_t count, int64_t *places) const {
 //===--------------------------------------------------------------------===//
 class HashedSortGroup {
 public:
-	HashedSortGroup(Sort &sort, idx_t group_idx) : group_idx(group_idx), count(0), sort(sort) {
+	HashedSortGroup(Sort &sort, idx_t group_idx) : group_idx(group_idx), sort(sort) {
 	}
 
 	GlobalSinkState &GetSortSink(ClientContext &client);
 	GlobalSourceState &GetSortSource(ClientContext &client, InterruptState &interrupt);
 
 	const idx_t group_idx;
-	std::atomic<idx_t> count;
 
 	//	Sink
 	Sort &sort;
@@ -506,6 +506,7 @@ public:
 	idx_t batch = 0;
 	HashBinTracker hash_bins;
 	std::unique_ptr<PartitionKeyTracker> single_key_tracker;
+	idx_t uncounted_rows = 0;
 
 	//! (optional) HyperLogLog state
 	optional_ptr<ParallelHyperLogLogLocalState> hll;
@@ -550,10 +551,14 @@ SinkResultType HashedSort::Sink(ExecutionContext &context, DataChunk &input_chun
 
 SinkResultType HashedSort::SinkPayload(ExecutionContext &context, const DataChunk &payload,
                                        OperatorSinkInput &sink) const {
+	static constexpr idx_t ROWS_TO_COUNT = 8 * STANDARD_VECTOR_SIZE;
 	auto &gstate = sink.global_state.Cast<HashedSortGlobalSinkState>();
 	auto &lstate = sink.local_state.Cast<HashedSortLocalSinkState>();
 	const auto count = payload.size();
-	gstate.count += count;
+	lstate.uncounted_rows += count;
+	if (lstate.uncounted_rows >= ROWS_TO_COUNT) {
+		gstate.count += std::exchange(lstate.uncounted_rows, 0);
+	}
 
 	auto &hashed_rows = lstate.hashed_rows;
 	hashed_rows.Reset();
@@ -600,6 +605,7 @@ SinkCombineResultType HashedSort::Combine(ExecutionContext &context, OperatorSin
 	}
 
 	// Flush our data and lock the bit count
+	gstate.count += std::exchange(lstate.uncounted_rows, 0);
 	auto &grouping_append = lstate.grouping_append;
 	gstate.CombineLocalPartition(local_grouping, grouping_append, lstate.single_key_tracker.get(), lstate.hash_bins,
 	                             lstate.batch_ends, lstate.batch);
@@ -621,16 +627,13 @@ void BuildDirectColumnData(ClientContext &client, const std::vector<LogicalType>
 	ColumnDataAppendState append_state;
 	local_column_data->InitializeAppend(append_state);
 
-	idx_t combined = 0;
 	while (partition.Scan(hash_group.parallel_scan, local_scan, chunk)) {
 		local_column_data->Append(append_state, chunk);
-		combined += chunk.size();
 	}
 
-	absl::MutexLock direct_guard(hash_group.scan_lock);
-	if (combined) {
+	if (local_column_data->Count()) {
+		absl::MutexLock direct_guard(hash_group.scan_lock);
 		hash_group.direct_column_fragments.emplace_back(std::move(local_column_data));
-		hash_group.count += combined;
 	}
 }
 
@@ -658,8 +661,7 @@ void PackDirectColumnData(HashedSortGroup &hash_group) {
 		result->Append(*fragments[fragment_idx]);
 	}
 
-	D_ASSERT(result->Count() == hash_group.count);
-	D_ASSERT(result->ChunkCount() == ExpectedChunkCount(hash_group.count));
+	D_ASSERT(result->ChunkCount() == ExpectedChunkCount(result->Count()));
 	hash_group.direct_column_data = std::move(result);
 	fragments.clear();
 }
@@ -698,7 +700,6 @@ void HashedSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Oper
 	DataChunk chunk;
 	DataChunk placed;
 	const auto chunks = partition.ChunkCount();
-	idx_t combined = 0;
 	while (true) {
 		const auto begin = hash_group.next_chunk.fetch_add(SCAN_CHUNKS);
 		if (begin >= chunks) {
@@ -731,7 +732,6 @@ void HashedSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Oper
 			}
 			sort->Sink(context, in_scan_order ? placed : chunk, sink);
 			row += chunk.size();
-			combined += chunk.size();
 		}
 	}
 	if (!sort_local) {
@@ -739,7 +739,6 @@ void HashedSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Oper
 	}
 	OperatorSinkCombineInput combine {sort_global, *sort_local, finalize.interrupt_state};
 	sort->Combine(context, combine);
-	hash_group.count += combined;
 }
 
 //===--------------------------------------------------------------------===//
@@ -854,26 +853,25 @@ const HashedSort::ChunkRows &HashedSort::GetHashGroups(GlobalSourceState &gstate
 	return gsource.chunk_rows;
 }
 
-SourceResultType HashedSort::MaterializeColumnData(ExecutionContext &context, idx_t hash_bin,
-                                                   OperatorSourceInput &source) const {
+void HashedSort::MaterializeColumnData(ExecutionContext &context, idx_t hash_bin, OperatorSourceInput &source) const {
 	auto &gsource = source.global_state.Cast<HashedSortGlobalSourceState>();
 	auto &gsink = gsource.gsink;
 	auto &hash_group = *gsink.hash_groups[hash_bin];
 	gsink.ReleasePartition(hash_bin);
 
 	if (hash_group.grouping && hash_group.grouping->result) {
-		return SourceResultType::FINISHED;
+		return;
 	}
 
 	if (gsink.CanBypassSort(hash_bin)) {
 		PackDirectColumnData(hash_group);
-		return SourceResultType::FINISHED;
+		return;
 	}
 
 	auto &sort_global = hash_group.GetSortSource(context.client, source.interrupt_state);
 	auto sort_local = sort->GetLocalSourceState(context, sort_global);
 	OperatorSourceInput input {sort_global, *sort_local, source.interrupt_state};
-	return sort->MaterializeColumnData(context, input);
+	sort->MaterializeColumnData(context, input);
 }
 
 HashedSort::HashGroupPtr HashedSort::GetColumnData(idx_t hash_bin, OperatorSourceInput &source) const {
@@ -886,27 +884,14 @@ HashedSort::HashGroupPtr HashedSort::GetColumnData(idx_t hash_bin, OperatorSourc
 	}
 
 	if (gsink.CanBypassSort(hash_bin)) {
-		auto result = std::move(hash_group.direct_column_data);
-		if (result && result->Count() == hash_group.count) {
-			return result;
-		}
-		return nullptr;
+		return std::move(hash_group.direct_column_data);
 	}
 
-	auto &sort = hash_group.sort;
-	auto &sort_global = *hash_group.sort_source;
-
-	OperatorSourceInput input {sort_global, source.local_state, source.interrupt_state};
-	auto result = sort.GetColumnData(input);
+	OperatorSourceInput input {*hash_group.sort_source, source.local_state, source.interrupt_state};
+	auto result = sort->GetColumnData(input);
+	D_ASSERT(result->Count() == gsource.chunk_rows[hash_bin].count);
 	hash_group.sort_source.reset();
-
-	//	Just because MaterializeColumnData returned FINISHED doesn't mean that the same thread will
-	//	get the result...
-	if (result && result->Count() == hash_group.count) {
-		return result;
-	}
-
-	return nullptr;
+	return result;
 }
 
 std::vector<idx_t> HashedSort::GetPartitionBegins(idx_t hash_bin, OperatorSourceInput &source) const {

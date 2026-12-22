@@ -218,10 +218,6 @@ public:
 	//! The partitioned sunk data. With partitioning there may be more than one
 	absl::Mutex lock;
 	GlobalStatePtr strategy_sink;
-	//! The number of sunk rows (for progress)
-	std::atomic<idx_t> count;
-	//! Keeps the sink progress monotonic
-	MonotonicProgress sink_progress;
 	//! The execution functions
 	Executors executors;
 	//! The shared expressions library
@@ -236,8 +232,6 @@ public:
 		// The sort strategy, executors, and shared expression layout are iteration-invariant. Only the
 		// sort sink holds per-iteration materialized data, so replace that while preserving the setup.
 		strategy_sink = sort_strategy->GetGlobalSinkState(context);
-		count = 0;
-		sink_progress.Reset();
 		GlobalSinkState::Reset(context);
 	}
 };
@@ -305,8 +299,7 @@ static std::unique_ptr<WindowExecutor> WindowExecutorFactory(BoundWindowExpressi
 	}
 }
 
-WindowGlobalSinkState::WindowGlobalSinkState(const PhysicalWindow &op, ClientContext &client)
-    : op(op), client(client), count(0) {
+WindowGlobalSinkState::WindowGlobalSinkState(const PhysicalWindow &op, ClientContext &client) : op(op), client(client) {
 	D_ASSERT(op.select_list[op.order_idx]->GetExpressionClass() == ExpressionClass::BOUND_WINDOW);
 	auto &wexpr = op.select_list[op.order_idx]->Cast<BoundWindowExpression>();
 
@@ -359,7 +352,6 @@ SinkNextBatchType PhysicalWindow::NextBatch(ExecutionContext &context, OperatorS
 SinkResultType PhysicalWindow::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &sink) const {
 	auto &gstate = sink.global_state.Cast<WindowGlobalSinkState>();
 	auto &lstate = sink.local_state.Cast<WindowLocalSinkState>();
-	gstate.count += chunk.size();
 
 	OperatorSinkInput hsink {*gstate.strategy_sink, *lstate.local_group, sink.interrupt_state};
 	return gstate.sort_strategy->Sink(context, chunk, hsink);
@@ -393,15 +385,6 @@ SinkFinalizeType PhysicalWindow::Finalize(Pipeline &pipeline, Event &event, Clie
 
 	OperatorSinkFinalizeInput hfinalize {*gsink.strategy_sink, input.interrupt_state};
 	return sort_strategy.Finalize(client, hfinalize);
-}
-
-ProgressData PhysicalWindow::GetSinkProgress(ClientContext &context, GlobalSinkState &gstate,
-                                             const ProgressData source_progress) const {
-	auto &gsink = gstate.Cast<WindowGlobalSinkState>();
-	auto progress = source_progress;
-	absl::MutexLock sinks_guard(gsink.lock);
-	progress.Add(gsink.sort_strategy->GetSinkProgress(context, *gsink.strategy_sink, progress));
-	return gsink.sink_progress.Update(progress);
 }
 
 //===--------------------------------------------------------------------===//
@@ -1178,16 +1161,14 @@ OrderPreservationType PhysicalWindow::SourceOrder() const {
 
 ProgressData PhysicalWindow::GetProgress(ClientContext &client, GlobalSourceState &gsource_p) const {
 	auto &gsource = gsource_p.Cast<WindowGlobalSourceState>();
-	auto &gsink = gsource.gsink;
-	const auto count = gsink.count.load();
 	const auto finished = gsource.finished.load();
 
 	ProgressData res;
-	if (count) {
+	if (gsource.total_rows) {
 		res.done = double(finished);
 		res.total = double(gsource.total_tasks);
 		//	Convert to tuples.
-		res.Normalize(double(count));
+		res.Normalize(double(gsource.total_rows));
 	} else {
 		res.SetInvalid();
 	}

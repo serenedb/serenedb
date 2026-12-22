@@ -1134,77 +1134,76 @@ struct FunctionCollations {
 	}
 };
 
-static Identifier CollationFieldName(const LogicalType &type, idx_t index) {
-	return StructType::IsUnnamed(type) ? Identifier(absl::StrCat(index)) : StructType::GetChildName(type, index);
+static optional_ptr<const LogicalType> ElementType(const LogicalType &type) {
+	switch (type.id()) {
+	case LogicalTypeId::LIST:
+	case LogicalTypeId::MAP:
+		return ListType::GetChildType(type);
+	case LogicalTypeId::ARRAY:
+		return ArrayType::GetChildType(type);
+	default:
+		return nullptr;
+	}
+}
+
+static child_list_t<LogicalType> FieldTypes(const LogicalType &type) {
+	if (!type.HasParameters()) {
+		return {};
+	}
+	if (type.id() == LogicalTypeId::UNION) {
+		return UnionType::CopyMemberTypes(type);
+	}
+	if (StructType::IsStruct(type)) {
+		return StructType::GetChildTypes(type);
+	}
+	return {};
+}
+
+static Identifier CollationFieldName(const LogicalType &type, const child_list_t<LogicalType> &fields, idx_t index) {
+	return StructType::IsUnnamed(type) ? Identifier(absl::StrCat(index)) : fields[index].first;
 }
 
 //! Recursively extracts the collation of a (possibly nested) type, e.g. the element collation of a LIST(VARCHAR).
 //! target is the resolved argument type and may include fields from other arguments.
-static void ExtractCollationFromType(const LogicalType &source_type, const LogicalType &target,
+static void ExtractCollationFromType(const LogicalType &source, const LogicalType &target,
                                      FunctionCollations &collations) {
 	// Leave collation of aliased types to their registered callbacks.
-	if (source_type.HasAlias() || target.HasAlias()) {
+	if (source.HasAlias() || target.HasAlias()) {
 		return;
 	}
-	switch (source_type.id()) {
-	case LogicalTypeId::VARCHAR: {
-		auto collation = StringType::GetCollation(source_type);
+	if (source.id() == LogicalTypeId::VARCHAR) {
+		const auto collation = StringType::GetCollation(source);
 		if (collations.collation.empty()) {
 			collations.collation = collation;
 		} else if (!collation.empty() && collations.collation != collation) {
 			throw BinderException("Cannot combine types with different collation");
 		}
-		break;
+		return;
 	}
-	case LogicalTypeId::LIST:
-	case LogicalTypeId::MAP:
-	case LogicalTypeId::ARRAY: {
-		const bool target_is_list = target.id() == LogicalTypeId::LIST || target.id() == LogicalTypeId::MAP;
-		auto &source_child = source_type.id() == LogicalTypeId::ARRAY ? ArrayType::GetChildType(source_type)
-		                                                              : ListType::GetChildType(source_type);
-		auto &target_child = target_is_list                        ? ListType::GetChildType(target)
-		                     : target.id() == LogicalTypeId::ARRAY ? ArrayType::GetChildType(target)
-		                                                           : source_child;
-		ExtractCollationFromType(source_child, target_child, collations);
-		break;
+	if (const auto source_element = ElementType(source)) {
+		const auto target_element = ElementType(target);
+		ExtractCollationFromType(*source_element, target_element ? *target_element : *source_element, collations);
+		return;
 	}
-	case LogicalTypeId::STRUCT:
-	case LogicalTypeId::TUPLE:
-	case LogicalTypeId::UNION: {
-		const bool target_has_fields = StructType::IsStruct(target) || target.id() == LogicalTypeId::UNION;
-		auto &target_type = target_has_fields && target.HasParameters() ? target : source_type;
-		auto &source_children = StructType::GetChildTypes(source_type);
-		auto &target_children = StructType::GetChildTypes(target_type);
-
-		// If BOTH source and target_type are named, we can use named indexing, else we use positional.
-		if (!StructType::IsUnnamed(source_type) && !StructType::IsUnnamed(target_type)) {
-			// Named indexing, so build a map to map source fields to their position
-			identifier_map_t<idx_t> src_child_indices;
-			for (idx_t i = 0; i < source_children.size(); i++) {
-				src_child_indices.emplace(source_children[i].first, i);
-			}
-
-			for (idx_t i = 0; i < target_children.size(); i++) {
-				// Find index in the source fields, or skip if non existent.
-				auto entry = src_child_indices.find(target_children[i].first);
-				if (entry == src_child_indices.end()) {
-					continue;
-				}
-				const auto child_index = entry->second;
-				auto &field = collations.GetField(CollationFieldName(target_type, i));
-				ExtractCollationFromType(source_children[child_index].second, target_children[i].second, field);
-			}
-		} else {
-			// Use positional indexing, as not both source_type and target_type are named.
-			for (idx_t i = 0; i < MinValue(target_children.size(), source_children.size()); i++) {
-				auto &field = collations.GetField(CollationFieldName(target_type, i));
-				ExtractCollationFromType(source_children[i].second, target_children[i].second, field);
-			}
+	const auto source_fields = FieldTypes(source);
+	const auto has_target_fields = !FieldTypes(target).empty();
+	const auto &target_type = has_target_fields ? target : source;
+	const auto target_fields = FieldTypes(target_type);
+	const auto by_name = !StructType::IsUnnamed(source) && !StructType::IsUnnamed(target_type);
+	identifier_map_t<idx_t> source_positions;
+	for (idx_t i = 0; by_name && i < source_fields.size(); i++) {
+		source_positions.emplace(source_fields[i].first, i);
+	}
+	for (idx_t i = 0; i < target_fields.size(); i++) {
+		auto position = i;
+		if (by_name) {
+			const auto entry = source_positions.find(target_fields[i].first);
+			position = entry == source_positions.end() ? source_fields.size() : entry->second;
 		}
-		break;
-	}
-	default:
-		break;
+		if (position < source_fields.size()) {
+			ExtractCollationFromType(source_fields[position].second, target_fields[i].second,
+			                         collations.GetField(CollationFieldName(target_type, target_fields, i)));
+		}
 	}
 }
 
@@ -1213,6 +1212,13 @@ static LogicalType ApplyCollationToType(const LogicalType &type, const FunctionC
 	// Rebuilding an aliased type would discard its alias and bypass its collation callbacks
 	if (type.HasAlias()) {
 		return type;
+	}
+	auto fields = FieldTypes(type);
+	for (idx_t i = 0; i < fields.size(); i++) {
+		const auto entry = collations.fields.find(CollationFieldName(type, fields, i));
+		if (entry != collations.fields.end()) {
+			fields[i].second = ApplyCollationToType(fields[i].second, *entry->second);
+		}
 	}
 	switch (type.id()) {
 	case LogicalTypeId::VARCHAR:
@@ -1225,22 +1231,11 @@ static LogicalType ApplyCollationToType(const LogicalType &type, const FunctionC
 		return LogicalType::ARRAY(ApplyCollationToType(ArrayType::GetChildType(type), collations),
 		                          ArrayType::GetSize(type));
 	case LogicalTypeId::STRUCT:
+		return LogicalType::STRUCT(std::move(fields));
 	case LogicalTypeId::TUPLE:
-	case LogicalTypeId::UNION: {
-		auto children = StructType::GetChildTypes(type);
-		for (idx_t i = 0; i < children.size(); i++) {
-			auto entry = collations.fields.find(CollationFieldName(type, i));
-			if (entry != collations.fields.end()) {
-				children[i].second = ApplyCollationToType(children[i].second, *entry->second);
-			}
-		}
-		if (type.id() == LogicalTypeId::UNION) {
-			children.erase(children.begin());
-			return LogicalType::UNION(std::move(children));
-		}
-		return StructType::IsUnnamed(type) ? LogicalType::TUPLE(std::move(children))
-		                                   : LogicalType::STRUCT(std::move(children));
-	}
+		return LogicalType::TUPLE(std::move(fields));
+	case LogicalTypeId::UNION:
+		return LogicalType::UNION(std::move(fields));
 	default:
 		return type;
 	}

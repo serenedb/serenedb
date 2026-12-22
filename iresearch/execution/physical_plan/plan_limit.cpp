@@ -9,6 +9,7 @@
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
@@ -92,6 +93,13 @@ static bool CanUseLimitedDistinct(const PhysicalHashAggregate &hash_aggregate) {
 	return true;
 }
 
+static bool BoundBeatsHashing(ClientContext &context, const idx_t limit, const idx_t rows) {
+	static constexpr idx_t ROWS_PER_GROUP = 128;
+	static constexpr idx_t ROWS_PER_GROUP_OF_THREAD = 32;
+	return limit <= STANDARD_VECTOR_SIZE ||
+	       limit <= rows / (ROWS_PER_GROUP + ROWS_PER_GROUP_OF_THREAD * TaskScheduler::QueryThreads(context));
+}
+
 static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx_t limit) {
 	auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
 	if (!aggregate) {
@@ -104,8 +112,9 @@ static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx
 		return;
 	}
 	group_limit.limit = limit;
-	const auto is_small = limit <= STANDARD_VECTOR_SIZE;
-	const auto has_order = group_limit.filter || (is_small && !GroupedAggregateData::HasNestedKeys(data.groups));
+	const auto rows = aggregate->children[0].get().estimated_cardinality;
+	const auto has_order = group_limit.filter || (BoundBeatsHashing(context, limit, rows) &&
+	                                              !GroupedAggregateData::HasNestedKeys(data.groups));
 	if (limit != 0 && has_order && !aggregate->TryFuseTopN(context, false, 0) && group_limit.columns.empty()) {
 		group_limit.columns.push_back(0);
 	}

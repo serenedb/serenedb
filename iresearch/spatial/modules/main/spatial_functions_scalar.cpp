@@ -438,49 +438,9 @@ struct ST_Area {
 	// POLYGON_2D
 	//------------------------------------------------------------------------------------------------------------------
 	static void PolygonAreaFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 1);
-
-		auto &input = args.data[0];
-		auto count = args.size();
-
-		auto &ring_vec = ListVector::GetChildMutable(input);
-		auto ring_entries = FlatVector::GetData<list_entry_t>(ring_vec);
-		auto &coord_vec = ListVector::GetChildMutable(ring_vec);
-		auto &coord_vec_children = StructVector::GetEntries(coord_vec);
-		auto x_data = FlatVector::GetDataMutable<double>(coord_vec_children[0]);
-		auto y_data = FlatVector::GetDataMutable<double>(coord_vec_children[1]);
-
-		UnaryExecutor::Execute<list_entry_t, double>(input, result, count, [&](list_entry_t polygon) {
-			auto polygon_offset = polygon.offset;
-			auto polygon_length = polygon.length;
-
-			bool first = true;
-			double area = 0;
-			for (idx_t ring_idx = polygon_offset; ring_idx < polygon_offset + polygon_length; ring_idx++) {
-				auto ring = ring_entries[ring_idx];
-				auto ring_offset = ring.offset;
-				auto ring_length = ring.length;
-
-				double sum = 0;
-				for (idx_t coord_idx = ring_offset; coord_idx < ring_offset + ring_length - 1; coord_idx++) {
-					sum += (x_data[coord_idx] * y_data[coord_idx + 1]) - (x_data[coord_idx + 1] * y_data[coord_idx]);
-				}
-				sum = std::abs(sum);
-				if (first) {
-					// Add outer ring
-					area = sum * 0.5;
-					first = false;
-				} else {
-					// Subtract holes
-					area -= sum * 0.5;
-				}
-			}
-			return area;
-		});
-
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		GenericExecutor::ExecuteUnary<PolygonType<2>, PrimitiveType<double>>(
+		    args.data[0], result, args.size(),
+		    [](const PolygonType<2> &polygon) { return sgl::get_polygon_area(polygon); });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -1077,176 +1037,37 @@ struct ST_Centroid {
 	// LINESTRING_2D
 	//------------------------------------------------------------------------------------------------------------------
 	static void ExecuteLineString(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &input = args.data[0];
-		auto count = args.size();
-		UnifiedVectorFormat format;
-		input.ToUnifiedFormat(format);
-
-		auto line_vertex_entries = FlatVector::GetData<list_entry_t>(input);
-		auto &line_vertex_vec = ListVector::GetChildMutable(input);
-		auto &line_vertex_vec_children = StructVector::GetEntries(line_vertex_vec);
-		auto line_x_data = FlatVector::GetDataMutable<double>(line_vertex_vec_children[0]);
-		auto line_y_vec = FlatVector::GetDataMutable<double>(line_vertex_vec_children[1]);
-
-		auto &point_vertex_children = StructVector::GetEntries(result);
-		auto point_x_data = FlatVector::GetDataMutable<double>(point_vertex_children[0]);
-		auto point_y_data = FlatVector::GetDataMutable<double>(point_vertex_children[1]);
-		for (idx_t out_row_idx = 0; out_row_idx < count; out_row_idx++) {
-
-			auto in_row_idx = format.sel->get_index(out_row_idx);
-			if (format.validity.RowIsValid(in_row_idx)) {
-				auto line = line_vertex_entries[in_row_idx];
-				auto line_offset = line.offset;
-				auto line_length = line.length;
-
-				double total_x = 0;
-				double total_y = 0;
-				double total_length = 0;
-
-				// To calculate the centroid of a line, we calculate the centroid of each segment
-				// and then weight the segment centroids by the length of the segment.
-				// The final centroid is the sum of the weighted segment centroids divided by the total length.
-				for (idx_t coord_idx = line_offset; coord_idx < line_offset + line_length - 1; coord_idx++) {
-					auto x1 = line_x_data[coord_idx];
-					auto y1 = line_y_vec[coord_idx];
-					auto x2 = line_x_data[coord_idx + 1];
-					auto y2 = line_y_vec[coord_idx + 1];
-
-					auto segment_length = sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
-					total_length += segment_length;
-					total_x += (x1 + x2) * 0.5 * segment_length;
-					total_y += (y1 + y2) * 0.5 * segment_length;
-				}
-
-				point_x_data[out_row_idx] = total_x / total_length;
-				point_y_data[out_row_idx] = total_y / total_length;
-
-			} else {
-				FlatVector::SetNull(result, out_row_idx, true);
-			}
-		}
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		GenericExecutor::ExecuteUnary<LineStringType<2>, PointType>(
+		    args.data[0], result, args.size(), [](const LineStringType<2> &line) {
+			    sgl::line_centroid<sgl::vertex_xy> centroid;
+			    centroid.add_line(line);
+			    return centroid.get();
+		    });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
 	// POLYGON_2D
 	//------------------------------------------------------------------------------------------------------------------
 	static void ExecutePolygon(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &input = args.data[0];
-		auto count = args.size();
-		UnifiedVectorFormat format;
-		input.ToUnifiedFormat(format);
-
-		auto poly_entries = FlatVector::GetData<list_entry_t>(input);
-		auto &ring_vec = ListVector::GetChildMutable(input);
-		auto ring_entries = FlatVector::GetData<list_entry_t>(ring_vec);
-		auto &vertex_vec = ListVector::GetChildMutable(ring_vec);
-		auto &vertex_vec_children = StructVector::GetEntries(vertex_vec);
-		auto x_data = FlatVector::GetDataMutable<double>(vertex_vec_children[0]);
-		auto y_data = FlatVector::GetDataMutable<double>(vertex_vec_children[1]);
-
-		auto &centroid_children = StructVector::GetEntries(result);
-		auto centroid_x_data = FlatVector::GetDataMutable<double>(centroid_children[0]);
-		auto centroid_y_data = FlatVector::GetDataMutable<double>(centroid_children[1]);
-
-		for (idx_t in_row_idx = 0; in_row_idx < count; in_row_idx++) {
-			if (format.validity.RowIsValid(in_row_idx)) {
-				auto poly = poly_entries[in_row_idx];
-				auto poly_offset = poly.offset;
-				auto poly_length = poly.length;
-
-				double poly_centroid_x = 0;
-				double poly_centroid_y = 0;
-				double poly_area = 0;
-
-				// To calculate the centroid of a polygon, we calculate the centroid of each ring
-				// and then weight the ring centroids by the area of the ring.
-				// The final centroid is the sum of the weighted ring centroids divided by the total area.
-				for (idx_t ring_idx = poly_offset; ring_idx < poly_offset + poly_length; ring_idx++) {
-					auto ring = ring_entries[ring_idx];
-					auto ring_offset = ring.offset;
-					auto ring_length = ring.length;
-
-					double ring_centroid_x = 0;
-					double ring_centroid_y = 0;
-					double ring_area = 0;
-
-					// To calculate the centroid of a ring, we calculate the centroid of each triangle
-					// and then weight the triangle centroids by the area of the triangle.
-					// The final centroid is the sum of the weighted triangle centroids divided by the ring area.
-					for (idx_t coord_idx = ring_offset; coord_idx < ring_offset + ring_length - 1; coord_idx++) {
-						auto x1 = x_data[coord_idx];
-						auto y1 = y_data[coord_idx];
-						auto x2 = x_data[coord_idx + 1];
-						auto y2 = y_data[coord_idx + 1];
-
-						auto tri_area = (x1 * y2) - (x2 * y1);
-						ring_centroid_x += (x1 + x2) * tri_area;
-						ring_centroid_y += (y1 + y2) * tri_area;
-						ring_area += tri_area;
-					}
-					ring_area *= 0.5;
-
-					ring_centroid_x /= (ring_area * 6);
-					ring_centroid_y /= (ring_area * 6);
-
-					if (ring_idx == poly_offset) {
-						// The first ring is the outer ring, and the remaining rings are holes.
-						// For the outer ring, we add the area and centroid to the total area and centroid.
-						poly_area += ring_area;
-						poly_centroid_x += ring_centroid_x * ring_area;
-						poly_centroid_y += ring_centroid_y * ring_area;
-					} else {
-						// For holes, we subtract the area and centroid from the total area and centroid.
-						poly_area -= ring_area;
-						poly_centroid_x -= ring_centroid_x * ring_area;
-						poly_centroid_y -= ring_centroid_y * ring_area;
-					}
-				}
-				centroid_x_data[in_row_idx] = poly_centroid_x / poly_area;
-				centroid_y_data[in_row_idx] = poly_centroid_y / poly_area;
-			} else {
-				FlatVector::SetNull(result, in_row_idx, true);
-			}
-		}
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		GenericExecutor::ExecuteUnary<PolygonType<2>, PointType>(
+		    args.data[0], result, args.size(), [](const PolygonType<2> &polygon) {
+			    sgl::polygon_centroid<sgl::vertex_xy> centroid;
+			    centroid.add_polygon(polygon);
+			    return centroid.get();
+		    });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
 	// BOX_2D/F
 	//------------------------------------------------------------------------------------------------------------------
-	template <class T>
+	template <typename T>
 	static void ExecuteBox(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &input = args.data[0];
-		auto count = args.size();
-		UnifiedVectorFormat format;
-		input.ToUnifiedFormat(format);
-		auto &box_children = StructVector::GetEntries(input);
-		auto minx_data = FlatVector::GetDataMutable<T>(box_children[0]);
-		auto miny_data = FlatVector::GetDataMutable<T>(box_children[1]);
-		auto maxx_data = FlatVector::GetDataMutable<T>(box_children[2]);
-		auto maxy_data = FlatVector::GetDataMutable<T>(box_children[3]);
+		using BOX_TYPE = StructTypeQuaternary<T, T, T, T>;
 
-		auto &centroid_children = StructVector::GetEntries(result);
-		auto centroid_x_data = FlatVector::GetDataMutable<double>(centroid_children[0]);
-		auto centroid_y_data = FlatVector::GetDataMutable<double>(centroid_children[1]);
-
-		for (idx_t out_row_idx = 0; out_row_idx < count; out_row_idx++) {
-			auto in_row_idx = format.sel->get_index(out_row_idx);
-			if (format.validity.RowIsValid(in_row_idx)) {
-				centroid_x_data[out_row_idx] = (minx_data[in_row_idx] + maxx_data[in_row_idx]) * 0.5;
-				centroid_y_data[out_row_idx] = (miny_data[in_row_idx] + maxy_data[in_row_idx]) * 0.5;
-			} else {
-				FlatVector::SetNull(result, out_row_idx, true);
-			}
-		}
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		GenericExecutor::ExecuteUnary<BOX_TYPE, PointType>(
+		    args.data[0], result, args.size(), [](const BOX_TYPE &box) {
+			    return sgl::vertex_xy {(box.a_val + box.c_val) * 0.5, (box.b_val + box.d_val) * 0.5};
+		    });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -1940,12 +1761,7 @@ struct ST_Azimuth {
 			    const auto left_xy = left_geom.get_vertex_xy(0);
 			    const auto right_xy = right_geom.get_vertex_xy(0);
 
-			    // If the points are the same, return NULL
-			    if (left_xy.x == right_xy.x && left_xy.y == right_xy.y) {
-				    return std::nullopt;
-			    }
-
-			    return CalcAngle(left_xy.x, left_xy.y, right_xy.x, right_xy.y);
+			    return CalcAngle(left_xy, right_xy);
 		    });
 	}
 
@@ -1953,43 +1769,20 @@ struct ST_Azimuth {
 	// POINT_2D
 	//------------------------------------------------------------------------------------------------------------------
 	static void ExecutePoint(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 2);
-		auto &left = args.data[0];
-		auto &right = args.data[1];
-		auto count = args.size();
-
-		// Note: GenericExecutor::ExecuteBinary is preferable, but it cannot return NULL.
-		// So, let's flatten the vectors for simplicity.
-		left.Flatten();
-		right.Flatten();
-
-		auto &left_entries = StructVector::GetEntries(left);
-		auto &right_entries = StructVector::GetEntries(right);
-
-		auto left_x = FlatVector::GetDataMutable<double>(left_entries[0]);
-		auto left_y = FlatVector::GetDataMutable<double>(left_entries[1]);
-		auto right_x = FlatVector::GetDataMutable<double>(right_entries[0]);
-		auto right_y = FlatVector::GetDataMutable<double>(right_entries[1]);
-
-		auto out_data = FlatVector::GetDataMutable<double>(result);
-		for (idx_t i = 0; i < count; i++) {
-			// If the points are the same, return NULL
-			if (left_x[i] == right_x[i] && left_y[i] == right_y[i]) {
-				FlatVector::SetNull(result, i, true);
-				continue;
-			}
-			out_data[i] = CalcAngle(left_x[i], left_y[i], right_x[i], right_y[i]);
-		}
-
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		GenericExecutor::ExecuteBinary<PointType, PointType, PrimitiveType<double>>(
+		    args.data[0], args.data[1], result, args.size(),
+		    [](const PointType &origin, const PointType &target) { return CalcAngle(origin, target); });
 	}
 
-	static double CalcAngle(double x1, double y1, double x2, double y2) {
+	static std::optional<double> CalcAngle(const sgl::vertex_xy &origin, const sgl::vertex_xy &target) {
+		// If the points are the same, return NULL
+		if (origin.x == target.x && origin.y == target.y) {
+			return std::nullopt;
+		}
+
 		// atan2 returns angle from positive X axis, counter-clockwise while
 		// we want angle from positive Y axis, clockwise.
-		double azimuth = PI / 2.0 - std::atan2(y2 - y1, x2 - x1);
+		double azimuth = PI / 2.0 - std::atan2(target.y - origin.y, target.x - origin.x);
 
 		// ensure angle is positive
 		if (azimuth < 0) {
@@ -2050,136 +1843,45 @@ struct ST_Azimuth {
 
 struct ST_Distance {
 
-	//------------------------------------------------------------------------------------------------------------------
-	// Helpers
-	//------------------------------------------------------------------------------------------------------------------
-	// TODO: Move this to SGL, into VectorOperations or deprecate.
-	template <class T>
-	static PointXY<T> ClosestPointOnSegment(const PointXY<T> &p, const PointXY<T> &p1, const PointXY<T> &p2) {
-		// If the segment is a Vertex, then return that Vertex
-		if (p1.ApproxEqualTo(p2)) {
-			return p1;
-		}
-		auto n1 = ((p.x - p1.x) * (p2.x - p1.x) + (p.y - p1.y) * (p2.y - p1.y));
-		auto n2 = ((p2.x - p1.x) * (p2.x - p1.x) + (p2.y - p1.y) * (p2.y - p1.y));
-		auto r = n1 / n2;
-		// If r is less than 0, then the Point is outside the segment in the p1 direction
-		if (r <= 0) {
-			return p1;
-		}
-		// If r is greater than 1, then the Point is outside the segment in the p2 direction
-		if (r >= 1) {
-			return p2;
-		}
-		// Interpolate between p1 and p2
-		return PointXY<T>(p1.x + r * (p2.x - p1.x), p1.y + r * (p2.y - p1.y));
-	}
-
-	template <class T>
-	static double DistanceToSegmentSquared(const PointXY<T> &px, const PointXY<T> &ax, const PointXY<T> &bx) {
-		auto point = ClosestPointOnSegment(px, ax, bx);
-		auto dx = px.x - point.x;
-		auto dy = px.y - point.y;
-		return dx * dx + dy * dy;
-	}
-
 	//------------------------------------------------------------------------------
 	// POINT_2D/POINT_2D
 	//------------------------------------------------------------------------------
 	static void ExecutePointPoint(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 2);
-		auto &left = args.data[0];
-		auto &right = args.data[1];
-		auto count = args.size();
+		VertexReader<2> left;
+		VertexReader<2> right;
+		left.PrepareVector(args.data[0]);
+		right.PrepareVector(args.data[1]);
 
-		left.Flatten();
-		right.Flatten();
-
-		auto &left_entries = StructVector::GetEntries(left);
-		auto &right_entries = StructVector::GetEntries(right);
-
-		auto left_x = FlatVector::GetDataMutable<double>(left_entries[0]);
-		auto left_y = FlatVector::GetDataMutable<double>(left_entries[1]);
-		auto right_x = FlatVector::GetDataMutable<double>(right_entries[0]);
-		auto right_y = FlatVector::GetDataMutable<double>(right_entries[1]);
-
-		auto out_data = FlatVector::GetDataMutable<double>(result);
+		const auto count = args.size();
+		const auto left_points = left.Get({0, count});
+		const auto right_points = right.Get({0, count});
+		auto *distances = FlatVector::GetDataMutable<double>(result);
 		for (idx_t i = 0; i < count; i++) {
-			out_data[i] = std::sqrt(std::pow(left_x[i] - right_x[i], 2) + std::pow(left_y[i] - right_y[i], 2));
+			distances[i] = sgl::vertex_distance(left_points[i], right_points[i]);
 		}
 
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		auto &validity = FlatVector::ValidityMutable(result);
+		left.CombineValidity(validity, count);
+		right.CombineValidity(validity, count);
 	}
 
 	//------------------------------------------------------------------------------
 	// POINT_2D/LINESTRING_2D
 	//------------------------------------------------------------------------------
-	static void PointLineStringOperation(Vector &in_point, Vector &in_line, Vector &result, idx_t count) {
-
-		// Set up the point vectors
-		in_point.Flatten();
-		auto &p_children = StructVector::GetEntries(in_point);
-		auto &p_x = p_children[0];
-		auto &p_y = p_children[1];
-		auto p_x_data = FlatVector::GetDataMutable<double>(p_x);
-		auto p_y_data = FlatVector::GetDataMutable<double>(p_y);
-
-		// Set up the line vectors
-		in_line.Flatten();
-
-		auto &inner = ListVector::GetChildMutable(in_line);
-		auto &children = StructVector::GetEntries(inner);
-		auto &x = children[0];
-		auto &y = children[1];
-		auto x_data = FlatVector::GetDataMutable<double>(x);
-		auto y_data = FlatVector::GetDataMutable<double>(y);
-		auto lines = FlatVector::GetData<list_entry_t>(in_line);
-
-		auto result_data = FlatVector::GetDataMutable<double>(result);
-		for (idx_t i = 0; i < count; i++) {
-			auto offset = lines[i].offset;
-			auto length = lines[i].length;
-
-			double min_distance = std::numeric_limits<double>::max();
-			auto p = PointXY<double>(p_x_data[i], p_y_data[i]);
-
-			// Loop over the segments and find the closes one to the point
-			for (idx_t j = 0; j < length - 1; j++) {
-				auto a = PointXY<double>(x_data[offset + j], y_data[offset + j]);
-				auto b = PointXY<double>(x_data[offset + j + 1], y_data[offset + j + 1]);
-
-				auto distance = DistanceToSegmentSquared(p, a, b);
-				if (distance < min_distance) {
-					min_distance = distance;
-
-					if (min_distance == 0) {
-						break;
-					}
-				}
-			}
-			result_data[i] = std::sqrt(min_distance);
-		}
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+	static double PointLineStringDistance(const PointType &point, const LineStringType<2> &line) {
+		return line.size() == 0 ? 0 : sgl::get_line_distance(point, line);
 	}
 
 	static void ExecutePointLineString(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 2);
-		auto &in_point = args.data[0];
-		auto &in_line = args.data[1];
-		auto count = args.size();
-		PointLineStringOperation(in_point, in_line, result, count);
+		GenericExecutor::ExecuteBinary<PointType, LineStringType<2>, PrimitiveType<double>>(
+		    args.data[0], args.data[1], result, args.size(),
+		    [](const PointType &point, const LineStringType<2> &line) { return PointLineStringDistance(point, line); });
 	}
 
 	static void ExecuteLineStringPoint(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 2);
-		auto &in_line = args.data[0];
-		auto &in_point = args.data[1];
-		auto count = args.size();
-		PointLineStringOperation(in_point, in_line, result, count);
+		GenericExecutor::ExecuteBinary<LineStringType<2>, PointType, PrimitiveType<double>>(
+		    args.data[0], args.data[1], result, args.size(),
+		    [](const LineStringType<2> &line, const PointType &point) { return PointLineStringDistance(point, line); });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -3170,77 +2872,10 @@ struct ST_ExteriorRing {
 	// POLYGON_2D
 	//------------------------------------------------------------------------------------------------------------------
 	static void ExecutePolygon(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 1);
-		auto &poly_vec = args.data[0];
-		auto poly_entries = FlatVector::GetData<list_entry_t>(poly_vec);
-		auto &ring_vec = ListVector::GetChildMutable(poly_vec);
-		auto ring_entries = FlatVector::GetData<list_entry_t>(ring_vec);
-		auto &vertex_vec = ListVector::GetChildMutable(ring_vec);
-		auto &vertex_vec_children = StructVector::GetEntries(vertex_vec);
-		auto poly_x_data = FlatVector::GetDataMutable<double>(vertex_vec_children[0]);
-		auto poly_y_data = FlatVector::GetDataMutable<double>(vertex_vec_children[1]);
-
-		auto count = args.size();
-		UnifiedVectorFormat poly_format;
-		poly_vec.ToUnifiedFormat(poly_format);
-
-		// First figure out how many vertices we need
-		idx_t total_vertex_count = 0;
-		for (idx_t i = 0; i < count; i++) {
-			auto row_idx = poly_format.sel->get_index(i);
-			if (poly_format.validity.RowIsValid(row_idx)) {
-				auto poly = poly_entries[row_idx];
-				if (poly.length != 0) {
-					// We only care about the exterior ring (first entry)
-					auto &ring = ring_entries[poly.offset];
-					total_vertex_count += ring.length;
-				}
-			}
-		}
-
-		// Now we can allocate the result vector
-		auto &line_vec = result;
-		ListVector::Reserve(line_vec, total_vertex_count);
-		ListVector::SetListSize(line_vec, total_vertex_count);
-
-		auto line_entries = FlatVector::GetDataMutable<list_entry_t>(line_vec);
-		auto &line_coord_vec = StructVector::GetEntries(ListVector::GetChildMutable(line_vec));
-		auto line_data_x = FlatVector::GetDataMutable<double>(line_coord_vec[0]);
-		auto line_data_y = FlatVector::GetDataMutable<double>(line_coord_vec[1]);
-
-		// Now we can fill the result vector
-		idx_t line_data_offset = 0;
-		for (idx_t i = 0; i < count; i++) {
-			auto row_idx = poly_format.sel->get_index(i);
-			if (poly_format.validity.RowIsValid(row_idx)) {
-				auto poly = poly_entries[row_idx];
-
-				if (poly.length == 0) {
-					line_entries[i].offset = 0;
-					line_entries[i].length = 0;
-					continue;
-				}
-
-				// We only care about the exterior ring (first entry)
-				auto &ring = ring_entries[poly.offset];
-
-				auto &line_entry = line_entries[i];
-				line_entry.offset = line_data_offset;
-				line_entry.length = ring.length;
-
-				for (idx_t coord_idx = 0; coord_idx < ring.length; coord_idx++) {
-					line_data_x[line_entry.offset + coord_idx] = poly_x_data[ring.offset + coord_idx];
-					line_data_y[line_entry.offset + coord_idx] = poly_y_data[ring.offset + coord_idx];
-				}
-
-				line_data_offset += ring.length;
-			} else {
-				FlatVector::SetNull(line_vec, i, true);
-			}
-		}
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		GenericExecutor::ExecuteUnary<PolygonType<2>, LineStringType<2>>(
+		    args.data[0], result, args.size(), [](const PolygonType<2> &polygon) {
+			    return polygon.size() == 0 ? sgl::vertex_columns<2> {} : polygon[0];
+		    });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -3333,142 +2968,31 @@ struct ST_Reverse {
 struct ST_FlipCoordinates {
 
 	//------------------------------------------------------------------------------------------------------------------
-	// POINT_2D
+	// POINT_2D / LINESTRING_2D / POLYGON_2D / BOX_2D
 	//------------------------------------------------------------------------------------------------------------------
-	// TODO: We should be able to optimize these and avoid the flatten
-	static void ExecutePoint(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &input = args.data[0];
-		auto count = args.size();
-
-		// TODO: Avoid flatten
+	static void Flip(const Vector &input, Vector &result, const idx_t count) {
 		input.Flatten();
+		FlatVector::SetValidity(result, FlatVector::Validity(input));
 
-		auto &coords_in = StructVector::GetEntries(input);
-		auto x_data_in = FlatVector::GetDataMutable<double>(coords_in[0]);
-		auto y_data_in = FlatVector::GetDataMutable<double>(coords_in[1]);
+		if (input.GetType().id() == LogicalTypeId::LIST) {
+			std::copy_n(FlatVector::GetData<list_entry_t>(input), count,
+			            FlatVector::GetDataMutable<list_entry_t>(result));
+			const auto child_count = ListVector::GetListSize(input);
+			ListVector::Reserve(result, child_count);
+			ListVector::SetListSize(result, child_count);
+			Flip(ListVector::GetChild(input), ListVector::GetChildMutable(result), child_count);
+			return;
+		}
 
-		auto &coords_out = StructVector::GetEntries(result);
-		auto x_data_out = FlatVector::GetDataMutable<double>(coords_out[0]);
-		auto y_data_out = FlatVector::GetDataMutable<double>(coords_out[1]);
-
-		memcpy(x_data_out, y_data_in, count * sizeof(double));
-		memcpy(y_data_out, x_data_in, count * sizeof(double));
-
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
+		const auto &axes = StructVector::GetEntries(input);
+		auto &flipped_axes = StructVector::GetEntries(result);
+		for (size_t axis = 0; axis < axes.size(); axis++) {
+			flipped_axes[axis].Reference(axes[axis ^ 1]);
 		}
 	}
 
-	//------------------------------------------------------------------------------------------------------------------
-	// LINESTRING_2D
-	//------------------------------------------------------------------------------------------------------------------
-	static void ExecuteLineString(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &input = args.data[0];
-		auto count = args.size();
-
-		// TODO: Avoid flatten
-		input.Flatten();
-
-		auto &coord_vec_in = ListVector::GetChildMutable(input);
-		auto &coords_in = StructVector::GetEntries(coord_vec_in);
-		auto x_data_in = FlatVector::GetDataMutable<double>(coords_in[0]);
-		auto y_data_in = FlatVector::GetDataMutable<double>(coords_in[1]);
-
-		auto coord_count = ListVector::GetListSize(input);
-		ListVector::Reserve(result, coord_count);
-		ListVector::SetListSize(result, coord_count);
-
-		auto line_entries_in = FlatVector::GetDataMutable<list_entry_t>(input);
-		auto line_entries_out = FlatVector::GetDataMutable<list_entry_t>(result);
-		memcpy(line_entries_out, line_entries_in, count * sizeof(list_entry_t));
-
-		auto &coord_vec_out = ListVector::GetChildMutable(result);
-		auto &coords_out = StructVector::GetEntries(coord_vec_out);
-		auto x_data_out = FlatVector::GetDataMutable<double>(coords_out[0]);
-		auto y_data_out = FlatVector::GetDataMutable<double>(coords_out[1]);
-
-		memcpy(x_data_out, y_data_in, coord_count * sizeof(double));
-		memcpy(y_data_out, x_data_in, coord_count * sizeof(double));
-
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
-	}
-
-	//------------------------------------------------------------------------------------------------------------------
-	// POLYGON_2D
-	//------------------------------------------------------------------------------------------------------------------
-	static void ExecutePolygon(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &input = args.data[0];
-		auto count = args.size();
-
-		// TODO: Avoid flatten
-		input.Flatten();
-
-		auto &ring_vec_in = ListVector::GetChildMutable(input);
-		auto ring_count = ListVector::GetListSize(input);
-
-		auto &coord_vec_in = ListVector::GetChildMutable(ring_vec_in);
-		auto &coords_in = StructVector::GetEntries(coord_vec_in);
-		auto x_data_in = FlatVector::GetDataMutable<double>(coords_in[0]);
-		auto y_data_in = FlatVector::GetDataMutable<double>(coords_in[1]);
-
-		auto coord_count = ListVector::GetListSize(ring_vec_in);
-
-		ListVector::Reserve(result, ring_count);
-		ListVector::SetListSize(result, ring_count);
-		auto &ring_vec_out = ListVector::GetChildMutable(result);
-		ListVector::Reserve(ring_vec_out, coord_count);
-		ListVector::SetListSize(ring_vec_out, coord_count);
-
-		auto ring_entries_in = FlatVector::GetDataMutable<list_entry_t>(input);
-		auto ring_entries_out = FlatVector::GetDataMutable<list_entry_t>(result);
-		memcpy(ring_entries_out, ring_entries_in, count * sizeof(list_entry_t));
-
-		auto coord_entries_in = FlatVector::GetDataMutable<list_entry_t>(ring_vec_in);
-		auto coord_entries_out = FlatVector::GetDataMutable<list_entry_t>(ring_vec_out);
-		memcpy(coord_entries_out, coord_entries_in, ring_count * sizeof(list_entry_t));
-
-		auto &coord_vec_out = ListVector::GetChildMutable(ring_vec_out);
-		auto &coords_out = StructVector::GetEntries(coord_vec_out);
-		auto x_data_out = FlatVector::GetDataMutable<double>(coords_out[0]);
-		auto y_data_out = FlatVector::GetDataMutable<double>(coords_out[1]);
-
-		memcpy(x_data_out, y_data_in, coord_count * sizeof(double));
-		memcpy(y_data_out, x_data_in, coord_count * sizeof(double));
-
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
-	}
-
-	//------------------------------------------------------------------------------------------------------------------
-	// BOX_2D
-	//------------------------------------------------------------------------------------------------------------------
-	static void ExecuteBox(DataChunk &args, ExpressionState &state, Vector &result) {
-
-		auto &input = args.data[0];
-		auto count = args.size();
-
-		// TODO: Avoid flatten
-		input.Flatten();
-
-		auto &children_in = StructVector::GetEntries(input);
-		auto min_x_in = FlatVector::GetDataMutable<double>(children_in[0]);
-		auto min_y_in = FlatVector::GetDataMutable<double>(children_in[1]);
-		auto max_x_in = FlatVector::GetDataMutable<double>(children_in[2]);
-		auto max_y_in = FlatVector::GetDataMutable<double>(children_in[3]);
-
-		auto &children_out = StructVector::GetEntries(result);
-		auto min_x_out = FlatVector::GetDataMutable<double>(children_out[0]);
-		auto min_y_out = FlatVector::GetDataMutable<double>(children_out[1]);
-		auto max_x_out = FlatVector::GetDataMutable<double>(children_out[2]);
-		auto max_y_out = FlatVector::GetDataMutable<double>(children_out[3]);
-
-		memcpy(min_x_out, min_y_in, count * sizeof(double));
-		memcpy(min_y_out, min_x_in, count * sizeof(double));
-		memcpy(max_x_out, max_y_in, count * sizeof(double));
-		memcpy(max_y_out, max_x_in, count * sizeof(double));
+	static void Execute(DataChunk &args, ExpressionState &state, Vector &result) {
+		Flip(args.data[0], result, args.size());
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -3522,28 +3046,28 @@ struct ST_FlipCoordinates {
 				variant.AddParameter("point", GeoTypes::POINT_2D());
 				variant.SetReturnType(GeoTypes::POINT_2D());
 
-				variant.SetFunction(ExecutePoint);
+				variant.SetFunction(Execute);
 			});
 
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("linestring", GeoTypes::LINESTRING_2D());
 				variant.SetReturnType(GeoTypes::LINESTRING_2D());
 
-				variant.SetFunction(ExecuteLineString);
+				variant.SetFunction(Execute);
 			});
 
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("polygon", GeoTypes::POLYGON_2D());
 				variant.SetReturnType(GeoTypes::POLYGON_2D());
 
-				variant.SetFunction(ExecutePolygon);
+				variant.SetFunction(Execute);
 			});
 
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("box", GeoTypes::BOX_2D());
 				variant.SetReturnType(GeoTypes::BOX_2D());
 
-				variant.SetFunction(ExecuteBox);
+				variant.SetFunction(Execute);
 			});
 
 			func.SetDescription(DESCRIPTION);
@@ -3774,27 +3298,18 @@ struct ST_GeometryType {
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
-	// POINT_2D
+	// POINT_2D / LINESTRING_2D / POLYGON_2D
 	//------------------------------------------------------------------------------------------------------------------
-	static void ExecutePoint(DataChunk &args, ExpressionState &state, Vector &result) {
-		result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		*ConstantVector::GetData<uint8_t>(result) = LEGACY_POINT_TYPE;
-	}
-
-	//------------------------------------------------------------------------------------------------------------------
-	// LINESTRING_2D
-	//------------------------------------------------------------------------------------------------------------------
-	static void ExecuteLineString(DataChunk &args, ExpressionState &state, Vector &result) {
-		result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		*ConstantVector::GetData<uint8_t>(result) = LEGACY_LINESTRING_TYPE;
-	}
-
-	//------------------------------------------------------------------------------------------------------------------
-	// POLYGON_2D
-	//------------------------------------------------------------------------------------------------------------------
-	static void ExecutePolygon(DataChunk &args, ExpressionState &state, Vector &result) {
-		result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		*ConstantVector::GetData<uint8_t>(result) = LEGACY_POLYGON_TYPE;
+	template <uint8_t TYPE>
+	static void Execute2D(DataChunk &args, ExpressionState &state, Vector &result) {
+		const auto &input = args.data[0];
+		if (input.Validity().CannotHaveNull()) {
+			result.SetVectorType(VectorType::CONSTANT_VECTOR);
+			*ConstantVector::GetData<uint8_t>(result) = TYPE;
+			return;
+		}
+		std::fill_n(FlatVector::GetDataMutable<uint8_t>(result), args.size(), TYPE);
+		FlatVector::ValidityMutable(result).Combine(input, args.size());
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -3829,7 +3344,7 @@ struct ST_GeometryType {
 				variant.SetReturnType(LogicalTypeId::ANY);
 
 				variant.SetBind(Bind);
-				variant.SetFunction(ExecutePoint);
+				variant.SetFunction(Execute2D<LEGACY_POINT_TYPE>);
 			});
 
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
@@ -3837,7 +3352,7 @@ struct ST_GeometryType {
 				variant.SetReturnType(LogicalTypeId::ANY);
 
 				variant.SetBind(Bind);
-				variant.SetFunction(ExecuteLineString);
+				variant.SetFunction(Execute2D<LEGACY_LINESTRING_TYPE>);
 			});
 
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
@@ -3845,7 +3360,7 @@ struct ST_GeometryType {
 				variant.SetReturnType(LogicalTypeId::ANY);
 
 				variant.SetBind(Bind);
-				variant.SetFunction(ExecutePolygon);
+				variant.SetFunction(Execute2D<LEGACY_POLYGON_TYPE>);
 			});
 
 			func.SetDescription(DESCRIPTION);
@@ -4136,234 +3651,59 @@ struct ST_GeomFromWKB {
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
-	// POINT_2D
+	// POINT_2D / LINESTRING_2D / POLYGON_2D
 	//------------------------------------------------------------------------------------------------------------------
-	static void ExecutePoint(DataChunk &args, ExpressionState &state, Vector &result) {
+	template <typename RESULT_TYPE, typename CONVERT>
+	static void Execute2D(DataChunk &args, ExpressionState &state, Vector &result, const sgl::geometry_type type,
+	                      const char *type_error, CONVERT &&convert) {
 		auto &lstate = LocalState::ResetAndGet(state);
-		auto &alloc = lstate.GetAllocator();
 
-		auto count = args.size();
-		auto &input = args.data[0];
-
-		input.Flatten();
-
-		auto &point_children = StructVector::GetEntries(result);
-		const auto x_data = FlatVector::GetDataMutable<double>(point_children[0]);
-		const auto y_data = FlatVector::GetDataMutable<double>(point_children[1]);
-
-		sgl::wkb_reader reader(alloc);
+		sgl::wkb_reader reader(lstate.GetAllocator());
 		reader.set_allow_mixed_zm(true);
 		reader.set_nan_as_empty(true);
 
-		const auto &input_validity = FlatVector::Validity(input);
-		const auto input_data = FlatVector::GetDataMutable<string_t>(input);
+		GenericExecutor::ExecuteUnary<PrimitiveType<string_t>, RESULT_TYPE>(
+		    args.data[0], result, args.size(), [&](const PrimitiveType<string_t> &wkb) {
+			    sgl::geometry geom;
+			    if (!reader.try_parse(geom, wkb.val.GetDataUnsafe(), wkb.val.GetSize())) {
+				    throw InvalidInputException("Could not parse WKB input: %s", reader.get_error_message());
+			    }
+			    if (geom.get_type() != type) {
+				    throw InvalidInputException(type_error);
+			    }
+			    return convert(geom);
+		    });
+	}
 
-		for (idx_t i = 0; i < count; i++) {
-			if (!input_validity.RowIsValid(i)) {
-				FlatVector::SetNull(result, i, true);
-				continue;
-			}
-			const auto &wkb = input_data[i];
-
-			const auto wkb_ptr = wkb.GetDataUnsafe();
-			const auto wkb_len = wkb.GetSize();
-
-			sgl::geometry geom;
-			if (!reader.try_parse(geom, wkb_ptr, wkb_len)) {
-				const auto error = reader.get_error_message();
-				throw InvalidInputException("Could not parse WKB input: %s", error);
-			}
-
-			if (geom.get_type() != sgl::geometry_type::POINT) {
-				throw InvalidInputException("ST_Point2DFromWKB: WKB is not a POINT");
-			}
-
-			const auto vertex = geom.get_vertex_xy(0);
-
-			x_data[i] = vertex.x;
-			y_data[i] = vertex.y;
-		}
-
-		if (args.AllConstant() || args.size() == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+	//------------------------------------------------------------------------------------------------------------------
+	// POINT_2D
+	//------------------------------------------------------------------------------------------------------------------
+	static void ExecutePoint(DataChunk &args, ExpressionState &state, Vector &result) {
+		Execute2D<PointType>(args, state, result, sgl::geometry_type::POINT, "ST_Point2DFromWKB: WKB is not a POINT",
+		                     [](const sgl::geometry &geom) {
+			                     if (geom.is_empty()) {
+				                     throw InvalidInputException("ST_Point2DFromWKB: WKB is an empty POINT");
+			                     }
+			                     return geom.get_vertex_xy(0);
+		                     });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
 	// LINESTRING_2D
 	//------------------------------------------------------------------------------------------------------------------
 	static void ExecuteLineString(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &lstate = LocalState::ResetAndGet(state);
-		auto &alloc = lstate.GetAllocator();
-
-		D_ASSERT(args.data.size() == 1);
-		const auto count = args.size();
-		auto &wkb_blobs = args.data[0];
-		wkb_blobs.Flatten();
-
-		auto &inner = ListVector::GetChildMutable(result);
-		const auto lines = FlatVector::GetDataMutable<list_entry_t>(result);
-		const auto wkb_data = FlatVector::GetDataMutable<string_t>(wkb_blobs);
-		const auto &wkb_validity = FlatVector::Validity(wkb_blobs);
-
-		idx_t total_size = 0;
-
-		sgl::wkb_reader reader(alloc);
-		reader.set_allow_mixed_zm(true);
-		reader.set_nan_as_empty(true);
-
-		for (idx_t i = 0; i < count; i++) {
-			if (!wkb_validity.RowIsValid(i)) {
-				lines[i].offset = total_size;
-				lines[i].length = 0;
-				FlatVector::SetNull(result, i, true);
-				continue;
-			}
-			auto wkb = wkb_data[i];
-
-			const auto wkb_ptr = wkb.GetDataUnsafe();
-			const auto wkb_len = wkb.GetSize();
-
-			sgl::geometry geom;
-			if (!reader.try_parse(geom, wkb_ptr, wkb_len)) {
-				const auto error = reader.get_error_message();
-				throw InvalidInputException("Could not parse WKB input: %s", error);
-			}
-
-			if (geom.get_type() != sgl::geometry_type::LINESTRING) {
-				throw InvalidInputException("ST_LineString2DFromWKB: WKB is not a LINESTRING");
-			}
-
-			const auto line_size = geom.get_vertex_count();
-
-			lines[i].offset = total_size;
-			lines[i].length = line_size;
-
-			ListVector::Reserve(result, total_size + line_size);
-
-			// Since ListVector::Reserve potentially reallocates, we need to re-fetch the inner vector pointers
-			auto &children = StructVector::GetEntries(inner);
-			auto &x_child = children[0];
-			auto &y_child = children[1];
-			auto x_data = FlatVector::GetDataMutable<double>(x_child);
-			auto y_data = FlatVector::GetDataMutable<double>(y_child);
-
-			for (idx_t j = 0; j < line_size; j++) {
-				const auto vertex = geom.get_vertex_xy(j);
-				x_data[total_size + j] = vertex.x;
-				y_data[total_size + j] = vertex.y;
-			}
-
-			total_size += line_size;
-		}
-
-		ListVector::SetListSize(result, total_size);
-
-		if (args.AllConstant() || args.size() == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		Execute2D<LineStringType<2>>(
+		    args, state, result, sgl::geometry_type::LINESTRING, "ST_LineString2DFromWKB: WKB is not a LINESTRING",
+		    [](const sgl::geometry &geom) { return sgl::vertex_rows<sgl::vertex_xy>(geom); });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
 	// POLYGON_2D
 	//------------------------------------------------------------------------------------------------------------------
 	static void ExecutePolygon(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &lstate = LocalState::ResetAndGet(state);
-		auto &alloc = lstate.GetAllocator();
-
-		D_ASSERT(args.data.size() == 1);
-		auto count = args.size();
-
-		// Set up input data
-		auto &wkb_blobs = args.data[0];
-		wkb_blobs.Flatten();
-		auto wkb_data = FlatVector::GetDataMutable<string_t>(wkb_blobs);
-		const auto &wkb_validity = FlatVector::Validity(wkb_blobs);
-
-		// Set up output data
-		auto &ring_vec = ListVector::GetChildMutable(result);
-		auto polygons = FlatVector::GetDataMutable<list_entry_t>(result);
-
-		idx_t total_ring_count = 0;
-		idx_t total_point_count = 0;
-
-		sgl::wkb_reader reader(alloc);
-		reader.set_allow_mixed_zm(true);
-		reader.set_nan_as_empty(true);
-
-		for (idx_t i = 0; i < count; i++) {
-			if (!wkb_validity.RowIsValid(i)) {
-				polygons[i].offset = total_ring_count;
-				polygons[i].length = 0;
-				FlatVector::SetNull(result, i, true);
-				continue;
-			}
-			auto wkb = wkb_data[i];
-
-			const auto wkb_ptr = wkb.GetDataUnsafe();
-			const auto wkb_len = wkb.GetSize();
-
-			sgl::geometry geom;
-			if (!reader.try_parse(geom, wkb_ptr, wkb_len)) {
-				const auto error = reader.get_error_message();
-				throw InvalidInputException("Could not parse WKB input: %s", error);
-			}
-
-			if (geom.get_type() != sgl::geometry_type::POLYGON) {
-				throw InvalidInputException("ST_Polygon2DFromWKB: WKB is not a POLYGON");
-			}
-
-			const auto ring_count = geom.get_part_count();
-
-			polygons[i].offset = total_ring_count;
-			polygons[i].length = ring_count;
-
-			ListVector::Reserve(result, total_ring_count + ring_count);
-			// Since ListVector::Reserve potentially reallocates, we need to re-fetch the inner vector pointers
-
-			const auto tail = geom.get_last_part();
-			auto ring = tail;
-			if (ring) {
-				int j = 0;
-				do {
-					ring = ring->get_next();
-					const auto point_count = ring->get_vertex_count();
-
-					ListVector::Reserve(ring_vec, total_point_count + point_count);
-					auto ring_entries = FlatVector::GetDataMutable<list_entry_t>(ring_vec);
-					auto &inner = ListVector::GetChildMutable(ring_vec);
-
-					auto &children = StructVector::GetEntries(inner);
-					auto &x_child = children[0];
-					auto &y_child = children[1];
-					auto x_data = FlatVector::GetDataMutable<double>(x_child);
-					auto y_data = FlatVector::GetDataMutable<double>(y_child);
-
-					for (idx_t k = 0; k < point_count; k++) {
-						const auto vertex = ring->get_vertex_xy(k);
-						x_data[total_point_count + k] = vertex.x;
-						y_data[total_point_count + k] = vertex.y;
-					}
-
-					ring_entries[total_ring_count + j].offset = total_point_count;
-					ring_entries[total_ring_count + j].length = point_count;
-
-					total_point_count += point_count;
-
-					j++;
-
-				} while (ring != tail);
-			}
-
-			total_ring_count += ring_count;
-		}
-
-		ListVector::SetListSize(result, total_ring_count);
-		ListVector::SetListSize(ring_vec, total_point_count);
-
-		if (args.AllConstant() || args.size() == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		Execute2D<PolygonType<2>>(args, state, result, sgl::geometry_type::POLYGON,
+		                          "ST_Polygon2DFromWKB: WKB is not a POLYGON",
+		                          [](const sgl::geometry &geom) { return sgl::polygon_rows<sgl::vertex_xy>(geom); });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -5604,121 +4944,15 @@ struct ST_InteriorRingN {
 	// POLYGON_2D
 	//------------------------------------------------------------------------------------------------------------------
 	static void ExecutePolygon(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 2);
-		auto &poly_vec = args.data[0];
-		auto &n_vec = args.data[1];
-
-		// same layout as ST_ExteriorRing::ExecutePolygon
-		auto poly_entries = FlatVector::GetData<list_entry_t>(poly_vec);
-		auto &ring_vec = ListVector::GetChildMutable(poly_vec);
-		auto ring_entries = FlatVector::GetData<list_entry_t>(ring_vec);
-		auto &vertex_vec = ListVector::GetChildMutable(ring_vec);
-		auto &vertex_vec_children = StructVector::GetEntries(vertex_vec);
-		auto poly_x_data = FlatVector::GetDataMutable<double>(vertex_vec_children[0]);
-		auto poly_y_data = FlatVector::GetDataMutable<double>(vertex_vec_children[1]);
-
-		auto count = args.size();
-		UnifiedVectorFormat poly_format;
-		poly_vec.ToUnifiedFormat(poly_format);
-
-		// We'll need to build the result list length: sum of selected interior ring lengths
-		idx_t total_vertex_count = 0;
-
-		// To inspect n per-row, extract unified format for n (it might be constant)
-		UnifiedVectorFormat n_format;
-		n_vec.ToUnifiedFormat(n_format);
-		auto n_data = FlatVector::GetDataMutable<int64_t>(n_vec);
-
-		for (idx_t i = 0; i < count; i++) {
-			auto row_idx = poly_format.sel->get_index(i);
-			if (!poly_format.validity.RowIsValid(row_idx)) {
-				continue;
-			}
-			auto poly = poly_entries[row_idx];
-			if (poly.length == 0) {
-				// empty polygon -> nothing to add
-				continue;
-			}
-
-			// read requested n for this row
-			int64_t nr = 0;
-			// handle constant / flat
-			if (n_format.validity.RowIsValid(n_format.sel->get_index(i))) {
-				nr = n_data[n_format.sel->get_index(i)];
-			} else {
-				// n is null -> will produce NULL result later
-				continue;
-			}
-
-			// polygon has poly.length rings: first is exterior, rest are interior
-			const idx_t ring_count = poly.length; // >=1 normally
-			const idx_t interior_count = (ring_count > 0 ? ring_count - 1 : 0);
-
-			if (nr < 1 || nr > static_cast<int64_t>(interior_count)) {
-				// out of range or invalid -> no vertices added (result will be NULL or empty)
-				continue;
-			}
-
-			// interior ring index in ring_entries: poly.offset + nr (since 1 -> first interior at offset+1)
-			auto &ring = ring_entries[poly.offset + static_cast<idx_t>(nr)];
-			total_vertex_count += ring.length;
-		}
-
-		// Allocate result
-		auto &line_vec = result;
-		ListVector::Reserve(line_vec, total_vertex_count);
-		ListVector::SetListSize(line_vec, total_vertex_count);
-
-		auto line_entries = FlatVector::GetDataMutable<list_entry_t>(line_vec);
-		auto &line_coord_vec = StructVector::GetEntries(ListVector::GetChildMutable(line_vec));
-		auto line_data_x = FlatVector::GetDataMutable<double>(line_coord_vec[0]);
-		auto line_data_y = FlatVector::GetDataMutable<double>(line_coord_vec[1]);
-
-		// Fill results
-		idx_t line_data_offset = 0;
-		for (idx_t i = 0; i < count; i++) {
-			auto row_idx = poly_format.sel->get_index(i);
-			if (!poly_format.validity.RowIsValid(row_idx)) {
-				FlatVector::SetNull(line_vec, i, true);
-				continue;
-			}
-
-			auto poly = poly_entries[row_idx];
-
-			// read requested n for this row
-			const auto n_idx = n_format.sel->get_index(i);
-			if (!n_format.validity.RowIsValid(n_idx)) {
-				FlatVector::SetNull(line_vec, i, true);
-				continue;
-			}
-
-			const auto nr = n_data[n_idx];
-
-			const idx_t ring_count = poly.length;
-			const idx_t interior_count = (ring_count > 0 ? ring_count - 1 : 0);
-
-			if (nr < 1 || nr > static_cast<int64_t>(interior_count)) {
-				// out of range -> NULL result
-				FlatVector::SetNull(line_vec, i, true);
-				continue;
-			}
-
-			auto &ring = ring_entries[poly.offset + static_cast<idx_t>(nr)]; // offset + 1..N -> interior rings
-			auto &line_entry = line_entries[i];
-			line_entry.offset = line_data_offset;
-			line_entry.length = ring.length;
-
-			for (idx_t coord_idx = 0; coord_idx < ring.length; coord_idx++) {
-				line_data_x[line_entry.offset + coord_idx] = poly_x_data[ring.offset + coord_idx];
-				line_data_y[line_entry.offset + coord_idx] = poly_y_data[ring.offset + coord_idx];
-			}
-
-			line_data_offset += ring.length;
-		}
-
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		GenericExecutor::ExecuteBinary<PolygonType<2>, PrimitiveType<int64_t>, LineStringType<2>>(
+		    args.data[0], args.data[1], result, args.size(),
+		    [](const PolygonType<2> &polygon,
+		       const PrimitiveType<int64_t> &n) -> std::optional<sgl::vertex_columns<2>> {
+			    if (n.val < 1 || static_cast<size_t>(n.val) >= polygon.size()) {
+				    return std::nullopt;
+			    }
+			    return polygon[n.val];
+		    });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -6129,34 +5363,9 @@ struct ST_Length {
 	// LINESTRING_2D
 	//------------------------------------------------------------------------------------------------------------------
 	static void ExecuteLinestring(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 1);
-
-		auto &line_vec = args.data[0];
-		auto count = args.size();
-
-		auto &coord_vec = ListVector::GetChildMutable(line_vec);
-		auto &coord_vec_children = StructVector::GetEntries(coord_vec);
-		auto x_data = FlatVector::GetDataMutable<double>(coord_vec_children[0]);
-		auto y_data = FlatVector::GetDataMutable<double>(coord_vec_children[1]);
-
-		UnaryExecutor::Execute<list_entry_t, double>(line_vec, result, count, [&](const list_entry_t &line) {
-			auto offset = line.offset;
-			auto length = line.length;
-			double sum = 0;
-			// Loop over the segments
-			for (idx_t j = offset; j < offset + length - 1; j++) {
-				auto x1 = x_data[j];
-				auto y1 = y_data[j];
-				auto x2 = x_data[j + 1];
-				auto y2 = y_data[j + 1];
-				sum += std::sqrt(std::pow(x1 - x2, 2) + std::pow(y1 - y2, 2));
-			}
-			return sum;
-		});
-
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		GenericExecutor::ExecuteUnary<LineStringType<2>, PrimitiveType<double>>(
+		    args.data[0], result, args.size(),
+		    [](const LineStringType<2> &line) { return sgl::get_line_length(line); });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -6984,23 +6193,14 @@ struct ST_NPoints {
 	// Execute (POLYGON_2D)
 	//------------------------------------------------------------------------------------------------------------------
 	static void ExecutePolygon(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 1);
-
-		auto &input = args.data[0];
-		auto count = args.size();
-		auto &ring_vec = ListVector::GetChildMutable(input);
-		auto ring_entries = FlatVector::GetDataMutable<list_entry_t>(ring_vec);
-
-		UnaryExecutor::Execute<list_entry_t, idx_t>(input, result, count, [&](list_entry_t polygon) {
-			auto polygon_offset = polygon.offset;
-			auto polygon_length = polygon.length;
-			idx_t npoints = 0;
-			for (idx_t ring_idx = polygon_offset; ring_idx < polygon_offset + polygon_length; ring_idx++) {
-				auto ring = ring_entries[ring_idx];
-				npoints += ring.length;
-			}
-			return npoints;
-		});
+		GenericExecutor::ExecuteUnary<PolygonType<2>, PrimitiveType<idx_t>>(
+		    args.data[0], result, args.size(), [](const PolygonType<2> &polygon) {
+			    idx_t count = 0;
+			    for (const auto &ring : polygon.rings) {
+				    count += ring.length;
+			    }
+			    return count;
+		    });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -7097,41 +6297,9 @@ struct ST_Perimeter {
 	// Execute (POLYGON_2D)
 	//------------------------------------------------------------------------------
 	static void ExecutePolygon(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 1);
-
-		auto &input = args.data[0];
-		auto count = args.size();
-
-		auto &ring_vec = ListVector::GetChildMutable(input);
-		auto ring_entries = FlatVector::GetData<list_entry_t>(ring_vec);
-		auto &coord_vec = ListVector::GetChildMutable(ring_vec);
-		auto &coord_vec_children = StructVector::GetEntries(coord_vec);
-		auto x_data = FlatVector::GetDataMutable<double>(coord_vec_children[0]);
-		auto y_data = FlatVector::GetDataMutable<double>(coord_vec_children[1]);
-
-		UnaryExecutor::Execute<list_entry_t, double>(input, result, count, [&](list_entry_t polygon) {
-			auto polygon_offset = polygon.offset;
-			auto polygon_length = polygon.length;
-			double perimeter = 0;
-			for (idx_t ring_idx = polygon_offset; ring_idx < polygon_offset + polygon_length; ring_idx++) {
-				auto ring = ring_entries[ring_idx];
-				auto ring_offset = ring.offset;
-				auto ring_length = ring.length;
-
-				for (idx_t coord_idx = ring_offset; coord_idx < ring_offset + ring_length - 1; coord_idx++) {
-					auto x1 = x_data[coord_idx];
-					auto y1 = y_data[coord_idx];
-					auto x2 = x_data[coord_idx + 1];
-					auto y2 = y_data[coord_idx + 1];
-					perimeter += std::sqrt(std::pow(x1 - x2, 2) + std::pow(y1 - y2, 2));
-				}
-			}
-			return perimeter;
-		});
-
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		GenericExecutor::ExecuteUnary<PolygonType<2>, PrimitiveType<double>>(
+		    args.data[0], result, args.size(),
+		    [](const PolygonType<2> &polygon) { return sgl::get_polygon_perimeter(polygon); });
 	}
 
 	//------------------------------------------------------------------------------
@@ -7465,6 +6633,13 @@ struct ST_Point {
 
 struct ST_PointN {
 
+	static std::optional<int64_t> FindVertex(const int64_t index, const int64_t count) {
+		if (index == 0 || std::abs(index) > count) {
+			return std::nullopt;
+		}
+		return index < 0 ? count + index : index - 1;
+	}
+
 	//------------------------------------------------------------------------------------------------------------------
 	// Execute (GEOMETRY)
 	//------------------------------------------------------------------------------------------------------------------
@@ -7483,23 +6658,17 @@ struct ST_PointN {
 				    return std::nullopt;
 			    }
 
-			    const auto point_count = geom.get_vertex_count();
-
-			    const auto is_empty = point_count == 0;
-			    const auto is_under = index == 0 || index < -static_cast<int64_t>(point_count);
-			    const auto is_above = index > static_cast<int64_t>(point_count);
-
-			    if (is_empty || is_under || is_above) {
+			    const auto vertex_elem = FindVertex(index, geom.get_vertex_count());
+			    if (!vertex_elem) {
 				    return std::nullopt;
 			    }
 
-			    const auto vertex_elem = index < 0 ? point_count + index : index - 1;
 			    const auto vertex_size = geom.get_vertex_width();
 			    const auto vertex_data = geom.get_vertex_array();
 
 			    // Reference the existing vertex data
 			    sgl::geometry point(sgl::geometry_type::POINT, geom.has_z(), geom.has_m());
-			    point.set_vertex_array(vertex_data + vertex_elem * vertex_size, 1);
+			    point.set_vertex_array(vertex_data + *vertex_elem * vertex_size, 1);
 
 			    return lstate.Serialize(result, point);
 		    });
@@ -7509,52 +6678,15 @@ struct ST_PointN {
 	// Execute (LINESTRING_2D)
 	//------------------------------------------------------------------------------------------------------------------
 	static void ExecuteLineString(DataChunk &args, ExpressionState &state, Vector &result) {
-
-		auto &geom_vec = args.data[0];
-		auto &index_vec = args.data[1];
-		auto count = args.size();
-		UnifiedVectorFormat geom_format;
-		geom_vec.ToUnifiedFormat(geom_format);
-		UnifiedVectorFormat index_format;
-		index_vec.ToUnifiedFormat(index_format);
-
-		auto line_vertex_entries = FlatVector::GetData<list_entry_t>(geom_vec);
-		auto &line_vertex_vec = ListVector::GetChildMutable(geom_vec);
-		auto &line_vertex_vec_children = StructVector::GetEntries(line_vertex_vec);
-		auto line_x_data = FlatVector::GetDataMutable<double>(line_vertex_vec_children[0]);
-		auto line_y_data = FlatVector::GetDataMutable<double>(line_vertex_vec_children[1]);
-
-		auto &point_vertex_children = StructVector::GetEntries(result);
-		auto point_x_data = FlatVector::GetDataMutable<double>(point_vertex_children[0]);
-		auto point_y_data = FlatVector::GetDataMutable<double>(point_vertex_children[1]);
-
-		auto index_data = FlatVector::GetDataMutable<int32_t>(index_vec);
-
-		for (idx_t out_row_idx = 0; out_row_idx < count; out_row_idx++) {
-
-			auto in_row_idx = geom_format.sel->get_index(out_row_idx);
-			auto in_idx_idx = index_format.sel->get_index(out_row_idx);
-			if (geom_format.validity.RowIsValid(in_row_idx) && index_format.validity.RowIsValid(in_idx_idx)) {
-				auto line = line_vertex_entries[in_row_idx];
-				auto line_offset = line.offset;
-				auto line_length = line.length;
-				auto index = index_data[in_idx_idx];
-
-				if (line_length == 0 || index == 0 || index < -static_cast<int64_t>(line_length) ||
-				    index > static_cast<int64_t>(line_length)) {
-					FlatVector::SetNull(result, out_row_idx, true);
-					continue;
-				}
-				auto actual_index = index < 0 ? line_length + index : index - 1;
-				point_x_data[out_row_idx] = line_x_data[line_offset + actual_index];
-				point_y_data[out_row_idx] = line_y_data[line_offset + actual_index];
-			} else {
-				FlatVector::SetNull(result, out_row_idx, true);
-			}
-		}
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		GenericExecutor::ExecuteBinary<LineStringType<2>, PrimitiveType<int32_t>, PointType>(
+		    args.data[0], args.data[1], result, args.size(),
+		    [](const LineStringType<2> &line, const PrimitiveType<int32_t> &index) -> std::optional<sgl::vertex_xy> {
+			    const auto vertex = FindVertex(index.val, line.size());
+			    if (!vertex) {
+				    return std::nullopt;
+			    }
+			    return line[*vertex];
+		    });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -7945,45 +7077,13 @@ struct ST_StartPoint {
 	// LINESTRING_2D
 	//------------------------------------------------------------------------------------------------------------------
 	static void ExecuteLineString(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &geom_vec = args.data[0];
-		auto count = args.size();
-
-		UnifiedVectorFormat geom_format;
-		geom_vec.ToUnifiedFormat(geom_format);
-
-		auto line_vertex_entries = FlatVector::GetData<list_entry_t>(geom_vec);
-		auto &line_vertex_vec = ListVector::GetChildMutable(geom_vec);
-		auto &line_vertex_vec_children = StructVector::GetEntries(line_vertex_vec);
-		auto line_x_data = FlatVector::GetDataMutable<double>(line_vertex_vec_children[0]);
-		auto line_y_data = FlatVector::GetDataMutable<double>(line_vertex_vec_children[1]);
-
-		auto &point_vertex_children = StructVector::GetEntries(result);
-		auto point_x_data = FlatVector::GetDataMutable<double>(point_vertex_children[0]);
-		auto point_y_data = FlatVector::GetDataMutable<double>(point_vertex_children[1]);
-
-		for (idx_t out_row_idx = 0; out_row_idx < count; out_row_idx++) {
-			auto in_row_idx = geom_format.sel->get_index(out_row_idx);
-
-			if (!geom_format.validity.RowIsValid(in_row_idx)) {
-				FlatVector::SetNull(result, out_row_idx, true);
-				continue;
-			}
-
-			auto line = line_vertex_entries[in_row_idx];
-			auto line_offset = line.offset;
-			auto line_length = line.length;
-
-			if (line_length == 0) {
-				FlatVector::SetNull(result, out_row_idx, true);
-				continue;
-			}
-
-			point_x_data[out_row_idx] = line_x_data[line_offset];
-			point_y_data[out_row_idx] = line_y_data[line_offset];
-		}
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		GenericExecutor::ExecuteUnary<LineStringType<2>, PointType>(
+		    args.data[0], result, args.size(), [](const LineStringType<2> &line) -> std::optional<sgl::vertex_xy> {
+			    if (line.size() == 0) {
+				    return std::nullopt;
+			    }
+			    return line[0];
+		    });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -8068,45 +7168,13 @@ struct ST_EndPoint {
 	// LINESTRING_2D
 	//------------------------------------------------------------------------------------------------------------------
 	static void ExecuteLineString(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &geom_vec = args.data[0];
-		auto count = args.size();
-
-		UnifiedVectorFormat geom_format;
-		geom_vec.ToUnifiedFormat(geom_format);
-
-		auto line_vertex_entries = FlatVector::GetData<list_entry_t>(geom_vec);
-		auto &line_vertex_vec = ListVector::GetChildMutable(geom_vec);
-		auto &line_vertex_vec_children = StructVector::GetEntries(line_vertex_vec);
-		auto line_x_data = FlatVector::GetDataMutable<double>(line_vertex_vec_children[0]);
-		auto line_y_data = FlatVector::GetDataMutable<double>(line_vertex_vec_children[1]);
-
-		auto &point_vertex_children = StructVector::GetEntries(result);
-		auto point_x_data = FlatVector::GetDataMutable<double>(point_vertex_children[0]);
-		auto point_y_data = FlatVector::GetDataMutable<double>(point_vertex_children[1]);
-
-		for (idx_t out_row_idx = 0; out_row_idx < count; out_row_idx++) {
-			auto in_row_idx = geom_format.sel->get_index(out_row_idx);
-
-			if (!geom_format.validity.RowIsValid(in_row_idx)) {
-				FlatVector::SetNull(result, out_row_idx, true);
-				continue;
-			}
-
-			auto line = line_vertex_entries[in_row_idx];
-			auto line_offset = line.offset;
-			auto line_length = line.length;
-
-			if (line_length == 0) {
-				FlatVector::SetNull(result, out_row_idx, true);
-				continue;
-			}
-
-			point_x_data[out_row_idx] = line_x_data[line_offset + line_length - 1];
-			point_y_data[out_row_idx] = line_y_data[line_offset + line_length - 1];
-		}
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		GenericExecutor::ExecuteUnary<LineStringType<2>, PointType>(
+		    args.data[0], result, args.size(), [](const LineStringType<2> &line) -> std::optional<sgl::vertex_xy> {
+			    if (line.size() == 0) {
+				    return std::nullopt;
+			    }
+			    return line[line.size() - 1];
+		    });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -8393,77 +7461,28 @@ struct VertexAggFunctionBase {
 		}
 	}
 
-	static void ExecuteLineString(DataChunk &args, ExpressionState &, Vector &result) {
-		D_ASSERT(args.data.size() == 1);
-
-		auto &line_vec = args.data[0];
-		auto &line_coords = ListVector::GetChildMutable(line_vec);
-		auto &line_coords_vec = StructVector::GetEntries(line_coords);
-
-		const auto axis = OP::ORDINATE == VertexOrdinate::X ? 0 : 1;
-		auto ordinate_data = FlatVector::GetDataMutable<double>(line_coords_vec[axis]);
-
-		UnaryExecutor::Execute<list_entry_t, double>(
-		    line_vec, result, args.size(), [&](const list_entry_t &line) -> std::optional<double> {
-			    // Empty line, return NULL
-			    if (line.length == 0) {
-				    return std::nullopt;
-			    }
-
-			    auto val = AGG::Init();
-			    for (idx_t i = line.offset; i < line.offset + line.length; i++) {
-				    auto ordinate = ordinate_data[i];
-				    val = AGG::Merge(val, ordinate);
-			    }
-			    return val;
-		    });
-
-		if (line_vec.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
+	static std::optional<double> Aggregate(const sgl::vertex_columns<2> &vertices) {
+		if (vertices.size() == 0) {
+			return std::nullopt;
 		}
+		const auto *ordinates = vertices.axes[OP::ORDINATE == VertexOrdinate::X ? 0 : 1];
+		auto val = AGG::Init();
+		for (size_t i = 0; i < vertices.size(); i++) {
+			val = AGG::Merge(val, ordinates[i]);
+		}
+		return val;
+	}
+
+	static void ExecuteLineString(DataChunk &args, ExpressionState &, Vector &result) {
+		GenericExecutor::ExecuteUnary<LineStringType<2>, PrimitiveType<double>>(
+		    args.data[0], result, args.size(), [](const LineStringType<2> &line) { return Aggregate(line); });
 	}
 
 	static void ExecutePolygon(DataChunk &args, ExpressionState &, Vector &result) {
-		D_ASSERT(args.data.size() == 1);
-
-		auto &input = args.data[0];
-		auto count = args.size();
-
-		UnifiedVectorFormat format;
-		input.ToUnifiedFormat(format);
-
-		auto &ring_vec = ListVector::GetChildMutable(input);
-		auto ring_entries = FlatVector::GetDataMutable<list_entry_t>(ring_vec);
-		auto &vertex_vec = ListVector::GetChildMutable(ring_vec);
-		auto &vertex_vec_children = StructVector::GetEntries(vertex_vec);
-		const auto axis = OP::ORDINATE == VertexOrdinate::X ? 0 : 1;
-		auto ordinate_data = FlatVector::GetDataMutable<double>(vertex_vec_children[axis]);
-
-		UnaryExecutor::Execute<list_entry_t, double>(
-		    input, result, count, [&](const list_entry_t &polygon) -> std::optional<double> {
-			    auto polygon_offset = polygon.offset;
-
-			    // Empty polygon, return NULL
-			    if (polygon.length == 0) {
-				    return std::nullopt;
-			    }
-
+		GenericExecutor::ExecuteUnary<PolygonType<2>, PrimitiveType<double>>(
+		    args.data[0], result, args.size(), [](const PolygonType<2> &polygon) {
 			    // We only have to check the outer shell
-			    auto shell_ring = ring_entries[polygon_offset];
-			    auto ring_offset = shell_ring.offset;
-			    auto ring_length = shell_ring.length;
-
-			    // Polygon is invalid. This should never happen but just in case
-			    if (ring_length == 0) {
-				    return std::nullopt;
-			    }
-
-			    auto val = AGG::Init();
-			    for (idx_t coord_idx = ring_offset; coord_idx < ring_offset + ring_length - 1; coord_idx++) {
-				    auto ordinate = ordinate_data[coord_idx];
-				    val = AGG::Merge(val, ordinate);
-			    }
-			    return val;
+			    return polygon.size() == 0 ? std::nullopt : Aggregate(polygon[0]);
 		    });
 	}
 

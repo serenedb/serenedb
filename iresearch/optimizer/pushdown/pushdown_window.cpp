@@ -153,10 +153,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(std::unique_ptr<
 					auto &partition_func = partition_expr->Cast<BoundFunctionExpression>();
 					auto &children = partition_func.GetChildren();
 					if (children.size() == 1) {
-						auto &shared_by = window_partition_funcs[ExpressionKey(partition_func)];
-						if (shared_by == window_exprs_partition_bindings.size()) {
-							shared_by++;
-						}
+						window_partition_funcs[ExpressionKey(partition_func)]++;
 					}
 				}
 				break;

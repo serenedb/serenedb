@@ -90,7 +90,8 @@ private:
 	FilterResult AddConstantComparison(idx_t equivalence_set, ExpressionValueInformation info);
 	static FilterResult AddConstantComparison(std::vector<ExpressionValueInformation> &info_list,
 	                                          ConstantComparisonIndex &index, ExpressionValueInformation info);
-	void GenerateConstantFilters(const Expression &node,const std::vector<ExpressionValueInformation> &constants, bool derived,
+	void GenerateConstantFilters(const Expression &node, const std::vector<ExpressionValueInformation> &constants,
+	                             bool derived,
 	                             const std::function<void(std::unique_ptr<Expression> filter)> &callback);
 
 	FilterPushdownResult TryPushdownConstantFilter(TableFilterSet &table_filters, const std::vector<ColumnIndex> &column_ids,

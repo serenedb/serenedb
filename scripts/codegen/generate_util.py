@@ -14,11 +14,9 @@ HEADER = '''//===---------------------------------------------------------------
 #include "iresearch/parser/expression/list.hpp"
 #include "iresearch/parser/expression_util.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/parser/result_modifier.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
 
 #include <absl/hash/hash.h>
 
@@ -73,63 +71,6 @@ def member_should_be_compared(member):
 # ---------------------------------------------------------------------------
 
 
-def generate_order_by_comparison(field_name, indent):
-    i = indent
-    ii = indent + '\t'
-    iii = indent + '\t\t'
-    return [
-        f'{i}if ({field_name}.size() != other_p.{field_name}.size()) {{',
-        f'{ii}return false;',
-        f'{i}}}',
-        f'{i}for (idx_t i = 0; i < {field_name}.size(); i++) {{',
-        f'{ii}if ({field_name}[i].type != other_p.{field_name}[i].type) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{ii}if ({field_name}[i].null_order != other_p.{field_name}[i].null_order) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{ii}if (!{field_name}[i].expression->Equals(*other_p.{field_name}[i].expression)) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{i}}}',
-    ]
-
-
-def generate_case_check_comparison(field_name, indent):
-    i = indent
-    ii = indent + '\t'
-    iii = indent + '\t\t'
-    return [
-        f'{i}if ({field_name}.size() != other_p.{field_name}.size()) {{',
-        f'{ii}return false;',
-        f'{i}}}',
-        f'{i}for (idx_t i = 0; i < {field_name}.size(); i++) {{',
-        f'{ii}if (!{field_name}[i].when_expr->Equals(*other_p.{field_name}[i].when_expr)) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{ii}if (!{field_name}[i].then_expr->Equals(*other_p.{field_name}[i].then_expr)) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{i}}}',
-    ]
-
-
-def generate_func_arg_comparison(field_name, indent):
-    i = indent
-    ii = indent + '\t'
-    iii = indent + '\t\t'
-    return [
-        f'{i}if ({field_name}.size() != other_p.{field_name}.size()) {{',
-        f'{ii}return false;',
-        f'{i}}}',
-        f'{i}for (idx_t i = 0; i < {field_name}.size(); i++) {{',
-        f'{ii}if (!{field_name}[i].Equals(other_p.{field_name}[i])) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{i}}}',
-    ]
-
-
 def generate_expression_map_comparison(field_name, indent):
     i = indent
     ii = indent + '\t'
@@ -150,33 +91,9 @@ def generate_expression_map_comparison(field_name, indent):
     ]
 
 
-def generate_ci_vector_string_comparison(field_name, indent):
-    ii = indent + '\t'
-    iii = indent + '\t\t'
-    return [
-        f'{indent}if ({field_name}.size() != other_p.{field_name}.size()) {{',
-        f'{ii}return false;',
-        f'{indent}}}',
-        f'{indent}for (idx_t i = 0; i < {field_name}.size(); i++) {{',
-        f'{ii}if ({field_name}[i] != other_p.{field_name}[i]) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{indent}}}',
-    ]
-
-
 def generate_member_comparison(member, indent='\t'):
     field_name = get_member_field_name(member)
     type_str = member['type']
-
-    if type_str in ('Identifier', 'duckdb::Identifier', 'Literal'):
-        return [
-            f'{indent}if ({field_name} != other_p.{field_name}) {{',
-            f'{indent}\treturn false;',
-            f'{indent}}}',
-        ]
-    if type_str == 'std::vector<Identifier>':
-        return generate_ci_vector_string_comparison(field_name, indent)
 
     if is_parsed_expression_ptr(type_str):
         return [
@@ -217,12 +134,6 @@ def generate_member_comparison(member, indent='\t'):
             f'{indent}\treturn false;',
             f'{indent}}}',
         ]
-    elif type_str == 'std::vector<OrderByNode>':
-        return generate_order_by_comparison(field_name, indent)
-    elif type_str == 'std::vector<CaseCheck>':
-        return generate_case_check_comparison(field_name, indent)
-    elif type_str == 'std::vector<FunctionArgument>':
-        return generate_func_arg_comparison(field_name, indent)
     elif is_expression_map(type_str):
         return generate_expression_map_comparison(field_name, indent)
     else:
@@ -398,106 +309,33 @@ def generate_subclass_copy(entry):
 # Hash generation
 # ---------------------------------------------------------------------------
 
-def generate_member_hash(member, indent='\t'):
-    """Return lines folding this member into `hash`. Empty list = skip."""
-    if member.get('hash_skip', False):
-        return []
-    field_name = get_member_field_name(member)
-    type_str = member['type']
-
-    if type_str == 'TypeExpression*':
-        return [f'{indent}hash = absl::HashOf(hash, {field_name} ? {field_name}->Hash() : 0);']
-    # Covered by EnumerateChildren in ParsedExpression::Hash
-    if is_parsed_expression_ptr(type_str):
-        return []
-    if is_parsed_expression_list(type_str):
-        return []
-    if is_order_modifier_ptr(type_str):
-        return []
-    if type_str == 'SelectStatement*':
-        return []
-    if type_str == 'std::vector<CaseCheck>':
-        return []
-    if type_str == 'std::vector<FunctionArgument>':
-        return []
-    if is_expression_map(type_str):
-        return []
-    # complex key types — skip
-    if 'qualified_column_map_t' in type_str or 'qualified_column_set_t' in type_str:
-        return []
-
-    if type_str == 'std::vector<OrderByNode>':
-        return [
-            f'{indent}for (auto &order : {field_name}) {{',
-            f'{indent}\thash = absl::HashOf(hash, order.type, order.null_order);',
-            f'{indent}}}',
-        ]
-    if 'case_insensitive_set_t' in type_str:
-        return [
-            f'{indent}for (auto &entry : {field_name}) {{',
-            f'{indent}\thash += StringUtil::CIHash(entry);',
-            f'{indent}}}',
-        ]
-    return [f'{indent}hash = absl::HashOf(hash, {field_name});']
-
-
-def generate_base_hash(entries):
-    unordered = [
-        entry.get('enum', entry['class'].upper())
-        for entry in entries
-        if any(is_expression_map(member['type']) for member in entry.get('members', []))
-    ]
-    lines = ['hash_t ParsedExpression::Hash() const {', '\thash_t hash = NodeHash();']
-    if unordered:
-        lines.append('\tswitch (GetExpressionClass()) {')
-        lines.extend(f'\tcase ExpressionClass::{enum_val}:' for enum_val in unordered)
-        lines[-1] += ' {'
-        lines.extend(
-            [
-                '\t\thash_t children = 0;',
-                '\t\tParsedExpressionIterator::EnumerateChildren(',
-                '\t\t    *this, [&](const ParsedExpression &child) { children += child.Hash(); });',
-                '\t\treturn absl::HashOf(hash, children);',
-                '\t}',
-                '\tdefault:',
-                '\t\tbreak;',
-                '\t}',
-            ]
-        )
-    lines.extend(
-        [
-            '\tParsedExpressionIterator::EnumerateChildren(',
-            '\t    *this, [&](const ParsedExpression &child) { hash = absl::HashOf(hash, child.Hash()); });',
-            '\treturn hash;',
-            '}',
-            '',
-            'hash_t ParsedExpression::NodeHash() const {',
-            '\treturn absl::HashOf(expression_class, type);',
-            '}',
-        ]
+def get_hashed_fields(entry):
+    """Everything Equals compares, except a SELECT: nothing hashes one."""
+    return ', '.join(
+        get_member_field_name(member)
+        for member in entry.get('members', [])
+        if member_should_be_compared(member) and member['type'] != 'SelectStatement*'
     )
-    return lines
+
+
+def generate_base_hash(base_entry):
+    return [
+        'absl::HashState ParsedExpression::HashTo(absl::HashState state) const {',
+        '\tStackDepth::Check();',
+        f'\treturn absl::HashState::combine(std::move(state), {get_hashed_fields(base_entry)});',
+        '}',
+    ]
 
 
 def generate_subclass_hash(entry):
-    class_name = entry['class']
-    hashable = [m for m in entry.get('members', []) if member_should_be_compared(m)]
-
-    extra = []
-    for member in hashable:
-        extra.extend(generate_member_hash(member))
-
-    if not extra:
+    fields = get_hashed_fields(entry)
+    if not fields:
         return []
-
-    lines = [
-        f'hash_t {class_name}::NodeHash() const {{',
-        '\thash_t hash = ParsedExpression::NodeHash();',
+    return [
+        f'absl::HashState {entry["class"]}::HashTo(absl::HashState state) const {{',
+        f'\treturn absl::HashState::combine(ParsedExpression::HashTo(std::move(state)), {fields});',
+        '}',
     ]
-    lines.extend(extra)
-    lines.append('\treturn hash;')
-    lines.append('}')
-    return lines
 
 
 # ---------------------------------------------------------------------------
@@ -820,6 +658,8 @@ def generate_base_children_mutable(entries, base_functions):
 
 
 def emit(output_lines, block, first_ref):
+    if not block:
+        return
     if not first_ref[0]:
         output_lines.append('')
     first_ref[0] = False
@@ -874,7 +714,7 @@ def main():
 
         if 'Hash' in functions:
             if is_base:
-                emit(output_lines, generate_base_hash(entries), first)
+                emit(output_lines, generate_base_hash(entry), first)
             else:
                 emit(output_lines, generate_subclass_hash(entry), first)
 

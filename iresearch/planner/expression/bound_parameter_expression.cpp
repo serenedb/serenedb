@@ -2,7 +2,6 @@
 #include <string>
 #include "iresearch/planner/expression_iterator.hpp"
 
-#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -52,8 +51,8 @@ bool BoundParameterExpression::Equals(const BaseExpression &other_p) const {
 	return identifier == other.identifier;
 }
 
-hash_t BoundParameterExpression::NodeHash() const {
-	return absl::HashOf(Expression::NodeHash(), identifier);
+absl::HashState BoundParameterExpression::HashNode(absl::HashState state) const {
+	return absl::HashState::combine(Expression::HashNode(std::move(state)), identifier);
 }
 
 std::unique_ptr<Expression> BoundParameterExpression::Copy() const {

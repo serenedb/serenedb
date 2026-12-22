@@ -3,12 +3,14 @@
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/parser/expression_map.hpp"
+#include "iresearch/parser/expression_util.hpp"
 
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/function/function_serialization.hpp"
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/planner/binder.hpp"
+
+#include <algorithm>
 
 namespace duckdb {
 
@@ -35,115 +37,35 @@ bool BoundWindowExpression::Equals(const BaseExpression &other_p) const {
 		return false;
 	}
 	auto &other = other_p.Cast<BoundWindowExpression>();
+	const auto same_function = aggregate ? other.aggregate && *aggregate == *other.aggregate
+	                                     : other.window && *window == *other.window;
+	return same_function && ignore_nulls == other.ignore_nulls && distinct == other.distinct && start == other.start &&
+	       end == other.end && exclude_clause == other.exclude_clause &&
+	       FunctionData::Equals(bind_info.get(), other.bind_info.get()) &&
+	       Expression::ListEquals(children, other.children) && Expression::ListEquals(partitions, other.partitions) &&
+	       Expression::Equals(filter_expr, other.filter_expr) && Expression::Equals(start_expr, other.start_expr) &&
+	       Expression::Equals(end_expr, other.end_expr) && orders == other.orders && arg_orders == other.arg_orders;
+}
 
-	if (ignore_nulls != other.ignore_nulls) {
-		return false;
-	}
-	if (distinct != other.distinct) {
-		return false;
-	}
-	if (start != other.start || end != other.end) {
-		return false;
-	}
-	if (exclude_clause != other.exclude_clause) {
-		return false;
-	}
-
-	// If there are aggregates, check they are equal
-	if (aggregate.get() != other.aggregate.get()) {
-		if (!aggregate || !other.aggregate || *aggregate != *other.aggregate) {
-			return false;
-		}
-	}
-	// If there are windows, check they are equal
-	if (window.get() != other.window.get()) {
-		if (!window || !other.window || *window != *other.window) {
-			return false;
-		}
-	}
-	// If there's function data, check if they are equal
-	if (bind_info.get() != other.bind_info.get()) {
-		if (!bind_info || !other.bind_info || !bind_info->Equals(*other.bind_info)) {
-			return false;
-		}
-	}
-	// check if the child expressions are equivalent
-	if (!Expression::ListEquals(children, other.children)) {
-		return false;
-	}
-	if (!Expression::ListEquals(partitions, other.partitions)) {
-		return false;
-	}
-	// check if the filter expressions are equivalent
-	if (!Expression::Equals(filter_expr, other.filter_expr)) {
-		return false;
-	}
-
-	// check if the argument orderings are equivalent
-	if (arg_orders.size() != other.arg_orders.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < arg_orders.size(); i++) {
-		if (!arg_orders[i].Equals(other.arg_orders[i])) {
-			return false;
-		}
-	}
-
-	// check if the framing expressions are equivalent
-	if (!Expression::Equals(start_expr, other.start_expr) || !Expression::Equals(end_expr, other.end_expr)) {
-		return false;
-	}
-
-	return KeysAreCompatible(other);
+absl::HashState BoundWindowExpression::HashNode(absl::HashState state) const {
+	const auto &function = aggregate ? static_cast<const BoundSimpleFunction &>(*aggregate) : *window;
+	state = absl::HashState::combine(Expression::HashNode(std::move(state)), function, ignore_nulls, distinct, start, end,
+	                                 exclude_clause, partitions.size(), filter_expr != nullptr);
+	state = BoundOrderByNode::HashModifiers(std::move(state), orders);
+	return BoundOrderByNode::HashModifiers(std::move(state), arg_orders);
 }
 
 bool BoundWindowExpression::PartitionsAreEquivalent(const BoundWindowExpression &other) const {
-	if (Expression::ListEquals(partitions, other.partitions)) {
-		return true;
-	}
-	// Partitions are neither order nor duplicate sensitive, so compare them as sets.
-	expression_set_t lhs;
-	for (const auto &partition : partitions) {
-		lhs.emplace(*partition);
-	}
-	expression_set_t rhs;
-	for (const auto &partition : other.partitions) {
-		rhs.emplace(*partition);
-	}
-	return lhs == rhs;
+	return ExpressionUtil::SetEquals(partitions, other.partitions);
 }
 
 idx_t BoundWindowExpression::GetSharedOrders(const std::vector<BoundOrderByNode> &lhs, const std::vector<BoundOrderByNode> &rhs) {
-	const auto overlap = MinValue<idx_t>(lhs.size(), rhs.size());
-
-	idx_t result = 0;
-	for (; result < overlap; ++result) {
-		if (!lhs.at(result).Equals(rhs.at(result))) {
-			return 0;
-		}
-	}
-
-	return result;
+	const auto overlap = MinValue(lhs.size(), rhs.size());
+	return std::equal(lhs.begin(), lhs.begin() + overlap, rhs.begin()) ? overlap : 0;
 }
 
 idx_t BoundWindowExpression::GetSharedOrders(const BoundWindowExpression &other) const {
 	return GetSharedOrders(orders, other.orders);
-}
-
-bool BoundWindowExpression::KeysAreCompatible(const BoundWindowExpression &other) const {
-	if (!PartitionsAreEquivalent(other)) {
-		return false;
-	}
-	// check if the orderings are equivalent
-	if (orders.size() != other.orders.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < orders.size(); i++) {
-		if (!orders[i].Equals(other.orders[i])) {
-			return false;
-		}
-	}
-	return true;
 }
 
 void BoundWindowExpression::RetainSQLRange(optional_ptr<const Expression> start, optional_ptr<const Expression> end,

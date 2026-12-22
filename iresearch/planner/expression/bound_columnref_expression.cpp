@@ -2,7 +2,6 @@
 
 #include "iresearch/main/config.hpp"
 
-#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -24,8 +23,8 @@ std::unique_ptr<Expression> BoundColumnRefExpression::Copy() const {
 	return std::move(copy);
 }
 
-hash_t BoundColumnRefExpression::NodeHash() const {
-	return absl::HashOf(Expression::NodeHash(), binding, depth);
+absl::HashState BoundColumnRefExpression::HashNode(absl::HashState state) const {
+	return absl::HashState::combine(Expression::HashNode(std::move(state)), binding, depth);
 }
 
 bool BoundColumnRefExpression::Equals(const BaseExpression &other_p) const {

@@ -645,7 +645,7 @@ public:
 	DUCKDB_API std::string ToString() const;
 	template <typename H>
 	friend H AbslHashValue(H state, const BoundSimpleFunction &function) {
-		return H::combine(std::move(state), function.return_type, function.arguments);
+		return H::combine(std::move(state), function.return_type, function.arguments, function.named_arguments);
 	}
 
 	auto GetArguments() const -> const std::vector<LogicalType> & {

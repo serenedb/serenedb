@@ -14,6 +14,10 @@
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/query_location.hpp"
 
+#include <concepts>
+#include <memory>
+#include <utility>
+
 namespace duckdb {
 
 //!  The BaseExpression class is a base class that can represent any expression
@@ -143,6 +147,11 @@ public:
 		return Equals(rhs);
 	}
 
+	template <typename H, std::derived_from<BaseExpression> T>
+	friend H AbslHashValue(H state, const std::unique_ptr<T> &expr) {
+		return expr ? H::combine(std::move(state), true, *expr) : H::combine(std::move(state), false);
+	}
+
 	virtual void Verify() const;
 
 public:
@@ -161,9 +170,6 @@ public:
 		}
 		return reinterpret_cast<const TARGET &>(*this);
 	}
-
-protected:
-	virtual hash_t NodeHash() const = 0;
 };
 
 struct ExpressionNameFormatter {

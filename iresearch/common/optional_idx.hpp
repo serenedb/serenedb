@@ -11,6 +11,8 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/likely.hpp"
 
+#include <utility>
+
 namespace duckdb {
 
 class optional_idx {
@@ -50,6 +52,11 @@ public:
 
 	inline bool operator!=(const optional_idx &rhs) const {
 		return index != rhs.index;
+	}
+
+	template <typename H>
+	friend H AbslHashValue(H state, const optional_idx &value) {
+		return H::combine(std::move(state), value.index);
 	}
 
 private:

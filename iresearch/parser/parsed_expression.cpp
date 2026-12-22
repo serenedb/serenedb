@@ -47,6 +47,10 @@ bool ParsedExpression::HasSubquery() const {
 	return has_subquery;
 }
 
+hash_t ParsedExpression::Hash() const {
+	return absl::HashOf(*this);
+}
+
 idx_t ParsedExpression::CountNodes(const idx_t limit) const {
 	StackDepth::Check();
 	idx_t nodes = 1;

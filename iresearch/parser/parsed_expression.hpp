@@ -14,6 +14,8 @@
 #include <vector>
 #include "iresearch/parser/qualified_name.hpp"
 
+#include <absl/hash/hash.h>
+
 namespace duckdb {
 class Deserializer;
 class ParsedExpression;
@@ -185,6 +187,12 @@ public:
 
 	bool Equals(const BaseExpression &other) const override;
 	virtual bool Equals(const ParsedExpression &other) const;
+	template <typename H>
+	friend H AbslHashValue(H state, const ParsedExpression &expr) {
+		expr.HashTo(absl::HashState::Create(&state));
+		return state;
+	}
+	virtual absl::HashState HashTo(absl::HashState state) const;
 	hash_t Hash() const;
 	idx_t CountNodes(idx_t limit = NumericLimits<idx_t>::Maximum()) const;
 
@@ -218,8 +226,6 @@ public:
 	                       const std::vector<std::unique_ptr<ParsedExpression>> &right);
 
 protected:
-	hash_t NodeHash() const override;
-
 	//! Set only by the parser for `name := value` / `name => value` argument
 	//! syntax. Not serialized: the flag is consumed during binding (macro and
 	//! scalar-function argument classification) and irrelevant after.

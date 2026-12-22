@@ -18,8 +18,8 @@ class DataChunk;
 //! A shared set of expressions
 struct WindowSharedExpressions {
 	struct Shared {
-		column_t size = 0;
-		expression_map_t<std::vector<column_t>> columns;
+		std::vector<std::reference_wrapper<const Expression>> expressions;
+		expression_map_t<column_t> columns;
 	};
 
 	//! Register a shared expression in a shared set
@@ -42,11 +42,8 @@ struct WindowSharedExpressions {
 		return RegisterExpr(expr, eval_shared);
 	}
 
-	//! Expression layout
-	static std::vector<optional_ptr<const Expression>> GetSortedExpressions(Shared &shared);
-
 	//! Expression execution utility
-	static void PrepareExecutors(Shared &shared, ExpressionExecutor &exec, DataChunk &chunk);
+	static void PrepareExecutors(const Shared &shared, ExpressionExecutor &exec, DataChunk &chunk);
 
 	//! Prepare collection expressions
 	inline void PrepareCollection(ExpressionExecutor &exec, DataChunk &chunk) {

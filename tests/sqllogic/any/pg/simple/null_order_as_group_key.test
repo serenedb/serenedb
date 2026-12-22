@@ -1,0 +1,53 @@
+statement ok
+CREATE TABLE null_order_x (g INTEGER, a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO null_order_x VALUES (1, 1, NULL), (1, 2, 1), (2, 1, 1), (2, 2, NULL);
+
+statement ok
+CREATE TABLE null_order_t (k INTEGER);
+
+statement ok
+INSERT INTO null_order_t VALUES (1);
+
+query
+SELECT (SELECT b FROM null_order_x ORDER BY b NULLS FIRST LIMIT 1) AS nulls_first
+FROM null_order_t
+GROUP BY (SELECT b FROM null_order_x ORDER BY b NULLS LAST LIMIT 1);
+----
+nulls_first
+NULL
+
+query
+SELECT (SELECT b FROM null_order_x ORDER BY b NULLS LAST LIMIT 1) AS nulls_last
+FROM null_order_t
+GROUP BY (SELECT b FROM null_order_x ORDER BY b NULLS LAST LIMIT 1);
+----
+nulls_last
+1
+
+query
+SELECT g, string_agg(a::text, ',' ORDER BY b NULLS FIRST) AS nulls_first
+FROM null_order_x
+GROUP BY g
+ORDER BY string_agg(a::text, ',' ORDER BY b NULLS LAST);
+----
+g	nulls_first
+2	2,1
+1	1,2
+
+query
+SELECT g, string_agg(a::text, ',' ORDER BY b NULLS FIRST) AS nulls_first
+FROM null_order_x
+GROUP BY g
+ORDER BY string_agg(a::text, ',' ORDER BY b NULLS FIRST);
+----
+g	nulls_first
+1	1,2
+2	2,1
+
+statement ok
+DROP TABLE null_order_x;
+
+statement ok
+DROP TABLE null_order_t;

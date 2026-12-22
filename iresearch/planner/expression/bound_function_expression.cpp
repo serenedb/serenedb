@@ -8,7 +8,6 @@
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 
-#include <absl/hash/hash.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -110,8 +109,8 @@ bool BoundFunctionExpression::PropagatesNullValues() const {
 	                                                                            : Expression::PropagatesNullValues();
 }
 
-hash_t BoundFunctionExpression::NodeHash() const {
-	return absl::HashOf(Expression::NodeHash(), function);
+absl::HashState BoundFunctionExpression::HashNode(absl::HashState state) const {
+	return absl::HashState::combine(Expression::HashNode(std::move(state)), function);
 }
 
 bool BoundFunctionExpression::Equals(const BaseExpression &other_p) const {

@@ -48,19 +48,9 @@ bool MatchRecognizeConfig::Equals(const MatchRecognizeConfig &other) const {
 	}
 	if (!ExpressionUtil::ListEquals(partition_expressions, other.partition_expressions) ||
 	    !ExpressionUtil::ListEquals(measures_expression_list, other.measures_expression_list) ||
-	    !ExpressionUtil::ListEquals(defines_expression_list, other.defines_expression_list)) {
+	    !ExpressionUtil::ListEquals(defines_expression_list, other.defines_expression_list) ||
+	    order_by_expressions != other.order_by_expressions) {
 		return false;
-	}
-	if (order_by_expressions.size() != other.order_by_expressions.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < order_by_expressions.size(); i++) {
-		auto &mine = order_by_expressions[i];
-		auto &theirs = other.order_by_expressions[i];
-		if (mine.type != theirs.type || mine.null_order != theirs.null_order ||
-		    !mine.expression->Equals(*theirs.expression)) {
-			return false;
-		}
 	}
 	if (subsets.size() != other.subsets.size()) {
 		return false;

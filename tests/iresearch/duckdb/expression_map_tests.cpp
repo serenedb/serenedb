@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <array>
@@ -64,10 +65,9 @@ class CountedReference final : public duckdb::BoundReferenceExpression {
     return BoundReferenceExpression::Equals(other);
   }
 
- protected:
-  duckdb::hash_t NodeHash() const final {
+  absl::HashState HashNode(absl::HashState state) const final {
     ++_counts.hashed;
-    return BoundReferenceExpression::NodeHash();
+    return BoundReferenceExpression::HashNode(std::move(state));
   }
 
  private:
@@ -126,6 +126,9 @@ TEST(ParsedExpressionMap, EqualExpressionsHaveOneHashAndOneNodeCount) {
     {"a = 1 OR b = 2"},
     {"a BETWEEN 1 AND 2", "A BETWEEN 1 AND 2"},
     {"CAST(a AS INTEGER)", "a::INTEGER", "A::INTEGER"},
+    {"CAST(a AS DECIMAL(10, 2))", "a::DECIMAL(10, 2)"},
+    {"CAST(a AS DECIMAL(10, 3))"},
+    {"TRY_CAST(a AS INTEGER)"},
     {"CASE WHEN a THEN b ELSE c END", "CASE WHEN A THEN B ELSE C END"},
     {"CASE a WHEN 1 THEN b ELSE c END", "CASE A WHEN 1 THEN B ELSE C END"},
     {"sum(a)", "SUM(A)"},
@@ -133,6 +136,9 @@ TEST(ParsedExpressionMap, EqualExpressionsHaveOneHashAndOneNodeCount) {
     {"sum(a) FILTER (WHERE b > 1)", "SUM(A) FILTER (WHERE B > 1)"},
     {"string_agg(a, ',' ORDER BY b, c DESC)",
      "STRING_AGG(A, ',' ORDER BY B, C DESC)"},
+    {"string_agg(a, ',' ORDER BY b, c)"},
+    {"string_agg(a, ',' ORDER BY b, c NULLS FIRST)"},
+    {"string_agg(a, ',' ORDER BY b, c NULLS LAST)"},
     {"sum(a) OVER (PARTITION BY b, c ORDER BY d)",
      "SUM(A) OVER (PARTITION BY B, C ORDER BY D)"},
     {"sum(a) OVER (PARTITION BY b, c ORDER BY d "
@@ -145,6 +151,11 @@ TEST(ParsedExpressionMap, EqualExpressionsHaveOneHashAndOneNodeCount) {
     {"a IN (SELECT b FROM t)", "A IN (SELECT B FROM T)"},
     {"* REPLACE (1 AS x, 2 AS y, 3 AS z)",
      "* REPLACE (3 AS z, 1 AS x, 2 AS y)"},
+    {"* REPLACE (2 AS x, 1 AS y, 3 AS z)"},
+    {"* EXCLUDE (a, b)", "* EXCLUDE (B, A)"},
+    {"* EXCLUDE (a, c)"},
+    {"* RENAME (a AS x, b AS y)", "* RENAME (B AS Y, A AS X)"},
+    {"* RENAME (a AS y, b AS x)"},
   };
   std::vector<std::unique_ptr<duckdb::ParsedExpression>> firsts;
   for (const auto& same : texts) {
@@ -237,6 +248,15 @@ TEST_F(ExpressionMap, ConjunctionsAreMultisetsOfTheirTerms) {
       EXPECT_EQ(expr->CountNodes(), other->CountNodes());
     }
   }
+}
+
+TEST_F(ExpressionMap, HashIsTheSameFromHashedChildren) {
+  const auto expr = Alternating(0, false);
+  const auto hash = [](this const auto& self,
+                       const duckdb::Expression& node) -> duckdb::hash_t {
+    return node.Hash(self);
+  };
+  EXPECT_EQ(hash(*expr), expr->Hash());
 }
 
 TEST_F(ExpressionMap, NestedConjunctionsCompareInLinearTimeWithoutHashing) {

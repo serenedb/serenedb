@@ -36,16 +36,14 @@
         "type": "uint32_t",
         "property": "query_location.length",
         "default": "0",
-        "equals_skip": true,
-        "hash_skip": true
+        "equals_skip": true
       },
       {
         "id": 105,
         "name": "rewrite_guard",
         "type": "RewriteGuard",
         "default": "RewriteGuard::NONE",
-        "equals_skip": true,
-        "hash_skip": true
+        "equals_skip": true
       }
     ]
   },

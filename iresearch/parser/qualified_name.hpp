@@ -196,6 +196,11 @@ struct QualifiedColumnName {
 	bool IsQualified() const;
 
 	bool operator==(const QualifiedColumnName &rhs) const;
+	template <typename H>
+	friend H AbslHashValue(H state, const QualifiedColumnName &name) {
+		// hash only on the column name - since we match based on the shortest possible match
+		return H::combine(std::move(state), name.column);
+	}
 };
 
 } // namespace duckdb

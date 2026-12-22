@@ -11,7 +11,6 @@
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
-#include "iresearch/common/types/hash.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/hash/hash.h>
@@ -574,9 +573,8 @@ class PlanSignature {
 public:
 	PlanSignature(const MemoryStream &stream_p, idx_t offset_p, idx_t length_p,
 	              std::vector<std::reference_wrapper<PlanSignature>> &&child_signatures_p, idx_t operator_count_p)
-	    : stream(stream_p), offset(offset_p), length(length_p),
-	      signature_hash(CombineChildHashes(Hash(char_ptr_cast(stream_p.GetData() + offset), length), child_signatures_p)),
-	      child_signatures(std::move(child_signatures_p)), operator_count(operator_count_p) {
+	    : stream(stream_p), offset(offset_p), length(length_p), child_signatures(std::move(child_signatures_p)),
+	      operator_count(operator_count_p), hash(absl::HashOf(GetSignature(), child_signatures)) {
 	}
 
 public:
@@ -619,38 +617,18 @@ public:
 		return operator_count;
 	}
 
-	hash_t HashSignature() const {
-		return signature_hash;
+	friend bool operator==(const PlanSignature &lhs, const PlanSignature &rhs) {
+		return &lhs == &rhs || (lhs.hash == rhs.hash && lhs.GetSignature() == rhs.GetSignature() &&
+		                        lhs.child_signatures == rhs.child_signatures);
 	}
-
-	bool Equals(const PlanSignature &other) const {
-		if (this == &other) {
-			return true;
-		}
-		if (this->signature_hash != other.signature_hash || this->GetSignature() != other.GetSignature()) {
-			return false;
-		}
-		if (this->child_signatures.size() != other.child_signatures.size()) {
-			return false;
-		}
-		for (idx_t child_idx = 0; child_idx < this->child_signatures.size(); ++child_idx) {
-			if (!this->child_signatures[child_idx].get().Equals(other.child_signatures[child_idx].get())) {
-				return false;
-			}
-		}
-		return true;
+	template <typename H>
+	friend H AbslHashValue(H state, const PlanSignature &signature) {
+		return H::combine(std::move(state), signature.hash);
 	}
 
 private:
-	static hash_t CombineChildHashes(hash_t hash, const std::vector<std::reference_wrapper<PlanSignature>> &child_signatures) {
-		for (auto &child : child_signatures) {
-			hash = absl::HashOf(hash, child.get().HashSignature());
-		}
-		return hash;
-	}
-
-	String GetSignature() const {
-		return String(char_ptr_cast(stream.GetData() + offset), NumericCast<uint32_t>(length));
+	std::string_view GetSignature() const {
+		return {const_char_ptr_cast(stream.GetData() + offset), length};
 	}
 
 	static bool OperatorIsSupported(const LogicalOperator &op) {
@@ -717,22 +695,10 @@ private:
 	const idx_t offset;
 	const idx_t length;
 
-	const hash_t signature_hash;
-
 	const std::vector<std::reference_wrapper<PlanSignature>> child_signatures;
 	const idx_t operator_count;
-};
 
-struct PlanSignatureHash {
-	std::size_t operator()(const PlanSignature &k) const {
-		return k.HashSignature();
-	}
-};
-
-struct PlanSignatureEquality {
-	bool operator()(const PlanSignature &a, const PlanSignature &b) const {
-		return a.Equals(b);
-	}
+	const hash_t hash;
 };
 
 using occurrence_map_t = arena_unordered_map<TableIndex, TableIndex>;
@@ -757,7 +723,7 @@ struct SubplanInfo {
 	idx_t discovery_order;
 };
 
-using subplan_map_t = irs::containers::NodeHashMap<std::reference_wrapper<PlanSignature>, SubplanInfo, PlanSignatureHash, PlanSignatureEquality>;
+using subplan_map_t = irs::containers::NodeHashMap<std::reference_wrapper<PlanSignature>, SubplanInfo>;
 
 //===--------------------------------------------------------------------===//
 // CommonSubplanFinder

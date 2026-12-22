@@ -6,7 +6,6 @@
 #include "iresearch/function/function_serialization.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
 
-#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -45,8 +44,10 @@ void AggregateNameFormatter::operator()(std::string *out, const std::unique_ptr<
 	}
 }
 
-hash_t BoundAggregateExpression::NodeHash() const {
-	return absl::HashOf(Expression::NodeHash(), function, IsDistinct());
+absl::HashState BoundAggregateExpression::HashNode(absl::HashState state) const {
+	state = absl::HashState::combine(Expression::HashNode(std::move(state)), function, aggr_type, state_export_mode,
+	                                 filter != nullptr);
+	return order_bys ? BoundOrderByNode::HashModifiers(std::move(state), order_bys->orders) : std::move(state);
 }
 
 bool BoundAggregateExpression::Equals(const BaseExpression &other_p) const {
@@ -54,33 +55,10 @@ bool BoundAggregateExpression::Equals(const BaseExpression &other_p) const {
 		return false;
 	}
 	auto &other = other_p.Cast<BoundAggregateExpression>();
-	if (other.aggr_type != aggr_type) {
-		return false;
-	}
-	if (other.function != function) {
-		return false;
-	}
-	if (children.size() != other.children.size()) {
-		return false;
-	}
-	if (!Expression::Equals(other.filter, filter)) {
-		return false;
-	}
-	for (idx_t i = 0; i < children.size(); i++) {
-		if (!Expression::Equals(*children[i], *other.children[i])) {
-			return false;
-		}
-	}
-	if (state_export_mode != other.state_export_mode) {
-		return false;
-	}
-	if (!FunctionData::Equals(bind_info.get(), other.BindInfo().get())) {
-		return false;
-	}
-	if (!BoundOrderModifier::Equals(order_bys, other.order_bys)) {
-		return false;
-	}
-	return true;
+	return aggr_type == other.aggr_type && state_export_mode == other.state_export_mode && function == other.function &&
+	       Expression::ListEquals(children, other.children) && Expression::Equals(filter, other.filter) &&
+	       FunctionData::Equals(bind_info.get(), other.bind_info.get()) &&
+	       BoundOrderModifier::Equals(order_bys, other.order_bys);
 }
 
 bool BoundAggregateExpression::PropagatesNullValues() const {

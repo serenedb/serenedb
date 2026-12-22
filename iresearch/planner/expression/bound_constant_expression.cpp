@@ -1,8 +1,6 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
 
-#include <absl/hash/hash.h>
-
 namespace duckdb {
 
 BoundConstantExpression::BoundConstantExpression(Value value_p)
@@ -37,8 +35,8 @@ bool BoundConstantExpression::Equals(const BaseExpression &other_p) const {
 	return value.type() == other.value.type() && !ValueOperations::DistinctFrom(value, other.value);
 }
 
-hash_t BoundConstantExpression::NodeHash() const {
-	return absl::HashOf(Expression::NodeHash(), value);
+absl::HashState BoundConstantExpression::HashNode(absl::HashState state) const {
+	return absl::HashState::combine(Expression::HashNode(std::move(state)), value);
 }
 
 std::unique_ptr<Expression> BoundConstantExpression::Copy() const {

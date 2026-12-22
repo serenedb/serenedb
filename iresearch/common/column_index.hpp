@@ -85,10 +85,8 @@ public:
 	}
 	template <typename H>
 	friend H AbslHashValue(H state, const ColumnIndex &value) {
-		if (value.has_index) {
-			return H::combine(std::move(state), value.index, value.child_indexes);
-		}
-		return H::combine(std::move(state), value.field, value.child_indexes);
+		state = H::combine(std::move(state), value.type, value.index_type, value.child_indexes, value.has_index);
+		return value.has_index ? H::combine(std::move(state), value.index) : H::combine(std::move(state), value.field);
 	}
 
 public:

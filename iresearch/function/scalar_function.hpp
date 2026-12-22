@@ -607,6 +607,10 @@ public:
 
 	bool operator==(const BoundScalarFunction &rhs) const;
 	bool operator!=(const BoundScalarFunction &rhs) const;
+	template <typename H>
+	friend H AbslHashValue(H state, const BoundScalarFunction &function) {
+		return H::combine(std::move(state), static_cast<const BoundSimpleFunction &>(function), function.GetName());
+	}
 
 public:
 	//! The function this was bound from. Unaffected by later mutation of the bound function, e.g. statistics

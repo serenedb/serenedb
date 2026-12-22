@@ -33,8 +33,7 @@
         "type": "uint32_t",
         "property": "query_location.length",
         "default": "0",
-        "equals_skip": true,
-        "hash_skip": true
+        "equals_skip": true
       }
     ]
   },

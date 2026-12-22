@@ -57,23 +57,8 @@ std::unique_ptr<ResultModifier> DistinctModifier::Copy() const {
 	return std::move(copy);
 }
 
-bool OrderModifier::Equals(const ResultModifier &other_p) const {
-	if (!ResultModifier::Equals(other_p)) {
-		return false;
-	}
-	auto &other = other_p.Cast<OrderModifier>();
-	if (orders.size() != other.orders.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < orders.size(); i++) {
-		if (orders[i].type != other.orders[i].type) {
-			return false;
-		}
-		if (!BaseExpression::Equals(*orders[i].expression, *other.orders[i].expression)) {
-			return false;
-		}
-	}
-	return true;
+bool OrderModifier::Equals(const ResultModifier &other) const {
+	return ResultModifier::Equals(other) && orders == other.Cast<OrderModifier>().orders;
 }
 
 bool OrderModifier::Equals(const std::unique_ptr<OrderModifier> &left, const std::unique_ptr<OrderModifier> &right) {
@@ -92,6 +77,10 @@ std::unique_ptr<ResultModifier> OrderModifier::Copy() const {
 		copy->orders.emplace_back(order.type, order.null_order, order.expression->Copy());
 	}
 	return std::move(copy);
+}
+
+bool OrderByNode::operator==(const OrderByNode &other) const {
+	return type == other.type && null_order == other.null_order && expression->Equals(*other.expression);
 }
 
 std::string OrderByNode::ToString() const {

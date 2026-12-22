@@ -6,8 +6,6 @@
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/parser/expression_util.hpp"
 
-#include <absl/hash/hash.h>
-
 namespace duckdb {
 
 Expression::Expression(ExpressionType type, ExpressionClass expression_class, LogicalType return_type)
@@ -115,8 +113,8 @@ hash_t Expression::Hash() const {
 	return Hash([](const Expression &child) { return child.Hash(); });
 }
 
-hash_t Expression::NodeHash() const {
-	return absl::HashOf(type, return_type);
+absl::HashState Expression::HashNode(absl::HashState state) const {
+	return absl::HashState::combine(std::move(state), type, return_type);
 }
 
 idx_t Expression::CountNodes(const idx_t limit) const {

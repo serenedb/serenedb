@@ -51,14 +51,12 @@ public:
 		return FunctionArgument(name, expression ? expression->Copy() : nullptr);
 	}
 
-	bool Equals(const FunctionArgument &other) const {
-		if (name != other.name) {
-			return false;
-		}
-		if (expression && other.expression) {
-			return expression->Equals(*other.expression);
-		}
-		return !expression && !other.expression;
+	bool operator==(const FunctionArgument &other) const {
+		return name == other.name && ParsedExpression::Equals(expression, other.expression);
+	}
+	template <typename H>
+	friend H AbslHashValue(H state, const FunctionArgument &argument) {
+		return H::combine(std::move(state), argument.name, argument.expression);
 	}
 
 	std::string ToString() const {
@@ -175,7 +173,7 @@ public:
 	std::unique_ptr<ParsedExpression> Copy() const override;
 
 	bool Equals(const ParsedExpression &other) const override;
-	hash_t NodeHash() const override;
+	absl::HashState HashTo(absl::HashState state) const override;
 
 	void Serialize(Serializer &serializer) const override;
 	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);

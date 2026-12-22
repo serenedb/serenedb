@@ -1,0 +1,51 @@
+# A column grouped between two date_trunc buckets keeps its own range of values.
+
+statement ok
+CREATE TABLE group_between_buckets (ts TIMESTAMP, a BIGINT, b INTEGER);
+
+
+statement count 90
+INSERT INTO group_between_buckets SELECT TIMESTAMP '2024-01-01' + (i % 9) * INTERVAL '1 day', i % 3, i % 3 FROM generate_series(1, 90) g(i);
+
+
+query
+SELECT a, date_trunc('day', ts) AS d, count(*) AS c FROM group_between_buckets
+GROUP BY date_trunc('year', ts), a, date_trunc('day', ts) HAVING a = 1 OR count(*) > 1000 ORDER BY d;
+----
+a	d	c
+1	2024-01-02 00:00:00	10
+1	2024-01-05 00:00:00	10
+1	2024-01-08 00:00:00	10
+
+
+query
+SELECT a, count(*) AS c FROM (
+  SELECT date_trunc('year', ts) AS y, a, date_trunc('day', ts) AS d FROM group_between_buckets GROUP BY 1, 2, 3
+) s GROUP BY a ORDER BY a;
+----
+a	c
+0	3
+1	3
+2	3
+
+
+query
+SELECT b, count(*) AS c FROM group_between_buckets
+GROUP BY date_trunc('year', ts), b, date_trunc('month', ts) HAVING b = 1 OR count(*) > 1000;
+----
+b	c
+1	30
+
+
+query
+SELECT y, b, a, m, c FROM (
+  SELECT date_trunc('year', ts) AS y, b, a, date_trunc('month', ts) AS m, count(*) AS c FROM group_between_buckets GROUP BY 1, 2, 3, 4
+) s WHERE a <> 2 ORDER BY a, b;
+----
+y	b	a	m	c
+2024-01-01 00:00:00	0	0	2024-01-01 00:00:00	30
+2024-01-01 00:00:00	1	1	2024-01-01 00:00:00	30
+
+
+statement ok
+DROP TABLE group_between_buckets;

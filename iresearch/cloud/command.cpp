@@ -38,6 +38,7 @@
 #include <iresearch/network/await.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/posix.hpp>
 #include <utility>
 
 extern char** environ;
@@ -127,7 +128,7 @@ CommandResult RunCommand(std::string_view command,
       }
     }
   };
-  if (::pipe2(out, O_CLOEXEC) != 0 || ::pipe2(err, O_CLOEXEC) != 0) {
+  if (!OpenPipe(out) || !OpenPipe(err)) {
     result.err = "could not create a pipe";
     return result;
   }

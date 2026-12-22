@@ -38,6 +38,7 @@
 #include <iresearch/network/io_thread_pool.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/posix.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -226,11 +227,7 @@ class Acceptor final
         const int fd = connection->Lowest().native_handle();
         if (_opts.keepidle) {
           const int v = static_cast<int>(*_opts.keepidle);
-#ifdef TCP_KEEPIDLE
-          ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &v, sizeof(v));
-#elif defined(TCP_KEEPALIVE)
-          ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPALIVE, &v, sizeof(v));
-#endif
+          ::setsockopt(fd, IPPROTO_TCP, irs::kTcpKeepIdle, &v, sizeof(v));
         }
         if (_opts.keepintvl) {
           const int v = static_cast<int>(*_opts.keepintvl);

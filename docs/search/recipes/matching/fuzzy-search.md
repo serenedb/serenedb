@@ -142,7 +142,7 @@ Finds terms by n-gram similarity. Requires an index built with a `generate_ngram
 | `prefix_length: N` | `ts_levenshtein('rest', distance, prefix := 'first N characters')` |
 | `max_expansions` | The `sdb_levenshtein_max_terms` session setting, `50` by default |
 
-[Migrating from Elasticsearch](../../../get-started/migration/elasticsearch.md) and [Migrating from PostgreSQL full-text search](../../../get-started/migration/postgresql-full-text-search.md) cover the rest of the query languages.
+[Migrating from Elasticsearch](../../../get-started/migration/elasticsearch/index.md) and [Migrating from PostgreSQL full-text search](../../../get-started/migration/postgresql-full-text-search.md) cover the rest of the query languages.
 
 ## Combining with other filters
 

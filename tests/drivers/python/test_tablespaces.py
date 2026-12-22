@@ -1669,6 +1669,115 @@ def test_a_crash_during_an_index_build_leaves_the_files_of_its_table(
             again.stop()
 
 
+def _cancel_while_stalled(server: _Server, fake: FakeS3, written, statement: str) -> None:
+    with server.connect() as conn, server.connect() as admin:
+        def cancel() -> None:
+            if fake.stalled.wait(60) and _eventually(written):
+                admin.execute("SELECT pg_cancel_backend(%s)",
+                              (conn.info.backend_pid,))
+
+        canceller = threading.Thread(target=cancel)
+        canceller.start()
+        try:
+            with pytest.raises(psycopg.errors.QueryCanceled):
+                conn.execute(statement)
+        finally:
+            fake.release.set()
+            canceller.join()
+
+
+def test_a_canceled_index_build_leaves_no_object(tmp_path: Path) -> None:
+    location = f"s3://bucket/canceled-{tmp_path.name}"
+    prefix = f"canceled-{tmp_path.name}/"
+    build = ("CREATE INDEX notes ON notes_view USING inverted(id, body) "
+             "TABLESPACE idx")
+    with FakeS3() as fake:
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
+                           location)
+            with server.connect() as conn:
+                _create_view_index(conn, tmp_path / "notes.parquet")
+                conn.execute("DROP INDEX notes")
+            assert _eventually(lambda: not _index_files(fake, prefix)), \
+                fake.keys("bucket", prefix)
+            fake.stall("PUT", ".idx")
+            _cancel_while_stalled(server, fake, lambda: _index_files(fake, prefix), build)
+            assert _eventually(lambda: not _index_files(fake, prefix)), \
+                fake.keys("bucket", prefix)
+            with server.connect() as conn:
+                conn.execute(build)
+                assert conn.execute(
+                    "SELECT id FROM notes WHERE body = 'quick brown fox'"
+                ).fetchall() == [(1,)]
+        finally:
+            server.stop()
+
+
+def test_a_canceled_reindex_leaves_the_objects_that_were_there(tmp_path: Path) -> None:
+    location = f"s3://bucket/canceled-{tmp_path.name}"
+    prefix = f"canceled-{tmp_path.name}/"
+    source = tmp_path / "notes.parquet"
+    with FakeS3() as fake:
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
+                           location)
+            with server.connect() as conn:
+                _create_view_index(conn, source)
+                conn.execute("COPY (SELECT 3 AS id, 'red fox' AS body) "
+                             f"TO '{source}' (FORMAT PARQUET)")
+            stored = _index_files(fake, prefix)
+            fake.stall("PUT", ".idx")
+            _cancel_while_stalled(
+                server, fake, lambda: len(_index_files(fake, prefix)) > len(stored),
+                "REINDEX INDEX notes")
+            assert _eventually(lambda: _index_files(fake, prefix) == stored), \
+                fake.keys("bucket", prefix)
+            with server.connect() as conn:
+                assert conn.execute(
+                    "SELECT id, body FROM notes ORDER BY id").fetchall() == [
+                        (1, "quick brown fox"), (2, "lazy dog")]
+                conn.execute("REINDEX INDEX notes")
+                assert conn.execute("SELECT id, body FROM notes").fetchall() == [
+                    (3, "red fox")]
+        finally:
+            server.stop()
+
+
+class _StalledListing(FakeS3):
+    def count(self, kind: str) -> None:
+        super().count(kind)
+        if (kind == "LIST" and self.keys("bucket", "copied/data/")
+                and not self.stalled.is_set()):
+            self.stalled.set()
+            self.release.wait(60)
+
+
+@pytest.mark.parametrize("stalled", ["listing", ".avro", ".metadata.json"])
+def test_a_canceled_iceberg_copy_leaves_no_object(tmp_path: Path, stalled: str) -> None:
+    copy = "COPY (SELECT 1 AS id) TO 's3://bucket/copied' (FORMAT ICEBERG)"
+    with _StalledListing() if stalled == "listing" else FakeS3() as fake:
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
+                           "s3://bucket")
+            if stalled != "listing":
+                fake.stall("PUT", stalled)
+            _cancel_while_stalled(server, fake, lambda: fake.keys("bucket", "copied/"), copy)
+            assert _eventually(lambda: not fake.keys("bucket", "copied/")), \
+                fake.keys("bucket")
+            with server.connect() as conn:
+                conn.execute(copy)
+                assert conn.execute(
+                    "SELECT id FROM iceberg_scan('s3://bucket/copied')").fetchall() == [(1,)]
+        finally:
+            server.stop()
+
+
 @pytest.mark.parametrize("kind", ["table", "index"])
 def test_an_orphan_object_is_removed_after_a_crash(tmp_path: Path,
                                                    kind: str) -> None:

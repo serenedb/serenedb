@@ -10,6 +10,7 @@
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/query_result.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/common/json_document.hpp"
 
 #include <absl/strings/match.h>
@@ -425,6 +426,7 @@ void IcebergTransaction::CleanupMetadataFiles(ClientContext &context, const std:
 	if (!catalog.attach_options.remove_files_on_delete || paths.empty()) {
 		return;
 	}
+	TaskScheduler::InterruptScope held;
 	auto &fs = FileSystem::GetFileSystem(context);
 	irs::containers::NodeHashSet<std::string> seen;
 	std::vector<std::string> unique_paths;
@@ -893,6 +895,7 @@ void IcebergTransaction::CleanupFiles() {
 		// Commit may have landed (CommitStateUnknownException); keep the files.
 		return;
 	}
+	TaskScheduler::InterruptScope held;
 	ScopedTransaction temp_con(db);
 	auto &temp_context = temp_con.GetContext();
 	auto &fs = FileSystem::GetFileSystem(temp_context);

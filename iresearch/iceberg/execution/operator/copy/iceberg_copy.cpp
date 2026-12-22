@@ -3,12 +3,14 @@
 #include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
 #include <set>
 #include "iresearch/logging/logger.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 
 #include "iresearch/iceberg/function/copy/iceberg_copy_function.hpp"
 #include "iresearch/iceberg/execution/operator/iceberg_insert.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/core/expression/iceberg_value.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -54,12 +56,12 @@ static void CheckNoExistingTable(FileSystem &fs, const CopyIcebergBindData &bind
 
 //! Best effort cleanup of the files of a COPY that could not commit
 static void RemoveFilesBestEffort(ClientContext &context, FileSystem &fs, const std::vector<std::string> &files) {
-	for (auto &file : files) {
-		try {
-			fs.RemoveFile(file);
-		} catch (std::exception &ex) {
-			DUCKDB_LOG_WARNING(context, "Iceberg COPY cleanup, failed to delete %s: %s", file, ErrorData(ex).Message());
-		}
+	TaskScheduler::InterruptScope held;
+	try {
+		fs.RemoveFiles(files);
+	} catch (std::exception &ex) {
+		DUCKDB_LOG_WARNING(context, "Iceberg COPY cleanup, failed to delete one or more of %llu file(s): %s",
+		                   static_cast<uint64_t>(files.size()), ErrorData(ex).Message());
 	}
 }
 
@@ -128,19 +130,14 @@ static void WriteIcebergMetadata(ClientContext &context, CopyIcebergBindData &bi
 	auto &fs = FileSystem::GetFileSystem(context);
 	auto metadata_path = table_metadata.GetMetadataPath(fs);
 
-	// Everything this COPY writes, so it can be removed again if another COPY commits a table here first
 	std::vector<std::string> files_written;
 	files_written.reserve(written_files.size());
 	for (auto &entry : written_files) {
 		files_written.push_back(entry.data_file.file_path);
 	}
+	absl::Cleanup remove_files = [&] { RemoveFilesBestEffort(context, fs, files_written); };
 	// A table may have been created at this location while the data files were being written
-	try {
-		CheckNoExistingTable(fs, bind_data);
-	} catch (...) {
-		RemoveFilesBestEffort(context, fs, files_written);
-		throw;
-	}
+	CheckNoExistingTable(fs, bind_data);
 
 	if (!fs.IsRemoteFile(metadata_path)) {
 		// create data path if it does not yet exist
@@ -220,6 +217,7 @@ static void WriteIcebergMetadata(ClientContext &context, CopyIcebergBindData &bi
 	// Write version-hint.text pointing to the latest metadata. This commits the table: the hint must not exist yet,
 	// so if another COPY to this location committed in the meantime, this one fails.
 	auto version_hint_path = fs.JoinPath(metadata_path, "version-hint.text");
+	std::move(remove_files).Cancel();
 	if (!table_metadata.WriteVersionHint(context, version_hint_path, version_hint)) {
 		RemoveFilesBestEffort(context, fs, files_written);
 		ThrowTableExists(bind_data);

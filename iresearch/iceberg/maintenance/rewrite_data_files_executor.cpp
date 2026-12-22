@@ -2,6 +2,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/logging/logger.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/iceberg/iceberg_logging.hpp"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
 #include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
@@ -49,6 +50,7 @@ void ValidateRewriteSnapshot(const RewritePlan &plan, const IcebergTable &table_
 }
 
 void CleanupRewriteFiles(ClientContext &context, const IcebergTable &table_info, const std::vector<std::string> &produced_paths) {
+	TaskScheduler::InterruptScope held;
 	auto &fs = FileSystem::GetFileSystem(context);
 	for (auto &path : produced_paths) {
 		try {

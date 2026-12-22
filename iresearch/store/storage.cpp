@@ -29,6 +29,7 @@
 #include <iresearch/common/path.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/main/database_file_opener.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iterator>
 #include <utility>
 #include <vector>
@@ -209,6 +210,7 @@ bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
   if (names.empty()) {
     return true;
   }
+  const duckdb::TaskScheduler::InterruptScope held;
   try {
     std::vector<std::string> paths;
     paths.reserve(names.size());

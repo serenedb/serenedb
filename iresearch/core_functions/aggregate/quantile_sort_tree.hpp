@@ -113,23 +113,15 @@ struct QuantileDirect {
 template <typename ACCESSOR>
 struct QuantileCompare {
 	using INPUT_TYPE = typename ACCESSOR::INPUT_TYPE;
-	const ACCESSOR &accessor_l;
-	const ACCESSOR &accessor_r;
+	const ACCESSOR &accessor;
 	const bool desc;
 
-	// Single cursor for linear operations
-	explicit QuantileCompare(const ACCESSOR &accessor, bool desc_p)
-	    : accessor_l(accessor), accessor_r(accessor), desc(desc_p) {
-	}
-
-	// Independent cursors for sorting
-	explicit QuantileCompare(const ACCESSOR &accessor_l, const ACCESSOR &accessor_r, bool desc_p)
-	    : accessor_l(accessor_l), accessor_r(accessor_r), desc(desc_p) {
+	QuantileCompare(const ACCESSOR &accessor, bool desc) : accessor(accessor), desc(desc) {
 	}
 
 	inline bool operator()(const INPUT_TYPE &lhs, const INPUT_TYPE &rhs) const {
-		const auto lval = accessor_l(lhs);
-		const auto rval = accessor_r(rhs);
+		const auto lval = accessor(lhs);
+		const auto rval = accessor(rhs);
 
 		return desc ? LessThan::Operation(rval, lval) : LessThan::Operation(lval, rval);
 	}
@@ -150,41 +142,12 @@ string_t QuantileCast::Operation(const string_t &src, Vector &result);
 // Continuous interpolation
 template <bool DISCRETE>
 struct QuantileInterpolator {
-	QuantileInterpolator(const QuantileValue &q, const idx_t n_p, const bool desc_p)
-	    : desc(desc_p), RN((double)(n_p - 1) * q.dbl), FRN(ExactNumericCast<idx_t>(floor(RN))),
-	      CRN(ExactNumericCast<idx_t>(ceil(RN))), begin(0), end(n_p) {
-	}
-
-	template <class INPUT_TYPE, class TARGET_TYPE, typename ACCESSOR = QuantileDirect<INPUT_TYPE>>
-	TARGET_TYPE Interpolate(INPUT_TYPE lidx, INPUT_TYPE hidx, Vector &result, const ACCESSOR &accessor) const {
-		using ACCESS_TYPE = typename ACCESSOR::RESULT_TYPE;
-		if (lidx == hidx) {
-			return QuantileCast::Operation<ACCESS_TYPE, TARGET_TYPE>(accessor(lidx), result);
-		} else {
-			auto lo = QuantileCast::Operation<ACCESS_TYPE, TARGET_TYPE>(accessor(lidx), result);
-			auto hi = QuantileCast::Operation<ACCESS_TYPE, TARGET_TYPE>(accessor(hidx), result);
-			return InterpolateOperator::Operation<TARGET_TYPE>(lo, RN - FRN, hi);
-		}
-	}
-
-	template <class INPUT_TYPE, class TARGET_TYPE, typename ACCESSOR = QuantileDirect<INPUT_TYPE>>
-	TARGET_TYPE Operation(INPUT_TYPE *v_t, Vector &result, const ACCESSOR &accessor = ACCESSOR()) const {
-		using ACCESS_TYPE = typename ACCESSOR::RESULT_TYPE;
-		QuantileCompare<ACCESSOR> comp(accessor, desc);
-		if (CRN == FRN) {
-			irs::ordering::Select(v_t + begin, end - begin, FRN - begin, comp);
-			return QuantileCast::Operation<ACCESS_TYPE, TARGET_TYPE>(accessor(v_t[FRN]), result);
-		} else {
-			irs::ordering::Select(v_t + begin, end - begin, FRN - begin, comp);
-			irs::ordering::Select(v_t + FRN, end - FRN, CRN - FRN, comp);
-			auto lo = QuantileCast::Operation<ACCESS_TYPE, TARGET_TYPE>(accessor(v_t[FRN]), result);
-			auto hi = QuantileCast::Operation<ACCESS_TYPE, TARGET_TYPE>(accessor(v_t[CRN]), result);
-			return InterpolateOperator::Operation<TARGET_TYPE>(lo, RN - FRN, hi);
-		}
+	QuantileInterpolator(const QuantileValue &q, const idx_t n)
+	    : RN((double)(n - 1) * q.dbl), FRN(ExactNumericCast<idx_t>(floor(RN))), CRN(ExactNumericCast<idx_t>(ceil(RN))) {
 	}
 
 	template <class INPUT_TYPE, class TARGET_TYPE>
-	inline TARGET_TYPE Extract(const INPUT_TYPE *dest, Vector &result) const {
+	TARGET_TYPE Extract(const INPUT_TYPE *dest, Vector &result) const {
 		if (CRN == FRN) {
 			return QuantileCast::Operation<INPUT_TYPE, TARGET_TYPE>(dest[0], result);
 		} else {
@@ -194,13 +157,9 @@ struct QuantileInterpolator {
 		}
 	}
 
-	const bool desc;
 	const double RN;
 	const idx_t FRN;
 	const idx_t CRN;
-
-	idx_t begin;
-	idx_t end;
 };
 
 // Discrete "interpolation"
@@ -228,27 +187,7 @@ struct QuantileInterpolator<true> {
 		return MaxValue<idx_t>(1, n - floored) - 1;
 	}
 
-	QuantileInterpolator(const QuantileValue &q, const idx_t n_p, bool desc_p)
-	    : desc(desc_p), FRN(Index(q, n_p)), CRN(FRN), begin(0), end(n_p) {
-	}
-
-	template <class INPUT_TYPE, class TARGET_TYPE, typename ACCESSOR = QuantileDirect<INPUT_TYPE>>
-	TARGET_TYPE Interpolate(INPUT_TYPE lidx, INPUT_TYPE hidx, Vector &result, const ACCESSOR &accessor) const {
-		using ACCESS_TYPE = typename ACCESSOR::RESULT_TYPE;
-		return QuantileCast::Operation<ACCESS_TYPE, TARGET_TYPE>(accessor(lidx), result);
-	}
-
-	template <class INPUT_TYPE, typename ACCESSOR = QuantileDirect<INPUT_TYPE>>
-	typename ACCESSOR::RESULT_TYPE InterpolateInternal(INPUT_TYPE *v_t, const ACCESSOR &accessor = ACCESSOR()) const {
-		QuantileCompare<ACCESSOR> comp(accessor, desc);
-		irs::ordering::Select(v_t + begin, end - begin, FRN - begin, comp);
-		return accessor(v_t[FRN]);
-	}
-
-	template <class INPUT_TYPE, class TARGET_TYPE, typename ACCESSOR = QuantileDirect<INPUT_TYPE>>
-	TARGET_TYPE Operation(INPUT_TYPE *v_t, Vector &result, const ACCESSOR &accessor = ACCESSOR()) const {
-		using ACCESS_TYPE = typename ACCESSOR::RESULT_TYPE;
-		return QuantileCast::Operation<ACCESS_TYPE, TARGET_TYPE>(InterpolateInternal(v_t, accessor), result);
+	QuantileInterpolator(const QuantileValue &q, const idx_t n) : FRN(Index(q, n)), CRN(FRN) {
 	}
 
 	template <class INPUT_TYPE, class TARGET_TYPE>
@@ -256,13 +195,21 @@ struct QuantileInterpolator<true> {
 		return QuantileCast::Operation<INPUT_TYPE, TARGET_TYPE>(dest[0], result);
 	}
 
-	const bool desc;
 	const idx_t FRN;
 	const idx_t CRN;
-
-	idx_t begin;
-	idx_t end;
 };
+
+//! Moves the values at the ranks of the interpolator to their places, when those before "begin" are in theirs already
+template <class INTERPOLATOR, class INPUT_TYPE, class ACCESSOR = QuantileDirect<INPUT_TYPE>>
+const INPUT_TYPE *SelectInPlace(INPUT_TYPE *values, const idx_t begin, const idx_t count, const INTERPOLATOR &interp,
+                                const bool desc, const ACCESSOR &accessor = ACCESSOR()) {
+	const QuantileCompare<ACCESSOR> comp(accessor, desc);
+	irs::ordering::Select(values + begin, count - begin, interp.FRN - begin, comp);
+	if (interp.CRN != interp.FRN) {
+		std::iter_swap(values + interp.CRN, std::min_element(values + interp.CRN, values + count, comp));
+	}
+	return values + interp.FRN;
+}
 
 template <typename INPUT_TYPE>
 struct QuantileIncluded {
@@ -354,7 +301,7 @@ public:
 	RESULT_TYPE WindowScalar(QuantileCursor<T> &data, const Ranges &ranges, const idx_t count, const idx_t n,
 	                         Vector &result, const QuantileValue &q) const {
 		D_ASSERT(n > 0);
-		QuantileInterpolator<DISCRETE> interp(q, n, false);
+		QuantileInterpolator<DISCRETE> interp(q, n);
 		std::array<T, 2> dest;
 		if (interp.CRN == interp.FRN) {
 			dest[0] = SelectValues(data, ranges, count, std::array {interp.FRN})[0];

@@ -31,12 +31,6 @@ static T *GetPrimitiveData(ListSegment *segment) {
 	return reinterpret_cast<T *>(data_ptr_cast(segment) + sizeof(ListSegment) + segment->capacity * sizeof(bool));
 }
 
-template <class T>
-static const T *GetPrimitiveData(const ListSegment *segment) {
-	return reinterpret_cast<const T *>(const_data_ptr_cast(segment) + sizeof(ListSegment) +
-	                                   segment->capacity * sizeof(bool));
-}
-
 //===--------------------------------------------------------------------===//
 // Strings
 //===--------------------------------------------------------------------===//

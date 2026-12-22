@@ -21,6 +21,13 @@ struct ListSegment {
 	uint16_t capacity;
 	ListSegment *next;
 };
+
+template <class T>
+const T *GetPrimitiveData(const ListSegment *segment) {
+	return reinterpret_cast<const T *>(const_data_ptr_cast(segment) + sizeof(ListSegment) +
+	                                   segment->capacity * sizeof(bool));
+}
+
 struct LinkedList {
 	LinkedList() : total_capacity(0), first_segment(nullptr), last_segment(nullptr) {};
 	LinkedList(idx_t total_capacity_p, ListSegment *first_segment_p, ListSegment *last_segment_p)

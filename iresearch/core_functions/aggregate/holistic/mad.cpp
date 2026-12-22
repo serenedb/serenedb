@@ -7,6 +7,11 @@
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/planner/expression.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <array>
+#include <span>
+
 namespace duckdb {
 
 namespace {
@@ -188,21 +193,34 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 
 	template <class T, class STATE>
 	static void Finalize(STATE &state, T &target, AggregateFinalizeData &finalize_data) {
-		if (state.linked_list.total_capacity == 0) {
+		const auto count = state.linked_list.total_capacity;
+		if (count == 0) {
 			finalize_data.ReturnNull();
 			return;
 		}
 		using INPUT_TYPE = typename STATE::InputType;
+		using MAD = MadAccessor<INPUT_TYPE, T, MEDIAN_TYPE>;
 		D_ASSERT(finalize_data.input.bind_data);
 		auto &bind_data = finalize_data.input.bind_data->Cast<QuantileBindData>();
 		D_ASSERT(bind_data.quantiles.size() == 1);
-		const auto &q = bind_data.quantiles[0];
-		auto &flattened = FlattenedQuantileValues<INPUT_TYPE>::Flatten(finalize_data, state.linked_list);
-		QuantileInterpolator<false> interp(q, state.linked_list.total_capacity, false);
-		const auto med = interp.template Operation<INPUT_TYPE, MEDIAN_TYPE>(flattened.Data(), finalize_data.result);
-
-		MadAccessor<INPUT_TYPE, T, MEDIAN_TYPE> accessor(med);
-		target = interp.template Operation<INPUT_TYPE, T>(flattened.Data(), finalize_data.result, accessor);
+		const QuantileInterpolator<false> interp(bind_data.quantiles[0], count);
+		const auto median = [&](const INPUT_TYPE *middle) {
+			return interp.template Extract<INPUT_TYPE, MEDIAN_TYPE>(middle, finalize_data.result);
+		};
+		std::array<T, 2> middle;
+		if (QuantileLongList<INPUT_TYPE>::IsLong(state.linked_list)) {
+			const QuantileLongList<INPUT_TYPE> values(bind_data.context, state.linked_list);
+			const std::span interps(&interp, 1);
+			const auto med = median(values.Select(interps, false).data());
+			absl::c_copy(values.Select(interps, false, MAD(med)), middle.begin());
+		} else {
+			auto *values = FlattenedQuantileValues<INPUT_TYPE>::Flatten(finalize_data, state.linked_list).Data();
+			const auto med = median(SelectInPlace(values, 0, count, interp, false));
+			const MAD mad(med);
+			SelectInPlace(values, 0, count, interp, false, mad);
+			middle = {mad(values[interp.FRN]), mad(values[interp.CRN])};
+		}
+		target = interp.template Extract<T, T>(middle.data(), finalize_data.result);
 	}
 
 	template <class STATE, class INPUT_TYPE, class RESULT_TYPE>
@@ -251,7 +269,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 			med = tree ? tree->template WindowScalar<MEDIAN_TYPE, false>(data, ranges, frames.size(), n, result, quantile)
 			           : window_state.template WindowScalar<MEDIAN_TYPE, false>(n, result, quantile, bind_data.desc);
 
-			QuantileInterpolator<false> interp(quantile, n, false);
+			QuantileInterpolator<false> interp(quantile, n);
 			MAD mad(med);
 
 			if ((tree && n <= kMaxScannedDeviations) || !Value::IsFinite(med)) {
@@ -275,7 +293,8 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 				}
 
 				D_ASSERT(deviations.size() == n);
-				rdata[ridx] = interp.template Operation<RESULT_TYPE, RESULT_TYPE>(deviations.data(), result);
+				rdata[ridx] = interp.template Extract<RESULT_TYPE, RESULT_TYPE>(
+				    SelectInPlace(deviations.data(), 0, n, interp, false), result);
 			} else {
 				// The median lies between the two halves of the sorted frame values. Absolute deviations decrease as
 				// values in the lower half approach the median and increase as values in the upper half move away from
@@ -312,7 +331,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 };
 
 std::unique_ptr<FunctionData> BindMAD(BindAggregateFunctionInput &input) {
-	return std::make_unique<QuantileBindData>(Value::DECIMAL(int16_t(5), 2, 1));
+	return std::make_unique<QuantileBindData>(input.GetClientContext(), Value::DECIMAL(int16_t(5), 2, 1));
 }
 
 template <typename INPUT_TYPE, typename MEDIAN_TYPE, typename TARGET_TYPE>

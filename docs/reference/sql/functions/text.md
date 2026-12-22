@@ -712,7 +712,8 @@ On text they compare characters (Unicode code points), so `é` and `e` are one s
 | [`jaccard(s1, s2)`](#jaccards1-s2)                                                              | The Jaccard similarity between two strings. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1.                                                                                                                                                                                                 |
 | [`jaro_similarity(s1, s2[, score_cutoff])`](#jaro_similaritys1-s2-score_cutoff)                 | The Jaro similarity between two strings, compared by characters (Unicode code points). Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.                                                                                                              |
 | [`jaro_winkler_similarity(s1, s2[, score_cutoff])`](#jaro_winkler_similaritys1-s2-score_cutoff) | The Jaro-Winkler similarity between two strings, compared by characters (Unicode code points). Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.                                                                                                      |
-| [`levenshtein(s1, s2)`](#levenshteins1-s2)                                                      | The minimum number of single-character edits (insertions, deletions or substitutions) required to change one string to the other. Characters of different cases (e.g., `a` and `A`) are considered different.                                                                                                                                             |
+| [`levenshtein(s1, s2[, ins_cost, del_cost, sub_cost])`](#levenshteins1-s2)                      | The minimum number of single-character edits (insertions, deletions or substitutions) required to change one string to the other, or with costs their lowest total cost. Characters of different cases (e.g., `a` and `A`) are considered different.                                                                                                      |
+| [`levenshtein_less_equal(s1, s2[, ins_cost, del_cost, sub_cost], max_d)`](#levenshtein_less_equals1-s2-ins_cost-del_cost-sub_cost-max_d) | The Levenshtein distance if it is at most `max_d`, and `max_d + 1` if it is larger.                                                                                                                                                                                                                              |
 | [`mismatches(s1, s2)`](#hammings1-s2)                                                           | Alias for `hamming`.                                                                                                                                                                                                                                                                                                                                      |
 
 <!-- markdownlint-enable MD056 -->
@@ -755,7 +756,7 @@ The Jaro-Winkler similarity between two strings, compared by characters (Unicode
 
 <SqlLogicTest id="reference/sql/functions/text/jaro_winkler_similarity" />
 
-#### `levenshtein(s1, s2)`
+#### `levenshtein(s1, s2[, ins_cost, del_cost, sub_cost])` {#levenshteins1-s2}
 
 The minimum number of single-character edits (insertions, deletions or substitutions) required to change one string to the other. Characters of different cases (e.g., `a` and `A`) are considered different. Alias: `editdist3`.
 
@@ -764,6 +765,16 @@ The minimum number of single-character edits (insertions, deletions or substitut
 `é` is one character of two bytes, so the distance between two `BLOB` values can differ from the one between the texts they encode:
 
 <SqlLogicTest id="reference/sql/functions/text/levenshtein_bytes" />
+
+With costs it is the lowest total cost of turning `s1` into `s2`, where a character added to `s1` costs `ins_cost`, one removed from it `del_cost` and one replaced `sub_cost`. A cost is a whole number from 0 to 2,147,483,647:
+
+<SqlLogicTest id="reference/sql/functions/text/levenshtein_costs" />
+
+#### `levenshtein_less_equal(s1, s2[, ins_cost, del_cost, sub_cost], max_d)`
+
+`levenshtein` for when only small distances matter: the distance if it is at most `max_d`, and `max_d + 1` if it is larger. Without costs it is faster than `levenshtein`, the more so the longer the strings and the smaller `max_d`. A negative `max_d` sets no limit.
+
+<SqlLogicTest id="reference/sql/functions/text/levenshtein_less_equal" />
 
 ## Formatters
 

@@ -100,18 +100,19 @@ std::u32string Units(TextUnit unit, std::string_view text) {
 using Matrix = std::vector<std::vector<int64_t>>;
 
 int64_t ReferenceWeighted(std::u32string_view a, std::u32string_view b,
-                          int64_t substitution) {
+                          const irs::EditCosts& costs) {
   Matrix d(a.size() + 1, std::vector<int64_t>(b.size() + 1));
   for (size_t i = 0; i <= a.size(); ++i) {
     for (size_t j = 0; j <= b.size(); ++j) {
       if (i == 0 || j == 0) {
-        d[i][j] = static_cast<int64_t>(i + j);
+        d[i][j] = static_cast<int64_t>(i) * costs.deletion +
+                  static_cast<int64_t>(j) * costs.insertion;
         continue;
       }
       d[i][j] = std::min({
-        d[i - 1][j] + 1,
-        d[i][j - 1] + 1,
-        d[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : substitution),
+        d[i - 1][j] + costs.deletion,
+        d[i][j - 1] + costs.insertion,
+        d[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : costs.substitution),
       });
     }
   }
@@ -155,9 +156,9 @@ int64_t ReferenceEdits(EditMetric metric, std::u32string_view a,
                        std::u32string_view b) {
   switch (metric) {
     case EditMetric::Levenshtein:
-      return ReferenceWeighted(a, b, 1);
+      return ReferenceWeighted(a, b, {1, 1, 1});
     case EditMetric::Indel:
-      return ReferenceWeighted(a, b, 2);
+      return ReferenceWeighted(a, b, {1, 1, 2});
     case EditMetric::DamerauLevenshtein:
       return ReferenceTranspositions(a, b, true);
     case EditMetric::OptimalAlignment:
@@ -479,6 +480,36 @@ TEST_P(StringDistanceTest, long_edit_distances_match_a_reference) {
     });
 }
 
+TEST_P(StringDistanceTest, weighted_distances_match_a_reference) {
+  ForEachBatch(
+    150, {.most = 150},
+    [](Draws& draws, const Batch& strings, const irs::DistanceBatch& batch) {
+      constexpr int64_t kScales[] = {1, 1, 60, 100'000'000};
+      const int64_t scale = kScales[draws.Below(std::size(kScales))];
+      const irs::EditCosts costs{
+        .insertion = static_cast<int64_t>(draws.Below(5)) * scale,
+        .deletion = static_cast<int64_t>(draws.Below(5)) * scale,
+        .substitution = static_cast<int64_t>(draws.Below(9)) * scale,
+      };
+      std::vector<int64_t> out(strings.a.size(), -1);
+      irs::WeightedEditDistances(costs, batch, out.data());
+      auto swapped = batch;
+      std::swap(swapped.a, swapped.b);
+      std::vector<int64_t> back(strings.a.size(), -1);
+      irs::WeightedEditDistances(costs, swapped, back.data());
+      for (const uint32_t row : strings.rows) {
+        const auto a = Units(batch.unit, batch.a[row].AsView());
+        const auto b = Units(batch.unit, batch.b[row].AsView());
+        ASSERT_EQ(ReferenceWeighted(a, b, costs), out[row])
+          << strings.Describe(row) << ", costs " << costs.insertion << " "
+          << costs.deletion << " " << costs.substitution;
+        ASSERT_EQ(ReferenceWeighted(b, a, costs), back[row])
+          << strings.Describe(row) << ", swapped, costs " << costs.insertion
+          << " " << costs.deletion << " " << costs.substitution;
+      }
+    });
+}
+
 TEST_P(StringDistanceTest, jaro_similarities_equal_a_reference) {
   ForEachBatch(
     250, {.most = 200},
@@ -617,6 +648,15 @@ TEST_P(StringDistanceTest, long_strings_are_interrupted_and_tracked) {
     EXPECT_THROW(run(cancel, compute), std::runtime_error);
     EXPECT_GT(usage.most, 0u);
     EXPECT_LT(usage.most, kSize * kMostBytesPerCharacter);
+    EXPECT_EQ(0u, usage.held);
+  }
+  for (const irs::EditCosts& costs :
+       {irs::EditCosts{1, 1, 1}, irs::EditCosts{3, 3, 2}}) {
+    EXPECT_THROW(run(cancel,
+                     [&](const irs::DistanceBatch& batch) {
+                       irs::WeightedEditDistances(costs, batch, &distance);
+                     }),
+                 std::runtime_error);
     EXPECT_EQ(0u, usage.held);
   }
   double similarity = 1;

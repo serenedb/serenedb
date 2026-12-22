@@ -483,7 +483,7 @@ class LaneRun {
     : _kernel{kernel},
       _batch{ConstantFirst(batch)},
       _heads{batch.context.allocator} {
-    if (_batch.a.constant) {
+    if (Kernel::kSharesPattern && _batch.a.constant) {
       PrepareConstant(_batch.a[0].AsView());
     }
     if (!_shared) {
@@ -959,9 +959,13 @@ class LaneRun {
   void RunGroup() {
     if (_own) {
       _kernel.Group(*_own, _group);
-    } else if (_group.planes == 1) {
-      _kernel.Group(*_shared, _group);
-    } else {
+      return;
+    }
+    if constexpr (Kernel::kSharesPattern) {
+      if (_group.planes == 1) {
+        _kernel.Group(*_shared, _group);
+        return;
+      }
       if (!_shared_wide) {
         _shared_wide.emplace(
           std::span<const char16_t>{_pattern_units.data(), _pattern.size});

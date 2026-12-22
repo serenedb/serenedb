@@ -386,10 +386,86 @@
                 "description": "The minimum number of single-byte edits (insertions, deletions or substitutions) required to change one blob to the other.",
                 "example": "levenshtein('\\xAABB'::BLOB, '\\xAA'::BLOB)",
                 "categories": ["text_similarity", "blob"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"},
+                    {"name": "ins_cost", "type": "BIGINT"},
+                    {"name": "del_cost", "type": "BIGINT"},
+                    {"name": "sub_cost", "type": "BIGINT"}
+                ],
+                "description": "The lowest total cost of turning `s1` into `s2`, where an inserted, deleted or substituted character costs `ins_cost`, `del_cost` or `sub_cost`.",
+                "example": "levenshtein('duck', 'db', 1, 2, 1)",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"},
+                    {"name": "ins_cost", "type": "BIGINT"},
+                    {"name": "del_cost", "type": "BIGINT"},
+                    {"name": "sub_cost", "type": "BIGINT"}
+                ],
+                "description": "The lowest total cost of turning one blob into the other, where an inserted, deleted or substituted byte costs `ins_cost`, `del_cost` or `sub_cost`.",
+                "example": "levenshtein('\\xAABB'::BLOB, '\\xAA'::BLOB, 1, 2, 1)",
+                "categories": ["text_similarity", "blob"]
             }
         ],
         "type": "scalar_function_set",
         "aliases": ["editdist3"]
+    },
+    {
+        "name": "levenshtein_less_equal",
+        "variants": [
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"},
+                    {"name": "max_d", "type": "BIGINT"}
+                ],
+                "description": "The Levenshtein distance between two strings if it is at most `max_d`, and `max_d + 1` otherwise. A negative `max_d` sets no limit.",
+                "example": "levenshtein_less_equal('extensive', 'exhaustive', 2)",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"},
+                    {"name": "max_d", "type": "BIGINT"}
+                ],
+                "description": "The Levenshtein distance between the bytes of two blobs if it is at most `max_d`, and `max_d + 1` otherwise. A negative `max_d` sets no limit.",
+                "example": "levenshtein_less_equal('\\xAABB'::BLOB, '\\xCCDD'::BLOB, 1)",
+                "categories": ["text_similarity", "blob"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"},
+                    {"name": "ins_cost", "type": "BIGINT"},
+                    {"name": "del_cost", "type": "BIGINT"},
+                    {"name": "sub_cost", "type": "BIGINT"},
+                    {"name": "max_d", "type": "BIGINT"}
+                ],
+                "description": "The lowest total cost of turning `s1` into `s2` if it is at most `max_d`, and `max_d + 1` otherwise. A negative `max_d` sets no limit.",
+                "example": "levenshtein_less_equal('extensive', 'exhaustive', 2, 1, 1, 4)",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"},
+                    {"name": "ins_cost", "type": "BIGINT"},
+                    {"name": "del_cost", "type": "BIGINT"},
+                    {"name": "sub_cost", "type": "BIGINT"},
+                    {"name": "max_d", "type": "BIGINT"}
+                ],
+                "description": "The lowest total cost of turning one blob into the other if it is at most `max_d`, and `max_d + 1` otherwise. A negative `max_d` sets no limit.",
+                "example": "levenshtein_less_equal('\\xAABB'::BLOB, '\\xCCDD'::BLOB, 2, 1, 1, 1)",
+                "categories": ["text_similarity", "blob"]
+            }
+        ],
+        "type": "scalar_function_set"
     },
     {
         "name": "lpad",

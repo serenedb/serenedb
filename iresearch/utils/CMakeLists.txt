@@ -29,6 +29,7 @@ target_sources(
         string_distance/hamming.cpp
         string_distance/jaccard.cpp
         string_distance/jaro.cpp
+        string_distance/weighted_distance.cpp
         utf8_grapheme.cpp
         utf8_utils.cpp
         wildcard_utils.cpp

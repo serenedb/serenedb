@@ -1002,6 +1002,27 @@ SELECT levenshtein('é', 'e') AS characters,
 characters	bytes
 1	2
 
+# DOCS_TEST: levenshtein_costs
+# DOCS_TEST_BODY
+query
+SELECT levenshtein('serene', 'serenedb', 2, 1, 1) AS lengthened,
+       levenshtein('serenedb', 'serene', 2, 1, 1) AS shortened;
+----
+lengthened	shortened
+4	2
+
+# DOCS_TEST: levenshtein_less_equal
+# DOCS_TEST_BODY
+query
+SELECT name, levenshtein_less_equal(name, 'Jonathan', 2) AS distance
+FROM (VALUES ('Johnathan'), ('Jonathon'), ('Nathaniel')) t(name)
+ORDER BY distance, name;
+----
+name	distance
+Johnathan	1
+Jonathon	1
+Nathaniel	3
+
 # DOCS_TEST: md5_number
 # DOCS_TEST_RAW
 #| SELECT md5_number('abc') AS md5_number;

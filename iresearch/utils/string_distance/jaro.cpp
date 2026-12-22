@@ -275,6 +275,7 @@ class JaroKernel {
   static constexpr bool kStripsAffixes = false;
   static constexpr bool kHasLimits = false;
   static constexpr bool kFindsEqual = true;
+  static constexpr bool kSharesPattern = true;
   static constexpr size_t kMaxUnits = kWordBits;
 
   JaroKernel(TextUnit unit, const double* cutoffs, double* out,

@@ -906,6 +906,7 @@ class EditKernel {
   static constexpr bool kStripsAffixes = true;
   static constexpr bool kHasLimits = true;
   static constexpr bool kFindsEqual = false;
+  static constexpr bool kSharesPattern = true;
   static constexpr size_t kMaxUnits = std::numeric_limits<uint32_t>::max();
 
   EditKernel(TextUnit unit, const uint64_t* limits, int64_t* out,

@@ -20,7 +20,9 @@
 
 #include "iresearch/utils/string_distance.hpp"
 
+#include <algorithm>
 #include <array>
+#include <limits>
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/exception.hpp"
@@ -40,8 +42,12 @@ constexpr std::string_view kJaccardUnequal =
   "Jaccard Function: Bit strings must be of equal length!";
 constexpr std::string_view kJaccardEmpty =
   "Jaccard Function: An argument too short!";
+constexpr std::string_view kCostOutOfRange =
+  "levenshtein costs must be between 0 and 2147483647";
 
-constexpr idx_t kMaxArguments = 3;
+constexpr int64_t kLargestCost = std::numeric_limits<int32_t>::max();
+
+constexpr idx_t kMaxArguments = 6;
 
 using Arguments = std::array<UnifiedVectorFormat, kMaxArguments>;
 
@@ -109,13 +115,89 @@ void ForEachRow(const irs::DistanceBatch& batch, F&& f) {
   }
 }
 
+[[noreturn]] IRS_NO_INLINE void ThrowInvalidInput(std::string_view message) {
+  throw InvalidInputException(std::string{message});
+}
+
+template<typename T>
+T ValueAt(const UnifiedVectorFormat& argument, idx_t row) {
+  return UnifiedVectorFormat::GetData<T>(
+    argument)[argument.sel->get_index(row)];
+}
+
+uint64_t LimitAt(const UnifiedVectorFormat& argument, idx_t row) {
+  const auto limit = ValueAt<int64_t>(argument, row);
+  return limit < 0 ? std::numeric_limits<uint64_t>::max()
+                   : static_cast<uint64_t>(limit);
+}
+
 template<irs::EditMetric kMetric>
 void EditDistance(DataChunk& args, ExpressionState& state, Vector& result) {
-  WithBatch(args, state, result,
-            [&](const irs::DistanceBatch& batch, const Arguments&) {
-              irs::EditDistances(kMetric, batch, nullptr,
-                                 FlatVector::GetDataMutable<int64_t>(result));
-            });
+  WithBatch(
+    args, state, result,
+    [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
+      std::array<uint64_t, STANDARD_VECTOR_SIZE> limits;
+      const bool limited = args.ColumnCount() == 3;
+      if (limited) {
+        ForEachRow(batch, [&](idx_t row) {
+          limits[row] = LimitAt(arguments[2], row);
+        });
+      }
+      irs::EditDistances(kMetric, batch, limited ? limits.data() : nullptr,
+                         FlatVector::GetDataMutable<int64_t>(result));
+    });
+}
+
+irs::EditCosts CostsAt(const Arguments& arguments, idx_t row) {
+  const irs::EditCosts costs{
+    .insertion = ValueAt<int64_t>(arguments[2], row),
+    .deletion = ValueAt<int64_t>(arguments[3], row),
+    .substitution = ValueAt<int64_t>(arguments[4], row),
+  };
+  const auto [least, most] =
+    std::minmax({costs.insertion, costs.deletion, costs.substitution});
+  if (least < 0 || most > kLargestCost) {
+    ThrowInvalidInput(kCostOutOfRange);
+  }
+  return costs;
+}
+
+void ComputeWeighted(const irs::DistanceBatch& batch,
+                     const Arguments& arguments, int64_t* distances) {
+  std::array<sel_t, STANDARD_VECTOR_SIZE> rows;
+  idx_t count = 0;
+  ForEachRow(batch,
+             [&](idx_t row) { rows[count++] = static_cast<sel_t>(row); });
+  for (idx_t from = 0; from < count;) {
+    const auto costs = CostsAt(arguments, rows[from]);
+    idx_t to = from + 1;
+    while (to < count && CostsAt(arguments, rows[to]) == costs) {
+      ++to;
+    }
+    auto same_costs = batch;
+    same_costs.rows = rows.data() + from;
+    same_costs.count = to - from;
+    irs::WeightedEditDistances(costs, same_costs, distances);
+    from = to;
+  }
+}
+
+void WeightedLevenshtein(DataChunk& args, ExpressionState& state,
+                         Vector& result) {
+  WithBatch(
+    args, state, result,
+    [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
+      auto* distances = FlatVector::GetDataMutable<int64_t>(result);
+      ComputeWeighted(batch, arguments, distances);
+      if (args.ColumnCount() == kMaxArguments) {
+        ForEachRow(batch, [&](idx_t row) {
+          const uint64_t limit = LimitAt(arguments.back(), row);
+          if (static_cast<uint64_t>(distances[row]) > limit) {
+            distances[row] = static_cast<int64_t>(limit + 1);
+          }
+        });
+      }
+    });
 }
 
 template<irs::JaroMetric kMetric>
@@ -126,18 +208,13 @@ void Jaro(DataChunk& args, ExpressionState& state, Vector& result) {
       std::array<double, STANDARD_VECTOR_SIZE> cutoffs;
       const bool limited = args.ColumnCount() == 3;
       if (limited) {
-        const auto* values = UnifiedVectorFormat::GetData<double>(arguments[2]);
         ForEachRow(batch, [&](idx_t row) {
-          cutoffs[row] = values[arguments[2].sel->get_index(row)];
+          cutoffs[row] = ValueAt<double>(arguments[2], row);
         });
       }
       irs::JaroSimilarities(kMetric, batch, limited ? cutoffs.data() : nullptr,
                             FlatVector::GetDataMutable<double>(result));
     });
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowInvalidLength(std::string_view message) {
-  throw InvalidInputException(std::string{message});
 }
 
 void Hamming(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -147,10 +224,10 @@ void Hamming(DataChunk& args, ExpressionState& state, Vector& result) {
               irs::HammingDistances(batch, distances);
               ForEachRow(batch, [&](idx_t row) {
                 if (distances[row] == irs::kDifferentLengths) {
-                  ThrowInvalidLength(kHammingUnequal);
+                  ThrowInvalidInput(kHammingUnequal);
                 }
                 if (batch.a[row].Empty()) {
-                  ThrowInvalidLength(kHammingEmpty);
+                  ThrowInvalidInput(kHammingEmpty);
                 }
               });
             });
@@ -161,7 +238,7 @@ void Jaccard(DataChunk& args, ExpressionState& state, Vector& result) {
             [&](const irs::DistanceBatch& batch, const Arguments&) {
               ForEachRow(batch, [&](idx_t row) {
                 if (batch.a[row].Empty() || batch.b[row].Empty()) {
-                  ThrowInvalidLength(kJaccardEmpty);
+                  ThrowInvalidInput(kJaccardEmpty);
                 }
               });
               irs::JaccardSimilarities(
@@ -174,10 +251,10 @@ void HammingBits(DataChunk& args, ExpressionState&, Vector& result) {
     args.data[0], args.data[1], result,
     [](const string_t& left, const string_t& right) {
       if (Bit::BitLength(left) != Bit::BitLength(right)) {
-        ThrowInvalidLength(kHammingUnequal);
+        ThrowInvalidInput(kHammingUnequal);
       }
       if (Bit::BitLength(left) == 0) {
-        ThrowInvalidLength(kHammingEmpty);
+        ThrowInvalidInput(kHammingEmpty);
       }
       return static_cast<int64_t>(Bit::CountDifferent(left, right));
     });
@@ -188,10 +265,10 @@ void JaccardBits(DataChunk& args, ExpressionState&, Vector& result) {
     args.data[0], args.data[1], result,
     [](const string_t& left, const string_t& right) {
       if (Bit::BitLength(left) != Bit::BitLength(right)) {
-        ThrowInvalidLength(kJaccardUnequal);
+        ThrowInvalidInput(kJaccardUnequal);
       }
       if (Bit::BitLength(left) == 0) {
-        ThrowInvalidLength(kJaccardEmpty);
+        ThrowInvalidInput(kJaccardEmpty);
       }
       const idx_t common = Bit::CountCommon(left, right);
       const idx_t all = Bit::BitCount(left) + Bit::BitCount(right) - common;
@@ -215,6 +292,14 @@ ScalarFunctionSet TextDistances(const LogicalType& result,
     set.AddFunction(DistanceOf(type, result, function));
   }
   return set;
+}
+
+void AddCosts(ScalarFunction& distance) {
+  distance.GetSignature()
+    .AddParameter("ins_cost", LogicalType::BIGINT)
+    .AddParameter("del_cost", LogicalType::BIGINT)
+    .AddParameter("sub_cost", LogicalType::BIGINT);
+  distance.SetFallible();
 }
 
 ScalarFunctionSet JaroSimilarities(const scalar_function_t& function) {
@@ -245,8 +330,29 @@ ScalarFunctionSet LengthChecked(const LogicalType& result,
 }  // namespace
 
 ScalarFunctionSet LevenshteinFun::GetFunctions() {
-  return TextDistances(LogicalType::BIGINT,
-                       EditDistance<irs::EditMetric::Levenshtein>);
+  auto set = TextDistances(LogicalType::BIGINT,
+                           EditDistance<irs::EditMetric::Levenshtein>);
+  for (const auto& type : {LogicalType::VARCHAR, LogicalType::BLOB}) {
+    auto distance = DistanceOf(type, LogicalType::BIGINT, WeightedLevenshtein);
+    AddCosts(distance);
+    set.AddFunction(std::move(distance));
+  }
+  return set;
+}
+
+ScalarFunctionSet LevenshteinLessEqualFun::GetFunctions() {
+  ScalarFunctionSet set;
+  for (const auto& type : {LogicalType::VARCHAR, LogicalType::BLOB}) {
+    auto distance = DistanceOf(type, LogicalType::BIGINT,
+                               EditDistance<irs::EditMetric::Levenshtein>);
+    distance.GetSignature().AddParameter("max_d", LogicalType::BIGINT);
+    set.AddFunction(std::move(distance));
+    auto weighted = DistanceOf(type, LogicalType::BIGINT, WeightedLevenshtein);
+    AddCosts(weighted);
+    weighted.GetSignature().AddParameter("max_d", LogicalType::BIGINT);
+    set.AddFunction(std::move(weighted));
+  }
+  return set;
 }
 
 ScalarFunctionSet DamerauLevenshteinFun::GetFunctions() {

@@ -64,9 +64,6 @@ public:
 	//! without one; a host closing a database it opened passes `allow_default_database` to detach it regardless.
 	void DetachDatabase(ClientContext &context, const Identifier &name, OnEntryNotFound if_not_found,
 	                    bool allow_default_database = false);
-	//! Queue the teardown of an external resource from a context that cannot run SQL (e.g. transaction
-	//! rollback, under the transaction lock).
-	void AddPendingTeardown(std::unique_ptr<ResourceDeleter> deleter);
 	//! Detach every attachment borrowing the named resource, once it has been destroyed. Best-effort:
 	//! DETACH may refuse (the default database) and DESTROY goes through regardless. Scans rather than
 	//! keeping a refcount -- the attachment list cannot drift, and this follows a network round-trip.
@@ -75,8 +72,8 @@ public:
 	void Alter(ClientContext &context, AlterInfo &info);
 	//! Rollback the attach of a database
 	std::shared_ptr<AttachedDatabase> DetachInternal(const Identifier &name);
-	void CommitAttach(optional_ptr<ClientContext> context, AttachedDatabase &db);
-	void RollbackAttach(optional_ptr<ClientContext> context, AttachedDatabase &db);
+	[[nodiscard]] std::unique_ptr<ResourceDeleter> CommitAttach(optional_ptr<ClientContext> context, AttachedDatabase &db);
+	[[nodiscard]] std::unique_ptr<ResourceDeleter> RollbackAttach(optional_ptr<ClientContext> context, AttachedDatabase &db);
 	//! Returns a reference to the system catalog
 	Catalog &GetSystemCatalog();
 
@@ -167,11 +164,6 @@ private:
 	std::atomic<transaction_t> current_transaction_id;
 	//! Count of remote catalogs currently attached; used to skip the remote pushdown optimizer when zero
 	std::atomic<idx_t> remote_catalog_count;
-	//! Lock for pending_teardowns
-	absl::Mutex pending_teardowns_lock;
-	//! External-resource teardowns queued from contexts that cannot run SQL (see AddPendingTeardown);
-	//! drained best-effort once no transaction locks are held.
-	std::vector<std::unique_ptr<ResourceDeleter>> pending_teardowns;
 
 private:
 	void RemoveRemoteCatalog() {

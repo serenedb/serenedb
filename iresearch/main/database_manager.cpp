@@ -214,11 +214,6 @@ void DatabaseManager::DetachDatabase(ClientContext &context, const Identifier &n
 	}
 }
 
-void DatabaseManager::AddPendingTeardown(std::unique_ptr<ResourceDeleter> deleter) {
-	absl::MutexLock guard(pending_teardowns_lock);
-	pending_teardowns.push_back(std::move(deleter));
-}
-
 void DatabaseManager::DetachResourceBorrowers(ClientContext &context, const std::string &resource_name) {
 	std::vector<Identifier> to_detach;
 	{
@@ -331,24 +326,27 @@ void DatabaseManager::ThrowRemoteCatalogUnderflow() {
 	throw InternalException("Removed more remote catalogs than were attached");
 }
 
-static void DetachAtTransactionEnd(DatabaseManager &manager, optional_ptr<ClientContext> context,
-                                   AttachedDatabase &database) {
+namespace {
+
+std::unique_ptr<ResourceDeleter> DetachAtTransactionEnd(optional_ptr<ClientContext> context,
+                                                        AttachedDatabase &database) {
 	auto deleter = database.ExtractDeleter();
 	if (context) {
 		database.OnDetach(*context);
 	}
-	if (deleter) {
-		manager.AddPendingTeardown(std::move(deleter));
-	}
+	return deleter;
 }
 
-void DatabaseManager::CommitAttach(optional_ptr<ClientContext> context, AttachedDatabase &db) {
-	if (auto replaced = db.TakeReplaced()) {
-		DetachAtTransactionEnd(*this, context, *replaced);
-	}
 }
 
-void DatabaseManager::RollbackAttach(optional_ptr<ClientContext> context, AttachedDatabase &db) {
+std::unique_ptr<ResourceDeleter> DatabaseManager::CommitAttach(optional_ptr<ClientContext> context,
+                                                                AttachedDatabase &db) {
+	auto replaced = db.TakeReplaced();
+	return replaced ? DetachAtTransactionEnd(context, *replaced) : nullptr;
+}
+
+std::unique_ptr<ResourceDeleter> DatabaseManager::RollbackAttach(optional_ptr<ClientContext> context,
+                                                                  AttachedDatabase &db) {
 	auto replaced = db.TakeReplaced();
 	std::shared_ptr<AttachedDatabase> reverted;
 	if (!replaced) {
@@ -365,9 +363,7 @@ void DatabaseManager::RollbackAttach(optional_ptr<ClientContext> context, Attach
 			remote_catalog_count.fetch_add(1, std::memory_order_acq_rel);
 		}
 	}
-	if (reverted) {
-		DetachAtTransactionEnd(*this, context, *reverted);
-	}
+	return reverted ? DetachAtTransactionEnd(context, *reverted) : nullptr;
 }
 
 std::vector<std::string> DatabaseManager::GetAttachedDatabasePaths() {

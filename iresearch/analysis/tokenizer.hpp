@@ -65,18 +65,25 @@ enum class Case : uint8_t {
 
 namespace irs::analysis {
 
+template<typename OnRow>
+IRS_FORCE_INLINE bool ForEachRow(const duckdb::UnifiedVectorFormat& fmt,
+                                 duckdb::idx_t base, uint32_t count,
+                                 OnRow on_row) {
+  for (uint32_t i = 0; i < count; ++i) {
+    if (!on_row(i, fmt.sel->get_index(base + i))) [[unlikely]] {
+      return false;
+    }
+  }
+  return true;
+}
+
 template<typename OnRow,
          typename OnNull = decltype([](uint32_t) { return true; })>
 IRS_FORCE_INLINE bool ForEachValidRow(const duckdb::UnifiedVectorFormat& fmt,
                                       duckdb::idx_t base, uint32_t count,
                                       OnRow on_row, OnNull on_null = {}) {
   if (fmt.validity.CannotHaveNull()) {
-    for (uint32_t i = 0; i < count; ++i) {
-      if (!on_row(i, fmt.sel->get_index(base + i))) [[unlikely]] {
-        return false;
-      }
-    }
-    return true;
+    return ForEachRow(fmt, base, count, std::move(on_row));
   }
   for (uint32_t i = 0; i < count; ++i) {
     const auto idx = fmt.sel->get_index(base + i);
@@ -128,7 +135,7 @@ template<typename OnRow>
 IRS_FORCE_INLINE bool ForEachValidRow(const duckdb::UnifiedVectorFormat& fmt,
                                       uint32_t count, OnRow on_row) {
   if (fmt.validity.CannotHaveNull()) {
-    return ForEachValidRow(fmt, duckdb::idx_t{0}, count, std::move(on_row));
+    return ForEachRow(fmt, 0, count, std::move(on_row));
   }
   return ForEachValidityWord(
     fmt, count, [&](uint32_t first, uint32_t, uint64_t rows) IRS_FORCE_INLINE {

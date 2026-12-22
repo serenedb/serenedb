@@ -30,7 +30,6 @@ public:
 	bool IsFoldable() const override;
 	std::string ToString() const override;
 
-	using Expression::Hash;
 	bool Equals(const BaseExpression &other) const override;
 
 	std::unique_ptr<Expression> Copy() const override;

@@ -84,7 +84,6 @@ public:
 	bool IsFoldable() const override {
 		return false;
 	}
-	using Expression::IsVolatile;
 	std::string ToString() const override;
 
 	bool Equals(const BaseExpression &other) const override;

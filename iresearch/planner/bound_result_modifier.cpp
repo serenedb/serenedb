@@ -108,15 +108,16 @@ bool BoundOrderModifier::Simplify(std::vector<BoundOrderByNode> &orders, const s
 	expression_set_t seen_expressions;
 	ProjectionIndex group_idx(0);
 	for (auto &target : groups) {
-		group_expressions.insert({*target, group_idx++});
+		group_expressions.try_emplace(ExpressionKey(*target), group_idx++);
 	}
 	std::vector<BoundOrderByNode> new_order_nodes;
 	for (auto &order_node : orders) {
-		if (seen_expressions.find(*order_node.expression) != seen_expressions.end()) {
+		const ExpressionKey key(*order_node.expression);
+		if (!seen_expressions.insert(key).second) {
 			// we do not need to order by this node
 			continue;
 		}
-		auto it = group_expressions.find(*order_node.expression);
+		auto it = group_expressions.find(key);
 		bool add_to_new_order = it == group_expressions.end();
 		if (!add_to_new_order && grouping_sets) {
 			auto group_idx = it->second;
@@ -127,7 +128,6 @@ bool BoundOrderModifier::Simplify(std::vector<BoundOrderByNode> &orders, const s
 				}
 			}
 		}
-		seen_expressions.insert(*order_node.expression);
 		if (add_to_new_order) {
 			new_order_nodes.push_back(std::move(order_node));
 		}

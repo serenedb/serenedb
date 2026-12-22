@@ -60,6 +60,7 @@ struct GuardMark {
   duckdb::Expression* node;
   duckdb::RewriteGuard guard;
   bool in_place = false;
+  size_t claim = 0;
 };
 
 class SearchClaims {

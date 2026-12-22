@@ -98,24 +98,19 @@ bool BoundWindowExpression::Equals(const BaseExpression &other_p) const {
 }
 
 bool BoundWindowExpression::PartitionsAreEquivalent(const BoundWindowExpression &other) const {
+	if (Expression::ListEquals(partitions, other.partitions)) {
+		return true;
+	}
 	// Partitions are neither order nor duplicate sensitive, so compare them as sets.
 	expression_set_t lhs;
 	for (const auto &partition : partitions) {
-		lhs.insert(*partition);
+		lhs.emplace(*partition);
 	}
 	expression_set_t rhs;
 	for (const auto &partition : other.partitions) {
-		rhs.insert(*partition);
+		rhs.emplace(*partition);
 	}
-	if (lhs.size() != rhs.size()) {
-		return false;
-	}
-	for (const auto &partition : lhs) {
-		if (!rhs.count(partition)) {
-			return false;
-		}
-	}
-	return true;
+	return lhs == rhs;
 }
 
 idx_t BoundWindowExpression::GetSharedOrders(const std::vector<BoundOrderByNode> &lhs, const std::vector<BoundOrderByNode> &rhs) {

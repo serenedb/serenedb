@@ -4,6 +4,7 @@
 #include "iresearch/parser/expression/list.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/parser/expression_util.hpp"
 
 namespace duckdb {
@@ -44,6 +45,21 @@ bool ParsedExpression::HasSubquery() const {
 	ParsedExpressionIterator::EnumerateChildren(
 	    *this, [&](const ParsedExpression &child) { has_subquery |= child.HasSubquery(); });
 	return has_subquery;
+}
+
+idx_t ParsedExpression::CountNodes(const idx_t limit) const {
+	StackDepth::Check();
+	idx_t nodes = 1;
+	if (nodes > limit) {
+		return nodes;
+	}
+	for (const auto &child : Children()) {
+		nodes += child.CountNodes(limit - nodes);
+		if (nodes > limit) {
+			break;
+		}
+	}
+	return nodes;
 }
 
 bool ParsedExpression::Equals(const std::unique_ptr<ParsedExpression> &left, const std::unique_ptr<ParsedExpression> &right) {

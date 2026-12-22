@@ -325,39 +325,30 @@ PhysicalOperator &PhysicalPlanGenerator::ExtractAggregateExpressions(PhysicalOpe
 		}
 	}
 	expression_map_t<idx_t> dedupe_slots;
-	auto add_slot = [&](std::unique_ptr<Expression> &expr) {
-		const idx_t slot = expressions.size();
-		types.push_back(expr->GetReturnType());
-		if (!expr->IsVolatile()) {
-			dedupe_slots.emplace(*expr, slot);
-		}
-		expressions.push_back(std::move(expr));
-		return slot;
-	};
-	for (auto &group : groups) {
-		const idx_t slot = add_slot(group);
-		group = std::make_unique<BoundReferenceExpression>(types[slot], slot);
-	}
-	auto extract = [&](std::unique_ptr<Expression> &expr) {
+	auto extract = [&](std::unique_ptr<Expression> &expr, bool reuse_slots) {
 		idx_t slot = expressions.size();
 		if (!expr->IsVolatile()) {
-			auto entry = dedupe_slots.find(*expr);
-			if (entry != dedupe_slots.end()) {
+			const auto entry = dedupe_slots.try_emplace(ExpressionKey(*expr), slot).first;
+			if (reuse_slots) {
 				slot = entry->second;
 			}
 		}
 		if (slot == expressions.size()) {
-			slot = add_slot(expr);
+			types.push_back(expr->GetReturnType());
+			expressions.push_back(std::move(expr));
 		}
 		expr = std::make_unique<BoundReferenceExpression>(types[slot], slot);
 	};
+	for (auto &group : groups) {
+		extract(group, false);
+	}
 	for (auto &aggr : aggregates) {
 		auto &bound_aggr = aggr->Cast<BoundAggregateExpression>();
 		for (auto &child_expr : bound_aggr.GetChildrenMutable()) {
-			extract(child_expr);
+			extract(child_expr, true);
 		}
 		if (bound_aggr.GetFilter()) {
-			extract(bound_aggr.GetFilterMutable());
+			extract(bound_aggr.GetFilterMutable(), true);
 		}
 	}
 	if (expressions.empty()) {

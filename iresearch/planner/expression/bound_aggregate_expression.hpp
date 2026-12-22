@@ -77,7 +77,6 @@ public:
 	bool IsFoldable() const override {
 		return false;
 	}
-	using Expression::IsVolatile;
 	bool PropagatesNullValues() const override;
 
 	std::string ToString() const override;

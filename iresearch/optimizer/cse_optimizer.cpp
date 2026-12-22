@@ -19,26 +19,31 @@ struct CSENode {
 	}
 };
 
-struct CSEExpressionInfo {
+struct CSENodeInfo {
 	hash_t hash;
+	idx_t subtree_end;
 	bool is_volatile;
+};
+
+struct ConditionalExpression {
+	std::reference_wrapper<const Expression> expr;
+	idx_t position;
 };
 
 //! The CSEReplacementState
 struct CSEReplacementState {
-	irs::containers::NodeHashMap<const Expression *, CSEExpressionInfo> infos;
+	std::vector<CSENodeInfo> nodes;
+	std::vector<ConditionalExpression> conditional_expressions;
 	//! The projection index of the new projection
 	TableIndex projection_index;
 	//! Map of expression -> CSENode
-	hashed_expression_map_t<Expression, CSENode> expression_count;
+	expression_map_t<CSENode> expression_count;
 	//! Map of column bindings to column indexes in the projection expression list
 	column_binding_map_t<ProjectionIndex> column_map;
 	//! The set of expressions of the resulting projection
 	std::vector<std::unique_ptr<Expression>> expressions;
 	//! Cached expressions that are kept around so the expression_map always contains valid expressions
 	std::vector<std::unique_ptr<Expression>> cached_expressions;
-	//! Short circuit argument tracking
-	bool short_circuited = false;
 };
 
 void CommonSubExpressionOptimizer::VisitOperator(LogicalOperator &op) {
@@ -53,17 +58,27 @@ void CommonSubExpressionOptimizer::VisitOperator(LogicalOperator &op) {
 	LogicalOperatorVisitor::VisitOperator(op);
 }
 
-static CSEExpressionInfo GetExpressionInfo(const Expression &expr, CSEReplacementState &state) {
-	auto entry = state.infos.find(&expr);
-	if (entry != state.infos.end()) {
-		return entry->second;
-	}
-	CSEExpressionInfo info;
-	info.hash = expr.Hash([&](const Expression &child) { return GetExpressionInfo(child, state).hash; });
-	info.is_volatile =
-	    expr.IsVolatile([&](const Expression &child) { return GetExpressionInfo(child, state).is_volatile; });
-	state.infos.emplace(&expr, info);
-	return info;
+static hash_t AddNodes(const Expression &expr, std::vector<CSENodeInfo> &nodes) {
+	const auto position = nodes.size();
+	nodes.emplace_back();
+	bool is_volatile = expr.IsNodeVolatile();
+	const auto hash = expr.Hash([&](const Expression &child) {
+		const auto child_position = nodes.size();
+		const auto child_hash = AddNodes(child, nodes);
+		is_volatile |= nodes[child_position].is_volatile;
+		return child_hash;
+	});
+	nodes[position] = {hash, nodes.size(), is_volatile};
+	return hash;
+}
+
+template <class T, class F>
+static void VisitChildNodes(T &expr, const idx_t position, const std::vector<CSENodeInfo> &nodes, F &&visit) {
+	auto child_position = position + 1;
+	ExpressionIterator::EnumerateChildren(expr, [&](auto &child) {
+		visit(child, child_position);
+		child_position = nodes[child_position].subtree_end;
+	});
 }
 
 static bool ShortCircuits(const Expression &expr) {
@@ -76,7 +91,8 @@ static bool ShortCircuits(const Expression &expr) {
 	}
 }
 
-void CommonSubExpressionOptimizer::CountExpressions(Expression &expr, CSEReplacementState &state) {
+void CommonSubExpressionOptimizer::CountExpressions(const Expression &expr, const idx_t position,
+                                                    const bool conditional, CSEReplacementState &state) {
 	// we only consider expressions with children for CSE elimination
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::BOUND_COLUMN_REF:
@@ -90,44 +106,41 @@ void CommonSubExpressionOptimizer::CountExpressions(Expression &expr, CSEReplace
 	}
 	if (expr.GetExpressionClass() != ExpressionClass::BOUND_AGGREGATE) {
 		// we can't move aggregates to a projection, so we only consider the children of the aggregate
-		auto info = GetExpressionInfo(expr, state);
+		auto &info = state.nodes[position];
 		if (!info.is_volatile) {
-			HashedExpression<Expression> key {expr, info.hash};
+			const ExpressionKey key(expr, info.hash);
 			auto node = state.expression_count.find(key);
-			if (node == state.expression_count.end()) {
-				// first time we encounter this expression, insert this node with [count = 1]
-				// but only if it is not an interior argument of a short circuit sensitive expression.
-				if (!state.short_circuited) {
-					state.expression_count.emplace(key, CSENode());
-				}
-			} else {
+			if (node != state.expression_count.end()) {
 				// we encountered this expression before, increment the occurrence count
 				node->second.count++;
+				return;
+			}
+			// first time we encounter this expression, insert this node with [count = 1]
+			// but only if it is not an interior argument of a short circuit sensitive expression.
+			if (!conditional) {
+				state.expression_count.emplace(key, CSENode());
 			}
 		}
 	}
 
 	// If we have a function that uses short circuiting, then we can only extract CSEs from the leftmost
 	// side of the argument tree (child_no == 0)
-	const auto save_short_circuit = state.short_circuited;
-	if (expr.GetExpressionType() == ExpressionType::OPERATOR_TRY ||
-	    (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-	     expr.Cast<BoundFunctionExpression>().Function().GetLazyArguments())) {
-		state.short_circuited = true;
-	}
-	if (ShortCircuits(expr)) {
-		ExpressionIterator::EnumerateChildren(expr, [&](Expression &child) {
-			CountExpressions(child, state);
-			state.short_circuited = true;
-		});
-	} else {
-		// recursively count the children
-		ExpressionIterator::EnumerateChildren(expr, [&](Expression &child) { CountExpressions(child, state); });
-	}
-	state.short_circuited = save_short_circuit;
+	const bool short_circuits = ShortCircuits(expr);
+	bool short_circuited = expr.GetExpressionType() == ExpressionType::OPERATOR_TRY ||
+	                       (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+	                        expr.Cast<BoundFunctionExpression>().Function().GetLazyArguments());
+	VisitChildNodes(expr, position, state.nodes, [&](const Expression &child, const idx_t child_position) {
+		if (short_circuited && !conditional) {
+			state.conditional_expressions.emplace_back(child, child_position);
+		} else {
+			CountExpressions(child, child_position, conditional, state);
+		}
+		short_circuited |= short_circuits;
+	});
 }
 
-void CommonSubExpressionOptimizer::PerformCSEReplacement(std::unique_ptr<Expression> &expr_ptr, CSEReplacementState &state) {
+void CommonSubExpressionOptimizer::PerformCSEReplacement(std::unique_ptr<Expression> &expr_ptr, const idx_t position,
+                                                         CSEReplacementState &state) {
 	Expression &expr = *expr_ptr;
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		auto &bound_column_ref = expr.Cast<BoundColumnRefExpression>();
@@ -147,10 +160,7 @@ void CommonSubExpressionOptimizer::PerformCSEReplacement(std::unique_ptr<Express
 		return;
 	}
 	// check if this child is eligible for CSE elimination
-	auto info = state.infos.find(&expr);
-	auto entry = info == state.infos.end()
-	                 ? state.expression_count.end()
-	                 : state.expression_count.find(HashedExpression<Expression> {expr, info->second.hash});
+	auto entry = state.expression_count.find(ExpressionKey(expr, state.nodes[position].hash));
 	if (entry != state.expression_count.end()) {
 		auto &node = entry->second;
 		if (node.count > 1) {
@@ -172,8 +182,9 @@ void CommonSubExpressionOptimizer::PerformCSEReplacement(std::unique_ptr<Express
 	}
 	// this expression only occurs once, we can't perform CSE elimination
 	// look into the children to see if we can replace them
-	ExpressionIterator::EnumerateChildren(expr,
-	                                      [&](std::unique_ptr<Expression> &child) { PerformCSEReplacement(child, state); });
+	VisitChildNodes(expr, position, state.nodes, [&](std::unique_ptr<Expression> &child, const idx_t child_position) {
+		PerformCSEReplacement(child, child_position, state);
+	});
 }
 
 void CommonSubExpressionOptimizer::ExtractCommonSubExpressions(LogicalOperator &op) {
@@ -181,8 +192,14 @@ void CommonSubExpressionOptimizer::ExtractCommonSubExpressions(LogicalOperator &
 
 	// first we count for each expression with children how many types it occurs
 	CSEReplacementState state;
-	LogicalOperatorVisitor::EnumerateExpressions(
-	    op, [&](std::unique_ptr<Expression> *child) { CountExpressions(**child, state); });
+	LogicalOperatorVisitor::EnumerateExpressions(op, [&](std::unique_ptr<Expression> *child) {
+		const auto position = state.nodes.size();
+		AddNodes(**child, state.nodes);
+		CountExpressions(**child, position, false, state);
+	});
+	for (auto &[expr, position] : state.conditional_expressions) {
+		CountExpressions(expr, position, true, state);
+	}
 	// check if there are any expressions to extract
 	bool perform_replacement = false;
 	for (auto &expr : state.expression_count) {
@@ -199,8 +216,11 @@ void CommonSubExpressionOptimizer::ExtractCommonSubExpressions(LogicalOperator &
 	// we found common subexpressions to extract
 	// now we iterate over all the expressions and perform the actual CSE elimination
 
-	LogicalOperatorVisitor::EnumerateExpressions(
-	    op, [&](std::unique_ptr<Expression> *child) { PerformCSEReplacement(*child, state); });
+	idx_t position = 0;
+	LogicalOperatorVisitor::EnumerateExpressions(op, [&](std::unique_ptr<Expression> *child) {
+		PerformCSEReplacement(*child, position, state);
+		position = state.nodes[position].subtree_end;
+	});
 	D_ASSERT(state.expressions.size() > 0);
 	// create a projection node as the child of this node
 	auto projection = std::make_unique<LogicalProjection>(state.projection_index, std::move(state.expressions));

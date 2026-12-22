@@ -336,16 +336,12 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 	}
 
 	// check for all the aggregates if this aggregate already exists
-	ProjectionIndex aggr_index;
-	auto entry = node.aggregate_map.find(*aggregate);
-	if (entry == node.aggregate_map.end()) {
+	const auto [entry, inserted] =
+	    node.aggregate_map.try_emplace(ExpressionKey(*aggregate), node.aggregates.size());
+	const auto aggr_index = entry->second;
+	if (inserted) {
 		// new aggregate: insert into aggregate list
-		auto &aggr_ref = *aggregate;
-		aggr_index = ColumnBinding::PushExpression(node.aggregates, std::move(aggregate));
-		node.aggregate_map[aggr_ref] = aggr_index;
-	} else {
-		// duplicate aggregate: simplify refer to this aggregate
-		aggr_index = entry->second;
+		node.aggregates.push_back(std::move(aggregate));
 	}
 	auto &bound_aggr = *node.aggregates[aggr_index];
 

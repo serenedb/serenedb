@@ -63,7 +63,7 @@ bool BaseSelectBinder::ClaimsAlias(ColumnRefExpression &colref) {
 }
 
 bool BaseSelectBinder::MatchesGroup(ParsedExpression &expr) {
-	if (inside_aggregate || node.bind_state.group_map.empty()) {
+	if (inside_aggregate || node.bind_state.group_map.IsLargerThanKeys(expr)) {
 		return false;
 	}
 	// the groups are keyed by the qualified form, so qualify against this scope before matching
@@ -91,15 +91,14 @@ ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression &expr) {
 	// no alias reference found
 	// check the list of group columns for a match
 	auto &group_map = node.bind_state.group_map;
-	auto entry = group_map.find(expr);
-	if (entry != group_map.end()) {
-		return entry->second;
+	if (const auto group = group_map.Find(expr)) {
+		return *group;
 	}
 #ifdef D_ASSERT_IS_ENABLED
 	if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
-		for (auto map_entry : group_map) {
-			D_ASSERT(!map_entry.first.get().Equals(expr));
-			D_ASSERT(!expr.Equals(map_entry.first.get()));
+		for (auto &map_entry : group_map.Entries()) {
+			D_ASSERT(!map_entry.first.Get().Equals(expr));
+			D_ASSERT(!expr.Equals(map_entry.first.Get()));
 		}
 	}
 #endif

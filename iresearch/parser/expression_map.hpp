@@ -8,74 +8,94 @@
 
 #pragma once
 
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/planner/expression.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+
+#include <functional>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace duckdb {
-class Expression;
 
 template <class T>
-struct ExpressionHashFunction {
-	using skip_absl_hash_eq_consistent = void;
-	uint64_t operator()(const std::reference_wrapper<const T> &expr) const {
-		return (uint64_t)expr.get().Hash();
+class ExpressionKey {
+public:
+	explicit ExpressionKey(const std::type_identity_t<T> &expr) : ExpressionKey(expr, expr.Hash()) {
 	}
-};
-
-template <class T>
-struct ExpressionEquality {
-	using skip_absl_hash_eq_consistent = void;
-	bool operator()(const std::reference_wrapper<const T> &a, const std::reference_wrapper<const T> &b) const {
-		return a.get().Equals(b.get());
+	ExpressionKey(const std::type_identity_t<T> &expr, hash_t hash) : expr(expr), hash(hash) {
 	}
-};
 
-template <class T>
-struct HashedExpression {
+	const T &Get() const {
+		return expr;
+	}
+	hash_t Hash() const {
+		return hash;
+	}
+
+	friend bool operator==(const ExpressionKey &lhs, const ExpressionKey &rhs) {
+		return &lhs.Get() == &rhs.Get() || (lhs.hash == rhs.hash && lhs.Get().Equals(rhs.Get()));
+	}
+	template <typename H>
+	friend H AbslHashValue(H state, const ExpressionKey &key) {
+		return H::combine(std::move(state), key.hash);
+	}
+
+private:
 	std::reference_wrapper<const T> expr;
 	hash_t hash;
 };
 
-template <class T>
-struct HashedExpressionHash {
-	using skip_absl_hash_eq_consistent = void;
-	hash_t operator()(const HashedExpression<T> &key) const {
-		return key.hash;
-	}
-};
+ExpressionKey(const Expression &) -> ExpressionKey<Expression>;
+ExpressionKey(const Expression &, hash_t) -> ExpressionKey<Expression>;
+ExpressionKey(const ParsedExpression &) -> ExpressionKey<ParsedExpression>;
+ExpressionKey(const ParsedExpression &, hash_t) -> ExpressionKey<ParsedExpression>;
 
-template <class T>
-struct HashedExpressionEquality {
-	using skip_absl_hash_eq_consistent = void;
-	bool operator()(const HashedExpression<T> &a, const HashedExpression<T> &b) const {
-		return &a.expr.get() == &b.expr.get() || (a.hash == b.hash && a.expr.get().Equals(b.expr.get()));
-	}
-};
+template <typename T>
+using expression_map_t = irs::containers::NodeHashMap<ExpressionKey<Expression>, T>;
+
+using expression_set_t = irs::containers::FlatHashSet<ExpressionKey<Expression>>;
+
+template <typename T>
+using parsed_expression_map_t = irs::containers::NodeHashMap<ExpressionKey<ParsedExpression>, T>;
 
 template <class T, class V>
-using hashed_expression_map_t =
-    irs::containers::NodeHashMap<HashedExpression<T>, V, HashedExpressionHash<T>, HashedExpressionEquality<T>>;
+class SubexpressionMap {
+public:
+	V &operator[](const T &expr) {
+		const auto nodes = expr.CountNodes();
+		if (nodes > largest_key) {
+			largest_key = nodes;
+			key_sizes.resize(nodes + 1);
+		}
+		key_sizes[nodes] = true;
+		return entries[ExpressionKey<T>(expr)];
+	}
 
-template <class T>
-using hashed_expression_set_t =
-    irs::containers::NodeHashSet<HashedExpression<T>, HashedExpressionHash<T>, HashedExpressionEquality<T>>;
+	optional_ptr<V> Find(const T &expr) {
+		const auto nodes = expr.CountNodes(largest_key);
+		if (nodes > largest_key || !key_sizes[nodes]) {
+			return nullptr;
+		}
+		const auto entry = entries.find(ExpressionKey<T>(expr));
+		return entry == entries.end() ? nullptr : &entry->second;
+	}
 
-template <typename T>
-using expression_map_t =
-    irs::containers::NodeHashMap<std::reference_wrapper<const Expression>, T, ExpressionHashFunction<Expression>, ExpressionEquality<Expression>>;
+	bool IsLargerThanKeys(const T &expr) const {
+		return expr.CountNodes(largest_key) > largest_key;
+	}
 
-using expression_set_t =
-    irs::containers::NodeHashSet<std::reference_wrapper<const Expression>, ExpressionHashFunction<Expression>, ExpressionEquality<Expression>>;
+	const auto &Entries() const {
+		return entries;
+	}
 
-template <typename T>
-using parsed_expression_map_t =
-    irs::containers::NodeHashMap<std::reference_wrapper<const ParsedExpression>, T, ExpressionHashFunction<ParsedExpression>,
-                  ExpressionEquality<ParsedExpression>>;
-
-using parsed_expression_set_t =
-    irs::containers::NodeHashSet<std::reference_wrapper<const ParsedExpression>, ExpressionHashFunction<ParsedExpression>,
-                  ExpressionEquality<ParsedExpression>>;
+private:
+	irs::containers::NodeHashMap<ExpressionKey<T>, V> entries;
+	idx_t largest_key = 0;
+	std::vector<bool> key_sizes;
+};
 
 } // namespace duckdb

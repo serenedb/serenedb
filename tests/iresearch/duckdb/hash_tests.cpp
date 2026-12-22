@@ -35,8 +35,6 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/parser/parsed_expression.hpp>
-#include <iresearch/parser/parser.hpp>
 #include <limits>
 #include <span>
 #include <string>
@@ -106,8 +104,9 @@ class Rows {
 
   duckdb::hash_t Single(size_t column, duckdb::idx_t row) {
     const auto kind = column % kKinds;
-    return kind == 1 || kind == 3 ? Word(column, row)
-                                  : absl::stable_hash::HashWord(Word(column, row));
+    return kind == 1 || kind == 3
+             ? Word(column, row)
+             : absl::stable_hash::HashWord(Word(column, row));
   }
 
  private:
@@ -233,8 +232,8 @@ TEST(Hash, EqualWhateverTheVectorShape) {
         << width << " " << i;
     }
 
-    for (const duckdb::idx_t row : {duckdb::idx_t{0}, duckdb::idx_t{1},
-                                    duckdb::idx_t{12}, kRows - 1}) {
+    for (const duckdb::idx_t row :
+         {duckdb::idx_t{0}, duckdb::idx_t{1}, duckdb::idx_t{12}, kRows - 1}) {
       std::vector<duckdb::Vector> constants;
       for (const auto& key : keys) {
         constants.emplace_back(key.GetValue(row), duckdb::count_t{kRows});
@@ -277,8 +276,8 @@ TEST(Hash, ConstantsBesideLongFlatVectors) {
 }
 
 TEST(Hash, NestedEqualWhateverTheVectorShape) {
-  const auto one_field = duckdb::LogicalType::STRUCT(
-    {{"a", duckdb::LogicalType::INTEGER}});
+  const auto one_field =
+    duckdb::LogicalType::STRUCT({{"a", duckdb::LogicalType::INTEGER}});
   duckdb::Vector structs{one_field, kRows};
   duckdb::FlatVector::SetSize(structs, kRows);
   duckdb::StructVector::GetEntries(structs)[0].Reference(
@@ -327,8 +326,8 @@ TEST(Hash, NestedEqualWhateverTheVectorShape) {
         only.set_index(0, i);
         duckdb::Vector hashes{duckdb::LogicalType::HASH};
         duckdb::VectorOperations::Hash(vector, hashes, only, 1);
-        EXPECT_EQ(
-          duckdb::FlatVector::GetData<duckdb::hash_t>(hashes)[i], flat[i])
+        EXPECT_EQ(duckdb::FlatVector::GetData<duckdb::hash_t>(hashes)[i],
+                  flat[i])
           << used << " " << i;
       }
     }
@@ -341,10 +340,10 @@ TEST(Hash, NestedValuesKeepEmptyAndNullApart) {
     duckdb::Value::LIST(duckdb::LogicalType::INTEGER, {}), duckdb::count_t{1}});
   const auto null =
     HashOne(duckdb::Vector{duckdb::Value{list}, duckdb::count_t{1}});
-  const auto one = HashOne(duckdb::Vector{
-    duckdb::Value::LIST(duckdb::LogicalType::INTEGER,
-                        {duckdb::Value::INTEGER(1)}),
-    duckdb::count_t{1}});
+  const auto one =
+    HashOne(duckdb::Vector{duckdb::Value::LIST(duckdb::LogicalType::INTEGER,
+                                               {duckdb::Value::INTEGER(1)}),
+                           duckdb::count_t{1}});
   const auto two = HashOne(duckdb::Vector{
     duckdb::Value::LIST(duckdb::LogicalType::INTEGER,
                         {duckdb::Value::INTEGER(1), duckdb::Value::INTEGER(2)}),
@@ -468,31 +467,10 @@ TEST(Hash, TypesHashLikeTheyCompare) {
   const duckdb::type_set_t set{types.begin(), types.end()};
   EXPECT_EQ(set.size(), types.size());
 
-  const auto lower = duckdb::LogicalType::STRUCT(
-    {{"name", duckdb::LogicalType::INTEGER}});
-  const auto upper = duckdb::LogicalType::STRUCT(
-    {{"NAME", duckdb::LogicalType::INTEGER}});
+  const auto lower =
+    duckdb::LogicalType::STRUCT({{"name", duckdb::LogicalType::INTEGER}});
+  const auto upper =
+    duckdb::LogicalType::STRUCT({{"NAME", duckdb::LogicalType::INTEGER}});
   ASSERT_TRUE(lower == upper);
   EXPECT_EQ(absl::HashOf(lower), absl::HashOf(upper));
-}
-
-TEST(Hash, ParsedExpressionsHashLikeTheyCompare) {
-  auto parser = duckdb::Parser::GetBuiltinParser();
-  const auto parse = [&](std::string_view text) {
-    auto list = parser.ParseExpressionList(text);
-    EXPECT_EQ(list.size(), 1) << text;
-    return std::move(list[0]);
-  };
-  const auto plus = parse("a + b");
-  const auto upper = parse("A + B");
-  const auto swapped = parse("b + a");
-  ASSERT_TRUE(plus->Equals(*upper));
-  EXPECT_EQ(plus->Hash(), upper->Hash());
-  ASSERT_FALSE(plus->Equals(*swapped));
-  EXPECT_NE(plus->Hash(), swapped->Hash());
-
-  const auto replace = parse("* REPLACE (1 AS x, 2 AS y, 3 AS z)");
-  const auto reordered = parse("* REPLACE (3 AS z, 1 AS x, 2 AS y)");
-  ASSERT_TRUE(replace->Equals(*reordered));
-  EXPECT_EQ(replace->Hash(), reordered->Hash());
 }

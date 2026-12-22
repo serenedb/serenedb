@@ -2,6 +2,7 @@
 
 #include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/optimizer/matcher/expression_matcher.hpp"
+#include "iresearch/parser/expression_map.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
@@ -9,30 +10,40 @@
 
 namespace duckdb {
 
+namespace {
+
+struct CommonTerm {
+	std::reference_wrapper<const Expression> expr;
+	idx_t branches;
+};
+
+idx_t FindSmallBranch(const std::vector<std::unique_ptr<Expression>> &branches) {
+	for (idx_t limit = 1;; limit *= 2) {
+		for (idx_t i = 0; i < branches.size(); i++) {
+			if (branches[i]->CountNodes(limit) <= limit) {
+				return i;
+			}
+		}
+	}
+}
+
+template <class F>
+void ForEachTerm(const Expression &branch, F &&callback) {
+	if (branch.GetExpressionType() != ExpressionType::CONJUNCTION_AND) {
+		callback(branch);
+		return;
+	}
+	for (auto &term : branch.Cast<BoundConjunctionExpression>().GetChildren()) {
+		callback(*term);
+	}
+}
+
+} // namespace
+
 DistributivityRule::DistributivityRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	// we match on an OR expression within a LogicalFilter node
 	root = std::make_unique<ExpressionMatcher>();
 	root->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::CONJUNCTION_OR);
-}
-
-idx_t DistributivityRule::AddExpressionSet(Expression &expr, hashed_expression_set_t<Expression> &set,
-                                           bool merge_volatile) {
-	idx_t left_out = 0;
-	const auto add = [&](Expression &term) {
-		if (merge_volatile || !term.IsVolatile()) {
-			set.insert({term, term.Hash()});
-		} else {
-			left_out++;
-		}
-	};
-	if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-		for (auto &child : expr.Cast<BoundConjunctionExpression>().GetChildrenMutable()) {
-			add(*child);
-		}
-	} else {
-		add(expr);
-	}
-	return set.size() + left_out;
 }
 
 std::unique_ptr<Expression> DistributivityRule::ExtractExpression(BoundConjunctionExpression &conj, idx_t idx,
@@ -73,56 +84,72 @@ std::unique_ptr<Expression> DistributivityRule::Apply(LogicalOperator &op, std::
 
 	// we want to find expressions that occur in each of the children of the OR
 	// i.e. (X AND A) OR (X AND B) => X occurs in all branches
-	// first, for the initial child, we create an expression set of which expressions occur
-	// this is our initial candidate set (in the example: [X, A])
 	const bool merge_volatile =
 	    rewriter.InRootConjunction() &&
 	    (op.type == LogicalOperatorType::LOGICAL_FILTER || op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
 	     op.type == LogicalOperatorType::LOGICAL_ANY_JOIN);
-	hashed_expression_set_t<Expression> candidate_set;
-	idx_t smallest = AddExpressionSet(*initial_or.GetChildrenMutable()[0], candidate_set, merge_volatile);
-	idx_t largest = smallest;
-	// now for each of the remaining children, we create a set again and intersect them
-	// in our example: the second set would be [X, B]
-	// the intersection would leave [X]
-	for (idx_t i = 1; i < initial_or.GetChildrenMutable().size(); i++) {
-		hashed_expression_set_t<Expression> next_set;
-		const idx_t terms = AddExpressionSet(*initial_or.GetChildrenMutable()[i], next_set, merge_volatile);
-		smallest = MinValue<idx_t>(smallest, terms);
-		largest = MaxValue<idx_t>(largest, terms);
-		hashed_expression_set_t<Expression> intersect_result;
-		for (auto &expr : candidate_set) {
-			if (next_set.find(expr) != next_set.end()) {
-				intersect_result.insert(expr);
-			}
+	const auto &branches = initial_or.GetChildren();
+	const idx_t first_branch = FindSmallBranch(branches);
+	std::vector<CommonTerm> candidates;
+	SubexpressionMap<Expression, optional_idx> candidate_positions;
+	idx_t left_out = 0;
+	ForEachTerm(*branches[first_branch], [&](const Expression &term) {
+		if (!merge_volatile && term.IsVolatile()) {
+			left_out++;
+			return;
 		}
-		candidate_set = intersect_result;
+		auto &position = candidate_positions[term];
+		if (!position.IsValid()) {
+			position = candidates.size();
+			candidates.emplace_back(term, 1);
+		}
+	});
+	idx_t smallest = candidates.size() + left_out;
+	idx_t largest = smallest;
+	idx_t branches_seen = 1;
+	for (idx_t i = 0; i < branches.size(); i++) {
+		if (i == first_branch) {
+			continue;
+		}
+		idx_t common = 0;
+		idx_t uncommon = 0;
+		ForEachTerm(*branches[i], [&](const Expression &term) {
+			const auto position = candidate_positions.Find(term);
+			if (!position || candidates[position->GetIndex()].branches < branches_seen) {
+				uncommon++;
+			} else if (candidates[position->GetIndex()].branches == branches_seen) {
+				candidates[position->GetIndex()].branches++;
+				common++;
+			}
+		});
+		if (common == 0) {
+			// nothing found: abort
+			return nullptr;
+		}
+		smallest = MinValue<idx_t>(smallest, common + uncommon);
+		largest = MaxValue<idx_t>(largest, common + uncommon);
+		branches_seen++;
 	}
-	if (candidate_set.empty()) {
-		// nothing found: abort
-		return nullptr;
-	}
-	if (largest != candidate_set.size()) {
-		if (smallest == candidate_set.size()) {
+	std::erase_if(candidates, [&](const CommonTerm &term) { return term.branches != branches_seen; });
+	if (largest != candidates.size()) {
+		if (smallest == candidates.size()) {
 			if (initial_or.IsScored() || initial_or.IsVolatile()) {
 				return nullptr;
 			}
 		} else {
-			erase_if(candidate_set,
-			         [](const HashedExpression<Expression> &expr) { return expr.expr.get().IsScored(); });
-			if (candidate_set.empty()) {
-				return nullptr;
-			}
+			std::erase_if(candidates, [](const CommonTerm &term) { return term.expr.get().IsScored(); });
 		}
 	}
-	// now for each of the remaining expressions in the candidate set we know that it is contained in all branches of
-	// the OR
+	if (candidates.empty()) {
+		return nullptr;
+	}
+	// now for each of the remaining candidates we know that it is contained in all branches of the OR
 	auto new_root = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
-	for (auto &expr : candidate_set) {
+	for (auto &candidate : candidates) {
 		D_ASSERT(initial_or.GetChildrenMutable().size() > 0);
 
 		// extract the expression from the first child of the OR
-		auto result = ExtractExpression(initial_or, 0, expr.expr.get());
+		auto result = ExtractExpression(initial_or, 0, candidate.expr);
 		// now for the subsequent expressions, simply remove the expression
 		for (idx_t i = 1; i < initial_or.GetChildrenMutable().size(); i++) {
 			ExtractExpression(initial_or, i, *result);

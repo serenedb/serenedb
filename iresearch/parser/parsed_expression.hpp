@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/limits.hpp"
 #include "iresearch/common/tree_delete.hpp"
 #include "iresearch/parser/base_expression.hpp"
 #include <vector>
@@ -185,6 +186,7 @@ public:
 	bool Equals(const BaseExpression &other) const override;
 	virtual bool Equals(const ParsedExpression &other) const;
 	hash_t Hash() const;
+	idx_t CountNodes(idx_t limit = NumericLimits<idx_t>::Maximum()) const;
 
 	//! True iff this expression appears as a function-call argument written
 	//! with the `name := value` (or `name => value`) named-parameter syntax.

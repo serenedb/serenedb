@@ -45,7 +45,7 @@ std::unique_ptr<Expression> OrderBinder::CreateExtraReference(std::unique_ptr<Pa
 	if (!extra_list) {
 		throw InternalException("CreateExtraReference called without extra_list");
 	}
-	bind_state.projection_map[*expr] = extra_list->size();
+	bind_state.projection_map[ExpressionKey(*expr)] = extra_list->size();
 	auto result = CreateProjectionReference(*expr, extra_list->size());
 	extra_list->push_back(std::move(expr));
 	return result;
@@ -182,7 +182,7 @@ std::unique_ptr<Expression> OrderBinder::Bind(std::unique_ptr<ParsedExpression> 
 		ExpressionBinder::QualifyColumnNames(binder.get(), expr);
 	}
 	// first check if the ORDER BY clause already points to an entry in the projection list
-	auto entry = bind_state.projection_map.find(*expr);
+	auto entry = bind_state.projection_map.find(ExpressionKey(*expr));
 	if (entry != bind_state.projection_map.end()) {
 		if (entry->second == DConstants::INVALID_INDEX) {
 			throw BinderException("Ambiguous reference to column");

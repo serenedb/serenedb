@@ -62,7 +62,6 @@ public:
 		return bound_search_path;
 	}
 
-	using Expression::IsVolatile;
 	bool IsConsistent() const override;
 	bool IsFoldable() const override;
 	bool CanThrow() const override;

@@ -11,14 +11,14 @@ column_t WindowSharedExpressions::RegisterExpr(const std::unique_ptr<Expression>
 
 	//	We need to make separate columns for volatile arguments
 	const auto is_volatile = expr->IsVolatile();
-	auto i = shared.columns.find(*pexpr);
-	if (i != shared.columns.end() && !is_volatile) {
-		return i->second.front();
+	auto &columns = shared.columns[ExpressionKey(*pexpr)];
+	if (!columns.empty() && !is_volatile) {
+		return columns.front();
 	}
 
 	// New column, find maximum column number
 	column_t result = shared.size++;
-	shared.columns[*pexpr].emplace_back(result);
+	columns.emplace_back(result);
 
 	return result;
 }
@@ -26,7 +26,7 @@ column_t WindowSharedExpressions::RegisterExpr(const std::unique_ptr<Expression>
 std::vector<optional_ptr<const Expression>> WindowSharedExpressions::GetSortedExpressions(Shared &shared) {
 	std::vector<optional_ptr<const Expression>> sorted(shared.size);
 	for (auto &col : shared.columns) {
-		auto &expr = col.first.get();
+		auto &expr = col.first.Get();
 		for (auto col_idx : col.second) {
 			sorted[col_idx] = &expr;
 		}

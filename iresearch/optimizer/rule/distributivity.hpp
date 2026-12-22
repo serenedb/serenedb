@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/optimizer/rule.hpp"
-#include "iresearch/parser/expression_map.hpp"
 
 namespace duckdb {
 
@@ -22,7 +21,6 @@ public:
 	                             bool is_root) override;
 
 private:
-	idx_t AddExpressionSet(Expression &expr, hashed_expression_set_t<Expression> &set, bool merge_volatile);
 	std::unique_ptr<Expression> ExtractExpression(BoundConjunctionExpression &conj, idx_t idx, const Expression &expr);
 };
 

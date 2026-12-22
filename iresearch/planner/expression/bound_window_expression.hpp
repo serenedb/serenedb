@@ -167,7 +167,6 @@ public:
 	bool IsFoldable() const override {
 		return false;
 	}
-	using Expression::IsVolatile;
 	std::string ToString() const override;
 
 	//! The number of ordering clauses the functions share

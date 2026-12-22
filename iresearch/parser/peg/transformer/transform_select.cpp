@@ -893,16 +893,12 @@ void PEGTransformerFactory::AddGroupByExpression(std::unique_ptr<ParsedExpressio
 			return;
 		}
 	}
-	auto entry = map.map.find(*expression);
-	ProjectionIndex result_idx;
-	if (entry == map.map.end()) {
-		result_idx = ProjectionIndex(result.group_expressions.size());
-		map.map[*expression] = result_idx;
+	const auto [entry, inserted] =
+	    map.map.try_emplace(ExpressionKey(*expression), result.group_expressions.size());
+	if (inserted) {
 		result.group_expressions.push_back(std::move(expression));
-	} else {
-		result_idx = entry->second;
 	}
-	result_set.push_back(result_idx);
+	result_set.push_back(entry->second);
 }
 
 static void AddCubeSets(const GroupingSet &current_set, std::vector<GroupingSet> &cube_sets,

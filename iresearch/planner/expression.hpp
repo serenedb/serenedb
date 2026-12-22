@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/limits.hpp"
 #include "iresearch/common/tree_delete.hpp"
 #include "iresearch/parser/base_expression.hpp"
 #include "iresearch/common/types.hpp"
@@ -69,8 +70,9 @@ public:
 	bool HasParameter() const override;
 
 	bool IsVolatile() const;
-	template <class F>
-	bool IsVolatile(F &&child_is_volatile) const;
+	virtual bool IsNodeVolatile() const {
+		return false;
+	}
 	virtual bool IsConsistent() const;
 	virtual bool PropagatesNullValues() const;
 	virtual bool IsFoldable() const;
@@ -82,6 +84,7 @@ public:
 	hash_t Hash() const;
 	template <class F>
 	hash_t Hash(F &&child_hash) const;
+	idx_t CountNodes(idx_t limit = NumericLimits<idx_t>::Maximum()) const;
 
 	bool Equals(const BaseExpression &other) const override {
 		if (!BaseExpression::Equals(other)) {
@@ -101,9 +104,6 @@ public:
 	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
 
 protected:
-	virtual bool IsNodeVolatile() const {
-		return false;
-	}
 	hash_t NodeHash() const override;
 
 	//! Copy base Expression properties from another expression to this one,

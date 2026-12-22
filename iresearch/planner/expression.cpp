@@ -37,7 +37,8 @@ bool Expression::IsScalar() const {
 }
 
 bool Expression::IsVolatile() const {
-	return IsVolatile([](const Expression &child) { return child.IsVolatile(); });
+	return IsNodeVolatile() ||
+	       ExpressionIterator::AnyChild(*this, [](const Expression &child) { return child.IsVolatile(); });
 }
 
 bool Expression::IsConsistent() const {
@@ -116,6 +117,18 @@ hash_t Expression::Hash() const {
 
 hash_t Expression::NodeHash() const {
 	return absl::HashOf(type, return_type);
+}
+
+idx_t Expression::CountNodes(const idx_t limit) const {
+	idx_t nodes = 1;
+	if (nodes > limit) {
+		return nodes;
+	}
+	ExpressionIterator::AnyChild(*this, [&](const Expression &child) {
+		nodes += child.CountNodes(limit - nodes);
+		return nodes > limit;
+	});
+	return nodes;
 }
 
 bool Expression::Equals(const std::unique_ptr<Expression> &left, const std::unique_ptr<Expression> &right) {

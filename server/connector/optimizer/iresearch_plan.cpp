@@ -1833,25 +1833,26 @@ bool SearchClaims::OneScoredScan(const duckdb::Expression& conjunct) {
 
 void SearchClaims::MarkAnswered() {
   std::vector<std::unique_ptr<duckdb::Expression>> copies;
-  std::vector<const duckdb::Expression*> in_place;
-  duckdb::expression_map_t<bool> answered;
-  for (const auto& asked : _asked) {
-    for (const auto& mark : asked.marks) {
-      if (mark.in_place && answered.try_emplace(*mark.node, false).second) {
+  duckdb::expression_map_t<size_t> claims;
+  for (auto& asked : _asked) {
+    for (auto& mark : asked.marks) {
+      if (!mark.in_place) {
+        continue;
+      }
+      const auto [claim, inserted] =
+        claims.try_emplace(duckdb::ExpressionKey(*mark.node), copies.size());
+      mark.claim = claim->second;
+      if (inserted) {
         auto copy = mark.node->Copy();
         copy->SetRewriteGuard(duckdb::RewriteGuard::SCORED);
         copies.push_back(std::move(copy));
-        in_place.push_back(mark.node);
       }
     }
   }
-  ClaimEach(std::move(copies),
-            [&](size_t id) { answered.find(*in_place[id])->second = true; });
-  const auto answers = [&](const GuardMark& mark) {
-    return mark.in_place && answered.find(*mark.node)->second;
-  };
+  std::vector<bool> answered(copies.size());
+  ClaimEach(std::move(copies), [&](size_t id) { answered[id] = true; });
   const auto guards = [&](const GuardMark& mark) {
-    return !mark.in_place || answers(mark);
+    return !mark.in_place || answered[mark.claim];
   };
   std::vector<std::unique_ptr<duckdb::Expression>> guarded;
   std::vector<Asked*> simulated;

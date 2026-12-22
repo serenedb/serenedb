@@ -49,7 +49,6 @@ public:
 	Identifier GetName() const override;
 
 	bool Equals(const BaseExpression &other) const override;
-	using Expression::Hash;
 	std::unique_ptr<Expression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;

@@ -20,11 +20,14 @@
 
 #include "connector/optimizer/plan_index.h"
 
+#include <absl/algorithm/container.h>
+
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/operator/logical_cteref.hpp>
 #include <iresearch/planner/operator/logical_empty_result.hpp>
 #include <iresearch/planner/operator/logical_join.hpp>
 #include <iresearch/planner/operator/logical_materialized_cte.hpp>
+#include <optional>
 
 namespace sdb::optimizer {
 namespace {
@@ -61,6 +64,42 @@ bool BelowNullPadding(const duckdb::LogicalOperator& op,
     }
   }
   return false;
+}
+
+std::optional<duckdb::ColumnBinding> ExposeColumn(
+  duckdb::LogicalOperator& op, duckdb::ColumnBinding column,
+  std::string_view name, const duckdb::LogicalType& type) {
+  if (op.type == duckdb::LogicalOperatorType::LOGICAL_GET &&
+      op.Cast<duckdb::LogicalGet>().table_index == column.table_index) {
+    return column;
+  }
+  std::optional<duckdb::ColumnBinding> below;
+  for (const auto& child : op.children) {
+    below = ExposeColumn(*child, column, name, type);
+    if (below) {
+      break;
+    }
+  }
+  if (!below || op.type != duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
+    return below;
+  }
+  auto& projection = op.Cast<duckdb::LogicalProjection>();
+  auto& expressions = projection.expressions;
+  const auto it = absl::c_find_if(expressions, [&](const auto& e) {
+    return e->GetExpressionType() == duckdb::ExpressionType::BOUND_COLUMN_REF &&
+           e->template Cast<duckdb::BoundColumnRefExpression>().Binding() ==
+             *below;
+  });
+  const auto index = static_cast<duckdb::idx_t>(it - expressions.begin());
+  if (it == expressions.end()) {
+    expressions.push_back(std::make_unique<duckdb::BoundColumnRefExpression>(
+      duckdb::Identifier{name}, type, *below));
+    if (!projection.types.empty()) {
+      projection.types.push_back(type);
+    }
+  }
+  return duckdb::ColumnBinding{projection.table_index,
+                               duckdb::ProjectionIndex{index}};
 }
 
 }  // namespace
@@ -253,32 +292,24 @@ duckdb::ColumnBinding PlanIndex::Expose(duckdb::TableIndex anchor,
                                         duckdb::idx_t get_column,
                                         std::string_view name,
                                         const duckdb::LogicalType& type) {
-  const auto target = scan.Get().table_index;
-  if (anchor == target) {
-    return {target, duckdb::ProjectionIndex{get_column}};
+  if (anchor == scan.Get().table_index) {
+    return {anchor, duckdb::ProjectionIndex{get_column}};
   }
   const auto it = _producers.find(anchor.index);
   SDB_ASSERT(it != _producers.end() && it->second.projection);
-  auto* projection = it->second.projection;
-  auto& expressions = projection->expressions;
-  for (duckdb::idx_t i = 0; i != expressions.size(); ++i) {
-    const auto& e = *expressions[i];
-    if (e.GetExpressionType() != duckdb::ExpressionType::BOUND_COLUMN_REF) {
-      continue;
-    }
-    const auto binding = e.Cast<duckdb::BoundColumnRefExpression>().Binding();
-    if (binding.table_index == target &&
-        binding.column_index.GetIndex() == get_column) {
-      return {anchor, duckdb::ProjectionIndex{i}};
-    }
-  }
-  expressions.push_back(std::make_unique<duckdb::BoundColumnRefExpression>(
-    duckdb::Identifier{name}, type,
-    duckdb::ColumnBinding{target, duckdb::ProjectionIndex{get_column}}));
-  if (!projection->types.empty()) {
-    projection->types.push_back(type);
-  }
-  return {anchor, duckdb::ProjectionIndex{expressions.size() - 1}};
+  return Expose(*it->second.projection, scan, get_column, name, type);
+}
+
+duckdb::ColumnBinding PlanIndex::Expose(duckdb::LogicalOperator& op,
+                                        const PlannedScan& scan,
+                                        duckdb::idx_t get_column,
+                                        std::string_view name,
+                                        const duckdb::LogicalType& type) {
+  const auto binding = ExposeColumn(
+    op, {scan.Get().table_index, duckdb::ProjectionIndex{get_column}}, name,
+    type);
+  SDB_ASSERT(binding);
+  return *binding;
 }
 
 void PlanIndex::Add(duckdb::LogicalOperator& op) { Register(op, true); }

@@ -120,6 +120,11 @@ class PlanIndex {
                                const PlannedScan& scan,
                                duckdb::idx_t get_column, std::string_view name,
                                const duckdb::LogicalType& type);
+  static duckdb::ColumnBinding Expose(duckdb::LogicalOperator& op,
+                                      const PlannedScan& scan,
+                                      duckdb::idx_t get_column,
+                                      std::string_view name,
+                                      const duckdb::LogicalType& type);
 
   void Add(duckdb::LogicalOperator& op);
   void AddTree(duckdb::LogicalOperator& op);

@@ -821,6 +821,34 @@ def test_bulk_null_parameters(conn, index, prefix):
     assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == 2
 
 
+def test_bulk_parameters_without_effect(conn, index):
+    meta = '"_id":"%s","_type":"_doc","routing":"r"'
+    status, body = _bulk(conn, index, "".join((
+        '{"index":{%s}}\n{"year":1}\n' % (meta % "a"),
+        '{"create":{%s}}\n{"year":2}\n' % (meta % "b"),
+        '{"delete":{%s}}\n' % (meta % "a"))))
+    assert status == 200 and not body["errors"]
+    assert [next(iter(item.values()))["status"] for item in body["items"]] == [201, 201, 200]
+    assert _request(conn, "GET", f"/{index}/_source/b") == (200, {"year": 2})
+
+
+@pytest.mark.parametrize("parameter", ['"pipeline":"p"', '"version":3', '"version_type":"external"'])
+def test_bulk_unsupported_parameters(conn, index, parameter):
+    status, body = _bulk(conn, index,
+                         '{"index":{"_id":"a"}}\n{}\n{"index":{"_id":"b",%s}}\n{}\n' % parameter)
+    assert (status, body["error"]["type"]) == (400, "illegal_argument_exception")
+    assert "unknown parameter" in body["error"]["reason"]
+    assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == 0
+
+
+@pytest.mark.parametrize("path", ["_bulk", "_doc", "_doc/a", "_create/a"])
+def test_pipeline_in_url(conn, index, path):
+    status, body = _request(conn, "POST", f"/{index}/{path}?pipeline=p", {})
+    assert (status, body["error"]["type"]) == (400, "illegal_argument_exception")
+    assert body["error"]["reason"] == "pipeline with id [p] does not exist"
+    assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == 0
+
+
 def test_bulk_partial_document_does_not_fill_next_row(client, index):
     reply = client.bulk(index=index, refresh=True, operations=[
         {"index": {"_id": "a"}}, {"title": "kept", "year": 2001},

@@ -181,6 +181,7 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_doc/1 \
 - A document is one JSON object. Fields outside the mapping are kept in `_source` and returned with the document, but queries, sorts and aggregations cannot use them.
 - An ID is at most 512 bytes and cannot be empty.
 - Conditional writes are not supported: `if_seq_no`, `if_primary_term`, `version` and `version_type` fail with `400 action_request_validation_exception`.
+- There are no ingest pipelines: a write with a `pipeline` URL parameter fails with `400 illegal_argument_exception`.
 - When requests write the same document at the same time, each write replaces the one before it. A request that keeps losing to other writers fails with `429 es_rejected_execution_exception`, which clients retry.
 
 A mapped field takes a single JSON value. An array fails with `400 document_parsing_exception`, and so does a value the field does not accept:
@@ -216,7 +217,7 @@ EOF
 - Follow `index` or `create` with a document line. A `delete` action needs an `_id` and takes just one line. End the last line with a newline.
 - Each action can set `_index`. The index in the URL supplies the default. One request can write to several indices, and operations on the same ID in an index run in order.
 - A number or boolean in `_id` becomes its text representation. A missing or null `_id` on `index` or `create` generates a 20-character URL-safe ID. Generated IDs can share a prefix. Use the full ID for lookups and deletes.
-- An empty ID string fails that item. Unsupported action parameters and missing delete IDs fail the request before any write. A parameter set to `null` counts as missing.
+- An empty ID string fails that item. Unsupported action parameters, such as `pipeline` and `version`, and missing delete IDs fail the request before any write. `routing` and `_type` are accepted and have no effect. A parameter set to `null` counts as missing.
 - Malformed action lines fail the request before any write. A valid request returns HTTP `200` with one result per action in request order. Check `errors` and each item's `status` and `error` before retrying. Other items can succeed when a document fails to parse or a `create` conflicts. If an ID in the request exists already and the role lacks `SELECT` on `_id`, every document for that index fails with `status: 403`.
 - Deleting a missing ID returns an item with `status: 404` and `result: not_found` and does not set `errors`. Deleting from a missing index sets `errors`.
 

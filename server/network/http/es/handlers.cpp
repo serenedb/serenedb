@@ -259,10 +259,24 @@ yaclib::Task<> WriteGroupedBulk(http::HttpResponseWriter& writer,
   co_return {};
 }
 
+bool RefusesPipeline(const HttpRequest& request,
+                     http::HttpResponseWriter& writer) {
+  const auto pipeline = request.Query("pipeline");
+  if (pipeline.empty()) {
+    return false;
+  }
+  WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
+             absl::StrCat("pipeline with id [", pipeline, "] does not exist"));
+  return true;
+}
+
 class BulkHandler final : public HttpHandler {
  public:
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         http::HttpResponseWriter& writer) override {
+    if (RefusesPipeline(request, writer)) {
+      co_return {};
+    }
     const auto padded = std::make_shared<const std::string>(
       FlattenBody(request.body, simdjson::SIMDJSON_PADDING));
     const auto start = std::chrono::steady_clock::now();
@@ -352,6 +366,9 @@ class DocHandler final : public HttpHandler {
                    "conditional writes are not supported");
         co_return {};
       }
+    }
+    if (RefusesPipeline(request, writer)) {
+      co_return {};
     }
     const auto padded = FlattenBody(request.body, simdjson::SIMDJSON_PADDING);
     const std::string_view body{padded.data(),

@@ -511,7 +511,7 @@ std::string_view ParseAction(duckdb::ArenaAllocator* arena, EsWriteItem& item,
       } else if (http && (name == "if_seq_no" || name == "if_primary_term")) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
                         ERR_MSG("conditional writes are not supported"));
-      } else if (http) {
+      } else if (http && name != "routing" && name != "_type") {
         ThrowMalformedAction(before,
                              absl::StrCat("unknown parameter [", name, "]"));
       }

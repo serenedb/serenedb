@@ -8895,7 +8895,6 @@ void RegisterSpatialScalarFunctions(BuiltinFunctions &loader) {
 	ST_InteriorRingN::Register(loader);
 	ST_InterpolatePoint::Register(loader);
 	ST_Intersects::Register(loader);
-	ST_Intersects_Extent::Register(loader);
 	ST_IsClosed::Register(loader);
 	ST_IsEmpty::Register(loader);
 	ST_Length::Register(loader);

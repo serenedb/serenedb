@@ -336,12 +336,11 @@ TEST(simd_test, static_initializers_see_the_detected_features) {
   const auto features =
     irs::DetectCpuFeatures(StartupStack({variable.c_str()}).data());
   EXPECT_EQ(Flags(irs::gCpuFeatures), Flags(features));
-  EXPECT_EQ(
-    tests::FeaturesAtStaticInit(),
-    (std::array{features.avx512, features.avx512_vbmi2,
-                features.avx512_vpopcntdq, features.avx512_vnni,
-                features.avx512_vaes, features.dotprod, features.i8mm,
-                features.sve, features.sve2}));
+  EXPECT_EQ(tests::FeaturesAtStaticInit(),
+            (std::array{features.avx512, features.avx512_vbmi2,
+                        features.avx512_vpopcntdq, features.avx512_vnni,
+                        features.avx512_vaes, features.dotprod, features.i8mm,
+                        features.sve, features.sve2}));
 }
 #endif
 

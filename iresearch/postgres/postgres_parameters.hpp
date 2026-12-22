@@ -9,43 +9,62 @@
 #pragma once
 
 #include "iresearch/duckdb.hpp"
+#include "iresearch/common/message_buffer.hpp"
+#include "iresearch/pg/serialize.hpp"
 #include "iresearch/postgres/postgres_utils.hpp"
 #include "iresearch/postgres/postgres_version.hpp"
 
 namespace duckdb {
 
-//! One encoded statement parameter; `ptr` points into the caller's buffer.
-struct PostgresParamSlot {
-	const char *ptr = nullptr;
-	int length = 0;
-	int format = 0;
-};
-
-//! Encode `count` rows of `vec` as one array parameter of the DESCRIBEd array
-//! oid, straight from the vector data (no per-row Value). Types without a
-//! binary writer fall back to the pg array-literal text form.
-PostgresParamSlot CreateVectorArrayParam(Oid array_oid, Vector &vec, idx_t count, std::vector<char> &buf);
-
 class PostgresParameters {
-	std::vector<Oid> types;
-	std::vector<Value> values;
-	std::vector<std::vector<char>> copied_values;
-	std::vector<std::string_view> views;
-	std::vector<int16_t> formats;
-
 public:
-	PostgresParameters() {
-	}
-
-	PostgresParameters(std::vector<Oid> types_p, std::vector<Value> values_p);
+	PostgresParameters() = default;
+	PostgresParameters(ClientContext &context, std::vector<Oid> types, std::vector<Value> values);
 
 	bool Empty() const {
-		return types.empty();
+		return !encoded;
 	}
 
 	irs::pg::Parameters Bind() const {
-		return {.types = types, .values = views, .formats = formats};
+		if (!encoded) {
+			return {};
+		}
+		return {.types = encoded->types, .values = encoded->values, .formats = encoded->formats};
 	}
+
+private:
+	friend class PostgresKeyArrays;
+
+	struct Encoded {
+		std::vector<Oid> types;
+		std::vector<std::string_view> values;
+		std::vector<int16_t> formats;
+		std::string bytes;
+	};
+
+	explicit PostgresParameters(std::shared_ptr<const Encoded> encoded_p) : encoded(std::move(encoded_p)) {
+	}
+
+	std::shared_ptr<const Encoded> encoded;
+};
+
+class PostgresKeyArrays {
+public:
+	PostgresKeyArrays(ClientContext &context, const std::vector<LogicalType> &types, const std::vector<Oid> &elements);
+
+	PostgresParameters Encode(const DataChunk &keys);
+
+private:
+	struct Column {
+		LogicalType type;
+		Oid element;
+		std::unique_ptr<irs::pg::ChunkSerializer> serializer;
+	};
+
+	irs::pg::SerializationContext serialization;
+	std::vector<Column> columns;
+	DataChunk column_keys;
+	message::Buffer out;
 };
 
 } // namespace duckdb

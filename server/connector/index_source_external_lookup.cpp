@@ -275,10 +275,9 @@ void ExternalLookupIndexSource::BuildClickHouseQuery(
   PrepareLookup(context, ref.catalog, inner, std::move(named));
 }
 
-// Request column k is key column k. A ctid is one wire value, so the struct
-// vector itself is the only key column; any other key spreads its children
-// across a column each. The columns reference the pk's buffers, so nothing is
-// copied.
+// Request column k is key column k. A ctid is the only key column; any other
+// key spreads its children across a column each. The columns reference the pk's
+// buffers, so nothing is copied.
 void ExternalLookupIndexSource::BorrowKeyColumns(duckdb::Vector& pk,
                                                  duckdb::idx_t count) {
   const std::span<duckdb::Vector> sources =
@@ -300,7 +299,8 @@ duckdb::idx_t ExternalLookupIndexSource::Materialize(
   if (count == 0) {
     return 0;
   }
-  SDB_ASSERT(pk.GetType().id() == duckdb::LogicalTypeId::STRUCT);
+  SDB_ASSERT(_postgres_ctid ||
+             pk.GetType().id() == duckdb::LogicalTypeId::STRUCT);
   SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
 
   AliasOutput(output);

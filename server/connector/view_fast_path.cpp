@@ -433,7 +433,7 @@ duckdb::LogicalType ViewFastPath::GeneratedPkType() const {
     case PkSpec::FileOffset:
       return duckdb::LogicalType::BIGINT;
     case PkSpec::ExternalPostgresCtid:
-      return irs::pg::CTID();
+      return irs::pg::TID();
     case PkSpec::ExternalColumnKey:
       return ExternalKeyStructType(key_columns);
   }

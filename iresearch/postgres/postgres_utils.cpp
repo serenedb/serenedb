@@ -12,6 +12,7 @@
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/default/default_types.hpp"
 #include "iresearch/pg/catalog/builtin_types.hpp"
+#include "iresearch/pg/serialize.hpp"
 #include "iresearch/pg/types/mapping.hpp"
 #include "iresearch/pg/types/typmod.hpp"
 
@@ -20,7 +21,6 @@
 #include "iresearch/postgres/storage/postgres_schema_entry.hpp"
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
 #include "iresearch/postgres/postgres_oauth.hpp"
-#include "iresearch/postgres/postgres_type_oids.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/pg/sql_exception.hpp"
@@ -40,6 +40,13 @@ void PostgresUtils::PGConnect(irs::pg::Connection &connection, const std::string
 	if (!connection.Connect(conninfo, options)) {
 		throw IOException("Unable to connect to Postgres at \"%s\": %s", attach_path, connection.ErrorText());
 	}
+}
+
+void PostgresUtils::FillContext(ClientContext &context, irs::pg::SerializationContext &serialization) {
+	irs::pg::FillContext(context, serialization,
+	                     {.tz_zone = TimestampTzZone::ForContext(context),
+	                      .extra_float_digits = 1,
+	                      .bytea_output = irs::pg::ByteaOutput::Hex});
 }
 
 std::string PostgresUtils::TypeToString(const LogicalType &input) {
@@ -176,45 +183,6 @@ std::string PostgresUtils::DataTypeToTypeName(const std::string &data_type) {
 	return data_type;
 }
 
-uint32_t PostgresUtils::TypeNameToPostgresOid(std::string_view type_name) {
-	if (type_name == "bool") {
-		return BOOLOID;
-	} else if (type_name == "int2") {
-		return INT2OID;
-	} else if (type_name == "int4") {
-		return INT4OID;
-	} else if (type_name == "int8") {
-		return INT8OID;
-	} else if (type_name == "float4") {
-		return FLOAT4OID;
-	} else if (type_name == "float8") {
-		return FLOAT8OID;
-	} else if (type_name == "varchar") {
-		return VARCHAROID;
-	} else if (type_name == "text") {
-		return TEXTOID;
-	} else if (type_name == "bytea") {
-		return BYTEAOID;
-	} else if (type_name == "date") {
-		return DATEOID;
-	} else if (type_name == "time") {
-		return TIMEOID;
-	} else if (type_name == "timestamp") {
-		return TIMESTAMPOID;
-	} else if (type_name == "timestamptz") {
-		return TIMESTAMPTZOID;
-	} else if (type_name == "interval") {
-		return INTERVALOID;
-	} else if (type_name == "timetz") {
-		return TIMETZOID;
-	} else if (type_name == "bit") {
-		return BITOID;
-	} else if (type_name == "uuid") {
-		return UUIDOID;
-	}
-	return 0;
-}
-
 PostgresTypeConfig PostgresTypeConfig::FromContext(optional_ptr<ClientContext> context) {
 	PostgresTypeConfig result;
 	if (!context) {
@@ -296,9 +264,6 @@ LogicalType PostgresUtils::TypeToLogicalType(optional_ptr<PostgresTransaction> t
 		child_type_info.type_kind = type_info.element_kind;
 		PostgresType child_pg_type;
 		auto child_type = PostgresUtils::TypeToLogicalType(transaction, schema, child_type_info, child_pg_type);
-		if (child_pg_type.oid == 0) {
-			child_pg_type.oid = TypeNameToPostgresOid(child_type_info.type_name);
-		}
 		for (idx_t i = 1; i < dimensions; i++) {
 			PostgresType new_pg_type;
 			new_pg_type.children.push_back(std::move(child_pg_type));
@@ -549,37 +514,37 @@ std::string_view PostgresUtils::VarcharCast(const LogicalType &type, const Postg
 uint32_t PostgresUtils::ToPostgresOid(const LogicalType &input) {
 	switch (input.id()) {
 	case LogicalTypeId::BOOLEAN:
-		return BOOLOID;
+		return irs::pg::kBool;
 	case LogicalTypeId::SMALLINT:
-		return INT2OID;
+		return irs::pg::kInt2;
 	case LogicalTypeId::INTEGER:
-		return INT4OID;
+		return irs::pg::kInt4;
 	case LogicalTypeId::BIGINT:
-		return INT8OID;
+		return irs::pg::kInt8;
 	case LogicalTypeId::FLOAT:
-		return FLOAT4OID;
+		return irs::pg::kFloat4;
 	case LogicalTypeId::DOUBLE:
-		return FLOAT8OID;
+		return irs::pg::kFloat8;
 	case LogicalTypeId::VARCHAR:
-		return VARCHAROID;
+		return irs::pg::kVarchar;
 	case LogicalTypeId::BLOB:
-		return BYTEAOID;
+		return irs::pg::kBytea;
 	case LogicalTypeId::DATE:
-		return DATEOID;
+		return irs::pg::kDate;
 	case LogicalTypeId::TIME:
-		return TIMEOID;
+		return irs::pg::kTime;
 	case LogicalTypeId::TIMESTAMP:
-		return TIMESTAMPOID;
+		return irs::pg::kTimestamp;
 	case LogicalTypeId::INTERVAL:
-		return INTERVALOID;
+		return irs::pg::kInterval;
 	case LogicalTypeId::TIME_TZ:
-		return TIMETZOID;
+		return irs::pg::kTimetz;
 	case LogicalTypeId::TIMESTAMP_TZ:
-		return TIMESTAMPTZOID;
+		return irs::pg::kTimestamptz;
 	case LogicalTypeId::BIT:
-		return BITOID;
+		return irs::pg::kBit;
 	case LogicalTypeId::UUID:
-		return UUIDOID;
+		return irs::pg::kUuid;
 	case LogicalTypeId::LIST:
 		return PostgresUtils::ToPostgresOid(ListType::GetChildType(input));
 	default:

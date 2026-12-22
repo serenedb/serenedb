@@ -80,6 +80,7 @@ public:
 	static constexpr Oid FIRST_GENBKI_OBJECT_ID = 10000;
 
 	static void PGConnect(irs::pg::Connection &connection, const std::string &dsn, const std::string &attach_path);
+	static void FillContext(ClientContext &context, irs::pg::SerializationContext &serialization);
 
 	static bool UseInformationSchemaIntrospection(optional_ptr<ClientContext> context);
 	static bool StalenessQueryEnabled(ClientContext &context);
@@ -92,7 +93,6 @@ public:
 	                                     PostgresType &postgres_type);
 	static std::string TypeToString(const LogicalType &input);
 	static uint32_t ToPostgresOid(const LogicalType &input);
-	static uint32_t TypeNameToPostgresOid(std::string_view type_name);
 	static bool SupportedPostgresOid(const LogicalType &input);
 	static std::string_view VarcharCast(const LogicalType &type, const PostgresType &postgres_type,
 	                                    const std::string &table, const std::string &column);

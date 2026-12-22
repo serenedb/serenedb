@@ -24,7 +24,7 @@ std::vector<LogicalType> CopyTypes(const std::vector<column_t> &column_ids, cons
 	for (idx_t i = 0; i < column_ids.size(); i++) {
 		if (column_ids[i] != COLUMN_IDENTIFIER_ROW_ID) {
 			types.push_back(bind_data.types[column_ids[i]]);
-		} else if (bind_data.table_name.empty() || irs::pg::IsCtid(output_types[i])) {
+		} else if (bind_data.table_name.empty()) {
 			types.push_back(output_types[i]);
 		} else {
 			types.push_back(irs::pg::TID());

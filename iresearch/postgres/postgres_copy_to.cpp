@@ -69,7 +69,7 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 	state.srids.clear();
 	state.wire.Destroy();
 	state.context = std::make_unique<irs::pg::SerializationContext>();
-	irs::pg::FillContext(context, *state.context);
+	PostgresUtils::FillContext(context, *state.context);
 	if (state.format == PostgresCopyFormat::TEXT) {
 		irs::pg::SetCopyText(*state.context, '\t', "\\N");
 	}

@@ -188,7 +188,7 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
       const auto slot = LeafSlot(*leaf, vcols[i]);
       if (fp->pk_spec == PkSpec::ExternalPostgresCtid) {
         leaf->virtual_columns.insert_or_assign(
-          vcols[i], duckdb::TableColumn("rowid", irs::pg::CTID()));
+          vcols[i], duckdb::TableColumn("rowid", irs::pg::TID()));
       }
       const auto& type = ColumnType(*leaf, slot);
       pk_refs.emplace_back(std::make_unique<duckdb::BoundColumnRefExpression>(

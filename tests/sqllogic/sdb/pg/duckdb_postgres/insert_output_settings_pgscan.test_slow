@@ -1,0 +1,59 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgout_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pgout_${__DATABASE__}.s${__DATABASE__}_out;
+
+
+statement ok
+CREATE TABLE pgout_${__DATABASE__}.s${__DATABASE__}_out.vals (id INTEGER, f DOUBLE PRECISION, r REAL, b BYTEA, fs DOUBLE PRECISION[]);
+
+
+statement ok
+SET extra_float_digits = 0;
+
+
+statement ok
+SET bytea_output = 'escape';
+
+
+statement ok
+INSERT INTO pgout_${__DATABASE__}.s${__DATABASE__}_out.vals VALUES (1, 0.1::float8 + 0.2::float8, 1.1::real + 2.2::real, '\x00ff5c27'::bytea, [0.1::float8 + 0.2::float8]);
+
+
+statement ok
+SET pg_use_text_protocol = true;
+
+
+statement ok
+INSERT INTO pgout_${__DATABASE__}.s${__DATABASE__}_out.vals VALUES (2, 0.1::float8 + 0.2::float8, 1.1::real + 2.2::real, '\x00ff5c27'::bytea, [0.1::float8 + 0.2::float8]);
+
+
+statement ok
+RESET pg_use_text_protocol;
+
+
+query
+SELECT * FROM postgres_query('pgout_${__DATABASE__}', 'SELECT id, f::text AS f, r::text AS r, b::text AS b, fs::text AS fs FROM s${__DATABASE__}_out.vals ORDER BY id');
+----
+id	f	r	b	fs
+1	0.30000000000000004	3.3000002	\\x00ff5c27	{0.30000000000000004}
+2	0.30000000000000004	3.3000002	\\x00ff5c27	{0.30000000000000004}
+
+
+statement ok
+RESET extra_float_digits;
+
+
+statement ok
+RESET bytea_output;
+
+
+statement ok
+DROP SCHEMA pgout_${__DATABASE__}.s${__DATABASE__}_out CASCADE;
+
+statement ok
+DETACH pgout_${__DATABASE__};

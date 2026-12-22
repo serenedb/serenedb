@@ -2191,34 +2191,6 @@ void StoreInet(duckdb::Vector& vec, duckdb::idx_t row, INET_IPAddressType type,
   Out<uint16_t>(entries[kInetMaskChild])[row] = mask;
 }
 
-void StoreCtid(duckdb::Vector& vec, duckdb::idx_t row, int64_t tid) {
-  auto& entries = duckdb::StructVector::GetEntries(vec);
-  duckdb::FlatVector::GetDataMutable<uint32_t>(entries[0])[row] =
-    static_cast<uint32_t>(tid >> 16);
-  duckdb::FlatVector::GetDataMutable<uint16_t>(entries[1])[row] =
-    static_cast<uint16_t>(tid);
-}
-
-bool DeserializeBinaryCtid(DeserializeContext&, std::string_view data,
-                           duckdb::Vector& vec, duckdb::idx_t row) {
-  const auto tid = TidRecv(data);
-  if (!tid) {
-    return false;
-  }
-  StoreCtid(vec, row, *tid);
-  return true;
-}
-
-bool DeserializeTextCtid(DeserializeContext&, std::string_view data,
-                         duckdb::Vector& vec, duckdb::idx_t row) {
-  int64_t tid = 0;
-  if (TryParseTid(data, tid)) {
-    return false;
-  }
-  StoreCtid(vec, row, tid);
-  return true;
-}
-
 template<bool Cidr>
 bool DeserializeBinaryInet(DeserializeContext&, std::string_view data,
                            duckdb::Vector& vec, duckdb::idx_t row) {
@@ -2598,10 +2570,6 @@ DeserializationFunction<Sink> GetDeserialization(
                            Sink>(binary);
     case TUPLE:
     case STRUCT:
-      if (IsCtid(type)) {
-        return SelectDecoder<Nested<DeserializeBinaryCtid>,
-                             Nested<DeserializeTextCtid>, Sink>(binary);
-      }
       if (IsInet(type)) {
         return SelectDecoder<Nested<DeserializeBinaryInet<false>>,
                              Nested<DeserializeTextInet<false>>, Sink>(binary);

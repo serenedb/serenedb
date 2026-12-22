@@ -14,13 +14,13 @@
 
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/pg/catalog/builtin_types.hpp"
 
 #include "iresearch/postgres/postgres_oauth.hpp"
 #include "iresearch/postgres/postgres_filter_pushdown.hpp"
 #include "iresearch/postgres/postgres_scanner.hpp"
 #include "iresearch/postgres/postgres_result.hpp"
 #include "iresearch/postgres/postgres_binary_reader.hpp"
-#include "iresearch/postgres/postgres_type_oids.hpp"
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
 #include "iresearch/postgres/storage/postgres_table_set.hpp"
@@ -37,7 +37,7 @@ struct PostgresLookupState {
 	std::vector<idx_t> selected;
 	std::unique_ptr<PostgresResult> result;
 	idx_t row = 0;
-	std::vector<std::vector<char>> param_bufs;
+	std::unique_ptr<PostgresKeyArrays> keys;
 	//! Keys in the in-flight request; dedups result ordinals so a duplicate
 	//! remote row cannot claim a second survivor slot.
 	idx_t key_count = 0;
@@ -547,20 +547,19 @@ static OperatorResultType PostgresLookupRows(ClientContext &context, const Postg
 			throw BinderException("postgres_lookup expected %llu key columns, got %llu",
 			                      bind_data.lookup_param_types.size(), key_count);
 		}
-		const idx_t nparams = key_count;
-		state.param_bufs.resize(nparams);
-		std::vector<std::string_view> values(nparams);
-		std::vector<int16_t> formats(nparams);
-		for (idx_t k = 0; k < nparams; k++) {
-			auto slot =
-			    CreateVectorArrayParam(bind_data.lookup_param_types[k], keys.data[k], keys.size(), state.param_bufs[k]);
-			values[k] = std::string_view(slot.ptr, static_cast<size_t>(slot.length));
-			formats[k] = static_cast<int16_t>(slot.format);
+		if (!state.keys) {
+			std::vector<Oid> elements;
+			elements.reserve(key_count);
+			for (const auto type : bind_data.lookup_param_types) {
+				const auto *array = irs::pg::FindBaseType(type);
+				elements.push_back(array ? static_cast<Oid>(array->elem) : 0);
+			}
+			state.keys = std::make_unique<PostgresKeyArrays>(context, keys.GetTypes(), elements);
 		}
+		const auto params = state.keys->Encode(keys);
 		auto start = std::chrono::steady_clock::now();
 		state.result = std::make_unique<PostgresResult>();
-		const bool executed =
-		    conn.Execute(bind_data.sql, {.values = values, .formats = formats}, 1, state.result->result);
+		const bool executed = conn.Execute(bind_data.sql, params.Bind(), 1, state.result->result);
 		PostgresConnection::LogQuery(context, bind_data.sql, start);
 		if (!executed || !state.result->result.HasRows()) {
 			state.result.reset();
@@ -658,7 +657,7 @@ static std::unique_ptr<GlobalTableFunctionState> PostgresTableLookupInitGlobal(C
 	lookup.catalog_name = bind_data.catalog_name;
 	lookup.type_config = bind_data.type_config;
 	lookup.lookup = true;
-	lookup.lookup_param_types.push_back(TIDARRAYOID);
+	lookup.lookup_param_types.push_back(irs::pg::kTidArray);
 	lookup.types.push_back(LogicalType::BIGINT);
 	lookup.postgres_types.emplace_back();
 	lookup.names.emplace_back("ord");

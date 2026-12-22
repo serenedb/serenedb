@@ -165,22 +165,6 @@ inline std::optional<RegKind> RegKindOf(const duckdb::LogicalType& type) {
 
 #undef DECLARE_PG_TYPE
 
-inline constexpr std::string_view kCtidAlias = "ctid";
-
-inline duckdb::LogicalType CTID() {
-  static const auto kType =
-    duckdb::LogicalType::STRUCT(
-      {{"block_number", duckdb::LogicalType::UINTEGER},
-       {"tuple_offset", duckdb::LogicalType::USMALLINT}})
-      .WithAlias(std::string{kCtidAlias});
-  return kType;
-}
-
-inline bool IsCtid(const duckdb::LogicalType& type) {
-  return type.id() == duckdb::LogicalTypeId::STRUCT && type.HasAlias() &&
-         type.GetAlias() == kCtidAlias;
-}
-
 inline constexpr std::string_view kMoneyAlias = "money";
 
 inline bool IsMoney(const duckdb::LogicalType& type) {

@@ -208,8 +208,9 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 			}
 			PostgresParameters command_params;
 			if (!param_values.empty()) {
-				command_params = PostgresParameters(std::vector<Oid>(described_params.begin(), described_params.end()),
-				                                    std::move(param_values));
+				command_params =
+				    PostgresParameters(context, std::vector<Oid>(described_params.begin(), described_params.end()),
+				                       std::move(param_values));
 			}
 			return BindDML(context, input, return_types, names, pg_catalog, con, std::move(sql), use_transaction,
 			               std::move(command_params));
@@ -254,7 +255,7 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 		TypeColumnsFromTable(context, pg_catalog.GetName(), input, return_types, *result);
 		CastLookupColumnsToVarchar(*result);
 	} else {
-		result->params = PostgresParameters(std::move(param_types), std::move(param_values));
+		result->params = PostgresParameters(context, std::move(param_types), std::move(param_values));
 	}
 	result->use_transaction = use_transaction;
 	PostgresScanFunction::PrepareBind(pg_catalog.GetPostgresVersion(), context, *result, 0, pg_catalog);

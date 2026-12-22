@@ -153,7 +153,7 @@ SinkResultType PostgresInsert::SinkPlain(ExecutionContext &context, DataChunk &c
 	auto &gstate = input.global_state.Cast<PostgresInsertPlainGlobalState>();
 	if (!gstate.serializer) {
 		gstate.serialization = std::make_unique<irs::pg::SerializationContext>();
-		irs::pg::FillContext(context.client, *gstate.serialization);
+		PostgresUtils::FillContext(context.client, *gstate.serialization);
 		irs::pg::SetCopyCsv(*gstate.serialization, ',', '\'', '\'', "NULL", "", false);
 		const std::vector<irs::pg::VarFormat> formats(chunk.ColumnCount(), irs::pg::VarFormat::CopyCsvQuoted);
 		gstate.serializer =

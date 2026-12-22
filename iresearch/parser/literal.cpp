@@ -140,6 +140,10 @@ static Value MagnitudeToValue(bool negative, uint64_t magnitude) {
 static std::string PrefixedIntegerToBignum(const char *begin, const char *end, uint32_t digit_bits, idx_t bit_count,
                                       bool negative) {
 	const idx_t size = (bit_count + 7) / 8;
+	if (size > Bignum::MAX_DATA_SIZE) {
+		throw OutOfRangeException("Integer literal is out of range: a BIGNUM can hold max %d data bytes, the literal has %d",
+		                          Bignum::MAX_DATA_SIZE, size);
+	}
 	std::string result(Bignum::BIGNUM_HEADER_SIZE + size, '\0');
 	Bignum::SetHeader(result.data(), size, negative);
 	char *const data = result.data() + Bignum::BIGNUM_HEADER_SIZE;

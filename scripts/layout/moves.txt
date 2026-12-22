@@ -783,6 +783,10 @@ iresearch/formats/array_tokenizer         iresearch/types/cast/array_tokenizer
 
 iresearch/common/operator/*               iresearch/types/operator/*
 iresearch/common/operator/*_operators     iresearch/types/operator/*
+iresearch/function/scalar/operator/{add,multiply,subtract}  iresearch/types/operator/*
+iresearch/common/operator/{abs,interpolate,negate}  server/function/scalar/operator/*
+iresearch/common/operator/numeric_binary_operators  server/function/scalar/operator/numeric_binary
+iresearch/common/operator/aggregate_operators  server/function/aggregate/operators
 
 iresearch/common/enums/filter_propagate_result  iresearch/types/statistics/propagate_result
 iresearch/storage/statistics/*_stats    iresearch/types/statistics/*
@@ -820,6 +824,7 @@ iresearch/common/vector_operations/vector_*  iresearch/vector/operations/*
 iresearch/common/vector_operations/*_executor  iresearch/vector/executor/*
 iresearch/common/vector_operations/aggregate_executor  server/function/aggregate/executor
 iresearch/common/vector_operations/vector_cast  iresearch/types/cast/vector_operations
+iresearch/execution/expression_executor/execute_comparison  iresearch/vector/operations/select_comparison
 iresearch/common/enums/function_errors    iresearch/vector/executor/errors
 iresearch/function/{create_sort_key,scalar/create_sort_key}  iresearch/vector/operations/create_sort_key
 

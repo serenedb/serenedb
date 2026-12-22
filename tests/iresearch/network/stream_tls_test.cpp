@@ -33,6 +33,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <iresearch/network/io_thread_pool.hpp>
@@ -224,18 +225,48 @@ TEST_F(StreamTlsTest, RevocationListRejectsARevokedServer) {
                      absl::StrCat(absl::Hex(hash, absl::kZeroPad8), ".r");
   const http::test::Certificate other;
   ASN1_INTEGER_set(X509_get_serialNumber(other.cert), 3);
-  Write(absl::StrCat(lists.string(), 0),
-        [&](FILE* out) { return _authority.Revoke(other.cert, out, 60); });
+  const auto first = Write(absl::StrCat(lists.string(), 0), [&](FILE* out) {
+    return _authority.Revoke(other.cert, out, 60);
+  });
   options.crl_file = {};
   options.crl_dir = crl_dir;
   options.max_version = TLS1_2_VERSION;
   ASSERT_TRUE(Handshake(options)) << _error;
   ASSERT_TRUE(Handshake(options)) << _error;
   EXPECT_TRUE(_resumed);
-  Write(absl::StrCat(lists.string(), 1),
-        [&](FILE* out) { return _authority.Revoke(_leaf.cert, out); });
+  const auto second = Write(absl::StrCat(lists.string(), 1), [&](FILE* out) {
+    return _authority.Revoke(_leaf.cert, out);
+  });
   EXPECT_FALSE(Handshake(options));
   EXPECT_EQ(_error, "SSL certificate problem: certificate revoked");
+
+  std::filesystem::remove(second);
+  ASSERT_TRUE(Handshake(options)) << _error;
+  const auto written = std::filesystem::last_write_time(first);
+  Write(first, [&](FILE* out) { return _authority.Revoke(_leaf.cert, out); });
+  std::filesystem::last_write_time(first, written + std::chrono::seconds{1});
+  EXPECT_FALSE(Handshake(options));
+  EXPECT_EQ(_error, "SSL certificate problem: certificate revoked");
+}
+
+TEST_F(StreamTlsTest, AMissingRevocationDirectoryFailsOnlyItsOwnConnections) {
+  const auto missing = (_dir / "missing").string();
+  const TlsOptions without{.ca_file = _ca};
+  const TlsOptions with{.ca_file = _ca, .crl_dir = missing};
+  for (int round = 0; round != 2; ++round) {
+    EXPECT_FALSE(Handshake(with));
+    EXPECT_EQ(_error, "SSL certificate problem: unable to get certificate CRL");
+    EXPECT_TRUE(Handshake(without)) << _error;
+  }
+}
+
+TEST_F(StreamTlsTest, AnAddressWithAZoneIsCheckedWithoutTheZone) {
+  TlsOptions options{.ca_file = _ca};
+  EXPECT_TRUE(Handshake(options, "::1%lo")) << _error;
+  for (const std::string_view host : {"::2", "::2%1", "fe80::1%lo"}) {
+    EXPECT_FALSE(Handshake(options, host)) << host;
+    EXPECT_EQ(_error, "SSL certificate problem: IP address mismatch") << host;
+  }
 }
 
 TEST_F(StreamTlsTest, AWriteHoldsOneChunkOfCiphertextWhileThePeerStalls) {
@@ -386,6 +417,9 @@ TEST_F(StreamTlsTest, AStoredSessionIsForTheHostsItsCertificateNames) {
   options.verify_host = true;
   EXPECT_FALSE(Handshake(options, "other.test"));
   EXPECT_EQ(_error, "SSL certificate problem: hostname mismatch");
+  options.verify_host = false;
+  ASSERT_TRUE(Handshake(options, "other.test")) << _error;
+  EXPECT_TRUE(_resumed);
 }
 
 TEST_F(StreamTlsTest, AResumedConnectionKnowsWhetherACertificateWasRequested) {
@@ -404,15 +438,17 @@ TEST_F(StreamTlsTest, AResumedConnectionKnowsWhetherACertificateWasRequested) {
   }
 }
 
-TEST_F(StreamTlsTest, AServerThatFailsOnAStoredSessionIsAskedAnew) {
+TEST_F(StreamTlsTest, AServerThatRefusesAStoredSessionIsNotAskedAgain) {
   Serve([](SSL_CTX* context) {
     SSL_CTX_set_verify(context, SSL_VERIFY_PEER, nullptr);
   });
   const TlsOptions options{.ca_file = _ca, .max_version = TLS1_2_VERSION};
   ASSERT_TRUE(Handshake(options)) << _error;
   EXPECT_FALSE(Handshake(options));
-  ASSERT_TRUE(Handshake(options)) << _error;
-  EXPECT_FALSE(_resumed);
+  for (int connection = 0; connection != 4; ++connection) {
+    ASSERT_TRUE(Handshake(options)) << _error;
+    EXPECT_FALSE(_resumed);
+  }
 }
 
 }  // namespace

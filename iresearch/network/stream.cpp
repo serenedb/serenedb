@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
@@ -37,6 +38,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <filesystem>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/network/await.hpp>
 #include <iresearch/network/io_thread_pool.hpp>
@@ -46,6 +48,7 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/posix.hpp>
 #include <string>
+#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -154,24 +157,32 @@ struct Tls {
   SSL_SESSION* FindSession(const std::string& peer) {
     absl::MutexLock lock{&mutex};
     auto it = sessions.find(peer);
-    return it == sessions.end() ? nullptr : SSL_SESSION_dup(it->second);
+    return it == sessions.end() || it->second == nullptr
+             ? nullptr
+             : SSL_SESSION_dup(it->second);
   }
 
   void StoreSession(const std::string& peer, SSL_SESSION* session) {
     absl::MutexLock lock{&mutex};
     auto [it, inserted] = sessions.try_emplace(peer, session);
     if (!inserted) {
-      SSL_SESSION_free(it->second);
-      it->second = session;
+      const bool resumes = it->second != nullptr;
+      SSL_SESSION_free(resumes ? std::exchange(it->second, session) : session);
     }
   }
 
   void ForgetSession(const std::string& peer) {
     absl::MutexLock lock{&mutex};
-    if (auto it = sessions.find(peer); it != sessions.end()) {
+    if (auto it = sessions.find(peer);
+        it != sessions.end() && it->second != nullptr) {
       SSL_SESSION_free(it->second);
       sessions.erase(it);
     }
+  }
+
+  void StopResuming(const std::string& peer) {
+    absl::MutexLock lock{&mutex};
+    SSL_SESSION_free(std::exchange(sessions[peer], nullptr));
   }
 };
 
@@ -235,7 +246,7 @@ int KeyPassword(char* buffer, int size, int, void* data) {
 }
 
 bool AppendFile(std::string& key, std::string_view path) {
-  key += '|';
+  absl::StrAppend(&key, "|", path);
   if (path.empty()) {
     return true;
   }
@@ -244,9 +255,26 @@ bool AppendFile(std::string& key, std::string_view path) {
     return false;
   }
   const auto modified = ModificationTime(info);
-  absl::StrAppend(&key, path, ":", info.st_ino, ":", info.st_size, ":",
+  absl::StrAppend(&key, ":", info.st_ino, ":", info.st_size, ":",
                   modified.tv_sec, ".", modified.tv_nsec);
   return true;
+}
+
+void AppendDirectory(std::string& key, std::string_view path) {
+  absl::StrAppend(&key, "|", path);
+  if (path.empty()) {
+    return;
+  }
+  std::vector<std::string> files;
+  std::error_code ec;
+  for (std::filesystem::directory_iterator it{std::filesystem::path{path}, ec};
+       !ec && it != std::filesystem::directory_iterator{}; it.increment(ec)) {
+    std::ignore = AppendFile(files.emplace_back(), it->path().native());
+  }
+  absl::c_sort(files);
+  for (const auto& file : files) {
+    key += file;
+  }
 }
 
 std::string LastSslError() {
@@ -266,7 +294,7 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
     return nullptr;
   }
   const bool crl_found = AppendFile(key, options.crl_file);
-  std::ignore = AppendFile(key, options.crl_dir);
+  AppendDirectory(key, options.crl_dir);
   if (!AppendFile(key, options.cert_file)) {
     error = absl::StrCat("could not open certificate file \"",
                          options.cert_file, "\"");
@@ -702,9 +730,12 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
     return false;
   }
   _peer = absl::StrCat(key, "|", host, ":", port);
-  const std::string name{host};
+  std::string name{host};
   asio_ns::error_code not_ip;
   asio_ns::ip::make_address(name, not_ip);
+  if (!not_ip) {
+    name.resize(std::min(name.find('%'), name.size()));
+  }
   if (not_ip && options.sni) {
     SSL_set_tlsext_host_name(_ssl, name.c_str());
   }
@@ -715,24 +746,29 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
     return Fail("SSL: could not set ALPN");
   }
   const bool verify_host = options.verify && options.verify_host;
-  if (verify_host) {
-    if (not_ip) {
-      SSL_set1_host(_ssl, name.c_str());
-    } else {
-      X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(_ssl), name.c_str());
-    }
+  if (verify_host && (not_ip ? SSL_set1_host(_ssl, name.c_str())
+                             : X509_VERIFY_PARAM_set1_ip_asc(
+                                 SSL_get0_param(_ssl), name.c_str())) != 1) {
+    return Fail(absl::StrCat("SSL: could not check the host \"", host, "\""));
   }
+  bool resumes = false;
   if (auto* session = Tls::Get().FindSession(_peer)) {
     auto* certificate = SSL_SESSION_get0_peer(session);
-    if (!verify_host ||
-        (not_ip
-           ? X509_check_host(certificate, name.data(), name.size(), 0, nullptr)
-           : X509_check_ip_asc(certificate, name.c_str(), 0)) == 1) {
-      SSL_set_session(_ssl, session);
-    }
+    resumes =
+      (!verify_host ||
+       (not_ip
+          ? X509_check_host(certificate, name.data(), name.size(), 0, nullptr)
+          : X509_check_ip_asc(certificate, name.c_str(), 0)) == 1) &&
+      SSL_set_session(_ssl, session) == 1;
     SSL_SESSION_free(session);
   }
-  absl::Cleanup forget = [&] { Tls::Get().ForgetSession(_peer); };
+  absl::Cleanup forget = [&] {
+    if (resumes && _refused) {
+      Tls::Get().StopResuming(_peer);
+    } else if (resumes) {
+      Tls::Get().ForgetSession(_peer);
+    }
+  };
   SSL_set_connect_state(_ssl);
   while (true) {
     const auto status = TryHandshake();
@@ -889,6 +925,7 @@ Stream::Status Stream::TryHandshake() {
   ERR_clear_error();
   _io_errno = 0;
   const int result = SSL_do_handshake(_ssl);
+  _refused = ERR_GET_REASON(ERR_peek_error()) >= SSL_AD_REASON_OFFSET;
   return result == 1 ? Status::Done : RunTls(result);
 }
 

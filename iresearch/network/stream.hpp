@@ -344,6 +344,7 @@ class Stream final {
   bool _input_eof = false;
   bool _injected = false;
   bool _timed_out = false;
+  bool _refused = false;
   std::atomic<bool> _read_armed = false;
   std::atomic<bool> _write_armed = false;
   absl::Mutex _wake_mutex;

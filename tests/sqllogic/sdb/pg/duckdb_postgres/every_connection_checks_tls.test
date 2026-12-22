@@ -84,6 +84,12 @@ SELECT a FROM postgres_scan(getvariable('front') || 'sslmode=verify-full', 'publ
 db error: ERROR: Unable to connect to Postgres at "<slt:ignore>": connection to server at "127.0.0.1", port <slt:ignore> failed: SSL certificate problem: IP address mismatch
 
 
+statement error
+SELECT a FROM postgres_scan(replace(getvariable('front'), 'host=127.0.0.1', 'host=::1%1 hostaddr=127.0.0.1') || 'sslmode=verify-full', 'public', 'behind_tls') ORDER BY a;
+----
+db error: ERROR: Unable to connect to Postgres at "<slt:ignore>": connection to server at "127.0.0.1", port <slt:ignore> failed: SSL certificate problem: IP address mismatch
+
+
 query
 SELECT a FROM postgres_scan(getvariable('front_asking') || 'sslmode=require sslcertmode=require', 'public', 'behind_tls') ORDER BY a;
 ----

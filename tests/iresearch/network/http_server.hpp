@@ -78,7 +78,7 @@ struct Certificate {
     X509V3_set_ctx_nodb(&context);
     X509V3_set_ctx(&context, cert, cert, nullptr, nullptr, 0);
     auto* san = X509V3_EXT_conf_nid(nullptr, &context, NID_subject_alt_name,
-                                    "IP:127.0.0.1,DNS:serenedb.test");
+                                    "IP:127.0.0.1,IP:::1,DNS:serenedb.test");
     X509_add_ext(cert, san, -1);
     X509_EXTENSION_free(san);
     auto* constraints = X509V3_EXT_conf_nid(

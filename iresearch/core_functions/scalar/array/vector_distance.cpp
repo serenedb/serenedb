@@ -21,6 +21,10 @@ static void ThrowNullElements(const Identifier &func_name, const char *argument)
 	    absl::StrCat(SQLIdentifier::ToString(func_name), ": ", argument, " can not contain NULL values"));
 }
 
+static bool HasNullElements(const ValidityMask &elements, bool all_valid, const list_entry_t &entry) {
+	return !all_valid && !elements.CheckAllValid(entry.offset + entry.length, entry.offset);
+}
+
 template <class TYPE, class OP>
 static void ListBinaryFold(DataChunk &args, ExpressionState &state, Vector &result) {
 	const auto &func_name = BoundFunctionName(state);
@@ -37,18 +41,22 @@ static void ListBinaryFold(DataChunk &args, ExpressionState &state, Vector &resu
 	lhs_child.Flatten();
 	rhs_child.Flatten();
 
-	if (!FlatVector::ValidityMutable(lhs_child).CheckAllValid(lhs_count)) {
-		ThrowNullElements(func_name, "left argument");
-	}
-	if (!FlatVector::ValidityMutable(rhs_child).CheckAllValid(rhs_count)) {
-		ThrowNullElements(func_name, "right argument");
-	}
+	const auto &lhs_validity = FlatVector::Validity(lhs_child);
+	const auto &rhs_validity = FlatVector::Validity(rhs_child);
+	const bool lhs_all_valid = lhs_validity.CheckAllValid(lhs_count);
+	const bool rhs_all_valid = rhs_validity.CheckAllValid(rhs_count);
 
 	auto lhs_data = FlatVector::GetData<TYPE>(lhs_child);
 	auto rhs_data = FlatVector::GetData<TYPE>(rhs_child);
 
 	BinaryExecutor::Execute<list_entry_t, list_entry_t, TYPE>(
 	    lhs_vec, rhs_vec, result, [&](const list_entry_t &left, const list_entry_t &right) -> std::optional<TYPE> {
+		    if (HasNullElements(lhs_validity, lhs_all_valid, left)) {
+			    ThrowNullElements(func_name, "left argument");
+		    }
+		    if (HasNullElements(rhs_validity, rhs_all_valid, right)) {
+			    ThrowNullElements(func_name, "right argument");
+		    }
 		    if (left.length != right.length) {
 			    throw InvalidInputException(
 			        "%s: list dimensions must be equal, got left length '%d' and right length '%d'",
@@ -217,11 +225,13 @@ static void ListNorm(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto &input = args.data[0];
 	auto &child = ListVector::GetChildMutable(input);
 	child.Flatten();
-	if (!FlatVector::ValidityMutable(child).CheckAllValid(ListVector::GetListSize(input))) {
-		ThrowNullElements(BoundFunctionName(state), "argument");
-	}
+	const auto &validity = FlatVector::Validity(child);
+	const bool all_valid = validity.CheckAllValid(ListVector::GetListSize(input));
 	auto data = FlatVector::GetData<TYPE>(child);
 	UnaryExecutor::Execute<list_entry_t, TYPE>(input, result, args.size(), [&](const list_entry_t &entry) {
+		if (HasNullElements(validity, all_valid, entry)) {
+			ThrowNullElements(BoundFunctionName(state), "argument");
+		}
 		return OP::Operation(data + entry.offset, entry.length);
 	});
 }
@@ -264,9 +274,8 @@ static void ListNormalize(DataChunk &args, ExpressionState &state, Vector &resul
 	const auto count = args.size();
 	auto &child = ListVector::GetChildMutable(input);
 	child.Flatten();
-	if (!FlatVector::ValidityMutable(child).CheckAllValid(ListVector::GetListSize(input))) {
-		ThrowNullElements(BoundFunctionName(state), "argument");
-	}
+	const auto &validity = FlatVector::Validity(child);
+	const bool all_valid = validity.CheckAllValid(ListVector::GetListSize(input));
 
 	UnifiedVectorFormat format;
 	input.ToUnifiedFormat(format);
@@ -292,6 +301,9 @@ static void ListNormalize(DataChunk &args, ExpressionState &state, Vector &resul
 			continue;
 		}
 		const auto &entry = entries[idx];
+		if (HasNullElements(validity, all_valid, entry)) {
+			ThrowNullElements(BoundFunctionName(state), "argument");
+		}
 		res_entries[i] = list_entry_t(offset, entry.length);
 		OP::Operation(data + entry.offset, res_data + offset, entry.length);
 		offset += entry.length;

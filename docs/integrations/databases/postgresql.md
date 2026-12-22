@@ -93,8 +93,6 @@ When you create a PostgreSQL table from a query, SereneDB maps `BIT` to `bit var
 
 ## Write to PostgreSQL tables {#write-to-the-attached-database}
 
-When you write a date before AD 1 to an attached table, the binary and text protocols preserve the same calendar day. For example, the day before `0001-01-01` is `0001-12-31 BC` in PostgreSQL and appears as `0000-12-31` in SereneDB.
-
 `INSERT`, `UPDATE` and `DELETE` change the tables of an attached database on the PostgreSQL server:
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/write" />

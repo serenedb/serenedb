@@ -154,7 +154,6 @@ SinkResultType PostgresInsert::SinkPlain(ExecutionContext &context, DataChunk &c
 	if (!gstate.serializer) {
 		gstate.serialization = std::make_unique<irs::pg::SerializationContext>();
 		irs::pg::FillContext(context.client, *gstate.serialization);
-		gstate.serialization->postgres_input = true;
 		irs::pg::SetCopyCsv(*gstate.serialization, ',', '\'', '\'', "NULL", "", false);
 		const std::vector<irs::pg::VarFormat> formats(chunk.ColumnCount(), irs::pg::VarFormat::CopyCsvQuoted);
 		gstate.serializer =

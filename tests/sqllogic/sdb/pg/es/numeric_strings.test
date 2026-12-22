@@ -1,0 +1,60 @@
+# Numeric fields take the numeric strings Elasticsearch parses.
+
+statement ok
+CALL es_create_index('slt_es_num', '{"mappings":{"properties":{"l":{"type":"long"},"i":{"type":"integer"},"d":{"type":"double"}}}}');
+
+
+statement count 6
+INSERT INTO es.slt_es_num SELECT * FROM es_bulk('slt_es_num', '{"index":{"_id":"a"}}
+{"l":"007","i":"-007","d":"+1.5"}
+{"index":{"_id":"b"}}
+{"l":"+5","i":"+5","d":"007.5"}
+{"index":{"_id":"c"}}
+{"l":" 42 ","i":"42","d":"2.5 "}
+{"index":{"_id":"d"}}
+{"l":"+012.9","i":"12.9","d":"-00.25"}
+{"index":{"_id":"e"}}
+{"l":"-9223372036854775808","i":"2147483647","d":"+1e3"}
+{"index":{"_id":"f"}}
+{"l":"+09223372036854775807","i":"0","d":"0"}
+');
+
+
+query
+SELECT _id, l, i, d FROM es.slt_es_num ORDER BY _id;
+----
+_id	l	i	d
+a	7	-7	1.5
+b	5	5	7.5
+c	42	42	2.5
+d	12	12	-0.25
+e	-9223372036854775808	2147483647	1000
+f	9223372036854775807	0	0
+
+
+control substitution on
+
+
+foreach text +-5 ++5 + abc 5x +09223372036854775808
+
+
+statement error
+INSERT INTO es.slt_es_num SELECT * FROM es_doc('slt_es_num', 'z', '{"l":"${text}"}');
+----
+<REGEX>:.*failed to parse field \[l\] for index \[slt_es_num\]: expected a 64-bit integer.*
+
+
+statement error
+INSERT INTO es.slt_es_num SELECT * FROM es_doc('slt_es_num', 'z', '{"d":"${text}x"}');
+----
+<REGEX>:.*failed to parse field \[d\] for index \[slt_es_num\]: expected a number.*
+
+
+endloop
+
+
+query
+CALL es_drop_index('slt_es_num');
+----
+acknowledged
+t

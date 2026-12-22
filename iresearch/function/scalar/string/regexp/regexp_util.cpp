@@ -133,6 +133,18 @@ idx_t AdvanceOneUTF8Basic(const duckdb_re2::StringPiece &input, idx_t base) {
 	return char_len;
 }
 
+bool NextMatch(const duckdb_re2::RE2 &pattern, const duckdb_re2::StringPiece &input, idx_t &position,
+               duckdb_re2::StringPiece *groups, int group_count) {
+	if (!pattern.Match(input, position, input.size(), duckdb_re2::RE2::UNANCHORED, groups, group_count)) {
+		return false;
+	}
+	position = static_cast<idx_t>(groups[0].data() + groups[0].size() - input.data());
+	if (groups[0].empty()) {
+		position += AdvanceOneUTF8Basic(input, position);
+	}
+	return true;
+}
+
 void VerifyUTF8Result(const char *data, idx_t size) {
 	if (!irs::utf8_utils::IsValid(data, size)) {
 		throw InvalidInputException("Regular expression result is not valid UTF-8 - \\C matched part of a character");

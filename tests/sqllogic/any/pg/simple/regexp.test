@@ -356,6 +356,116 @@ i	guarded
 3	0
 
 
+# regexp_count, regexp_instr and regexp_substr search the whole text from the start position
+query
+SELECT regexp_count('abcabc', '^abc', 4) AS count_anchored, regexp_instr('abcabc', '^abc', 4) AS instr_anchored,
+       regexp_substr('abcabc', '^abc', 4) AS substr_anchored, regexp_count('abcabc', 'abc', 4) AS count_plain,
+       regexp_instr('abcabc', 'abc', 4) AS instr_plain, regexp_substr('abcabc', 'abc', 4) AS substr_plain
+----
+count_anchored	instr_anchored	substr_anchored	count_plain	instr_plain	substr_plain
+0	0	NULL	1	4	abc
+
+
+query
+SELECT i, regexp_count('a1b22c333', '\d+', i) AS matches, regexp_substr('a1b22c333', '\d+', i) AS first_from,
+       regexp_substr('a1b22c333', '\d+', 1, i) AS match_i, regexp_substr('абв где жзи', '[^ ]+', i, 2) AS second_from
+FROM generate_series(1, 5) AS g(i)
+ORDER BY i
+----
+i	matches	first_from	match_i	second_from
+1	3	1	1	где
+2	3	1	22	где
+3	2	22	333	где
+4	2	22	NULL	жзи
+5	2	2	NULL	жзи
+
+
+query
+SELECT regexp_count('abc', '', 4) AS count_at_end, regexp_count('abc', '', 5) AS count_behind_end,
+       regexp_substr('abc', '', 4) AS substr_at_end, regexp_substr('abc', '', 5) AS substr_behind_end,
+       regexp_count('', '') AS count_empty, regexp_substr('', '') AS substr_empty, regexp_substr('', 'a') AS substr_none
+----
+count_at_end	count_behind_end	substr_at_end	substr_behind_end	count_empty	substr_empty	substr_none
+1	0	(empty)	NULL	1	(empty)	NULL
+
+
+query
+SELECT count(*) AS searches,
+       count(*) FILTER (WHERE (regexp_instr(txt, pat, start, n) > 0) <> (regexp_substr(txt, pat, start, n) IS NOT NULL)) AS other_match,
+       count(*) FILTER (WHERE (regexp_instr(txt, pat, start, n) > 0) <> (regexp_count(txt, pat, start) >= n)) AS other_count,
+       count(*) FILTER (WHERE substr(txt, regexp_instr(txt, pat, start, n)::int, length(regexp_substr(txt, pat, start, n))) <> regexp_substr(txt, pat, start, n)) AS other_text
+FROM (VALUES (''), ('abcabc'), ('aaab'), ('абв абв'), ('a long text with a few words'), ('日本 語日本')) AS t(txt),
+     (VALUES (''), ('a*'), ('^a'), ('b?c'), ('\w+'), ('(a|б).'), ('$')) AS p(pat),
+     generate_series(1, 9) AS s(start), generate_series(1, 4) AS m(n)
+----
+searches	other_match	other_count	other_text
+1512	0	0	0
+
+
+query
+SELECT regexp_count(repeat('ab', 5000), 'b') AS matches, regexp_instr(repeat('ab', 5000), 'b', 1, 5000) AS last_at,
+       regexp_substr(repeat('ab', 5000) || 'the end', 'b\D*', 1, 5000) AS last_match
+----
+matches	last_at	last_match
+5000	10000	NULL
+
+
+statement ok
+CREATE TABLE regexp_substr_kept AS
+SELECT i, regexp_substr('the item number ' || i::text || ' on the top shelf', 'number \d+ on the top shelf') AS part,
+       regexp_substr('the item number ' || i::text || ' on the top shelf', '[a-z]+ [a-z]+', 1, 2) AS words
+FROM generate_series(1, 5000) AS g(i)
+
+
+query
+SELECT count(*) AS total, count(*) FILTER (WHERE part = 'number ' || i::text || ' on the top shelf') AS parts,
+       count(*) FILTER (WHERE words = 'on the') AS words
+FROM regexp_substr_kept
+----
+total	parts	words
+5000	5000	5000
+
+
+statement error
+SELECT regexp_count('abcabc', 'b', 0)
+----
+db error: ERROR: invalid value for parameter "start": 0
+
+
+statement error
+SELECT regexp_count('abcabc', 'b', -3)
+----
+db error: ERROR: invalid value for parameter "start": -3
+
+
+statement error
+SELECT regexp_instr('abcabc', 'b', 0)
+----
+db error: ERROR: invalid value for parameter "start": 0
+
+
+statement error
+SELECT regexp_substr('abcabc', 'b', 0)
+----
+db error: ERROR: invalid value for parameter "start": 0
+
+
+statement error
+SELECT regexp_substr('abcabc', 'b', 1, 0)
+----
+db error: ERROR: invalid value for parameter "n": 0
+
+
+query
+SELECT regexp_count(NULL, 'b', 1) AS null_text, regexp_count('abcabc', NULL, 1) AS null_pattern,
+       regexp_count('abcabc', 'b', NULL) AS null_start, regexp_substr(NULL, 'b', 0) AS substr_text,
+       regexp_substr('abcabc', NULL, 0) AS substr_pattern, regexp_substr('abcabc', 'b', NULL, 0) AS substr_start,
+       regexp_substr('abcabc', 'b', 0, NULL) AS substr_match
+----
+null_text	null_pattern	null_start	substr_text	substr_pattern	substr_start	substr_match
+NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+
 # regexp_match over a column, with a constant pattern and a pattern per row
 statement ok
 CREATE TABLE regexp_match_rows (id INT PRIMARY KEY, txt VARCHAR, pat VARCHAR)

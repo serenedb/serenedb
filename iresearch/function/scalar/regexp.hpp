@@ -26,7 +26,11 @@ void ParseGroupNameList(const std::string &function_name, const Value &list_val,
                         RE2::Options &options, bool require_constant_pattern, std::vector<std::string> &out_names,
                         child_list_t<LogicalType> &out_struct_children);
 
+static constexpr idx_t MATCHES_PER_INTERRUPT_CHECK = 1 << 10;
+
 idx_t AdvanceOneUTF8Basic(const duckdb_re2::StringPiece &input, idx_t base);
+bool NextMatch(const duckdb_re2::RE2 &pattern, const duckdb_re2::StringPiece &input, idx_t &position,
+               duckdb_re2::StringPiece *groups, int group_count);
 //! Throws if a regex result is not valid UTF-8
 void VerifyUTF8Result(const char *data, idx_t size);
 [[noreturn]] void ThrowPatternError(const duckdb_re2::RE2 &pattern);

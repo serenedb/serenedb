@@ -1012,56 +1012,85 @@ std::unique_ptr<duckdb::FunctionData> RegexpBind(
     ERR_MSG("invalid value for parameter \"", parameter, "\": ", value));
 }
 
-int64_t FindMatch(re2::RE2& re, re2::StringPiece input, size_t pos, int64_t n) {
-  re2::StringPiece match;
-  while (re.Match(input, pos, input.size(), re2::RE2::UNANCHORED, &match, 1)) {
-    if (--n == 0) {
-      return duckdb::Utf8CharacterCount(input.data(),
-                                        match.data() - input.data()) +
-             1;
-    }
-    pos = match.data() + match.size() - input.data();
-    if (match.empty()) {
-      pos += duckdb::regexp_util::AdvanceOneUTF8Basic(input, pos);
+size_t SearchStart(re2::StringPiece input, int64_t start) {
+  const auto skipped = static_cast<size_t>(start - 1);
+  const auto position =
+    duckdb::CharacterOffset(input.data(), input.size(), skipped);
+  const bool behind_end =
+    position == input.size() &&
+    duckdb::Utf8CharacterCount(input.data(), position) < skipped;
+  return position + behind_end;
+}
+
+int64_t WalkMatches(duckdb::ExpressionState& state, re2::RE2& re,
+                    re2::StringPiece input, int64_t start, int64_t most,
+                    re2::StringPiece& match) {
+  duckdb::idx_t position = SearchStart(input, start);
+  int64_t found = 0;
+  while (found != most &&
+         duckdb::regexp_util::NextMatch(re, input, position, &match, 1)) {
+    if (++found % duckdb::regexp_util::MATCHES_PER_INTERRUPT_CHECK == 0) {
+      state.InterruptCheck();
     }
   }
-  return 0;
+  return found;
+}
+
+template<typename T, typename Search>
+void SearchRows(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                duckdb::Vector& result, const Search& search) {
+  using Text = duckdb::string_t;
+  duckdb::RegexRowPattern patterns{state};
+  const auto row = [&](const Text& text, const Text& pattern, int64_t start = 1,
+                       int64_t n = 1) {
+    if (start < 1) [[unlikely]] {
+      ThrowBelowOne("start", start);
+    }
+    if (n < 1) [[unlikely]] {
+      ThrowBelowOne("n", n);
+    }
+    return search(patterns.Get(pattern), re2::StringPiece{text.AsView()}, start,
+                  n);
+  };
+  switch (args.ColumnCount()) {
+    case 2:
+      return duckdb::VariadicExecutor::Execute<T, Text, Text>(args, result,
+                                                              row);
+    case 3:
+      return duckdb::VariadicExecutor::Execute<T, Text, Text, int64_t>(
+        args, result, row);
+    default:
+      return duckdb::VariadicExecutor::Execute<T, Text, Text, int64_t, int64_t>(
+        args, result, row);
+  }
+}
+
+void RegexpCountFunction(duckdb::DataChunk& args,
+                         duckdb::ExpressionState& state,
+                         duckdb::Vector& result) {
+  SearchRows<int64_t>(
+    args, state, result,
+    [&](re2::RE2& re, re2::StringPiece input, int64_t start, int64_t) {
+      re2::StringPiece match;
+      return WalkMatches(state, re, input, start,
+                         std::numeric_limits<int64_t>::max(), match);
+    });
 }
 
 void RegexpInstrFunction(duckdb::DataChunk& args,
                          duckdb::ExpressionState& state,
                          duckdb::Vector& result) {
-  duckdb::RegexRowPattern patterns{state};
-  if (args.ColumnCount() == 2) {
-    duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t,
-                                    int64_t>(
-      args.data[0], args.data[1], result, args.size(),
-      [&](const duckdb::string_t& text, const duckdb::string_t& pattern) {
-        return FindMatch(patterns.Get(pattern), text.AsView(), 0, 1);
-      });
-    return;
-  }
-  duckdb::VariadicExecutor::Execute<int64_t, duckdb::string_t, duckdb::string_t,
-                                    int64_t, int64_t>(
-    args, result,
-    [&](const duckdb::string_t& text, const duckdb::string_t& pattern,
-        int64_t start, int64_t n) -> int64_t {
-      if (start < 1) [[unlikely]] {
-        ThrowBelowOne("start", start);
-      }
-      if (n < 1) [[unlikely]] {
-        ThrowBelowOne("n", n);
-      }
-      auto& re = patterns.Get(pattern);
-      const re2::StringPiece input = text.AsView();
-      const auto skipped = static_cast<size_t>(start - 1);
-      const auto pos =
-        duckdb::CharacterOffset(input.data(), input.size(), skipped);
-      if (pos == input.size() &&
-          duckdb::Utf8CharacterCount(input.data(), pos) < skipped) {
+  SearchRows<int64_t>(
+    args, state, result,
+    [&](re2::RE2& re, re2::StringPiece input, int64_t start,
+        int64_t n) -> int64_t {
+      re2::StringPiece match;
+      if (WalkMatches(state, re, input, start, n, match) != n) {
         return 0;
       }
-      return FindMatch(re, input, pos, n);
+      return duckdb::Utf8CharacterCount(input.data(),
+                                        match.data() - input.data()) +
+             1;
     });
 }
 
@@ -1076,6 +1105,24 @@ void VerifyWholeCharacters(re2::StringPiece part, re2::StringPiece input) {
     return;
   }
   duckdb::regexp_util::VerifyUTF8Result(part.data(), part.size());
+}
+
+void RegexpSubstrFunction(duckdb::DataChunk& args,
+                          duckdb::ExpressionState& state,
+                          duckdb::Vector& result) {
+  SearchRows<duckdb::string_t>(
+    args, state, result,
+    [&](re2::RE2& re, re2::StringPiece input, int64_t start,
+        int64_t n) -> std::optional<duckdb::string_t> {
+      re2::StringPiece match;
+      if (WalkMatches(state, re, input, start, n, match) != n) {
+        return std::nullopt;
+      }
+      VerifyWholeCharacters(match, input);
+      return duckdb::string_t{match.data(),
+                              static_cast<uint32_t>(match.size())};
+    });
+  duckdb::StringVector::AddHeapReference(result, args.data[0]);
 }
 
 void RegexpMatchFunction(duckdb::DataChunk& args,
@@ -1756,35 +1803,24 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
     loader.AddFunction(func);
   }
 
-  // regexp_count -- implemented as macro in default_functions.cpp
-
-  // regexp_instr(text, pattern) / regexp_instr(text, pattern, start, n)
-  {
-    duckdb::ScalarFunctionSet regexp_instr_set("regexp_instr");
-    duckdb::ScalarFunction instr{
-      "regexp_instr",
-      {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR},
-      duckdb::LogicalType::BIGINT,
-      RegexpInstrFunction,
-      RegexpBind,
-      nullptr,
-      duckdb::RegexInitLocalState};
-    regexp_instr_set.AddFunction(instr);
-    duckdb::ScalarFunction instr_from{
-      "regexp_instr",
-      {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR,
-       duckdb::LogicalType::BIGINT, duckdb::LogicalType::BIGINT},
-      duckdb::LogicalType::BIGINT,
-      RegexpInstrFunction,
-      RegexpBind,
-      nullptr,
-      duckdb::RegexInitLocalState};
-    regexp_instr_set.AddFunction(instr_from);
-    loader.AddFunction(regexp_instr_set);
+  for (const auto& [name, type, function, most] :
+       {std::tuple{"regexp_count", duckdb::LogicalType::BIGINT,
+                   RegexpCountFunction, size_t{3}},
+        std::tuple{"regexp_instr", duckdb::LogicalType::BIGINT,
+                   RegexpInstrFunction, size_t{4}},
+        std::tuple{"regexp_substr", duckdb::LogicalType::VARCHAR,
+                   RegexpSubstrFunction, size_t{4}}}) {
+    duckdb::ScalarFunctionSet set{name};
+    for (std::vector<duckdb::LogicalType> arguments(
+           2, duckdb::LogicalType::VARCHAR);
+         arguments.size() <= most;
+         arguments.push_back(duckdb::LogicalType::BIGINT)) {
+      set.AddFunction(duckdb::ScalarFunction{name, arguments, type, function,
+                                             RegexpBind, nullptr,
+                                             duckdb::RegexInitLocalState});
+    }
+    loader.AddFunction(std::move(set));
   }
-
-  // regexp_substr, regexp_count -- implemented as macros in
-  // default_functions.cpp
 
   // similar_to_escape -- lives in duckdb (src/function/scalar/string/like.cpp),
   // next to like_escape and to the parser rewrite that emits the call.

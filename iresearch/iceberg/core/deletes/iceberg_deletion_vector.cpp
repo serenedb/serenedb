@@ -48,52 +48,23 @@ std::shared_ptr<IcebergDeleteData> IcebergDeletionVector::FromBlob(const Iceberg
 	return result;
 }
 
-std::vector<data_t> IcebergDeletionVector::ToBlob(const irs::containers::NodeHashMap<int32_t, roaring::Roaring> &bitmaps) {
+std::vector<data_t> IcebergDeletionVector::ToBlob(IcebergDeleteData &deletes) {
 	//! https://iceberg.apache.org/puffin-spec/#deletion-vector-v1-blob-type
 
-	// Calculate total size needed
-	idx_t total_size = 0;
-	total_size += sizeof(uint32_t); // vector_size field
-	total_size += sizeof(uint32_t); // magic bytes
-	total_size += sizeof(uint64_t); // amount of bitmaps
-	for (const auto &entry : bitmaps) {
-		total_size += sizeof(int32_t);                   // key
-		total_size += entry.second.getSizeInBytes(true); // portable serialized bitmap
-	}
-	total_size += sizeof(uint32_t); // CRC checksum
+	deletes.RunLengthEncode();
+	const auto rows = deletes.invalid_rows.get();
+	const auto checksummed_data_length =
+	    sizeof(DELETION_VECTOR_MAGIC) + roaring::api::roaring64_bitmap_portable_size_in_bytes(rows);
 
-	std::vector<data_t> blob_output;
-	blob_output.resize(total_size);
-	data_ptr_t blob_ptr = blob_output.data();
-
-	// Write vector_size (total_size - (CRC checksum + vector_size field))
-	uint32_t vector_size = BSwap(static_cast<uint32_t>(total_size - sizeof(uint32_t) - sizeof(uint32_t)));
-	Store<uint32_t>(vector_size, blob_ptr);
-	blob_ptr += sizeof(uint32_t);
-
-	auto checksummed_data_start = blob_ptr;
-	memcpy(blob_ptr, DELETION_VECTOR_MAGIC, 4);
-	blob_ptr += sizeof(uint32_t);
-
-	// Write each bitmap
-	Store<uint64_t>(bitmaps.size(), blob_ptr);
-	blob_ptr += sizeof(uint64_t);
-	for (const auto &entry : bitmaps) {
-		// Write key
-		Store<int32_t>(entry.first, blob_ptr);
-		blob_ptr += sizeof(int32_t);
-
-		// Write bitmap
-		size_t bitmap_size = entry.second.write((char *)blob_ptr, true);
-		blob_ptr += bitmap_size;
-	}
-
-	auto checksummed_data_length = blob_ptr - checksummed_data_start;
-	uint32_t checksum = Checksum(checksummed_data_start, checksummed_data_length);
-
-	// Write CRC checksum (placeholder - set to 0)
-	Store<uint32_t>(BSwap(checksum), blob_ptr);
-	return blob_output;
+	std::vector<data_t> blob(sizeof(uint32_t) + checksummed_data_length + sizeof(uint32_t));
+	const auto checksummed_data = blob.data() + sizeof(uint32_t);
+	Store<uint32_t>(BSwap(static_cast<uint32_t>(checksummed_data_length)), blob.data());
+	memcpy(checksummed_data, DELETION_VECTOR_MAGIC, sizeof(DELETION_VECTOR_MAGIC));
+	roaring::api::roaring64_bitmap_portable_serialize(
+	    rows, reinterpret_cast<char *>(checksummed_data + sizeof(DELETION_VECTOR_MAGIC)));
+	Store<uint32_t>(BSwap(Checksum(checksummed_data, checksummed_data_length)),
+	                checksummed_data + checksummed_data_length);
+	return blob;
 }
 
 std::vector<data_t> IcebergDeletionVector::ToPuffinFile(const std::vector<data_t> &blob, const std::string &referenced_data_file,

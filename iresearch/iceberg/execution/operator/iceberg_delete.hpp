@@ -19,6 +19,7 @@
 namespace duckdb {
 
 class PhysicalTableScan;
+struct IcebergDeleteData;
 struct IcebergMultiFileList;
 
 struct WrittenColumnInfo {
@@ -192,9 +193,9 @@ private:
 	static optional_ptr<PhysicalTableScan> FindIcebergScan(PhysicalOperator &plan);
 	void WritePositionalDeleteFile(ClientContext &context, IcebergDeleteGlobalState &global_state,
 	                               const std::string &filename, IcebergDeleteFileInfo delete_file,
-	                               std::set<idx_t> sorted_deletes) const;
+	                               const IcebergDeleteData &deletes) const;
 	void WriteDeletionVectorFile(ClientContext &context, IcebergDeleteGlobalState &global_state, const std::string &filename,
-	                             IcebergDeleteFileInfo delete_file, const std::set<idx_t> &sorted_deletes) const;
+	                             IcebergDeleteFileInfo delete_file, IcebergDeleteData &deletes) const;
 	//! Writes the Iceberg equality-delete parquet file (one column per equality field, one row of
 	//! constants) and records it in `global_state.written_files`.
 	void WriteEqualityDeleteFile(ClientContext &context, IcebergDeleteGlobalState &global_state) const;

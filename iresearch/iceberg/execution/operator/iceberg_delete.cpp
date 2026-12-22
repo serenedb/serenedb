@@ -176,27 +176,15 @@ SinkCombineResultType IcebergDelete::Combine(ExecutionContext &context, Operator
 
 void IcebergDelete::WriteDeletionVectorFile(ClientContext &context, IcebergDeleteGlobalState &global_state,
                                             const std::string &filename, IcebergDeleteFileInfo delete_file,
-                                            const std::set<idx_t> &sorted_deletes) const {
+                                            IcebergDeleteData &deletes) const {
 	auto delete_file_path = delete_file.file_name;
-
-	// Build deletion vector data
-	irs::containers::NodeHashMap<int32_t, roaring::Roaring> bitmaps;
-
-	// Group row indices by high 32 bits
-	for (auto row_idx : sorted_deletes) {
-		int64_t row_id = static_cast<int64_t>(row_idx);
-		int32_t high_bits = static_cast<int32_t>(row_id >> 32);
-		uint32_t low_bits = static_cast<uint32_t>(row_id & 0xFFFFFFFF);
-
-		auto &bitmap = bitmaps[high_bits];
-		bitmap.add(low_bits);
-	}
+	const auto delete_count = deletes.RowCount();
 
 	// Serialize the deletion vector to a blob, then wrap it in a valid Puffin file
 	// container (Magic + Blob + Footer) so the output is a spec-compliant Puffin file
 	// rather than a bare blob. The blob is placed at offset 4, after the leading magic.
-	auto blob_data = IcebergDeletionVector::ToBlob(bitmaps);
-	auto puffin_file = IcebergDeletionVector::ToPuffinFile(blob_data, filename, sorted_deletes.size());
+	auto blob_data = IcebergDeletionVector::ToBlob(deletes);
+	auto puffin_file = IcebergDeletionVector::ToPuffinFile(blob_data, filename, delete_count);
 
 	// Write the Puffin file
 	auto &fs = FileSystem::GetFileSystem(context);
@@ -207,7 +195,7 @@ void IcebergDelete::WriteDeletionVectorFile(ClientContext &context, IcebergDelet
 
 	delete_file.file_name = delete_file_path;
 	delete_file.file_format = "puffin";
-	delete_file.delete_count = sorted_deletes.size();
+	delete_file.delete_count = delete_count;
 	// The deletion-vector blob is written immediately after the 4-byte leading Puffin magic.
 	delete_file.content_offset = 4;
 	delete_file.content_size_in_bytes = blob_data.size();
@@ -215,13 +203,13 @@ void IcebergDelete::WriteDeletionVectorFile(ClientContext &context, IcebergDelet
 	DUCKDB_LOG(context, IcebergLogType,
 	           "Iceberg DELETE, wrote deletion_vector_file '%s' for data_file '%s', delete_count=%llu, "
 	           "file_size=%llu bytes",
-	           delete_file_path, filename, sorted_deletes.size(), puffin_file.size());
+	           delete_file_path, filename, delete_count, puffin_file.size());
 	global_state.written_files.emplace(filename, std::move(delete_file));
 }
 
 void IcebergDelete::WritePositionalDeleteFile(ClientContext &context, IcebergDeleteGlobalState &global_state,
                                               const std::string &filename, IcebergDeleteFileInfo delete_file,
-                                              std::set<idx_t> sorted_deletes) const {
+                                              const IcebergDeleteData &deletes) const {
 	auto delete_file_path = delete_file.file_name;
 	auto info = std::make_unique<CopyInfo>();
 	info->file_path = delete_file_path;
@@ -270,18 +258,9 @@ void IcebergDelete::WritePositionalDeleteFile(ClientContext &context, IcebergDel
 	Value filename_val(filename);
 	write_chunk.data[0].Reference(filename_val, count_t(STANDARD_VECTOR_SIZE));
 
-	idx_t row_count = 0;
-	auto row_data = FlatVector::GetDataMutable<int64_t>(write_chunk.data[1]);
-	for (auto &row_idx : sorted_deletes) {
-		row_data[row_count++] = NumericCast<int64_t>(row_idx);
-		if (row_count >= STANDARD_VECTOR_SIZE) {
-			write_chunk.SetChildCardinality(row_count);
-			copy_fun.function.copy_to_sink(execution_context, *function_data, *copy_global_state, *copy_local_state,
-			                               write_chunk);
-			row_count = 0;
-		}
-	}
-	if (row_count > 0) {
+	auto row_data = reinterpret_cast<uint64_t *>(FlatVector::GetDataMutable<int64_t>(write_chunk.data[1]));
+	auto rows = deletes.CreateIterator();
+	while (idx_t row_count = roaring::api::roaring64_iterator_read(rows.get(), row_data, STANDARD_VECTOR_SIZE)) {
 		write_chunk.SetChildCardinality(row_count);
 		copy_fun.function.copy_to_sink(execution_context, *function_data, *copy_global_state, *copy_local_state,
 		                               write_chunk);
@@ -332,11 +311,12 @@ void IcebergDelete::FlushDeletes(IcebergTransaction &transaction, ClientContext 
 		auto &deleted_rows = entry.second;
 
 		// sort and duplicate eliminate the deletes
-		std::set<idx_t> sorted_deletes;
+		IcebergDeleteData deletes(write_deletion_vector ? IcebergDeleteType::DELETION_VECTOR
+		                                                : IcebergDeleteType::POSITIONAL_DELETE);
 		for (auto &row_idx : deleted_rows) {
-			sorted_deletes.insert(row_idx);
+			deletes.AddRow(row_idx);
 		}
-		if (sorted_deletes.size() != deleted_rows.size()) {
+		if (deletes.RowCount() != deleted_rows.size()) {
 			throw NotImplementedException("The same row was updated multiple times - this is not (yet) supported in "
 			                              "Iceberg. Eliminate duplicate matches prior to running the UPDATE");
 		}
@@ -346,7 +326,7 @@ void IcebergDelete::FlushDeletes(IcebergTransaction &transaction, ClientContext 
 			if (existing_delete) {
 				auto &delete_data = *existing_delete;
 				PopulateAlteredManifests(global_state.altered_manifests, delete_data);
-				delete_data.ToSet(sorted_deletes);
+				deletes.MergeRows(delete_data);
 			}
 		}
 
@@ -369,9 +349,9 @@ void IcebergDelete::FlushDeletes(IcebergTransaction &transaction, ClientContext 
 		delete_file.file_name = fs.JoinPath(std::string_view {filename}.substr(0, last_sep), delete_filename);
 
 		if (!write_deletion_vector) {
-			WritePositionalDeleteFile(context, global_state, filename, delete_file, sorted_deletes);
+			WritePositionalDeleteFile(context, global_state, filename, delete_file, deletes);
 		} else {
-			WriteDeletionVectorFile(context, global_state, filename, delete_file, sorted_deletes);
+			WriteDeletionVectorFile(context, global_state, filename, delete_file, deletes);
 		}
 	}
 }

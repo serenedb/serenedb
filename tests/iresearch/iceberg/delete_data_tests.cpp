@@ -18,11 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/escaping.h>
+
 #include <atomic>
 #include <cstdint>
 #include <iresearch/iceberg/core/deletes/iceberg_delete_data.hpp>
+#include <iresearch/iceberg/core/deletes/iceberg_deletion_vector.hpp>
 #include <memory>
 #include <set>
+#include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -36,6 +41,14 @@ using duckdb::IcebergDeleteType;
 using duckdb::idx_t;
 
 constexpr uint64_t kKey = uint64_t{1} << 32;
+
+std::set<uint64_t> RowRange(uint64_t first, uint64_t last) {
+  std::set<uint64_t> rows;
+  for (auto row = first; row < last; ++row) {
+    rows.insert(row);
+  }
+  return rows;
+}
 
 std::shared_ptr<IcebergDeleteData> DeleteDataOf(
   IcebergDeleteType type, const std::set<uint64_t>& rows) {
@@ -76,12 +89,10 @@ TEST(IcebergDeleteDataTest, FilterKeepsTheRowsThatAreNotDeleted) {
   std::set<uint64_t> deleted{
     0,        2047,     2048,     4095,         5000,
     kKey - 2, kKey - 1, 2 * kKey, 2 * kKey + 1, 2 * kKey + 3};
-  for (uint64_t row = 100; row < 200; ++row) {
-    deleted.insert(row);
-  }
-  for (uint64_t row = 0; row < kVector; ++row) {
-    deleted.insert(kDense + row);
-    deleted.insert(kAlternating + row / 2 * 2);
+  deleted.merge(RowRange(100, 200));
+  deleted.merge(RowRange(kDense, kDense + kVector));
+  for (uint64_t row = 0; row < kVector; row += 2) {
+    deleted.insert(kAlternating + row);
   }
   const std::vector<std::pair<uint64_t, idx_t>> ranges{
     {0, kVector},
@@ -124,6 +135,47 @@ TEST(IcebergDeleteDataTest, FilterKeepsTheRowsThatAreNotDeleted) {
     thread.join();
   }
   EXPECT_EQ(wrong, 0);
+}
+
+TEST(IcebergDeletionVectorTest, ReadsAndWritesTheBytesOfIcebergJava) {
+  constexpr uint64_t kContainer = 65536;
+  std::set<uint64_t> containers{5, 7, kKey + 10, kKey + 20};
+  containers.merge(RowRange(kContainer + 1, kContainer + 1000));
+  containers.merge(RowRange(2 * kContainer + 1, 3 * kContainer - 1));
+  containers.merge(RowRange(kKey + kContainer + 10, kKey + kContainer + 500));
+  containers.merge(
+    RowRange(kKey + 2 * kContainer + 1, kKey + 3 * kContainer - 1));
+  const std::vector<std::pair<std::set<uint64_t>, std::string_view>> vectors{
+    {{}, "0000000cd1d339640000000000000000bf18480c"},
+    {{1, 3, 5, 7, 9},
+     "0000002ad1d339640100000000000000000000003a3000000100000000000400100000000"
+     "1000300050007000900b3fb20be"},
+    {{100, 101, 2147483747, 2147483748},
+     "00000030d1d339640100000000000000000000003a3000000200000000000100008001001"
+     "80000001c000000640065006300640015eb1c7c"},
+    {containers,
+     "00000056d1d339640200000000000000000000003b30020006000001000100e6030200fdf"
+     "f0500070001000100e60301000100fdff010000003b30020006000001000100e9010200fd"
+     "ff0a00140001000a00e90101000100fdffc89be397"},
+  };
+  for (const auto& [rows, hex] : vectors) {
+    SCOPED_TRACE(hex);
+    const auto written = DeleteDataOf(IcebergDeleteType::DELETION_VECTOR, rows);
+    const auto blob = duckdb::IcebergDeletionVector::ToBlob(*written);
+    EXPECT_EQ(absl::BytesToHexString(
+                {reinterpret_cast<const char*>(blob.data()), blob.size()}),
+              hex);
+
+    const auto read = duckdb::IcebergDeletionVector::FromBlob(
+      {"vector.puffin", 4}, blob.data(), blob.size());
+    EXPECT_EQ(read->type, IcebergDeleteType::DELETION_VECTOR);
+    ASSERT_EQ(read->source_files.size(), 1);
+    EXPECT_EQ(read->source_files[0],
+              duckdb::IcebergFileIdentity("vector.puffin", 4));
+    EXPECT_EQ(read->RowCount(), rows.size());
+    EXPECT_TRUE(roaring::api::roaring64_bitmap_equals(
+      read->invalid_rows.get(), written->invalid_rows.get()));
+  }
 }
 
 }  // namespace

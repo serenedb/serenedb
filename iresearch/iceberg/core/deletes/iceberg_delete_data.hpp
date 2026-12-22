@@ -14,6 +14,12 @@ struct RoaringBitmapFree {
 	}
 };
 
+struct RoaringIteratorFree {
+	void operator()(roaring::api::roaring64_iterator_t *iterator) const {
+		roaring::api::roaring64_iterator_free(iterator);
+	}
+};
+
 struct IcebergDeleteData : public std::enable_shared_from_this<IcebergDeleteData> {
 public:
 	explicit IcebergDeleteData(IcebergDeleteType type)
@@ -35,8 +41,15 @@ public:
 		// A union can replace containers referenced by the insertion context.
 		insert_context = {};
 	}
+	void RunLengthEncode() {
+		roaring::api::roaring64_bitmap_run_optimize(invalid_rows.get());
+		insert_context = {};
+	}
+	idx_t RowCount() const {
+		return roaring::api::roaring64_bitmap_get_cardinality(invalid_rows.get());
+	}
+	std::unique_ptr<roaring::api::roaring64_iterator_t, RoaringIteratorFree> CreateIterator() const;
 	std::unique_ptr<DeleteFilter> ToFilter() const;
-	void ToSet(std::set<idx_t> &out) const;
 
 public:
 	IcebergDeleteType type;

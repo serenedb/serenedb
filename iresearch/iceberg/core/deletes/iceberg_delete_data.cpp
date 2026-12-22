@@ -2,28 +2,17 @@
 
 namespace duckdb {
 
-namespace {
-
-struct RoaringIteratorFree {
-	void operator()(roaring::api::roaring64_iterator_t *iterator) const {
-		roaring::api::roaring64_iterator_free(iterator);
+std::unique_ptr<roaring::api::roaring64_iterator_t, RoaringIteratorFree> IcebergDeleteData::CreateIterator() const {
+	std::unique_ptr<roaring::api::roaring64_iterator_t, RoaringIteratorFree> iterator(
+	    roaring::api::roaring64_iterator_create(invalid_rows.get()));
+	if (!iterator) {
+		throw OutOfMemoryException("Failed to allocate Iceberg delete iterator");
 	}
-};
-
-} // namespace
+	return iterator;
+}
 
 std::unique_ptr<DeleteFilter> IcebergDeleteData::ToFilter() const {
 	return std::make_unique<IcebergDeleteFilter>(shared_from_this());
-}
-
-void IcebergDeleteData::ToSet(std::set<idx_t> &out) const {
-	roaring::api::roaring64_bitmap_iterate(
-	    invalid_rows.get(),
-	    [](uint64_t row, void *context) {
-		    static_cast<std::set<idx_t> *>(context)->insert(row);
-		    return true;
-	    },
-	    &out);
 }
 
 idx_t IcebergDeleteFilter::Filter(row_t start_row_index, idx_t count, SelectionVector &result_sel) {
@@ -37,10 +26,7 @@ idx_t IcebergDeleteFilter::Filter(row_t start_row_index, idx_t count, SelectionV
 	// Seek independently for each range: filters can be consumed out of order or
 	// concurrently, while the shared bitmap remains immutable.
 	using namespace roaring::api;
-	std::unique_ptr<roaring64_iterator_t, RoaringIteratorFree> deleted(roaring64_iterator_create(data->invalid_rows.get()));
-	if (!deleted) {
-		throw OutOfMemoryException("Failed to allocate Iceberg delete iterator");
-	}
+	auto deleted = data->CreateIterator();
 	roaring64_iterator_move_equalorlarger(deleted.get(), start);
 	constexpr idx_t BATCH_SIZE = 256;
 	uint64_t positions[BATCH_SIZE];

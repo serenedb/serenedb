@@ -1,0 +1,60 @@
+# TIMESTAMPFORMAT 'iso' ends in Z, so a timestamptz is written in UTC whatever the session's time zone.
+
+control substitution on
+
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+
+statement ok
+CREATE TABLE copy_iso (tz TIMESTAMPTZ, ts TIMESTAMP);
+
+
+statement count 3
+INSERT INTO copy_iso VALUES ('2024-01-01 12:00:00+00', '2024-01-01 12:00:00'), ('2024-07-01 12:00:00.5+00', '2024-07-01 12:00:00.5'), (NULL, NULL);
+
+
+foreach format csv json
+
+
+statement count 3
+COPY copy_iso TO '${__TEST_DIR__}/copy_iso.${format}' (FORMAT ${format}, TIMESTAMPFORMAT 'iso');
+
+
+query
+SELECT count(*) AS n FROM read_text('${__TEST_DIR__}/copy_iso.${format}')
+WHERE content LIKE '%2024-01-01T12:00:00.000000Z%2024-01-01T12:00:00.000000Z%2024-07-01T12:00:00.500000Z%2024-07-01T12:00:00.500000Z%';
+----
+n
+1
+
+
+statement ok
+CREATE TABLE copy_iso_back (tz TIMESTAMPTZ, ts TIMESTAMP);
+
+
+statement count 3
+COPY copy_iso_back FROM '${__TEST_DIR__}/copy_iso.${format}' (FORMAT ${format});
+
+
+query
+SELECT count(*) AS n FROM copy_iso JOIN copy_iso_back USING (tz);
+----
+n
+2
+
+
+statement ok
+DROP TABLE copy_iso_back;
+
+
+endloop
+
+
+statement ok
+DROP TABLE copy_iso;
+
+
+statement ok
+RESET TimeZone;

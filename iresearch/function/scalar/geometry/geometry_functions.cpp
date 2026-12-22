@@ -177,7 +177,7 @@ static FilterPropagateResult IntersectsExtentFilterPrune(const FunctionStatistic
 	}
 
 	const auto &const_extent = GeometryStats::GetExtent(*constant_stats);
-	if (!const_extent.CanPruneXY()) {
+	if (const_extent.IsEmptyXY()) {
 		// An empty constant geometry never intersects anything.
 		return FilterPropagateResult::FILTER_ALWAYS_FALSE;
 	}

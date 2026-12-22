@@ -12,6 +12,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types.hpp"
+#include <algorithm>
 #include <utility>
 #include "iresearch/common/query_location.hpp"
 #include <limits>
@@ -98,6 +99,8 @@ struct VertexXYZM {
 	}
 };
 
+enum class NanOrdinate : uint8_t { UNKNOWN, MISSING };
+
 class GeometryExtent {
 public:
 	static constexpr auto UNKNOWN_MIN = -std::numeric_limits<double>::infinity();
@@ -154,52 +157,27 @@ public:
 		return std::isfinite(m_min) && std::isfinite(m_max);
 	}
 
-	void Extend(const VertexXY &vertex) {
-		x_min = std::min(vertex.x, x_min);
-		x_max = std::max(vertex.x, x_max);
-		y_min = std::min(vertex.y, y_min);
-		y_max = std::max(vertex.y, y_max);
+	bool IsEmptyXY() const {
+		return !(x_min <= x_max && y_min <= y_max);
 	}
 
-	void Extend(const VertexXYZ &vertex) {
-		x_min = std::min(vertex.x, x_min);
-		x_max = std::max(vertex.x, x_max);
-		y_min = std::min(vertex.y, y_min);
-		y_max = std::max(vertex.y, y_max);
-		z_min = std::min(vertex.z, z_min);
-		z_max = std::max(vertex.z, z_max);
-	}
-
-	void Extend(const VertexXYM &vertex) {
-		x_min = std::min(vertex.x, x_min);
-		x_max = std::max(vertex.x, x_max);
-		y_min = std::min(vertex.y, y_min);
-		y_max = std::max(vertex.y, y_max);
-		m_min = std::min(vertex.m, m_min);
-		m_max = std::max(vertex.m, m_max);
-	}
-
-	void Extend(const VertexXYZM &vertex) {
-		x_min = std::min(vertex.x, x_min);
-		x_max = std::max(vertex.x, x_max);
-		y_min = std::min(vertex.y, y_min);
-		y_max = std::max(vertex.y, y_max);
-		z_min = std::min(vertex.z, z_min);
-		z_max = std::max(vertex.z, z_max);
-		m_min = std::min(vertex.m, m_min);
-		m_max = std::max(vertex.m, m_max);
+	template <NanOrdinate NAN_ORDINATE = NanOrdinate::UNKNOWN, typename VERTEX>
+	void Extend(const VERTEX &vertex) {
+		ExtendAxis<NAN_ORDINATE>(x_min, x_max, vertex.x);
+		ExtendAxis<NAN_ORDINATE>(y_min, y_max, vertex.y);
+		if constexpr (VERTEX::HAS_Z) {
+			ExtendAxis<NAN_ORDINATE>(z_min, z_max, vertex.z);
+		}
+		if constexpr (VERTEX::HAS_M) {
+			ExtendAxis<NAN_ORDINATE>(m_min, m_max, vertex.m);
+		}
 	}
 
 	void Merge(const GeometryExtent &other) {
-		x_min = std::min(other.x_min, x_min);
-		y_min = std::min(other.y_min, y_min);
-		z_min = std::min(other.z_min, z_min);
-		m_min = std::min(other.m_min, m_min);
-
-		x_max = std::max(other.x_max, x_max);
-		y_max = std::max(other.y_max, y_max);
-		z_max = std::max(other.z_max, z_max);
-		m_max = std::max(other.m_max, m_max);
+		MergeAxis(x_min, x_max, other.x_min, other.x_max);
+		MergeAxis(y_min, y_max, other.y_min, other.y_max);
+		MergeAxis(z_min, z_max, other.z_min, other.z_max);
+		MergeAxis(m_min, m_max, other.m_min, other.m_max);
 	}
 
 	bool IntersectsXY(const GeometryExtent &other) const {
@@ -215,6 +193,31 @@ public:
 		return x_min <= other.x_min && x_max >= other.x_max && y_min <= other.y_min && y_max >= other.y_max;
 	}
 
+private:
+	template <NanOrdinate NAN_ORDINATE>
+	static void ExtendAxis(double &min, double &max, double ordinate) {
+		if constexpr (NAN_ORDINATE == NanOrdinate::UNKNOWN) {
+			if (std::isnan(ordinate)) {
+				min = UNKNOWN_MIN;
+				max = UNKNOWN_MAX;
+				return;
+			}
+		}
+		min = std::min(min, ordinate);
+		max = std::max(max, ordinate);
+	}
+
+	static void MergeAxis(double &min, double &max, double other_min, double other_max) {
+		if (std::isnan(other_min) || std::isnan(other_max)) {
+			min = UNKNOWN_MIN;
+			max = UNKNOWN_MAX;
+			return;
+		}
+		min = std::min(min, other_min);
+		max = std::max(max, other_max);
+	}
+
+public:
 	double x_min;
 	double y_min;
 	double z_min;
@@ -413,7 +416,12 @@ public:
 	DUCKDB_API static std::pair<GeometryType, VertexType> GetType(const string_t &wkb);
 
 	//! Update the bounding box, return number of vertices processed
-	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent);
+	template <NanOrdinate NAN_ORDINATE = NanOrdinate::UNKNOWN>
+	static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent) {
+		bool has_any_empty = false;
+		return GetExtent<NAN_ORDINATE>(wkb, extent, has_any_empty);
+	}
+	template <NanOrdinate NAN_ORDINATE = NanOrdinate::UNKNOWN>
 	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent, bool &has_any_empty);
 };
 

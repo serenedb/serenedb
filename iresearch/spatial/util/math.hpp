@@ -15,8 +15,8 @@ struct MathUtil {
 		if (d > static_cast<double>(std::numeric_limits<float>::max())) {
 			return std::numeric_limits<float>::max();
 		}
-		if (d <= static_cast<double>(std::numeric_limits<float>::lowest())) {
-			return std::numeric_limits<float>::lowest();
+		if (d < static_cast<double>(std::numeric_limits<float>::lowest())) {
+			return -std::numeric_limits<float>::infinity();
 		}
 
 		auto f = static_cast<float>(d);
@@ -27,8 +27,8 @@ struct MathUtil {
 	}
 
 	static inline float DoubleToFloatUp(double d) {
-		if (d >= static_cast<double>(std::numeric_limits<float>::max())) {
-			return std::numeric_limits<float>::max();
+		if (d > static_cast<double>(std::numeric_limits<float>::max())) {
+			return std::numeric_limits<float>::infinity();
 		}
 		if (d < static_cast<double>(std::numeric_limits<float>::lowest())) {
 			return std::numeric_limits<float>::lowest();

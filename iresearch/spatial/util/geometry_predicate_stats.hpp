@@ -52,13 +52,6 @@ struct GeometryPredicateOperands {
 	GeometryExtent const_extent;
 };
 
-//! Does this extent belong to a provably empty (or NULL) geometry? Only an extent never extended by any vertex keeps
-//! the initial EMPTY bounds; an unknown or NaN-poisoned extent does not, so the two cases are distinguishable.
-inline bool GeometryExtentIsEmpty(const GeometryExtent &extent) {
-	return extent.x_min == GeometryExtent::EMPTY_MIN && extent.x_max == GeometryExtent::EMPTY_MAX &&
-	       extent.y_min == GeometryExtent::EMPTY_MIN && extent.y_max == GeometryExtent::EMPTY_MAX;
-}
-
 //! Identify the operands of a binary geometry predicate:
 //! - exactly one of the first two arguments must be a (folded) constant
 //! - statistics must be available for both.
@@ -177,8 +170,8 @@ inline FilterPropagateResult ExecuteGeometryPredicatePrune(GeometryZonemapCheck 
 	}
 	const auto &col_extent = GeometryStats::GetExtent(stats);
 
-	// The containment check is only trustworthy when both bounding boxes are fully finite: an unknown or NaN-poisoned
-	// axis would make ContainsXY() fail and wrongly prune, so degrade to the intersection check.
+	// The containment check is only trustworthy when both bounding boxes are fully finite: an unknown axis would make
+	// ContainsXY() fail and wrongly prune, so degrade to the intersection check.
 	if (check == GeometryZonemapCheck::COLUMN_CONTAINS && col_extent.HasXY() && const_extent.HasXY()) {
 		// Every matching row's bbox contains the constant, so the union (zonemap) must contain it too.
 		return col_extent.ContainsXY(const_extent) ? FilterPropagateResult::NO_PRUNING_POSSIBLE
@@ -186,9 +179,9 @@ inline FilterPropagateResult ExecuteGeometryPredicatePrune(GeometryZonemapCheck 
 	}
 
 	// Every matching row's bbox intersects the constant, so the union (zonemap) must too.
-	// This is safe for unknown or NaN-poisoned extents on either side: their comparisons make IntersectsXY() report an
-	// intersection, degrading to no pruning. An empty column extent (all rows NULL or empty geometries) is disjoint
-	// from the non-empty constant and prunes.
+	// This is safe for unknown extents on either side: IntersectsXY() reports an intersection with them, degrading to no
+	// pruning. An empty column extent (all rows NULL or empty geometries) is disjoint from the non-empty constant and
+	// prunes.
 	return col_extent.IntersectsXY(const_extent) ? FilterPropagateResult::NO_PRUNING_POSSIBLE
 	                                             : FilterPropagateResult::FILTER_ALWAYS_FALSE;
 }
@@ -200,7 +193,7 @@ FilterPropagateResult GeometryPredicatePruneCallback(const FunctionStatisticsPru
 	if (!TryGetGeometryPredicateOperands(input, operands)) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
-	if (GeometryExtentIsEmpty(operands.const_extent)) {
+	if (operands.const_extent.IsEmptyXY()) {
 		// An empty constant intersects/contains/covers nothing, so those predicates can never be satisfied.
 		// ST_Equals is the exception: two empty geometries are equal, and empty geometries are invisible to the zonemap
 		// so we cannot prune it.

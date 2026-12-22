@@ -293,9 +293,10 @@ void Serde::DeserializePrepared(sgl::prepared_geometry &result, ArenaAllocator &
 	DeserializeInternal<sgl::prepared_geometry>(result, arena, buffer, buffer_size);
 }
 
+template <NanOrdinate NAN_ORDINATE>
 uint32_t Serde::TryGetBounds(const string_t &blob, Box2D<float> &bbox) {
 	GeometryExtent extent = GeometryExtent::Empty();
-	const auto count = Geometry::GetExtent(blob, extent);
+	const auto count = Geometry::GetExtent<NAN_ORDINATE>(blob, extent);
 	if (count == 0) {
 		return 0;
 	}
@@ -305,5 +306,8 @@ uint32_t Serde::TryGetBounds(const string_t &blob, Box2D<float> &bbox) {
 	bbox.max.y = MathUtil::DoubleToFloatUp(extent.y_max);
 	return count;
 }
+
+template uint32_t Serde::TryGetBounds<NanOrdinate::UNKNOWN>(const string_t &, Box2D<float> &);
+template uint32_t Serde::TryGetBounds<NanOrdinate::MISSING>(const string_t &, Box2D<float> &);
 
 } // namespace duckdb

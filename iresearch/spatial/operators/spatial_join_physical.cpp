@@ -29,6 +29,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <cmath>
 #include <span>
 
 namespace duckdb {
@@ -251,15 +252,20 @@ public:
 		// TODO: Parallelize this with tasks when the number of items is large?
 
 		constexpr auto max_hilbert = std::numeric_limits<uint16_t>::max();
-		const auto hw = max_hilbert / (tree_box.max.x - tree_box.min.x);
-		const auto hh = max_hilbert / (tree_box.max.y - tree_box.min.y);
+		const auto curve_box = IsFinite(tree_box) ? tree_box : GetFiniteBounds();
+		const auto hw = max_hilbert / (curve_box.max.x - curve_box.min.x);
+		const auto hh = max_hilbert / (curve_box.max.y - curve_box.min.y);
 
 		std::vector<uint32_t> curve(item_count);
 		for (idx_t i = 0; i < item_count; i++) {
 			const auto &node_box = box_array[i];
+			if (!IsFinite(node_box)) {
+				curve[i] = std::numeric_limits<uint32_t>::max();
+				continue;
+			}
 
-			const auto hx = static_cast<uint32_t>(hw * ((node_box.min.x + node_box.max.x) / 2 - tree_box.min.x));
-			const auto hy = static_cast<uint32_t>(hh * ((node_box.min.y + node_box.max.y) / 2 - tree_box.min.y));
+			const auto hx = static_cast<uint32_t>(hw * ((node_box.min.x + node_box.max.x) / 2 - curve_box.min.x));
+			const auto hy = static_cast<uint32_t>(hh * ((node_box.min.y + node_box.max.y) / 2 - curve_box.min.y));
 
 			curve[i] = sgl::math::hilbert_encode(16, hx, hy);
 		}
@@ -383,6 +389,21 @@ public:
 	}
 
 private:
+	static bool IsFinite(const Box &box) {
+		return std::isfinite(box.min.x) && std::isfinite(box.min.y) && std::isfinite(box.max.x) &&
+		       std::isfinite(box.max.y);
+	}
+
+	Box GetFiniteBounds() const {
+		Box bounds;
+		for (uint32_t i = 0; i < item_count; i++) {
+			if (IsFinite(box_array[i])) {
+				bounds.Union(box_array[i]);
+			}
+		}
+		return bounds;
+	}
+
 	//! (Re)compute the cumulative per-layer node counts for the current item_count
 	void ComputeLayerBounds() {
 		layer_bounds.clear();
@@ -821,12 +842,6 @@ SinkFinalizeType PhysicalSpatialJoin::Finalize(Pipeline &pipeline, Event &event,
 			bbox.min.y = ymin_data[row_idx];
 			bbox.max.x = xmax_data[row_idx];
 			bbox.max.y = ymax_data[row_idx];
-
-			if (std::isnan(bbox.min.x) || std::isnan(bbox.min.y) || std::isnan(bbox.max.x) || std::isnan(bbox.max.y)) {
-				// Skip geometries with NaN bounds: they can never satisfy a spatial predicate.
-				// A NaN box would corrupt every union it participates in, silently dropping matches of other rows.
-				continue;
-			}
 
 			if (has_const_distance) {
 				// If this is a ST_DWithin join, we need to expand the bounding box by the constant distance

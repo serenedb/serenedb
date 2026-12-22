@@ -1188,7 +1188,7 @@ std::pair<GeometryType, VertexType> Geometry::GetType(const string_t &wkb) {
 	return reader.ReadHeader();
 }
 
-template <class VERTEX_TYPE = VertexXY>
+template <NanOrdinate NAN_ORDINATE, class VERTEX_TYPE>
 static uint32_t ParseVerticesInternal(WKBReader &reader, GeometryExtent &extent, uint32_t vert_count, bool check_nan) {
 	uint32_t count = 0;
 
@@ -1200,33 +1200,30 @@ static uint32_t ParseVerticesInternal(WKBReader &reader, GeometryExtent &extent,
 			continue;
 		}
 
-		extent.Extend(vertex);
+		extent.Extend<NAN_ORDINATE>(vertex);
 		count++;
 	}
 	return count;
 }
 
+template <NanOrdinate NAN_ORDINATE>
 static uint32_t ParseVertices(WKBReader &reader, GeometryExtent &extent, uint32_t vert_count, VertexType type,
                               bool check_nan) {
 	switch (type) {
 	case VertexType::XY:
-		return ParseVerticesInternal<VertexXY>(reader, extent, vert_count, check_nan);
+		return ParseVerticesInternal<NAN_ORDINATE, VertexXY>(reader, extent, vert_count, check_nan);
 	case VertexType::XYZ:
-		return ParseVerticesInternal<VertexXYZ>(reader, extent, vert_count, check_nan);
+		return ParseVerticesInternal<NAN_ORDINATE, VertexXYZ>(reader, extent, vert_count, check_nan);
 	case VertexType::XYM:
-		return ParseVerticesInternal<VertexXYM>(reader, extent, vert_count, check_nan);
+		return ParseVerticesInternal<NAN_ORDINATE, VertexXYM>(reader, extent, vert_count, check_nan);
 	case VertexType::XYZM:
-		return ParseVerticesInternal<VertexXYZM>(reader, extent, vert_count, check_nan);
+		return ParseVerticesInternal<NAN_ORDINATE, VertexXYZM>(reader, extent, vert_count, check_nan);
 	default:
 		throw InvalidInputException("Unsupported vertex type %d in WKB", static_cast<int>(type));
 	}
 }
 
-uint32_t Geometry::GetExtent(const string_t &wkb, GeometryExtent &extent) {
-	bool has_any_empty = false;
-	return GetExtent(wkb, extent, has_any_empty);
-}
-
+template <NanOrdinate NAN_ORDINATE>
 uint32_t Geometry::GetExtent(const string_t &wkb, GeometryExtent &extent, bool &has_any_empty) {
 	WKBReader reader(wkb.GetData(), static_cast<uint32_t>(wkb.GetSize()));
 
@@ -1251,7 +1248,7 @@ uint32_t Geometry::GetExtent(const string_t &wkb, GeometryExtent &extent, bool &
 
 		switch (geom_type) {
 		case GeometryType::POINT: {
-			const auto parsed_count = ParseVertices(reader, extent, 1, vert_type, true);
+			const auto parsed_count = ParseVertices<NAN_ORDINATE>(reader, extent, 1, vert_type, true);
 			if (parsed_count == 0) {
 				has_any_empty = true;
 				continue;
@@ -1264,7 +1261,7 @@ uint32_t Geometry::GetExtent(const string_t &wkb, GeometryExtent &extent, bool &
 				has_any_empty = true;
 				continue;
 			}
-			vertex_count += ParseVertices(reader, extent, vert_count, vert_type, false);
+			vertex_count += ParseVertices<NAN_ORDINATE>(reader, extent, vert_count, vert_type, false);
 		} break;
 		case GeometryType::POLYGON: {
 			const auto ring_count = reader.Read<uint32_t>();
@@ -1278,7 +1275,7 @@ uint32_t Geometry::GetExtent(const string_t &wkb, GeometryExtent &extent, bool &
 					has_any_empty = true;
 					continue;
 				}
-				vertex_count += ParseVertices(reader, extent, vert_count, vert_type, false);
+				vertex_count += ParseVertices<NAN_ORDINATE>(reader, extent, vert_count, vert_type, false);
 			}
 		} break;
 		case GeometryType::MULTIPOINT:
@@ -1296,6 +1293,9 @@ uint32_t Geometry::GetExtent(const string_t &wkb, GeometryExtent &extent, bool &
 	}
 	return vertex_count;
 }
+
+template uint32_t Geometry::GetExtent<NanOrdinate::UNKNOWN>(const string_t &, GeometryExtent &, bool &);
+template uint32_t Geometry::GetExtent<NanOrdinate::MISSING>(const string_t &, GeometryExtent &, bool &);
 
 //----------------------------------------------------------------------------------------------------------------------
 // Shredding

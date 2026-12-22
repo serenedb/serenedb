@@ -1854,7 +1854,7 @@ struct ST_DistanceWithin {
 		if (!TryGetGeometryPredicateOperands(input, operands)) {
 			return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 		}
-		if (GeometryExtentIsEmpty(operands.const_extent) || bind_data.distance < 0) {
+		if (operands.const_extent.IsEmptyXY() || bind_data.distance < 0) {
 			// Nothing is within any distance of an empty geometry, and no distance is within a negative one.
 			return FilterPropagateResult::FILTER_ALWAYS_FALSE;
 		}
@@ -2176,27 +2176,17 @@ struct ST_Expand {
 
 		BinaryExecutor::Execute<string_t, double, string_t>(
 		    args.data[0], args.data[1], result, [&](const string_t &blob, double distance) {
-			    sgl::geometry geom;
-			    lstate.Deserialize(blob, geom);
-			    auto bbox = sgl::extent_xy::smallest();
+			    auto extent = GeometryExtent::Empty();
+			    Geometry::GetExtent<NanOrdinate::MISSING>(blob, extent);
 
-			    if (sgl::ops::get_total_extent_xy(geom, bbox) == 0) {
-				    const sgl::geometry empty(sgl::geometry_type::GEOMETRY_COLLECTION, false, false);
-				    return lstate.Serialize(result, empty);
-			    } else {
-				    sgl::geometry expanded(sgl::geometry_type::POLYGON, false, false);
-				    const auto min_x = bbox.min.x - distance;
-				    const auto min_y = bbox.min.y - distance;
-				    const auto max_x = bbox.max.x + distance;
-				    const auto max_y = bbox.max.y + distance;
-				    const double buffer[10] = {min_x, min_y, min_x, max_y, max_x, max_y, max_x, min_y, min_x, min_y};
-
-				    sgl::geometry ring(sgl::geometry_type::LINESTRING, false, false);
-				    ring.set_vertex_array(buffer, 5);
-				    expanded.append_part(&ring);
-				    return lstate.Serialize(result, expanded);
+			    sgl::geometry expanded(sgl::geometry_type::GEOMETRY_COLLECTION, false, false);
+			    if (!extent.IsEmptyXY()) {
+				    sgl::polygon::init_from_bbox(lstate.GetAllocator(), extent.x_min - distance,
+				                                 extent.y_min - distance, extent.x_max + distance,
+				                                 extent.y_max + distance, expanded);
 			    }
 		    });
+			    return lstate.Serialize(result, expanded);
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -2248,50 +2238,18 @@ struct ST_Extent {
 	//------------------------------------------------------------------------------------------------------------------
 	// GEOMETRY
 	//------------------------------------------------------------------------------------------------------------------
-	static void Execute(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &lstate = LocalState::ResetAndGet(state);
+	static void Execute(DataChunk &args, ExpressionState &, Vector &result) {
+		using BOX_TYPE = StructTypeQuaternary<double, double, double, double>;
 
-		auto &bbox_vec = StructVector::GetEntries(result);
-		const auto min_x_data = FlatVector::GetDataMutable<double>(bbox_vec[0]);
-		const auto min_y_data = FlatVector::GetDataMutable<double>(bbox_vec[1]);
-		const auto max_x_data = FlatVector::GetDataMutable<double>(bbox_vec[2]);
-		const auto max_y_data = FlatVector::GetDataMutable<double>(bbox_vec[3]);
-
-		UnifiedVectorFormat input_vdata;
-		args.data[0].ToUnifiedFormat(input_vdata);
-		const auto input_data = UnifiedVectorFormat::GetData<string_t>(input_vdata);
-
-		const auto count = args.size();
-
-		for (idx_t out_idx = 0; out_idx < count; out_idx++) {
-			const auto row_idx = input_vdata.sel->get_index(out_idx);
-			if (!input_vdata.validity.RowIsValid(row_idx)) {
-				// null in -> null out
-				FlatVector::SetNull(result, out_idx, true);
-				continue;
-			}
-
-			const auto &blob = input_data[row_idx];
-			sgl::geometry geom;
-			lstate.Deserialize(blob, geom);
-
-			auto bbox = sgl::extent_xy::smallest();
-
-			if (sgl::ops::get_total_extent_xy(geom, bbox) == 0) {
-				// no vertices -> no extent -> return null
-				FlatVector::SetNull(result, out_idx, true);
-				continue;
-			}
-
-			min_x_data[out_idx] = bbox.min.x;
-			min_y_data[out_idx] = bbox.min.y;
-			max_x_data[out_idx] = bbox.max.x;
-			max_y_data[out_idx] = bbox.max.y;
-		}
-
-		if (args.AllConstant()) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		GenericExecutor::ExecuteUnary<PrimitiveType<string_t>, BOX_TYPE>(
+		    args.data[0], result, args.size(), [](const PrimitiveType<string_t> &blob) -> std::optional<BOX_TYPE> {
+			    auto extent = GeometryExtent::Empty();
+			    Geometry::GetExtent<NanOrdinate::MISSING>(blob.val, extent);
+			    if (extent.IsEmptyXY()) {
+				    return std::nullopt;
+			    }
+			    return BOX_TYPE {extent.x_min, extent.y_min, extent.x_max, extent.y_max};
+		    });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -2336,46 +2294,17 @@ struct ST_Extent_Approx {
 	//------------------------------------------------------------------------------------------------------------------
 	// Execute
 	//------------------------------------------------------------------------------------------------------------------
-	static void Execute(DataChunk &args, ExpressionState &state, Vector &result) {
+	static void Execute(DataChunk &args, ExpressionState &, Vector &result) {
+		using BOX_TYPE = StructTypeQuaternary<float, float, float, float>;
 
-		const auto count = args.size();
-		auto &input = args.data[0];
-
-		auto &struct_vec = StructVector::GetEntries(result);
-		const auto min_x_data = FlatVector::GetDataMutable<float>(struct_vec[0]);
-		const auto min_y_data = FlatVector::GetDataMutable<float>(struct_vec[1]);
-		const auto max_x_data = FlatVector::GetDataMutable<float>(struct_vec[2]);
-		const auto max_y_data = FlatVector::GetDataMutable<float>(struct_vec[3]);
-
-		UnifiedVectorFormat input_vdata;
-		input.ToUnifiedFormat(input_vdata);
-		const auto input_data = UnifiedVectorFormat::GetData<string_t>(input_vdata);
-
-		for (idx_t i = 0; i < count; i++) {
-			const auto row_idx = input_vdata.sel->get_index(i);
-			if (input_vdata.validity.RowIsValid(row_idx)) {
-				auto &blob = input_data[row_idx];
-
-				// Try to get the cached bounding box from the blob
-				Box2D<float> bbox;
-				if (Serde::TryGetBounds(blob, bbox)) {
-					min_x_data[i] = bbox.min.x;
-					min_y_data[i] = bbox.min.y;
-					max_x_data[i] = bbox.max.x;
-					max_y_data[i] = bbox.max.y;
-				} else {
-					// No bounding box, return null
-					FlatVector::SetNull(result, i, true);
-				}
-			} else {
-				// Null input, return null
-				FlatVector::SetNull(result, i, true);
-			}
-		}
-
-		if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		GenericExecutor::ExecuteUnary<PrimitiveType<string_t>, BOX_TYPE>(
+		    args.data[0], result, args.size(), [](const PrimitiveType<string_t> &blob) -> std::optional<BOX_TYPE> {
+			    Box2D<float> bbox;
+			    if (!Serde::TryGetBounds<NanOrdinate::UNKNOWN>(blob.val, bbox)) {
+				    return std::nullopt;
+			    }
+			    return BOX_TYPE {bbox.min.x, bbox.min.y, bbox.max.x, bbox.max.y};
+		    });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -4332,6 +4261,18 @@ struct ST_Distance_Sphere {
 		using POINT_TYPE = StructTypeBinary<double, double>;
 		using DISTANCE_TYPE = PrimitiveType<double>;
 
+	template <typename T>
+	static uint32_t Encode(const T x, const T y, const StructTypeQuaternary<T, T, T, T> &bounds) {
+		constexpr auto max_hilbert = std::numeric_limits<uint16_t>::max();
+		const auto hilbert_width = max_hilbert / (bounds.c_val - bounds.a_val);
+		const auto hilbert_height = max_hilbert / (bounds.d_val - bounds.b_val);
+
+		// TODO: Check for overflow
+		const auto hilbert_x = static_cast<uint32_t>((x - bounds.a_val) * hilbert_width);
+		const auto hilbert_y = static_cast<uint32_t>((y - bounds.b_val) * hilbert_height);
+		return sgl::math::hilbert_encode(16, hilbert_x, hilbert_y);
+	}
+
 		if (bdata.always_xy) {
 			GenericExecutor::ExecuteBinary<POINT_TYPE, POINT_TYPE, DISTANCE_TYPE>(
 			    left, right, result, count, [&](const POINT_TYPE &left, const POINT_TYPE &right) {
@@ -4404,28 +4345,13 @@ struct ST_Hilbert {
 	//------------------------------------------------------------------------------------------------------------------
 	template <class T>
 	static void ExecuteBox(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &input_vec = args.data[0];
-		auto &bounds_vec = args.data[1];
-		auto count = args.size();
-
-		constexpr auto max_hilbert = std::numeric_limits<uint16_t>::max();
-
 		using BOX_TYPE = StructTypeQuaternary<T, T, T, T>;
-		using UINT32_TYPE = PrimitiveType<uint32_t>;
 
-		GenericExecutor::ExecuteBinary<BOX_TYPE, BOX_TYPE, UINT32_TYPE>(
-		    input_vec, bounds_vec, result, count, [&](BOX_TYPE &box, BOX_TYPE &bounds) {
+		GenericExecutor::ExecuteBinary<BOX_TYPE, BOX_TYPE, PrimitiveType<uint32_t>>(
+		    args.data[0], args.data[1], result, args.size(), [](const BOX_TYPE &box, const BOX_TYPE &bounds) {
 			    const auto x = box.a_val + (box.c_val - box.a_val) / static_cast<T>(2);
 			    const auto y = box.b_val + (box.d_val - box.b_val) / static_cast<T>(2);
-
-			    const auto hilbert_width = max_hilbert / (bounds.c_val - bounds.a_val);
-			    const auto hilbert_height = max_hilbert / (bounds.d_val - bounds.b_val);
-
-			    // TODO: Check for overflow
-			    const auto hilbert_x = static_cast<uint32_t>((x - bounds.a_val) * hilbert_width);
-			    const auto hilbert_y = static_cast<uint32_t>((y - bounds.b_val) * hilbert_height);
-			    const auto h = sgl::math::hilbert_encode(16, hilbert_x, hilbert_y);
-			    return UINT32_TYPE {h};
+			    return Encode(x, y, bounds);
 		    });
 	}
 
@@ -4434,22 +4360,12 @@ struct ST_Hilbert {
 	//------------------------------------------------------------------------------------------------------------------
 	static void ExecuteLonlat(DataChunk &args, ExpressionState &state, Vector &result) {
 		using DOUBLE_TYPE = PrimitiveType<double>;
-		using UINT32_TYPE = PrimitiveType<uint32_t>;
 		using BOX_TYPE = StructTypeQuaternary<double, double, double, double>;
 
-		auto constexpr max_hilbert = std::numeric_limits<uint16_t>::max();
-
-		GenericExecutor::ExecuteTernary<DOUBLE_TYPE, DOUBLE_TYPE, BOX_TYPE, UINT32_TYPE>(
+		GenericExecutor::ExecuteTernary<DOUBLE_TYPE, DOUBLE_TYPE, BOX_TYPE, PrimitiveType<uint32_t>>(
 		    args.data[0], args.data[1], args.data[2], result, args.size(),
-		    [&](DOUBLE_TYPE x, DOUBLE_TYPE y, BOX_TYPE &box) {
-			    const auto hilbert_width = max_hilbert / (box.c_val - box.a_val);
-			    const auto hilbert_height = max_hilbert / (box.d_val - box.b_val);
-
-			    // TODO: Check for overflow
-			    const auto hilbert_x = static_cast<uint32_t>((x.val - box.a_val) * hilbert_width);
-			    const auto hilbert_y = static_cast<uint32_t>((y.val - box.b_val) * hilbert_height);
-			    const auto h = sgl::math::hilbert_encode(16, hilbert_x, hilbert_y);
-			    return UINT32_TYPE {h};
+		    [](const DOUBLE_TYPE &x, const DOUBLE_TYPE &y, const BOX_TYPE &bounds) {
+			    return Encode(x.val, y.val, bounds);
 		    });
 	}
 
@@ -4461,7 +4377,7 @@ struct ST_Hilbert {
 		                                           [&](const string_t &geom) -> std::optional<uint32_t> {
 			                                           // TODO: This is shit, dont rely on cached bounds
 			                                           Box2D<float> bounds;
-			                                           if (!Serde::TryGetBounds(geom, bounds)) {
+			                                           if (!Serde::TryGetBounds<NanOrdinate::MISSING>(geom, bounds)) {
 				                                           return std::nullopt;
 			                                           }
 
@@ -4476,39 +4392,19 @@ struct ST_Hilbert {
 	}
 
 	static void ExecuteGeometryWithBounds(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &lstate = LocalState::ResetAndGet(state);
-
-		auto constexpr max_hilbert = std::numeric_limits<uint16_t>::max();
-
-		using BOX_TYPE = StructTypeQuaternary<double, double, double, double>;
 		using GEOM_TYPE = PrimitiveType<string_t>;
-		using UINT32_TYPE = PrimitiveType<uint32_t>;
+		using BOX_TYPE = StructTypeQuaternary<double, double, double, double>;
 
-		GenericExecutor::ExecuteBinary<GEOM_TYPE, BOX_TYPE, UINT32_TYPE>(
-		    args.data[0], args.data[1], result, args.size(), [&](const GEOM_TYPE &geom_type, const BOX_TYPE &bounds) {
-			    const auto blob = geom_type.val;
-
-			    sgl::geometry geom;
-			    lstate.Deserialize(blob, geom);
-
-			    // TODO: Dont deserialize, just get the bounds from blob instead.
-			    sgl::extent_xy geom_bounds = sgl::extent_xy::smallest();
-
-			    if (sgl::ops::get_total_extent_xy(geom, geom_bounds) == 0) {
+		GenericExecutor::ExecuteBinary<GEOM_TYPE, BOX_TYPE, PrimitiveType<uint32_t>>(
+		    args.data[0], args.data[1], result, args.size(), [](const GEOM_TYPE &geom, const BOX_TYPE &bounds) {
+			    auto extent = GeometryExtent::Empty();
+			    Geometry::GetExtent<NanOrdinate::MISSING>(geom.val, extent);
+			    if (extent.IsEmptyXY()) {
 				    throw InvalidInputException("ST_Hilbert(geom, bounds) does not support empty geometries");
 			    }
-
-			    const auto dx = geom_bounds.min.x + (geom_bounds.max.x - geom_bounds.min.x) / 2;
-			    const auto dy = geom_bounds.min.y + (geom_bounds.max.y - geom_bounds.min.y) / 2;
-
-			    const auto hilbert_width = max_hilbert / (bounds.c_val - bounds.a_val);
-			    const auto hilbert_height = max_hilbert / (bounds.d_val - bounds.b_val);
-			    // TODO: Check for overflow
-			    const auto hilbert_x = static_cast<uint32_t>((dx - bounds.a_val) * hilbert_width);
-			    const auto hilbert_y = static_cast<uint32_t>((dy - bounds.b_val) * hilbert_height);
-
-			    const auto h = sgl::math::hilbert_encode(16, hilbert_x, hilbert_y);
-			    return UINT32_TYPE {h};
+			    const auto x = extent.x_min + (extent.x_max - extent.x_min) / 2;
+			    const auto y = extent.y_min + (extent.y_max - extent.y_min) / 2;
+			    return Encode(x, y, bounds);
 		    });
 	}
 
@@ -4833,35 +4729,6 @@ struct ST_Intersects {
 
 struct ST_Intersects_Extent {
 
-	//------------------------------------------------------------------------------------------------------------------
-	// GEOMETRY
-	//------------------------------------------------------------------------------------------------------------------
-	static void Execute(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &lstate = LocalState::ResetAndGet(state);
-
-		BinaryExecutor::Execute<string_t, string_t, bool>(
-		    args.data[0], args.data[1], result, args.size(), [&](const string_t &lhs_blob, const string_t &rhs_blob) {
-			    // TODO: In the future we should store if the geom is
-			    // empty/vertex count in the blob
-			    sgl::geometry lhs_geom;
-			    lstate.Deserialize(lhs_blob, lhs_geom);
-
-			    sgl::extent_xy lhs_ext = sgl::extent_xy::smallest();
-			    if (sgl::ops::get_total_extent_xy(lhs_geom, lhs_ext) == 0) {
-				    return false;
-			    }
-
-			    sgl::geometry rhs_geom;
-			    lstate.Deserialize(rhs_blob, rhs_geom);
-
-			    sgl::extent_xy rhs_ext = sgl::extent_xy::smallest();
-			    if (sgl::ops::get_total_extent_xy(rhs_geom, rhs_ext) == 0) {
-				    return false;
-			    }
-
-			    return lhs_ext.intersects(rhs_ext);
-		    });
-	}
 
 	//------------------------------------------------------------------------------------------------------------------
 	// Documentation
@@ -4884,8 +4751,7 @@ struct ST_Intersects_Extent {
 				variant.SetReturnType(LogicalType::BOOLEAN);
 
 				variant.SetBind(GeoTypes::PropagateCRS<BindGeometryPredicateOperands<true>>);
-				variant.SetInit(LocalState::Init);
-				variant.SetFunction(Execute);
+				variant.SetFunction(StIntersectsExtentFun::GetFunction().GetFunctionCallback());
 				variant.SetFilterPrune(GeometryPredicatePruneCallback<GeometryPredicateBBox::INTERSECTS>);
 			});
 
@@ -6849,6 +6715,24 @@ struct ST_EndPoint {
 			    }
 
 			    const auto vertex_count = geom.get_vertex_count();
+		return OP::IS_MIN ? min : max;
+	}
+
+	static void Execute(DataChunk &args, ExpressionState &, Vector &result) {
+		UnaryExecutor::Execute<string_t, double>(args.data[0], result, args.size(), [](const string_t &blob) {
+			auto extent = GeometryExtent::Empty();
+			Geometry::GetExtent<NanOrdinate::MISSING>(blob, extent);
+			switch (OP::ORDINATE) {
+			case VertexOrdinate::X:
+				return GetBound(extent.x_min, extent.x_max);
+			case VertexOrdinate::Y:
+				return GetBound(extent.y_min, extent.y_max);
+			case VertexOrdinate::Z:
+				return GetBound(extent.z_min, extent.z_max);
+			case VertexOrdinate::M:
+				return GetBound(extent.m_min, extent.m_max);
+			}
+		});
 			    const auto vertex_width = geom.get_vertex_width();
 			    const auto vertex_array = geom.get_vertex_array();
 
@@ -6894,7 +6778,6 @@ struct ST_EndPoint {
 				variant.SetReturnType(LogicalType::GEOMETRY());
 				variant.SetBind(GeoTypes::PropagateCRS);
 
-				variant.SetInit(LocalState::Init);
 				variant.SetFunction(ExecuteGeometry);
 			});
 
@@ -6946,6 +6829,7 @@ struct ST_Within {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", GeoTypes::POINT_2D());
 				variant.AddParameter("geom2", GeoTypes::POLYGON_2D());
+	static auto constexpr IS_MIN = false;
 				variant.SetReturnType(LogicalType::BOOLEAN);
 
 				variant.SetFunction(Execute);
@@ -6953,6 +6837,7 @@ struct ST_Within {
 
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
+	static constexpr auto IS_MIN = true;
 
 			func.SetTag("ext", "spatial");
 			func.SetTag("category", "relation");
@@ -6967,6 +6852,7 @@ struct PointAccessFunctionBase {
 	static size_t GetOrdinateOffset(const sgl::geometry &geom) {
 		switch (OP::ORDINATE) {
 		case VertexOrdinate::X:
+	static constexpr auto IS_MIN = false;
 			return 0;
 		case VertexOrdinate::Y:
 			return 1;
@@ -6974,6 +6860,7 @@ struct PointAccessFunctionBase {
 			return 2;
 		case VertexOrdinate::M:
 			return geom.has_z() ? 3 : 2;
+	static constexpr auto IS_MIN = true;
 		default:
 			return 0;
 		}
@@ -6988,6 +6875,7 @@ struct PointAccessFunctionBase {
 			    lstate.Deserialize(blob, geom);
 
 			    if (geom.get_type() != sgl::geometry_type::POINT) {
+	static auto constexpr IS_MIN = false;
 				    throw InvalidInputException("%s only supports POINT geometries", OP::NAME);
 			    }
 
@@ -6995,6 +6883,7 @@ struct PointAccessFunctionBase {
 				    return std::nullopt;
 			    }
 
+	static constexpr auto IS_MIN = true;
 			    if (OP::ORDINATE == VertexOrdinate::Z && !geom.has_z()) {
 				    return std::nullopt;
 			    }
@@ -7009,25 +6898,15 @@ struct PointAccessFunctionBase {
 			    double res = 0.0;
 			    memcpy(&res, vertex_data + offset * sizeof(double), sizeof(double));
 			    return res;
+	static constexpr auto IS_MIN = false;
 		    });
-	}
-
-	static void ExecutePoint(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 1);
-
-		// Only defined for X and Y
-		D_ASSERT(OP::ORDINATE == VertexOrdinate::X || OP::ORDINATE == VertexOrdinate::Y);
-
-		auto &point = args.data[0];
-		auto &point_children = StructVector::GetEntries(point);
-		auto &n_child = point_children[OP::ORDINATE == VertexOrdinate::X ? 0 : 1];
-		result.Reference(n_child);
 	}
 
 	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, OP::NAME, [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
+	static constexpr auto IS_MIN = true;
 				variant.SetReturnType(LogicalType::DOUBLE);
 
 				variant.SetInit(LocalState::Init);
@@ -7047,7 +6926,7 @@ struct PointAccessFunctionBase {
 					variant.AddParameter("point", GeoTypes::POINT_2D());
 					variant.SetReturnType(LogicalType::DOUBLE);
 
-					variant.SetFunction(ExecutePoint);
+					variant.SetFunction(ReferenceField<static_cast<size_t>(OP::ORDINATE)>);
 
 					variant.SetDescription(OP::DESCRIPTION);
 					variant.SetExample(OP::EXAMPLE);
@@ -7059,114 +6938,23 @@ struct PointAccessFunctionBase {
 	}
 };
 
-struct VertexMinAggOp {
-	static constexpr auto MIN_NOT_MAX = true;
-
-	static double Init() {
-		return std::numeric_limits<double>::max();
-	}
-	static double Merge(const double a, const double b) {
-		return std::min(a, b);
-	}
-};
-
-struct VertexMaxAggOp {
-	static constexpr auto MIN_NOT_MAX = false;
-
-	static double Init() {
-		return std::numeric_limits<double>::lowest();
-	}
-	static double Merge(const double a, const double b) {
-		return std::max(a, b);
-	}
-};
-
-template <class OP, class AGG>
+template <typename OP>
 struct VertexAggFunctionBase {
-	static size_t GetOrdinateOffset(const sgl::geometry &geom) {
-		switch (OP::ORDINATE) {
-		case VertexOrdinate::X:
-			return 0;
-		case VertexOrdinate::Y:
-			return 1;
-		case VertexOrdinate::Z:
-			return 2;
-		case VertexOrdinate::M:
-			return geom.has_z() ? 3 : 2;
-		default:
-			return 0;
-		}
-	}
-
-	static void Execute(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &lstate = LocalState::ResetAndGet(state);
-		UnaryExecutor::Execute<string_t, double>(
-		    args.data[0], result, args.size(), [&](const string_t &blob) -> std::optional<double> {
-			    sgl::geometry geom;
-			    lstate.Deserialize(blob, geom);
-
-			    if (geom.is_empty()) {
-				    return std::nullopt;
-			    }
-			    if (OP::ORDINATE == VertexOrdinate::Z && !geom.has_z()) {
-				    return std::nullopt;
-			    }
-			    if (OP::ORDINATE == VertexOrdinate::M && !geom.has_m()) {
-				    return std::nullopt;
-			    }
-
-			    const auto offset = GetOrdinateOffset(geom);
-
-			    double res = AGG::Init();
-
-			    // Ugly. TODO: Fix this whole class.
-			    struct state_t {
-				    double &res;
-				    size_t offset;
-			    } arg = {res, offset};
-
-			    sgl::ops::visit_vertices_xyzm(geom, &arg, [](void *arg_ptr, const sgl::vertex_xyzm &vertex) {
-				    auto &state = *static_cast<state_t *>(arg_ptr);
-
-				    double val = 0.0;
-				    memcpy(&val, reinterpret_cast<const char *>(&vertex) + state.offset * sizeof(double),
-				           sizeof(double));
-
-				    state.res = AGG::Merge(state.res, val);
-			    });
-
-			    return res;
-		    });
-	}
-
-	static void ExecutePoint(DataChunk &args, ExpressionState &, Vector &result) {
-		D_ASSERT(args.data.size() == 1);
-		auto &point = args.data[0];
-		auto &point_children = StructVector::GetEntries(point);
-
-		switch (OP::ORDINATE) {
-		case VertexOrdinate::X:
-			result.Reference(point_children[0]);
-			break;
-		case VertexOrdinate::Y:
-			result.Reference(point_children[1]);
-			break;
-		default:
-			D_ASSERT(false);
-			break;
+	static std::optional<double> GetBound(const double min, const double max) {
+		if (!(min <= max)) {
+			return std::nullopt;
 		}
 	}
 
 	static std::optional<double> Aggregate(const sgl::vertex_columns<2> &vertices) {
-		if (vertices.size() == 0) {
-			return std::nullopt;
-		}
-		const auto *ordinates = vertices.axes[OP::ORDINATE == VertexOrdinate::X ? 0 : 1];
-		auto val = AGG::Init();
+		const auto *ordinates = vertices.axes[static_cast<size_t>(OP::ORDINATE)];
+		auto min = GeometryExtent::EMPTY_MIN;
+		auto max = GeometryExtent::EMPTY_MAX;
 		for (size_t i = 0; i < vertices.size(); i++) {
-			val = AGG::Merge(val, ordinates[i]);
+			min = std::min(min, ordinates[i]);
+			max = std::max(max, ordinates[i]);
 		}
-		return val;
+		return GetBound(min, max);
 	}
 
 	static void ExecuteLineString(DataChunk &args, ExpressionState &, Vector &result) {
@@ -7182,31 +6970,6 @@ struct VertexAggFunctionBase {
 		    });
 	}
 
-	static void ExecuteBox(DataChunk &args, ExpressionState &, Vector &result) {
-		auto &input = args.data[0];
-		auto &box_vec = StructVector::GetEntries(input);
-
-		switch (OP::ORDINATE) {
-		case VertexOrdinate::X:
-			if (AGG::MIN_NOT_MAX) {
-				result.Reference(box_vec[0]);
-			} else {
-				result.Reference(box_vec[2]);
-			}
-			break;
-		case VertexOrdinate::Y:
-			if (AGG::MIN_NOT_MAX) {
-				result.Reference(box_vec[1]);
-			} else {
-				result.Reference(box_vec[3]);
-			}
-			break;
-		default:
-			D_ASSERT(false);
-			break;
-		}
-	}
-
 	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, OP::NAME, [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
@@ -7218,12 +6981,14 @@ struct VertexAggFunctionBase {
 			});
 
 			// These are only defined for X/Y variants
-			if (OP::ORDINATE == VertexOrdinate::X || OP::ORDINATE == VertexOrdinate::Y) {
+			if constexpr (OP::ORDINATE == VertexOrdinate::X || OP::ORDINATE == VertexOrdinate::Y) {
+				static constexpr auto AXIS = static_cast<size_t>(OP::ORDINATE);
+
 				func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 					variant.AddParameter("point", GeoTypes::POINT_2D());
 					variant.SetReturnType(LogicalType::DOUBLE);
 
-					variant.SetFunction(ExecutePoint);
+					variant.SetFunction(ReferenceField<AXIS>);
 				});
 
 				func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
@@ -7244,14 +7009,14 @@ struct VertexAggFunctionBase {
 					variant.AddParameter("box", GeoTypes::BOX_2D());
 					variant.SetReturnType(LogicalType::DOUBLE);
 
-					variant.SetFunction(ExecuteBox);
+					variant.SetFunction(ReferenceField<(OP::IS_MIN ? 0 : 2) + AXIS>);
 				});
 
 				func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 					variant.AddParameter("box", GeoTypes::BOX_2DF());
 					variant.SetReturnType(LogicalType::FLOAT);
 
-					variant.SetFunction(ExecuteBox);
+					variant.SetFunction(ReferenceField<(OP::IS_MIN ? 0 : 2) + AXIS>);
 				});
 			}
 
@@ -7271,14 +7036,14 @@ struct ST_X : PointAccessFunctionBase<ST_X> {
 	static constexpr auto ORDINATE = VertexOrdinate::X;
 };
 
-struct ST_XMax : VertexAggFunctionBase<ST_XMax, VertexMaxAggOp> {
+struct ST_XMax : VertexAggFunctionBase<ST_XMax> {
 	static auto constexpr NAME = "ST_XMax";
 	static auto constexpr DESCRIPTION = "Returns the maximum X coordinate of a geometry";
 	static auto constexpr EXAMPLE = "SELECT ST_XMax(ST_Point(1, 2))";
 	static auto constexpr ORDINATE = VertexOrdinate::X;
 };
 
-struct ST_XMin : VertexAggFunctionBase<ST_XMin, VertexMinAggOp> {
+struct ST_XMin : VertexAggFunctionBase<ST_XMin> {
 	static constexpr auto NAME = "ST_XMin";
 	static constexpr auto DESCRIPTION = "Returns the minimum X coordinate of a geometry";
 	static constexpr auto EXAMPLE = "SELECT ST_XMin(ST_Point(1, 2))";
@@ -7292,14 +7057,14 @@ struct ST_Y : PointAccessFunctionBase<ST_Y> {
 	static constexpr auto ORDINATE = VertexOrdinate::Y;
 };
 
-struct ST_YMax : VertexAggFunctionBase<ST_YMax, VertexMaxAggOp> {
+struct ST_YMax : VertexAggFunctionBase<ST_YMax> {
 	static constexpr auto NAME = "ST_YMax";
 	static constexpr auto DESCRIPTION = "Returns the maximum Y coordinate of a geometry";
 	static constexpr auto EXAMPLE = "SELECT ST_YMax(ST_Point(1, 2))";
 	static constexpr auto ORDINATE = VertexOrdinate::Y;
 };
 
-struct ST_YMin : VertexAggFunctionBase<ST_YMin, VertexMinAggOp> {
+struct ST_YMin : VertexAggFunctionBase<ST_YMin> {
 	static constexpr auto NAME = "ST_YMin";
 	static constexpr auto DESCRIPTION = "Returns the minimum Y coordinate of a geometry";
 	static constexpr auto EXAMPLE = "SELECT ST_YMin(ST_Point(1, 2))";
@@ -7313,14 +7078,14 @@ struct ST_Z : PointAccessFunctionBase<ST_Z> {
 	static constexpr auto ORDINATE = VertexOrdinate::Z;
 };
 
-struct ST_ZMax : VertexAggFunctionBase<ST_ZMax, VertexMaxAggOp> {
+struct ST_ZMax : VertexAggFunctionBase<ST_ZMax> {
 	static auto constexpr NAME = "ST_ZMax";
 	static auto constexpr DESCRIPTION = "Returns the maximum Z coordinate of a geometry";
 	static auto constexpr EXAMPLE = "SELECT ST_ZMax(ST_Point(1, 2, 3))";
 	static auto constexpr ORDINATE = VertexOrdinate::Z;
 };
 
-struct ST_ZMin : VertexAggFunctionBase<ST_ZMin, VertexMinAggOp> {
+struct ST_ZMin : VertexAggFunctionBase<ST_ZMin> {
 	static constexpr auto NAME = "ST_ZMin";
 	static constexpr auto DESCRIPTION = "Returns the minimum Z coordinate of a geometry";
 	static constexpr auto EXAMPLE = "SELECT ST_ZMin(ST_Point(1, 2, 3))";
@@ -7334,14 +7099,14 @@ struct ST_M : PointAccessFunctionBase<ST_M> {
 	static constexpr auto ORDINATE = VertexOrdinate::M;
 };
 
-struct ST_MMax : VertexAggFunctionBase<ST_MMax, VertexMaxAggOp> {
+struct ST_MMax : VertexAggFunctionBase<ST_MMax> {
 	static constexpr auto NAME = "ST_MMax";
 	static constexpr auto DESCRIPTION = "Returns the maximum M coordinate of a geometry";
 	static constexpr auto EXAMPLE = "SELECT ST_MMax(ST_Point(1, 2, 3, 4))";
 	static constexpr auto ORDINATE = VertexOrdinate::M;
 };
 
-struct ST_MMin : VertexAggFunctionBase<ST_MMin, VertexMinAggOp> {
+struct ST_MMin : VertexAggFunctionBase<ST_MMin> {
 	static constexpr auto NAME = "ST_MMin";
 	static constexpr auto DESCRIPTION = "Returns the minimum M coordinate of a geometry";
 	static constexpr auto EXAMPLE = "SELECT ST_MMin(ST_Point(1, 2, 3, 4))";

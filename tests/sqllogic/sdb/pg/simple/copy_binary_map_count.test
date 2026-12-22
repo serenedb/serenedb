@@ -12,10 +12,14 @@ COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
 TO '${__TEST_DIR__}/cbmc_huge.bin' (FORMAT blob);
 
 
+statement ok
+CREATE TABLE cbmc_wide (m MAP(VARCHAR, STRUCT(a VARCHAR, b VARCHAR, c VARCHAR, d VARCHAR, e VARCHAR, f VARCHAR, g VARCHAR, h VARCHAR)));
+
+
 statement error
-COPY cbmc_t FROM '${__TEST_DIR__}/cbmc_huge.bin' (FORMAT binary);
+COPY cbmc_wide FROM '${__TEST_DIR__}/cbmc_huge.bin' (FORMAT binary);
 ----
-db error: ERROR: incorrect binary data format<slt:ignore>
+db error: ERROR: incorrect binary data format
 
 
 statement ok
@@ -31,7 +35,7 @@ TO '${__TEST_DIR__}/cbmc_two.bin' (FORMAT blob);
 statement error
 COPY cbmc_t FROM '${__TEST_DIR__}/cbmc_two.bin' (FORMAT binary);
 ----
-db error: ERROR: incorrect binary data format<slt:ignore>
+db error: ERROR: incorrect binary data format
 
 
 statement ok

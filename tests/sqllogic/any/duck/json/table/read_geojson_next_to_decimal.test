@@ -1,0 +1,50 @@
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+statement ok
+COPY (
+    SELECT * FROM (VALUES
+        ('{"id": 1, "place": {"type": "Point", "coordinates": [1.5, 2]}, "price": 1.25}'),
+        ('{"id": 2, "place": {"type": "LineString", "coordinates": [[0, 0, 1], [1.5, -2e1]]}, "price": 3}'),
+        ('{"id": 3, "place": null, "price": null}')
+    ) t(line)
+) TO '${__TEST_DIR__}/geojson_next_to_decimal.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT id, ST_AsText(place) AS place, price
+FROM read_json('${__TEST_DIR__}/geojson_next_to_decimal.json',
+               columns = {id: 'INTEGER', place: 'GEOMETRY', price: 'DECIMAL(5,2)'})
+ORDER BY id;
+----
+id	place	price
+1	POINT (1.5 2)	1.25
+2	LINESTRING Z (0 0 1, 1.5 -20 0)	3.00
+3	NULL	NULL
+
+statement ok
+CREATE TABLE geojson_next_to_decimal (id INTEGER, place GEOMETRY, price DECIMAL(5,2));
+
+statement ok
+COPY geojson_next_to_decimal FROM '${__TEST_DIR__}/geojson_next_to_decimal.json' (FORMAT json);
+
+query
+SELECT id, ST_AsText(place) AS place, price FROM geojson_next_to_decimal ORDER BY id;
+----
+id	place	price
+1	POINT (1.5 2)	1.25
+2	LINESTRING Z (0 0 1, 1.5 -20 0)	3.00
+3	NULL	NULL
+
+query
+SELECT ST_AsText(value.place) AS place, value.amount AS amount
+FROM (SELECT from_json('{"place": {"type": "Point", "coordinates": [1, 2, 3]}, "amount": 12.5}',
+                       '{"place": "GEOMETRY", "amount": "DECIMAL(5,2)"}') AS value);
+----
+place	amount
+POINT Z (1 2 3)	12.50
+
+statement ok
+DROP TABLE geojson_next_to_decimal;

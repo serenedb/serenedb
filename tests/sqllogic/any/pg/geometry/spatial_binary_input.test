@@ -140,3 +140,11 @@ SELECT count(*) AS n FROM stored;
 ----
 n
 0
+
+query
+SELECT ST_X(ST_GeomFromGeoJSON('{"type": "Point", "coordinates": [123456789012345678901234567890.5, 2]}')) AS beyond_64_bits,
+       ST_X(ST_GeomFromGeoJSON('{"type": "Point", "coordinates": [1e400, 2]}')) AS beyond_double,
+       ST_X(ST_GeomFromGeoJSON('{"type": "Point", "coordinates": [1e-400, 2]}')) AS below_double;
+----
+beyond_64_bits	beyond_double	below_double
+1.2345678901234568e+29	Infinity	0

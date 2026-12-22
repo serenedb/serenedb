@@ -19,6 +19,7 @@
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/formats/json_ranges.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "simdutf.h"
 
 #include <absl/base/internal/endian.h>
@@ -47,6 +48,12 @@ double JSONNode::GetNumber() const {
 		return static_cast<double>(signed_integer);
 	case JSONValueType::DOUBLE:
 		return real;
+	case JSONValueType::RAW: {
+		double result;
+		[[maybe_unused]] const auto parsed = TextParse::Float<TextForm::Json>(str, size, str + size, '.', result);
+		SDB_ASSERT(parsed.failure == TextFailure::NONE || parsed.failure == TextFailure::RANGE);
+		return result;
+	}
 	default:
 		return 0;
 	}

@@ -125,7 +125,7 @@ struct JSONNode {
 		       (type == JSONValueType::SIGNED_INTEGER && signed_integer >= 0);
 	}
 	bool IsNumber() const {
-		return IsInteger() || type == JSONValueType::DOUBLE;
+		return IsInteger() || type == JSONValueType::DOUBLE || type == JSONValueType::RAW;
 	}
 	std::string_view GetString() const {
 		return {str, size};

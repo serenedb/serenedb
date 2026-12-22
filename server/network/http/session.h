@@ -186,11 +186,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
       absl::Cleanup release = [this] { ReleaseConnection(); };
       _conn->context->SetSchedulerAccount(_task->Account());
       _connection_ctx = &ConnectionContext::Get(*_conn->context);
-      _cancel_token->role.store(role, std::memory_order_relaxed);
-      {
-        absl::MutexLock lock{&_cancel_token->mu};
-        _cancel_token->ctx = _conn->context.get();
-      }
+      _cancel_token->Attach(*_conn->context, role);
       _connection_ctx->ProgressSource()->network = this->Network(_host.name);
       _progress =
         sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};

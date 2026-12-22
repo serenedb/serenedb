@@ -54,6 +54,12 @@ namespace irs {
 class Runtime;
 
 }  // namespace irs
+namespace sdb::network {
+
+class CancelRegistry;
+struct CancelToken;
+
+}  // namespace sdb::network
 namespace sdb {
 
 void VerifySchedule(const duckdb::JobSchedule& schedule);
@@ -92,14 +98,14 @@ struct JobState {
   JobStatus status;
   uint64_t timer = 0;
   bool dropped = false;
-  std::vector<std::shared_ptr<duckdb::ClientContext>> contexts;
+  std::vector<std::shared_ptr<network::CancelToken>> runs;
 };
 
 class JobScheduler final {
  public:
   static JobScheduler* Instance() noexcept { return gInstance; }
 
-  explicit JobScheduler(irs::Runtime& runtime);
+  JobScheduler(irs::Runtime& runtime, network::CancelRegistry* cancel);
   ~JobScheduler();
 
   void Schedule(catalog::JobCatalogEntry& job);
@@ -118,6 +124,7 @@ class JobScheduler final {
   inline static JobScheduler* gInstance = nullptr;
 
   irs::Runtime& _runtime;
+  network::CancelRegistry* const _cancel;
   yaclib::WaitGroup<> _runs{1};
   utils::RunHistory<JobRunRecord> _history;
 };

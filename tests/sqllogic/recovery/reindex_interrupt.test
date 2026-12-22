@@ -226,6 +226,51 @@ after_canceled_job
 
 connection default
 statement ok
+SET sdb_faults = 'pause_create_index_mid_build';
+
+
+connection canceled
+statement async error
+EXECUTE JOB rin_job;
+----
+db error: ERROR: canceling statement due to user request
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT count(*) AS writing FROM pg_stat_progress_create_index WHERE command = 'CREATE INDEX' AND tuples_done > 0;
+----
+writing
+1
+
+
+connection default
+query
+SELECT pg_cancel_backend(pid) AS canceled FROM pg_stat_progress_create_index WHERE command = 'CREATE INDEX' AND tuples_done > 0;
+----
+canceled
+t
+
+
+connection default
+statement ok
+SET sdb_faults = '-pause_create_index_mid_build';
+
+
+connection canceled
+wait
+
+
+connection default
+query
+SELECT count(*) AS after_job_canceled_by_pid FROM rin_idx WHERE body @@ ts_phrase('doc');
+----
+after_job_canceled_by_pid
+5
+
+
+connection default
+statement ok
 SET sdb_faults = 'pause_reindex_before_pass';
 
 
@@ -310,6 +355,7 @@ trigger	action	error
 manual	NULL	canceling statement due to user request
 manual	NULL	canceling statement due to user request
 manual	NULL	canceling statement due to statement timeout
+job	NULL	canceling statement due to user request
 job	NULL	canceling statement due to user request
 job	NULL	canceling statement due to statement timeout
 job	NULL	canceling statement due to user request

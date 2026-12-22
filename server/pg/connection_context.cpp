@@ -800,6 +800,7 @@ SystemConnection::SystemConnection(const SystemSession& session,
                          .database = session.database,
                          .database_id = session.database_id,
                          .backend_pid = session.backend_pid,
+                         .cancel_registry = session.cancel_registry,
                          .temporary = session.temporary})},
     progress{ConnectionContext::Get(*conn->context).ProgressSource()},
     notices{notices} {

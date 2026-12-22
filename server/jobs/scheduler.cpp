@@ -57,6 +57,7 @@
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/entry/job.h"
+#include "network/cancel_registry.h"
 #include "pg/connection_context.h"
 #include "query/config.h"
 
@@ -175,7 +176,8 @@ std::shared_ptr<duckdb::AttachedDatabase> DatabaseOf(duckdb::idx_t oid) {
 
 duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
                            duckdb::optional_ptr<duckdb::ClientContext> caller,
-                           std::shared_ptr<duckdb::ClientContext>& context) {
+                           network::CancelRegistry* cancel,
+                           const std::shared_ptr<network::CancelToken>& token) {
   const uint32_t depth =
     (caller ? ConnectionContext::Get(*caller).job_depth : 0) + 1;
   const uint32_t max_depth =
@@ -202,6 +204,7 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
                                "Interrupted!"};
     }
     temporary = state.temporary;
+    state.runs.emplace_back(token);
   }
   const auto database =
     DatabaseOf(temporary ? state.session_database : job.database_oid);
@@ -233,16 +236,27 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
         absl::StrCat("permission denied for database \"", database_name, "\"")};
     }
   }
+  const auto key = cancel ? cancel->Register(token) : 0;
+  const absl::Cleanup unregister = [&] {
+    if (cancel) {
+      cancel->Unregister(key);
+    }
+  };
   SystemConnection connection{
     {.user = user,
      .role = job.owner,
      .database = database_name,
      .database_id = database->oid,
+     .backend_pid = static_cast<int32_t>(key >> 32),
+     .cancel_registry = cancel,
      .temporary = temporary,
      .caller = caller},
     {.what = "job", .name = job.name.GetIdentifierName()}};
-  ConnectionContext::Get(*connection.conn->context).job_depth = depth;
-  context = connection.conn->context;
+  const auto& context = connection.conn->context;
+  ConnectionContext::Get(*context).job_depth = depth;
+  context->registered_state->Insert("sdb_job_run", token);
+  token->Attach(*context, job.owner);
+  const absl::Cleanup detach = [&] { token->Detach(); };
   const duckdb::TaskScheduler::InterruptScope interrupts{
     context->GetSchedulerAccount()};
   if (!temporary && !job.schema->parent) {
@@ -253,10 +267,6 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
   if (!state.session_path.empty()) {
     context->client_data->catalog_search_path->Set(
       state.session_path, duckdb::CatalogSetPathType::SET_DIRECTLY);
-  }
-  {
-    absl::MutexLock lock{&state.mutex};
-    state.contexts.emplace_back(context);
   }
   duckdb::QueryParameters parameters;
   parameters.caller_drives = true;
@@ -279,10 +289,6 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
       return duckdb::ErrorData{e};
     }
     for (auto& statement : statements) {
-      if (Dropped(state)) {
-        return duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
-                                 "Interrupted!"};
-      }
       auto result = context->Query(std::move(statement), parameters);
       if (result->HasError()) {
         return result->GetErrorObject();
@@ -338,7 +344,9 @@ void VerifySchedule(const duckdb::JobSchedule& schedule) {
   NextRun(schedule, 0, duckdb::Timestamp::GetCurrentTimestamp());
 }
 
-JobScheduler::JobScheduler(irs::Runtime& runtime) : _runtime{runtime} {
+JobScheduler::JobScheduler(irs::Runtime& runtime,
+                           network::CancelRegistry* cancel)
+  : _runtime{runtime}, _cancel{cancel} {
   gInstance = this;
   try {
     Start();
@@ -454,10 +462,10 @@ duckdb::ErrorData JobScheduler::RunBody(
                     .name = job.name,
                     .manual = static_cast<bool>(caller),
                     .start = duckdb::Timestamp::GetCurrentTimestamp()}};
-  std::shared_ptr<duckdb::ClientContext> context;
+  const auto token = std::make_shared<network::CancelToken>();
   absl::Cleanup finish = [&] {
     absl::MutexLock lock{&state->mutex};
-    std::erase(state->contexts, context);
+    std::erase(state->runs, token);
     auto& status = state->status;
     if (state->timer != 0 && !status.schedule.concurrent) {
       status.next_run = NextRun(status.schedule, job.oid, run.finish);
@@ -471,7 +479,7 @@ duckdb::ErrorData JobScheduler::RunBody(
     }
     _runs.Done();
   };
-  auto error = RunQuery(*state, job, caller, context);
+  auto error = RunQuery(*state, job, caller, _cancel, token);
   run.finish = duckdb::Timestamp::GetCurrentTimestamp();
   run.success = !error.HasError();
   if (!run.success) {

@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/client_context_state.hpp>
 #include <iresearch/pg/scram.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
@@ -51,9 +52,10 @@ class TransportBase {
 // ClientContext once the owning session begins tearing down -- Detach() nulls
 // it under the same mutex Cancel() takes. The token is shared (shared_ptr) by
 // the registry and the session, so it outlives either.
-struct CancelToken {
+struct CancelToken final : duckdb::ClientContextState {
   void Cancel() {
     absl::MutexLock lock{&mu};
+    canceled = true;
     if (ctx) {
       ctx->Interrupt();
     }
@@ -66,6 +68,7 @@ struct CancelToken {
     std::shared_ptr<TransportBase> locked;
     {
       absl::MutexLock lock{&mu};
+      canceled = true;
       if (ctx) {
         ctx->Interrupt();
       }
@@ -75,23 +78,34 @@ struct CancelToken {
       locked->Stop();
     }
   }
+  void Attach(duckdb::ClientContext& context, duckdb::idx_t login_role) {
+    role.store(login_role, std::memory_order_relaxed);
+    absl::MutexLock lock{&mu};
+    ctx = &context;
+  }
   void Detach() {
     absl::MutexLock lock{&mu};
     ctx = nullptr;
     session.reset();
   }
+  void QueryBegin(duckdb::ClientContext& context) final {
+    if (canceled) {
+      context.Interrupt();
+    }
+  }
 
   absl::Mutex mu;
   duckdb::ClientContext* ctx = nullptr;
   std::atomic<duckdb::idx_t> role = 0;
+  std::atomic<bool> canceled = false;
   std::weak_ptr<TransportBase> session;
 };
 
 // Process-wide registry mapping a connection's pid to its CancelToken.
-// One instance per server (owned by Server, handed to sessions via the
-// listener contexts, like ssl/credentials). The 64-bit key is split into the
-// pid/secret halves sent in BackendKeyData; a CancelRequest must present both
-// halves to match, so a guessed pid alone cannot cancel a query.
+// One instance per server, handed to sessions via the listener contexts, like
+// ssl/credentials, and to jobs by the scheduler. The 64-bit key is split into
+// the pid/secret halves sent in BackendKeyData; a CancelRequest must present
+// both halves to match, so a guessed pid alone cannot cancel a query.
 class CancelRegistry {
  public:
   uint64_t Register(std::shared_ptr<CancelToken> token) {

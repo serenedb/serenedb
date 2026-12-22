@@ -29,6 +29,7 @@
 #include "catalog/catalog.h"
 #include "catalog/transaction.h"
 #include "jobs/scheduler.h"
+#include "network/cancel_registry.h"
 #include "pg/connection_context.h"
 
 namespace sdb::catalog {
@@ -129,8 +130,8 @@ void JobCatalogEntry::OnDrop() {
   absl::MutexLock lock{&_state->mutex};
   _state->dropped = true;
   temporary = std::move(_state->temporary);
-  for (const auto& context : _state->contexts) {
-    context->Interrupt();
+  for (const auto& run : _state->runs) {
+    run->Cancel();
   }
 }
 

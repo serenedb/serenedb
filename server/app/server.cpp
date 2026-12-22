@@ -39,6 +39,7 @@
 #include "app/process.h"
 #include "connector/duckdb_copy_filesystem.h"
 #include "jobs/scheduler.h"
+#include "network/cancel_registry.h"
 #include "network/server.h"
 #include "query/server_engine.h"
 #include "replication/subscription_engine.h"
@@ -73,9 +74,10 @@ int Serve() {
   auto& runtime = irs::Runtime::Get();
   Storage storage{runtime, ReadStorageConfig()};
   {
+    network::CancelRegistry cancel;
     replication::SubscriptionEngine subscriptions;
-    JobScheduler jobs{runtime};
-    Server network{runtime.IoPool(), std::move(server_config)};
+    JobScheduler jobs{runtime, &cancel};
+    Server network{runtime.IoPool(), std::move(server_config), cancel};
     SDB_INFO(STARTUP, "SereneDB is ready for business. Have fun!");
     irs::CrashHandler::SetState("running");
     WaitForShutdown();

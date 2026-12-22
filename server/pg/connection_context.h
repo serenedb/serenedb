@@ -356,6 +356,7 @@ struct SystemSession {
   std::string_view database;
   duckdb::idx_t database_id = 0;
   int32_t backend_pid = 0;
+  network::CancelRegistry* cancel_registry = nullptr;
   std::shared_ptr<duckdb::AttachedDatabase> temporary;
   duckdb::optional_ptr<duckdb::ClientContext> caller;
 };

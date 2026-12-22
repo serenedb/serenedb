@@ -2809,12 +2809,7 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
 yaclib::Task<> PgWireSession::Serve() {
   try {
     if (SetupConnection()) {
-      _cancel_token->role.store(_connection_ctx->GetLoginRoleId(),
-                                std::memory_order_relaxed);
-      {
-        absl::MutexLock lock{&_cancel_token->mu};
-        _cancel_token->ctx = _conn->context.get();
-      }
+      _cancel_token->Attach(*_conn->context, _connection_ctx->GetLoginRoleId());
       SendStartupBurst();
       this->ReadAhead();
       this->KickSend();

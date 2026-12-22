@@ -297,7 +297,7 @@ Returns the ID of the current session, which `pg_stat_activity` shows in its `pi
 
 #### `pg_cancel_backend(pid)`
 
-Cancels the statement that the session with the ID `pid` is running. The session stays connected; `pg_terminate_backend(pid)` closes it. Both return `true`, or `false` with a warning if there is no such session. A role can call them on its own sessions; [privileges](../../../operate/security/privileges.md#predefined-roles) describes who may call them on the sessions of other roles.
+Cancels the statement that the session with the ID `pid` is running. The session stays connected; `pg_terminate_backend(pid)` closes it. On the session of a [job](../statements/create-job.md#monitoring), both end the run. Both return `true`, or `false` with a warning if there is no such session. A role can call them on its own sessions; [privileges](../../../operate/security/privileges.md#predefined-roles) describes who may call them on the sessions of other roles.
 
 #### `pg_database_size(database)`
 

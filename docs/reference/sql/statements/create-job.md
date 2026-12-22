@@ -96,6 +96,8 @@ A body can run another job with `EXECUTE JOB`: that job runs in a session of its
 
 <SqlLogicTest id="reference/sql/statements/create-job/example_004" />
 
+While a run is in progress, `pg_stat_activity` shows its session with a `pid` of its own, the job's owner in `usename` and the statement of the body that is running in `query`. `pg_cancel_backend(pid)` and `pg_terminate_backend(pid)` both end that run, with the rights they need for any other session of the owner: the statements after the current one don't run, `sdb_job_runs()` records the run as failed, and the job keeps its schedule.
+
 ## Security
 
 A job runs **as its owner**, the role that created it, in a session of its own: the body is checked against the owner's privileges, exactly as if the owner had typed it. Creating a job needs the `CREATE` privilege on the schema. Only the owner (or a member of the owning role, or a superuser) can alter, drop or execute the job; the owner of its schema can drop it too. `ALTER JOB ... RENAME TO` also needs `CREATE` on the schema, unless a superuser runs it. `ALTER JOB ... OWNER TO` hands the job to another role, which from then on is the identity the job runs as. A role that is not a superuser must be able to `SET ROLE` to the new owner, who needs `CREATE` on the schema.

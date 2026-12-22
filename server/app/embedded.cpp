@@ -35,7 +35,8 @@ namespace {
 
 struct Services {
   Services(irs::Runtime& runtime, bool default_database)
-    : storage{runtime, {.default_database = default_database}}, jobs{runtime} {}
+    : storage{runtime, {.default_database = default_database}},
+      jobs{runtime, nullptr} {}
 
   Storage storage;
   JobScheduler jobs;

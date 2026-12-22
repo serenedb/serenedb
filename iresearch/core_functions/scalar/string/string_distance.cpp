@@ -113,7 +113,7 @@ template<irs::EditMetric kMetric>
 void EditDistance(DataChunk& args, ExpressionState& state, Vector& result) {
   WithBatch(args, state, result,
             [&](const irs::DistanceBatch& batch, const Arguments&) {
-              irs::EditDistances(kMetric, batch,
+              irs::EditDistances(kMetric, batch, nullptr,
                                  FlatVector::GetDataMutable<int64_t>(result));
             });
 }

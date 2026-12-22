@@ -70,7 +70,8 @@ struct DistanceBatch {
 uint64_t EditDistance(EditMetric metric, TextUnit unit, std::string_view a,
                       std::string_view b);
 
-void EditDistances(EditMetric metric, const DistanceBatch& batch, int64_t* out);
+void EditDistances(EditMetric metric, const DistanceBatch& batch,
+                   const uint64_t* limits, int64_t* out);
 
 enum class JaroMetric : uint8_t {
   Jaro,

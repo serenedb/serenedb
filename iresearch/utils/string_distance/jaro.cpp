@@ -273,6 +273,7 @@ template<JaroMetric kMetric>
 class JaroKernel {
  public:
   static constexpr bool kStripsAffixes = false;
+  static constexpr bool kHasLimits = false;
   static constexpr bool kFindsEqual = true;
   static constexpr size_t kMaxUnits = kWordBits;
 

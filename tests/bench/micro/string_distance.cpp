@@ -121,7 +121,17 @@ template<irs::EditMetric kMetric>
 void BM_Edits(benchmark::State& state) {
   std::vector<int64_t> out(kRows);
   Run(state, [&](const irs::DistanceBatch& batch) {
-    irs::EditDistances(kMetric, batch, out.data());
+    irs::EditDistances(kMetric, batch, nullptr, out.data());
+    benchmark::DoNotOptimize(out.data());
+  });
+}
+
+void BM_LimitedLevenshtein(benchmark::State& state) {
+  std::vector<int64_t> out(kRows);
+  const std::vector<uint64_t> limits(kRows, 2);
+  Run(state, [&](const irs::DistanceBatch& batch) {
+    irs::EditDistances(irs::EditMetric::Levenshtein, batch, limits.data(),
+                       out.data());
     benchmark::DoNotOptimize(out.data());
   });
 }
@@ -179,6 +189,7 @@ BENCHMARK(BM_Edits<irs::EditMetric::Levenshtein>)->Apply(AnyLength);
 BENCHMARK(BM_Edits<irs::EditMetric::DamerauLevenshtein>)->Apply(AnyLength);
 BENCHMARK(BM_Edits<irs::EditMetric::OptimalAlignment>)->Apply(AnyLength);
 BENCHMARK(BM_Edits<irs::EditMetric::Indel>)->Apply(AnyLength);
+BENCHMARK(BM_LimitedLevenshtein)->Apply(AnyLength);
 BENCHMARK(BM_Jaro<irs::JaroMetric::Jaro>)->Apply(AnyLength);
 BENCHMARK(BM_Jaro<irs::JaroMetric::JaroWinkler>)->Apply(AnyLength);
 BENCHMARK(BM_Hamming)->Apply(SameLength);

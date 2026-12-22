@@ -480,7 +480,9 @@ template<typename Kernel>
 class LaneRun {
  public:
   LaneRun(Kernel& kernel, const DistanceBatch& batch)
-    : _kernel{kernel}, _batch{ConstantFirst(batch)} {
+    : _kernel{kernel},
+      _batch{ConstantFirst(batch)},
+      _heads{batch.context.allocator} {
     if (_batch.a.constant) {
       PrepareConstant(_batch.a[0].AsView());
     }
@@ -658,7 +660,53 @@ class LaneRun {
       _deferred.push_back(at);
       return;
     }
-    AddNarrow(_pattern_bytes, AsBytes(text), at);
+    if (!Settles(_pattern_bytes, AsBytes(text), at)) {
+      AddNarrow(_pattern_bytes, AsBytes(text), at);
+    }
+  }
+
+  template<typename Unit>
+  bool Settles(std::span<const Unit> pattern, std::span<const Unit> text,
+               uint32_t at) {
+    if constexpr (Kernel::kHasLimits) {
+      return _kernel.IsLimited() && _kernel.Settles(pattern, text, !_own, at);
+    } else {
+      return false;
+    }
+  }
+
+  std::span<const char16_t> DecodeHead(std::string_view text, size_t most,
+                                       TrackedBuffer& buffer) {
+    constexpr size_t kUsualBytes = 3;
+    size_t size = std::min(text.size(), kUsualBytes * most);
+    while (size != 0 && Splits(_batch.unit, text, size)) {
+      --size;
+    }
+    const auto units = DecodeInto<char16_t>(buffer, text.substr(0, size)).units;
+    return units.first(std::min(units.size(), most));
+  }
+
+  bool HeadsExceedLimit(std::string_view a, size_t a_units, std::string_view b,
+                        size_t b_units, uint32_t at) {
+    const auto [shorter, longer] = std::minmax(a_units, b_units);
+    const size_t head = _kernel.HeadUnits(shorter, at);
+    if (head == 0) {
+      return false;
+    }
+    const size_t gap = longer - shorter;
+    const auto wanted = [&](size_t units) {
+      return units == shorter ? head : head + gap;
+    };
+    auto a_head = _shared ? std::span<const char16_t>{_pattern_units.data(),
+                                                      wanted(a_units)}
+                          : DecodeHead(a, wanted(a_units), _heads.a);
+    auto b_head = DecodeHead(b, wanted(b_units), _heads.b);
+    if (a_units > b_units) {
+      std::swap(a_head, b_head);
+    }
+    const size_t reached = std::min(a_head.size() + gap, b_head.size());
+    return reached > gap && _kernel.ExceedsLimit(a_head.first(reached - gap),
+                                                 b_head.first(reached), at);
   }
 
   void AddNarrow(std::span<const uint8_t> pattern,
@@ -675,6 +723,12 @@ class LaneRun {
     if (a.size() > b.size()) {
       std::swap(a, b);
     }
+    if constexpr (Kernel::kHasLimits) {
+      if (_kernel.IsLimited() && _kernel.ExceedsLimit(a.size(), b.size(), at) &&
+          !NeedsDecoding(a) && !NeedsDecoding(b)) {
+        return;
+      }
+    }
     if constexpr (Kernel::kStripsAffixes) {
       if (!a.empty()) {
         StripAffixes(_batch.unit, a, b);
@@ -689,6 +743,9 @@ class LaneRun {
     }
     if (NeedsDecoding(a) || NeedsDecoding(b)) {
       _deferred.push_back(at);
+      return;
+    }
+    if (Settles(AsBytes(a), AsBytes(b), at)) {
       return;
     }
     if (a.size() > LanePatterns::kMaxUnits) {
@@ -710,6 +767,17 @@ class LaneRun {
         StripAffixes(_batch.unit, a, b);
       }
     }
+    if constexpr (Kernel::kHasLimits) {
+      if (_kernel.IsLimited()) {
+        const size_t a_units =
+          _shared ? _pattern.size : CountUnits(_batch.unit, a);
+        const size_t b_units = CountUnits(_batch.unit, b);
+        if (_kernel.ExceedsLimit(a_units, b_units, at) ||
+            HeadsExceedLimit(a, a_units, b, b_units, at)) {
+          return;
+        }
+      }
+    }
     if (IsTooLong(a, b)) {
       RunAlone(at);
       return;
@@ -720,6 +788,7 @@ class LaneRun {
       _arena_used = 0;
       _arena.resize(kArenaUnits);
     }
+    const size_t arena_used = _arena_used;
     const char16_t* pattern_units = _pattern_units.data();
     Decoded pattern = _pattern;
     if (!_shared) {
@@ -745,6 +814,11 @@ class LaneRun {
     }
     if (!pattern.exact && !text.exact) {
       RunAlone(at);
+      return;
+    }
+    if (Settles(std::span{pattern_units, pattern.size},
+                std::span<const char16_t>{text_units, text.size}, at)) {
+      _arena_used = arena_used;
       return;
     }
     _wide_rows.push_back(row);
@@ -911,6 +985,7 @@ class LaneRun {
   std::vector<LaneRow> _wide_rows;
   ScratchVector<char16_t> _arena;
   size_t _arena_used = 0;
+  UnitBuffers _heads;
   RowOrder _order;
   LaneGroup _group;
   ShortTexts _short_patterns;

@@ -166,6 +166,12 @@ int64_t ReferenceEdits(EditMetric metric, std::u32string_view a,
   return -1;
 }
 
+int64_t Limited(int64_t distance, uint64_t limit) {
+  return static_cast<uint64_t>(distance) > limit
+           ? static_cast<int64_t>(limit + 1)
+           : distance;
+}
+
 double ReferenceJaro(JaroMetric metric, std::u32string_view p,
                      std::u32string_view t) {
   if (p.empty() || t.empty()) {
@@ -273,6 +279,15 @@ struct Draws {
   std::mt19937_64 rng;
 
   size_t Below(size_t end) { return rng() % end; }
+
+  std::vector<uint64_t> Limits(size_t count, size_t most) {
+    std::vector<uint64_t> limits(count);
+    for (auto& limit : limits) {
+      limit =
+        Below(8) == 0 ? std::numeric_limits<uint64_t>::max() : Below(most + 1);
+    }
+    return limits;
+  }
 
   size_t Length(const Sizes& sizes) {
     if (sizes.least != 0) {
@@ -413,15 +428,20 @@ INSTANTIATE_TEST_SUITE_P(simd, StringDistanceTest, ::testing::Bool(),
 TEST_P(StringDistanceTest, edit_distances_match_a_reference) {
   ForEachBatch(
     150, {.most = 300},
-    [](Draws&, const Batch& strings, const irs::DistanceBatch& batch) {
+    [](Draws& draws, const Batch& strings, const irs::DistanceBatch& batch) {
+      const std::vector<uint64_t> limits = draws.Limits(strings.a.size(), 40);
       for (const auto metric : kEditMetrics) {
         std::vector<int64_t> out(strings.a.size(), -1);
-        irs::EditDistances(metric, batch, out.data());
+        std::vector<int64_t> limited(strings.a.size(), -1);
+        irs::EditDistances(metric, batch, nullptr, out.data());
+        irs::EditDistances(metric, batch, limits.data(), limited.data());
         for (const uint32_t row : strings.rows) {
           const auto a = Units(batch.unit, batch.a[row].AsView());
           const auto b = Units(batch.unit, batch.b[row].AsView());
           const int64_t exact = ReferenceEdits(metric, a, b);
           ASSERT_EQ(exact, out[row]) << strings.Describe(row);
+          ASSERT_EQ(Limited(exact, limits[row]), limited[row])
+            << strings.Describe(row) << ", limit " << limits[row];
           ASSERT_EQ(exact, static_cast<int64_t>(irs::EditDistance(
                              metric, batch.unit, batch.a[row].AsView(),
                              batch.b[row].AsView())))
@@ -435,16 +455,25 @@ TEST_P(StringDistanceTest, long_edit_distances_match_a_reference) {
   const Sizes sizes{.least = 500, .most = 1500, .rows = 6};
   ForEachBatch(
     12, sizes,
-    [](Draws&, const Batch& strings, const irs::DistanceBatch& batch) {
+    [](Draws& draws, const Batch& strings, const irs::DistanceBatch& batch) {
       for (const auto metric : kEditMetrics) {
-        std::vector<int64_t> out(strings.a.size(), -1);
-        irs::EditDistances(metric, batch, out.data());
+        std::vector<int64_t> exact(strings.a.size(), -1);
+        irs::EditDistances(metric, batch, nullptr, exact.data());
         for (const uint32_t row : strings.rows) {
           ASSERT_EQ(
             ReferenceEdits(metric, Units(batch.unit, batch.a[row].AsView()),
                            Units(batch.unit, batch.b[row].AsView())),
-            out[row])
+            exact[row])
             << strings.Describe(row);
+        }
+        for (const size_t most : {3, 12, 70, 300, 1500}) {
+          const auto limits = draws.Limits(strings.a.size(), most);
+          std::vector<int64_t> limited(strings.a.size(), -1);
+          irs::EditDistances(metric, batch, limits.data(), limited.data());
+          for (const uint32_t row : strings.rows) {
+            ASSERT_EQ(Limited(exact[row], limits[row]), limited[row])
+              << strings.Describe(row) << ", limit " << limits[row];
+          }
         }
       }
     });
@@ -583,7 +612,7 @@ TEST_P(StringDistanceTest, long_strings_are_interrupted_and_tracked) {
   int64_t distance = 0;
   for (const auto metric : kEditMetrics) {
     const auto compute = [&](const irs::DistanceBatch& batch) {
-      irs::EditDistances(metric, batch, &distance);
+      irs::EditDistances(metric, batch, nullptr, &distance);
     };
     EXPECT_THROW(run(cancel, compute), std::runtime_error);
     EXPECT_GT(usage.most, 0u);

@@ -86,6 +86,7 @@ void FilterPartialIndexScan(duckdb::ClientContext& context,
   }
   const auto& index = *bind.relation.inverted_index;
   auto binder = duckdb::Binder::CreateBinder(context);
+  binder->BindStoredDefinition();
   binder->bind_context.AddTableFunction(get.table_index, index.name, get.names,
                                         get.returned_types,
                                         get.GetMutableColumnIds(), nullptr, {});

@@ -94,7 +94,7 @@ inline bool PostgresFloatShortest(int8_t extra_float_digits) {
 
 template <class T>
 inline int PostgresFloatDigits(int8_t extra_float_digits) {
-	return MaxValue<int>(0, std::numeric_limits<T>::digits10 + extra_float_digits);
+	return std::max<int>(0, std::numeric_limits<T>::digits10 + extra_float_digits);
 }
 
 template <class T>

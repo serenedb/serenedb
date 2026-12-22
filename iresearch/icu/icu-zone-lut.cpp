@@ -22,6 +22,7 @@
 
 #include "iresearch/common/helper.hpp"
 #include <absl/synchronization/mutex.h>
+#include <cstdlib>
 #include <string>
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
@@ -46,7 +47,7 @@ int64_t DayOf(int64_t micros) {
 }
 
 void Fill(std::vector<ZoneDay> &days, int64_t &next, int64_t end, int32_t offset) {
-	const auto limit = MinValue<int64_t>(end, DateTruncTable::DAY_COUNT);
+	const auto limit = std::min<int64_t>(end, DateTruncTable::DAY_COUNT);
 	for (; next < limit; next++) {
 		days[UnsafeNumericCast<idx_t>(next)] = {ZoneLUT::NO_TRANSITION, offset, offset};
 	}
@@ -54,7 +55,7 @@ void Fill(std::vector<ZoneDay> &days, int64_t &next, int64_t end, int32_t offset
 
 void Attach(std::vector<ZoneDay> &days, int64_t &next, int64_t first, int64_t last, const ZoneDay &transition) {
 	Fill(days, next, first, transition.before);
-	for (auto day = MaxValue<int64_t>(first, 0); day <= last && day < DateTruncTable::DAY_COUNT; day++) {
+	for (auto day = std::max<int64_t>(first, 0); day <= last && day < DateTruncTable::DAY_COUNT; day++) {
 		auto &entry = days[UnsafeNumericCast<idx_t>(day)];
 		if (day < next) {
 			entry.transition = ZoneLUT::MULTIPLE_TRANSITIONS;
@@ -62,7 +63,7 @@ void Attach(std::vector<ZoneDay> &days, int64_t &next, int64_t first, int64_t la
 			entry = transition;
 		}
 	}
-	next = MaxValue<int64_t>(next, MinValue<int64_t>(last + 1, DateTruncTable::DAY_COUNT));
+	next = std::max<int64_t>(next, std::min<int64_t>(last + 1, DateTruncTable::DAY_COUNT));
 }
 
 } // namespace
@@ -76,10 +77,10 @@ ZoneLUT::ZoneLUT(const TimeZone &tz) {
 		fixed = true;
 		fixed_offset = int64_t(raw_offset + dst_offset) * Interval::MICROS_PER_MSEC;
 		const auto limit = NumericLimits<int64_t>::Maximum() - 1;
-		offset_min_input = -limit - MinValue<int64_t>(fixed_offset, 0);
-		offset_max_input = limit - MaxValue<int64_t>(fixed_offset, 0);
-		resolve_min_wall = -limit + MaxValue<int64_t>(fixed_offset, 0);
-		resolve_max_wall = limit + MinValue<int64_t>(fixed_offset, 0);
+		offset_min_input = -limit - std::min<int64_t>(fixed_offset, 0);
+		offset_max_input = limit - std::max<int64_t>(fixed_offset, 0);
+		resolve_min_wall = -limit + std::max<int64_t>(fixed_offset, 0);
+		resolve_max_wall = limit + std::min<int64_t>(fixed_offset, 0);
 		fixed_min_day = -DateTrunc::FloorDiv(-resolve_min_wall, Interval::MICROS_PER_DAY);
 		fixed_max_day = DateTrunc::FloorDiv(resolve_max_wall, Interval::MICROS_PER_DAY);
 		hour_bucket_first_day = fixed_offset % Interval::MICROS_PER_HOUR == 0 ? 0 : DateTruncTable::DAY_COUNT;
@@ -118,7 +119,7 @@ ZoneLUT::ZoneLUT(const TimeZone &tz) {
 		Attach(instants, next_instant, instant_day, instant_day, day);
 		const auto wall_before = DayOf(micros + int64_t(current) * Interval::MICROS_PER_SEC);
 		const auto wall_after = DayOf(micros + int64_t(after) * Interval::MICROS_PER_SEC);
-		Attach(walls, next_wall, MinValue(wall_before, wall_after), MaxValue(wall_before, wall_after), day);
+		Attach(walls, next_wall, std::min(wall_before, wall_after), std::max(wall_before, wall_after), day);
 		current = after;
 		base = millis;
 	}
@@ -146,7 +147,7 @@ ZoneLUT::ZoneLUT(const TimeZone &tz) {
 			minute_bucket_first_day = day + 1;
 		}
 		if (multiple || (wall.transition != NO_TRANSITION &&
-		                 AbsValue(int64_t(wall.before) - int64_t(wall.after)) >= Interval::SECS_PER_DAY)) {
+		                 std::abs(int64_t(wall.before) - int64_t(wall.after)) >= Interval::SECS_PER_DAY)) {
 			jump_days.push_back(day);
 		} else if (MidnightRepeats(wall, day + DateTruncTable::FIRST_DAY)) {
 			repeated_midnights.emplace_back(day, wall.after);
@@ -201,8 +202,8 @@ bool ZoneLUT::OriginDaysSupported(int64_t origin_day, int64_t lo_day, int64_t hi
 	               origin_offset)) {
 		return false;
 	}
-	const auto lo = MinValue(MinValue(lo_day, hi_day), origin_day) - 1 - DateTruncTable::FIRST_DAY;
-	const auto hi = MaxValue(MaxValue(lo_day, hi_day), origin_day) + 1 - DateTruncTable::FIRST_DAY;
+	const auto lo = std::min(std::min(lo_day, hi_day), origin_day) - 1 - DateTruncTable::FIRST_DAY;
+	const auto hi = std::max(std::max(lo_day, hi_day), origin_day) + 1 - DateTruncTable::FIRST_DAY;
 	auto jump = absl::c_lower_bound(jump_days, lo);
 	if (jump != jump_days.end() && *jump <= hi) {
 		return false;

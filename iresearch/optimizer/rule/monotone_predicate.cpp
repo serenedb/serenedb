@@ -322,7 +322,7 @@ bool Analyse(Expression &expr, Chain &chain) {
 		if (!index.IsValid()) {
 			break;
 		}
-		chain.infinity = MaxValue(chain.infinity, infinity);
+		chain.infinity = std::max(chain.infinity, infinity);
 		chain.path.push_back(index.GetIndex());
 		current = *BucketRewriteInput(current.get(), index.GetIndex());
 	}
@@ -355,7 +355,7 @@ public:
 		try {
 			idx_t offset = 0;
 			while (offset < keys.size()) {
-				const idx_t count = MinValue<idx_t>(keys.size() - offset, STANDARD_VECTOR_SIZE);
+				const idx_t count = std::min<idx_t>(keys.size() - offset, STANDARD_VECTOR_SIZE);
 				input.Reset();
 				input.SetCardinalityUnsafe(count);
 				for (idx_t i = 0; i < count; i++) {
@@ -454,7 +454,7 @@ bool RefineBoundary(Evaluator &evaluator, PRED &pred, int64_t lo, int64_t hi, Bo
 	std::vector<Value> values;
 	while (uint64_t(hi) - uint64_t(lo) > 1) {
 		const uint64_t span = uint64_t(hi) - uint64_t(lo);
-		const uint64_t points = MinValue<uint64_t>(span - 1, SEARCH_WIDTH);
+		const uint64_t points = std::min<uint64_t>(span - 1, SEARCH_WIDTH);
 		keys.clear();
 		for (uint64_t i = 1; i <= points; i++) {
 			keys.push_back(int64_t(uint64_t(lo) + (span / (points + 1)) * i));
@@ -510,8 +510,8 @@ bool ZoneMonotone(ClientContext &context, Evaluator &evaluator, const Domain &do
 		if (!boundary.found) {
 			continue;
 		}
-		from = MinValue(from, boundary.key);
-		to = MaxValue(to, boundary.key);
+		from = std::min(from, boundary.key);
+		to = std::max(to, boundary.key);
 	}
 	if (from > to) {
 		return true;

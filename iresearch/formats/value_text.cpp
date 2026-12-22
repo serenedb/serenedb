@@ -710,7 +710,7 @@ struct ValueBinder {
 			return column;
 		} else {
 			const idx_t bound =
-			    MaxValue<idx_t>(CORE::MAX_BYTES + 2 * state.framing.wrap.size(), state.framing.null_text.size());
+			    std::max<idx_t>(CORE::MAX_BYTES + 2 * state.framing.wrap.size(), state.framing.null_text.size());
 			return rendered.Bind(RenderBounded<CORE>, bound, &state);
 		}
 	}

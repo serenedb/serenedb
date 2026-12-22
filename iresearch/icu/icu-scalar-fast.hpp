@@ -96,7 +96,7 @@ struct ICUScalarFast {
 		if (new_year < 1 || new_year > 9999) {
 			return false;
 		}
-		const auto new_day = MinValue<int32_t>(day_of_month, Date::MonthDays(int32_t(new_year), new_month));
+		const auto new_day = std::min<int32_t>(day_of_month, Date::MonthDays(int32_t(new_year), new_month));
 		const auto start = Date::FromDate(int32_t(new_year), new_month, new_day);
 		return lut.TryResolve(int64_t(start.days) * Interval::MICROS_PER_DAY + time, result);
 	}

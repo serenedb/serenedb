@@ -425,7 +425,7 @@ struct ICUBucket : public ICUDateFunc {
 			}
 			spec = asked;
 			const auto &lut = *info->lut;
-			const auto first_day = MaxValue<int64_t>(BucketFirstDay(lut, spec), 1);
+			const auto first_day = std::max<int64_t>(BucketFirstDay(lut, spec), 1);
 			const auto min_day = DateTrunc::FloorDiv(min.value, Interval::MICROS_PER_DAY) - DateTruncTable::FIRST_DAY;
 			const auto max_day = DateTrunc::FloorDiv(max.value, Interval::MICROS_PER_DAY) - DateTruncTable::FIRST_DAY;
 			if (min_day < first_day || max_day + 1 >= DateTruncTable::DAY_COUNT) {

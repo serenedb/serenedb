@@ -190,8 +190,8 @@ struct ICUTimeBucketFast {
 				continue;
 			}
 			const auto value = data[index].value;
-			min = any ? MinValue(min, value) : value;
-			max = any ? MaxValue(max, value) : value;
+			min = any ? std::min(min, value) : value;
+			max = any ? std::max(max, value) : value;
 			any = true;
 		}
 		return any;
@@ -260,7 +260,7 @@ struct ICUTimeBucketFast {
 			counts[next] = count;
 			micros[next] = result;
 			next = (next + 1) % SIZE;
-			filled = MinValue(filled + 1, SIZE);
+			filled = std::min(filled + 1, SIZE);
 		}
 	};
 

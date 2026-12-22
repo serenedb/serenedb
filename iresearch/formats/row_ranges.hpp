@@ -175,7 +175,7 @@ public:
 	static constexpr idx_t MAX_RANGE_BYTES = idx_t(1) << 23;
 
 	static idx_t RangeBytes(idx_t data_size, idx_t threads, idx_t max_bytes = MAX_RANGE_BYTES) {
-		return MinValue(MaxValue(data_size / (MaxValue<idx_t>(threads, 1) * RANGES_PER_THREAD), MIN_RANGE_BYTES),
+		return std::min(std::max(data_size / (std::max<idx_t>(threads, 1) * RANGES_PER_THREAD), MIN_RANGE_BYTES),
 		                max_bytes);
 	}
 
@@ -216,10 +216,10 @@ public:
 	bool Park(idx_t range, TableFunctionInput &input);
 	bool ParkCut(idx_t range, TableFunctionInput &input);
 	idx_t RangeBegin(idx_t range, idx_t size_p) const {
-		return MinValue(Bound(range), size_p);
+		return std::min(Bound(range), size_p);
 	}
 	idx_t RangeEnd(idx_t range, idx_t size_p) const {
-		return MinValue(Bound(range + 1), size_p);
+		return std::min(Bound(range + 1), size_p);
 	}
 	idx_t RangeBegin(idx_t range) const {
 		return RangeBegin(range, Size());
@@ -271,7 +271,7 @@ private:
 	void PassCarry(std::shared_ptr<RowBytes> rest, std::vector<RowView> views, idx_t read_to, const RowSearch &search, bool idle);
 	bool Complete() const;
 	idx_t Bound(idx_t range) const {
-		return bounds.empty() ? start + range * range_bytes : bounds[MinValue<idx_t>(range, bounds.size() - 1)];
+		return bounds.empty() ? start + range * range_bytes : bounds[std::min<idx_t>(range, bounds.size() - 1)];
 	}
 
 private:

@@ -714,7 +714,7 @@ bool StandardBufferManager::TryWriteTemporaryCopy(QueryContext context, MemoryTa
 	const auto copy_limit = CopyLimit();
 	const auto unnamed = copy_bytes.load(std::memory_order_relaxed);
 	if (copy_name.IsSet()) {
-		if (!copies.TryWrite(context, copy_name, buffer, copy_limit - MinValue(copy_limit, unnamed))) {
+		if (!copies.TryWrite(context, copy_name, buffer, copy_limit - std::min(copy_limit, unnamed))) {
 			return false;
 		}
 		temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);

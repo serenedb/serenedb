@@ -308,8 +308,8 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(LogicalOperator &op, std
 	}
 
 	// clamp to the finite domain
-	a = MaxValue<int64_t>(a, dom_lo);
-	b = MinValue<int64_t>(b, dom_hi);
+	a = std::max<int64_t>(a, dom_lo);
+	b = std::min<int64_t>(b, dom_hi);
 
 	if (a > b) {
 		// empty preimage. On types with ±infinity, f(±inf) is NULL (not false), so returning a plain

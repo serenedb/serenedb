@@ -167,11 +167,11 @@ An external-data index holds a snapshot of the postings; it does not follow chan
 
 <SqlLogicTest id="search/files-and-data-lakes/example_006" />
 
-Materialized column *values* are read live from the current files, so counts and scores reflect the build-time snapshot while a materialized column reflects the file as it is now. A row removed from the source is left out of the result, never returned as `NULL`, and a file rewritten with rows removed shifts the rows after them; see [Materializing real columns](./views.md#materializing-real-columns). Here the last row of the file is removed after the index was built:
+Counts and scores reflect the build-time snapshot, and so do the columns the index stores. The other columns are read from the files when a query returns them. A query with rows in a file that changed since the index was built fails and asks for a `REINDEX`, and so a row never comes back with the values of another one; see [Materializing real columns](./views.md#materializing-real-columns). Here the last row of the file is removed after the index was built:
 
 <SqlLogicTest id="search/views/deleted_source_row" />
 
-The same split applies to an [external database](#external-databases): rows are re-fetched **by key**, so a row deleted on the remote since the index was built is absent from the result, and the rows that remain keep their keys. A query that materializes columns can therefore return fewer rows than a `COUNT(*)` off the same index, or more if several remote rows share one key (see the note on ClickHouse keys above).
+The same split applies to an [external database](#external-databases), with one difference: rows are re-fetched **by key**, so a changed row comes back with its current values, a row deleted on the remote since the index was built is absent from the result, never returned as `NULL`, and the rows that remain keep their keys. A query that materializes columns can therefore return fewer rows than a `COUNT(*)` off the same index, or more if several remote rows share one key (see the note on ClickHouse keys above).
 
 ## Use cases
 

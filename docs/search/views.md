@@ -29,7 +29,7 @@ Counts, relevance scores and the columns the index stores come straight from the
 
 <DocCallout type="tip">
 
-A view-backed index stores a **frozen snapshot of the postings** taken at `CREATE INDEX` time — it does not track later changes to the source. Column *values*, however, are read **live** from the source when a query materializes them (see [Materializing real columns](#materializing-real-columns)).
+A view-backed index stores a **frozen snapshot of the postings** taken at `CREATE INDEX` time — it does not track later changes to the source. Column *values*, however, are read **live** from the source when a query materializes them, and from a file only while it is the one the index was built from (see [Materializing real columns](#materializing-real-columns)).
 
 </DocCallout>
 
@@ -169,13 +169,13 @@ Selecting a real source column that the index doesn't [store](#what-runs-without
 
 <SqlLogicTest id="search/views/materialize" />
 
-Because the read is live, if the underlying source changed after the index was built, materialized values reflect the *current* source. A row is read back by the [row identity](#row-identity) the index stored: when the source no longer has a row with that identity, the row is left out of the result, never returned as `NULL`, while counts still include it. A file rewritten with rows removed also shifts the position or byte offset of every later row, so such an identity reads whatever row now sits there, and a file that disappeared raises an error; [refreshing the index](#refreshing-the-index) brings it back in line with the source. Edited content shows its new value. A value of a `read_binary` file that cannot be decoded names its row by its byte offset ([Reading](../data/formats/postgres-binary.md#reading)). Counts and scores, by contrast, still reflect the frozen build-time snapshot.
+Because the read is live, if a table under the view changed after the index was built, materialized values reflect the *current* source. A row is read back by the [row identity](#row-identity) the index stored: when the source no longer has a row with that identity, the row is left out of the result, never returned as `NULL`, while counts still include it. Edited content shows its new value. Counts and scores, by contrast, still reflect the frozen build-time snapshot.
 
-Here the last row of the file is removed after the index was built: the count still sees two matches, while the materialized result has one row:
+A row of a file is found by its position or its byte offset in the file, so its columns can be read only from the file the index was built from. When the file was replaced or appended to since, the same position may hold another row, so a query with rows in it fails and asks for a [refresh](#refreshing-the-index). Here the last row of the file is removed after the index was built: the count still sees two matches, the query that reads the file fails, and after a `REINDEX` the removed row is gone:
 
 <SqlLogicTest id="search/views/deleted_source_row" />
 
-A query with rows in a deleted file fails with an error. Queries whose rows are all in other files keep working, and so do queries that return only stored columns, partition columns, `filename` and `file_row_number`, which are not read from the files.
+A query with rows in a deleted file fails too. Queries whose rows are all in other files keep working, and so do queries that return only stored columns, partition columns, `filename` and `file_row_number`, which are not read from the files. A changed file is recognized by its size and its ETag, or without an ETag by its modification time: when a server sends neither of the two, a replaced file of the same size is read as it is, and so is a file whose ETag changed while [`unsafe_disable_etag_checks`](../reference/settings.md#debugging-and-unsafe-options) is on. A value of a `read_binary` file that cannot be decoded names its row by its byte offset ([Reading](../data/formats/postgres-binary.md#reading)).
 
 With `ORDER BY … LIMIT k`, `USING SAMPLE k ROWS`, or a `LIMIT k` that follows a search condition, a `WHERE` filter or an `OFFSET`, the index picks the `k` rows before their real columns are read, and only those rows are read from the source, for `k` up to [`late_materialization_lookup_max_rows`](../reference/settings.md#query-execution-and-the-optimizer) (2048 by default). The plan reads the source with a `LOOKUP_JOIN` whose right side is an `INDEX_SOURCE`, keyed by the row identity the index stores; its `Key` names that identity as the source does (`rowid`, `file_row_number`, the pair `file_index, file_row_number` for a glob, `file_offset`, `ctid`, or the key columns), or, when the query returns only columns the source provides and orders and filters by indexed columns, with the same `LOOKUP_JOIN` that reads the index ([Inspecting the query plan](./full-text-search.md#inspecting-the-query-plan)). A query can then return fewer than `k` rows when some of the picked rows were deleted from the source after the index was built; [refreshing the index](#refreshing-the-index) brings it back in line with the source.
 

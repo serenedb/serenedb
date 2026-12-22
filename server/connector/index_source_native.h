@@ -46,6 +46,7 @@ class NativeIndexSource final : public ViewIndexSourceBase {
   NativeIndexSource(duckdb::ClientContext& context, ViewFastPath fast_path,
                     duckdb::optional_ptr<duckdb::TableCatalogEntry> table,
                     const search::FileManifest* file_manifest,
+                    std::string index_name,
                     std::span<const duckdb::idx_t> projected_columns,
                     std::span<const duckdb::LogicalType> projected_types,
                     std::span<const ColumnId> bind_column_ids,
@@ -131,6 +132,7 @@ class NativeIndexSource final : public ViewIndexSourceBase {
   std::vector<FileConstant> _file_constants;
   std::optional<RowNumber> _row_number;
   AskedColumns _asked;
+  std::string _index_name;
   std::vector<const search::FileManifestEntry*> _files;
   irs::containers::FlatHashMap<uint64_t, duckdb::idx_t> _file_positions;
   irs::containers::FlatHashMap<duckdb::idx_t, FileConstants> _constants;

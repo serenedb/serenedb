@@ -288,11 +288,4 @@ bool HeadSink::OnHead(const http::Head& head) {
   return true;
 }
 
-std::string_view StripQuotes(std::string_view etag) noexcept {
-  if (etag.size() >= 2 && etag.front() == '"' && etag.back() == '"') {
-    return etag.substr(1, etag.size() - 2);
-  }
-  return etag;
-}
-
 }  // namespace irs::httpfs

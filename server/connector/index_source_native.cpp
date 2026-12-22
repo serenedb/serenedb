@@ -37,6 +37,7 @@
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parallel/thread_context.hpp>
 #include <iresearch/planner/bind_context.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache_util.hpp>
 #include <iresearch/transaction/transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/parallel_for.hpp>
@@ -55,8 +56,9 @@ enum class SchemaSource : uint8_t {
 class IndexedFiles final : public duckdb::MultiFileList {
  public:
   IndexedFiles(std::span<const search::FileManifestEntry* const> files,
-               duckdb::idx_t hit, SchemaSource schema)
-    : _files{files}, _hit{hit}, _schema{schema} {}
+               std::string_view index_name, duckdb::idx_t hit,
+               SchemaSource schema)
+    : _files{files}, _index_name{index_name}, _hit{hit}, _schema{schema} {}
 
   duckdb::FileExpandResult GetExpandResult() const final {
     return _files.size() > 1 ? duckdb::FileExpandResult::MULTIPLE_FILES
@@ -76,7 +78,7 @@ class IndexedFiles final : public duckdb::MultiFileList {
       files.resize(std::min(max_files, _files.size()));
       irs::ParallelFor(irs::QueryWorkers(context), files.size(), [&](size_t i) {
         auto file = GetFile(i);
-        if (i == _hit || fs.GetStatsIfExists(file)) {
+        if (i == _hit || Readable(fs, file)) {
           files[i] = std::move(file);
         }
       });
@@ -90,14 +92,44 @@ class IndexedFiles final : public duckdb::MultiFileList {
 
  protected:
   duckdb::OpenFileInfo GetFile(duckdb::idx_t i) const final {
-    duckdb::OpenFileInfo file{i < _files.size() ? _files[i]->path
-                                                : std::string{}};
+    duckdb::OpenFileInfo file;
     file.file_index = i;
+    if (i >= _files.size()) {
+      return file;
+    }
+    const auto& entry = *_files[i];
+    file.path = entry.path;
+    if (const auto version = entry.Version();
+        version.file_size.IsValid() ||
+        duckdb::CacheValidation::HasValidationMetadata(version)) {
+      auto info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
+      info->indexed_by = _index_name;
+      info->file_size = version.file_size;
+      info->last_modified = version.last_modified;
+      if (!version.version_tag.empty() &&
+          (duckdb::FileSystem::IsRemoteFile(file.path) ||
+           !version.file_size.IsValid())) {
+        info->etag = version.version_tag;
+      }
+      file.extended_info = std::move(info);
+    }
     return file;
   }
 
  private:
+  static bool Readable(duckdb::FileSystem& fs,
+                       const duckdb::OpenFileInfo& file) {
+    auto stats = fs.GetStatsIfExists(duckdb::OpenFileInfo{file.path});
+    const auto* indexed = file.Indexed();
+    return stats &&
+           !(indexed &&
+             duckdb::ExternalFileCacheUtil::ChangedSinceIndexed(
+               *indexed, duckdb::ExternalFileCacheUtil::GetValidationInfo(
+                           *std::move(stats))));
+  }
+
   std::span<const search::FileManifestEntry* const> _files;
+  std::string_view _index_name;
   duckdb::idx_t _hit;
   SchemaSource _schema;
 };
@@ -135,12 +167,13 @@ std::unique_ptr<duckdb::ExpressionFilter> FilterOf(
 NativeIndexSource::NativeIndexSource(
   duckdb::ClientContext& context, ViewFastPath fast_path,
   duckdb::optional_ptr<duckdb::TableCatalogEntry> table,
-  const search::FileManifest* file_manifest,
+  const search::FileManifest* file_manifest, std::string index_name,
   std::span<const duckdb::idx_t> projected_columns,
   std::span<const duckdb::LogicalType> projected_types,
   std::span<const ColumnId> bind_column_ids,
   duckdb::TableFilterSet* pushed_filters)
-  : ViewIndexSourceBase{std::move(fast_path)} {
+  : ViewIndexSourceBase{std::move(fast_path)},
+    _index_name{std::move(index_name)} {
   if (table) {
     BindTable(context, *table, projected_columns, projected_types,
               bind_column_ids);
@@ -288,7 +321,7 @@ void NativeIndexSource::ListColumns(duckdb::ClientContext& context) {
   if (absl::c_any_of(_columns, [&](const auto& asked) {
         return FindPartition(partitions, asked.name);
       })) {
-    IndexedFiles files{_files, 0, SchemaSource::FirstFiles};
+    IndexedFiles files{_files, _index_name, 0, SchemaSource::FirstFiles};
     options.AutoDetectHivePartitioning(files, context);
   }
   FindDerivedColumns(context, options);
@@ -362,7 +395,8 @@ void NativeIndexSource::BindFiles(duckdb::ClientContext& context,
     fast_path.catalog_ref.reset();
   }
   _source = BindFastPathSource(
-    context, fast_path, std::make_shared<IndexedFiles>(_files, hit, schema));
+    context, fast_path,
+    std::make_shared<IndexedFiles>(_files, _index_name, hit, schema));
   auto& multi_bd = _source->bind_data->Cast<duckdb::MultiFileBindData>();
   auto names = duckdb::BindContext::AliasColumnNames(
     duckdb::Identifier{fast_path.function_name}, multi_bd.names,

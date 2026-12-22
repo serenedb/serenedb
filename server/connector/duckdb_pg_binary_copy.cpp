@@ -117,7 +117,7 @@ std::unique_ptr<duckdb::FunctionData> BindCopyTo(
 }
 
 struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
-  std::string path;
+  duckdb::OpenFileInfo info;
   std::string source;
   std::vector<duckdb::LogicalType> types;
   std::vector<std::string> names;
@@ -131,7 +131,7 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
 
   std::unique_ptr<duckdb::FunctionData> Copy() const final {
     auto result = std::make_unique<ReadPgBinaryBindData>();
-    result->path = path;
+    result->info = info;
     result->source = source;
     result->types = types;
     result->names = names;
@@ -142,7 +142,7 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
 
   bool Equals(const duckdb::FunctionData& other) const final {
     const auto& o = other.Cast<ReadPgBinaryBindData>();
-    return path == o.path && source == o.source && types == o.types &&
+    return info.path == o.info.path && source == o.source && types == o.types &&
            names == o.names;
   }
 
@@ -155,8 +155,7 @@ std::unique_ptr<duckdb::FunctionData> BindRead(
   std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names) {
   auto result = std::make_unique<ReadPgBinaryBindData>();
-  result->path =
-    duckdb::TableFunctionFileBindInput::GetFile(context, input).path;
+  result->info = duckdb::TableFunctionFileBindInput::GetFile(context, input);
   const auto& file_input = duckdb::TableFunctionFileBindInput::Get(input);
   if (file_input.HasExpectedSchema()) {
     names = *file_input.expected_names;
@@ -179,8 +178,8 @@ std::unique_ptr<duckdb::FunctionData> BindRead(
   result->names = CopyNames(names);
   result->source = file_input.copy_rules
                      ? absl::StrCat("COPY ", file_input.copy_rules->table)
-                     : absl::StrCat("read_binary '", result->path, "'");
-  auto file = OpenCopyFromFile(context, result->path);
+                     : absl::StrCat("read_binary '", result->info.path, "'");
+  auto file = OpenCopyFromFile(context, result->info);
   result->file_size = file->FileSize();
   result->seekable = !file->Stream();
   if (!file_input.schema_only || file->Stream()) {
@@ -194,7 +193,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalRead(
   const auto& bind = input.bind_data->Cast<ReadPgBinaryBindData>();
   auto file = bind.TakeFile();
   if (!file) {
-    file = OpenCopyFromFile(context, bind.path);
+    file = OpenCopyFromFile(context, bind.info);
   }
   return InitCopyFromGlobal(context, input, std::move(file),
                             irs::pg::CopyInTarget{

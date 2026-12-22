@@ -49,6 +49,16 @@ void FileManifest::Write(duckdb::BinarySerializer& out) const {
     irs::utils::WriteTuple(out, FileManifest{.version = version});
     return;
   }
+  SDB_IF_FAILURE("manifest_version_tags_only") {
+    FileManifest tags{.version = version};
+    for (const auto& [id, entry] : entries) {
+      tags.entries.emplace(
+        id, FileManifestEntry{
+              .file_id = id, .path = entry.path, .etag = entry.etag});
+    }
+    irs::utils::WriteTuple(out, tags);
+    return;
+  }
   irs::utils::WriteTuple(out, *this);
 }
 

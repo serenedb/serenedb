@@ -1,5 +1,7 @@
 #include "iresearch/storage/external_file_cache/cache_validation.hpp"
 
+#include <absl/strings/strip.h>
+
 namespace duckdb {
 
 bool CacheValidationInfo::IsCacheReuseProhibited() const {
@@ -19,12 +21,25 @@ bool CacheValidation::HasValidationMetadata(const FileVersion &version) {
 	return !version.version_tag.empty() || HasUsableLastModified(version.last_modified);
 }
 
+static std::string_view Unquoted(std::string_view tag) {
+	return absl::StripPrefix(absl::StripSuffix(tag, "\""), "\"");
+}
+
+FileVersionMatch CacheValidation::CompareTags(std::string_view recorded, std::string_view current) {
+	if (Unquoted(recorded) == Unquoted(current)) {
+		return FileVersionMatch::SAME;
+	}
+	return recorded.starts_with(GCS_GENERATION_TAG) == current.starts_with(GCS_GENERATION_TAG)
+	           ? FileVersionMatch::CHANGED
+	           : FileVersionMatch::UNKNOWN;
+}
+
 FileVersionMatch CacheValidation::Compare(const FileVersion &recorded, const FileVersion &current) {
 	if (recorded.file_size.IsValid() && current.file_size.IsValid() && recorded.file_size != current.file_size) {
 		return FileVersionMatch::CHANGED;
 	}
 	if (!recorded.version_tag.empty() && !current.version_tag.empty()) {
-		return recorded.version_tag == current.version_tag ? FileVersionMatch::SAME : FileVersionMatch::CHANGED;
+		return CompareTags(recorded.version_tag, current.version_tag);
 	}
 	if (!HasUsableLastModified(recorded.last_modified) || !HasUsableLastModified(current.last_modified)) {
 		return FileVersionMatch::UNKNOWN;

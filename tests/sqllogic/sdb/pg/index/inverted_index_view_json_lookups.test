@@ -102,7 +102,10 @@ DROP VIEW vjlk;
 # A value outside the index that does not convert fails the lookup as it fails a scan, instead of reading as NULL.
 statement ok
 COPY (SELECT ('{"id": 1, "name": "red fox", "qty": 5}' || chr(10) || '{"id": 2, "name": "red fox", "qty": "abc"}' || chr(10) || '{"id": 3, "name": "blue cat", "qty": 7}' || chr(10))::BLOB)
-TO '${__TEST_DIR__}/vjlk_bad.json' (FORMAT BLOB);
+TO '${__TEST_DIR__}/vjlk_good.json' (FORMAT BLOB);
+
+system ok
+cp -p $__TEST_DIR__/vjlk_good.json $__TEST_DIR__/vjlk_bad.json
 
 statement ok
 CREATE VIEW vjlk_bad AS SELECT * FROM read_json('${__TEST_DIR__}/vjlk_bad.json', columns = {'id': 'INTEGER', 'name': 'VARCHAR', 'qty': 'INTEGER'});
@@ -113,10 +116,13 @@ CREATE INDEX vjlk_bad_idx ON vjlk_bad USING inverted (name vjlk_en) INCLUDE (id)
 statement error Could not convert string '"abc"' to INTEGER
 SELECT id, qty FROM vjlk_bad_idx WHERE name @@ ts_phrase('fox') ORDER BY id;
 
-# A record that no longer parses fails the lookup as it fails a scan, instead of being left out.
+# A record that no longer parses, in a file that kept its size and time, fails the lookup as it fails a scan, instead of being left out.
 statement ok
 COPY (SELECT ('{"id": 1, "name": "red fox", "qty": 5}' || chr(10) || '{"id": 2, "name": "red fox", "qty": "abc"}' || chr(10) || '{"id": 3, "name": "blue cat", "qty": 7]' || chr(10))::BLOB)
-TO '${__TEST_DIR__}/vjlk_bad.json' (FORMAT BLOB);
+TO '${__TEST_DIR__}/vjlk_broken.json' (FORMAT BLOB);
+
+system ok
+cp $__TEST_DIR__/vjlk_broken.json $__TEST_DIR__/vjlk_bad.json && touch -r $__TEST_DIR__/vjlk_good.json $__TEST_DIR__/vjlk_bad.json
 
 statement error Malformed JSON
 SELECT id, qty FROM vjlk_bad_idx WHERE name @@ ts_phrase('cat') ORDER BY id;

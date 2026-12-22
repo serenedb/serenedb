@@ -67,8 +67,9 @@ std::unique_ptr<irs::IndexSource> MakeIndexSource(
         bind_column_ids);
     }
     return std::make_unique<NativeIndexSource>(
-      context, std::move(fp), nullptr, manifest, projected_columns,
-      projected_types, bind_column_ids, pushed_filters);
+      context, std::move(fp), nullptr, manifest,
+      bind_data.relation.inverted_index->name.GetIdentifierName(),
+      projected_columns, projected_types, bind_column_ids, pushed_filters);
   }
   SDB_ASSERT(bind_data.relation.table_entry);
   // The bind data is const, but the entry it points at is the live catalog
@@ -76,8 +77,8 @@ std::unique_ptr<irs::IndexSource> MakeIndexSource(
   // pointer is what carries that.
   auto table = bind_data.relation.table_entry;
   return std::make_unique<NativeIndexSource>(
-    context, ViewFastPath{}, table, nullptr, projected_columns, projected_types,
-    bind_column_ids, pushed_filters);
+    context, ViewFastPath{}, table, nullptr, std::string{}, projected_columns,
+    projected_types, bind_column_ids, pushed_filters);
 }
 
 }  // namespace sdb::connector

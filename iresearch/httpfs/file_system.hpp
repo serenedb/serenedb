@@ -141,6 +141,7 @@ class RemoteHandle : public duckdb::FileHandle {
 
   std::shared_ptr<Store> store;
   std::shared_ptr<duckdb::ExtendedOpenFileInfo> extended;
+  const duckdb::ExtendedOpenFileInfo* indexed = nullptr;
   std::string key;
   ObjectMeta meta;
   ReadPolicy read;
@@ -272,6 +273,7 @@ class RemoteFileSystem : public duckdb::FileSystem {
   bool TryRange(RemoteHandle& handle,
                 std::span<const duckdb::FileReadTarget> targets,
                 uint64_t location, duckdb::FileReadProgress* progress);
+  void ForgetChanged(const RemoteHandle& handle);
   void Check(RemoteHandle& handle, const http::Head& head);
   void CheckCached(RemoteHandle& handle, const Download::Data& data);
   [[noreturn]] void ConditionFailed(RemoteHandle& handle);

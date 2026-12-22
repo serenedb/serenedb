@@ -53,6 +53,9 @@ struct CacheValidationInfo {
 enum class FileVersionMatch : uint8_t { SAME, CHANGED, UNKNOWN };
 
 struct CacheValidation {
+	static constexpr std::string_view GCS_GENERATION_TAG = "gcs-generation:";
+
+	DUCKDB_API static FileVersionMatch CompareTags(std::string_view recorded, std::string_view current);
 	DUCKDB_API static FileVersionMatch Compare(const FileVersion &recorded, const FileVersion &current);
 	//! Whether what was cached of the version [cached] is that of the version [current]: another file size is another
 	//! version whatever the validators say, and a file without validators is valid within the freshness deadline

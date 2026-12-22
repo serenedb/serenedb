@@ -67,11 +67,19 @@ CachingFileHandle::CachingFileHandle(QueryContext context, CachingFileSystem &ca
                                                        path_p, context.GetClientContext(), caching_file_system_p.db)),
       position(0) {
 	// If caching is disabled, or if we must validate cache entries, we always have to open the file
-	if (!CacheAllowed() || Validate() || !ExternalFileCache::Get(db).TryGetFile(path.path, info)) {
+	bool known = CacheAllowed() && !Validate() && ExternalFileCache::Get(db).TryGetFile(path.path, info);
+	const auto indexed = path.Indexed();
+	if (known && indexed && ExternalFileCacheUtil::ChangedSinceIndexed(*indexed, info.validation)) {
+		validate = CacheValidationMode::VALIDATE_ALL;
+		info = {};
+		known = false;
+	}
+	if (!known) {
 		const auto observed_at = Timestamp::GetCurrentTimestamp();
 		auto handle = GetFileHandle();
 		// Snapshot the metadata with a single Stats call, avoiding repeated metadata lookups (e.g., fstat)
-		info.validation = ExternalFileCacheUtil::GetValidationInfo(*handle, observed_at);
+		info.validation = ExternalFileCacheUtil::GetValidationInfo(handle->Stats());
+		info.validation.observed_at = observed_at;
 		info.can_seek = handle->CanSeek();
 		info.on_disk = handle->OnDiskFile();
 	}

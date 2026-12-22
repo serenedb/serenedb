@@ -21,6 +21,7 @@
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
+#include "iresearch/storage/external_file_cache/external_file_cache_util.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -459,9 +460,15 @@ std::unique_ptr<FileHandle> FileSystem::OpenFile(const OpenFileInfo &file, const
                                             optional_ptr<FileOpener> opener) {
 	if (SupportsOpenFileExtended()) {
 		return OpenFileExtended(file, flags, opener);
-	} else {
-		return OpenFile(file.path, flags, opener);
 	}
+	auto handle = OpenFile(file.path, flags, opener);
+	const auto indexed = file.Indexed();
+	if (handle && indexed &&
+	    ExternalFileCacheUtil::ChangedSinceIndexed(*indexed,
+	                                               ExternalFileCacheUtil::GetValidationInfo(handle->Stats()))) {
+		ExternalFileCacheUtil::ThrowChangedSinceIndexed(file.path, indexed->indexed_by);
+	}
+	return handle;
 }
 
 bool FileSystem::SupportsOpenFileExtended() const {

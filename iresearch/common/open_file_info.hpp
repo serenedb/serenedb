@@ -21,6 +21,7 @@ struct ExtendedOpenFileInfo {
 	std::optional<timestamp_t> last_modified;
 	std::optional<std::string> etag;
 	std::optional<bool> directory;
+	std::string indexed_by;
 
 public:
 	//! Read an option as a T - returns false when the option is not set, throws when it is set to a value
@@ -54,6 +55,9 @@ struct OpenFileInfo {
 	optional_idx file_index;
 
 public:
+	const ExtendedOpenFileInfo *Indexed() const {
+		return extended_info && !extended_info->indexed_by.empty() ? extended_info.get() : nullptr;
+	}
 	bool operator<(const OpenFileInfo &rhs) const {
 		return path < rhs.path;
 	}

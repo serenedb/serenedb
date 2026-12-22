@@ -363,7 +363,8 @@ std::shared_ptr<InputFile> DatabaseFileSystem::OpenBlockFile(const std::string &
 	const auto observed_at = Timestamp::GetCurrentTimestamp();
 	std::shared_ptr<FileHandle> handle = OpenFile(file, flags);
 	ExternalFileCacheFileInfo info;
-	info.validation = ExternalFileCacheUtil::GetValidationInfo(*handle, observed_at);
+	info.validation = ExternalFileCacheUtil::GetValidationInfo(handle->Stats());
+	info.validation.observed_at = observed_at;
 	info.can_seek = handle->CanSeek();
 	info.on_disk = handle->OnDiskFile();
 	return cache.OpenFile(path, info, false, std::move(handle));

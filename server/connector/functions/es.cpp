@@ -32,7 +32,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <cmath>
 #include <cstring>
 #include <exception>
 #include <iresearch/catalog/catalog.hpp>
@@ -751,21 +750,20 @@ FieldValue ReadFieldValue(simdjson::ondemand::value& value,
 
 template<typename T>
 bool ParseText(std::string_view text, T& out) {
-  text = absl::StripAsciiWhitespace(text);
-  const char* const end = text.data() + text.size();
   if (duckdb::TextParse::Number<duckdb::TextForm::DuckDBStrict>(
-        text.data(), text.size(), end, '.', out)
-        .Ok()) {
+        text.data(), text.size(), text.data() + text.size(), '.', out)
+        .Ok()) [[likely]] {
     return true;
   }
-  if (text.starts_with('+')) {
-    text.remove_prefix(1);
-    if (text.starts_with('-')) {
-      return false;
-    }
-  }
-  const auto [ptr, ec] = fast_float::from_chars(text.data(), end, out);
-  return ec == std::errc{} && ptr == end && std::isfinite(out);
+  text = absl::StripAsciiWhitespace(text);
+  const char* const end = text.data() + text.size();
+  const fast_float::parse_options options{
+    fast_float::chars_format::general |
+    fast_float::chars_format::allow_leading_plus |
+    fast_float::chars_format::no_infnan};
+  const auto [ptr, ec] =
+    fast_float::from_chars_advanced(text.data(), end, out, options);
+  return ec == std::errc{} && ptr == end;
 }
 
 // ES default coercion: numeric fields accept JSON strings ("42") and

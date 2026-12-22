@@ -48,7 +48,7 @@ endloop
 query
 SELECT MAX(COLUMNS(*)) FROM (FROM lineitem LIMIT 100000 OFFSET 5000000)
 ----
-max	max	max	max	max	max	max	max	max	max	max	max	max	max	max	max
+l_orderkey	l_partkey	l_suppkey	l_linenumber	l_quantity	l_extendedprice	l_discount	l_tax	l_returnflag	l_linestatus	l_shipdate	l_commitdate	l_receiptdate	l_shipinstruct	l_shipmode	l_comment
 5099235	199996	10000	7	50.00	104649.50	0.10	0.08	R	O	1998-11-30	1998-10-30	1998-12-22	TAKE BACK RETURN	TRUCK	zzle-- slyly express accounts sublate c
 
 query

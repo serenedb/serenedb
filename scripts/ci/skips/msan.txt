@@ -51,7 +51,6 @@ recovery:recovery/duckdb/storage/temp_directory/temp_directory_enable_external_a
 recovery:recovery/duckdb/storage/temp_directory/test_default_temp_directory.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/storage/update/larger_than_memory_update.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/storage/update/larger_than_memory_update_transactions.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-recovery:recovery/duckdb/transactions/statement-preprocessor/copy_from_database_is_transactional.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/transactions/test_commit_cleanup_oom.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/transactions/test_commit_cleanup_oom_index_retry.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/window/test_custom_spooling.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)

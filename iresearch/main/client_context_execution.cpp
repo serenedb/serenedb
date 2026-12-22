@@ -109,13 +109,10 @@ ErrorData ClientContext::EndQueryInternal(ClientContextLock &lock, bool success,
 		if (transaction.HasActiveTransaction()) {
 			transaction.ResetActiveQuery();
 			if (transaction.IsAutoCommit()) {
-				if (success && CommitNeedsPlan()) {
-					transaction.SetAutoCommit(false);
-					commit_after_query = true;
-				} else if (success) {
-					transaction.Commit();
-				} else {
+				if (!success) {
 					transaction.Rollback(previous_error);
+				} else if (!CommitRequiresStatement()) {
+					transaction.Commit();
 				}
 			} else if (invalidate_transaction) {
 				D_ASSERT(!success);
@@ -188,11 +185,10 @@ void ClientContext::CleanupInternal(ClientContextLock &lock, BaseQueryResult *re
 		passed_error = result->GetErrorObject();
 	}
 	auto error = EndQueryInternal(lock, result ? !result->HasError() : false, invalidate_transaction, passed_error);
-	if (std::exchange(commit_after_query, false)) {
-		if (error.HasError()) {
-			transaction.Rollback(&error);
-		} else {
-			error = CommitThroughStatement(lock);
+	if (transaction.HasActiveTransaction() && transaction.IsAutoCommit() && CommitRequiresStatement()) {
+		transaction.SetAutoCommit(false);
+		if (auto commit_error = CommitThroughStatement(lock); commit_error.HasError()) {
+			error = std::move(commit_error);
 		}
 	}
 	if (result && !result->HasError()) {

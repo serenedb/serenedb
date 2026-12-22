@@ -169,6 +169,7 @@ void TransactionContext::Rollback(optional_ptr<ErrorData> error) {
 
 void TransactionContext::ClearTransaction() {
 	SetAutoCommit(true);
+	auto_rollback = false;
 	isolation_level = Settings::Get<DefaultTransactionIsolationSetting>(context);
 	current_transaction = nullptr;
 }

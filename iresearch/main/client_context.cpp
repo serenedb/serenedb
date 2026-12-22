@@ -1161,13 +1161,12 @@ ErrorData ClientContext::CommitThroughStatement(ClientContextLock &lock) {
 	return error;
 }
 
-void ClientContext::CommitActiveTransaction() {
-	if (!CommitNeedsPlan()) {
+void ClientContext::CommitAsStatement() {
+	if (!CommitRequiresStatement()) {
 		transaction.Commit();
 		return;
 	}
 	auto lock = LockContext();
-	transaction.SetAutoCommit(false);
 	auto error = CommitThroughStatement(*lock);
 	if (error.HasError()) {
 		error.Throw();

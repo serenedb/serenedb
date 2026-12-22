@@ -1,0 +1,47 @@
+# avg over INTERVAL divides the whole sum, so the remainder of the microseconds is divided too.
+
+query
+SELECT avg(x) AS a FROM (VALUES (INTERVAL '1 second'), (INTERVAL '0 seconds'), (INTERVAL '0 seconds')) t(x);
+----
+a
+00:00:00.333333
+
+
+query
+SELECT avg(CASE WHEN g = 1 THEN INTERVAL '999 microseconds' ELSE INTERVAL '0 seconds' END) AS below,
+  avg(CASE WHEN g = 1 THEN INTERVAL '-999 microseconds' ELSE INTERVAL '0 seconds' END) AS negative,
+  avg(CASE WHEN g = 1 THEN INTERVAL '499 microseconds' ELSE INTERVAL '0 seconds' END) AS down
+FROM generate_series(1, 1000) AS t(g);
+----
+below	negative	down
+00:00:00.000001	-00:00:00.000001	00:00:00
+
+
+query
+SELECT n, avg(x) AS a FROM (VALUES
+  (1, INTERVAL '1 microsecond'), (1, INTERVAL '0 seconds'),
+  (2, INTERVAL '3 microseconds'), (2, INTERVAL '0 seconds'),
+  (3, INTERVAL '1 month'), (3, INTERVAL '1 day'),
+  (4, INTERVAL '1 month 1 day 12 hours'),
+  (5, INTERVAL '1 day'), (5, INTERVAL '2 days'), (5, NULL),
+  (6, NULL)) t(n, x)
+GROUP BY n ORDER BY n;
+----
+n	a
+1	00:00:00
+2	00:00:00.000002
+3	15 days 12:00:00
+4	1 mon 1 day 12:00:00
+5	1 day 12:00:00
+6	NULL
+
+
+query
+SELECT i, avg(x) OVER (ORDER BY i ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS a
+FROM (VALUES (1, INTERVAL '10 seconds'), (2, INTERVAL '0 seconds'), (3, INTERVAL '0 seconds'), (4, INTERVAL '1 second')) t(i, x) ORDER BY i;
+----
+i	a
+1	00:00:10
+2	00:00:05
+3	00:00:03.333333
+4	00:00:00.333333

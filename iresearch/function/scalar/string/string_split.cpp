@@ -87,7 +87,7 @@ std::unique_ptr<FunctionData> RegexpSplitBind(BindScalarFunctionInput &input) {
 
 struct StringSplitter {
 	template <class OP, class CB>
-	static idx_t Split(string_t input, string_t delim, void *data, CB &&emit) {
+	static idx_t Split(const string_t &input, const string_t &delim, void *data, CB &&emit) {
 		auto input_data = input.GetData();
 		auto input_size = input.GetSize();
 		auto delim_data = delim.GetData();
@@ -123,7 +123,7 @@ struct StringSplitter {
 	}
 
 	template <class OP, class CB>
-	static void SplitIgnoringDegenerate(string_t input, string_t delim, void *data, CB &&emit) {
+	static void SplitIgnoringDegenerate(const string_t &input, const string_t &delim, void *data, CB &&emit) {
 		auto input_data = input.GetData();
 		auto input_size = input.GetSize();
 		idx_t start = 0;
@@ -289,7 +289,8 @@ string_t SplitPart(const string_t &input, const string_t &delimiter, int64_t pos
 void SplitPartFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	std::vector<idx_t> delimiters;
 	TernaryExecutor::Execute<string_t, string_t, int64_t, string_t>(
-	    args.data[0], args.data[1], args.data[2], result, [&](string_t input, string_t delimiter, int64_t position) {
+	    args.data[0], args.data[1], args.data[2], result,
+	    [&](const string_t &input, const string_t &delimiter, int64_t position) {
 		    return SplitPart(input, delimiter, position, delimiters);
 	    });
 	StringVector::AddHeapReference(result, args.data[0]);

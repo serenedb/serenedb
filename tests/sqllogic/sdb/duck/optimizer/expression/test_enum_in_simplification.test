@@ -531,13 +531,12 @@ WHERE sym IS NOT DISTINCT FROM '0';
 ----
 physical_plan	<!REGEX>:.*AS VARCHAR.*
 
-# as above, '100' becomes NULL, so the scan keeps the rows whose sym IS NULL
 query
 EXPLAIN
 FROM quote
 WHERE sym IS NOT DISTINCT FROM '100';
 ----
-physical_plan	<REGEX>:.*Column Filter: sym IS NULL.*
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
 
 query
 EXPLAIN

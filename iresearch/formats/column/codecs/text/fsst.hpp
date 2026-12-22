@@ -36,6 +36,8 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/fsst.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace irs::codecs::text::fsst {
 
@@ -47,6 +49,7 @@ inline constexpr uint64_t kEncodeSlack = 8;
 struct Fsst8 {
   static constexpr ByteCodec kCodec = ByteCodec::Fsst;
   static constexpr bool kSharedTable = false;
+  static constexpr bool kBatches = true;
 
   using EncoderPtr = irs::fsst::EncoderPtr;
   using Exported = std::array<unsigned char, irs::fsst::kMaxTableSize>;
@@ -93,6 +96,14 @@ struct Fsst8 {
                                  const unsigned char* in, size_t size,
                                  unsigned char* out, size_t bytes) noexcept {
     return irs::fsst::DecompressPrefix(imported, in, size, out, bytes);
+  }
+
+  static irs::fsst::Decompressed DecompressStrings(
+    const Imported& imported, std::span<const unsigned char> in,
+    std::span<const uint32_t> sizes, const uint32_t* gaps, unsigned char* out,
+    size_t capacity, uint32_t* ends) noexcept {
+    return irs::fsst::DecompressStrings(imported, in, sizes, gaps, out,
+                                        capacity, ends);
   }
 };
 
@@ -161,6 +172,38 @@ struct SharedEncoder final : State {
   Encoder<Impl> encoder;
 };
 
+inline constexpr uint32_t kBatchStrings = 128;
+
+using Chunk = simd::U8x32;
+
+IRS_FORCE_INLINE inline void CopyChunks(char* to, const char* from,
+                                        uint64_t bytes) noexcept {
+  uint64_t at = 0;
+  do {
+    simd::Store(to + at, simd::Load<Chunk>(from + at));
+    at += sizeof(Chunk);
+  } while (at < bytes);
+}
+
+struct Batch {
+  std::array<uint32_t, kBatchStrings> sizes;
+  std::array<uint32_t, kBatchStrings> gaps;
+  std::array<uint32_t, kBatchStrings> ends;
+  std::array<Chunk, kBatchStrings> heads;
+};
+
+IRS_FORCE_INLINE inline Chunk Merge(const Chunk& prefix, const Chunk& suffix,
+                                    uint32_t bytes) noexcept {
+  static constexpr auto kKeep = [] {
+    std::array<uint8_t, 2 * sizeof(Chunk)> keep{};
+    std::fill_n(keep.begin(), sizeof(Chunk), uint8_t{0xFF});
+    return keep;
+  }();
+  SDB_ASSERT(bytes <= sizeof(Chunk));
+  const auto keep = simd::Load<Chunk>(kKeep.data() + sizeof(Chunk) - bytes);
+  return (prefix & keep) | (suffix & ~keep);
+}
+
 template<typename Impl>
 class Decoder {
  public:
@@ -185,6 +228,52 @@ class Decoder {
     return Impl::DecompressPrefix(
       _imported, reinterpret_cast<const unsigned char*>(in), in_length,
       reinterpret_cast<unsigned char*>(out), bytes);
+  }
+
+  template<bool kChained, typename Prefix, typename Visit>
+  IRS_FORCE_INLINE irs::fsst::Decompressed DecodeBatch(
+    std::string_view in, uint64_t in_length, Batch& batch, uint32_t strings,
+    char* out, uint64_t capacity, Prefix&& prefix, Visit&& visit) const {
+    SDB_ASSERT(strings != 0 && strings <= kBatchStrings);
+    const auto done = Impl::DecompressStrings(
+      _imported, {reinterpret_cast<const unsigned char*>(in.data()), in.size()},
+      {batch.sizes.data(), strings}, batch.gaps.data(),
+      reinterpret_cast<unsigned char*>(out), capacity, batch.ends.data());
+    if (done.strings == 0) {
+      return done;
+    }
+    if (done.written == irs::fsst::kCorrupt || done.read > in_length)
+      [[unlikely]] {
+      ThrowCorrupted("text", "entry is inconsistent");
+    }
+    constexpr uint32_t kChunk = sizeof(Chunk);
+    const auto* const gaps = batch.gaps.data();
+    const auto* const ends = batch.ends.data();
+    auto* const heads = batch.heads.data();
+    auto head = simd::Load<Chunk>(prefix(0));
+    uint32_t begin = 0;
+    for (uint32_t i = 0; i < done.strings; ++i) {
+      if constexpr (!kChained) {
+        head = simd::Load<Chunk>(prefix(i));
+      }
+      head =
+        Merge(head, simd::Load<Chunk>(out + begin), std::min(gaps[i], kChunk));
+      heads[i] = head;
+      begin = ends[i];
+    }
+    begin = 0;
+    for (uint32_t i = 0; i < done.strings; ++i) {
+      auto* const to = out + begin;
+      simd::Store(to, heads[i]);
+      for (uint32_t at = kChunk; at < gaps[i]; at += kChunk) {
+        simd::Store(to + at, Merge(simd::Load<Chunk>(prefix(i) + at),
+                                   simd::Load<Chunk>(to + at),
+                                   std::min(gaps[i] - at, kChunk)));
+      }
+      visit(i, std::string_view{to, ends[i] - begin});
+      begin = ends[i];
+    }
+    return done;
   }
 
  private:

@@ -1,0 +1,17 @@
+query
+SELECT v > 1 AS gt FROM query('SELECT 0x' || repeat('F', 16777214) || ' AS v');
+----
+gt
+t
+
+
+statement error
+SELECT v > 1 AS gt FROM query('SELECT 0x' || repeat('F', 16777215) || ' AS v');
+----
+db error: ERROR: Integer literal is out of range: a BIGNUM can hold max 8388607 data bytes, the literal has 8388608
+
+
+statement error
+SELECT v < -1 AS lt FROM query('SELECT -0x' || repeat('F', 16777215) || ' AS v');
+----
+db error: ERROR: Integer literal is out of range: a BIGNUM can hold max 8388607 data bytes, the literal has 8388608

@@ -912,7 +912,8 @@ def test_the_merge_base_builds_clean_with_the_build_scripts_of_the_head(tmp_path
     def commit(version, source):
         build.write_text(f'#!/bin/bash\necho "scripts={version} source=$(cat source.txt) args=$* dirty='
                          '$(git diff --quiet --ignore-submodules=dirty HEAD -- && echo no || echo yes)" > "$OUT"\n'
-                         'echo "digest=$(git hash-object source.txt)" >> "$GITHUB_OUTPUT"\n')
+                         'echo "digest=$(git hash-object source.txt)" >> "$GITHUB_OUTPUT"\n'
+                         'mkdir -p "build_$1/include" out/logs && touch "build_$1/include/ctype.h" out/logs/build.log\n')
         build.chmod(0o755)
         (work / "source.txt").write_text(source)
         _git(work, "add", "-A")
@@ -938,7 +939,7 @@ def test_the_merge_base_builds_clean_with_the_build_scripts_of_the_head(tmp_path
     base_digest = _git(work, "rev-parse", f"{base}:source.txt")
     assert outputs.read_text().splitlines() == [f"base={base}", f"base_digest={base_digest}"]
     assert _git(work, "rev-parse", "HEAD") == head and (work / "source.txt").read_text() == "pr\n"
-    assert _git(work, "status", "--porcelain") == ""
+    assert _git(work, "status", "--porcelain") == "?? out/"
     build_base(head)
     assert not out.exists() and outputs.read_text().splitlines() == [f"base={head}"]
 

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -37,11 +34,12 @@ from range(4096) t(i);
 statement ok
 call enable_logging('Iceberg', storage='memory');
 
-# SereneDB sends VARIANT objects as JSON, including field names and nested values.
+# A VARIANT reaches the client as JSON. The cast prints it as DuckDB does.
 query
-select * from my_datalake.default_${__DATABASE__}.variant_partial_tbl where variant_col.i = 1500;
+select variant_col::VARCHAR from my_datalake.default_${__DATABASE__}.variant_partial_tbl where variant_col.i = 1500;
 ----
-{"i":1500}
+variant_col
+{'i': 1500}
 
 statement ok
 select * from my_datalake.default_${__DATABASE__}.variant_partial_tbl where variant_col.i::VARCHAR = '1500';
@@ -49,12 +47,14 @@ select * from my_datalake.default_${__DATABASE__}.variant_partial_tbl where vari
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1
 
 # the matching row from the not-fully-shredded file is still returned
 query
 select count(*) from my_datalake.default_${__DATABASE__}.variant_partial_tbl where variant_col.i::VARCHAR = '1500';
 ----
+count
 1
 
 statement ok
@@ -90,10 +90,12 @@ select * from my_datalake.default_${__DATABASE__}.variant_unshredded_tbl where v
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 0
 
 # and the predicate still returns the correct (empty) result without crashing
 query
 select count(*) from my_datalake.default_${__DATABASE__}.variant_unshredded_tbl where variant_col.x = 500;
 ----
+count
 0

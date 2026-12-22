@@ -9,10 +9,10 @@
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/owning_string_map.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/serializer/varint.hpp"
+#include "iresearch/common/serializer/encoding_util.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/checked_integer.hpp"
+#include "iresearch/common/operator/add.hpp"
 
 namespace duckdb {
 namespace variant {
@@ -35,9 +35,7 @@ public:
 	}
 	//! Adds len to offset, throwing if the running total would exceed what a uint32_t blob offset can represent.
 	static void AddBlobOffset(uint32_t &offset, uint32_t len) {
-		try {
-			offset = uinteger_t(offset) += len;
-		} catch (OutOfRangeException &) {
+		if (!TryAddOperator::Operation(offset, len, offset)) {
 			throw InvalidInputException(
 			    "Cannot convert value to VARIANT: encoded row size exceeds the maximum supported %u bytes",
 			    NumericLimits<uint32_t>::Maximum());
@@ -112,15 +110,15 @@ public:
 template <bool WRITE_DATA>
 void WriteContainerData(VariantVectorData &result, idx_t result_index, uint32_t &blob_offset, idx_t length,
                         idx_t children_offset) {
-	const auto length_varint_size = GetVarintSize(length);
-	const auto child_offset_varint_size = NumericCast<uint32_t>(length ? GetVarintSize(children_offset) : 0);
+	const auto length_varint_size = EncodingUtil::LEB128Size(length);
+	const auto child_offset_varint_size = NumericCast<uint32_t>(length ? EncodingUtil::LEB128Size(children_offset) : 0);
 
 	if (WRITE_DATA) {
 		auto &blob_value = result.blob_data[result_index];
 		auto blob_value_data = data_ptr_cast(blob_value.GetDataWriteable());
-		VarintEncode(length, blob_value_data + blob_offset);
+		EncodingUtil::EncodeUnsignedLEB128(blob_value_data + blob_offset, length);
 		if (length) {
-			VarintEncode(children_offset, blob_value_data + blob_offset + length_varint_size);
+			EncodingUtil::EncodeUnsignedLEB128(blob_value_data + blob_offset + length_varint_size, children_offset);
 		}
 	}
 

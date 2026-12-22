@@ -13,6 +13,8 @@ public:
 	void OnLastToken(const Tokenizer &tokenizer, TokenizeState state, std::string_view last_word,
 	                 idx_t last_pos) override;
 	void OnInvalidPrefixedInteger(idx_t start, idx_t end) override;
+
+	static bool IsEmptyQuotedIdentifier(std::string_view sql, idx_t start, idx_t end, TokenType type);
 };
 
 } // namespace duckdb

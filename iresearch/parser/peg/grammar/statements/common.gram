@@ -54,6 +54,7 @@ Statement <-
 	ResetStatement /
 	ExportStatement /
 	ImportStatement /
+	CommentDomainStatement /
 	CommentRoutineStatement /
 	CommentStatement /
 	DeallocateStatement /

@@ -687,7 +687,7 @@ std::vector<TemporaryFileInformation> TemporaryFileManager::GetTemporaryFiles() 
 	return result;
 }
 
-std::unique_ptr<TemporaryRunFile> TemporaryFileManager::CreateRunFile(EvictedData &evicted_data) {
+std::unique_ptr<TemporaryRunFile> TemporaryFileManager::CreateRunFile(std::atomic<idx_t> &evicted_data) {
 	auto &fs = FileSystem::GetFileSystem(db);
 	const auto number = next_run_file.fetch_add(1, std::memory_order_relaxed);
 	const auto path = fs.JoinPath(temp_directory, absl::StrCat(file_prefix, "sort_", number, ".tmp"));
@@ -698,7 +698,7 @@ std::unique_ptr<TemporaryRunFile> TemporaryFileManager::CreateRunFile(EvictedDat
 }
 
 TemporaryRunFile::TemporaryRunFile(TemporaryFileManager &manager_p, std::unique_ptr<FileHandle> handle_p,
-                                   EvictedData &evicted_data_p)
+                                   std::atomic<idx_t> &evicted_data_p)
     : manager(manager_p), handle(std::move(handle_p)), evicted_data(evicted_data_p) {
 	const absl::MutexLock lock(manager.manager_lock);
 	manager.run_files.insert(this);
@@ -709,8 +709,9 @@ TemporaryRunFile::~TemporaryRunFile() {
 		const absl::MutexLock lock(manager.manager_lock);
 		manager.run_files.erase(this);
 	}
-	manager.DecreaseSizeOnDisk(size);
-	evicted_data -= size.load();
+	const auto stored = size.load(std::memory_order_relaxed);
+	manager.DecreaseSizeOnDisk(stored);
+	evicted_data.fetch_sub(stored, std::memory_order_relaxed);
 	try {
 		FileSystem::GetFileSystem(manager.db).TryRemoveFile(handle->GetPath());
 	} catch (...) { // NOLINT
@@ -732,7 +733,7 @@ TemporaryRunFile::Range TemporaryRunFile::Append(QueryContext context, data_ptr_
 	}
 	manager.IncreaseSizeOnDisk(range.stored_size);
 	size.fetch_add(range.stored_size, std::memory_order_relaxed);
-	evicted_data += range.stored_size;
+	evicted_data.fetch_add(range.stored_size, std::memory_order_relaxed);
 	handle->Write(context, bytes, range.stored_size, range.offset);
 	return range;
 }

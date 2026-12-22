@@ -317,7 +317,7 @@ public:
 	                                           std::unique_ptr<FileBuffer> reusable_buffer, idx_t *eviction_size, bool keep);
 	idx_t DeleteTemporaryBuffer(block_id_t id);
 
-	std::unique_ptr<TemporaryRunFile> CreateRunFile(EvictedData &evicted_data);
+	std::unique_ptr<TemporaryRunFile> CreateRunFile(std::atomic<idx_t> &evicted_data);
 
 	//! Get the list of temporary files and their sizes
 	std::vector<TemporaryFileInformation> GetTemporaryFiles();
@@ -393,7 +393,7 @@ public:
 		}
 	};
 
-	TemporaryRunFile(TemporaryFileManager &manager, std::unique_ptr<FileHandle> handle, EvictedData &evicted_data);
+	TemporaryRunFile(TemporaryFileManager &manager, std::unique_ptr<FileHandle> handle, std::atomic<idx_t> &evicted_data);
 	~TemporaryRunFile();
 
 	Range Append(QueryContext context, data_ptr_t bytes, idx_t size);
@@ -407,7 +407,7 @@ private:
 
 	TemporaryFileManager &manager;
 	const std::unique_ptr<FileHandle> handle;
-	EvictedData &evicted_data;
+	std::atomic<idx_t> &evicted_data;
 	std::atomic<idx_t> size {0};
 	AllocatedData compressed;
 };

@@ -57,7 +57,7 @@ void WriteData(data_ptr_t ptr, const bool &val, uint32_t lengths[3], EmptyConver
 template <>
 void WriteData(data_ptr_t ptr, const string_t &val, uint32_t lengths[3], EmptyConversionPayloadToVariant &) {
 	auto str_length = val.GetSize();
-	VarintEncode(str_length, ptr);
+	EncodingUtil::EncodeUnsignedLEB128(ptr, str_length);
 	memcpy(ptr + lengths[0], val.GetData(), str_length);
 }
 
@@ -69,26 +69,26 @@ static void WriteData(data_ptr_t ptr, const T &val, uint32_t lengths[3], Decimal
 }
 template <>
 void WriteData(data_ptr_t ptr, const int16_t &val, uint32_t lengths[3], DecimalConversionPayloadToVariant &payload) {
-	VarintEncode(payload.width, ptr);
-	VarintEncode(payload.scale, ptr + lengths[0]);
+	EncodingUtil::EncodeUnsignedLEB128(ptr, payload.width);
+	EncodingUtil::EncodeUnsignedLEB128(ptr + lengths[0], payload.scale);
 	Store(val, ptr + lengths[0] + lengths[1]);
 }
 template <>
 void WriteData(data_ptr_t ptr, const int32_t &val, uint32_t lengths[3], DecimalConversionPayloadToVariant &payload) {
-	VarintEncode(payload.width, ptr);
-	VarintEncode(payload.scale, ptr + lengths[0]);
+	EncodingUtil::EncodeUnsignedLEB128(ptr, payload.width);
+	EncodingUtil::EncodeUnsignedLEB128(ptr + lengths[0], payload.scale);
 	Store(val, ptr + lengths[0] + lengths[1]);
 }
 template <>
 void WriteData(data_ptr_t ptr, const int64_t &val, uint32_t lengths[3], DecimalConversionPayloadToVariant &payload) {
-	VarintEncode(payload.width, ptr);
-	VarintEncode(payload.scale, ptr + lengths[0]);
+	EncodingUtil::EncodeUnsignedLEB128(ptr, payload.width);
+	EncodingUtil::EncodeUnsignedLEB128(ptr + lengths[0], payload.scale);
 	Store(val, ptr + lengths[0] + lengths[1]);
 }
 template <>
 void WriteData(data_ptr_t ptr, const hugeint_t &val, uint32_t lengths[3], DecimalConversionPayloadToVariant &payload) {
-	VarintEncode(payload.width, ptr);
-	VarintEncode(payload.scale, ptr + lengths[0]);
+	EncodingUtil::EncodeUnsignedLEB128(ptr, payload.width);
+	EncodingUtil::EncodeUnsignedLEB128(ptr + lengths[0], payload.scale);
 	Store(val, ptr + lengths[0] + lengths[1]);
 }
 
@@ -130,7 +130,7 @@ void GetValueSize(const bool &val, uint32_t lengths[3], idx_t &lengths_size, Emp
 template <>
 void GetValueSize(const string_t &val, uint32_t lengths[3], idx_t &lengths_size, EmptyConversionPayloadToVariant &) {
 	auto value_size = val.GetSize();
-	lengths[0] = GetVarintSize(value_size);
+	lengths[0] = EncodingUtil::LEB128Size(value_size);
 	lengths[1] = static_cast<uint32_t>(value_size);
 	lengths_size = 2;
 }
@@ -145,32 +145,32 @@ static void GetValueSize(const T &val, uint32_t lengths[3], idx_t &lengths_size,
 template <>
 void GetValueSize(const int16_t &val, uint32_t lengths[3], idx_t &lengths_size,
                   DecimalConversionPayloadToVariant &payload) {
-	lengths[0] = GetVarintSize(payload.width);
-	lengths[1] = GetVarintSize(payload.scale);
+	lengths[0] = EncodingUtil::LEB128Size(payload.width);
+	lengths[1] = EncodingUtil::LEB128Size(payload.scale);
 	lengths[2] = sizeof(int16_t);
 	lengths_size = 3;
 }
 template <>
 void GetValueSize(const int32_t &val, uint32_t lengths[3], idx_t &lengths_size,
                   DecimalConversionPayloadToVariant &payload) {
-	lengths[0] = GetVarintSize(payload.width);
-	lengths[1] = GetVarintSize(payload.scale);
+	lengths[0] = EncodingUtil::LEB128Size(payload.width);
+	lengths[1] = EncodingUtil::LEB128Size(payload.scale);
 	lengths[2] = sizeof(int32_t);
 	lengths_size = 3;
 }
 template <>
 void GetValueSize(const int64_t &val, uint32_t lengths[3], idx_t &lengths_size,
                   DecimalConversionPayloadToVariant &payload) {
-	lengths[0] = GetVarintSize(payload.width);
-	lengths[1] = GetVarintSize(payload.scale);
+	lengths[0] = EncodingUtil::LEB128Size(payload.width);
+	lengths[1] = EncodingUtil::LEB128Size(payload.scale);
 	lengths[2] = sizeof(int64_t);
 	lengths_size = 3;
 }
 template <>
 void GetValueSize(const hugeint_t &val, uint32_t lengths[3], idx_t &lengths_size,
                   DecimalConversionPayloadToVariant &payload) {
-	lengths[0] = GetVarintSize(payload.width);
-	lengths[1] = GetVarintSize(payload.scale);
+	lengths[0] = EncodingUtil::LEB128Size(payload.width);
+	lengths[1] = EncodingUtil::LEB128Size(payload.scale);
 	lengths[2] = sizeof(hugeint_t);
 	lengths_size = 3;
 }

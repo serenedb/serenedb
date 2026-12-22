@@ -59,7 +59,8 @@ bool Tokenizer::IsCompoundColonToken(std::string_view sql, idx_t pos, idx_t &tok
 	if (pos + 1 >= sql.size() || sql[pos] != ':') {
 		return false;
 	}
-	if (sql[pos + 1] != ':' && sql[pos + 1] != '=') {
+	const bool before_operator = pos + 2 < sql.size() && CharacterIsOperator(sql[pos + 2]);
+	if (sql[pos + 1] != '=' && (sql[pos + 1] != ':' || before_operator)) {
 		return false;
 	}
 	token_length = 2;
@@ -345,11 +346,6 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 			}
 			idx_t token_length;
 			if (IsCompoundColonToken(sql, i, token_length)) {
-				if (i + token_length < sql.size() && CharacterIsOperator(sql[i + token_length])) {
-					state = TokenizeState::OPERATOR;
-					last_pos = i;
-					break;
-				}
 				// Push the compound colon token
 				tokens.emplace_back(sql.substr(i, token_length), last_pos, TokenType::OPERATOR);
 				i += token_length - 1;

@@ -1,0 +1,215 @@
+statement ok
+SET geometry_always_xy = true;
+
+statement ok
+CREATE TABLE source AS
+SELECT i AS id, i % 90 AS x,
+       CASE WHEN i % 7 = 0 THEN NULL
+            WHEN i % 11 = 0 THEN 'LINESTRING EMPTY'
+            ELSE 'LINESTRING(' || i % 90 || ' 0, ' || i % 90 || ' 1, ' || i % 90 || ' 1, ' || i % 90 + 2 || ' 1' || CASE WHEN i % 2 = 0 THEN ', ' || i % 90 + 5 || ' 5)' ELSE ')' END
+       END AS line,
+       CASE WHEN i % 7 = 0 THEN NULL
+            WHEN i % 11 = 0 THEN 'POLYGON EMPTY'
+            ELSE 'POLYGON((' || i % 90 || ' 0, ' || i % 90 + 4 || ' 0, ' || i % 90 + 4 || ' 4, ' || i % 90 || ' 4, ' || i % 90 || ' 0)' || CASE WHEN i % 3 = 0 THEN ')' ELSE ', (' || i % 90 + 1 || ' 1, ' || i % 90 + 1 || ' 2, ' || i % 90 + 2 || ' 2, ' || i % 90 + 2 || ' 1, ' || i % 90 + 1 || ' 1))' END
+       END AS polygon
+FROM generate_series(1, 5000) i;
+
+statement ok
+CREATE TABLE shapes AS
+SELECT id, line, polygon, point, line::LINESTRING_2D AS line_2d, polygon::POLYGON_2D AS polygon_2d, point::POINT_2D AS point_2d,
+       ST_Extent(polygon) AS box_2d, ST_Extent_Approx(polygon) AS box_2df
+FROM (SELECT id, line::GEOMETRY AS line, polygon::GEOMETRY AS polygon, CASE WHEN id % 7 <> 0 THEN ST_Point(x + 1, 2) END AS point FROM source) s;
+
+query
+SELECT id, ST_AsText(ST_StartPoint(line_2d)) AS first, ST_AsText(ST_EndPoint(line_2d)) AS last, ST_AsText(ST_PointN(line_2d, 2)) AS second, ST_AsText(ST_PointN(line_2d, -2)) AS last_but_one
+FROM shapes WHERE id % 1000 < 3 ORDER BY id LIMIT 6;
+----
+id	first	last	second	last_but_one
+1	POINT (1 0)	POINT (3 1)	POINT (1 1)	POINT (1 1)
+2	POINT (2 0)	POINT (7 5)	POINT (2 1)	POINT (4 1)
+1000	POINT (10 0)	POINT (15 5)	POINT (10 1)	POINT (12 1)
+1001	NULL	NULL	NULL	NULL
+1002	POINT (12 0)	POINT (17 5)	POINT (12 1)	POINT (14 1)
+2000	POINT (20 0)	POINT (25 5)	POINT (20 1)	POINT (22 1)
+
+query
+SELECT id, ST_AsText(ST_ExteriorRing(polygon_2d)) AS shell, ST_AsText(ST_InteriorRingN(polygon_2d, 1)) AS hole, ST_AsText(ST_InteriorRingN(polygon_2d, 2)) AS no_hole
+FROM shapes WHERE id % 1000 < 3 ORDER BY id LIMIT 5;
+----
+id	shell	hole	no_hole
+1	LINESTRING (1 0, 5 0, 5 4, 1 4, 1 0)	LINESTRING (2 1, 2 2, 3 2, 3 1, 2 1)	NULL
+2	LINESTRING (2 0, 6 0, 6 4, 2 4, 2 0)	LINESTRING (3 1, 3 2, 4 2, 4 1, 3 1)	NULL
+1000	LINESTRING (10 0, 14 0, 14 4, 10 4, 10 0)	LINESTRING (11 1, 11 2, 12 2, 12 1, 11 1)	NULL
+1001	NULL	NULL	NULL
+1002	LINESTRING (12 0, 16 0, 16 4, 12 4, 12 0)	NULL	NULL
+
+query
+SELECT id, ST_AsText(ST_Centroid(box_2d)) AS box, ST_AsText(ST_Centroid(box_2df)) AS float_box, ST_AsText(ST_Centroid(point_2d)) AS point
+FROM shapes WHERE id % 1000 < 3 ORDER BY id LIMIT 5;
+----
+id	box	float_box	point
+1	POINT (3 2)	POINT (3 2)	POINT (2 2)
+2	POINT (4 2)	POINT (4 2)	POINT (3 2)
+1000	POINT (12 2)	POINT (12 2)	POINT (11 2)
+1001	NULL	NULL	NULL
+1002	POINT (14 2)	POINT (14 2)	POINT (13 2)
+
+query
+SELECT id, ST_AsText(ST_RemoveRepeatedPoints(line_2d)) AS exact, ST_AsText(ST_RemoveRepeatedPoints(line_2d, 1.5)) AS within_tolerance, ST_AsText(ST_RemoveRepeatedPoints(line, 1.5)) AS geometry_within_tolerance
+FROM shapes WHERE id % 1000 < 3 ORDER BY id LIMIT 5;
+----
+id	exact	within_tolerance	geometry_within_tolerance
+1	LINESTRING (1 0, 1 1, 3 1)	LINESTRING (1 0, 3 1)	LINESTRING (1 0, 3 1)
+2	LINESTRING (2 0, 2 1, 4 1, 7 5)	LINESTRING (2 0, 4 1, 7 5)	LINESTRING (2 0, 4 1, 7 5)
+1000	LINESTRING (10 0, 10 1, 12 1, 15 5)	LINESTRING (10 0, 12 1, 15 5)	LINESTRING (10 0, 12 1, 15 5)
+1001	NULL	NULL	NULL
+1002	LINESTRING (12 0, 12 1, 14 1, 17 5)	LINESTRING (12 0, 14 1, 17 5)	LINESTRING (12 0, 14 1, 17 5)
+
+query
+SELECT count(*) AS rows, count(line_2d) AS lines,
+       count(*) FILTER (WHERE ST_AsText(line_2d) IS DISTINCT FROM ST_AsText(line)) AS text,
+       count(*) FILTER (WHERE ST_AsText(ST_StartPoint(line_2d)) IS DISTINCT FROM ST_AsText(ST_StartPoint(line))) AS start_point,
+       count(*) FILTER (WHERE ST_AsText(ST_EndPoint(line_2d)) IS DISTINCT FROM ST_AsText(ST_EndPoint(line))) AS end_point,
+       count(*) FILTER (WHERE ST_AsText(ST_PointN(line_2d, (id % 5)::INT)) IS DISTINCT FROM ST_AsText(ST_PointN(line, (id % 5)::INT))) AS point_n,
+       count(*) FILTER (WHERE ST_AsText(ST_Centroid(line_2d)) IS DISTINCT FROM ST_AsText(ST_Centroid(line))) AS centroid,
+       count(*) FILTER (WHERE ST_AsText(ST_FlipCoordinates(line_2d)) IS DISTINCT FROM ST_AsText(ST_FlipCoordinates(line))) AS flipped,
+       count(*) FILTER (WHERE ST_AsText(ST_RemoveRepeatedPoints(line_2d)) IS DISTINCT FROM ST_AsText(ST_RemoveRepeatedPoints(line))) AS without_repeated,
+       count(*) FILTER (WHERE ST_AsText(ST_RemoveRepeatedPoints(line_2d, id % 3)) IS DISTINCT FROM ST_AsText(ST_RemoveRepeatedPoints(line, id % 3))) AS without_close
+FROM shapes WHERE id % 3 = 1;
+----
+rows	lines	text	start_point	end_point	point_n	centroid	flipped	without_repeated	without_close
+1667	1429	0	0	0	0	0	0	0	0
+
+query
+SELECT count(*) AS rows, count(polygon_2d) AS polygons,
+       count(*) FILTER (WHERE ST_AsText(polygon_2d) IS DISTINCT FROM ST_AsText(polygon)) AS text,
+       count(*) FILTER (WHERE ST_AsText(ST_ExteriorRing(polygon_2d)) IS DISTINCT FROM ST_AsText(ST_ExteriorRing(polygon))) AS exterior_ring,
+       count(*) FILTER (WHERE ST_AsText(ST_InteriorRingN(polygon_2d, id % 3)) IS DISTINCT FROM ST_AsText(ST_InteriorRingN(polygon, id % 3))) AS interior_ring_n,
+       count(*) FILTER (WHERE ST_AsText(ST_Centroid(polygon_2d)) IS DISTINCT FROM ST_AsText(ST_Centroid(polygon))) AS centroid,
+       count(*) FILTER (WHERE ST_AsText(ST_FlipCoordinates(polygon_2d)) IS DISTINCT FROM ST_AsText(ST_FlipCoordinates(polygon))) AS flipped
+FROM shapes WHERE id % 3 = 1;
+----
+rows	polygons	text	exterior_ring	interior_ring_n	centroid	flipped
+1667	1429	0	0	0	0	0
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE ST_Length(line_2d) IS DISTINCT FROM ST_Length(line)) AS length,
+       count(*) FILTER (WHERE ST_Area(polygon_2d) IS DISTINCT FROM ST_Area(polygon)) AS area,
+       count(*) FILTER (WHERE ST_Perimeter(polygon_2d) IS DISTINCT FROM ST_Perimeter(polygon)) AS perimeter,
+       count(*) FILTER (WHERE ST_Length_Spheroid(line_2d) IS DISTINCT FROM ST_Length_Spheroid(line)) AS length_spheroid,
+       count(*) FILTER (WHERE ST_Area_Spheroid(polygon_2d) IS DISTINCT FROM ST_Area_Spheroid(polygon)) AS area_spheroid,
+       count(*) FILTER (WHERE ST_Perimeter_Spheroid(polygon_2d) IS DISTINCT FROM ST_Perimeter_Spheroid(polygon)) AS perimeter_spheroid,
+       count(*) FILTER (WHERE ST_NPoints(line_2d) IS DISTINCT FROM ST_NPoints(line) OR ST_NPoints(polygon_2d) IS DISTINCT FROM ST_NPoints(polygon) OR ST_NPoints(point_2d) IS DISTINCT FROM ST_NPoints(point)) AS points,
+       count(*) FILTER (WHERE ST_NumInteriorRings(polygon_2d) IS DISTINCT FROM ST_NumInteriorRings(polygon)) AS holes,
+       count(*) FILTER (WHERE ST_IsEmpty(line_2d) IS DISTINCT FROM ST_IsEmpty(line) OR ST_IsEmpty(polygon_2d) IS DISTINCT FROM ST_IsEmpty(polygon)) AS empty
+FROM shapes WHERE id % 3 = 1;
+----
+rows	length	area	perimeter	length_spheroid	area_spheroid	perimeter_spheroid	points	holes	empty
+1667	0	0	0	0	0	0	0	0	0
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE (ST_XMin(line_2d), ST_XMax(line_2d), ST_YMin(line_2d), ST_YMax(line_2d)) IS DISTINCT FROM (ST_XMin(line), ST_XMax(line), ST_YMin(line), ST_YMax(line))) AS lines,
+       count(*) FILTER (WHERE (ST_XMin(polygon_2d), ST_XMax(polygon_2d), ST_YMin(polygon_2d), ST_YMax(polygon_2d)) IS DISTINCT FROM (ST_XMin(polygon), ST_XMax(polygon), ST_YMin(polygon), ST_YMax(polygon))) AS polygons,
+       count(*) FILTER (WHERE (ST_XMin(point_2d), ST_XMax(point_2d), ST_YMin(point_2d), ST_YMax(point_2d)) IS DISTINCT FROM (ST_X(point), ST_X(point), ST_Y(point), ST_Y(point))) AS points,
+       count(*) FILTER (WHERE (ST_XMin(box_2d), ST_XMax(box_2d), ST_YMin(box_2d), ST_YMax(box_2d)) IS DISTINCT FROM (ST_XMin(polygon), ST_XMax(polygon), ST_YMin(polygon), ST_YMax(polygon))) AS boxes,
+       count(*) FILTER (WHERE (ST_XMin(box_2df), ST_XMax(box_2df), ST_YMin(box_2df), ST_YMax(box_2df)) IS DISTINCT FROM (ST_XMin(polygon), ST_XMax(polygon), ST_YMin(polygon), ST_YMax(polygon))) AS float_boxes
+FROM shapes WHERE id % 3 = 1;
+----
+rows	lines	polygons	points	boxes	float_boxes
+1667	0	0	0	0	0
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE ST_Distance(point_2d, line_2d) IS DISTINCT FROM ST_Distance(point, line) OR ST_Distance(line_2d, point_2d) IS DISTINCT FROM ST_Distance(line, point)) AS point_to_line,
+       count(*) FILTER (WHERE ST_Distance(point_2d, ST_EndPoint(line_2d)) IS DISTINCT FROM ST_Distance(point, ST_EndPoint(line))) AS point_to_point,
+       count(*) FILTER (WHERE ST_Distance_Sphere(point_2d, ST_EndPoint(line_2d)) IS DISTINCT FROM ST_Distance_Sphere(point, ST_EndPoint(line))) AS on_the_sphere,
+       count(*) FILTER (WHERE ST_Azimuth(point_2d, ST_EndPoint(line_2d)) IS DISTINCT FROM ST_Azimuth(point, ST_EndPoint(line))) AS azimuth,
+       count(*) FILTER (WHERE ST_Within(point_2d, polygon_2d) IS DISTINCT FROM ST_Within(point, polygon) OR ST_Contains(polygon_2d, point_2d) IS DISTINCT FROM ST_Contains(polygon, point)) AS containment
+FROM shapes WHERE id % 3 = 1;
+----
+rows	point_to_line	point_to_point	on_the_sphere	azimuth	containment
+1667	0	0	0	0	0
+
+query
+SELECT ST_GeometryType(point_2d) AS point, ST_GeometryType(line_2d) AS line, ST_GeometryType(polygon_2d) AS polygon,
+       ST_FlipCoordinates(point_2d) AS flipped_point, ST_FlipCoordinates(line_2d) AS flipped_line, ST_FlipCoordinates(polygon_2d) AS flipped_polygon, ST_FlipCoordinates(box_2d) AS flipped_box,
+       ST_Azimuth(point_2d, ST_Point2D(1, 1)) AS azimuth, ST_Distance(point_2d, ST_Point2D(1, 1)) AS distance, ST_Within(point_2d, 'POLYGON((0 0, 1 0, 1 1, 0 0))'::GEOMETRY::POLYGON_2D) AS within
+FROM shapes WHERE id % 1000 = 1 AND id > 1000 ORDER BY id LIMIT 1;
+----
+point	line	polygon	flipped_point	flipped_line	flipped_polygon	flipped_box	azimuth	distance	within
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT ST_Length(line) AS length, ST_AsText(ST_Centroid(line)) AS centroid, ST_Distance(line, ST_Point2D(3, 4)) AS line_to_point, ST_Distance(ST_Point2D(3, 4), line) AS point_to_line, ST_NPoints(line) AS points, ST_Length_Spheroid(line) AS spheroid
+FROM (VALUES (1, 'LINESTRING EMPTY'::GEOMETRY::LINESTRING_2D), (2, 'LINESTRING(0 0)'::GEOMETRY::LINESTRING_2D)) t(id, line) ORDER BY id;
+----
+length	centroid	line_to_point	point_to_line	points	spheroid
+0	POINT EMPTY	0	0	0	0
+0	POINT EMPTY	5	5	1	0
+
+query
+SELECT ST_Distance(ST_Point2D(0, 0), 'LINESTRING(0 0, 0.0000008 0)'::GEOMETRY::LINESTRING_2D) AS shorter_than_a_micrometre,
+       ST_Distance(ST_Point2D(1, 0), 'LINESTRING(0 0, 0.0000008 0)'::GEOMETRY::LINESTRING_2D) = ST_Distance('POINT(1 0)'::GEOMETRY, 'LINESTRING(0 0, 0.0000008 0)'::GEOMETRY) AS same_as_geometry;
+----
+shorter_than_a_micrometre	same_as_geometry
+0	t
+
+query
+SELECT ST_Within(ST_Point2D(1, 2), polygon) AS on_the_shell, ST_Contains(polygon, ST_Point2D(1.75, 1.5)) AS on_a_hole, ST_Contains(polygon, ST_Point2D(1.9, 1.7)) AS in_a_hole, ST_Contains(polygon, ST_Point2D(2, 3)) AS inside, ST_Contains(polygon, ST_Point2D(4, 3)) AS outside
+FROM (SELECT 'POLYGON((1 1, 3 1, 3 4, 1 4, 1 1), (1.5 1.5, 2 1.5, 2 2, 1.5 1.5))'::GEOMETRY::POLYGON_2D AS polygon) t;
+----
+on_the_shell	on_a_hole	in_a_hole	inside	outside
+f	f	f	t	f
+
+query
+SELECT ST_AsText(ST_Centroid('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (1 1, 3 1, 3 3, 1 3, 1 1))'::GEOMETRY::POLYGON_2D)) AS hole_with_the_shell,
+       ST_AsText(ST_Centroid('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (1 1, 1 3, 3 3, 3 1, 1 1))'::GEOMETRY::POLYGON_2D)) AS hole_against_the_shell;
+----
+hole_with_the_shell	hole_against_the_shell
+POINT (5.125 5.125)	POINT (5.125 5.125)
+
+query
+SELECT ST_AsText(ST_Centroid('POLYGON((37.6173 55.7558, 37.6175 55.7558, 37.6175 55.7559, 37.6173 55.7559, 37.6173 55.7558))'::GEOMETRY::POLYGON_2D)) AS building_in_degrees,
+       ST_Area('POLYGON((500000.5 4649776.2, 500001.5 4649776.2, 500001.5 4649777.2, 500000.5 4649777.2, 500000.5 4649776.2))'::GEOMETRY::POLYGON_2D) AS square_metre_in_utm;
+----
+building_in_degrees	square_metre_in_utm
+POINT (37.617399999999996 55.755849999999995)	1
+
+statement ok
+CREATE TABLE lists AS
+SELECT i AS id, [{'x': i, 'y': 0}, {'x': i, 'y': 1}, {'x': i + 2, 'y': 1}, {'x': i, 'y': 0}]::STRUCT(x DOUBLE, y DOUBLE)[] AS vertices FROM generate_series(1, 6) i;
+
+query
+SELECT id, ST_AsText(vertices::LINESTRING_2D) AS line, ST_Length(vertices::LINESTRING_2D) AS length, ST_AsText(vertices[2:3]::LINESTRING_2D) AS slice, ST_Length(vertices[2:3]::LINESTRING_2D) AS slice_length,
+       ST_Length(list_filter(vertices, lambda v: v.y = 1)::LINESTRING_2D) AS filtered_length, ST_Area([vertices]::POLYGON_2D) AS area
+FROM lists WHERE id % 2 = 0 ORDER BY id LIMIT 2;
+----
+id	line	length	slice	slice_length	filtered_length	area
+2	LINESTRING (2 0, 2 1, 4 1, 2 0)	5.23606797749979	LINESTRING (2 1, 4 1)	2	2	1
+4	LINESTRING (4 0, 4 1, 6 1, 4 0)	5.23606797749979	LINESTRING (4 1, 6 1)	2	2	1
+
+query
+SELECT id, ST_Area([NULL, vertices]::POLYGON_2D) AS null_ring, ST_AsText([vertices, NULL]::POLYGON_2D) AS null_ring_text, ST_Length(list_append(vertices, NULL)::LINESTRING_2D) AS null_vertex,
+       ST_Length(list_append(vertices, {'x': 1, 'y': NULL})::LINESTRING_2D) AS null_coordinate, ST_Length(NULL::LINESTRING_2D) AS null_line
+FROM lists WHERE id % 2 = 0 ORDER BY id LIMIT 2;
+----
+id	null_ring	null_ring_text	null_vertex	null_coordinate	null_line
+2	NULL	NULL	NULL	NULL	NULL
+4	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT ST_FlipCoordinates(point) AS flipped, ST_Azimuth(point, ST_Point2D(1, 1)) AS azimuth, ST_Distance(ST_Point2D(1, 1), point) AS distance, ST_AsText(point) AS text, point::GEOMETRY AS geometry
+FROM (SELECT ST_Point2D(NULL, 3) AS point) t;
+----
+flipped	azimuth	distance	text	geometry
+NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT ST_Area(polygon) AS area, ST_Perimeter(polygon) AS perimeter, ST_AsText(ST_Centroid(polygon)) AS centroid, ST_Area_Spheroid(polygon) AS area_spheroid, ST_Perimeter_Spheroid(polygon) AS perimeter_spheroid, ST_Contains(polygon, ST_Point2D(0, 0)) AS contains
+FROM (VALUES (1, []::STRUCT(x DOUBLE, y DOUBLE)[][]::POLYGON_2D), (2, [[]]::STRUCT(x DOUBLE, y DOUBLE)[][]::POLYGON_2D)) t(id, polygon) ORDER BY id;
+----
+area	perimeter	centroid	area_spheroid	perimeter_spheroid	contains
+0	0	POINT EMPTY	0	0	f
+0	0	POINT EMPTY	0	0	f

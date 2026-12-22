@@ -148,6 +148,25 @@ SELECT count(*) FROM a JOIN (b JOIN c USING (i)) AS j TABLESAMPLE 100% ON a.i = 
 count
 1
 
+# a job is stored as its body prints, and a sampled join prints as a sampled subquery
+statement ok
+CREATE TABLE sampled(i INTEGER);
+
+statement ok
+CREATE JOB sampled_join AFTER 1 HOUR SUSPENDED AS INSERT INTO sampled SELECT i FROM (a JOIN b USING (i)) TABLESAMPLE 100% WHERE i > 1;
+
+statement ok
+EXECUTE JOB sampled_join;
+
+query
+SELECT i FROM sampled;
+----
+i
+2
+
+statement ok
+DROP JOB sampled_join;
+
 # several levels, to the right and to the left
 query
 SELECT a.v, b.v, c.v, d.v FROM a JOIN (b JOIN (c JOIN d ON c.i = d.i) ON b.i = c.i) ON a.i = b.i ORDER BY ALL;

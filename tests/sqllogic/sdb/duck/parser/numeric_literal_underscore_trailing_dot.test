@@ -41,7 +41,7 @@ _a	__0	_
 query
 SELECT 1e, .5E, 2ee5, 1e5, 1.e+5, 1_0e-1_0, 1e
 ----
-e	E	ee5	?column?	?column?	?column?	e
+e	e	ee5	?column?	?column?	?column?	e
 1	0.5	2	100000	100000	1e-09	1
 
 

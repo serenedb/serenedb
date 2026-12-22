@@ -46,6 +46,18 @@ SELECT 1 AS E'col\x41';
 colA
 1
 
+query
+SELECT struct_extract({E'\x61b': 1}, 'ab') AS struct_key;
+----
+struct_key
+1
+
+query
+WITH E'\x63te' AS (SELECT 1 AS a, 2 AS b) SELECT * EXCLUDE (E'\x61') FROM cte;
+----
+b
+2
+
 statement ok
 ALTER TABLE esc_t RENAME TO E'esc_\x75';
 

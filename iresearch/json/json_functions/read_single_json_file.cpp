@@ -150,6 +150,7 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(Cl
 	auto result = std::make_unique<ReadSingleJSONFileGlobalState>();
 	JsonScanColumns gstate;
 	gstate.transform_options = json_data.transform_options;
+	gstate.key_columns.assign(json_data.key_names.size(), DConstants::INVALID_INDEX);
 
 	auto &file_input = TableFunctionFileInitInput::Get(input);
 	for (idx_t col_idx = 0; col_idx < input.column_indexes.size(); col_idx++) {
@@ -162,6 +163,7 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(Cl
 			}
 			continue;
 		}
+		gstate.key_columns[col_id] = gstate.names.size();
 		gstate.names.push_back(json_data.key_names[col_id]);
 		gstate.types.push_back(json_data.types[col_id]);
 		gstate.column_ids.push_back(col_idx);

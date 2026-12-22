@@ -552,7 +552,12 @@ void JsonScanGlobal::PlanDirect() {
 			has_properties = has_properties || feature.from_properties;
 		} else {
 			key_names[i] = columns.names[i];
-			keys.Add(columns.names[i], i);
+		}
+	}
+	if (!features) {
+		D_ASSERT(columns.key_columns.size() == bind.key_names.size());
+		for (idx_t i = 0; i < columns.key_columns.size(); i++) {
+			keys.Add(bind.key_names[i], columns.key_columns[i]);
 		}
 	}
 	walked.assign(column_count, false);

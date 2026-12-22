@@ -95,11 +95,17 @@ statement ok
 VACUUM (COMPACT_TABLE) siw;
 
 query
-SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced, count(DISTINCT rowid >> 32) AS segments, count(*) FILTER (WHERE v = 'patched') AS patched
-FROM (SELECT id, v, rowid, lag(id) OVER (ORDER BY rowid) AS prev FROM siw);
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced, count(*) FILTER (WHERE v = 'patched') AS patched
+FROM (SELECT id, v, lag(id) OVER (ORDER BY rowid) AS prev FROM siw);
 ----
-n	misplaced	segments	patched
-1028580	0	3	1029
+n	misplaced	patched
+1028580	0	1029
+
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('siw') WHERE column_name = 'id';
+----
+segments
+3
 
 statement ok
 RESET sdb_compact_target_segments;
@@ -123,14 +129,142 @@ statement ok
 VACUUM (COMPACT_TABLE) siw;
 
 query
-SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced, max(rowid) AS last
-FROM (SELECT id, rowid, lag(id) OVER (ORDER BY rowid) AS prev FROM siw WHERE id < 1200010);
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM siw WHERE id < 1200010);
 ----
-n	misplaced	last
-1028580	0	1028579
+n	misplaced
+1028580	0
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER () AS prev FROM siw WHERE id < 1200010);
+----
+n	misplaced
+1028580	0
+
+# Many small statements make the segments and the row groups they make without the
+# option: a run of rows doesn't start a row group of its own.
+
+foreach option,table true,siw_small false,siw_small_unordered
+
+statement ok
+SET SESSION preserve_insertion_order = ${option};
+
+statement ok
+CREATE TABLE ${table} (id BIGINT) WITH (compaction_interval = 0);
+
+loop flushed 0 6
+
+loop part 0 50
+
+statement ok
+INSERT INTO ${table} SELECT i FROM range((${flushed} * 50 + ${part}) * 1000, (${flushed} * 50 + ${part} + 1) * 1000) t(i);
+
+endloop
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table};
+
+endloop
+
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('${table}') WHERE column_name = 'id';
+----
+segments
+6
+
+statement ok
+VACUUM (COMPACT_TABLE) ${table};
+
+query
+SELECT start, count FROM pragma_storage_info('${table}') WHERE column_name = 'id' ORDER BY start;
+----
+start	count
+0	122880
+122880	122880
+245760	54240
+
+endloop
 
 statement ok
 SET SESSION preserve_insertion_order = true;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE rowid <> id) AS misplaced FROM siw_small;
+----
+n	misplaced
+300000	0
+
+# A merge drops deleted rows. The rows around them move together where nothing lies
+# between them, and stay apart where a segment the merge didn't take does.
+
+statement ok
+SET threads = 1;
+
+foreach table siw_joined siw_apart
+
+statement ok
+CREATE TABLE ${table} (id BIGINT) WITH (compaction_interval = 0);
+
+foreach first,last 0,1000 1000,301000 301000,302000
+
+statement ok
+INSERT INTO ${table} SELECT i FROM range(${first}, ${last}) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table};
+
+endloop
+
+statement ok
+DELETE FROM ${table} WHERE id BETWEEN 500 AND 1499 OR id BETWEEN 300500 AND 301499;
+
+endloop
+
+statement ok
+SET threads = 8;
+
+statement ok
+VACUUM (COMPACT_TABLE) siw_joined;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE rowid <> place) AS misplaced
+FROM (SELECT rowid, row_number() OVER (ORDER BY id) - 1 AS place FROM siw_joined);
+----
+n	misplaced
+300000	0
+
+statement ok
+SET sdb_compact_target_segments = 2;
+
+statement ok
+VACUUM (COMPACT_TABLE) siw_apart;
+
+statement ok
+RESET sdb_compact_target_segments;
+
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('siw_apart') WHERE column_name = 'id';
+----
+segments
+2
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced, count(*) FILTER (WHERE number <= prev_number) AS falling
+FROM (SELECT id, rowid AS number, lag(id) OVER () AS prev, lag(rowid) OVER () AS prev_number FROM siw_apart);
+----
+n	misplaced	falling
+300000	0	0
+
+statement ok
+VACUUM (COMPACT_TABLE) siw_apart;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER () AS prev FROM siw_apart);
+----
+n	misplaced
+300000	0
 
 # An index build rewrites every segment, and a search through the index returns
 # its rows in the order of the table too.
@@ -210,6 +344,18 @@ FROM (SELECT id, v, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_pieces);
 ----
 n	misplaced	wrong
 2000000	0	0
+
+# The first batch is finished last.
+
+statement ok
+CREATE TABLE siw_late WITH (compaction_interval = 0) AS
+SELECT CASE WHEN i = 0 THEN coalesce(length(pg_sleep(1)::TEXT), 0) ELSE i END AS id FROM range(3000000) t(i);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE rowid <> id) AS misplaced FROM siw_late;
+----
+n	misplaced
+3000000	0
 
 # Batches of every size: one that outgrows the memory of a segment, whole row
 # groups, a third of a row group, and a hundred rows. Their columns hold short
@@ -365,6 +511,21 @@ n	misplaced
 
 statement ok
 DROP TABLE siw;
+
+statement ok
+DROP TABLE siw_small;
+
+statement ok
+DROP TABLE siw_small_unordered;
+
+statement ok
+DROP TABLE siw_joined;
+
+statement ok
+DROP TABLE siw_apart;
+
+statement ok
+DROP TABLE siw_late;
 
 statement ok
 DROP TABLE siw_indexed;

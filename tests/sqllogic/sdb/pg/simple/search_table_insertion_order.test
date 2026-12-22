@@ -1,6 +1,6 @@
-# With preserve_insertion_order on, a table filled on many threads holds its rows
-# in the order of their source, rowid rises with them, and every read without
-# ORDER BY gives them back in that order.
+# With preserve_insertion_order on, a table filled on many threads keeps its rows
+# in the order of their source, rowid and row_number() count them in it, and every
+# read without ORDER BY gives them back in that order.
 
 control substitution on
 
@@ -14,11 +14,24 @@ statement ok
 CREATE TABLE sio AS SELECT i FROM range(3000000) t(i);
 
 query
-SELECT count(*) AS n, count(*) FILTER (WHERE prev >= i) AS misplaced
-FROM (SELECT i, lag(i) OVER (ORDER BY rowid) AS prev FROM sio);
+SELECT count(*) AS n, count(*) FILTER (WHERE rowid <> i) AS misplaced FROM sio;
 ----
 n	misplaced
 3000000	0
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE number <> i + 1) AS misnumbered
+FROM (SELECT i, row_number() OVER () AS number FROM sio);
+----
+n	misnumbered
+3000000	0
+
+query
+SELECT i, number FROM (SELECT i, row_number() OVER () AS number FROM sio) ORDER BY i DESC LIMIT 2;
+----
+i	number
+2999999	3000000
+2999998	2999999
 
 query
 SELECT count(*) AS n, count(*) FILTER (WHERE prev >= i) AS misplaced
@@ -117,6 +130,51 @@ COPY_TO_FILE FORMAT: PARQUET
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Both tables of a POSITIONAL JOIN give their rows in order.
+
+statement ok
+CREATE TABLE sio_squares AS SELECT i, i * i AS square FROM range(3000000) t(i);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE a.i <> b.i) AS mismatched FROM sio a POSITIONAL JOIN sio_squares b;
+----
+n	mismatched
+3000000	0
+
+# Deleted rows leave no holes in the numbers of row_number(), and what a DELETE
+# returns as rowid is what a SELECT reads.
+
+query
+SELECT i, rowid FROM sio_squares WHERE i IN (5, 1234567) ORDER BY i;
+----
+i	rowid
+5	5
+1234567	1234567
+
+query ?? rowsort
+DELETE FROM sio_squares WHERE i IN (5, 1234567) RETURNING i, rowid;
+----
+i	rowid
+1234567	1234567
+5	5
+
+statement ok
+DELETE FROM sio_squares WHERE i % 3 = 0;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE number <> place) AS misnumbered
+FROM (SELECT row_number() OVER () AS number, i - i / 3 - CASE WHEN i > 5 THEN 1 ELSE 0 END - CASE WHEN i > 1234567 THEN 1 ELSE 0 END AS place FROM sio_squares);
+----
+n	misnumbered
+1999998	0
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= i) AS misplaced
+FROM (SELECT i, lag(i) OVER () AS prev FROM sio_squares);
+----
+n	misplaced
+1999998	0
+
 # From another table, through a filter that keeps one row in a thousand of most
 # batches and every row of the last ones.
 
@@ -190,6 +248,9 @@ endloop
 
 statement ok
 DROP TABLE sio;
+
+statement ok
+DROP TABLE sio_squares;
 
 statement ok
 DROP TABLE sio_filtered;

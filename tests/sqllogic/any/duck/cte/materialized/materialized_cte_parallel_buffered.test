@@ -85,8 +85,8 @@ SELECT count(*), min(i), max(i) FROM cte_parallel_nested;
 
 query
 SELECT count(*)
-FROM (SELECT i, row_number() OVER (ORDER BY rowid) - 1 AS pos FROM cte_parallel_nested)
-WHERE i != pos;
+FROM cte_parallel_nested
+WHERE i != rowid;
 ----
 0
 
@@ -119,8 +119,10 @@ SELECT i FROM t;
 
 query
 SELECT count(*)
-FROM (SELECT i, lag(i) OVER (ORDER BY rowid) AS previous FROM cte_parallel_sparse)
-WHERE i <= previous;
+FROM cte_parallel_sparse current_row
+JOIN cte_parallel_sparse previous_row
+	ON current_row.rowid = previous_row.rowid + 1
+WHERE current_row.i <= previous_row.i;
 ----
 0
 

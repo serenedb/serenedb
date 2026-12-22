@@ -184,11 +184,17 @@ statement ok
 VACUUM (COMPACT_TABLE) sir;
 
 query
-SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced, count(DISTINCT rowid >> 32) AS segments
-FROM (SELECT id, rowid, lag(id) OVER (ORDER BY rowid) AS prev FROM sir);
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('sir') WHERE column_name = 'id';
 ----
-n	misplaced	segments
-685723	0	2
+segments
+2
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM sir);
+----
+n	misplaced
+685723	0
 
 statement ok
 SET sdb_faults = 'crash_on_packet';
@@ -197,13 +203,13 @@ statement error connection closed
 SELECT 1;
 
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced, count(DISTINCT rowid >> 32) AS segments
-FROM (SELECT id, rowid, lag(id) OVER (ORDER BY rowid) AS prev FROM sir);
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM sir);
 ----
-n	misplaced	segments
-685723	0	2
+n	misplaced
+685723	0
 
-# Background merges of segments whose sizes invite others than the neighbours.
+# Background merges take segments of one size, not neighbours.
 
 statement ok
 SET preserve_insertion_order = true;
@@ -222,7 +228,7 @@ VACUUM (FLUSH_TABLE) sir_merged;
 endloop
 
 query
-SELECT count(DISTINCT rowid >> 32) AS segments FROM sir_merged;
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('sir_merged') WHERE column_name = 'id';
 ----
 segments
 8
@@ -231,7 +237,7 @@ statement ok
 ALTER TABLE sir_merged SET (compaction_interval = 10);
 
 query ok retry 40 backoff 250ms
-SELECT count(DISTINCT rowid >> 32) AS segments FROM sir_merged;
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('sir_merged') WHERE column_name = 'id';
 ----
 segments
 1

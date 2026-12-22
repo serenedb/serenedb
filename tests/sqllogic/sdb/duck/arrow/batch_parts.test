@@ -30,9 +30,9 @@ statement ok
 CREATE TABLE t AS FROM read_arrow('${__TEST_DIR__}/one_batch.arrow');
 
 query
-SELECT count(*), count(*) FILTER (WHERE i != pos), sum(i), count(s), count(*) FILTER (WHERE s != md5(i::VARCHAR)),
+SELECT count(*), count(*) FILTER (WHERE i != rowid), sum(i), count(s), count(*) FILTER (WHERE s != md5(i::VARCHAR)),
        sum(l[2]), count(*) FILTER (WHERE st.a != i OR st.b != i::VARCHAR)
-FROM (SELECT *, row_number() OVER (ORDER BY rowid) - 1 AS pos FROM t);
+FROM t;
 ----
 400000	0	79999800000	320000	0	80000200000	0
 

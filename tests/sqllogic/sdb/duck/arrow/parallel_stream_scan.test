@@ -26,7 +26,7 @@ statement ok
 CREATE TABLE t AS FROM read_arrow('${__TEST_DIR__}/claims.arrows');
 
 query
-SELECT count(*), count(*) FILTER (WHERE i != pos), sum(i) FROM (SELECT i, row_number() OVER (ORDER BY rowid) - 1 AS pos FROM t);
+SELECT count(*), count(*) FILTER (WHERE i != rowid), sum(i) FROM t;
 ----
 300000	0	44999850000
 

@@ -50,8 +50,8 @@ SELECT count(*), min(i), max(i) FROM cte_parallel_copy;
 
 query
 SELECT count(*)
-FROM (SELECT i, row_number() OVER (ORDER BY rowid) - 1 AS pos FROM cte_parallel_copy)
-WHERE i != pos;
+FROM cte_parallel_copy
+WHERE i != rowid;
 ----
 0
 

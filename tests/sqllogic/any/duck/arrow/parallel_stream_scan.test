@@ -28,7 +28,7 @@ statement ok
 CREATE TABLE z AS FROM read_arrow('${__TEST_DIR__}/claims_zstd.arrows');
 
 query
-SELECT count(*), count(*) FILTER (WHERE i != pos), sum(i), max(s) FROM (SELECT i, s, row_number() OVER (ORDER BY rowid) - 1 AS pos FROM z);
+SELECT count(*), count(*) FILTER (WHERE i != rowid), sum(i), max(s) FROM z;
 ----
 300000	0	44999850000	fffffe98d0963d27015c198262d97221
 

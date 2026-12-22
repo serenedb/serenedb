@@ -18,9 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
+
+#if defined(__linux__)
+#include <sys/auxv.h>
+#endif
+
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <initializer_list>
 #include <iresearch/utils/cpu_features.hpp>
 #include <iresearch/utils/simd.hpp>
 #include <limits>
@@ -236,6 +243,31 @@ void CheckJoinFieldsOfEveryWidth(std::mt19937_64& gen) {
   }(std::make_integer_sequence<uint32_t, kWidths>{});
 }
 
+#if defined(__linux__)
+std::vector<long> StartupStack(std::initializer_list<const char*> environment) {
+  std::vector<long> stack{1, reinterpret_cast<long>("test"), 0};
+  for (const char* variable : environment) {
+    stack.push_back(reinterpret_cast<long>(variable));
+  }
+  stack.push_back(0);
+  for (const long type : {AT_PAGESZ, AT_HWCAP, AT_HWCAP2}) {
+    stack.push_back(type);
+    stack.push_back(static_cast<long>(getauxval(type)));
+  }
+  stack.push_back(AT_NULL);
+  stack.push_back(0);
+  return stack;
+}
+
+std::array<uint32_t, 10> Flags(const irs::CpuFeatures& features) {
+  return {
+    features.avx512,        features.avx512_vbmi2, features.avx512_vpopcntdq,
+    features.avx512_bitalg, features.avx512_vnni,  features.dotprod,
+    features.i8mm,          features.sve,          features.sve2,
+    features.sve_bytes};
+}
+#endif
+
 }  // namespace
 
 TEST(simd_test, shifts_every_lane_by_its_own_amount) {
@@ -261,29 +293,55 @@ TEST(simd_test, joins_neighbouring_fields_of_every_width) {
   ASSERT_NO_FATAL_FAILURE(CheckJoinFieldsOfEveryWidth<irs::simd::U32x8>(gen));
 }
 
+#if defined(__linux__)
 TEST(simd_test, baseline_level_turns_off_every_runtime_extension) {
-  setenv("IRS_SIMD_LEVEL", "baseline", 1);
-  const auto features = irs::DetectCpuFeatures();
-  unsetenv("IRS_SIMD_LEVEL");
-  EXPECT_FALSE(features.avx512);
-  EXPECT_FALSE(features.avx512_vbmi2);
-  EXPECT_FALSE(features.avx512_vpopcntdq);
-  EXPECT_FALSE(features.avx512_vnni);
-  EXPECT_FALSE(features.dotprod);
-  EXPECT_FALSE(features.i8mm);
-  EXPECT_FALSE(features.sve);
-  EXPECT_FALSE(features.sve2);
-  EXPECT_EQ(features.sve_bytes, 0);
+  for (const auto& stack :
+       {StartupStack({"IRS_SIMD_LEVEL=baseline"}),
+        StartupStack({"A=1", "IRS_SIMD_LEVEL=baseline", "B="})}) {
+    EXPECT_EQ(Flags(irs::DetectCpuFeatures(stack.data())), Flags({}));
+  }
+}
+
+TEST(simd_test, other_variables_keep_the_runtime_extensions) {
+  const auto detected = Flags(irs::DetectCpuFeatures(StartupStack({}).data()));
+  for (const char* variable :
+       {"IRS_SIMD_LEVEL=", "IRS_SIMD_LEVEL=base", "IRS_SIMD_LEVEL=baseline2",
+        "XIRS_SIMD_LEVEL=baseline", ""}) {
+    EXPECT_EQ(Flags(irs::DetectCpuFeatures(StartupStack({variable}).data())),
+              detected)
+      << variable;
+  }
+#if defined(__x86_64__)
+  __builtin_cpu_init();
+  const bool avx512 =
+    __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512cd") &&
+    __builtin_cpu_supports("avx512vl") && __builtin_cpu_supports("avx512bw") &&
+    __builtin_cpu_supports("avx512dq");
+  EXPECT_EQ(
+    detected,
+    Flags(
+      {.avx512 = avx512,
+       .avx512_vbmi2 = avx512 && __builtin_cpu_supports("avx512vbmi") &&
+                       __builtin_cpu_supports("avx512vbmi2"),
+       .avx512_vpopcntdq = avx512 && __builtin_cpu_supports("avx512vpopcntdq"),
+       .avx512_bitalg = avx512 && __builtin_cpu_supports("avx512bitalg"),
+       .avx512_vnni = avx512 && __builtin_cpu_supports("avx512vnni")}));
+#endif
 }
 
 TEST(simd_test, static_initializers_see_the_detected_features) {
-  const auto features = irs::DetectCpuFeatures();
+  const char* level = std::getenv("IRS_SIMD_LEVEL");
+  const auto variable = absl::StrCat("IRS_SIMD_LEVEL=", level ? level : "");
+  const auto features =
+    irs::DetectCpuFeatures(StartupStack({variable.c_str()}).data());
+  EXPECT_EQ(Flags(irs::gCpuFeatures), Flags(features));
   EXPECT_EQ(
     tests::FeaturesAtStaticInit(),
     (std::array{features.avx512, features.avx512_vbmi2,
                 features.avx512_vpopcntdq, features.avx512_vnni,
                 features.dotprod, features.i8mm, features.sve, features.sve2}));
 }
+#endif
 
 TEST(simd_test, mul_add_pairs_sums_adjacent_products) {
   std::mt19937 gen{1};

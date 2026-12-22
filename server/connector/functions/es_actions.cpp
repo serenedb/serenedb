@@ -67,8 +67,7 @@ struct EsActionsState final : duckdb::GlobalTableFunctionState {
     state->starts.resize(items.size());
     EsWriteGroups groups{items};
     while (auto* group = groups.Next()) {
-      const auto parts = {&group->inserts.items, &group->creates.items,
-                          &group->deletes};
+      const auto parts = group->Parts();
       const auto* first = items.data() + items.size();
       for (const auto* part : parts) {
         if (!part->empty() && part->front() < first) {
@@ -185,8 +184,8 @@ bool EsWriteGroup::AddId(EsWriteItem& item, size_t capacity) {
       return false;
     }
     ids.reserve(std::max(capacity, inserts.items.size() + creates.items.size() +
-                                     deletes.size() + 1));
-    for (const auto* part : {&inserts.items, &creates.items, &deletes}) {
+                                     deletes.size() + updates.size() + 1));
+    for (const auto* part : Parts()) {
       for (auto* previous : *part) {
         if (!previous->generated) {
           ids.emplace(previous->id, previous);
@@ -207,6 +206,7 @@ EsWriteGroup* EsWriteGroups::Next() {
       part->bytes = 0;
     }
     _full->deletes.clear();
+    _full->updates.clear();
     _full->ids.clear();
     _full->last_id = {};
   }
@@ -234,6 +234,8 @@ EsWriteGroup* EsWriteGroups::Next() {
     }
     if (item.action == EsAction::Delete) {
       group.deletes.push_back(&item);
+    } else if (item.action == EsAction::Update) {
+      group.updates.push_back(&item);
     } else {
       auto& part =
         item.action == EsAction::Create ? group.creates : group.inserts;

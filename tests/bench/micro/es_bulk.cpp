@@ -33,6 +33,7 @@
 #include <string_view>
 #include <vector>
 
+#include "connector/functions/es_update.h"
 #include "pg/connection_context.h"
 
 namespace {
@@ -152,6 +153,34 @@ void BulkMetadata(benchmark::State& state, Shape shape) {
   bulk.Report(state);
 }
 
+void BulkUpdate(benchmark::State& state, std::string_view request,
+                sdb::connector::EsResult expected) {
+  using namespace sdb::connector;
+  constexpr std::string_view kSource =
+    R"({"title":"SereneDB","year":2024,"info":{"tags":["a","b"],"count":12}})";
+  const auto source =
+    expected == EsResult::Created ? std::nullopt : std::optional{kSource};
+  std::vector<EsWriteItem> items(500);
+  for (auto& item : items) {
+    item.action = EsAction::Update;
+    item.source = request;
+  }
+  for (auto _ : state) {
+    EsUpdateBatch batch{items.size()};
+    for (auto& item : items) {
+      batch.Add(item, source);
+    }
+    const auto input = batch.Input();
+    benchmark::DoNotOptimize(input.bytes);
+    if (input.group.size() != (expected == EsResult::Noop ? 0 : items.size()) ||
+        items.back().result != expected || items.back().error) {
+      state.SkipWithError("Wrong bulk update result");
+      break;
+    }
+  }
+  state.SetItemsProcessed(state.iterations() * items.size());
+}
+
 void BulkDelete(benchmark::State& state, bool list) {
   duckdb::Connection connection{irs::Runtime::Get().Db()};
   std::string sql = "DELETE FROM es.bench_bulk WHERE ";
@@ -230,6 +259,20 @@ void BulkInsert(benchmark::State& state, int first, int step, int count) {
 void InsertThreads(benchmark::Benchmark* bench) {
   bench->Threads(1)->Threads(8)->UseRealTime();
 }
+
+BENCHMARK_CAPTURE(BulkUpdate, changed, R"({"doc":{"year":2026}})",
+                  sdb::connector::EsResult::Updated)
+  ->Apply(InsertThreads);
+BENCHMARK_CAPTURE(BulkUpdate, nested, R"({"doc":{"info":{"count":13}}})",
+                  sdb::connector::EsResult::Updated)
+  ->Apply(InsertThreads);
+BENCHMARK_CAPTURE(BulkUpdate, noop, R"({"doc":{"year":2024}})",
+                  sdb::connector::EsResult::Noop)
+  ->Apply(InsertThreads);
+BENCHMARK_CAPTURE(BulkUpdate, upsert,
+                  R"({"doc":{"year":2026},"doc_as_upsert":true})",
+                  sdb::connector::EsResult::Created)
+  ->Apply(InsertThreads);
 
 BENCHMARK_CAPTURE(BulkInsert, disjoint, 200000, 2, 500)->Apply(InsertThreads);
 BENCHMARK_CAPTURE(BulkInsert, overlapping, 100001, 2, 500)

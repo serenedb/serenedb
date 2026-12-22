@@ -232,9 +232,12 @@ class HttpSession final : public StreamTransport<HttpSession>,
   }
 
   yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunPrepared(
-    duckdb::PreparedStatement& statement) final {
+    duckdb::PreparedStatement& statement, StatementArgs* args) final {
     try {
       KickSend();
+      if (args) {
+        co_return co_await Drive(statement.Submit(*args, MaterializedQuery()));
+      }
       std::vector<duckdb::Value> params;
       co_return co_await Drive(statement.Submit(params, MaterializedQuery()));
     } catch (const std::exception& ex) {

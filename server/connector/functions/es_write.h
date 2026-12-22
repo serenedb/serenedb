@@ -20,9 +20,9 @@
 
 #pragma once
 
+#include <array>
 #include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/main/query_result.hpp>
-#include <iresearch/parser/statement/delete_statement.hpp>
 #include <iresearch/parser/statement/insert_statement.hpp>
 #include <iresearch/planner/expression/bound_parameter_data.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -44,8 +44,13 @@ struct EsWriteGroup {
   EsPendingInserts inserts;
   EsPendingInserts creates;
   std::vector<EsWriteItem*> deletes;
+  std::vector<EsWriteItem*> updates;
   Ids ids;
   std::string_view last_id;
+
+  auto Parts() const {
+    return std::array{&inserts.items, &creates.items, &deletes, &updates};
+  }
 
   bool AddId(EsWriteItem& item, size_t capacity);
 };
@@ -94,8 +99,8 @@ class EsWriter {
   using Args = duckdb::identifier_map_t<duckdb::BoundParameterData>;
   using Query = yaclib::Task<std::unique_ptr<duckdb::QueryResult>>;
 
-  explicit EsWriter(duckdb::ClientContext& context, bool retry)
-    : _context{context}, _retry{retry} {}
+  explicit EsWriter(duckdb::ClientContext& context, bool standalone)
+    : _context{context}, _standalone{standalone} {}
   virtual ~EsWriter() = default;
 
   yaclib::Task<> ApplyBulk(std::string_view index,
@@ -106,15 +111,16 @@ class EsWriter {
 
  private:
   virtual Query ExecuteInsert(EsInsert insert, const EsBulkInput& input) = 0;
-  virtual Query ExecuteDelete(
-    std::unique_ptr<duckdb::DeleteStatement> statement, Args* args) = 0;
+  virtual Query Execute(std::unique_ptr<duckdb::SQLStatement> statement,
+                        Args* args, std::string_view cache_key = {}) = 0;
   using Group = std::span<EsWriteItem*>;
   yaclib::Task<> ApplyInserts(Group items, EsWriteGroup::Ids& pending,
                               const char* limit, size_t bytes);
   yaclib::Task<> ApplyDeletes(Group items, EsWriteGroup::Ids& pending);
+  yaclib::Task<> ApplyUpdates(Group items, EsWriteGroup::Ids& pending);
 
   duckdb::ClientContext& _context;
-  bool _retry;
+  bool _standalone;
 };
 
 void ApplyEsWrites(duckdb::ClientContext& context,

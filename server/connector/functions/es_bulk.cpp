@@ -44,6 +44,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/shared.hpp>
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -448,7 +449,7 @@ std::string_view ReadActionString(duckdb::ArenaAllocator* arena,
 
 std::string_view ParseAction(duckdb::ArenaAllocator* arena, EsWriteItem& item,
                              utils::JsonParser& json, std::string_view before,
-                             bool http) {
+                             bool mutations) {
   std::string_view id_token;
   simdjson::ondemand::object object;
   if (json.Document().get_object().get(object) != simdjson::SUCCESS) {
@@ -463,14 +464,18 @@ std::string_view ParseAction(duckdb::ArenaAllocator* arena, EsWriteItem& item,
     seen = true;
     if (key == "create") {
       item.action = EsAction::Create;
-    } else if (http && key == "delete") {
+    } else if (mutations && key == "delete") {
       item.action = EsAction::Delete;
+    } else if (mutations && key == "update") {
+      item.action = EsAction::Update;
     } else if (key != "index") {
       ThrowMalformedAction(
-        before, absl::StrCat(
-                  http ? "expected one of [create, delete, index] but found ["
-                       : "expected one of [create, index] but found [",
-                  key, "]"));
+        before,
+        absl::StrCat(
+          mutations
+            ? "expected one of [create, delete, index, update] but found ["
+            : "expected one of [create, index] but found [",
+          key, "]"));
     }
     simdjson::ondemand::object params;
     if (action.value().get_object().get(params) != simdjson::SUCCESS) {
@@ -484,7 +489,7 @@ std::string_view ParseAction(duckdb::ArenaAllocator* arena, EsWriteItem& item,
         ThrowMalformedAction(before, "malformed parameters");
       }
       if (name == "_id") {
-        if (http && value.is_null()) {
+        if (mutations && value.is_null()) {
           continue;
         }
         id_token = value.raw_json_token();
@@ -495,23 +500,24 @@ std::string_view ParseAction(duckdb::ArenaAllocator* arena, EsWriteItem& item,
         try {
           ValidateEsDocId(item.id);
         } catch (const irs::SqlException& ex) {
-          if (!http || !item.id.empty()) {
+          if (!mutations || !item.id.empty()) {
             throw;
           }
           item.error = std::make_shared<duckdb::ErrorData>(ex);
         }
       } else if (name == "_index") {
         const auto index = ReadActionString(arena, value, before, false);
-        if (!http && index != item.index) {
+        if (!mutations && index != item.index) {
           ThrowMalformedAction(
             before, absl::StrCat("_index must match the request index [",
                                  item.index, "]"));
         }
         item.index = index;
-      } else if (http && (name == "if_seq_no" || name == "if_primary_term")) {
+      } else if (mutations &&
+                 (name == "if_seq_no" || name == "if_primary_term")) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
                         ERR_MSG("conditional writes are not supported"));
-      } else if (http) {
+      } else if (mutations) {
         ThrowMalformedAction(before,
                              absl::StrCat("unknown parameter [", name, "]"));
       }
@@ -599,8 +605,9 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
       id_token =
         ParseAction(nullptr, item, local.action_json,
                     body.substr(0, action_pos), state.items != nullptr);
-      if (state.items && (item.error || item.action == EsAction::Delete ||
-                          item.index != data.index)) {
+      if (state.items &&
+          (item.error || item.action == EsAction::Delete ||
+           item.action == EsAction::Update || item.index != data.index)) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
                         ERR_MSG("bulk request requires multiple write groups"));
       }
@@ -749,7 +756,7 @@ void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
     CachedBulkAction action;
     std::string_view index;
   };
-  std::array<Entry, 3> cached;
+  std::array<Entry, magic_enum::enum_count<EsAction>()> cached;
   BulkIds generated;
   size_t line = 0;
   size_t pos = 0;
@@ -780,7 +787,7 @@ void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
       entry.index = item.index;
     }
     if (item.id.empty() && !item.error) {
-      if (item.action == EsAction::Delete) {
+      if (item.action == EsAction::Delete || item.action == EsAction::Update) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
                         ERR_MSG("id is missing"));
       }

@@ -42,12 +42,14 @@ enum class EsAction : uint8_t {
   Index,
   Create,
   Delete,
+  Update,
 };
 enum class EsResult : uint8_t {
   Created,
   Updated,
   Deleted,
   NotFound,
+  Noop,
 };
 
 struct EsWriteItem {

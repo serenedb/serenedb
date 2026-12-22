@@ -93,10 +93,9 @@ class RequestContext {
   // transaction. The result may carry an error (check HasError()).
   virtual yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunQuery(
     std::string_view sql, bool writes) = 0;
-  // RunQuery for a statement prepared on Connection(), with no parameters.
-  virtual yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunPrepared(
-    duckdb::PreparedStatement& statement) = 0;
   using StatementArgs = duckdb::identifier_map_t<duckdb::BoundParameterData>;
+  virtual yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunPrepared(
+    duckdb::PreparedStatement& statement, StatementArgs* args = nullptr) = 0;
   virtual yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunStatement(
     std::unique_ptr<duckdb::SQLStatement> statement,
     StatementArgs* args = nullptr) = 0;

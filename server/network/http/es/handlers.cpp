@@ -121,9 +121,18 @@ class HttpWriter final : public connector::EsWriter {
     co_return co_await _ctx.RunPrepared(*prepared.statement);
   }
 
-  Query ExecuteDelete(std::unique_ptr<duckdb::DeleteStatement> statement,
-                      Args* args) final {
-    return _ctx.RunStatement(std::move(statement), args);
+  Query Execute(std::unique_ptr<duckdb::SQLStatement> statement, Args* args,
+                std::string_view cache_key) final {
+    if (cache_key.empty()) {
+      co_return co_await _ctx.RunStatement(std::move(statement), args);
+    }
+    auto prepared = PrepareCached(_ctx, PreparedSlotId::EsBulk, cache_key,
+                                  [&] { return std::move(statement); });
+    if (prepared.error) {
+      co_return std::make_unique<duckdb::QueryResult>(
+        std::move(*prepared.error));
+    }
+    co_return co_await _ctx.RunPrepared(*prepared.statement, args);
   }
 
   RequestContext& _ctx;
@@ -317,6 +326,16 @@ class DocHandler final : public HttpHandler {
                         http::HttpResponseWriter& writer) final {
     const auto index = request.Param("index");
     const auto op = request.Query("op_type");
+    for (const auto& [name, value] : request.query) {
+      if (name == "if_seq_no" || name == "if_primary_term" ||
+          name == "version" || name == "version_type" ||
+          (_action == EsAction::Update &&
+           (name == "op_type" || name == "retry_on_conflict"))) {
+        WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
+                   absl::StrCat("unsupported write parameter [", name, "]"));
+        co_return {};
+      }
+    }
     if (!op.empty() && op != "create" && op != "index") {
       WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
                  "op_type must be create or index");
@@ -1713,6 +1732,8 @@ std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
       return std::make_unique<DocHandler>(EsAction::Create);
     case Endpoint::DeleteDoc:
       return std::make_unique<DocHandler>(EsAction::Delete);
+    case Endpoint::UpdateDoc:
+      return std::make_unique<DocHandler>(EsAction::Update);
     case Endpoint::GetDoc:
       return std::make_unique<GetDocHandler>();
     case Endpoint::ExistsDoc:

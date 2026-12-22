@@ -43,8 +43,42 @@ namespace {
 using Registry =
   irs::containers::FlatHashMap<TypeInfo::type_id, std::vector<RuleDesc>>;
 
-Registry& OptimizationRules() {
+Registry& RegisteredRules() {
   static Registry gRules;
+  return gRules;
+}
+
+void RegisterRules() {
+  optimizer::InitBooleanNormalizeTerms();
+
+  optimizer::InitBooleanFlatten();
+
+  optimizer::InitBooleanMinShouldMatch();
+  optimizer::InitRangeDegenerate();
+  optimizer::InitGranularRangeDegenerate();
+  optimizer::InitEditDistanceSimplify();
+  optimizer::InitPhraseSimplify();
+
+  optimizer::InitBooleanAbsorb();
+  optimizer::InitBooleanDedup();
+  optimizer::InitBooleanNullMarker();
+  optimizer::InitPhraseLower();
+  optimizer::InitWildcardSimplify();
+  optimizer::InitRegexpSimplify();
+
+  optimizer::InitOrAcceptorFusion();
+  optimizer::InitAndRangeMerge();
+  optimizer::InitLevenshteinPrefixFusion();
+  optimizer::InitNGramSimilarityLower();
+
+  optimizer::InitBooleanSingleClause();
+}
+
+const Registry& OptimizationRules() {
+  static const auto& gRules = [] -> const Registry& {
+    RegisterRules();
+    return RegisteredRules();
+  }();
   return gRules;
 }
 
@@ -113,38 +147,10 @@ void PlanGeoFilters(Filter::ptr& root) {
 }  // namespace
 
 void RegisterRule(RuleDesc rule) {
-  auto& registry = OptimizationRules();
+  auto& registry = RegisteredRules();
   for (const auto tid : rule.targets) {
     registry[tid].push_back(rule);
   }
-}
-
-void InitOptimizeRules() {
-  SDB_ASSERT(OptimizationRules().empty());
-
-  optimizer::InitBooleanNormalizeTerms();
-
-  optimizer::InitBooleanFlatten();
-
-  optimizer::InitBooleanMinShouldMatch();
-  optimizer::InitRangeDegenerate();
-  optimizer::InitGranularRangeDegenerate();
-  optimizer::InitEditDistanceSimplify();
-  optimizer::InitPhraseSimplify();
-
-  optimizer::InitBooleanAbsorb();
-  optimizer::InitBooleanDedup();
-  optimizer::InitBooleanNullMarker();
-  optimizer::InitPhraseLower();
-  optimizer::InitWildcardSimplify();
-  optimizer::InitRegexpSimplify();
-
-  optimizer::InitOrAcceptorFusion();
-  optimizer::InitAndRangeMerge();
-  optimizer::InitLevenshteinPrefixFusion();
-  optimizer::InitNGramSimilarityLower();
-
-  optimizer::InitBooleanSingleClause();
 }
 
 #ifdef SDB_DEV

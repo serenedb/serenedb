@@ -294,8 +294,10 @@ BENCHMARK(BM_Flush)
 
 int Main(int argc, char** argv) {
   benchmark::Initialize(&argc, argv);
+  sdb::bench::InitEngine();
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
+  sdb::bench::StopEngine();
   return 0;
 }
 

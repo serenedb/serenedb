@@ -40,6 +40,7 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/make.hpp>
+#include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
 #include <iresearch/utils/string.hpp>
@@ -397,20 +398,22 @@ class RegexpVsWildcardBench : public benchmark::Fixture {
 
 // Filter constructors
 
-irs::ByWildcard MakeWildcard(std::string_view pattern) {
-  irs::ByWildcard q;
-  *q.mutable_field_id() = kFieldId;
-  *q.mutable_options() =
-    irs::ByWildcardOptions{irs::ViewCast<irs::byte_type>(pattern)};
-  return q;
+template<typename Filter, typename Options>
+irs::Filter::ptr MakeFilter(std::string_view pattern) {
+  auto q = std::make_unique<Filter>();
+  *q->mutable_field_id() = kFieldId;
+  *q->mutable_options() = Options{irs::ViewCast<irs::byte_type>(pattern)};
+  irs::Filter::ptr filter = std::move(q);
+  irs::Optimize(filter);
+  return filter;
 }
 
-irs::ByRegexp MakeRegexp(std::string_view pattern) {
-  irs::ByRegexp q;
-  *q.mutable_field_id() = kFieldId;
-  *q.mutable_options() =
-    irs::ByRegexpOptions{irs::ViewCast<irs::byte_type>(pattern)};
-  return q;
+irs::Filter::ptr MakeWildcard(std::string_view pattern) {
+  return MakeFilter<irs::ByWildcard, irs::ByWildcardOptions>(pattern);
+}
+
+irs::Filter::ptr MakeRegexp(std::string_view pattern) {
+  return MakeFilter<irs::ByRegexp, irs::ByRegexpOptions>(pattern);
 }
 
 // Benchmark helpers
@@ -437,7 +440,7 @@ void BenchPrepare(benchmark::State& state, const tests::Reader& rdr,
     auto q = make();
     irs::QueryBuilder::ptr check;
     for (const auto& sub : rdr) {
-      check = q.PrepareSegment(sub, {});
+      check = q->PrepareSegment(sub, {});
     }
     if (!check) {
       state.SkipWithError("prepare returned null");
@@ -449,7 +452,7 @@ void BenchPrepare(benchmark::State& state, const tests::Reader& rdr,
     auto q = make();
     irs::QueryBuilder::ptr prepared;
     for (const auto& sub : rdr) {
-      prepared = q.PrepareSegment(sub, {});
+      prepared = q->PrepareSegment(sub, {});
     }
     benchmark::DoNotOptimize(prepared);
   }
@@ -461,7 +464,7 @@ void BenchExecuteOnly(benchmark::State& state, const tests::Reader& rdr,
   auto q = make();
   std::vector<irs::QueryBuilder::ptr> prepared;
   for (const auto& sub : rdr) {
-    prepared.emplace_back(q.PrepareSegment(sub, {}));
+    prepared.emplace_back(q->PrepareSegment(sub, {}));
   }
   if (prepared.empty() || !prepared.front()) {
     state.SkipWithError("prepare returned null");

@@ -139,8 +139,6 @@ void RegisterRule() {
   }
 }
 
-void InitOptimizeRules();
-
 void RunRules(Filter::ptr& slot, const OptimizeContext& ctx);
 
 void Optimize(Filter::ptr& root, const OptimizeContext& ctx = {});

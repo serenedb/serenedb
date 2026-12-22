@@ -132,6 +132,17 @@ statement error an explicit cast is required
 SELECT * FROM monthly_sales
     UNPIVOT(sales FOR month IN (empid, dept, jan, feb, mar, april))
 
+# the error lists the columns and marks the one that doesn't fit
+statement error
+SELECT * FROM monthly_sales
+    UNPIVOT(sales FOR month IN (empid, dept, jan, feb, mar, april))
+----
+db error: ERROR: Cannot unpivot columns of types INTEGER and VARCHAR - an explicit cast is required
+
+Full list: empid INTEGER, dept VARCHAR, jan INTEGER, feb INTEGER, mar INTEGER, april...
+                          ^
+
+
 # unpivot over subquery
 # serened's months are in lower case, as above
 query rowsort

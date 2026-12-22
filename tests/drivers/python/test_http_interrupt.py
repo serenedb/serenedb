@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -222,6 +223,118 @@ def test_a_stop_waits_out_a_stalled_read_and_exits_cleanly(own_server,
             assert own_server.graceful_stop() == 0
         finally:
             fake.read_resumed.set()
+
+
+PIPELINE_READ = "SELECT max(body || id) FROM 's3://bucket/docs_2.parquet'"
+BIND_READ = "SELECT * FROM read_csv('s3://bucket/lines.csv')"
+
+
+def _stalled_documents(conn, fake: FakeS3, tmp_path: Path) -> bytes:
+    conn.execute(
+        "CREATE SECRET stalled (TYPE s3, KEY_ID 'key', SECRET 'secret', "
+        f"ENDPOINT '{fake.endpoint}', URL_STYLE 'path', USE_SSL false)")
+    conn.execute("SET GLOBAL enable_external_file_cache = false")
+    documents = []
+    for rows in (10, 1_000_000):
+        local = tmp_path / f"docs_{rows}.parquet"
+        conn.execute(
+            f"COPY (SELECT i AS id, md5(i::TEXT) AS body FROM range({rows}) t(i)) "
+            f"TO '{local}' (FORMAT parquet)")
+        documents.append(local.read_bytes())
+    fake.replace("bucket", "docs_1.parquet", documents[0])
+    fake.replace("bucket", "lines.csv", b"a\n" + b"1\n" * 2_000_000)
+    return documents[1]
+
+
+@pytest.mark.parametrize("statement", ["EXECUTE JOB reader", "REINDEX INDEX docs_idx"])
+def test_a_cancel_ends_the_stalled_read_of_a_session_the_statement_runs(
+        own_server, tmp_path, statement: str) -> None:
+    with FakeS3() as fake, \
+            psycopg.connect(own_server.dsn(), autocommit=True) as conn:
+        added = _stalled_documents(conn, fake, tmp_path)
+        conn.execute(
+            "CREATE VIEW docs AS "
+            "SELECT * FROM read_parquet('s3://bucket/docs_*.parquet')")
+        conn.execute("CREATE INDEX docs_idx ON docs USING inverted(id, body)")
+        conn.execute(f"CREATE JOB reader EVERY 1 DAY SUSPENDED AS $$ {PIPELINE_READ} $$")
+        fake.replace("bucket", "docs_2.parquet", added)
+        held_at: list[float] = []
+
+        def cancel() -> None:
+            if fake.read_held.wait(30):
+                held_at.append(time.monotonic())
+                conn.cancel()
+
+        fake.hold_read("docs_2", 64 * 1024, every=True)
+        canceller = threading.Thread(target=cancel)
+        canceller.start()
+        try:
+            with pytest.raises(psycopg.errors.QueryCanceled):
+                conn.execute(statement)
+            returned = time.monotonic()
+            canceller.join()
+            assert fake.read_held.is_set()
+            assert returned - held_at[0] < 5
+        finally:
+            fake.read_resumed.set()
+        assert conn.execute("SELECT count(*) FROM docs_idx").fetchone() == (10,)
+        conn.execute(statement)
+        conn.execute("REINDEX INDEX docs_idx")
+        assert conn.execute("SELECT count(*) FROM docs_idx").fetchone() == (1_000_010,)
+
+
+def test_a_dropped_job_stops_waiting_for_a_stalled_read(own_server, tmp_path) -> None:
+    with FakeS3() as fake, \
+            psycopg.connect(own_server.dsn(), autocommit=True) as conn:
+        _stalled_documents(conn, fake, tmp_path)
+        fake.hold_read("lines", 64 * 1024, every=True)
+        try:
+            conn.execute(f"CREATE JOB reader EVERY 1 SECOND AS $$ {BIND_READ} $$")
+            assert fake.read_held.wait(30)
+            dropped_at = time.monotonic()
+            conn.execute("DROP JOB reader")
+            while not (runs := conn.execute(
+                    "SELECT success FROM sdb_job_runs() WHERE job_name = 'reader'"
+                    ).fetchall()):
+                assert time.monotonic() - dropped_at < 5
+                time.sleep(0.05)
+            assert runs == [(False,)]
+            assert fake.read_held.is_set()
+        finally:
+            fake.read_resumed.set()
+
+
+@pytest.mark.parametrize("schedule, body", [
+    ("EVERY 1 SECOND", BIND_READ),
+    ("EVERY 1 DAY SUSPENDED", PIPELINE_READ),
+], ids=["scheduled", "executed"])
+def test_a_stop_ends_the_stalled_read_of_a_job(own_server, tmp_path, schedule: str,
+                                               body: str) -> None:
+    with FakeS3() as fake, \
+            psycopg.connect(own_server.dsn(), autocommit=True) as conn, \
+            psycopg.connect(own_server.dsn(), autocommit=True) as caller:
+        fake.replace("bucket", "docs_2.parquet",
+                     _stalled_documents(conn, fake, tmp_path))
+        fake.hold_read("lines" if body == BIND_READ else "docs_2", 64 * 1024, every=True)
+        conn.execute(f"CREATE JOB reader {schedule} AS $$ {body} $$")
+
+        def execute() -> None:
+            with contextlib.suppress(psycopg.Error):
+                caller.execute("EXECUTE JOB reader")
+
+        executor = threading.Thread(target=execute)
+        try:
+            if "SUSPENDED" in schedule:
+                executor.start()
+            assert fake.read_held.wait(30)
+            stopped_at = time.monotonic()
+            assert own_server.graceful_stop() == 0
+            assert fake.read_held.is_set()
+            assert time.monotonic() - stopped_at < 5
+        finally:
+            fake.read_resumed.set()
+            if executor.ident is not None:
+                executor.join(30)
 
 
 def test_ctrl_c_in_the_shell_stops_a_stalled_read() -> None:

@@ -45,6 +45,7 @@
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database_manager.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/parsed_data/create_job_info.hpp>
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/runtime/runtime.hpp>
@@ -242,6 +243,8 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
     {.what = "job", .name = job.name.GetIdentifierName()}};
   ConnectionContext::Get(*connection.conn->context).job_depth = depth;
   context = connection.conn->context;
+  const duckdb::TaskScheduler::InterruptScope interrupts{
+    context->GetSchedulerAccount()};
   if (!temporary && !job.schema->parent) {
     context->client_data->catalog_search_path->Set(
       {duckdb::CatalogSearchEntry{database->GetName(), job.schema->Name()}},

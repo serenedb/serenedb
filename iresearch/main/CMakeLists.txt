@@ -16,6 +16,7 @@ add_library_unity(
   OBJECT
   appender.cpp
   attached_database.cpp
+  caller_scope.cpp
   client_config.cpp
   client_context_file_opener.cpp
   client_context.cpp

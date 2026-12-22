@@ -800,16 +800,13 @@ SystemConnection::SystemConnection(const SystemSession& session,
     progress{ConnectionContext::Get(*conn->context).ProgressSource()},
     notices{notices} {
   if (session.caller) {
-    conn->context->caller = session.caller.get();
-    conn->context->query_deadline = session.caller->query_deadline;
+    caller.emplace(*conn->context, *session.caller);
   }
 }
 
 SystemConnection::~SystemConnection() {
+  caller.reset();
   auto& context = ConnectionContext::Get(*conn->context);
-  context.caller = nullptr;
-  context.query_deadline.SetInvalid();
-  context.ClearInterrupt();
   if (context.transaction.HasActiveTransaction()) {
     try {
       context.transaction.Rollback(nullptr);

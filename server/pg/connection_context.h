@@ -25,6 +25,7 @@
 
 #include <atomic>
 #include <iresearch/catalog/permissions.hpp>
+#include <iresearch/main/caller_scope.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/client_data.hpp>
 #include <iresearch/main/connection.hpp>
@@ -371,6 +372,7 @@ struct SystemConnection {
   std::unique_ptr<duckdb::Connection> conn;
   pg::ProgressRegistration progress;
   NoticeTarget notices;
+  std::optional<duckdb::CallerScope> caller;
 };
 
 }  // namespace sdb

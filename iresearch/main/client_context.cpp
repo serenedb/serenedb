@@ -1051,6 +1051,10 @@ bool ClientContext::IsInterrupted() const {
 void ClientContext::ClearInterrupt() {
 	interrupt_state = ClientInterruptState::NOT_INTERRUPTED;
 	scheduler_account->interrupts.Clear();
+	if (caller && caller->IsInterrupted()) {
+		interrupt_state = ClientInterruptState::INTERRUPTED;
+		scheduler_account->interrupts.Interrupt();
+	}
 }
 
 void ClientContext::SuppressInterrupts() {

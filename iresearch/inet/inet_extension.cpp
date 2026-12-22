@@ -1,4 +1,5 @@
 #include "iresearch/duckdb.hpp"
+#include "iresearch/formats/byte_escaper.hpp"
 
 #include "iresearch/inet/inet_ipaddress.hpp"
 #include "iresearch/inet/inet_html.hpp"
@@ -103,74 +104,15 @@ struct HTMLEscapeBuffer {
 	}
 };
 
-static string_t escape_html(string_t input, bool input_quote, HTMLEscapeBuffer &buffer) {
-	auto input_data = input.GetData();
-	auto input_size = input.GetSize();
+static const EntityEscaper HTML_ESCAPER("&<>");
+static const EntityEscaper HTML_QUOTE_ESCAPER("&<>\"'");
 
-	const idx_t QUOTE_SZ = 1;
-	const idx_t AMPERSAND_SZ = 5;
-	const idx_t ANGLE_BRACKET_SZ = 4;
-	const idx_t TRANSLATED_QUOTE_SZ = 6; // e.g. \" is translated to &quot;, \' is translated to &#x27;
-
-	size_t result_size = 0;
-	for (idx_t j = 0; j < input_size; j++) {
-		switch (input_data[j]) {
-		case '&':
-			result_size += AMPERSAND_SZ;
-			break;
-		case '<':
-		case '>':
-			result_size += ANGLE_BRACKET_SZ;
-			break;
-		case '\"':
-		case '\'':
-			result_size += input_quote ? TRANSLATED_QUOTE_SZ : QUOTE_SZ;
-			break;
-		default:
-			result_size++;
-		}
-	}
-
-	buffer.Allocate(result_size);
-	auto result_data = buffer.GetData();
-
-	size_t pos = 0;
-	for (idx_t j = 0; j < input_size; j++) {
-		switch (input_data[j]) {
-		case '&':
-			memcpy(result_data + pos, "&amp;", AMPERSAND_SZ);
-			pos += AMPERSAND_SZ;
-			break;
-		case '<':
-			memcpy(result_data + pos, "&lt;", ANGLE_BRACKET_SZ);
-			pos += ANGLE_BRACKET_SZ;
-			break;
-		case '>':
-			memcpy(result_data + pos, "&gt;", ANGLE_BRACKET_SZ);
-			pos += ANGLE_BRACKET_SZ;
-			break;
-		case '"':
-			if (input_quote) {
-				memcpy(result_data + pos, "&quot;", TRANSLATED_QUOTE_SZ);
-				pos += TRANSLATED_QUOTE_SZ;
-			} else {
-				result_data[pos++] = input_data[j];
-			}
-			break;
-		case '\'':
-			if (input_quote) {
-				memcpy(result_data + pos, "&#x27;", TRANSLATED_QUOTE_SZ);
-				pos += TRANSLATED_QUOTE_SZ;
-			} else {
-				result_data[pos++] = input_data[j];
-			}
-			break;
-		default:
-			result_data[pos++] = input_data[j];
-		}
-	}
-
-	return string_t(result_data, result_size);
+static string_t EscapeHTML(Vector &result, const string_t &input, const EntityEscaper &escaper) {
+	const auto text = input.AsView();
+	auto escaped = StringVector::EmptyString(result, escaper.EscapedSize(text));
+	escaper.Write(escaped.GetDataWriteable(), text);
+	escaped.Finalize();
+	return escaped;
 }
 
 template <bool WITH_MASK, bool JSON = false>
@@ -1055,17 +997,15 @@ std::vector<std::string> GetInetCollationFunctions(ClientContext &, const Logica
 }
 
 static void HtmlEscapeFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	HTMLEscapeBuffer buffer;
-	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(), [&](string_t input) {
-		return StringVector::AddString(result, escape_html(input, true, buffer));
-	});
+	UnaryExecutor::Execute<string_t, string_t>(
+	    args.data[0], result, args.size(),
+	    [&](const string_t &input) { return EscapeHTML(result, input, HTML_QUOTE_ESCAPER); });
 }
 
 static void HtmlEscapeQuoteFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	HTMLEscapeBuffer buffer;
 	BinaryExecutor::Execute<string_t, bool, string_t>(
-	    args.data[0], args.data[1], result, args.size(), [&](string_t input, bool input_quote) {
-		    return StringVector::AddString(result, escape_html(input, input_quote, buffer));
+	    args.data[0], args.data[1], result, args.size(), [&](const string_t &input, bool input_quote) {
+		    return EscapeHTML(result, input, input_quote ? HTML_QUOTE_ESCAPER : HTML_ESCAPER);
 	    });
 }
 

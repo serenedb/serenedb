@@ -253,17 +253,6 @@ std::optional<ViewFastPath> ExternalColumnKeyFastPath(
   return out;
 }
 
-[[noreturn]] void ThrowNoKey(const duckdb::TableCatalogEntry& table) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-    ERR_MSG("\"", table.name.GetIdentifierName(),
-            "\" has no known primary key to find its rows by"),
-    ERR_DETAIL("The ctid identifies a row only in a table without partitions "
-               "and child tables."),
-    ERR_HINT("Name the columns of a unique key in CREATE INDEX ... WITH "
-             "(key_columns = '...')."));
-}
-
 std::optional<ViewFastPath> ExternalFastPath(
   duckdb::TableCatalogEntry& table, ViewFastPath out,
   std::span<const std::string> key_columns) {
@@ -282,10 +271,9 @@ std::optional<ViewFastPath> ExternalFastPath(
   if (table.ParentCatalog().GetCatalogType() != "postgres") {
     return std::nullopt;
   }
-  if (!table.Cast<duckdb::PostgresTableEntry>().unique_ctid) {
-    ThrowNoKey(table);
-  }
-  out.pk_spec = PkSpec::ExternalPostgresCtid;
+  out.pk_spec = table.Cast<duckdb::PostgresTableEntry>().unique_ctid
+                  ? PkSpec::ExternalPostgresCtid
+                  : PkSpec::ExternalColumnKey;
   return out;
 }
 
@@ -451,6 +439,20 @@ duckdb::LogicalType ViewFastPath::GeneratedPkType() const {
       return ExternalKeyStructType(key_columns);
   }
   SDB_UNREACHABLE();
+}
+
+void ViewFastPath::RequireKey() const {
+  if (pk_spec != PkSpec::ExternalColumnKey || !key_columns.empty()) {
+    return;
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+    ERR_MSG("\"", catalog_ref->table,
+            "\" has no known primary key to find its rows by"),
+    ERR_DETAIL("The ctid identifies a row only in a table without partitions "
+               "and child tables."),
+    ERR_HINT("Name the columns of a unique key in CREATE INDEX ... WITH "
+             "(key_columns = '...')."));
 }
 
 std::vector<duckdb::column_t> BackfillPkVirtualColumns(const ViewFastPath& fp) {

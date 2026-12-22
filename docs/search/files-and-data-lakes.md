@@ -117,6 +117,10 @@ The index holds the key of every row, and a search reads the rows it returns fro
 | Attached PostgreSQL view, foreign table, partitioned table or table with child tables, without a primary key | None | A `ctid` doesn't identify a row there: `CREATE INDEX` fails and asks for [`key_columns`](#overriding-the-key-with-key_columns). |
 | Attached ClickHouse table | The table's primary-key columns, in order | The whole `ORDER BY` / `PRIMARY KEY` tuple is used, at whatever arity and column types it has — composite keys are the norm in ClickHouse. |
 
+When the primary key of the remote table or the type of a key column changes, a search that fetches rows fails and asks for a `REINDEX INDEX`; counts, scores and `INCLUDE`d columns still come off the index. When the type of an `INCLUDE`d column changes, every search over the index asks for it.
+
+An index over an attached PostgreSQL table that an older SereneDB release created without `key_columns` needs one `REINDEX INDEX` after the upgrade. Over a partitioned table without a primary key, drop the index and create it with `key_columns`.
+
 <DocCallout type="attention">
 
 A ClickHouse table with **no primary-key metadata** is not a fast-path source: there is no key to re-fetch by. The index still builds and `COUNT(*)`, `@@` filters and [BM25](./relevance.md) scores still come off it, but selecting a column the index doesn't store, an indexed text, numeric or temporal column too, raises the [materialization error](./views.md#generic-views). The index stores only `INCLUDE`d columns, `included()` expressions, vector columns, and geo columns indexed with `encode_geopoint` or with the default `source` coding of `encode_geojson`. The same applies to a view over a connector *query function* (`clickhouse_query(…)`, `postgres_query(…)`) — a query result carries no table metadata. Use [`INCLUDE`](./views.md#include-columns) columns in that case.
@@ -144,7 +148,7 @@ Reach for it when the remote table has no primary key to fall back on, or when t
 
 <DocCallout type="attention">
 
-A ClickHouse primary key is a **sorting prefix, not a uniqueness constraint**. If rows of the table can share it, give `key_columns` a genuinely unique key, or [`INCLUDE`](./views.md#include-columns) the columns you return, which reads nothing from the remote table.
+The default key of a ClickHouse table is its sorting key, which **is not unique**. When a search fetches a row and another row of the table has the same key, the search ends in an error, until the index is created with `key_columns` that are genuinely unique. [`INCLUDE`d](./views.md#include-columns) columns are read from the index and don't need the key.
 
 Naming a column that does not exist on the source table does not fail the `CREATE INDEX` — it leaves the index with no usable key, so materialization then raises the not-supported error. Check the column names.
 

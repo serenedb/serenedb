@@ -135,8 +135,9 @@ struct ViewFastPath {
   // 0 = not pinned. Set at query time from the index's commit payload.
   int64_t pinned_iceberg_snapshot_id = 0;
   PkSpec pk_spec = PkSpec::FileRowNumber;
-  // ExternalColumnKey: the key columns in order (any types, count >= 1);
-  // empty for ExternalPostgresCtid (keyed on the virtual duckdb rowid).
+  // ExternalColumnKey: the key columns in order (any types), none when nothing
+  // in the table identifies a row (see RequireKey); empty for
+  // ExternalPostgresCtid (keyed on the virtual duckdb rowid).
   std::vector<ExternalKeyColumn> key_columns;
   bool supports_filters = false;
   // The view supports per-file DELTA refresh -- it decomposes exactly per
@@ -151,9 +152,11 @@ struct ViewFastPath {
   // generated_pk declares/projects: one case per pk spec. A new spec must
   // decide its exposure here.
   duckdb::LogicalType GeneratedPkType() const;
+
+  void RequireKey() const;
 };
 
-// key_columns: user lookup key columns; empty = auto (pg ctid / CH PK).
+// key_columns: user lookup key columns; empty = auto (the table's key).
 // Build and lookup must pass the SAME value (CREATE INDEX / persisted opts).
 std::optional<ViewFastPath> ResolveViewFastPath(
   duckdb::ClientContext& context, duckdb::Catalog& view_catalog,

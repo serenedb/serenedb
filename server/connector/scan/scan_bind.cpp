@@ -28,6 +28,7 @@
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/execution/operator/scan/physical_table_scan.hpp>
+#include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/parser/constraints/not_null_constraint.hpp>
 #include <iresearch/parser/parsed_data/create_view_info.hpp>
@@ -402,6 +403,33 @@ std::unique_ptr<AnnFilter> MakeAnnFilter(
   return f;
 }
 
+void CheckExternalTypes(duckdb::ClientContext& context,
+                        const ScanBindData& bind) {
+  if (!bind.view->fast_path || !IsExternalPK(bind.view->fast_path->pk_spec)) {
+    return;
+  }
+  const auto segments = bind.Read(context).version->Segments();
+  if (segments.empty()) {
+    return;
+  }
+  for (size_t i = 0; i < bind.columns.ids.size(); ++i) {
+    const auto id = bind.columns.ids[i];
+    if (!bind.relation.Stores(id)) {
+      continue;
+    }
+    const auto* column = segments.front().Column(id);
+    if (column && column->Type() != bind.columns.types[i]) {
+      const auto& index = bind.relation.inverted_index->name;
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+        ERR_MSG("index \"", index.GetIdentifierName(),
+                "\" is out of date: the type of column \"",
+                bind.ColumnNameById(id), "\" changed"),
+        ERR_HINT("Run REINDEX INDEX \"", index.GetIdentifierName(), "\"."));
+    }
+  }
+}
+
 std::unique_ptr<ScanBindData> BindIndexScan(
   duckdb::ClientContext& context, const catalog::InvertedIndexEntry& entry) {
   auto host = entry.GetRelation(entry.catalog.GetCatalogTransaction(context));
@@ -439,6 +467,9 @@ std::unique_ptr<ScanBindData> BindIndexScan(
                  : entry.Config()->row_group_size;
   data->score.prune = search_table ? search_table->Storage()->TopKScorer()
                                    : entry.Config()->top_k_scorer;
+  if (data->view) {
+    CheckExternalTypes(context, *data);
+  }
   return data;
 }
 

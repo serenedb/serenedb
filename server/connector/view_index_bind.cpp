@@ -180,6 +180,7 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
   std::vector<std::unique_ptr<duckdb::Expression>> pk_refs;
   std::optional<std::pair<size_t, duckdb::ProjectionIndex>> file_index;
   if (fp) {
+    fp->RequireKey();
     leaf = &LeafScan(*plan);
     EnableIcebergSort(leaf->bind_data.get());
     const auto vcols = BackfillPkVirtualColumns(*fp);

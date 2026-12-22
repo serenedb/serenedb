@@ -1,0 +1,202 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgod_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pgod_${__DATABASE__}.s${__DATABASE__}_od;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY pgod_en_${__DATABASE__} AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+CALL postgres_execute('pgod_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_od.docs (id int PRIMARY KEY, code int NOT NULL, body text, v int)');
+
+
+statement ok
+CALL postgres_execute('pgod_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_od.docs SELECT g, 6 - g, ''doc '' || g, g * 10 FROM generate_series(1, 5) g');
+
+
+statement ok
+CREATE VIEW pgod_docs AS SELECT id, code, body, v FROM pgod_${__DATABASE__}.s${__DATABASE__}_od.docs;
+
+
+statement ok
+CREATE INDEX pgod_docs_idx ON pgod_docs USING inverted(body pgod_en_${__DATABASE__}) INCLUDE (v);
+
+
+query
+SELECT id, v FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+id	v
+1	10
+2	20
+
+
+# The type of an included column.
+statement ok
+CALL postgres_execute('pgod_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_od.docs ALTER v TYPE real USING v + 0.5');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+query
+SELECT v FROM pgod_docs WHERE id = 1;
+----
+v
+10.5
+
+
+statement error
+SELECT id, v FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+db error: ERROR: index "pgod_docs_idx" is out of date: the type of column "v" changed
+HINT: Run REINDEX INDEX "pgod_docs_idx".
+
+
+statement ok
+REINDEX INDEX pgod_docs_idx;
+
+
+query
+SELECT id, v FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+id	v
+1	10.5
+2	20.5
+
+
+# The type of the primary key.
+statement ok
+CALL postgres_execute('pgod_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_od.docs ALTER id TYPE bigint');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+query
+SELECT count(*) FROM pgod_docs_idx WHERE body @@ ts_phrase('doc');
+----
+count
+5
+
+
+query
+SELECT v FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY v DESC LIMIT 2;
+----
+v
+50.5
+40.5
+
+
+query
+SELECT v, BM25(pgod_docs_idx.tableoid) > 0 AS scored FROM pgod_docs_idx WHERE body @@ ts_phrase('doc 3');
+----
+v	scored
+30.5	t
+
+
+statement error
+SELECT id, v FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+db error: ERROR: index "pgod_docs_idx" is out of date: the key of the rows changed
+HINT: Run REINDEX INDEX "pgod_docs_idx".
+
+
+statement ok
+REINDEX INDEX pgod_docs_idx;
+
+
+query
+SELECT id, v FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+id	v
+1	10.5
+2	20.5
+
+
+# Another primary key of the same type.
+statement ok
+CALL postgres_execute('pgod_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_od.docs ALTER id TYPE int, DROP CONSTRAINT docs_pkey, ADD PRIMARY KEY (code)');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+statement error
+SELECT id, v FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+db error: ERROR: index "pgod_docs_idx" is out of date: the key of the rows changed
+HINT: Run REINDEX INDEX "pgod_docs_idx".
+
+
+statement ok
+REINDEX INDEX pgod_docs_idx;
+
+
+query
+SELECT id, code, body FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+id	code	body
+1	5	doc 1
+2	4	doc 2
+
+
+# No primary key any more.
+statement ok
+CALL postgres_execute('pgod_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_od.docs DROP CONSTRAINT docs_pkey');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+query
+SELECT count(*), sum(v) FROM pgod_docs_idx WHERE body @@ ts_phrase('doc');
+----
+count	sum
+5	152.5
+
+
+statement error
+SELECT id, v FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+db error: ERROR: index "pgod_docs_idx" is out of date: the key of the rows changed
+HINT: Run REINDEX INDEX "pgod_docs_idx".
+
+
+statement ok
+REINDEX INDEX pgod_docs_idx;
+
+
+query
+SELECT id, code, body FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+----
+id	code	body
+1	5	doc 1
+2	4	doc 2
+
+
+statement ok
+DROP VIEW pgod_docs CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY pgod_en_${__DATABASE__};
+
+
+statement ok
+DROP SCHEMA pgod_${__DATABASE__}.s${__DATABASE__}_od CASCADE;
+
+
+statement ok
+DETACH pgod_${__DATABASE__};

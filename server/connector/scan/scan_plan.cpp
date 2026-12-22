@@ -390,6 +390,27 @@ void NullMissingDistances(duckdb::Vector& distances, duckdb::idx_t count) {
   }
 }
 
+void CheckExternalKey(const ScanGlobalState& state, const ScanBindData& bind) {
+  const auto spec = ViewPkSpecOf(bind);
+  if (!spec || !IsExternalPK(*spec)) {
+    return;
+  }
+  const auto& fast_path = *bind.view->fast_path;
+  fast_path.RequireKey();
+  if (state.reader.empty()) {
+    return;
+  }
+  const auto* key = state.reader.front().Column(term_dict::kPKFieldId);
+  if (key && key->Type() != fast_path.GeneratedPkType()) {
+    const auto& index = bind.relation.inverted_index->name;
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+      ERR_MSG("index \"", index.GetIdentifierName(),
+              "\" is out of date: the key of the rows changed"),
+      ERR_HINT("Run REINDEX INDEX \"", index.GetIdentifierName(), "\"."));
+  }
+}
+
 }  // namespace
 
 const irs::Filter& MatchAllFilter() {
@@ -718,6 +739,10 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
     } else {
       state.lookup_projected_columns[proj] = duckdb::DConstants::INVALID_INDEX;
     }
+  }
+  if (state.needs_lookup ||
+      state.generated_pk_output_idx != duckdb::DConstants::INVALID_INDEX) {
+    CheckExternalKey(state, bind_data);
   }
 }
 

@@ -180,9 +180,11 @@ size_t MostMoved(const KeyedRows& rows) {
            : ordering::tuning::kMovedRow;
 }
 
-RowGatherer::RowGatherer(const RowFormat& format) : _format{format} {
+RowGatherer::RowGatherer(const RowFormat& format,
+                         std::vector<duckdb::column_t> columns)
+  : _format{format} {
   duckdb::TupleDataCollection::InitializeChunkState(
-    _state, format.Columns().Types(), format.Columns().Output());
+    _state, format.Columns().Types(), std::move(columns));
   for (uint32_t i = 0; i < _state.column_ids.size(); ++i) {
     const auto type =
       format.Columns().Types()[_state.column_ids[i]].InternalType();

@@ -173,7 +173,9 @@ class RowSlices {
 
 class RowGatherer {
  public:
-  explicit RowGatherer(const RowFormat& format);
+  explicit RowGatherer(const RowFormat& format)
+    : RowGatherer{format, format.Columns().Output()} {}
+  RowGatherer(const RowFormat& format, std::vector<duckdb::column_t> columns);
 
   duckdb::data_ptr_t* Rows();
   void Gather(size_t count, duckdb::DataChunk& to);

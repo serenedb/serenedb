@@ -30,7 +30,7 @@ idx_t IEJoinUnion::AppendKey(ExecutionContext &context, InterruptState &interrup
 
 	// Writing
 	auto &sort = *marked.sort;
-	auto local_sort_state = sort.GetLocalSinkState(context, *marked.global_sink);
+	auto local_sort_state = sort.GetLocalSinkState(context);
 	std::vector<LogicalType> types;
 	types.reserve(executor.expressions.size() + 1);
 	for (const auto &expr : executor.expressions) {

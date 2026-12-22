@@ -46,7 +46,7 @@ idx_t PhysicalRangeJoin::JoinKeys::Compute(DataChunk &input, Vector &primary) {
 
 PhysicalRangeJoin::LocalSortedTable::LocalSortedTable(ExecutionContext &context, GlobalSortedTable &global_table,
                                                       const idx_t child)
-    : global_table(global_table), local_sink(global_table.sort->GetLocalSinkState(context, *global_table.global_sink)),
+    : global_table(global_table), local_sink(global_table.sort->GetLocalSinkState(context)),
       join_keys(context.client, global_table.op, child), has_null(0), count(0) {
 	//	Only sort the primary key
 	std::vector<LogicalType> types {join_keys.keys.data[0].GetType()};
@@ -58,7 +58,7 @@ PhysicalRangeJoin::LocalSortedTable::LocalSortedTable(ExecutionContext &context,
 }
 
 void PhysicalRangeJoin::LocalSortedTable::ResetForReuse(ExecutionContext &context) {
-	local_sink = global_table.sort->GetLocalSinkState(context, *global_table.global_sink);
+	local_sink = global_table.sort->GetLocalSinkState(context);
 	has_null = 0;
 	count = 0;
 	join_keys.keys.Reset();
@@ -139,7 +139,7 @@ void PhysicalRangeJoin::GlobalSortedTable::InitializeMatches() {
 }
 
 PhysicalRangeJoin::SortedTableReader::SortedTableReader(const GlobalSortedTable &table)
-    : rows(*table.sorted), gatherer(table.sorted->Format(), table.sort->OutputColumns()),
+    : rows(*table.sorted), gatherer(table.sorted->Format()),
       repeated(STANDARD_VECTOR_SIZE) {
 }
 

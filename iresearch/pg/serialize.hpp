@@ -83,6 +83,7 @@ struct SerializationSettings {
   std::shared_ptr<const duckdb::TimestampTzZone> tz_zone;
   int8_t extra_float_digits = 0;
   ByteaOutput bytea_output;
+  bool postgres_input = false;
   // The session a regclass / regnamespace rendering resolves through.
   duckdb::ClientContext* client = nullptr;
   duckdb::TextEscaping copy_escaping;

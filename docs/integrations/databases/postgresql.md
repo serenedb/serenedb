@@ -89,7 +89,11 @@ A `numeric` value with more digits after the point than its `DECIMAL` is rounded
 
 `INSERT` and `UPDATE` write each value as the PostgreSQL type of its column. A `DECIMAL` keeps every digit of its scale, so a `numeric` value read as `DECIMAL(38, 10)` and written back shows ten digits after the point. `CREATE TABLE … AS` creates each column with the PostgreSQL type that maps to the column's type in the table above, so an `INET` column becomes `inet` and an `INET[]` column `inet[]`. Types PostgreSQL lacks become the nearest one: `TINYINT` becomes `smallint`; `UTINYINT`, `USMALLINT` and `UINTEGER` become `bigint`; `UBIGINT` becomes `numeric(20, 0)`; `HUGEINT` becomes `double precision`; `TIMESTAMP_S`, `TIMESTAMP_MS` and `TIMESTAMP_NS` become `timestamp`. An unnamed `STRUCT` or `ENUM` cannot be created this way, and any other type becomes `varchar`.
 
+When you create a PostgreSQL table from a query, SereneDB maps `BIT` to `bit varying` so values of different lengths keep all their bits. This also applies to array elements.
+
 ## Write to PostgreSQL tables {#write-to-the-attached-database}
+
+When you write a date before AD 1 to an attached table, the binary and text protocols preserve the same calendar day. For example, the day before `0001-01-01` is `0001-12-31 BC` in PostgreSQL and appears as `0000-12-31` in SereneDB.
 
 `INSERT`, `UPDATE` and `DELETE` change the tables of an attached database on the PostgreSQL server:
 

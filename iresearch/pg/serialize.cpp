@@ -1353,6 +1353,7 @@ struct NestedQuote {
   std::string wrap;
 };
 
+template<typename Form>
 class ValueNode final : public TextNode {
  public:
   ValueNode(duckdb::LogicalType type, std::string null_text, char delimiter,
@@ -1368,7 +1369,7 @@ class ValueNode final : public TextNode {
     if (_csv_force) {
       _csv = CsvQuotingOf(context, *_csv_force);
     }
-    return _column.Bind<duckdb::TextForm::Postgres>(
+    return _column.Bind<Form>(
       _type, data.unified,
       {.null_text = _null_text,
        .zone = context.tz_zone.get(),
@@ -1978,8 +1979,7 @@ class TextBuilder {
     switch (format) {
       case VarFormat::Text:
         if (value_type) {
-          return std::make_unique<ValueNode>(*value_type, "", '\0',
-                                             std::nullopt);
+          return Value(*value_type, "", '\0', std::nullopt);
         }
         return Inline(type, {}, "");
       case VarFormat::CopyText:
@@ -1991,8 +1991,7 @@ class TextBuilder {
         }
         const bool force = format == VarFormat::CopyCsvQuoted;
         if (value_type) {
-          return std::make_unique<ValueNode>(*value_type, _context.copy_null,
-                                             '\0', force);
+          return Value(*value_type, _context.copy_null, '\0', force);
         }
         return std::make_unique<QuotedNode>(
           IsPlainString(type) ? nullptr : Inline(type, {}, ""),
@@ -2010,6 +2009,18 @@ class TextBuilder {
   }
 
  private:
+  template<typename... Args>
+  TextNodePtr Value(const duckdb::LogicalType& type, Args&&... args) const {
+    const bool input_date =
+      _context.postgres_input && type.id() == duckdb::LogicalTypeId::DATE;
+    return irs::Resolve(input_date, [&]<bool kInputDate>() -> TextNodePtr {
+      using Form = std::conditional_t<kInputDate, duckdb::TextForm::DuckDB,
+                                      duckdb::TextForm::Postgres>;
+      return std::make_unique<ValueNode<Form>>(type,
+                                               std::forward<Args>(args)...);
+    });
+  }
+
   TextNodePtr Inline(const duckdb::LogicalType& type, const TextEscaping& level,
                      std::string null_text) {
     if (IsPlainString(type)) {
@@ -2017,8 +2028,8 @@ class TextBuilder {
                                           ',', std::move(null_text));
     }
     if (const auto value_type = ValueTypeOf(type)) {
-      return std::make_unique<ValueNode>(*value_type, std::move(null_text),
-                                         level.Delimiter(), std::nullopt);
+      return Value(*value_type, std::move(null_text), level.Delimiter(),
+                   std::nullopt);
     }
     switch (type.id()) {
       using enum duckdb::LogicalTypeId;
@@ -2059,10 +2070,10 @@ class TextBuilder {
                                           std::move(null_text));
     }
     if (const auto value_type = ValueTypeOf(type)) {
-      return std::make_unique<ValueNode>(
-        *value_type, std::move(null_text), level.Delimiter(), std::nullopt,
-        NestedQuote{duckdb::TextQuotingSpecials(quoting, separator),
-                    level.Quote()});
+      return Value(*value_type, std::move(null_text), level.Delimiter(),
+                   std::nullopt,
+                   NestedQuote{duckdb::TextQuotingSpecials(quoting, separator),
+                               level.Quote()});
     }
     return std::make_unique<QuotedNode>(Inline(type, {}, ""), quoting,
                                         std::move(content), level.Quote(),

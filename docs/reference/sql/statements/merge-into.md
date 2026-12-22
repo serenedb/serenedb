@@ -52,4 +52,4 @@ A `MERGE INTO` can have several `WHEN MATCHED` clauses, each with its own condit
 
 ## See also
 
-- [SCD Type 2 with MERGE](../../../analytics/upserts-and-history.md): keep the history of changing rows
+- [SCD Type 2 in SQL](../../../analytics/upserts-and-history.md): keep the history of changing rows in a Slowly Changing Dimension Type 2 table

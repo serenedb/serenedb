@@ -97,5 +97,6 @@ PostgreSQL's syntax for these percentiles works too: `percentile_cont(0.9) WITHI
 
 - [Time series](./time-series.md) matches each row with the latest earlier value of another table using `ASOF JOIN`.
 - [Samples](../reference/sql/select/sampling.md) run a query on part of the rows of a table, for a quick look at large data.
+- [SCD Type 2 in SQL](./upserts-and-history.md) keeps every version of a changing row with the dates it was valid, using `MERGE INTO`.
 - [Scheduled jobs](./scheduled-jobs.md) keep summary tables up to date and delete old rows on a schedule.
 - [Performance](./performance/index.md) explains how to make analytical queries faster.

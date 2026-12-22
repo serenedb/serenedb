@@ -18,6 +18,8 @@ struct TypeVisitor {
 
 	static bool Contains(const LogicalType &type, LogicalTypeId type_id);
 
+	static bool EqualValuesCanDiffer(const LogicalType &type);
+
 	template <class F>
 	static LogicalType VisitReplace(const LogicalType &type, F &&func);
 };
@@ -132,6 +134,10 @@ inline bool TypeVisitor::Contains(const LogicalType &type, F &&predicate) {
 
 inline bool TypeVisitor::Contains(const LogicalType &type, LogicalTypeId type_id) {
 	return Contains(type, [&](const LogicalType &ty) { return ty.id() == type_id; });
+}
+
+inline bool TypeVisitor::EqualValuesCanDiffer(const LogicalType &type) {
+	return Contains(type, [](const LogicalType &ty) { return ty.IsFloating() || ty.id() == LogicalTypeId::INTERVAL; });
 }
 
 } // namespace duckdb

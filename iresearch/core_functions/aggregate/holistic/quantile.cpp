@@ -225,8 +225,8 @@ static void QuantileSortKeyUpdate(Vector inputs[], AggregateInputData &aggr_inpu
                                   Vector &states, idx_t count) {
 	D_ASSERT(input_count >= 1);
 	Vector sort_keys(LogicalType::BLOB);
-	const OrderModifiers modifiers;
-	CreateSortKeyHelpers::CreateSortKeyWithValidity(inputs[0], sort_keys, modifiers, count, SortKeyUse::RESTORE);
+	CreateSortKeyHelpers::CreateExactSortKey(inputs[0], count, OrderModifiers(), sort_keys);
+	CreateSortKeyHelpers::CopyValidity(inputs[0], count, sort_keys);
 	ListUpdateFunction<true>(&sort_keys, aggr_input_data, 1, states, count);
 }
 
@@ -242,15 +242,8 @@ static void QuantileCollatedSortKeyUpdate(Vector inputs[], AggregateInputData &a
 	pair.data[1].Reference(value);
 	pair.SetChildCardinality(count);
 	Vector sort_keys(LogicalType::BLOB);
-	CreateSortKeyHelpers::CreateSortKey(pair, modifiers, sort_keys, SortKeyUse::RESTORE);
-	UnifiedVectorFormat format;
-	value.ToUnifiedFormat(format);
-	auto &validity = FlatVector::ValidityMutable(sort_keys);
-	for (idx_t i = 0; i < count; i++) {
-		if (!format.validity.RowIsValid(format.sel->get_index(i))) {
-			validity.SetInvalid(i);
-		}
-	}
+	CreateSortKeyHelpers::CreateExactSortKey(pair, modifiers, sort_keys);
+	CreateSortKeyHelpers::CopyValidity(value, count, sort_keys);
 	ListUpdateFunction<true>(&sort_keys, aggr_input_data, 1, states, count);
 }
 

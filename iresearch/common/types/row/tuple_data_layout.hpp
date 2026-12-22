@@ -14,8 +14,6 @@
 
 namespace duckdb {
 
-struct BoundOrderByNode;
-
 class TupleDataLayout {
 public:
 	using Aggregates = std::vector<AggregateObject>;
@@ -35,9 +33,6 @@ public:
 	                TupleDataNestednessType nestedness_type = TupleDataNestednessType::TOP_LEVEL_LAYOUT);
 	//! Initializes the TupleDataLayout with the specified aggregates to an empty TupleDataLayout
 	void Initialize(Aggregates aggregates_p);
-	static idx_t GetSortKeyWidth(const std::vector<BoundOrderByNode> &orders);
-	static idx_t GetSortKeyWidth(const std::vector<LogicalType> &types);
-	static idx_t GetSortKeyWidth(const LogicalType &type);
 
 	//! Returns the number of data columns
 	inline idx_t ColumnCount() const {

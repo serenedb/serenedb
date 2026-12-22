@@ -5,6 +5,7 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/utils/ordering/text_words.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
@@ -29,14 +30,11 @@ template <class RESULT_TYPE>
 inline RESULT_TYPE StringCompress(const string_t &input) {
 	D_ASSERT(input.GetSize() < sizeof(RESULT_TYPE));
 	if constexpr (sizeof(RESULT_TYPE) > sizeof(uint64_t)) {
-		const auto words = irs::ordering::PackText<sizeof(RESULT_TYPE) / sizeof(uint64_t)>(input);
+		const auto words = irs::ordering::PackText<2>(input);
 		return RESULT_TYPE(words[0], words[1]);
 	} else {
-		RESULT_TYPE result;
-		const auto result_ptr = data_ptr_cast(&result);
-		TemplatedReverseMemCpy<sizeof(RESULT_TYPE)>(result_ptr, const_data_ptr_cast(input.GetPrefix()));
-		result_ptr[0] = UnsafeNumericCast<data_t>(input.GetSize());
-		return BSwapIfBE(result);
+		static constexpr auto UNUSED_BITS = 8 * (sizeof(uint64_t) - sizeof(RESULT_TYPE));
+		return RESULT_TYPE(absl::big_endian::Load64(input.GetPrefix()) >> UNUSED_BITS | input.GetSize());
 	}
 }
 

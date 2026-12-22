@@ -461,10 +461,6 @@ bool TemporaryFileManager::FitsGroupedFiles(const FileBuffer &buffer) {
 	return size != 0 && size <= DEFAULT_BLOCK_ALLOC_SIZE && size % TEMPORARY_BUFFER_SIZE_GRANULARITY == 0;
 }
 
-TemporaryFileCompressionAdaptivity &TemporaryFileManager::GetCompressionAdaptivity() {
-	return compression_adaptivities[TaskScheduler::GetEstimatedCPUId() % COMPRESSION_ADAPTIVITIES];
-}
-
 idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_t block_id, FileBuffer &buffer,
                                                  optional_idx used_size) {
 	D_ASSERT(FitsGroupedFiles(buffer));
@@ -476,7 +472,8 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_
 		memset(buffer.InternalBuffer(), 0, header_size);
 		stored_size = MinValue(header_size + used_size.GetIndex(), stored_size);
 	}
-	auto &compression_adaptivity = GetCompressionAdaptivity();
+	const auto adaptivity_idx = TaskScheduler::GetEstimatedCPUId() % COMPRESSION_ADAPTIVITIES;
+	auto &compression_adaptivity = compression_adaptivities[adaptivity_idx];
 
 	const auto time_before = TimePoint::Tick();
 	AllocatedData compressed_buffer;
@@ -690,40 +687,35 @@ std::vector<TemporaryFileInformation> TemporaryFileManager::GetTemporaryFiles() 
 	return result;
 }
 
-std::unique_ptr<TemporaryRunFile>
-TemporaryFileManager::CreateRunFile(std::atomic<CheckedInteger<idx_t, InternalException>> &evicted_data) {
+std::unique_ptr<TemporaryRunFile> TemporaryFileManager::CreateRunFile(std::atomic<idx_t> &evicted_data) {
 	auto &fs = FileSystem::GetFileSystem(db);
 	const auto number = next_run_file.fetch_add(1, std::memory_order_relaxed);
 	const auto path = fs.JoinPath(temp_directory, absl::StrCat(file_prefix, "sort_", number, ".tmp"));
 	return std::make_unique<TemporaryRunFile>(
-	    db, *this,
+	    *this,
 	    fs.OpenFile(path, FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE),
 	    evicted_data);
 }
 
-void TemporaryFileManager::AddRunFile(const TemporaryRunFile &file) {
-	const absl::MutexLock lock(manager_lock);
-	run_files.insert(&file);
-}
-
-void TemporaryFileManager::RemoveRunFile(const TemporaryRunFile &file) {
-	const absl::MutexLock lock(manager_lock);
-	run_files.erase(&file);
-}
-
-TemporaryRunFile::TemporaryRunFile(DatabaseInstance &db_p, TemporaryFileManager &manager_p,
-                                   std::unique_ptr<FileHandle> handle_p,
-                                   std::atomic<CheckedInteger<idx_t, InternalException>> &evicted_data_p)
-    : db(db_p), manager(manager_p), handle(std::move(handle_p)), evicted_data(evicted_data_p) {
-	manager.AddRunFile(*this);
+TemporaryRunFile::TemporaryRunFile(TemporaryFileManager &manager_p, std::unique_ptr<FileHandle> handle_p,
+                                   std::atomic<idx_t> &evicted_data_p)
+    : manager(manager_p), handle(std::move(handle_p)), evicted_data(evicted_data_p) {
+	const absl::MutexLock lock(manager.manager_lock);
+	manager.run_files.insert(this);
 }
 
 TemporaryRunFile::~TemporaryRunFile() {
-	manager.RemoveRunFile(*this);
-	manager.DecreaseSizeOnDisk(size);
-	evicted_data -= size.load();
-	FileSystem::GetFileSystem(db).TryRemoveFile(handle->GetPath());
-	handle->Close();
+	{
+		const absl::MutexLock lock(manager.manager_lock);
+		manager.run_files.erase(this);
+	}
+	const auto stored = size.load(std::memory_order_relaxed);
+	manager.DecreaseSizeOnDisk(stored);
+	evicted_data.fetch_sub(stored, std::memory_order_relaxed);
+	try {
+		FileSystem::GetFileSystem(manager.db).TryRemoveFile(handle->GetPath());
+	} catch (...) { // NOLINT
+	}
 }
 
 TemporaryRunFile::Range TemporaryRunFile::Append(QueryContext context, data_ptr_t bytes, idx_t bytes_size) {
@@ -731,7 +723,7 @@ TemporaryRunFile::Range TemporaryRunFile::Append(QueryContext context, data_ptr_
 	if (bytes_size <= LZ4_MAX_INPUT_SIZE) {
 		const auto room = bytes_size - bytes_size / LEAST_SAVED;
 		if (compressed.GetSize() < room) {
-			compressed = Allocator::Get(db).Allocate(room);
+			compressed = Allocator::Get(manager.db).Allocate(room);
 		}
 		if (const auto stored = LZ4_compress_default(const_char_ptr_cast(bytes), char_ptr_cast(compressed.get()),
 		                                             static_cast<int>(bytes_size), static_cast<int>(room))) {
@@ -741,7 +733,7 @@ TemporaryRunFile::Range TemporaryRunFile::Append(QueryContext context, data_ptr_
 	}
 	manager.IncreaseSizeOnDisk(range.stored_size);
 	size.fetch_add(range.stored_size, std::memory_order_relaxed);
-	evicted_data += range.stored_size;
+	evicted_data.fetch_add(range.stored_size, std::memory_order_relaxed);
 	handle->Write(context, bytes, range.stored_size, range.offset);
 	return range;
 }
@@ -753,7 +745,7 @@ void TemporaryRunFile::Read(QueryContext context, const Range &range, data_ptr_t
 		return;
 	}
 	if (read_compressed.GetSize() < range.stored_size) {
-		read_compressed = Allocator::Get(db).Allocate(range.stored_size);
+		read_compressed = Allocator::Get(manager.db).Allocate(range.stored_size);
 	}
 	handle->Read(context, read_compressed.get(), range.stored_size, range.offset);
 	const auto read = LZ4_decompress_safe(const_char_ptr_cast(read_compressed.get()), char_ptr_cast(to),

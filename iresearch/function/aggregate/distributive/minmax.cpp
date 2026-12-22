@@ -538,7 +538,7 @@ void SpecializeMinMaxNFunction(PhysicalType arg_type, BoundAggregateFunction &fu
 		SpecializeMinMaxNFunction<MinMaxFixedValue<double>, COMPARATOR>(function);
 		break;
 	default:
-		SpecializeMinMaxNFunction<MinMaxFallbackValue<SortKeyUse::RESTORE>, COMPARATOR>(function);
+		SpecializeMinMaxNFunction<MinMaxFallbackValue, COMPARATOR>(function);
 		break;
 	}
 }

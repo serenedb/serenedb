@@ -98,8 +98,9 @@ IRS_FORCE_INLINE inline uint64_t HeadAt(bytes_view key, size_t skip) noexcept {
     return detail::ShortHead(key.data() + offset, key.size() - offset);
   }
   const size_t from = std::min(offset, key.size() - kWord);
-  const size_t half = 4 * (offset - from);
-  return absl::big_endian::Load64(key.data() + from) << half << half;
+  const size_t skipped = offset - from;
+  return absl::big_endian::Load64(key.data() + from)
+         << 4 * skipped << 4 * skipped;
 }
 
 }  // namespace irs

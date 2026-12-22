@@ -244,7 +244,7 @@ struct GenericArgMinMaxState {
 
 	static void PrepareData(const Vector &by, Vector &extra_state, UnifiedVectorFormat &result) {
 		OrderModifiers modifiers(ORDER_TYPE, OrderByNullType::NULLS_LAST);
-		CreateSortKeyHelpers::CreateSortKeyWithValidity(by, extra_state, modifiers, by.size());
+		CreateSortKeyHelpers::CreateSortKeyWithValidity(by, extra_state, modifiers);
 		extra_state.ToUnifiedFormat(result);
 	}
 };
@@ -337,7 +337,7 @@ struct VectorArgMinMaxBase : ArgMinMaxBase<COMPARATOR> {
 		// slice with a selection vector and generate sort keys
 		SelectionVector sel(assign_sel, assign_count);
 		Vector sliced_input(arg, sel, assign_count);
-		CreateSortKeyHelpers::CreateSortKey(sliced_input, modifiers, sort_key, SortKeyUse::RESTORE);
+		CreateSortKeyHelpers::CreateExactSortKey(sliced_input, sliced_input.size(), modifiers, sort_key);
 		auto sort_key_data = FlatVector::GetData<string_t>(sort_key);
 
 		// now assign sort keys
@@ -711,7 +711,7 @@ void SpecializeArgMinMaxNFunction(PhysicalType arg_type, BoundAggregateFunction 
 		if (MinMaxWidenedValue::CanWiden(arg_type)) {
 			SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxWidenedValue, COMPARATOR>(function);
 		} else {
-			SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFallbackValue<SortKeyUse::COMPARE>, COMPARATOR>(function);
+			SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxSortKey, COMPARATOR>(function);
 		}
 		break;
 	}
@@ -736,7 +736,7 @@ void SpecializeArgMinMaxNFunction(PhysicalType val_type, PhysicalType arg_type, 
 		SpecializeArgMinMaxNFunction<MinMaxFixedValue<double>, COMPARATOR>(arg_type, function);
 		break;
 	default:
-		SpecializeArgMinMaxNFunction<MinMaxFallbackValue<SortKeyUse::RESTORE>, COMPARATOR>(arg_type, function);
+		SpecializeArgMinMaxNFunction<MinMaxFallbackValue, COMPARATOR>(arg_type, function);
 		break;
 	}
 }
@@ -745,7 +745,7 @@ template <class VAL_TYPE, bool NULLS_LAST, class COMPARATOR>
 void SpecializeArgMinMaxNullNFunction(PhysicalType arg_type, BoundAggregateFunction &function) {
 	switch (arg_type) {
 	case PhysicalType::VARCHAR:
-		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFallbackValue<SortKeyUse::COMPARE>, COMPARATOR>(function);
+		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxSortKey, COMPARATOR>(function);
 		break;
 	case PhysicalType::INT32:
 		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValueOrNull<int32_t, NULLS_LAST>, COMPARATOR>(function);
@@ -774,7 +774,7 @@ void SpecializeArgMinMaxNullNFunction(PhysicalType arg_type, BoundAggregateFunct
 		if (MinMaxWidenedValue::CanWiden(arg_type)) {
 			SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxWidenedValueOrNull<NULLS_LAST>, COMPARATOR>(function);
 		} else {
-			SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFallbackValue<SortKeyUse::COMPARE>, COMPARATOR>(function);
+			SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxSortKey, COMPARATOR>(function);
 		}
 		break;
 	}
@@ -784,8 +784,7 @@ template <bool NULLS_LAST, class COMPARATOR>
 void SpecializeArgMinMaxNullNFunction(PhysicalType val_type, PhysicalType arg_type, BoundAggregateFunction &function) {
 	switch (val_type) {
 	case PhysicalType::VARCHAR:
-		SpecializeArgMinMaxNullNFunction<MinMaxFallbackValue<SortKeyUse::RESTORE>, NULLS_LAST, COMPARATOR>(arg_type,
-		                                                                                                  function);
+		SpecializeArgMinMaxNullNFunction<MinMaxFallbackValue, NULLS_LAST, COMPARATOR>(arg_type, function);
 		break;
 	case PhysicalType::INT32:
 		SpecializeArgMinMaxNullNFunction<MinMaxFixedValueOrNull<int32_t, NULLS_LAST>, NULLS_LAST, COMPARATOR>(arg_type,
@@ -804,8 +803,7 @@ void SpecializeArgMinMaxNullNFunction(PhysicalType val_type, PhysicalType arg_ty
 		                                                                                                     function);
 		break;
 	default:
-		SpecializeArgMinMaxNullNFunction<MinMaxFallbackValue<SortKeyUse::RESTORE>, NULLS_LAST, COMPARATOR>(arg_type,
-		                                                                                                  function);
+		SpecializeArgMinMaxNullNFunction<MinMaxFallbackValue, NULLS_LAST, COMPARATOR>(arg_type, function);
 		break;
 	}
 }

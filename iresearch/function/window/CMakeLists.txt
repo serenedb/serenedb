@@ -23,6 +23,7 @@ add_library_unity(
   window_shared_expressions.cpp
   window_sliding_aggregator.cpp
   window_token_tree.cpp
+  window_tree_states.cpp
   window_value_function.cpp)
 
 set(ALL_OBJECT_FILES

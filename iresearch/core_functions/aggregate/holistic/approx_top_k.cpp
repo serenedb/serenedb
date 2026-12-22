@@ -311,12 +311,15 @@ struct ApproxTopKOperation {
 	}
 };
 
-template <typename OP, bool COLLATED>
+template <typename OP, bool HAS_KEY>
 struct ApproxTopKInput {
 	ApproxTopKInput(const Vector &value_vector, const Vector &key_vector) {
 		OP::PrepareData(value_vector, value_state, values);
-		if constexpr (COLLATED) {
-			HistogramGenericFunctor::PrepareData(key_vector, key_state.emplace(LogicalType::BLOB), keys);
+		if constexpr (HAS_KEY) {
+			auto &sort_keys = key_state.emplace(LogicalType::BLOB, MaxValue<idx_t>(key_vector.size(), 1));
+			CreateSortKeyHelpers::CreateSortKey(
+			    key_vector, OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST), sort_keys);
+			sort_keys.ToUnifiedFormat(keys);
 		}
 	}
 
@@ -324,10 +327,10 @@ struct ApproxTopKInput {
 		return values.validity.RowIsValid(values.sel->get_index(row));
 	}
 	string_t Key(idx_t row) const {
-		return String(COLLATED ? keys : values, row);
+		return String(HAS_KEY ? keys : values, row);
 	}
 	string_t Value(idx_t row) const {
-		return COLLATED ? String(values, row) : string_t(UINT32_C(0));
+		return HAS_KEY ? String(values, row) : string_t(UINT32_C(0));
 	}
 
 private:
@@ -341,10 +344,10 @@ private:
 	UnifiedVectorFormat keys;
 };
 
-template <typename OP, bool COLLATED>
+template <typename OP, bool HAS_KEY>
 void ApproxTopKUpdate(Vector inputs[], AggregateInputData &aggr_input, idx_t input_count, Vector &state_vector,
                       idx_t count) {
-	const ApproxTopKInput<OP, COLLATED> input(inputs[0], inputs[input_count - 1]);
+	const ApproxTopKInput<OP, HAS_KEY> input(inputs[0], inputs[input_count - 1]);
 	auto states = state_vector.Values<ApproxTopKState *>();
 	for (idx_t i = 0; i < count; i++) {
 		if (input.IsValid(i)) {
@@ -353,12 +356,12 @@ void ApproxTopKUpdate(Vector inputs[], AggregateInputData &aggr_input, idx_t inp
 	}
 }
 
-template <typename OP, bool COLLATED>
+template <typename OP, bool HAS_KEY>
 void WriteApproxTopKValue(const ApproxTopKValue &value, Vector &result, idx_t offset) {
-	OP::template HistogramFinalize<string_t>(COLLATED ? value.value.value : value.key.value, result, offset);
+	OP::template HistogramFinalize<string_t>(HAS_KEY ? value.value.value : value.key.value, result, offset);
 }
 
-template <typename OP, bool COLLATED>
+template <typename OP, bool HAS_KEY>
 void ApproxTopKFinalize(Vector &state_vector, AggregateFinalizeInputData &, Vector &result, idx_t count, idx_t offset) {
 	auto states = state_vector.Values<ApproxTopKState *>();
 
@@ -391,7 +394,7 @@ void ApproxTopKFinalize(Vector &state_vector, AggregateFinalizeInputData &, Vect
 		for (idx_t val_idx = 0; val_idx < MinValue<idx_t>(state.values.size(), state.k); val_idx++) {
 			auto &val = state.values[val_idx].get();
 			D_ASSERT(val.count > 0);
-			WriteApproxTopKValue<OP, COLLATED>(val, child_data, current_offset);
+			WriteApproxTopKValue<OP, HAS_KEY>(val, child_data, current_offset);
 			current_offset++;
 		}
 		list_entry.length = current_offset - list_entry.offset;
@@ -427,7 +430,7 @@ AggregateStateLayout ApproxTopKGetStateType(AggregateLayoutInput &input) {
 	return layout;
 }
 
-template <typename OP, bool COLLATED>
+template <typename OP, bool HAS_KEY>
 void ApproxTopKExportState(Vector &state_vector, AggregateFinalizeInputData &aggr_input_data, Vector &result,
                            idx_t count, idx_t offset) {
 	auto states = state_vector.Values<ApproxTopKState *>();
@@ -485,8 +488,8 @@ void ApproxTopKExportState(Vector &state_vector, AggregateFinalizeInputData &agg
 		idx_t value_offset = value_entries[row].offset;
 		for (auto &val_ref : state.values) {
 			auto &val = val_ref.get();
-			WriteApproxTopKValue<OP, COLLATED>(val, value_child, value_offset);
-			if constexpr (COLLATED) {
+			WriteApproxTopKValue<OP, HAS_KEY>(val, value_child, value_offset);
+			if constexpr (HAS_KEY) {
 				HistogramGenericFunctor::HistogramFinalize(val.key.value, value_fields[2], value_offset);
 			}
 			count_data[value_offset] = val.count;
@@ -504,7 +507,7 @@ void ApproxTopKExportState(Vector &state_vector, AggregateFinalizeInputData &agg
 	FlatVector::SetSize(result, offset + count);
 }
 
-template <typename OP, bool COLLATED>
+template <typename OP, bool HAS_KEY>
 void ApproxTopKImportState(AggregateImportInputData &input) {
 	const auto &layout = input.layout;
 	const auto count = input.input_vec.size();
@@ -525,7 +528,7 @@ void ApproxTopKImportState(AggregateImportInputData &input) {
 	const auto &value_fields = StructVector::GetEntries(value_structs);
 
 	// encode the values - this maps them to the same representation the state stores (e.g. as sort keys)
-	const ApproxTopKInput<OP, COLLATED> values(value_fields[0], value_fields.back());
+	const ApproxTopKInput<OP, HAS_KEY> values(value_fields[0], value_fields.back());
 	auto count_data = FlatVector::GetData<uint64_t>(value_fields[1]);
 	auto filter_data = FlatVector::GetData<uint64_t>(ListVector::GetChild(filter_lists));
 
@@ -579,12 +582,12 @@ void ApproxTopKImportState(AggregateImportInputData &input) {
 	}
 }
 
-template <typename OP, bool COLLATED>
+template <typename OP, bool HAS_KEY>
 void SetApproxTopKCallbacks(BoundAggregateFunction &function) {
-	function.SetStateUpdateCallback(ApproxTopKUpdate<OP, COLLATED>);
-	function.SetStateFinalizeCallback(ApproxTopKFinalize<OP, COLLATED>);
-	function.SetExportAggregateStateCallback(ApproxTopKExportState<OP, COLLATED>);
-	function.SetImportAggregateStateCallback(ApproxTopKImportState<OP, COLLATED>);
+	function.SetStateUpdateCallback(ApproxTopKUpdate<OP, HAS_KEY>);
+	function.SetStateFinalizeCallback(ApproxTopKFinalize<OP, HAS_KEY>);
+	function.SetExportAggregateStateCallback(ApproxTopKExportState<OP, HAS_KEY>);
+	function.SetImportAggregateStateCallback(ApproxTopKImportState<OP, HAS_KEY>);
 }
 
 std::unique_ptr<FunctionData> ApproxTopKBind(BindAggregateFunctionInput &input) {
@@ -599,18 +602,19 @@ std::unique_ptr<FunctionData> ApproxTopKBind(BindAggregateFunctionInput &input) 
 	auto k = input.GetConstant(1);
 	const auto type = arguments[0]->GetReturnType();
 	auto key = arguments[0]->Copy();
-	const bool collated = ExpressionBinder::PushCollation(input.GetClientContext(), key, type, CollationType::EQUALITY_COLLATIONS);
-	irs::Resolve(collated, [&]<bool COLLATED> {
+	const bool has_key =
+	    ExpressionBinder::PushCollation(input.GetClientContext(), key, type, CollationType::EQUALITY_COLLATIONS);
+	irs::Resolve(has_key, [&]<bool HAS_KEY> {
 		if (type.id() == LogicalTypeId::VARCHAR) {
-			SetApproxTopKCallbacks<HistogramStringFunctor, COLLATED>(function);
+			SetApproxTopKCallbacks<HistogramStringFunctor, HAS_KEY>(function);
 		} else {
-			SetApproxTopKCallbacks<HistogramGenericFunctor, COLLATED>(function);
+			SetApproxTopKCallbacks<HistogramGenericFunctor, HAS_KEY>(function);
 		}
 	});
 	// resolve the (originally ANY) value argument type so the exported state layout uses the actual input type
 	function.GetArguments()[0] = type;
 	function.SetReturnType(LogicalType::LIST(type));
-	if (collated) {
+	if (has_key) {
 		function.GetArguments().push_back(key->GetReturnType());
 		arguments.push_back(std::move(key));
 	}

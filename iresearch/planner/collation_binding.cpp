@@ -17,6 +17,8 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_split.h>
 
+#include <optional>
+
 namespace duckdb {
 constexpr const char *CollateCatalogEntry::Name;
 
@@ -127,36 +129,47 @@ static std::unique_ptr<Expression> ApplyCollationFunction(ClientContext &context
 	return function;
 }
 
+static std::vector<std::unique_ptr<Expression>> ExtractFields(FunctionBinder &function_binder, const Expression &source,
+                                                              const LogicalType &sql_type) {
+	std::vector<std::unique_ptr<Expression>> fields;
+	const auto extract = [&](std::string_view function, std::optional<Value> field) {
+		std::vector<std::unique_ptr<Expression>> arguments;
+		arguments.push_back(source.Copy());
+		if (field) {
+			arguments.push_back(std::make_unique<BoundConstantExpression>(*std::move(field)));
+		}
+		fields.push_back(function_binder.BindScalarFunction(Identifier::DefaultSchema(), Identifier(function),
+		                                                    std::move(arguments)));
+	};
+	if (sql_type.id() == LogicalTypeId::UNION) {
+		extract("union_tag", std::nullopt);
+		for (idx_t i = 0; i < UnionType::GetMemberCount(sql_type); i++) {
+			extract("union_extract", Value(UnionType::GetMemberName(sql_type, i).GetIdentifierName()));
+		}
+		return fields;
+	}
+	const auto function = StructType::IsUnnamed(sql_type) ? "struct_extract" : "struct_extract_at";
+	for (idx_t i = 0; i < StructType::GetChildCount(sql_type); i++) {
+		extract(function, Value::BIGINT(NumericCast<int64_t>(i + 1)));
+	}
+	return fields;
+}
+
 //! Pushes collations into the fields of a STRUCT/TUPLE, or the tag and members of a UNION, using invoke with a lambda
 //! that rebuilds the value and preserves NULLs. Evaluates the source once. Returns false if no fields require collation.
 static bool PushStructCollation(ClientContext &context, std::unique_ptr<Expression> &source, const LogicalType &sql_type,
                                 CollationType type) {
 	const Identifier lambda_parameter("x");
 	auto lambda_parameter_expr = std::make_unique<BoundReferenceExpression>(lambda_parameter, sql_type, idx_t(0));
-	const bool is_struct = sql_type.id() == LogicalTypeId::STRUCT;
-	const bool is_union = sql_type.id() == LogicalTypeId::UNION;
-	std::vector<std::unique_ptr<Expression>> fields;
 	FunctionBinder function_binder(context);
+	auto fields = ExtractFields(function_binder, *lambda_parameter_expr, sql_type);
 
 	bool requires_collation = false;
-	auto &child_types = StructType::GetChildTypes(sql_type);
-	for (idx_t i = 0; i < child_types.size(); i++) {
-		const char *extract_function = "union_tag";
-		std::vector<std::unique_ptr<Expression>> arguments;
-		arguments.push_back(lambda_parameter_expr->Copy());
-		if (!is_union) {
-			extract_function = is_struct ? "struct_extract_at" : "struct_extract";
-			arguments.push_back(std::make_unique<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(i + 1))));
-		} else if (i != 0) {
-			extract_function = "union_extract";
-			arguments.push_back(std::make_unique<BoundConstantExpression>(Value(child_types[i].first.GetIdentifierName())));
-		}
-		auto field = function_binder.BindScalarFunction(Identifier::DefaultSchema(), Identifier(extract_function),
-		                                                std::move(arguments));
+	auto &field_types = StructType::GetChildTypes(sql_type);
+	for (idx_t i = 0; i < fields.size(); i++) {
 		// Wrap the extracted field in its collation functions, recursing into nested fields.
-		requires_collation |= CollationBinding::PushCollation(context, field, child_types[i].second, type);
-		field->SetAlias(Identifier(child_types[i].first));
-		fields.push_back(std::move(field));
+		requires_collation |= CollationBinding::PushCollation(context, fields[i], field_types[i].second, type);
+		fields[i]->SetAlias(Identifier(field_types[i].first));
 	}
 
 	if (!requires_collation) {
@@ -164,8 +177,9 @@ static bool PushStructCollation(ClientContext &context, std::unique_ptr<Expressi
 	}
 
 	// Rebuild with the transformed field types, as the fields type can change
-	auto result = function_binder.BindScalarFunction(Identifier::DefaultSchema(),
-	                                                 Identifier(is_struct ? "struct_pack" : "row"), std::move(fields));
+	const auto pack_function = sql_type.id() == LogicalTypeId::STRUCT ? "struct_pack" : "row";
+	auto result = function_binder.BindScalarFunction(Identifier::DefaultSchema(), Identifier(pack_function),
+	                                                 std::move(fields));
 	// A NULL struct must remain distinct from a struct containing only NULL fields.
 	auto is_null = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
 	is_null->GetChildrenMutable().push_back(lambda_parameter_expr->Copy());

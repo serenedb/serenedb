@@ -42,6 +42,14 @@ statement error intentional debug error
 SELECT sum(m) FROM (SELECT median(v) OVER (ORDER BY i ROWS BETWEEN v % 5000 PRECEDING AND CURRENT ROW) AS m FROM steps);
 
 
+statement error intentional debug error
+SELECT max(cardinality(h)) FROM (SELECT histogram(v % 3) OVER (ORDER BY i ROWS BETWEEN v % 100 PRECEDING AND CURRENT ROW) AS h FROM steps);
+
+
+statement error intentional debug error
+SELECT max(cardinality(h)) FROM (SELECT histogram(DISTINCT v % 3) OVER (ORDER BY i ROWS BETWEEN v % 100 PRECEDING AND CURRENT ROW) AS h FROM steps);
+
+
 statement ok
 RESET sdb_faults;
 
@@ -60,3 +68,21 @@ FROM (SELECT first_value(v ORDER BY v) OVER w AS f, min(v) OVER w AS expected, c
 ----
 wrong	fewest	most
 0	1	50
+
+
+query
+SELECT count(*) FILTER (WHERE r IS DISTINCT FROM n) AS wrong, min(r) AS first, max(r) AS last
+FROM (SELECT rank(ORDER BY v) OVER w AS r, row_number(ORDER BY v) OVER w AS n
+      FROM steps WINDOW w AS (ORDER BY i ROWS 1000 PRECEDING)) q;
+----
+wrong	first	last
+0	1	1001
+
+
+query
+SELECT min(cardinality(h)) AS fewest, max(cardinality(h)) AS most, max(cardinality(d)) AS most_distinct
+FROM (SELECT histogram(v % 3) OVER w AS h, histogram(DISTINCT v % 3) OVER w AS d
+      FROM steps WHERE i < 20000 WINDOW w AS (ORDER BY i ROWS BETWEEN v % 100 PRECEDING AND CURRENT ROW)) q;
+----
+fewest	most	most_distinct
+1	3	3

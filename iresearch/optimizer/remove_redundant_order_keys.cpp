@@ -191,13 +191,13 @@ void ApplyFunctionalDependencies::VisitOrderBys(std::vector<BoundOrderByNode> &o
 
 	//	Remove orderings that are FD on the prefix
 	FunctionalDependencies prefix_dependencies;
-	prefix_dependencies.Add(*orders[0].expression);
+	prefix_dependencies.AddKey(*orders[0].expression);
 	idx_t kept = 1;
 	for (idx_t i = 1; i < orders.size(); i++) {
 		if (prefix_dependencies.IsDependent(*orders[i].expression)) {
 			continue;
 		}
-		prefix_dependencies.Add(*orders[i].expression);
+		prefix_dependencies.AddKey(*orders[i].expression);
 		if (kept != i) {
 			orders[kept] = std::move(orders[i]);
 		}
@@ -238,7 +238,7 @@ void ApplyFunctionalDependencies::VisitPartitioning(std::vector<std::unique_ptr<
 	//	Remove partitioning keys that are FD on the others
 	FunctionalDependencies others;
 	for (auto &partition : partitions) {
-		others.Add(*partition);
+		others.AddKey(*partition);
 	}
 	idx_t kept = 0;
 	for (idx_t i = 0; i < partitions.size(); i++) {
@@ -246,7 +246,7 @@ void ApplyFunctionalDependencies::VisitPartitioning(std::vector<std::unique_ptr<
 		if (others.IsDependent(*partitions[i])) {
 			continue;
 		}
-		others.Add(*partitions[i]);
+		others.AddKey(*partitions[i]);
 		if (kept != i) {
 			partitions[kept] = std::move(partitions[i]);
 		}
@@ -315,11 +315,11 @@ void ApplyFunctionalDependencies::VisitWindowExpression(BoundWindowExpression &w
 	const bool range_offset =
 	    WindowBoundariesState::HasPrecedingRange(wexpr) || WindowBoundariesState::HasFollowingRange(wexpr);
 	if (!partition_bys.empty() && order_bys.size() == 1 && !range_offset) {
-		std::vector<std::reference_wrapper<Expression>> refs;
-		for (auto &arg : partition_bys) {
-			refs.emplace_back(*arg);
+		FunctionalDependencies partition_dependencies;
+		for (auto &partition : partition_bys) {
+			partition_dependencies.AddKey(*partition);
 		}
-		if (BaseSelectBinder::IsFunctionallyDependent(order_bys[0].expression, refs)) {
+		if (partition_dependencies.IsDependent(*order_bys[0].expression)) {
 			order_bys.clear();
 		}
 	}

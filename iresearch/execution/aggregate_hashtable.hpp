@@ -255,6 +255,9 @@ public:
 	idx_t GetMaterializedCount() const;
 	//! Skips lookups from here on out
 	void SkipLookups();
+	bool SkipsLookups() const {
+		return skip_lookups;
+	}
 	idx_t GroupRows(data_ptr_t rows[], idx_t max_count) const;
 	//! Enable/disable HLL
 	void EnableHLL(bool enable);

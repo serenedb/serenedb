@@ -1,3 +1,5 @@
+control substitution on
+
 show-column-names false
 control comparemode duckdb
 
@@ -59,9 +61,43 @@ physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
 query
 EXPLAIN SELECT c FROM (SELECT {'d': d} AS s, count(*) AS c FROM iv GROUP BY s LIMIT 1)
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1.*
 
 query
 EXPLAIN SELECT c FROM (SELECT [d] AS l, count(*) AS c FROM iv GROUP BY l LIMIT 1)
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1.*
+
+foreach threads 1 8 32
+
+statement ok
+SET threads = ${threads}
+
+statement ok
+CREATE OR REPLACE TABLE spans AS
+SELECT i % 5000 AS n, i % 3 AS r,
+       CASE i % 3 WHEN 0 THEN to_days((i % 5000)::INTEGER) WHEN 1 THEN to_hours((i % 5000 * 24)::INTEGER)
+                  ELSE to_months((i % 5000 // 30)::INTEGER) + to_days((i % 5000 % 30)::INTEGER) END AS d
+FROM range(600000) t(i)
+
+query
+SELECT count(*), sum(c), min(n), max(n) FROM (SELECT d, count(*) AS c, min(n) AS n, max(n) AS same FROM spans GROUP BY d ORDER BY d LIMIT 100) WHERE n = same
+----
+100	12000	0	99
+
+query
+SELECT count(*), sum(c), min(n), max(n) FROM (SELECT d, r, count(*) AS c, min(n) AS n, max(n) AS same FROM spans GROUP BY d, r ORDER BY d DESC LIMIT 3000) WHERE n = same
+----
+3000	120000	4000	4999
+
+query
+SELECT count(*), sum(c), min(n), max(n) FROM (SELECT [d] AS l, count(*) AS c, min(n) AS n, max(n) AS same FROM spans GROUP BY l ORDER BY l LIMIT 4000) WHERE n = same
+----
+4000	480000	0	3999
+
+query
+SELECT count(*), sum(c), count(DISTINCT n) FROM (SELECT MAP {1: d} AS m, count(*) AS c, min(n) AS n, max(n) AS same FROM spans GROUP BY m LIMIT 700) WHERE n = same
+----
+700	84000	700
+
+endloop

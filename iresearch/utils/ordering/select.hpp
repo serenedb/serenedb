@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <utility>
 
 #include "iresearch/utils/ordering/quick_sort.hpp"
@@ -117,44 +118,47 @@ void Select(T* items, size_t n, size_t nth, Less less) {
   detail::SelectLoop(items, n, nth, kBadSplits, less);
 }
 
-namespace detail {
-
-template<typename Keys>
-void SelectRowsFrom(size_t depth, WordRow* items, size_t n, size_t nth,
-                    const Keys& keys, uint32_t levels) {
-  if (levels == 0) {
-    Select(items, n, nth, keys.LessFrom(depth));
-    return;
-  }
-  Select(items, n, nth, [](const WordRow& lhs, const WordRow& rhs) {
-    return lhs.word < rhs.word;
-  });
-  const uint64_t word = items[nth].word;
-  if (keys.Last(items[nth], depth)) {
-    return;
-  }
-  WordRow* const begin = std::partition(
-    items, items + nth, [&](const WordRow& item) { return item.word != word; });
-  WordRow* const end =
-    std::partition(items + nth, items + n,
-                   [&](const WordRow& item) { return item.word == word; });
-  const auto size = static_cast<size_t>(end - begin);
-  if (size == 1) {
-    return;
-  }
-  const size_t next = keys.SkipShared(begin, size, depth);
-  SelectRowsFrom(next, begin, size, items + nth - begin, keys, levels - 1);
-  for (size_t i = 0; i < size; ++i) {
-    begin[i].word = word;
-  }
-}
-
-}  // namespace detail
-
 template<typename Keys>
 void SelectRows(WordRow* items, size_t n, size_t nth, const Keys& keys) {
   constexpr uint32_t kMostLevels = 32;
-  detail::SelectRowsFrom(0, items, n, nth, keys, kMostLevels);
+  std::span<WordRow> rows{items, n};
+  std::span<WordRow> tied;
+  uint64_t tied_word = 0;
+  size_t depth = 0;
+  for (uint32_t level = 0;; ++level) {
+    if (level == kMostLevels) {
+      Select(rows.data(), rows.size(), nth, keys.LessFrom(depth));
+      break;
+    }
+    Select(rows.data(), rows.size(), nth,
+           [](const WordRow& lhs, const WordRow& rhs) {
+             return lhs.word < rhs.word;
+           });
+    const WordRow row = rows[nth];
+    if (keys.Last(row, depth)) {
+      break;
+    }
+    const auto middle = rows.begin() + nth;
+    const auto begin = std::partition(
+      rows.begin(), middle,
+      [&](const WordRow& item) { return item.word != row.word; });
+    const auto end = std::partition(
+      middle, rows.end(),
+      [&](const WordRow& item) { return item.word == row.word; });
+    if (end - begin == 1) {
+      break;
+    }
+    rows = {begin, end};
+    nth = middle - begin;
+    if (level == 0) {
+      tied = rows;
+      tied_word = row.word;
+    }
+    depth = keys.SkipShared(rows.data(), rows.size(), depth);
+  }
+  for (WordRow& row : tied) {
+    row.word = tied_word;
+  }
 }
 
 }  // namespace irs::ordering

@@ -14,6 +14,7 @@ add_library_unity(
   column_binding_resolver.cpp
   expression_executor.cpp
   expression_executor_state.cpp
+  group_limits.cpp
   group_pruning.cpp
   group_top_n_table.cpp
   grouping_set_table.cpp
@@ -25,7 +26,8 @@ add_library_unity(
   physical_operator.cpp
   physical_plan_generator.cpp
   row_id_deduplicator.cpp
-  radix_partitioned_hashtable.cpp)
+  radix_partitioned_hashtable.cpp
+  top_n_rows.cpp)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_execution>
     PARENT_SCOPE)

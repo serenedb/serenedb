@@ -215,20 +215,17 @@ struct MinMaxStringValue {
 	}
 };
 
-// Use sort key to serialize/deserialize values
-template <SortKeyUse USE>
-struct MinMaxFallbackValue {
+struct MinMaxSortKey {
 	using TYPE = string_t;
 	using EXTRA_STATE = Vector;
 
-	static TYPE Create(const UnifiedVectorFormat &format, const idx_t idx) {
-		return UnifiedVectorFormat::GetData<string_t>(format)[idx];
+	static OrderModifiers Modifiers(const bool nulls_last) {
+		return OrderModifiers(OrderType::ASCENDING,
+		                      nulls_last ? OrderByNullType::NULLS_LAST : OrderByNullType::NULLS_FIRST);
 	}
 
-	static void Assign(Vector &vector, const idx_t idx, const TYPE &value, const bool nulls_last) {
-		auto order_by_null_type = nulls_last ? OrderByNullType::NULLS_LAST : OrderByNullType::NULLS_FIRST;
-		OrderModifiers modifiers(OrderType::ASCENDING, order_by_null_type);
-		CreateSortKeyHelpers::DecodeSortKey(value, vector, idx, modifiers);
+	static TYPE Create(const UnifiedVectorFormat &format, const idx_t idx) {
+		return UnifiedVectorFormat::GetData<string_t>(format)[idx];
 	}
 
 	static EXTRA_STATE CreateExtraState() {
@@ -237,9 +234,22 @@ struct MinMaxFallbackValue {
 
 	static void PrepareData(const Vector &input, EXTRA_STATE &extra_state, UnifiedVectorFormat &format,
 	                        const bool nulls_last) {
-		auto order_by_null_type = nulls_last ? OrderByNullType::NULLS_LAST : OrderByNullType::NULLS_FIRST;
-		const OrderModifiers modifiers(OrderType::ASCENDING, order_by_null_type);
-		CreateSortKeyHelpers::CreateSortKeyWithValidity(input, extra_state, modifiers, input.size(), USE);
+		CreateSortKeyHelpers::CreateSortKeyWithValidity(input, extra_state, Modifiers(nulls_last));
+		input.Flatten();
+		extra_state.ToUnifiedFormat(format);
+	}
+};
+
+// Use sort key to serialize/deserialize values
+struct MinMaxFallbackValue : MinMaxSortKey {
+	static void Assign(Vector &vector, const idx_t idx, const TYPE &value, const bool nulls_last) {
+		CreateSortKeyHelpers::DecodeSortKey(value, vector, idx, Modifiers(nulls_last));
+	}
+
+	static void PrepareData(const Vector &input, EXTRA_STATE &extra_state, UnifiedVectorFormat &format,
+	                        const bool nulls_last) {
+		CreateSortKeyHelpers::CreateExactSortKey(input, input.size(), Modifiers(nulls_last), extra_state);
+		CreateSortKeyHelpers::CopyValidity(input, input.size(), extra_state);
 		input.Flatten();
 		extra_state.ToUnifiedFormat(format);
 	}

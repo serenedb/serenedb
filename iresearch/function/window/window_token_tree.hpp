@@ -30,11 +30,13 @@ public:
 
 private:
 	void Allocate(idx_t count) final;
-	void BuildBlocks(idx_t begin, idx_t end) final;
+	void BuildBlocks(const Blocks &blocks) final;
+	void FinishBlocks(const Blocks &blocks) final;
 	void Finish() final;
 
 	//! Peer boundaries.
 	irs::ScratchVector<uint8_t> deltas;
+	std::vector<idx_t> task_deltas;
 };
 
 } // namespace duckdb

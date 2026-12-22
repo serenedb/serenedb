@@ -52,27 +52,25 @@ struct OrderModifiers {
 	}
 };
 
-enum class SortKeyUse : uint8_t { COMPARE, RESTORE };
-
 struct CreateSortKeyHelpers {
-	static void CreateSortKey(DataChunk &input, const std::vector<OrderModifiers> &modifiers, Vector &result,
-	                          SortKeyUse use = SortKeyUse::COMPARE);
-	static void CreateSortKey(DataChunk &input, const std::vector<OrderModifiers> &modifiers, data_ptr_t *targets,
-	                          std::vector<idx_t> &offsets);
+	static void CreateSortKey(DataChunk &input, const std::vector<OrderModifiers> &modifiers, Vector &result);
 	static idx_t CreateSortKey(const LogicalType &type, const_data_ptr_t value, OrderModifiers modifiers,
 	                           data_ptr_t result);
 	static void AppendSortKey(const LogicalType &type, const_data_ptr_t value, OrderModifiers modifiers,
 	                          std::string &key);
-	static void CreateSortKey(const Vector &input, OrderModifiers modifiers, Vector &result,
-	                          SortKeyUse use = SortKeyUse::COMPARE);
-	static void CreateSortKey(const Vector &input, idx_t count, OrderModifiers modifiers, Vector &result,
-	                          SortKeyUse use = SortKeyUse::COMPARE);
+	static void CreateSortKey(const Vector &input, OrderModifiers modifiers, Vector &result);
+	static void CreateSortKey(const Vector &input, idx_t count, OrderModifiers modifiers, Vector &result);
 	static bool IsNullSortKey(const_data_ptr_t data, OrderByNullType null_order);
 	static idx_t DecodeSortKey(string_t sort_key, Vector &result, idx_t result_idx, OrderModifiers modifiers);
 	static void DecodeSortKey(string_t sort_key, DataChunk &result, idx_t result_idx,
 	                          const std::vector<OrderModifiers> &modifiers);
+	static void CreateSortKeyWithValidity(const Vector &input, Vector &result, const OrderModifiers &modifiers);
 	static void CreateSortKeyWithValidity(const Vector &input, Vector &result, const OrderModifiers &modifiers,
-	                                      idx_t count, SortKeyUse use = SortKeyUse::COMPARE);
+	                                      idx_t count);
+	static void CopyValidity(const Vector &input, idx_t count, Vector &result);
+
+	static void CreateExactSortKey(const Vector &input, idx_t count, OrderModifiers modifiers, Vector &result);
+	static void CreateExactSortKey(DataChunk &input, const std::vector<OrderModifiers> &modifiers, Vector &result);
 };
 
 //! We don't add this function to the catalog, for internal use only

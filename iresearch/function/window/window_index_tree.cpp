@@ -5,9 +5,9 @@
 
 namespace duckdb {
 
-void WindowIndexTree::BuildBlocks(const idx_t begin, const idx_t end) {
+void WindowIndexTree::BuildBlocks(const Blocks &blocks) {
 	ResolveTree([&]<typename E>(MergeSortTree<E, E> &tree) {
-		CopyColumn<std::make_signed_t<E>>(IndexColumn(), begin, end, tree.LowestLevel().data());
+		CopyColumn<std::make_signed_t<E>>(IndexColumn(), blocks, tree.LowestLevel().data());
 	});
 }
 

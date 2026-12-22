@@ -172,19 +172,12 @@ class LoserTree {
     BuildLosers(nodes, _leaves, nodes + _leaves, _before);
   }
 
-  const Before& Order() const { return _before; }
   const Node& Winner() const { return _nodes[0]; }
-
-  std::span<const Node> Nodes() const { return {_nodes.data(), _leaves}; }
 
   std::span<Node> Dissolve(size_t nodes) {
     _leaves = 0;
     _nodes.resize(std::max(nodes, _nodes.size()));
     return std::span{_nodes}.first(nodes);
-  }
-
-  bool Wins(const Node& other, const Node& current) const {
-    return _before(other, current);
   }
 
   template<typename LeafOf, typename Tied, typename Visit>

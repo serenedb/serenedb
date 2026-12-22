@@ -42,11 +42,11 @@ public:
 	public:
 		AggregateState(ClientContext &client, BoundWindowExpression &wexpr, Allocator &allocator)
 		    : wexpr(wexpr), kernels(wexpr.AggregateFunction()->GetFrameKernels()),
+		      is_count(WindowCountAggregator::IsCount(*wexpr.AggregateFunction())),
 		      arenas {ArenaAllocator(BufferAllocator::Get(client)), ArenaAllocator(BufferAllocator::Get(client))},
 		      executor(client), filter_executor(client),
 		      statev(LogicalType::POINTER, data_ptr_cast(&state_ptr), 1ULL), hashes(LogicalType::HASH),
-		      addresses(LogicalType::POINTER),
-		      is_count(WindowCountAggregator::IsCount(*wexpr.AggregateFunction())) {
+		      addresses(LogicalType::POINTER) {
 			D_ASSERT(wexpr.GetExpressionType() == ExpressionType::WINDOW_AGGREGATE);
 			auto &aggregate = *wexpr.AggregateFunction();
 			D_ASSERT(!aggregate.HasStateDestructorCallback());
@@ -79,6 +79,7 @@ public:
 		//! The aggregate expression
 		BoundWindowExpression &wexpr;
 		const optional_ptr<const AggregateFrameKernels> kernels;
+		const bool is_count;
 		//! The allocators to use for aggregate data structures
 		std::array<ArenaAllocator, 2> arenas;
 		idx_t state_arena = 0;
@@ -115,7 +116,6 @@ public:
 		SelectionVector distinct_sel;
 		//! Pointers to groups in the hash table.
 		Vector addresses;
-		const bool is_count;
 
 	private:
 		ValidityArray SelectRows(DataChunk &input);

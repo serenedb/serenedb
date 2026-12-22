@@ -103,7 +103,7 @@ static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx
 		return;
 	}
 	data.group_limit.limit = limit;
-	if (limit != 0) {
+	if (limit != 0 && (data.group_limit.filter || !GroupedAggregateData::HasNestedKeys(data.groups))) {
 		aggregate->FuseTopN(0);
 	}
 }

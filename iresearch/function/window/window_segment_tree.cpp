@@ -1,6 +1,6 @@
 #include "iresearch/function/window/window_segment_tree.hpp"
 
-#include "iresearch/function/window/window_aggregate_states.hpp"
+#include "iresearch/function/window/window_tree_states.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 
@@ -40,7 +40,7 @@ public:
 	//! The owning aggregator
 	const WindowSegmentTree &tree;
 	//! The actual window segment tree: an array of aggregate states that represent all the intermediate nodes
-	WindowAggregateStates levels_flat_native;
+	WindowTreeStates levels_flat_native;
 	//! For each level, the starting location in the levels_flat_native array
 	std::vector<idx_t> levels_flat_start;
 	std::unique_ptr<SharedSteps> build_levels;
@@ -334,8 +334,8 @@ WindowSegmentTreeGlobalState::WindowSegmentTreeGlobalState(ClientContext &client
 		++levels_flat_offset;
 	}
 
-	levels_flat_native.Initialize(levels_flat_offset);
-	build_levels = std::make_unique<SharedSteps>(levels_flat_start.size());
+	levels_flat_native.Allocate(levels_flat_offset);
+	build_levels = std::make_unique<SharedSteps>(levels_flat_start.size() + 1);
 }
 
 void WindowSegmentTreeLocalState::Finalize(ExecutionContext &context, WindowAggregatorGlobalState &gastate,
@@ -359,6 +359,7 @@ void WindowSegmentTreeLocalState::Finalize(ExecutionContext &context, WindowAggr
 
 	auto &levels_flat_native = gstate.levels_flat_native;
 	const auto &levels_flat_start = gstate.levels_flat_start;
+	levels_flat_native.Initialize(*gstate.build_levels, levels_flat_start.size());
 	// iterate over the levels of the segment tree
 	for (idx_t level_current = 0; level_current < levels_flat_start.size(); ++level_current) {
 		// level 0 is data itself

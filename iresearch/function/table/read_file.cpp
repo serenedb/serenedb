@@ -18,7 +18,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
 #include "iresearch/storage/caching_mode.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -275,7 +275,7 @@ string_t ReadContent(ClientContext &context, const ReadFileGlobalState &state, O
 		data = buffer.get();
 	}
 	const string_t content(const_char_ptr_cast(data), NumericCast<uint32_t>(size));
-	if (state.content_type.id() == LogicalTypeId::VARCHAR && !Utf8Proc::IsValid(content.GetData(), content.GetSize())) {
+	if (state.content_type.id() == LogicalTypeId::VARCHAR && !irs::utf8_utils::IsValid(content.GetData(), content.GetSize())) {
 		throw InvalidInputException("read_text: could not read content of file '%s' as valid UTF-8 encoded text. You "
 		                            "may want to use read_blob instead.",
 		                            path);

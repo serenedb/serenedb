@@ -64,7 +64,7 @@
 
 #include <span>
 
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/file_system.hpp"
@@ -122,6 +122,7 @@
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/posix.hpp"
 
 #include <tuple>
 #include <utility>
@@ -505,7 +506,7 @@ idx_t ShellState::RenderLength(const char *str, idx_t str_len) {
 #else
 	idx_t n = 0;
 	for (idx_t i = 0; i < str_len; i++) {
-		if (!duckdb::Utf8Proc::IsContinuation(str[i])) {
+		if (!irs::utf8_utils::IsContinuation(str[i])) {
 			n++;
 		}
 	}
@@ -636,6 +637,9 @@ char *ShellState::OneInputLine(FILE *in, char *zPrior, int isContinuation) {
 			prompt_text = continuePrompt;
 		}
 		free(zPrior);
+		zPrior = nullptr;
+		// probing the terminal inside the line editor is not possible - detect before editing
+		DetectDarkLightMode();
 		return linenoise(prompt_text);
 	}
 #endif
@@ -873,11 +877,9 @@ static void InterruptHandler(int NotUsed) {
 void ShellState::StartInterruptWatcher() {
 #if !defined(_WIN32) && !defined(WIN32)
 	int ends[2];
-	if (pipe(ends) != 0) {
+	if (!irs::OpenPipe(ends)) {
 		return;
 	}
-	fcntl(ends[0], F_SETFD, FD_CLOEXEC);
-	fcntl(ends[1], F_SETFD, FD_CLOEXEC);
 	fcntl(ends[1], F_SETFL, O_NONBLOCK);
 	interrupt_pipe[0] = ends[0];
 	interrupt_watcher = std::thread([this, read_end = ends[0]] {
@@ -2546,7 +2548,7 @@ LIMIT 5)");
 		if (!style.layout_on.empty()) {
 			style.layout_off = ShellHighlight::ResetTerminalCode();
 		}
-		if (linenoiseGetTerminalColorMode() == LINENOISE_LIGHT_MODE) {
+		if (highlight_mode == HighlightMode::LIGHT_MODE) {
 			style.heading_on = ShellHighlight::TerminalCode(PrintColor::BLACK, PrintIntensity::BOLD);
 			style.path_on = ShellHighlight::TerminalCode(PrintColor::BLACK, PrintIntensity::STANDARD);
 		} else {
@@ -4030,6 +4032,10 @@ void ShellState::PrintQueryEstimate(const std::string &sql, const duckdb::SQLSta
 void ShellState::DetectDarkLightMode() {
 #ifdef HAVE_LINENOISE
 	ShellHighlight highlight(*this);
+	if (!ShellHighlight::IsEnabled()) {
+		// no colors are printed - no need to detect
+		return;
+	}
 	if (highlight_mode != HighlightMode::AUTOMATIC) {
 		// highlight mode is specified by the user - avoid setting manually
 		return;
@@ -4039,7 +4045,8 @@ void ShellState::DetectDarkLightMode() {
 		return;
 	}
 	// detect terminal colors
-	auto terminal_color = linenoiseGetTerminalColorMode();
+	// the terminal is not queried while stdin is read by the shell itself (-batch) - only COLORFGBG is used then
+	auto terminal_color = linenoiseGetTerminalColorMode(rl_version == ReadLineVersion::LINENOISE && (stdin_is_interactive || !readStdin));
 	if (terminal_color == LINENOISE_DARK_MODE) {
 		highlight_mode = HighlightMode::DARK_MODE;
 		highlight.ToggleMode(HighlightMode::DARK_MODE);
@@ -4100,15 +4107,6 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 	data.stderr_is_console = IsStdStreamAConsole(2);
 
 	data.Initialize();
-	// Honour the NO_COLOR convention (https://no-color.org/): when the
-	// variable is present and non-empty, suppress ANSI colour output
-	// across all three paths -- the master highlighter (help text,
-	// section headers), result rendering, and error rendering.
-	if (const char *v = std::getenv("NO_COLOR"); v && *v) {
-		data.highlighting_enabled = false;
-		data.highlight_results = OptionType::OFF;
-		data.highlight_errors = OptionType::OFF;
-	}
 	data.subcommand = subcommand;
 	data.engine = engine;
 	if (subcommand == duckdb_shell::ShellSubcommand::PSQL) {
@@ -4127,6 +4125,12 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 		if (const char *v = std::getenv("PGUSER"); v && *v) {
 			data.psql_user = v;
 		}
+	}
+
+	auto no_color = getenv("NO_COLOR");
+	if (no_color && no_color[0]) {
+		// https://no-color.org - can still be turned on explicitly with .highlight on
+		ShellHighlight::SetHighlighting(false);
 	}
 
 	/* On Windows, we must translate command-line arguments into UTF-8.
@@ -4303,8 +4307,6 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 		data.PrintAgentHelp(PrintOutput::STDERR, true);
 	}
 
-	data.DetectDarkLightMode();
-
 	// PSQL auto-attach: with all connection params now resolved (env vars,
 	// then flags, then positionals all populated psql_*), synthesise an
 	// ATTACH against the remote pg-wire endpoint and run it before the
@@ -4462,6 +4464,8 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 			}
 #endif
 			data.in = 0;
+			// the line editor needs the colors up front
+			data.DetectDarkLightMode();
 			rc = data.ProcessInput(InputMode::STANDARD);
 			if (zHistory) {
 				data.ShellSetHistoryMaxLength(2000);

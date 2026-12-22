@@ -196,38 +196,38 @@ class ScanUnits {
   template<typename KeysOf, typename Unknown, typename Pruned>
   bool ClaimOrdered(Range& range, uint32_t& run, KeysOf&& keys_of,
                     Unknown&& unknown, Pruned&& pruned) {
-    const absl::MutexLock lock{&_order_mutex};
-    for (;;) {
-      if (!_heap.empty() && !unknown(_heap.front().key) &&
-          pruned(_heap.front().key)) {
-        std::erase_if(
-          _heap, [&](const OrderEntry& entry) { return !unknown(entry.key); });
-        absl::c_make_heap(_heap, std::greater{});
-      }
-      if (_heap.empty()) {
-        if (_sorting == 0) {
+    while (true) {
+      {
+        const absl::MutexLock lock{
+          &_order_mutex, absl::Condition(this, &ScanUnits::KnowsNextRun)};
+        if (!_heap.empty() && !unknown(_heap.front().key) &&
+            pruned(_heap.front().key)) {
+          std::erase_if(_heap, [&](const OrderEntry& entry) {
+            return !unknown(entry.key);
+          });
+          absl::c_make_heap(_heap, std::greater{});
+          continue;
+        }
+        if (_heap.empty()) {
           return false;
         }
-        _order_mutex.Await(absl::Condition(this, &ScanUnits::SortedRun));
-        continue;
+        absl::c_pop_heap(_heap, std::greater{});
+        run = _heap.back().run;
+        _heap.pop_back();
+        auto& next = _run_next[run];
+        if (next != kUnsorted) {
+          const auto& span = _runs[run];
+          const auto& order = _orders[run];
+          const auto unit = span.first + order.offsets[next];
+          range = {unit, unit + 1};
+          if (++next < span.count) {
+            Push(run, order.keys[next]);
+          }
+          return true;
+        }
+        ++_sorting;
       }
-      absl::c_pop_heap(_heap, std::greater{});
-      const auto popped = _heap.back().run;
-      _heap.pop_back();
-      auto& next = _run_next[popped];
-      if (next == kUnsorted) {
-        OrderRun(popped, keys_of);
-        continue;
-      }
-      const auto& span = _runs[popped];
-      const auto& order = _orders[popped];
-      const auto unit = span.first + order.offsets[next];
-      range = {unit, unit + 1};
-      run = popped;
-      if (++next < span.count) {
-        Push(popped, order.keys[next]);
-      }
-      return true;
+      OrderRun(run, keys_of);
     }
   }
   bool Finish(const ScanUnit& unit) noexcept {
@@ -291,35 +291,32 @@ class ScanUnits {
   bool Steal(Slot& own, uint32_t& run) noexcept;
   static void SortRun(std::span<const ScanUnit> units, RunOrder& order);
   template<typename KeysOf>
-  void OrderRun(uint32_t run, KeysOf&& keys_of)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_order_mutex) ABSL_NO_THREAD_SAFETY_ANALYSIS {
+  void OrderRun(uint32_t run, KeysOf&& keys_of) {
     const auto& span = _runs[run];
     auto& order = _orders[run];
-    ++_sorting;
-    {
-      _order_mutex.Unlock();
-      const absl::Cleanup relock = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
-        _order_mutex.Lock();
-        --_sorting;
-      };
-      std::vector<ScanUnit> units(span.count);
-      for (uint32_t i = 0; i != span.count; ++i) {
-        units[i] = Unit(span, i);
+    const absl::Cleanup hand_back = [&] {
+      const absl::MutexLock lock{&_order_mutex};
+      --_sorting;
+      if (!order.offsets.empty()) {
+        _run_next[run] = 0;
+        Push(run, order.keys.front());
       }
-      order.keys.resize(span.count);
-      keys_of(_run_keys[run], std::span<const ScanUnit>{units},
-              std::span<duckdb::RowGroupOrderKey>{order.keys});
-      SortRun(units, order);
+    };
+    std::vector<ScanUnit> units(span.count);
+    for (uint32_t i = 0; i != span.count; ++i) {
+      units[i] = Unit(span, i);
     }
-    _run_next[run] = 0;
-    Push(run, order.keys.front());
+    order.keys.resize(span.count);
+    keys_of(_run_keys[run], std::span<const ScanUnit>{units},
+            std::span<duckdb::RowGroupOrderKey>{order.keys});
+    SortRun(units, order);
   }
   void Push(uint32_t run, const duckdb::RowGroupOrderKey& key)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_order_mutex) {
     _heap.push_back({key, run});
     absl::c_push_heap(_heap, std::greater{});
   }
-  bool SortedRun() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_order_mutex) {
+  bool KnowsNextRun() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_order_mutex) {
     return !_heap.empty() || _sorting == 0;
   }
 

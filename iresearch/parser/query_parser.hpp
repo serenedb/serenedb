@@ -274,6 +274,20 @@ struct ParserContext {
   }
 
   void SetGap(size_t min, size_t max) {
+    if (has_gap) {
+      min = std::max<size_t>(offs_min + min, 1) - 1;
+      max =
+        irs::pos_limits::IsOpenGap(offs_max) || irs::pos_limits::IsOpenGap(max)
+          ? irs::pos_limits::kOpenGap
+          : std::max<size_t>(offs_max + max, 1) - 1;
+      if (min > irs::pos_limits::max() ||
+          (max > irs::pos_limits::max() && !irs::pos_limits::IsOpenGap(max))) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("phrase gaps around a word without tokens add "
+                                "up to more than ",
+                                irs::pos_limits::max()));
+      }
+    }
     offs_min = min;
     offs_max = max;
     has_gap = true;

@@ -1,0 +1,103 @@
+# In a quoted to_tsquery phrase, the gaps before and after a word without tokens add up, and 1-1 changes nothing.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tpg_dict AS split_text(case := 'lower') | remove_stopwords(['of', 'the']) WITH (frequency, position);
+
+
+statement ok
+CREATE TABLE tpg (id INTEGER PRIMARY KEY, body TEXT);
+
+
+statement count 4
+INSERT INTO tpg VALUES (1, 'ax bx'), (2, 'ax cx bx'), (3, 'ax cx cx bx'), (4, 'ax cx cx cx bx');
+
+
+statement ok
+CREATE INDEX tpg_idx ON tpg USING inverted (id, body tpg_dict);
+
+
+query
+SELECT id FROM tpg_idx WHERE body @@ to_tsquery('"ax 1-1 of 1-1 bx"') ORDER BY id;
+----
+id
+1
+
+
+query
+SELECT id FROM tpg_idx WHERE body @@ to_tsquery('"ax 1-* of 1-1 bx"') ORDER BY id;
+----
+id
+1
+2
+3
+4
+
+
+query
+SELECT id FROM tpg_idx WHERE body @@ to_tsquery('"ax 1-1 of 1-* bx"') ORDER BY id;
+----
+id
+1
+2
+3
+4
+
+
+query
+SELECT id FROM tpg_idx WHERE body @@ to_tsquery('"ax 2-2 of 1-1 bx"') ORDER BY id;
+----
+id
+2
+
+
+query
+SELECT id FROM tpg_idx WHERE body @@ to_tsquery('"ax 2-2 of 2-2 bx"') ORDER BY id;
+----
+id
+3
+
+
+query
+SELECT id FROM tpg_idx WHERE body @@ to_tsquery('"ax 1-2 of 1-2 bx"') ORDER BY id;
+----
+id
+1
+2
+3
+
+
+query
+SELECT id FROM tpg_idx WHERE body @@ to_tsquery('"ax 2-2 of 1-* bx"') ORDER BY id;
+----
+id
+2
+3
+4
+
+
+query
+SELECT id FROM tpg_idx WHERE body @@ to_tsquery('"ax 2-2 of 1-1 the 2-2 bx"') ORDER BY id;
+----
+id
+3
+
+
+query
+SELECT id FROM tpg_idx WHERE body @@ to_tsquery('"ax 2-2 of bx"') ORDER BY id;
+----
+id
+2
+
+
+statement error
+SELECT id FROM tpg_idx WHERE body @@ to_tsquery('"ax 2147483647-2147483647 of 2-2 bx"');
+----
+db error: ERROR: phrase gaps around a word without tokens add up to more than 2147483647
+
+
+statement ok
+DROP TABLE tpg;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY tpg_dict;

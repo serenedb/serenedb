@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <optional>
 #include <utility>
 
 #include "iresearch/main/query_profiler.hpp"
@@ -115,16 +116,21 @@ void RowSorter::AskForMemory() {
 }
 
 void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
-  local.unit.Append(rows);
+  local.unit->Append(rows);
   _rows.fetch_add(rows.size(), std::memory_order_relaxed);
-  if (local.unit.Full(UnitBytes(), WideUnitBytes())) {
-    AddPiece(local, local.unit.Sort());
+  if (local.unit->Full(UnitBytes(), WideUnitBytes())) {
+    AddPiece(local, local.unit->Sort());
   }
 }
 
 void RowSorter::Finish(Local& local) {
-  if (local.unit.Size() != 0) {
-    AddPiece(local, local.unit.Sort());
+  std::optional<SortedPiece> last;
+  if (local.unit->Size() != 0) {
+    last.emplace(local.unit->Sort());
+  }
+  local.unit.reset();
+  if (last) {
+    AddPiece(local, *std::move(last));
   }
   {
     const absl::MutexLock lock{&_mutex};
@@ -143,7 +149,7 @@ void RowSorter::Finish(Local& local) {
 void RowSorter::AddPiece(Local& local, SortedPiece piece) {
   auto added = std::make_shared<SortedPiece>(std::move(piece));
   _sorted_rows.fetch_add(added->size, std::memory_order_relaxed);
-  if (!added->items) {
+  if (!added->IsKept()) {
     if (local.levels.empty()) {
       local.levels.emplace_back();
     }

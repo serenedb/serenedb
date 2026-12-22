@@ -47,8 +47,10 @@ IRS_FORCE_INLINE T* Pick(bool first, T* a, T* b) {
 
 template<typename T>
 inline void CopyItems(T* to, const T* from, size_t n) {
-  std::memcpy(static_cast<void*>(to), static_cast<const void*>(from),
-              n * sizeof(T));
+  if (n != 0) {
+    std::memcpy(static_cast<void*>(to), static_cast<const void*>(from),
+                n * sizeof(T));
+  }
 }
 
 template<typename T>

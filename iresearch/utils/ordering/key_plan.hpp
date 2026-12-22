@@ -186,7 +186,16 @@ class KeyPlan {
   Keys SortKeys() const { return Keys{Rows{*this}}; }
 
   bool StartsPacked() const { return !_steps.front().is_text; }
+  const Source& StartText() const { return _steps.front().text; }
   size_t SharedStart() const { return _steps.front().shared; }
+
+  template<typename Visit>
+  void VisitStart(Visit visit) const {
+    const Step& step = _steps.front();
+    for (size_t at = step.begin; at < step.end; ++at) {
+      visit(_fields[at].source, _fields[at].bits);
+    }
+  }
 
   template<typename WordsOf>
   void LoadPacked(WordRow* items, size_t n, WordsOf words_of) const {
@@ -210,10 +219,12 @@ class KeyPlan {
     if (!step.is_text) {
       return;
     }
+    constexpr size_t kLine = 64;
     const size_t at = step.BytesAt(depth);
     for (size_t i = 0; i < n; ++i) {
       const std::string_view text = TextOf(step, items[i].row);
       __builtin_prefetch(text.data() + std::min(at, text.size()));
+      __builtin_prefetch(text.data() + std::min(at + kLine, text.size()));
     }
   }
 
@@ -279,16 +290,23 @@ class KeyPlan {
   template<typename WordsOf>
   void LoadFields(const Step& step, WordRow* items, size_t n,
                   WordsOf words_of) const {
-    for (size_t i = 0; i < n; ++i) {
-      items[i].word = 0;
+    if (step.begin == step.end) {
+      for (size_t i = 0; i < n; ++i) {
+        items[i].word = 0;
+      }
+      return;
     }
-    for (size_t at = step.begin; at < step.end; ++at) {
+    const auto load = [&](size_t at, auto start) {
       const Field& field = _fields[at];
-      words_of(field.source, [&, bits = field.bits](auto word_at) {
+      words_of(field.source, [=, bits = field.bits](auto word_at) {
         for (size_t i = 0; i < n; ++i) {
-          items[i].word |= bits.Of(word_at(i));
+          items[i].word = start(i) | bits.Of(word_at(i));
         }
       });
+    };
+    load(step.begin, [](size_t) { return uint64_t{0}; });
+    for (size_t at = step.begin + 1; at < step.end; ++at) {
+      load(at, [items](size_t i) { return items[i].word; });
     }
   }
 

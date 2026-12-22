@@ -8,47 +8,15 @@
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
 
-#include <absl/algorithm/container.h>
-
 #include <array>
 #include <optional>
 
 namespace duckdb {
 
-Sort::Projection::Projection(const std::vector<LogicalType> &input_types, const std::vector<idx_t> &projection_map)
-    : payload_column(input_types.size()) {
-	const auto add = [&](idx_t input_column) {
-		auto &column = payload_column[input_column];
-		if (!column) {
-			column = payload.size();
-			payload.push_back(input_column);
-		}
-		output.push_back(*column);
-	};
-	if (projection_map.empty()) {
-		for (idx_t i = 0; i < input_types.size(); i++) {
-			add(i);
-		}
-	} else {
-		absl::c_for_each(projection_map, add);
-	}
-}
-
-std::vector<LogicalType> Sort::Projection::PayloadTypes(const std::vector<LogicalType> &input_types) const {
-	std::vector<LogicalType> types;
-	types.reserve(payload.size());
-	for (const auto input_column : payload) {
-		types.push_back(input_types[input_column]);
-	}
-	return types;
-}
-
 Sort::Sort(ClientContext &client_context_p, const std::vector<BoundOrderByNode> &orders,
            const std::vector<LogicalType> &input_types, const std::vector<idx_t> &projection_map)
-    : client_context(client_context_p), projection(input_types, projection_map),
-      rows(orders, projection.PayloadTypes(input_types),
-           [&](size_t input_column) { return projection.payload_column[input_column]; }),
-      format(client_context, rows) {
+    : client_context(client_context_p),
+      rows(orders, input_types, projection_map, irs::KeyedRows::Texts::Packed), format(client_context, rows) {
 	order_expressions.reserve(orders.size());
 	for (auto &order : orders) {
 		order_expressions.push_back(order.expression->Copy());
@@ -100,12 +68,7 @@ SinkResultType Sort::Sink(ExecutionContext &, DataChunk &chunk, OperatorSinkInpu
 	}
 	lstate.order_values.Reset();
 	lstate.executor.Execute(chunk, lstate.order_values);
-	lstate.rows.Reset();
-	for (idx_t i = 0; i < projection.payload.size(); i++) {
-		lstate.rows.data[i].Reference(chunk.data[projection.payload[i]]);
-	}
-	rows.ReferenceKeys(lstate.order_values, projection.payload.size(), lstate.rows);
-	lstate.rows.SetChildCardinality(chunk.size());
+	rows.Reference(chunk, lstate.order_values, lstate.rows);
 	gstate.sorter.Append(lstate.sorter_local, lstate.rows);
 	return SinkResultType::NEED_MORE_INPUT;
 }
@@ -217,7 +180,7 @@ std::unique_ptr<GlobalSourceState> Sort::GetGlobalSourceState(ClientContext &con
 }
 
 std::unique_ptr<LocalSourceState> Sort::GetLocalSourceState(ExecutionContext &, GlobalSourceState &) const {
-	return std::make_unique<SortLocalSourceState>(format, projection.output);
+	return std::make_unique<SortLocalSourceState>(format, rows.Output());
 }
 
 SourceResultType Sort::GetData(ExecutionContext &, DataChunk &chunk, OperatorSourceInput &input) const {
@@ -265,11 +228,7 @@ OperatorPartitionData Sort::GetPartitionData(ExecutionContext &, DataChunk &, Gl
 //===--------------------------------------------------------------------===//
 SourceResultType Sort::MaterializeColumnData(ExecutionContext &context, OperatorSourceInput &input) const {
 	auto &gstate = input.global_state.Cast<SortGlobalSourceState>();
-	std::vector<LogicalType> types;
-	types.reserve(projection.output.size());
-	for (const auto column : projection.output) {
-		types.push_back(rows.Types()[column]);
-	}
+	const auto &types = rows.OutputTypes();
 	DataChunk chunk;
 	chunk.Initialize(context.client, types);
 	auto local_column_data =

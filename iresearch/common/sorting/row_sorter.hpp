@@ -47,9 +47,10 @@ class RowSorter {
 
   struct Local {
     explicit Local(const RowSorter& sorter)
-      : unit{sorter._format, sorter._allocator}, copier{sorter._format} {}
+      : unit{std::in_place, sorter._format, sorter._allocator},
+        copier{sorter._format} {}
 
-    RowUnit unit;
+    std::optional<RowUnit> unit;
     RowCopier copier;
     std::vector<std::vector<std::weak_ptr<SortedPiece>>> levels;
     std::shared_ptr<duckdb::TemporaryRunFile> file;

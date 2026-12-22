@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <array>
@@ -40,6 +41,7 @@
 #include <iresearch/utils/ordering/text_words.hpp>
 #include <iresearch/utils/ordering/top_k.hpp>
 #include <iresearch/utils/ordering/unstable_sort.hpp>
+#include <iresearch/utils/string.hpp>
 #include <iterator>
 #include <optional>
 #include <random>
@@ -263,6 +265,92 @@ TEST(OrderingTest, SortsGiveTheOrderOfTheStandardSort) {
   }
 }
 
+TEST(OrderingTest, SortedBlocksInAnyOrderArePutTogether) {
+  Rng rng{28};
+  constexpr size_t kBlock = 4000;
+  for (const size_t blocks : {3, 5, 8}) {
+    for (const bool first_stays : {false, true}) {
+      SCOPED_TRACE(absl::StrCat(blocks, " blocks, ", first_stays));
+      std::vector<uint64_t> places(blocks);
+      absl::c_iota(places, uint64_t{0});
+      std::rotate(places.begin() + first_stays, places.end() - 1, places.end());
+      std::vector<uint64_t> words;
+      for (const uint64_t place : places) {
+        for (size_t row = 0; row < kBlock; ++row) {
+          words.push_back(place * kBlock + row);
+        }
+      }
+      ASSERT_NO_FATAL_FAILURE(CheckSorts(
+        words, irs::ordering::OneWord{[](uint64_t word) { return word; }},
+        std::less<>{}));
+    }
+  }
+}
+
+TEST(OrderingTest, ManyNeighbouringWordsAreSorted) {
+  Rng rng{25};
+  constexpr size_t kRows = size_t{1} << 19;
+  static_assert(kRows > irs::ordering::tuning::kTwoPassItems);
+  for (const size_t repeated : {1, 256}) {
+    SCOPED_TRACE(repeated);
+    std::vector<KeyAndPlace> rows(kRows);
+    for (size_t row = 0; row < kRows; ++row) {
+      rows[row] = {row / repeated, row};
+    }
+    absl::c_shuffle(rows, rng);
+    ASSERT_NO_FATAL_FAILURE(CheckSorts(
+      rows,
+      irs::ordering::OneWord{[](const KeyAndPlace& row) { return row.key; }},
+      [](const KeyAndPlace& lhs, const KeyAndPlace& rhs) {
+        return lhs.key < rhs.key;
+      }));
+  }
+}
+
+TEST(OrderingTest, TwoRangesAreMergedWhateverTheirSizes) {
+  Rng rng{26};
+  const auto less = [](const KeyAndPlace& lhs, const KeyAndPlace& rhs) {
+    return lhs.key < rhs.key;
+  };
+  constexpr size_t kSizes[] = {0, 1, 7, 300, 5000};
+  for (size_t round = 0; round != 400; ++round) {
+    SCOPED_TRACE(round);
+    const size_t left = kSizes[rng() % std::size(kSizes)];
+    const size_t right = kSizes[rng() % std::size(kSizes)];
+    const uint64_t distinct = 1 + rng() % 10'000;
+    const uint64_t above = rng() % 4 == 0 ? distinct : 0;
+    std::vector<KeyAndPlace> items(left + right);
+    for (size_t i = 0; i < items.size(); ++i) {
+      items[i].key = rng() % distinct + (i < left ? 0 : above);
+    }
+    const auto middle = items.begin() + static_cast<ptrdiff_t>(left);
+    std::sort(items.begin(), middle, less);
+    std::sort(middle, items.end(), less);
+    for (size_t i = 0; i < items.size(); ++i) {
+      items[i].place = i;
+    }
+    auto merged = items;
+    std::inplace_merge(merged.begin(),
+                       merged.begin() + static_cast<ptrdiff_t>(left),
+                       merged.end(), less);
+
+    Guarded<KeyAndPlace> work{items};
+    Guarded<KeyAndPlace> spare{items};
+    KeyAndPlace* const begin = work.Data();
+    KeyAndPlace* const end = begin + items.size();
+    irs::ordering::MergeTwo<KeyAndPlace>(
+      {begin, begin + left}, {begin + left, end}, spare.Data(), less);
+    ASSERT_TRUE(absl::c_equal(spare.Items(), merged));
+    if (left != 0 && right != 0) {
+      const KeyAndPlace* const sorted = irs::ordering::MergeAdjacent(
+        begin, left, items.size(), spare.Data(), less);
+      ASSERT_TRUE(std::equal(merged.begin(), merged.end(), sorted));
+    }
+    ASSERT_TRUE(work.IsIntact());
+    ASSERT_TRUE(spare.IsIntact());
+  }
+}
+
 TEST(OrderingTest, ABrokenComparisonStaysInsideTheItems) {
   Rng rng{2};
   for (size_t round = 0; round != 400; ++round) {
@@ -370,6 +458,61 @@ class KeyTable {
   KeyBits _bits;
 };
 
+TEST(OrderingTest, PackedBitsOfSomeRowsGiveTheirBitsAmongAllRows) {
+  Rng rng{21};
+  for (size_t round = 0; round != 3000; ++round) {
+    SCOPED_TRACE(round);
+    const size_t n = 2 + rng() % 200;
+    const size_t some = 1 + rng() % n;
+    std::array<std::vector<uint64_t>, 3> columns;
+    std::array<const uint64_t*, 3> words;
+    std::vector<WordRange> of_all;
+    std::vector<WordRange> of_some;
+    for (size_t part = 0; part < columns.size(); ++part) {
+      columns[part] = RandomWords(rng, n);
+      if (rng() % 2 == 0) {
+        absl::c_sort(columns[part]);
+      }
+      words[part] = columns[part].data();
+      of_all.push_back(WordRange::Of(words[part], n));
+      of_some.push_back(WordRange::Of(words[part], some));
+    }
+    const KeyBits all{of_all, 64};
+    const KeyBits own{of_some, 64};
+    for (size_t row = 0; row < some; ++row) {
+      const uint64_t packed = own.Packed(words.data(), row, 0);
+      uint64_t bits = 0;
+      for (const KeyBits::Field& field : all.Level(0)) {
+        uint64_t value = of_some[field.word].least;
+        for (const KeyBits::Field& known : own.Level(0)) {
+          if (known.word == field.word) {
+            value = known.ValueIn(packed);
+          }
+        }
+        bits |= field.Of(value);
+      }
+      ASSERT_EQ(bits, all.Packed(words.data(), row, 0)) << row;
+    }
+  }
+}
+
+void CheckPositions(const KeyTable& table, size_t begin, size_t end,
+                    irs::ordering::PositionSorter& sorter) {
+  std::vector<uint32_t> order(end - begin);
+  std::vector<uint64_t> scratch(2 * (end - begin));
+  const bool was_in_order =
+    sorter.Sort(begin, end, order.data(), scratch.data());
+  ASSERT_TRUE(absl::c_is_sorted(order, [&](uint32_t lhs, uint32_t rhs) {
+    return table.Of(begin + lhs) < table.Of(begin + rhs);
+  }));
+  const bool is_untouched = absl::c_is_sorted(order);
+  ASSERT_TRUE(!was_in_order || is_untouched);
+  absl::c_sort(order);
+  for (size_t i = 0; i < order.size(); ++i) {
+    ASSERT_EQ(order[i], i);
+  }
+}
+
 TEST(OrderingTest, PositionsOfAnyPartOfTheRowsAreSorted) {
   Rng rng{3};
   for (size_t round = 0; round != 400; ++round) {
@@ -380,17 +523,48 @@ TEST(OrderingTest, PositionsOfAnyPartOfTheRowsAreSorted) {
     for (size_t part = 0; part != 4; ++part) {
       const size_t begin = part == 0 ? 0 : rng() % n;
       const size_t end = part == 0 ? n : begin + rng() % (n - begin + 1);
-      std::vector<uint32_t> order(end - begin);
-      std::vector<uint64_t> scratch(2 * (end - begin));
-      const bool was_in_order =
-        sorter.Sort(begin, end, order.data(), scratch.data());
-      ASSERT_TRUE(absl::c_is_sorted(order, [&](uint32_t lhs, uint32_t rhs) {
-        return table.Of(begin + lhs) < table.Of(begin + rhs);
-      }));
-      const bool is_untouched = absl::c_is_sorted(order);
-      ASSERT_TRUE(!was_in_order || is_untouched);
-      absl::c_sort(order);
-      for (size_t i = 0; i < order.size(); ++i) {
+      ASSERT_NO_FATAL_FAILURE(CheckPositions(table, begin, end, sorter));
+    }
+  }
+}
+
+TEST(OrderingTest, PositionsOfManyRowsAreSorted) {
+  Rng rng{27};
+  constexpr size_t kRows = irs::ordering::tuning::kPositionsTied + 20'000;
+  for (const uint64_t mask : {~uint64_t{0}, uint64_t{0xFFFFFFFFFF}}) {
+    for (const bool almost_sorted : {false, true}) {
+      SCOPED_TRACE(absl::StrCat(mask, " ", almost_sorted));
+      std::vector<Key> keys(kRows);
+      for (Key& key : keys) {
+        key = {rng() % 1000 * 0x9E3779B97F4A7C15 & mask,
+               mask == ~uint64_t{0} ? rng() : 0, 0};
+      }
+      if (almost_sorted) {
+        absl::c_sort(keys);
+        for (size_t moved = 0; moved != 100; ++moved) {
+          std::swap(keys[rng() % kRows], keys[rng() % kRows]);
+        }
+      }
+      const KeyTable table{keys};
+      irs::ordering::PositionSorter sorter{table.Columns(), table.Ranges()};
+      ASSERT_NO_FATAL_FAILURE(CheckPositions(table, 0, kRows, sorter));
+    }
+  }
+}
+
+TEST(OrderingTest, PositionsOfEqualRowsStayAsTheyAre) {
+  for (const size_t n : {0, 1, 2, 20, 600, 40'000}) {
+    for (const size_t parts : {1, 2}) {
+      SCOPED_TRACE(absl::StrCat(n, " rows of ", parts, " words"));
+      const std::vector<uint64_t> words(n, 7);
+      const std::vector<const uint64_t*> columns(parts, words.data());
+      const std::vector<WordRange> ranges(parts,
+                                          WordRange::Of(words.data(), n));
+      std::vector<uint32_t> order(n);
+      std::vector<uint64_t> scratch(2 * n);
+      ASSERT_TRUE(irs::ordering::PositionSorter(columns, ranges)
+                    .Sort(0, n, order.data(), scratch.data()));
+      for (size_t i = 0; i < n; ++i) {
         ASSERT_EQ(order[i], i);
       }
     }
@@ -490,6 +664,8 @@ TEST(OrderingTest, SelectionSplitsAroundTheItemOfARank) {
     Arrange(words, rng);
     const size_t nth = rng() % 4 == 0 ? n - 1 : rng() % n;
     Guarded<uint64_t> work{words};
+    irs::ordering::Select(work.Data(), n, n, std::less<>{});
+    ASSERT_TRUE(absl::c_equal(work.Items(), words));
     irs::ordering::Select(work.Data(), n, nth, std::less<>{});
     ASSERT_TRUE(work.IsIntact());
     const auto items = work.Items();
@@ -530,6 +706,7 @@ void CheckTopRows(const KeyTable& table, size_t n, size_t k, Rng& rng) {
   std::vector<bool> kept(n);
   size_t untold = 0;
   for (size_t at = 0; at < n;) {
+    ASSERT_FALSE(top.Add(std::span<WordRow>{}));
     const size_t count =
       std::min<size_t>(n - at, 1 + rng() % (rng() % 2 ? 2048 : 8));
     const auto batch = std::span{items}.subspan(at, count);
@@ -775,7 +952,6 @@ class SlicedRuns {
   size_t Known(size_t input) const {
     return _slices[input].end - _slices[input].begin;
   }
-  bool Ended(size_t) const { return true; }
   Item At(size_t input, size_t row) const {
     const RunSlice& slice = _slices[input];
     return _runs.At(slice.run, slice.begin + row);
@@ -907,6 +1083,15 @@ class TextTable {
     Refer();
   }
 
+  explicit TextTable(std::vector<std::optional<std::string>> texts)
+    : _is_descending{false},
+      _nulls_first{false},
+      _has_words{false},
+      _texts{std::move(texts)},
+      _words(_texts.size()) {
+    Refer();
+  }
+
   size_t Size() const { return _texts.size(); }
 
   void SortPieces(size_t rows) {
@@ -1012,7 +1197,6 @@ class TextPieces {
   size_t Known(size_t input) const {
     return std::min(_rows, _size - input * _rows);
   }
-  bool Ended(size_t) const { return true; }
   Item At(size_t input, size_t row) const {
     Item item;
     Load(input, 0, row, 1, &item);
@@ -1060,29 +1244,135 @@ TEST(OrderingTest, SharedBytesEndAtTheFirstDifference) {
   }
 }
 
+std::string RandomBytes(Rng& rng, size_t longest) {
+  constexpr std::string_view kBytes{"\0ab\x7F\xFF", 5};
+  std::string text(rng() % 3 == 0 ? longest : rng() % (longest + 1), 'a');
+  for (size_t i = rng() % (text.size() + 1); i < text.size(); ++i) {
+    text[i] = kBytes[rng() % kBytes.size()];
+  }
+  return text;
+}
+
+TEST(OrderingTest, TheHeadOfAKeyIsItsNextEightBytes) {
+  Rng rng{22};
+  for (size_t round = 0; round != 20'000; ++round) {
+    SCOPED_TRACE(round);
+    const std::string text = RandomBytes(rng, 20);
+    const std::vector<irs::byte_type> bytes{text.begin(), text.end()};
+    const size_t skip = rng() % 24;
+    uint64_t head = 0;
+    for (size_t i = 0; i < sizeof(head); ++i) {
+      head = head << 8 | (skip + i < bytes.size() ? bytes[skip + i] : 0);
+    }
+    ASSERT_EQ(irs::HeadAt({bytes.data(), bytes.size()}, skip), head);
+  }
+}
+
+template<size_t Words>
+void CheckPackedTexts(Rng& rng) {
+  SCOPED_TRACE(Words);
+  constexpr size_t kLongest = Words * sizeof(uint64_t) - 1;
+  static_assert(irs::ordering::WordsOfTexts(kLongest) == Words);
+  static_assert(irs::ordering::WordsOfTexts(kLongest + 1) == Words + 1);
+  for (size_t round = 0; round != 20'000; ++round) {
+    const std::string left = RandomBytes(rng, kLongest);
+    const std::string right = RandomBytes(rng, kLongest);
+    const auto pack = [](const std::string& text) {
+      return irs::ordering::PackText<Words>(duckdb::string_t{text});
+    };
+    const auto packed = pack(left);
+    ASSERT_EQ(packed <=> pack(right), left <=> right);
+    std::string bytes(sizeof(packed), 'x');
+    for (size_t i = 0; i < Words; ++i) {
+      absl::big_endian::Store64(bytes.data() + i * sizeof(uint64_t), packed[i]);
+    }
+    std::string wanted = left;
+    wanted.resize(sizeof(packed) - 1);
+    ASSERT_EQ(bytes, wanted + static_cast<char>(left.size()));
+  }
+}
+
+TEST(OrderingTest, PackedTextsKeepTheirOrderAndTheirBytes) {
+  Rng rng{23};
+  CheckPackedTexts<1>(rng);
+  CheckPackedTexts<2>(rng);
+  CheckPackedTexts<3>(rng);
+  CheckPackedTexts<4>(rng);
+}
+
+void CheckTextSort(const TextTable& table, size_t shared) {
+  const size_t n = table.Size();
+  const auto plan = table.MakePlan(shared);
+  std::vector<WordRow> items(2 * n);
+  for (size_t row = 0; row < n; ++row) {
+    items[row].row = row;
+  }
+  plan.SortKeys().Load(items.data(), n, 0);
+  const WordRow* const sorted = irs::ordering::RadixSort(
+    items.data(), items.data() + n, n, plan.SortKeys());
+  std::vector<size_t> order;
+  for (size_t i = 0; i < n; ++i) {
+    order.push_back(sorted[i].row);
+  }
+  ASSERT_TRUE(absl::c_is_sorted(
+    order, [&](size_t lhs, size_t rhs) { return table.Less(lhs, rhs); }));
+  absl::c_sort(order);
+  for (size_t i = 0; i < n; ++i) {
+    ASSERT_EQ(order[i], i);
+  }
+}
+
 TEST(OrderingTest, TextsAreSortedFromTheFirstByteThatDiffers) {
   Rng rng{15};
   for (size_t round = 0; round != 800; ++round) {
     SCOPED_TRACE(round);
     const size_t n = 1 + (round % 200 == 0 ? 450'000 : RandomSize(rng, round));
     const TextTable table{rng, n};
-    const auto plan = table.MakePlan(rng() % (table.Shared() + 1));
-    std::vector<WordRow> items(2 * n);
-    for (size_t row = 0; row < n; ++row) {
+    ASSERT_NO_FATAL_FAILURE(CheckTextSort(table, rng() % (table.Shared() + 1)));
+  }
+}
+
+TEST(OrderingTest, ManyTextsWithTheSameStartAreSorted) {
+  Rng rng{24};
+  constexpr size_t kRows = irs::ordering::tuning::kTwoPassItems + 60'000;
+  const auto letters = [&](size_t size) {
+    std::string text;
+    for (; size != 0; --size) {
+      text.push_back(static_cast<char>('b' + rng() % 20));
+    }
+    return text;
+  };
+  std::vector<std::optional<std::string>> mostly_one;
+  std::vector<std::optional<std::string>> few_starts;
+  for (size_t row = 0; row < kRows; ++row) {
+    mostly_one.emplace_back(
+      row % 16 == 0 ? letters(12) : "the same text of more than two words");
+    few_starts.emplace_back("aaaaaa" + letters(11));
+    few_starts.back()->at(6) = static_cast<char>('a' + rng() % 3);
+  }
+  few_starts[kRows / 2] = "aaaaaae and more";
+  ASSERT_NO_FATAL_FAILURE(CheckTextSort(TextTable{std::move(mostly_one)}, 0));
+  ASSERT_NO_FATAL_FAILURE(CheckTextSort(TextTable{std::move(few_starts)}, 0));
+}
+
+TEST(OrderingTest, SelectionOfTextsThatAgreeEverLongerEnds) {
+  std::vector<std::optional<std::string>> texts;
+  for (size_t row = 0; row < 60; ++row) {
+    texts.emplace_back(std::string(7 * row, 'a') + 'b');
+  }
+  const TextTable table{std::move(texts)};
+  const auto plan = table.MakePlan(0);
+  for (const size_t nth : {0, 5, 40, 59}) {
+    SCOPED_TRACE(nth);
+    std::vector<WordRow> items(table.Size());
+    for (size_t row = 0; row < items.size(); ++row) {
       items[row].row = row;
     }
-    plan.SortKeys().Load(items.data(), n, 0);
-    const WordRow* const sorted = irs::ordering::RadixSort(
-      items.data(), items.data() + n, n, plan.SortKeys());
-    std::vector<size_t> order;
-    for (size_t i = 0; i < n; ++i) {
-      order.push_back(sorted[i].row);
-    }
-    ASSERT_TRUE(absl::c_is_sorted(
-      order, [&](size_t lhs, size_t rhs) { return table.Less(lhs, rhs); }));
-    absl::c_sort(order);
-    for (size_t i = 0; i < n; ++i) {
-      ASSERT_EQ(order[i], i);
+    plan.SortKeys().Load(items.data(), items.size(), 0);
+    irs::ordering::SelectRows(items.data(), items.size(), nth, plan.SortKeys());
+    ASSERT_EQ(items[nth].row, items.size() - 1 - nth);
+    for (size_t i = 0; i < items.size(); ++i) {
+      ASSERT_EQ(i < nth, table.Less(items[i].row, items[nth].row));
     }
   }
 }
@@ -1134,7 +1424,7 @@ std::vector<Run> RunsOfFewKeys(Rng& rng, size_t inputs, size_t rows,
 TEST(OrderingTest, EqualRowsAreSharedOutBetweenTheRoundsOfAMerge) {
   Rng rng{17};
   constexpr size_t kRound = irs::ordering::tuning::kRoundRows;
-  for (const size_t inputs : {20, 100, 3000}) {
+  for (const size_t inputs : {20, 100, 3000, 9000}) {
     for (const size_t distinct : {1, 2, 5}) {
       SCOPED_TRACE(inputs);
       SCOPED_TRACE(distinct);
@@ -1169,6 +1459,34 @@ std::vector<Border> BordersOf(const PagedRuns& runs, size_t parts,
   }
   return irs::ordering::ChooseBorders<WordRow>(samples, parts,
                                                runs.SortKeys().LessFrom(0));
+}
+
+class BorderedRuns : public PagedRuns {
+ public:
+  BorderedRuns(const std::vector<Run>& runs, std::vector<Border> borders)
+    : PagedRuns{runs, 0}, _borders{std::move(borders)} {}
+
+  std::vector<Border> Borders() const { return _borders; }
+
+ private:
+  std::vector<Border> _borders;
+};
+
+TEST(OrderingTest, RoundsWithoutRowsAreSkipped) {
+  Rng rng{29};
+  for (size_t round = 0; round != 50; ++round) {
+    SCOPED_TRACE(round);
+    const auto runs = RandomRuns(rng, 1);
+    std::vector<Border> borders;
+    for (const Border& border :
+         BordersOf(PagedRuns{runs, 0}, 1 + rng() % 9, 1 + rng() % 50)) {
+      borders.insert(borders.end(), 1 + rng() % 3, border);
+    }
+    BorderedRuns source{runs, std::move(borders)};
+    MergedOrder order{runs};
+    ASSERT_NO_FATAL_FAILURE(order.TakeAll(source, {}));
+    ASSERT_NO_FATAL_FAILURE(order.ExpectEverything());
+  }
 }
 
 TEST(OrderingTest, BordersCutSamplesIntoEvenParts) {

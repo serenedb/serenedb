@@ -682,18 +682,6 @@ void TupleDataCollection::InitializeScan(TupleDataParallelScanState &state, std:
 	InitializeScan(state.scan_state, std::move(column_ids), properties);
 }
 
-idx_t TupleDataCollection::FetchChunk(TupleDataScanState &state, idx_t chunk_idx, bool init_heap) {
-	for (idx_t segment_idx = 0; segment_idx < segments.size(); segment_idx++) {
-		auto &segment = *segments[segment_idx];
-		if (chunk_idx < segment.ChunkCount()) {
-			segment.allocator->InitializeChunkState(segment, state.pin_state, state.chunk_state, chunk_idx, init_heap);
-			return segment.chunks[chunk_idx]->count;
-		}
-		chunk_idx -= segment.ChunkCount();
-	}
-	throw InternalException("Chunk index out of in TupleDataCollection::FetchChunk");
-}
-
 bool TupleDataCollection::Scan(TupleDataScanState &state, DataChunk &result) {
 	const auto segment_index_before = state.segment_index;
 	idx_t segment_index;

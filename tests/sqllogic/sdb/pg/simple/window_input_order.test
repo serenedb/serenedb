@@ -187,3 +187,46 @@ rows	out_of_order
 
 
 endloop
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE falling_rows (i INTEGER, v INTEGER) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO falling_rows SELECT i, CASE WHEN i < 100000 OR i >= 110000 THEN 500000 - i ELSE 400000 END FROM range(300000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) falling_rows;
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE place <> CASE WHEN i < 100000 OR i >= 110000 THEN 300000 - i ELSE 190001 END) AS misplaced
+FROM (SELECT i, rank() OVER (ORDER BY v) AS place FROM falling_rows) q;
+----
+rows	misplaced
+300000	0
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT p) AS partitions, count(*) FILTER (WHERE previous >= i) AS out_of_order, count(*) FILTER (WHERE previous IS NULL) AS firsts
+FROM (SELECT i, p, lag(i) OVER (PARTITION BY p) AS previous FROM (SELECT i, -(i // 3000) AS p FROM range(300000) t(i) WHERE i % 2048 < 1000) r) q;
+----
+rows	partitions	out_of_order	firsts
+146992	100	0	100
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT p) AS partitions, count(*) FILTER (WHERE previous >= r) AS out_of_order, count(*) FILTER (WHERE previous IS NULL) AS firsts
+FROM (
+  SELECT r, p, lag(r) OVER (PARTITION BY p) AS previous
+  FROM (SELECT r, least(r, 2049) AS p FROM (SELECT i // 2048 * 1000 + i % 2048 AS r FROM range(20480) t(i) WHERE i % 2048 < 1000) numbered) keyed
+) q;
+----
+rows	partitions	out_of_order	firsts
+10000	2050	0	2050

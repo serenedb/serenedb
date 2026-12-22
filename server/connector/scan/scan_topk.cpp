@@ -77,15 +77,10 @@ void CollectUnit(ScanGlobalState& g, TopKLocalState& l) {
 }
 
 void PublishHits(ScanGlobalState& g, TopKLocalState& l) {
-  auto& t = g.topk;
-  auto hits = l.collector ? l.hit_slice.first(l.collector->AcceptedCount())
-                          : l.hit_slice.first(0);
-  if (hits.size() > t.limit) {
-    irs::ordering::Select(hits.data(), hits.size(), t.limit, BetterScore{});
-    hits = hits.first(t.limit);
-  }
-  t.accepted[l.worker].store(static_cast<uint32_t>(hits.size()),
-                             std::memory_order_release);
+  const size_t hits = l.collector ? l.collector->AcceptedCount() : 0;
+  SDB_ASSERT(hits <= g.topk.limit);
+  g.topk.accepted[l.worker].store(static_cast<uint32_t>(hits),
+                                  std::memory_order_release);
 }
 
 void Merge(ScanGlobalState& g, TopKLocalState& l) {

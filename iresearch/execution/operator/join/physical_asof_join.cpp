@@ -306,6 +306,7 @@ public:
 	    : sorted(group.sort.GetSortedRows(client, group.sink, ranges)),
 	      partition(group.sort.Format().PlanFor(ranges.first(group.partition_keys))),
 	      has_partitions(group.partition_keys != 0) {
+		D_ASSERT(ranges.size() == group.sort.Format().Columns().OrderTypes().size());
 		columns.reserve(strategy.scan_ids.size());
 		for (const auto column : strategy.scan_ids) {
 			columns.push_back(group.sort.OutputColumns()[column]);
@@ -851,9 +852,7 @@ AsOfProbeBuffer::AsOfProbeBuffer(ClientContext &client, const PhysicalAsOfJoin &
 void AsOfProbeBuffer::BeginLeftScan(TaskPtr task_p) {
 	task = task_p;
 	asof_hash_group = gsource.asof_groups[task->group_idx].get();
-	if (!asof_hash_group->left_group) {
-		return;
-	}
+	D_ASSERT(asof_hash_group->left_group);
 	left.emplace(*asof_hash_group->left_group);
 	left_base = task->begin_idx * STANDARD_VECTOR_SIZE;
 	left_end = MinValue<idx_t>(task->end_idx * STANDARD_VECTOR_SIZE, left->Count());
@@ -1174,9 +1173,7 @@ void AsOfLocalSourceState::BeginRightScan() {
 	}
 
 	auto &right_group = asof_groups[hash_bin]->right_group;
-	if (!right_group) {
-		return;
-	}
+	D_ASSERT(right_group);
 	reader.emplace(*right_group);
 
 	rhs_matches = asof_groups[hash_bin]->right_outer.GetMatches();

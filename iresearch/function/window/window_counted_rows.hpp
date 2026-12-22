@@ -38,6 +38,7 @@ public:
 	explicit WindowCountedRows(const idx_t count, optional_ptr<SelectionVector> filter_sel = nullptr,
 	                           const idx_t filtered = 0)
 	    : count(count) {
+		D_ASSERT(count != 0);
 		const auto used = Words();
 		if (filter_sel) {
 			std::fill_n(words.begin(), used, 0);
@@ -45,7 +46,7 @@ public:
 				const auto row = filter_sel->get_index(i);
 				words[row / BITS] |= uint64_t(1) << (row % BITS);
 			}
-		} else if (used) {
+		} else {
 			std::fill_n(words.begin(), used, ~uint64_t(0));
 			words[used - 1] >>= used * BITS - count;
 		}

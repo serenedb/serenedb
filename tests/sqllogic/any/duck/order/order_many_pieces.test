@@ -27,7 +27,7 @@ FROM (SELECT n, s, row_number() OVER () AS place FROM (SELECT s, n FROM shuffled
 300007	0
 
 query
-SELECT count(*), count(*) FILTER (WHERE (few, n) < (few_before, n_before)), count(*) FILTER (WHERE few IS NULL AND few_before IS NOT NULL)
+SELECT count(*), count(*) FILTER (WHERE few < few_before OR (few IS NOT DISTINCT FROM few_before AND n < n_before)), count(*) FILTER (WHERE few IS NULL AND few_before IS NOT NULL)
 FROM (SELECT few, n, lag(few) OVER () AS few_before, lag(n) OVER () AS n_before FROM (SELECT few, n FROM shuffled ORDER BY few NULLS FIRST, n)) q;
 ----
 300007	0	0

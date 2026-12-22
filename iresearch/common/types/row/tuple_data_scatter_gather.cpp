@@ -614,6 +614,15 @@ static void InitializeValidityMask(const data_ptr_t row_locations[], const idx_t
 	}
 }
 
+static ValidityBytes InitializeListValidity(data_ptr_t &heap_location, const idx_t list_length) {
+	const auto size = ValidityBytes::SizeInBytes(list_length);
+	heap_location[size - 1] = ValidityBytes::ValidityBuffer::MAX_ENTRY;
+	ValidityBytes mask(heap_location, list_length);
+	mask.SetAllValid(list_length);
+	heap_location += size;
+	return mask;
+}
+
 void TupleDataCollection::Scatter(TupleDataChunkState &chunk_state, const DataChunk &new_chunk,
                                   const SelectionVector &append_sel, const idx_t append_count) const {
 #ifdef DEBUG
@@ -855,6 +864,7 @@ static void TupleDataListScatter(const Vector &source, const TupleDataVectorForm
 			target_heap_location += sizeof(uint64_t);
 		} else {
 			D_ASSERT(layout.CanHaveNull());
+			Store<data_ptr_t>(nullptr, target_locations[i] + offset_in_row);
 			ValidityBytes(target_locations[i], layout.ColumnCount()).SetInvalidUnsafe(entry_idx, idx_in_entry);
 		}
 	}
@@ -905,6 +915,7 @@ static void TupleDataArrayScatter(const Vector &source, const TupleDataVectorFor
 			target_heap_location += sizeof(uint64_t);
 		} else {
 			D_ASSERT(layout.CanHaveNull());
+			Store<data_ptr_t>(nullptr, target_locations[i] + offset_in_row);
 			ValidityBytes(target_locations[i], layout.ColumnCount()).SetInvalidUnsafe(entry_idx, idx_in_entry);
 		}
 	}
@@ -957,9 +968,7 @@ static void TupleDataTemplatedWithinCollectionScatter(const Vector &, const Tupl
 
 		// Initialize validity mask and skip heap pointer over it
 		auto &target_heap_location = target_heap_locations[i];
-		ValidityBytes child_mask(target_heap_location, list_length);
-		child_mask.SetAllValid(list_length);
-		target_heap_location += ValidityBytes::SizeInBytes(list_length);
+		auto child_mask = InitializeListValidity(target_heap_location, list_length);
 
 		// Get the start to the fixed-size data and skip the heap pointer over it
 		const auto child_data_location = target_heap_location;
@@ -973,6 +982,8 @@ static void TupleDataTemplatedWithinCollectionScatter(const Vector &, const Tupl
 				                                 child_data_location + child_i * TupleDataWithinListFixedSize<T>(),
 				                                 target_heap_location);
 			} else {
+				memset(child_data_location + child_i * TupleDataWithinListFixedSize<T>(), 0,
+				       TupleDataWithinListFixedSize<T>());
 				child_mask.SetInvalidUnsafe(child_i);
 			}
 		}
@@ -1015,9 +1026,7 @@ static void TupleDataStructWithinCollectionScatter(const Vector &source, const T
 
 		// Initialize validity mask and skip the heap pointer over it
 		auto &target_heap_location = target_heap_locations[i];
-		ValidityBytes child_mask(target_heap_location, list_length);
-		child_mask.SetAllValid(list_length);
-		target_heap_location += ValidityBytes::SizeInBytes(list_length);
+		auto child_mask = InitializeListValidity(target_heap_location, list_length);
 
 		// Store the validity belonging to this list entry
 		for (idx_t child_i = 0; child_i < list_length; child_i++) {
@@ -1077,9 +1086,7 @@ TupleDataCollectionWithinCollectionScatter(const Vector &child_list, const Tuple
 
 		// Initialize validity mask and skip heap pointer over it
 		auto &target_heap_location = target_heap_locations[i];
-		ValidityBytes child_mask(target_heap_location, list_length);
-		child_mask.SetAllValid(list_length);
-		target_heap_location += ValidityBytes::SizeInBytes(list_length);
+		auto child_mask = InitializeListValidity(target_heap_location, list_length);
 
 		// Get the start to the fixed-size data and skip the heap pointer over it
 		const auto child_data_location = target_heap_location;
@@ -1091,6 +1098,7 @@ TupleDataCollectionWithinCollectionScatter(const Vector &child_list, const Tuple
 				const auto &child_list_length = child_list_entries[child_list_idx].length;
 				Store<uint64_t>(child_list_length, child_data_location + child_i * sizeof(uint64_t));
 			} else {
+				Store<uint64_t>(0, child_data_location + child_i * sizeof(uint64_t));
 				child_mask.SetInvalidUnsafe(child_i);
 			}
 		}

@@ -62,14 +62,18 @@ struct WordRange {
 class KeyBits {
  public:
   struct Field {
-    uint64_t least;
-    uint64_t mask;
-    uint32_t word;
-    uint32_t right;
-    uint32_t left;
+    uint64_t least = 0;
+    uint64_t mask = 0;
+    uint32_t word = 0;
+    uint32_t right = 0;
+    uint32_t left = 0;
 
     uint64_t Of(uint64_t value) const {
       return ((value - least) >> right & mask) << left;
+    }
+
+    uint64_t ValueIn(uint64_t packed) const {
+      return least + ((packed >> left & mask) << right);
     }
   };
 
@@ -78,25 +82,38 @@ class KeyBits {
   KeyBits(std::span<const WordRange> ranges, uint32_t room) {
     _levels.push_back(0);
     uint32_t left = room;
+    const auto start_level = [&] {
+      _levels.push_back(_fields.size());
+      left = room;
+    };
     for (size_t word = 0; word < ranges.size(); ++word) {
       const WordRange& range = ranges[word];
       if (range.Empty() || range.varying == 0) {
         continue;
       }
+      if (left == 0) {
+        start_level();
+      }
       const auto low = static_cast<uint32_t>(std::countr_zero(range.varying));
-      auto width = static_cast<uint32_t>(
-        std::bit_width((range.most - range.least) >> low));
-      _bits += width;
-      while (width != 0) {
-        if (left == 0) {
-          _levels.push_back(_fields.size());
-          left = room;
-        }
-        const uint32_t taken = std::min(width, left);
-        width -= taken;
+      auto high =
+        static_cast<uint32_t>(std::bit_width(range.most - range.least));
+      uint64_t least = range.least;
+      if (high - low > left) {
+        const uint32_t right = high - left;
+        high += ((range.most >> right) - (least >> right)) >> left != 0;
+        least &= ~uint64_t{0} << (high - left);
+      }
+      _bits += high - low;
+      while (true) {
+        const uint32_t taken = std::min(high - low, left);
+        high -= taken;
         left -= taken;
-        _fields.push_back({range.least, ~uint64_t{0} >> (64 - taken),
-                           static_cast<uint32_t>(word), low + width, left});
+        _fields.push_back({least, ~uint64_t{0} >> (64 - taken),
+                           static_cast<uint32_t>(word), high, left});
+        if (high == low) {
+          break;
+        }
+        start_level();
       }
     }
     _levels.push_back(_fields.size());

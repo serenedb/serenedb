@@ -116,11 +116,6 @@ struct KeyRange {
   void Add(const KeyRange& other);
 };
 
-struct SortedKey {
-  std::unique_ptr<uint64_t[]> null_ranks;
-  std::array<std::unique_ptr<uint64_t[]>, 2> words;
-};
-
 class KeyColumns {
  public:
   using Parts = std::vector<ordering::KeyPart<KeyArrays::Source>>;
@@ -149,7 +144,7 @@ class KeyColumns {
 
   size_t Rows() const { return _rows; }
   std::vector<KeyRange> Ranges();
-  std::vector<SortedKey> SortedKeys(const uint32_t* order);
+  std::unique_ptr<uint64_t[]> StartWords(const uint32_t* order);
 
   template<typename Visit>
   void VisitParts(Visit visit) const {
@@ -254,7 +249,6 @@ class KeyColumns {
   void AppendFixed(Column& column, const duckdb::Vector& values, size_t count);
   void AppendText(Column& column, const duckdb::Vector& values, size_t count);
   const SharedText& Share(Column& column) const;
-  const uint64_t* FirstTextWords();
 
   std::vector<Column> _columns;
   duckdb::DataChunk _encoded;

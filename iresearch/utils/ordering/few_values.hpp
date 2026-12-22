@@ -106,7 +106,7 @@ class FrequentValues {
     if (HasDominant()) {
       return true;
     }
-    if (found == 0 || rare > kMostRare) {
+    if (rare > kMostRare) {
       return false;
     }
     _levels = static_cast<uint32_t>(std::bit_width(found));

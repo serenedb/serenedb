@@ -405,7 +405,7 @@ T* JoinPieces(T* items, T* spare, size_t n, std::span<const Piece> pieces,
     const T& last = items[piece.Last()];
     const size_t within = GallopIndex(
       0, rest.Size(), [&](size_t i) { return less(rest.next[i], last); });
-    if (within == 0 && done == 0) {
+    if (within == 0) {
       out = CopyPiece(items, piece, out);
       continue;
     }

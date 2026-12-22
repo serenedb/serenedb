@@ -85,11 +85,11 @@ inline constexpr size_t kLeastPartRows = size_t{1} << 14;
 inline constexpr size_t kPieceRowsPerPart = 32;
 
 inline constexpr size_t kMovedRow = 96;
+inline constexpr size_t kMovedTextRow = 512;
 inline constexpr size_t kJoinedPieces = 16;
 inline constexpr size_t kUnitRows = size_t{1} << 15;
 inline constexpr size_t kUnit = size_t{1} << 20;
-inline constexpr size_t kWideUnit = size_t{1} << 23;
-inline constexpr size_t kWideUnitRows = size_t{1} << 20;
+inline constexpr size_t kWideUnit = size_t{1} << 24;
 inline constexpr size_t kLeastUnit = size_t{1} << 16;
 inline constexpr size_t kPage = size_t{1} << 18;
 inline constexpr size_t kLeastPage = size_t{1} << 14;

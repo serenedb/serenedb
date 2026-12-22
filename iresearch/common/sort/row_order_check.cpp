@@ -106,16 +106,18 @@ void RowOrderCheck::AddSteps(const irs::ordering::KeyPart<irs::KeyArrays::Source
 idx_t RowOrderCheck::BreakBegin(const bool flips_partitions) const {
 	const int8_t partition_down = flips_partitions ? -PARTITION_STEP : PARTITION_STEP;
 	idx_t begin = 1;
-	while (begin <= pairs && steps[begin - 1] != partition_down && steps[begin - 1] != ORDER_STEP) {
+	while (steps[begin - 1] != partition_down && steps[begin - 1] != ORDER_STEP) {
 		++begin;
+		D_ASSERT(begin <= pairs);
 	}
 	return begin;
 }
 
 idx_t RowOrderCheck::FirstKeyEnd() const {
 	idx_t end = 1;
-	while (end <= pairs && IsPeer(end)) {
+	while (IsPeer(end)) {
 		++end;
+		D_ASSERT(end <= pairs);
 	}
 	return end;
 }

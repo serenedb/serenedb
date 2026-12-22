@@ -50,6 +50,11 @@ inline duckdb::data_ptr_t RowAt(uint64_t row) {
 class RowValues {
  public:
   static constexpr uint32_t kNullRank = 2;
+  static constexpr uint32_t kParts = kNullRank + 1;
+
+  static constexpr size_t PartOf(size_t key, uint32_t part) {
+    return key * kParts + part;
+  }
 
   struct Source {
     uint32_t offset = 0;
@@ -57,6 +62,7 @@ class RowValues {
     uint32_t key = 0;
     uint32_t part = 0;
     duckdb::PhysicalType type = duckdb::PhysicalType::INVALID;
+    bool is_text_word = false;
     bool has_null = false;
     bool nulls_first = false;
     uint64_t flip = 0;
@@ -70,6 +76,10 @@ class RowValues {
            nulls_first = source.nulls_first](uint64_t row) {
         return uint64_t{IsValid(row, column) == nulls_first};
       });
+      return;
+    }
+    if (source.is_text_word) {
+      WithWords<0, TextWord>(source, use);
       return;
     }
     duckdb::VisitPhysicalType(source.type, [&]<typename T>() {
@@ -87,11 +97,15 @@ class RowValues {
              : RowAt(row) + source.offset;
   }
 
- private:
-  static bool IsValid(uint64_t row, uint32_t column) {
+  static bool IsValid(uint64_t row, size_t column) {
     return (RowAt(row)[column / 8] >> (column % 8) & 1) != 0;
   }
 
+  static void SetInvalid(duckdb::data_ptr_t row, size_t column) {
+    row[column / 8] &= ~(1 << (column % 8));
+  }
+
+ private:
   template<size_t Part, typename T, typename Use>
   static void WithWords(const Source& source, Use& use) {
     const auto word_of = [offset = source.offset,
@@ -124,6 +138,11 @@ class RowFormat {
   size_t Width() const { return _width; }
 
   Plan PlanFor(std::span<const KeyRange> ranges) const;
+  std::vector<ordering::KeyBits::Field> StartFields(
+    std::span<const KeyRange> ranges) const;
+
+  void StoreTextWords(const duckdb::DataChunk& rows,
+                      const duckdb::data_ptr_t* to) const;
 
  private:
   const KeyedRows& _columns;
@@ -139,6 +158,9 @@ class RowGatherer {
   void Gather(size_t count, duckdb::DataChunk& to);
 
  private:
+  void GatherTexts(size_t count, size_t column, size_t words,
+                   duckdb::Vector& to);
+
   const RowFormat& _format;
   duckdb::TupleDataChunkState _state;
 };

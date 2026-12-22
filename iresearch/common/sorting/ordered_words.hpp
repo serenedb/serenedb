@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/internal/endian.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -32,6 +34,10 @@
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
+
+struct TextWord {
+  uint64_t bytes;
+};
 
 template<typename T>
 inline constexpr size_t kOrderedWords = sizeof(T) > sizeof(uint64_t) ? 2 : 1;
@@ -52,6 +58,8 @@ IRS_FORCE_INLINE inline uint64_t OrderedWord(const T& value) {
     return Part == 0 ? static_cast<uint64_t>(value.upper) ^ kSign : value.lower;
   } else if constexpr (std::is_same_v<T, duckdb::uhugeint_t>) {
     return Part == 0 ? value.upper : value.lower;
+  } else if constexpr (std::is_same_v<T, TextWord>) {
+    return absl::big_endian::ToHost64(value.bytes);
   } else if constexpr (std::is_same_v<T, float>) {
     return duckdb::Radix::EncodeFloat(value);
   } else if constexpr (std::is_same_v<T, double>) {

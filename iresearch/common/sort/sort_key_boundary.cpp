@@ -1,26 +1,16 @@
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
 
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/string.hpp"
 
 #include <absl/algorithm/container.h>
 #include <span>
 
 namespace duckdb {
-
-namespace {
-
-uint64_t KeyPrefix(string_t key) {
-	uint64_t prefix = 0;
-	memcpy(&prefix, key.GetData(), MinValue<idx_t>(key.GetSize(), sizeof(prefix)));
-	return BSwapIfLE(prefix);
-}
-
-} // namespace
 
 SortKeyBoundary::SortKeyBoundary(const LogicalType &first_type, OrderModifiers first_modifiers_p,
                                  std::shared_ptr<DynamicFilterData> dynamic_filter_p)
@@ -36,7 +26,7 @@ bool SortKeyBoundary::Get(std::string &result) const {
 }
 
 bool SortKeyBoundary::Update(string_t new_key) {
-	const auto prefix = KeyPrefix(new_key);
+	const auto prefix = irs::HeadAt(irs::ViewCast<irs::byte_type>(new_key.AsView()), 0);
 	if (prefix > key_prefix.load(std::memory_order_relaxed)) {
 		return false;
 	}

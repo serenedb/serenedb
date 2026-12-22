@@ -122,7 +122,6 @@ class PresortedMergeState {
     size_t Known(size_t input) const {
       return _cursors[input].end - _cursors[input].begin;
     }
-    bool Ended(size_t) const { return true; }
 
     Item At(size_t input, size_t row);
     Item Keep(size_t input, size_t row);

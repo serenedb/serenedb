@@ -62,12 +62,12 @@ void PageWriter::Add(std::span<const ordering::WordRow> rows) {
   while (!rows.empty()) {
     size_t room = (_page_bytes - std::min(_page_bytes, _heap_bytes)) / width;
     room -= std::min(room, _rows);
-    if (room == 0 && _rows != 0) {
+    if (room == 0) {
       Flush();
       continue;
     }
-    size_t count = std::min<size_t>(
-      {std::max<size_t>(room, 1), rows.size(), STANDARD_VECTOR_SIZE});
+    size_t count =
+      std::min<size_t>({room, rows.size(), STANDARD_VECTOR_SIZE});
     size_t heap = _copier.HeapBytes(rows.first(count));
     while (count > 1 &&
            (_rows + count) * width + _heap_bytes + heap > _page_bytes) {
@@ -172,14 +172,11 @@ void RunReader::Expect() const {
 }
 
 RunReader::Rows RunReader::RowsFrom(size_t row) const {
-  for (const Page& page : _pages) {
-    if (row < page.End()) {
-      const size_t skipped = row - page.begin;
-      return {page.rows + skipped * _format.Width(), page.size - skipped};
-    }
-  }
-  SDB_ASSERT(false);
-  return {0, 0};
+  const auto page = absl::c_find_if(
+    _pages, [&](const Page& page) { return row < page.End(); });
+  SDB_ASSERT(page != _pages.end());
+  const size_t skipped = row - page->begin;
+  return {page->rows + skipped * _format.Width(), page->size - skipped};
 }
 
 void RunReader::Recycle() {

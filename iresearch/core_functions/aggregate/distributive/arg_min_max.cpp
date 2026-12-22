@@ -640,8 +640,8 @@ struct ArgMinMaxNRows {
 	ArgMinMaxNRows(Vector inputs[], AggregateInputData &aggr_input) : allocator(aggr_input.allocator) {
 		D_ASSERT(aggr_input.bind_data);
 		const auto &bind_data = aggr_input.bind_data->Cast<ArgMinMaxFunctionData>();
-		skips_arg_nulls = bind_data.null_handling == ArgMinMaxNullHandling::IGNORE_ANY_NULL;
-		skips_val_nulls = skips_arg_nulls || bind_data.null_handling == ArgMinMaxNullHandling::HANDLE_ARG_NULL;
+		D_ASSERT(bind_data.null_handling != ArgMinMaxNullHandling::HANDLE_ARG_NULL);
+		skips_nulls = bind_data.null_handling == ArgMinMaxNullHandling::IGNORE_ANY_NULL;
 		STATE::VAL_TYPE::PrepareData(inputs[0], val_extra_state, vals, bind_data.nulls_last);
 		STATE::ARG_TYPE::PrepareData(inputs[1], arg_extra_state, args, bind_data.nulls_last);
 		inputs[2].ToUnifiedFormat(counts);
@@ -650,8 +650,7 @@ struct ArgMinMaxNRows {
 	void Insert(STATE &state, const idx_t row) {
 		const auto arg_idx = args.sel->get_index(row);
 		const auto val_idx = vals.sel->get_index(row);
-		if ((skips_arg_nulls && !args.validity.RowIsValid(arg_idx)) ||
-		    (skips_val_nulls && !vals.validity.RowIsValid(val_idx))) {
+		if (skips_nulls && (!args.validity.RowIsValid(arg_idx) || !vals.validity.RowIsValid(val_idx))) {
 			return;
 		}
 		if (!state.best.IsInitialized()) {
@@ -664,8 +663,7 @@ struct ArgMinMaxNRows {
 	}
 
 	ArenaAllocator &allocator;
-	bool skips_arg_nulls;
-	bool skips_val_nulls;
+	bool skips_nulls;
 	typename STATE::VAL_TYPE::EXTRA_STATE val_extra_state = STATE::VAL_TYPE::CreateExtraState();
 	typename STATE::ARG_TYPE::EXTRA_STATE arg_extra_state = STATE::ARG_TYPE::CreateExtraState();
 	UnifiedVectorFormat vals;

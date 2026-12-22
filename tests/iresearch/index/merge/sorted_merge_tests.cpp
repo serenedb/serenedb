@@ -1014,6 +1014,23 @@ TEST_F(SortedMergeTest, KeysNoInputHasKeepTheInputOrder) {
   EXPECT_EQ("", FirstDifference(ExpectedMerge(inputs), Dump(*merged)));
 }
 
+TEST_F(SortedMergeTest, AnEmptyMaskDeletesNothing) {
+  AddSegment(Keys(0, 2, 500));
+  AddSegment(Keys(1, 2, 500));
+  const auto inputs = Snapshot();
+  const auto masked = WithEmptyMask(*inputs.front());
+  ASSERT_NE(nullptr, masked->Deleted());
+  ASSERT_EQ(500, masked->LiveDocs());
+  const std::vector<const irs::SegmentView*> with_mask{masked.get(),
+                                                       inputs.back()};
+  const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
+  const auto out = MemoryDir();
+  auto& plan = MakePlan(out, with_mask, spec);
+  ASSERT_TRUE(PreparePlan(plan, 1));
+  ASSERT_TRUE(ExecutePlan(plan));
+  EXPECT_EQ("", MergedDifference(out, with_mask, spec));
+}
+
 TEST_F(SortedMergeTest, FullyDeletedInputsAddNoRows) {
   AddSegment(Keys(0, 2, 100), true);
   AddSegment(Keys(1, 2, 100));

@@ -749,3 +749,14 @@ WHERE w IS DISTINCT FROM q OR m IS DISTINCT FROM qm;
 ----
 mismatches
 0
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE filtered IS DISTINCT FROM whole) AS mismatches
+FROM (
+  SELECT quantile_disc(d, 0.6) FILTER (WHERE s <> '') OVER w AS filtered, quantile_disc(d, 0.6) OVER w AS whole
+  FROM wq WINDOW w AS (ORDER BY i ROWS BETWEEN 2500 PRECEDING AND CURRENT ROW)
+) q;
+----
+rows	mismatches
+3000	0

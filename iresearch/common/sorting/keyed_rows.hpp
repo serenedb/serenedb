@@ -20,10 +20,8 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
 #include <cstddef>
-#include <optional>
+#include <cstdint>
 #include <span>
 #include <vector>
 
@@ -38,19 +36,30 @@ namespace irs {
 
 class KeyedRows {
  public:
-  struct Key {
-    size_t column;
-    bool is_encoded;
+  enum class Texts : uint8_t {
+    Whole,
+    Packed,
   };
 
-  using PayloadColumn = absl::FunctionRef<std::optional<size_t>(size_t input)>;
+  struct Key {
+    size_t column;
+    bool is_encoded = false;
+    bool is_text_word = false;
+  };
 
   KeyedRows(std::span<const duckdb::BoundOrderByNode> orders,
-            std::vector<duckdb::LogicalType> payload_types,
-            PayloadColumn payload_column);
+            std::span<const duckdb::LogicalType> input_types,
+            std::span<const duckdb::idx_t> projection, Texts texts);
 
   const std::vector<duckdb::LogicalType>& Types() const { return _types; }
+  bool CanHaveNull() const { return _can_have_null; }
+  size_t TextWords(size_t column) const { return _text_words[column]; }
   std::span<const Key> Keys() const { return _keys; }
+
+  const std::vector<duckdb::column_t>& Output() const { return _output; }
+  const std::vector<duckdb::LogicalType>& OutputTypes() const {
+    return _output_types;
+  }
 
   const std::vector<duckdb::LogicalType>& OrderTypes() const {
     return _order_types;
@@ -68,17 +77,33 @@ class KeyedRows {
   const std::vector<KeyRange>& KeyRanges() const { return _key_ranges; }
 
   void Initialize(duckdb::Allocator& allocator, duckdb::DataChunk& rows) const;
-  void ReferenceKeys(const duckdb::DataChunk& orders, size_t payload_columns,
-                     duckdb::DataChunk& rows) const;
+  void Reference(const duckdb::DataChunk& input,
+                 const duckdb::DataChunk& orders,
+                 duckdb::DataChunk& rows) const;
 
  private:
+  struct Column {
+    size_t column;
+    size_t from;
+  };
+
+  size_t AddColumn(const duckdb::LogicalType& type);
+  void AddKey(Key key, const duckdb::LogicalType& type,
+              const duckdb::OrderModifiers& modifiers, KeyRange range);
+
   std::vector<duckdb::LogicalType> _types;
+  std::vector<size_t> _text_words;
+  std::vector<Column> _inputs;
+  std::vector<Column> _computed;
   std::vector<Key> _keys;
+  std::vector<duckdb::column_t> _output;
+  std::vector<duckdb::LogicalType> _output_types;
   std::vector<duckdb::LogicalType> _order_types;
   std::vector<duckdb::OrderModifiers> _order_modifiers;
   std::vector<duckdb::LogicalType> _key_types;
   std::vector<duckdb::OrderModifiers> _key_modifiers;
   std::vector<KeyRange> _key_ranges;
+  bool _can_have_null = false;
 };
 
 }  // namespace irs

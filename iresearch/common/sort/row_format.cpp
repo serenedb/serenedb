@@ -20,6 +20,8 @@
 
 #include "iresearch/common/sorting/row_format.hpp"
 
+#include <absl/base/internal/endian.h>
+
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -40,8 +42,10 @@ using duckdb::TupleDataAllocator;
 
 std::shared_ptr<duckdb::TupleDataLayout> LayoutOf(const KeyedRows& rows) {
   auto layout = std::make_shared<duckdb::TupleDataLayout>();
-  layout->Initialize(rows.Types(),
-                     duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES);
+  layout->Initialize(
+    rows.Types(), rows.CanHaveNull()
+                    ? duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES
+                    : duckdb::TupleDataValidityType::CANNOT_HAVE_NULL_VALUES);
   return layout;
 }
 
@@ -88,6 +92,7 @@ RowFormat::Plan RowFormat::PlanFor(std::span<const KeyRange> ranges) const {
       .column = static_cast<uint32_t>(keys[i].column),
       .key = static_cast<uint32_t>(i),
       .type = _columns.KeyTypes()[i].InternalType(),
+      .is_text_word = keys[i].is_text_word,
       .has_null = range.has_null,
       .nulls_first =
         modifiers.null_type == duckdb::OrderByNullType::NULLS_FIRST,
@@ -115,6 +120,54 @@ RowFormat::Plan RowFormat::PlanFor(std::span<const KeyRange> ranges) const {
   return Plan{RowValues{}, parts};
 }
 
+std::vector<ordering::KeyBits::Field> RowFormat::StartFields(
+  std::span<const KeyRange> ranges) const {
+  const auto same = [](uint64_t value) {
+    return ordering::KeyBits::Field{.least = value};
+  };
+  std::vector<ordering::KeyBits::Field> fields;
+  fields.reserve(ranges.size() * RowValues::kParts);
+  for (size_t key = 0; key < ranges.size(); ++key) {
+    const KeyRange& range = ranges[key];
+    const bool nulls_first = _columns.KeyModifiers()[key].null_type ==
+                             duckdb::OrderByNullType::NULLS_FIRST;
+    const bool all_null = range.has_null && range.words[0].Empty();
+    fields.push_back(same(range.words[0].least));
+    fields.push_back(same(range.words[1].least));
+    fields.push_back(same(uint64_t{nulls_first != all_null}));
+  }
+  PlanFor(ranges).VisitStart([&](const RowValues::Source& source,
+                                 const ordering::KeyBits::Field& field) {
+    fields[RowValues::PartOf(source.key, source.part)] = field;
+  });
+  return fields;
+}
+
+void RowFormat::StoreTextWords(const duckdb::DataChunk& rows,
+                               const data_ptr_t* to) const {
+  const size_t count = rows.size();
+  for (const KeyedRows::Key& key : _columns.Keys()) {
+    if (!key.is_text_word) {
+      continue;
+    }
+    const auto& column = rows.data[key.column];
+    const uint64_t* const words = FlatVector::GetData<uint64_t>(column);
+    const size_t offset = Layout().GetOffsets()[key.column];
+    for (size_t i = 0; i < count; ++i) {
+      absl::big_endian::Store64(to[i] + offset, words[i]);
+    }
+    const auto& validity = FlatVector::Validity(column);
+    if (validity.CannotHaveNull()) {
+      continue;
+    }
+    for (size_t i = 0; i < count; ++i) {
+      if (!validity.RowIsValid(i)) {
+        RowValues::SetInvalid(to[i], key.column);
+      }
+    }
+  }
+}
+
 RowGatherer::RowGatherer(const RowFormat& format,
                          std::vector<duckdb::column_t> columns)
   : _format{format} {
@@ -130,9 +183,37 @@ void RowGatherer::Gather(size_t count, duckdb::DataChunk& to) {
   const auto& all = *FlatVector::IncrementalSelectionVector();
   duckdb::TupleDataCollection::ResetCachedCastVectors(_state,
                                                       _state.column_ids);
-  _format.Rows().Gather(_state.row_locations, all, count, _state.column_ids, to,
-                        all, _state.cached_cast_vectors);
+  for (size_t i = 0; i < _state.column_ids.size(); ++i) {
+    const auto column = _state.column_ids[i];
+    if (const size_t words = _format.Columns().TextWords(column); words != 0) {
+      GatherTexts(count, column, words, to.data[i]);
+    } else {
+      _format.Rows().Gather(_state.row_locations, all, count, column,
+                            to.data[i], all,
+                            _state.cached_cast_vectors[i].get());
+    }
+  }
   to.SetChildCardinality(count);
+}
+
+void RowGatherer::GatherTexts(size_t count, size_t column, size_t words,
+                              duckdb::Vector& to) {
+  const data_ptr_t* const rows = Rows();
+  const size_t offset = _format.Layout().GetOffsets()[column];
+  const size_t size = offset + words * sizeof(uint64_t) - 1;
+  auto* const texts = FlatVector::GetDataMutable<duckdb::string_t>(to);
+  for (size_t i = 0; i < count; ++i) {
+    texts[i] = {reinterpret_cast<const char*>(rows[i] + offset), rows[i][size]};
+  }
+  if (!_format.Columns().CanHaveNull()) {
+    return;
+  }
+  auto& validity = FlatVector::ValidityMutable(to);
+  for (size_t i = 0; i < count; ++i) {
+    if (!RowValues::IsValid(reinterpret_cast<uintptr_t>(rows[i]), column)) {
+      validity.SetInvalid(i);
+    }
+  }
 }
 
 RowCopier::RowCopier(const RowFormat& format) : _format{format} {
@@ -161,6 +242,7 @@ size_t RowCopier::Copy(std::span<const ordering::WordRow> rows, data_ptr_t to,
     return 0;
   }
   const data_ptr_t first_heap = heap;
+  const bool is_in_place = heap == RowAt(heap_address);
   auto* const locations =
     FlatVector::GetDataMutable<data_ptr_t>(_state.row_locations);
   for (size_t i = 0; i < rows.size(); ++i) {
@@ -183,7 +265,7 @@ size_t RowCopier::Copy(std::span<const ordering::WordRow> rows, data_ptr_t to,
   }
   TupleDataAllocator::RecomputeHeapPointers(
     _state.heap_locations, *FlatVector::IncrementalSelectionVector(), locations,
-    _moved, 0, rows.size(), _format.Layout(), 0);
+    _moved, 0, rows.size(), _format.Layout(), 0, is_in_place);
   return static_cast<size_t>(heap - first_heap);
 }
 

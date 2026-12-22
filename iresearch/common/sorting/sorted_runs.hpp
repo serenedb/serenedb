@@ -86,7 +86,6 @@ class SortedRuns {
       return input == 0 ? 0 : _ends[input - 1];
     }
     size_t Known(size_t input) const { return _ends[input] - Begin(input); }
-    bool Ended(size_t) const { return true; }
 
     Item At(size_t input, size_t row) const;
     size_t Load(size_t input, size_t kept, size_t begin, size_t count,

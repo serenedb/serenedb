@@ -63,7 +63,6 @@ class RangeSource {
   size_t Depth() const { return _depth; }
   size_t Inputs() const { return _ranges.size(); }
   size_t Known(size_t range) const { return _ranges[range].Size(); }
-  bool Ended(size_t) const { return true; }
   const T* Row(size_t range, size_t row) const {
     return _ranges[range].next + row;
   }

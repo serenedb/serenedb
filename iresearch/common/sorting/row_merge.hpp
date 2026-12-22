@@ -65,7 +65,6 @@ class RowMerge {
   size_t Parts() const { return _parts; }
   bool HasRuns() const { return !_runs.empty(); }
   SortedPiece Join(RowCopier& copier);
-  size_t Rows() const { return _rows; }
   const std::vector<KeyRange>& Ranges() const { return _ranges; }
 
   class Scan;
@@ -160,6 +159,7 @@ class RowMerge {
   }
   template<typename Row, typename ItemOf>
   void LoadKeys(std::span<Row> rows, ItemOf item_of) const;
+  bool HoldsStartTexts(const SortedPiece& piece) const;
   void LoadWords(const SortedPiece* piece, size_t at, size_t count,
                  Item* to) const;
   std::vector<Sample> SamplesEvery(size_t step) const;

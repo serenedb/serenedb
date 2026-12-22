@@ -79,7 +79,8 @@ protected:
 	void CopyColumn(const column_t column, const idx_t begin, const idx_t end, E *target) const {
 		WindowCollectionChunkScanner scanner(*sorted, {column}, begin);
 		target += scanner.Scanned();
-		for (auto block = begin; block < end && scanner.Scan(); ++block) {
+		for (auto block = begin; block < end; ++block) {
+			scanner.Scan();
 			target = absl::c_copy(std::span {FlatVector::GetData<T>(scanner.chunk.data[0]), scanner.chunk.size()}, target);
 		}
 	}

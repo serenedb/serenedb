@@ -2019,7 +2019,8 @@ bool PartitionedCopyHashGroup::TryPrepareNextStage() {
 		return false;
 	case PartitionedCopyStage::MATERIALIZE:
 		if (materialized == blocks && collection.get()) {
-			partition_mask.Initialize(count);
+			partition_mask.InitializeInvalid(count);
+			partition_mask.SetValidUnsafe(0);
 			if (partitioned_copy.op.batch_size_bytes.IsValid()) {
 				row_sizes.resize(count);
 			}
@@ -2281,23 +2282,14 @@ void PartitionedCopyHashGroup::Mask(const PartitionedCopyTask &task) {
 	D_ASSERT(collection);
 	D_ASSERT(partition_mask.IsMaskSet());
 
-	const auto begin_entry = partition_mask.EntryCount(task.begin_idx * STANDARD_VECTOR_SIZE);
-	const auto end_entry = partition_mask.EntryCount(MinValue<idx_t>(task.end_idx * STANDARD_VECTOR_SIZE, count));
-
-	if (begin_entry >= end_entry) {
-		masked += (task.end_idx - task.begin_idx);
-		return;
-	}
-
-	partition_mask.SetRangeInvalid(count, begin_entry, end_entry);
-	if (!task.begin_idx) {
-		partition_mask.SetValidUnsafe(0);
-	}
+	const auto chunks = collection->ChunkCount();
+	const auto chunk_begin = task.thread_idx * chunks / group_threads;
+	const auto chunk_end = (task.thread_idx + 1) * chunks / group_threads;
 
 	if (!row_sizes.empty()) {
 		CopyBatchSlicer batch_slicer(partitioned_copy.write_types, partitioned_copy.op.batch_size_bytes);
-		WindowCollectionChunkScanner scanner(*collection, partitioned_copy.write_columns, task.begin_idx);
-		for (idx_t block_idx = task.begin_idx; block_idx < task.end_idx && scanner.Scan(); block_idx++) {
+		WindowCollectionChunkScanner scanner(*collection, partitioned_copy.write_columns, chunk_begin);
+		for (idx_t chunk_idx = chunk_begin; chunk_idx < chunk_end && scanner.Scan(); chunk_idx++) {
 			auto sizes = batch_slicer.ComputeRowSizes(scanner.chunk).Values<idx_t>();
 			auto row_idx = scanner.state.current_row_index;
 			for (auto entry : sizes) {
@@ -2308,19 +2300,21 @@ void PartitionedCopyHashGroup::Mask(const PartitionedCopyTask &task) {
 
 	// Only compare partition columns (not order columns)
 	const auto key_count = partitioned_copy.op.partition_columns.size();
-	if (key_count == 0) {
-		masked += (task.end_idx - task.begin_idx);
-		return;
+	if (key_count != 0 && chunk_begin < chunk_end) {
+		auto &scan_cols = partitioned_copy.sort_strategy->sort_ids;
+		WindowDeltaScanner(*collection, chunk_begin, chunk_end, scan_cols, key_count,
+		                   [&](const idx_t row_idx, DataChunk &, DataChunk &, const idx_t ndistinct,
+		                       const SelectionVector &distinct, const SelectionVector &) {
+			                   for (idx_t i = 0; i < ndistinct; i++) {
+				                   idx_t entry_idx;
+				                   idx_t idx_in_entry;
+				                   ValidityMask::GetEntryIndex(row_idx + distinct.get_index_unsafe(i), entry_idx,
+				                                               idx_in_entry);
+				                   std::atomic_ref(partition_mask.GetValidityEntryUnsafe(entry_idx))
+				                       .fetch_or(validity_t(1) << idx_in_entry, std::memory_order_relaxed);
+			                   }
+		                   });
 	}
-	auto &scan_cols = partitioned_copy.sort_strategy->sort_ids;
-
-	WindowDeltaScanner(*collection, task.begin_idx, task.end_idx, scan_cols, key_count,
-	                   [&](const idx_t row_idx, DataChunk &, DataChunk &, const idx_t ndistinct,
-	                       const SelectionVector &distinct, const SelectionVector &) {
-		                   for (idx_t i = 0; i < ndistinct; i++) {
-			                   partition_mask.SetValidUnsafe(row_idx + distinct.get_index_unsafe(i));
-		                   }
-	                   });
 
 	masked += (task.end_idx - task.begin_idx);
 }

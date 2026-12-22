@@ -31,7 +31,7 @@ fork introduces, on our version branch.
 3 directories in-tree rather than submodules -- historical, to be fixed:
 `fastText`, `llhttp`, `magic_enum`.
 
-11 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
+8 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
 `fsst`, `jaro_winkler`, `parquet`, `pcg`, `shapelib`, `tdigest`, `utf8proc`.
 
 3 directories in-tree as DuckDB itself keeps them, in its layout, include

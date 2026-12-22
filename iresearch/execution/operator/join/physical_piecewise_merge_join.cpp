@@ -246,16 +246,7 @@ SinkFinalizeType PhysicalPiecewiseMergeJoin::Finalize(Pipeline &pipeline, Event 
 // Operator
 //===--------------------------------------------------------------------===//
 static bool MergeJoinStrictComparison(ExpressionType comparison) {
-	switch (comparison) {
-	case ExpressionType::COMPARE_LESSTHAN:
-	case ExpressionType::COMPARE_GREATERTHAN:
-		return true;
-	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-	case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-		return false;
-	default:
-		throw InternalException("Unimplemented comparison type for merge join!");
-	}
+	return comparison == ExpressionType::COMPARE_LESSTHAN || comparison == ExpressionType::COMPARE_GREATERTHAN;
 }
 
 class PiecewiseMergeJoinState : public CachingOperatorState {

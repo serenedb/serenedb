@@ -366,10 +366,17 @@ static inline void VerifyStrings(const TupleDataLayout &layout, const LogicalTyp
 #endif
 }
 
+static inline void MoveHeapPointer(const data_ptr_t location, const data_ptr_t old_heap, const data_ptr_t new_heap) {
+	const auto address = Load<uintptr_t>(location);
+	const auto old_base = reinterpret_cast<uintptr_t>(old_heap);
+	D_ASSERT(address >= old_base);
+	Store<uintptr_t>(reinterpret_cast<uintptr_t>(new_heap) + (address - old_base), location);
+}
+
 void TupleDataAllocator::RecomputeHeapPointers(Vector &old_heap_ptrs, const SelectionVector &old_heap_sel,
                                                const data_ptr_t row_locations[], Vector &new_heap_ptrs,
                                                const idx_t offset, const idx_t count, const TupleDataLayout &layout,
-                                               const idx_t base_col_offset) {
+                                               const idx_t base_col_offset, const bool new_heap_is_readable) {
 	const auto old_heap_locations = FlatVector::GetData<data_ptr_t>(old_heap_ptrs);
 
 	UnifiedVectorFormat new_heap_data;
@@ -407,14 +414,12 @@ void TupleDataAllocator::RecomputeHeapPointers(Vector &old_heap_ptrs, const Sele
 
 				const auto string_location = row_location + col_offset;
 				if (Load<uint32_t>(string_location) > string_t::INLINE_LENGTH) {
-					const auto string_ptr_location = string_location + string_t::HEADER_SIZE;
-					const auto string_ptr = Load<data_ptr_t>(string_ptr_location);
-					const auto diff = string_ptr - old_heap_ptr;
-					D_ASSERT(diff >= 0);
-					Store<data_ptr_t>(new_heap_ptr + diff, string_ptr_location);
+					MoveHeapPointer(string_location + string_t::HEADER_SIZE, old_heap_ptr, new_heap_ptr);
 				}
 			}
-			VerifyStrings(layout, type.id(), row_locations, col_idx, base_col_offset, col_offset, offset, count);
+			if (new_heap_is_readable) {
+				VerifyStrings(layout, type.id(), row_locations, col_idx, base_col_offset, col_offset, offset, count);
+			}
 			break;
 		}
 		case PhysicalType::LIST:
@@ -433,11 +438,7 @@ void TupleDataAllocator::RecomputeHeapPointers(Vector &old_heap_ptrs, const Sele
 				const auto &old_heap_ptr = old_heap_locations[old_heap_sel.get_index(idx)];
 				const auto &new_heap_ptr = new_heap_locations[new_heap_sel.get_index(idx)];
 
-				const auto &list_ptr_location = row_location + col_offset;
-				const auto list_ptr = Load<data_ptr_t>(list_ptr_location);
-				const auto diff = list_ptr - old_heap_ptr;
-				D_ASSERT(diff >= 0);
-				Store<data_ptr_t>(new_heap_ptr + diff, list_ptr_location);
+				MoveHeapPointer(row_location + col_offset, old_heap_ptr, new_heap_ptr);
 			}
 			break;
 		}
@@ -445,7 +446,7 @@ void TupleDataAllocator::RecomputeHeapPointers(Vector &old_heap_ptrs, const Sele
 			const auto &struct_layout = layout.GetStructLayout(col_idx);
 			if (!struct_layout.AllConstant()) {
 				RecomputeHeapPointers(old_heap_ptrs, old_heap_sel, row_locations, new_heap_ptrs, offset, count,
-				                      struct_layout, base_col_offset + col_offset);
+				                      struct_layout, base_col_offset + col_offset, new_heap_is_readable);
 			}
 			break;
 		}

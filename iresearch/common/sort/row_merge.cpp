@@ -55,9 +55,8 @@ std::vector<KeyRange> RangesOf(size_t keys, const SortedPieces& pieces,
 }
 
 size_t RoundLeast(const SortedPieces& pieces) {
-  return absl::c_any_of(
-           pieces,
-           [](const auto& piece) { return static_cast<bool>(piece->items); })
+  return absl::c_any_of(pieces,
+                        [](const auto& piece) { return piece->IsKept(); })
            ? ordering::tuning::kRoundRows
            : ordering::tuning::kMovedRoundRows;
 }
@@ -122,15 +121,24 @@ void RowMerge::LoadKeys(std::span<Row> rows, ItemOf item_of) const {
   }
 }
 
+bool RowMerge::HoldsStartTexts(const SortedPiece& piece) const {
+  return piece.IsKept() && !_plan.StartsPacked() &&
+         piece.ranges[_plan.StartText().key].shared.bytes.size() ==
+           _plan.SharedStart();
+}
+
 void RowMerge::LoadWords(const SortedPiece* piece, size_t at, size_t count,
                          Item* to) const {
-  if (!piece || !piece->items) {
-    _plan.LoadFromMemory(to, count);
-  } else if (_plan.StartsPacked()) {
+  if (piece && piece->IsKept() && _plan.StartsPacked()) {
     _plan.LoadPacked(to, count, [&](const RowValues::Source& source, auto use) {
       piece->WithWords(source, at, use);
     });
-  } else if (!piece->HasTextWords(_plan.SharedStart())) {
+  } else if (piece && HoldsStartTexts(*piece)) {
+    const uint64_t* const words = piece->words.get() + at;
+    for (size_t i = 0; i < count; ++i) {
+      to[i].word = words[i];
+    }
+  } else {
     _plan.LoadFromMemory(to, count);
   }
 }
@@ -278,7 +286,7 @@ std::vector<RowMerge::Border> RowMerge::RowsBetween(const RowCounts& begins,
 }
 
 RowMerge::RowCounts RowMerge::RowsNear(size_t rank, HeldPages& pages) const {
-  if (rank == 0 || (_samples.empty() && rank < _rows)) {
+  if (rank == 0) {
     return RowCounts(_pieces.size() + _runs.size(), 0);
   }
   if (rank >= _rows) {
@@ -332,7 +340,7 @@ RowMerge::RowCounts RowMerge::RowsBefore(const Border& border,
     for (size_t i = 0; i < open.size(); ++i) {
       const SortedPiece& piece = *_pieces[open[i].piece];
       const size_t probe = open[i].Probe();
-      items[i] = piece.items ? piece.items[probe] : Item{0, piece.Row(probe)};
+      items[i].row = piece.Row(probe);
       LoadWords(&piece, probe, 1, &items[i]);
     }
     size_t left = 0;
@@ -462,30 +470,32 @@ std::vector<RowMerge::Border> RowMerge::PartSource::Borders() const {
 
 void RowMerge::PartSource::Expect(size_t input, size_t begin,
                                   size_t count) const {
-  constexpr size_t kLine = 64;
-  constexpr size_t kMost = 16 * kLine;
   const Input& from = _inputs[input];
   if (from.reader) {
     return;
   }
   const SortedPiece& piece = *from.piece;
   const size_t row = from.begin + begin;
-  const size_t width = piece.items ? sizeof(Item) : piece.width;
-  const auto* const first =
-    piece.items ? reinterpret_cast<const char*>(piece.items.get() + row)
-                : reinterpret_cast<const char*>(RowAt(piece.Row(row)));
-  const size_t bytes =
-    std::min({(from.size - begin) * width, count * width, kMost});
-  for (size_t at = 0; at < bytes; at += kLine) {
-    __builtin_prefetch(first + at);
+  const size_t rows = std::min(from.size - begin, count);
+  const auto expect = [](const auto* first, size_t bytes) {
+    constexpr size_t kLine = 64;
+    constexpr size_t kMost = 16 * kLine;
+    for (size_t at = 0; at < std::min(bytes, kMost); at += kLine) {
+      __builtin_prefetch(reinterpret_cast<const char*>(first) + at);
+    }
+  };
+  if (piece.IsKept()) {
+    expect(piece.order.get() + row, rows * sizeof(uint64_t));
+    expect(piece.words.get() + row, rows * sizeof(uint64_t));
+  } else {
+    expect(RowAt(piece.Row(row)), rows * piece.width);
   }
 }
 
 void RowMerge::PartSource::Prefetch(size_t input, const Item* items,
                                     size_t count) const {
   const Input& from = _inputs[input];
-  if (from.reader || !from.piece->items || _merge._plan.StartsPacked() ||
-      !from.piece->HasTextWords(_merge._plan.SharedStart())) {
+  if (from.reader || !_merge.HoldsStartTexts(*from.piece)) {
     return;
   }
   for (size_t i = 0; i < count; ++i) {
@@ -538,9 +548,12 @@ size_t RowMerge::PartSource::RowsFrom(size_t input, size_t begin, size_t count,
   }
   const SortedPiece& piece = *from.piece;
   const size_t first = from.begin + begin;
-  if (piece.items) {
+  if (piece.IsKept()) {
     const size_t size = std::min(count, from.size - begin);
-    std::copy_n(piece.items.get() + first, size, to);
+    const uint64_t* const order = piece.order.get() + first;
+    for (size_t i = 0; i < size; ++i) {
+      to[i].row = order[i];
+    }
     return size;
   }
   const size_t size =
@@ -554,8 +567,8 @@ size_t RowMerge::PartSource::RowsFrom(size_t input, size_t begin, size_t count,
 
 ordering::WordRow RowMerge::PartSource::Least(size_t input) const {
   const Input& from = _inputs[input];
-  return from.reader ? _merge.ItemOf(from.run->pages[from.first_page])
-                     : At(input, 0);
+  SDB_ASSERT(from.reader);
+  return _merge.ItemOf(from.run->pages[from.first_page]);
 }
 
 ordering::WordRow RowMerge::PartSource::At(size_t input, size_t row) const {
@@ -627,7 +640,7 @@ SortedPiece RowMerge::Join(RowCopier& copier) {
   }
   SortedPiece piece;
   piece.width = width;
-  piece.page_shift = SortedPiece::PageShift(_format, _rows, bytes / _rows);
+  piece.page_shift = SortedPiece::PageShift(_format, bytes / _rows);
   const size_t page = size_t{1} << piece.page_shift;
   Scan scan{*this, 0};
   const auto fill = [&](size_t, std::span<Item> rows) {
@@ -645,11 +658,7 @@ SortedPiece RowMerge::Join(RowCopier& copier) {
 }
 
 RowMerge::Scan::Scan(const RowMerge& merge, size_t part)
-  : _source{merge, part} {
-  if (_source.Inputs() != 0) {
-    _merge.emplace(_source);
-  }
-}
+  : _source{merge, part}, _merge{std::in_place, _source} {}
 
 size_t RowMerge::Scan::Next(std::span<ordering::WordRow> rows) {
   _source.Recycle();

@@ -39,24 +39,24 @@ using duckdb::FlatVector;
 using duckdb::PhysicalType;
 using duckdb::TupleDataCollection;
 
-constexpr size_t kWideRows =
-  ordering::tuning::kWideUnitRows - STANDARD_VECTOR_SIZE;
-static_assert(ordering::tuning::kUnitRows <= kWideRows);
-
 uint32_t RowsShift(size_t bytes, size_t row_bytes) {
   return static_cast<uint32_t>(
     std::bit_width(std::max<size_t>(bytes / row_bytes, 1)) - 1);
 }
 
+size_t MostMoved(const RowFormat& format) {
+  const auto& first_key = format.Columns().KeyTypes().front();
+  return first_key.InternalType() == PhysicalType::VARCHAR
+           ? ordering::tuning::kMovedTextRow
+           : ordering::tuning::kMovedRow;
+}
+
 }  // namespace
 
-uint32_t SortedPiece::PageShift(const RowFormat& format, size_t rows,
-                                size_t row_bytes) {
+uint32_t SortedPiece::PageShift(const RowFormat& format, size_t row_bytes) {
   constexpr auto kChunkShift =
     static_cast<uint32_t>(std::countr_zero(size_t{STANDARD_VECTOR_SIZE}));
-  const uint32_t shift =
-    std::max(RowsShift(ordering::tuning::kPage, row_bytes),
-             RowsShift(rows, ordering::tuning::kJoinedPieces));
+  const uint32_t shift = RowsShift(ordering::tuning::kPage, row_bytes);
   return format.Layout().AllConstant() ? shift : std::min(shift, kChunkShift);
 }
 
@@ -96,14 +96,8 @@ size_t SortedPiece::Bytes() const {
   for (const auto& block : rows) {
     bytes += block.GetSize();
   }
-  if (items) {
-    bytes += size * sizeof(ordering::WordRow);
-  }
-  for (const SortedKey& key : keys) {
-    for (const auto* const words :
-         {&key.null_ranks, &key.words[0], &key.words[1]}) {
-      bytes += *words ? size * sizeof(uint64_t) : 0;
-    }
+  if (IsKept()) {
+    bytes += 2 * size * sizeof(uint64_t);
   }
   return bytes;
 }
@@ -111,11 +105,17 @@ size_t SortedPiece::Bytes() const {
 RowUnit::RowUnit(const RowFormat& format, duckdb::Allocator& allocator)
   : _format{format},
     _allocator{allocator},
+    _most_moved{MostMoved(format)},
     _block_shift{RowsShift(ordering::tuning::kUnit, format.Width())},
     _keys{format.Columns().KeyTypes(), format.Columns().KeyModifiers(), 0,
           KeyColumns::TextOwner::Caller},
     _copier{format} {
   TupleDataCollection::InitializeChunkState(_state, format.Columns().Types());
+  for (const auto& key : format.Columns().Keys()) {
+    if (key.is_text_word) {
+      std::erase(_state.column_ids, key.column);
+    }
+  }
   const auto& types = format.Columns().KeyTypes();
   std::vector<bool> is_text;
   is_text.reserve(types.size());
@@ -127,11 +127,14 @@ RowUnit::RowUnit(const RowFormat& format, duckdb::Allocator& allocator)
 
 size_t RowUnit::MostBytes(const RowFormat& format, size_t unit_bytes,
                           size_t wide_bytes) {
-  const bool can_be_wide = !format.Layout().AllConstant() ||
-                           format.Width() > ordering::tuning::kMovedRow;
+  const bool can_be_wide =
+    !format.Layout().AllConstant() || format.Width() > MostMoved(format);
   const size_t most = can_be_wide ? wide_bytes : unit_bytes;
-  const size_t rows = std::min(most / format.Width() + STANDARD_VECTOR_SIZE,
-                               ordering::tuning::kWideUnitRows);
+  const size_t most_rows = most / format.Width();
+  const size_t rows =
+    STANDARD_VECTOR_SIZE +
+    (can_be_wide ? most_rows
+                 : std::min(most_rows, ordering::tuning::kUnitRows));
   const size_t heap = format.Layout().AllConstant() ? 0 : most;
   size_t sorting = KeyColumns::kSortingBytes + sizeof(uint32_t);
   for (const auto& type : format.Columns().KeyTypes()) {
@@ -141,13 +144,12 @@ size_t RowUnit::MostBytes(const RowFormat& format, size_t unit_bytes,
 }
 
 bool RowUnit::IsWide() const {
-  return _size * _format.Width() + _heap.Used() >
-         _size * ordering::tuning::kMovedRow;
+  return _size * _format.Width() + _heap.Used() > _size * _most_moved;
 }
 
 bool RowUnit::Full(size_t unit_bytes, size_t wide_bytes) const {
   const size_t bytes = _size * _format.Width() + _heap.Used();
-  return IsWide() ? _size >= kWideRows || bytes >= wide_bytes
+  return IsWide() ? bytes >= wide_bytes
                   : _size >= ordering::tuning::kUnitRows || bytes >= unit_bytes;
 }
 
@@ -160,14 +162,13 @@ void RowUnit::MakeRoom(size_t rows) {
 
 void RowUnit::Append(duckdb::DataChunk& rows) {
   const size_t count = rows.size();
-  SDB_ASSERT(_size + count <= ordering::tuning::kWideUnitRows);
   MakeRoom(_size + count);
   auto* const locations =
     FlatVector::GetDataMutable<data_ptr_t>(_state.row_locations);
   const auto place = Places();
   const size_t size = _size;
   for (size_t i = 0; i < count; ++i) {
-    locations[i] = place(size + i);
+    locations[i] = RowAt(place(size + i));
   }
   TupleDataCollection::ToUnifiedFormat(_state, rows);
   const auto& all = *FlatVector::IncrementalSelectionVector();
@@ -188,6 +189,7 @@ void RowUnit::Append(duckdb::DataChunk& rows) {
     }
   }
   _format.Rows().Scatter(_state, rows, all, count);
+  _format.StoreTextWords(rows, locations);
   AppendKeys(rows);
   _size += count;
 }
@@ -212,66 +214,50 @@ void RowUnit::AppendKeys(duckdb::DataChunk& rows) {
 SortedPiece RowUnit::Sort() {
   uint32_t* const order = RoomFor(_order, _size);
   const bool in_order = KeyColumns::Sorter{_keys}.Sort(0, _size, order);
-  const bool keeps = _size > (size_t{1} << _block_shift) || IsWide();
-  SortedPiece piece = keeps       ? KeepRows(order)
-                      : in_order ? TakeRows()
-                                 : CopyRows(order);
+  const bool keeps = IsWide();
+  SortedPiece piece = keeps || in_order ? TakeRows() : CopyRows(order);
   piece.size = _size;
   piece.width = _format.Width();
   piece.ranges = _keys.Ranges();
+  if (keeps) {
+    piece.order = std::make_unique_for_overwrite<uint64_t[]>(_size);
+    const RowPlaces places = piece.Places();
+    for (size_t i = 0; i < _size; ++i) {
+      piece.order[i] = places(order[i]);
+    }
+    piece.words = _keys.StartWords(order);
+    piece.fields = _format.StartFields(piece.ranges);
+  }
   _keys.Clear();
   _size = 0;
   return piece;
 }
 
-SortedPiece RowUnit::KeepRows(const uint32_t* order) {
-  SortedPiece piece;
-  piece.keys = _keys.SortedKeys(order);
-  auto& first = piece.keys[0].words[0];
-  const size_t size = _size;
-  piece.items = std::make_unique_for_overwrite<ordering::WordRow[]>(size);
-  ordering::WordRow* const items = piece.items.get();
-  const uint64_t* const words = first.get();
-  const auto place = Places();
-  for (size_t i = 0; i < size; ++i) {
-    items[i] = {words ? words[i] : 0,
-                reinterpret_cast<uintptr_t>(place(order[i]))};
-  }
-  first.reset();
-  const auto used = static_cast<ptrdiff_t>(
-    ((_size - 1) >> _block_shift) + 1);
-  piece.rows.assign(std::make_move_iterator(_blocks.begin()),
-                    std::make_move_iterator(_blocks.begin() + used));
-  _blocks.erase(_blocks.begin(), _blocks.begin() + used);
-  piece.heap = std::exchange(_heap, {});
-  return piece;
-}
-
 SortedPiece RowUnit::TakeRows() {
   SortedPiece piece;
-  piece.rows.push_back(std::move(_blocks.front()));
-  _blocks.erase(_blocks.begin());
-  piece.heap = std::exchange(_heap, {});
   piece.page_shift = _block_shift;
+  const auto used = _blocks.begin() + static_cast<ptrdiff_t>(
+                                        ((_size - 1) >> _block_shift) + 1);
+  piece.rows.assign(std::make_move_iterator(_blocks.begin()),
+                    std::make_move_iterator(used));
+  _blocks.erase(_blocks.begin(), used);
+  piece.heap = std::exchange(_heap, {});
   return piece;
 }
 
 SortedPiece RowUnit::CopyRows(const uint32_t* order) {
-  const size_t width = _format.Width();
-  const uint64_t first = reinterpret_cast<uintptr_t>(_blocks.front().get());
   SortedPiece piece;
   piece.page_shift =
-    SortedPiece::PageShift(_format, _size, width + _heap.Used() / _size);
+    SortedPiece::PageShift(_format, _format.Width() + _heap.Used() / _size);
   const size_t page = size_t{1} << piece.page_shift;
   for (size_t begin = 0; begin < _size; begin += page) {
     piece.rows.push_back(_copier.Page(
       _allocator, std::min(_size - begin, page),
       [&](size_t at, std::span<ordering::WordRow> rows) {
         const uint32_t* const from = order + begin + at;
-        const uint64_t base = first;
-        const size_t step = width;
+        const RowPlaces places = Places();
         for (size_t i = 0; i < rows.size(); ++i) {
-          rows[i].row = base + from[i] * step;
+          rows[i].row = places(from[i]);
         }
       }));
   }

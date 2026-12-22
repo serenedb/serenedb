@@ -27,6 +27,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <fstream>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/common/optional_idx.hpp>
 #include <iresearch/common/sorting/sort.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
@@ -44,8 +46,12 @@
 #include <iresearch/parallel/thread_context.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/temporary_file_manager.hpp>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <random>
 #include <span>
 #include <string>
@@ -217,6 +223,30 @@ Table MakeTable(const std::vector<LogicalType>& types, size_t rows,
   });
 }
 
+std::unique_ptr<duckdb::BaseStatistics> StatisticsOf(const Table& table,
+                                                     size_t column) {
+  auto statistics = duckdb::BaseStatistics::CreateEmpty(table.types[column]);
+  for (size_t row = 0; row != table.rows; ++row) {
+    statistics.Merge(
+      duckdb::BaseStatistics::FromConstant(table.At(row, column)));
+  }
+  return statistics.ToUnique();
+}
+
+Value BoundedText(const LogicalType& type, size_t longest, bool has_nulls,
+                  std::mt19937_64& rng) {
+  if (has_nulls && rng() % 7 == 0) {
+    return Value{type};
+  }
+  const bool is_blob = type.id() == duckdb::LogicalTypeId::BLOB;
+  const std::string_view bytes{"\0a\x7F\xFF", is_blob ? 4UL : 3UL};
+  std::string text(rng() % 3 == 0 ? longest : rng() % (longest + 1), 'k');
+  for (size_t i = rng() % (text.size() + 1); i < text.size(); ++i) {
+    text[i] = bytes[rng() % bytes.size()];
+  }
+  return is_blob ? Value::BLOB_RAW(text) : Value{text};
+}
+
 Table RepeatingTable(size_t rows, size_t period) {
   return TableOf({LogicalType::UBIGINT, LogicalType::BIGINT}, rows,
                  [&](size_t row, size_t) {
@@ -253,6 +283,45 @@ Table TextsOfEachThread(std::span<const Texts> threads, size_t chunks,
           return Value{absl::StrCat("eu-west-1/", number)};
         case Texts::ShortStart:
           return Value{absl::StrCat("eu-", number)};
+      }
+      ABSL_UNREACHABLE();
+    });
+}
+
+enum class Numbers {
+  Same,
+  Near,
+  Any,
+  OftenNull,
+  OnlyNulls,
+};
+
+Table WideNumbersOfEachThread(std::span<const Numbers> threads, size_t chunks,
+                              std::mt19937_64& rng) {
+  std::vector<LogicalType> types{LogicalType::UBIGINT, LogicalType::BIGINT,
+                                 LogicalType::BIGINT, LogicalType::VARCHAR};
+  types.insert(types.end(), 8, LogicalType::HUGEINT);
+  return TableOf(
+    std::move(types), chunks * STANDARD_VECTOR_SIZE, [&](size_t row, size_t i) {
+      if (i == 3) {
+        return Value{absl::StrCat("a text longer than ", rng() % 3000)};
+      }
+      if (i > 3) {
+        return Value::HUGEINT(static_cast<int64_t>(row + i));
+      }
+      const auto any = static_cast<int64_t>(rng());
+      const size_t chunk = row / STANDARD_VECTOR_SIZE;
+      switch (threads[(chunk + i) % threads.size()]) {
+        case Numbers::Same:
+          return Value::BIGINT(9);
+        case Numbers::Near:
+          return Value::BIGINT((int64_t{1} << 40) - 3 + any % 5);
+        case Numbers::Any:
+          return Value::BIGINT(any);
+        case Numbers::OftenNull:
+          return any % 2 == 0 ? Value{LogicalType::BIGINT} : Value::BIGINT(any);
+        case Numbers::OnlyNulls:
+          return Value{LogicalType::BIGINT};
       }
       ABSL_UNREACHABLE();
     });
@@ -312,6 +381,7 @@ class SortTest : public ::testing::Test {
  protected:
   void TearDown() final {
     Run("RESET debug_force_external");
+    Run("RESET memory_limit");
     _connection.context->config.verify_parallelism = false;
     EXPECT_EQ(0, Run("SELECT count(*) FROM sdb_temporary_files() "
                      "WHERE path LIKE '%sort_%'"));
@@ -380,16 +450,24 @@ class SortTest : public ::testing::Test {
     absl::c_for_each(workers, [](std::thread& worker) { worker.join(); });
   }
 
+  std::vector<duckdb::BoundOrderByNode> NodesOf(
+    const Table& table, const std::vector<Order>& orders) const {
+    std::vector<duckdb::BoundOrderByNode> nodes;
+    for (const auto& order : orders) {
+      nodes.emplace_back(
+        order.type, order.nulls,
+        std::make_unique<duckdb::BoundReferenceExpression>(
+          table.types[order.column], order.column),
+        _has_statistics ? StatisticsOf(table, order.column) : nullptr);
+    }
+    return nodes;
+  }
+
   Sorted SortTable(const Table& table, const std::vector<Order>& orders,
                    const std::vector<duckdb::idx_t>& projection, size_t threads,
                    duckdb::optional_idx batch_size = {}) {
     auto& context = *_connection.context;
-    std::vector<duckdb::BoundOrderByNode> nodes;
-    for (const auto& order : orders) {
-      nodes.emplace_back(order.type, order.nulls,
-                         std::make_unique<duckdb::BoundReferenceExpression>(
-                           table.types[order.column], order.column));
-    }
+    const auto nodes = NodesOf(table, orders);
     Sorted sorted;
     context.RunFunctionInTransaction([&] {
       sorted.sort =
@@ -492,7 +570,30 @@ class SortTest : public ::testing::Test {
     }
   }
 
+  void ExpectStatisticsToStop(const Table& known, const Table& table) {
+    auto& context = *_connection.context;
+    const auto nodes = NodesOf(
+      known,
+      {{0, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST},
+       {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}});
+    std::unique_ptr<duckdb::Sort> sort;
+    context.RunFunctionInTransaction([&] {
+      sort = std::make_unique<duckdb::Sort>(context, nodes, table.types,
+                                            std::vector<duckdb::idx_t>{0, 1});
+    });
+    const auto sink = sort->GetGlobalSinkState(context);
+    duckdb::ThreadContext thread{context};
+    duckdb::ExecutionContext execution{context, thread, nullptr};
+    const auto local = sort->GetLocalSinkState(execution, *sink);
+    duckdb::InterruptState interrupt;
+    duckdb::OperatorSinkInput input{*sink, *local, interrupt};
+    sort->Sink(execution, *known.chunks[0], input);
+    EXPECT_THROW(sort->Sink(execution, *table.chunks[0], input),
+                 duckdb::InternalException);
+  }
+
   duckdb::Connection _connection{irs::Runtime::Get().Db()};
+  bool _has_statistics = false;
 };
 
 TEST_F(SortTest, EveryTypeAloneInEveryDirection) {
@@ -534,6 +635,7 @@ TEST_F(SortTest, RandomMixesOfColumnsAndProjections) {
       }
     }
     _connection.context->config.verify_parallelism = rng() % 2 != 0;
+    _has_statistics = rng() % 2 != 0;
     Check(MakeTable(types, 1 + rng() % 9000, rng), orders, projection,
           1 + rng() % 4);
   }
@@ -562,6 +664,89 @@ TEST_F(SortTest, ManyPiecesOfNarrowAndWideRows) {
                            : RandomValue(wide_by_texts[i], rng, 100000);
                 }),
         orders, {0, 1, 3}, 3);
+}
+
+TEST_F(SortTest, RowsMovedWithTheirTexts) {
+  std::mt19937_64 rng{10};
+  const std::vector<LogicalType> types{
+    LogicalType::UBIGINT, LogicalType::VARCHAR, LogicalType::HUGEINT,
+    LogicalType::VARCHAR};
+  const std::vector<Order> orders{
+    {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  Check(TableOf(types, 110000,
+                [&](size_t row, size_t i) {
+                  const auto number = static_cast<int64_t>(rng() % 50000);
+                  return i == 2 ? Value::HUGEINT(static_cast<int64_t>(row))
+                                : Value{absl::StrCat("a start that all share, ",
+                                                     number, " and a rest")};
+                }),
+        orders, {0, 1, 3}, 1);
+  constexpr size_t kLongTexts = 14;
+  Check(TableOf({LogicalType::UBIGINT, LogicalType::VARCHAR},
+                40 * STANDARD_VECTOR_SIZE,
+                [&](size_t row, size_t) {
+                  const size_t chunk = row / STANDARD_VECTOR_SIZE;
+                  const std::string text = absl::StrCat(rng() % 1000000);
+                  return Value{chunk % (kLongTexts + 1) == kLongTexts
+                                 ? text + std::string(1500, 'x')
+                                 : text};
+                }),
+        orders, {0, 1}, 1);
+}
+
+TEST_F(SortTest, MoreTemporaryFilesThanAreReadAtOnce) {
+  std::mt19937_64 rng{11};
+  Run("SET memory_limit = '100MB'");
+  Run("SET debug_force_external = true");
+  std::vector<LogicalType> types{LogicalType::UBIGINT, LogicalType::BIGINT};
+  types.insert(types.end(), 3, LogicalType::HUGEINT);
+  const auto table =
+    TableOf(types, 110 * STANDARD_VECTOR_SIZE, [&](size_t row, size_t i) {
+      return i == 1 ? Value::BIGINT(static_cast<int64_t>(rng() % 200000))
+                    : Value::HUGEINT(static_cast<int64_t>(row + i));
+    });
+  CheckOnce(
+    table,
+    {{1, duckdb::OrderType::DESCENDING, duckdb::OrderByNullType::NULLS_LAST}},
+    {0, 1, 2, 3, 4}, 4);
+}
+
+TEST_F(SortTest, ADamagedTemporaryFileIsNotRead) {
+  auto& context = *_connection.context;
+  auto& manager = duckdb::BufferManager::GetBufferManager(context);
+  const auto file = manager.CreateTemporaryRunFile(duckdb::MemoryTag::ORDER_BY);
+  std::vector<duckdb::data_t> page(100000);
+  for (size_t i = 0; i != page.size(); ++i) {
+    page[i] = static_cast<duckdb::data_t>(i / 1000);
+  }
+  duckdb::idx_t written = 0;
+  auto range = file->Append(context, page.data(), page.size());
+  for (written += range.stored_size; !range.IsCompressed();
+       written += range.stored_size) {
+    range = file->Append(context, page.data(), page.size());
+  }
+  const auto listed = manager.GetTemporaryFiles();
+  const auto path = file->GetTemporaryFile().path;
+  const auto found = absl::c_find_if(
+    listed, [&](const auto& each) { return each.path == path; });
+  ASSERT_NE(listed.end(), found);
+  ASSERT_EQ(written, found->size);
+
+  std::vector<duckdb::data_t> read(page.size() + 1);
+  duckdb::AllocatedData compressed;
+  file->Read(context, range, read.data(), compressed);
+  ASSERT_TRUE(std::equal(page.begin(), page.end(), read.begin()));
+  auto longer = range;
+  ++longer.size;
+  EXPECT_THROW(file->Read(context, longer, read.data(), compressed),
+               duckdb::IOException);
+  {
+    std::fstream damaged{path, std::ios::in | std::ios::out | std::ios::binary};
+    damaged.seekp(static_cast<std::streamoff>(range.offset));
+    damaged << std::string(range.stored_size, 'x');
+  }
+  EXPECT_THROW(file->Read(context, range, read.data(), compressed),
+               duckdb::IOException);
 }
 
 TEST_F(SortTest, LongRunsOfFewKeysInPiecesOfOneThread) {
@@ -603,6 +788,89 @@ TEST_F(SortTest, PiecesWhoseTextsShareDifferentStarts) {
   }
 }
 
+TEST_F(SortTest, WidePiecesWhoseNumbersVaryDifferently) {
+  std::mt19937_64 rng{8};
+  const std::vector<std::vector<Numbers>> mixes{
+    {Numbers::Same},
+    {Numbers::Same, Numbers::Near},
+    {Numbers::Near, Numbers::Any},
+    {Numbers::Any, Numbers::OftenNull},
+    {Numbers::Same, Numbers::OnlyNulls, Numbers::OftenNull},
+    {Numbers::OnlyNulls, Numbers::Near, Numbers::Any, Numbers::Same},
+  };
+  const std::vector<std::vector<size_t>> keys{
+    {1, 3}, {1, 2}, {2, 1, 3}, {1, 3, 2}, {3, 1, 2}};
+  for (const auto& threads : mixes) {
+    SCOPED_TRACE(&threads - mixes.data());
+    const auto table =
+      WideNumbersOfEachThread(threads, 2 * threads.size() + 1, rng);
+    for (const auto& columns : keys) {
+      SCOPED_TRACE(&columns - keys.data());
+      std::vector<Order> orders;
+      for (const size_t column : columns) {
+        orders.push_back({column,
+                          rng() % 2 ? duckdb::OrderType::ASCENDING
+                                    : duckdb::OrderType::DESCENDING,
+                          rng() % 2 ? duckdb::OrderByNullType::NULLS_FIRST
+                                    : duckdb::OrderByNullType::NULLS_LAST});
+      }
+      Check(table, orders, {0, 2, 3, 5}, threads.size());
+    }
+  }
+}
+
+TEST_F(SortTest, TextsWithABoundOfTheirLength) {
+  _has_statistics = true;
+  std::mt19937_64 rng{9};
+  const auto direction = [&] {
+    return rng() % 2 ? duckdb::OrderType::ASCENDING
+                     : duckdb::OrderType::DESCENDING;
+  };
+  const auto nulls = [&] {
+    return rng() % 2 ? duckdb::OrderByNullType::NULLS_FIRST
+                     : duckdb::OrderByNullType::NULLS_LAST;
+  };
+  for (const size_t longest : {0, 1, 7, 8, 12, 15, 16, 23, 24, 31, 32}) {
+    SCOPED_TRACE(longest);
+    for (const size_t payload : {0, 8}) {
+      SCOPED_TRACE(payload);
+      for (const bool has_nulls : {false, true}) {
+        SCOPED_TRACE(has_nulls);
+        std::vector<LogicalType> types{LogicalType::UBIGINT,
+                                       LogicalType::VARCHAR, LogicalType::BLOB};
+        types.insert(types.end(), payload, LogicalType::HUGEINT);
+        const auto table = TableOf(types, 7000, [&](size_t row, size_t i) {
+          return i > 2 ? Value::HUGEINT(static_cast<int64_t>(row + i))
+                       : BoundedText(types[i], i == 1 ? longest : longest / 2,
+                                     has_nulls, rng);
+        });
+        std::vector<duckdb::idx_t> all(types.size());
+        absl::c_iota(all, 0);
+        Check(table, {{1, direction(), nulls()}}, all, 3);
+        Check(table, {{1, direction(), nulls()}, {0, direction(), nulls()}},
+              {0, 1}, 3);
+        Check(table, {{2, direction(), nulls()}, {1, direction(), nulls()}},
+              {0, 1, 1}, 3);
+        Check(table, {{1, direction(), nulls()}, {2, direction(), nulls()}},
+              {0}, 3);
+      }
+    }
+  }
+}
+
+TEST_F(SortTest, StatisticsThatDontHoldStopTheSort) {
+  _has_statistics = true;
+  const std::vector<LogicalType> types{LogicalType::UBIGINT,
+                                       LogicalType::VARCHAR};
+  const auto table_of = [&](const Value& value) {
+    return TableOf(types, 100, [&](size_t, size_t) { return value; });
+  };
+  const auto known = table_of(Value{std::string(20, 'x')});
+  ExpectStatisticsToStop(known, table_of(Value{std::string(24, 'x')}));
+  ExpectStatisticsToStop(known, table_of(Value{std::string(300, 'x')}));
+  ExpectStatisticsToStop(known, table_of(Value{LogicalType::VARCHAR}));
+}
+
 TEST_F(SortTest, PartsHoldTheRowsThatASinkAsksFor) {
   std::mt19937_64 rng{5};
   const auto numbers =
@@ -626,6 +894,9 @@ TEST_F(SortTest, SmallPartsOfEveryKindOfInput) {
                 1 + rng() % 70000, rng),
       {}, STANDARD_VECTOR_SIZE);
   }
+  CheckParts(MakeTable({LogicalType::UBIGINT, LogicalType::BIGINT},
+                       3 * STANDARD_VECTOR_SIZE + 1, rng),
+             {}, STANDARD_VECTOR_SIZE);
   for (const size_t period : {1, 100, 32768, 1 << 30}) {
     SCOPED_TRACE(period);
     CheckParts(RepeatingTable(150000, period), {}, STANDARD_VECTOR_SIZE);

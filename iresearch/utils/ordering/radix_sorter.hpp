@@ -73,9 +73,7 @@ class RadixSorter {
   }
 
   static uint32_t Width(Word varying) {
-    return varying == 0
-             ? 0
-             : Top(varying) - static_cast<uint32_t>(std::countr_zero(varying));
+    return Top(varying) - static_cast<uint32_t>(std::countr_zero(varying));
   }
 
   static Passes PassesFor(size_t n, uint32_t width) {

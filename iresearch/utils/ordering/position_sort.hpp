@@ -20,17 +20,21 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/ordering/few_values.hpp"
 #include "iresearch/utils/ordering/key_bits.hpp"
@@ -61,15 +65,18 @@ class PositionKeys : public InlineKeys {
   }
 
   void Fill(uint64_t* entries, size_t n) const {
-    for (size_t i = 0; i < n; ++i) {
-      entries[i] = i;
-    }
-    for (KeyBits::Field field : _bits->Level(0)) {
+    const auto fields = _bits->Level(0);
+    SDB_ASSERT(!fields.empty());
+    const auto fill = [&](KeyBits::Field field, auto start) {
       field.left += _position_bits;
       const uint64_t* const words = _words[field.word];
       for (size_t i = 0; i < n; ++i) {
-        entries[i] |= field.Of(words[i]);
+        entries[i] = start(i) | field.Of(words[i]);
       }
+    };
+    fill(fields.front(), [](size_t i) { return i; });
+    for (const KeyBits::Field& field : fields.subspan(1)) {
+      fill(field, [entries](size_t i) { return entries[i]; });
     }
   }
 
@@ -354,11 +361,14 @@ class PositionSorter {
   PositionSorter(WordColumns words, std::span<const WordRange> ranges)
     : _words{words.begin(), words.end()},
       _ranges{ranges.begin(), ranges.end()},
-      _shifted(words.size()) {}
+      _shifted(words.size()),
+      _is_constant{absl::c_all_of(
+        ranges, [](const WordRange& range) { return range.varying == 0; })} {}
 
   template<typename Position>
   bool Sort(size_t begin, size_t end, Position* order, uint64_t* scratch) {
-    if (begin == end) {
+    if (_is_constant || end - begin < 2) {
+      std::iota(order, order + (end - begin), Position{0});
       return true;
     }
     for (size_t i = 0; i < _words.size(); ++i) {
@@ -400,6 +410,7 @@ class PositionSorter {
   std::vector<WordRange> _ranges;
   std::vector<const uint64_t*> _shifted;
   std::array<std::optional<KeyBits>, 64> _bits;
+  bool _is_constant;
 };
 
 }  // namespace irs::ordering

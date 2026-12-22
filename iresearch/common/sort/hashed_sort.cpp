@@ -722,7 +722,8 @@ void HashedSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Oper
 		}
 		OperatorSinkInput sink {sort_global, *sort_local, finalize.interrupt_state};
 		auto row = partition.Seek(scan, begin);
-		for (idx_t i = begin; i < MinValue(begin + SCAN_CHUNKS, chunks) && partition.Scan(scan, chunk); ++i) {
+		for (idx_t i = begin; i < MinValue(begin + SCAN_CHUNKS, chunks); ++i) {
+			partition.Scan(scan, chunk);
 			if (in_scan_order) {
 				placed.Reset();
 				for (idx_t column = 0; column < chunk.ColumnCount(); ++column) {

@@ -126,7 +126,8 @@ void FullSortGlobalSinkState::CutRun(const FullSortRuns::iterator run, std::stri
 	absl::MutexLock guard(lock);
 	const auto next = std::next(run);
 	auto cut = std::move(runs.extract(run).value());
-	if (next != runs.begin() && next != runs.end() && !CanPrecede(**std::prev(next), **next)) {
+	D_ASSERT(next != runs.begin());
+	if (next != runs.end() && !CanPrecede(**std::prev(next), **next)) {
 		ordered = false;
 	}
 	cut->last = std::move(last);
@@ -408,10 +409,8 @@ void FullSortRunCollector::ChooseOrders(FullSortGlobalSinkState &gstate, const D
 		return;
 	}
 	for (auto &modifiers : std::span(key_modifiers).first(full_sort.partition_key_count)) {
-		modifiers.order_type =
-		    modifiers.order_type == OrderType::ASCENDING ? OrderType::DESCENDING : OrderType::ASCENDING;
-		modifiers.null_type = modifiers.null_type == OrderByNullType::NULLS_FIRST ? OrderByNullType::NULLS_LAST
-		                                                                          : OrderByNullType::NULLS_FIRST;
+		D_ASSERT(modifiers == OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_FIRST));
+		modifiers = {OrderType::DESCENDING, OrderByNullType::NULLS_LAST};
 	}
 }
 
@@ -787,8 +786,7 @@ bool FullSort::IsOrdered(const GlobalSinkState &gstate) const {
 }
 
 idx_t FullSort::GetCollectedSize(const LocalSinkState &lstate) const {
-	const auto &collector = lstate.Cast<FullSortLocalSinkState>().collector;
-	return collector ? collector->CollectedSize() : 0;
+	return lstate.Cast<FullSortLocalSinkState>().collector->CollectedSize();
 }
 
 std::vector<FullSort::Run> FullSort::TakeRuns(GlobalSinkState &sink, optional_ptr<LocalSinkState> owner) const {
@@ -947,15 +945,9 @@ FullSort::HashGroupPtr FullSort::GetColumnData(idx_t hash_bin, OperatorSourceInp
 
 	OperatorSourceInput input {*gsink.sort_source, source.local_state, source.interrupt_state};
 	auto result = sort->GetColumnData(input);
+	D_ASSERT(result->Count() == gsink.count);
 	gsink.sort_source.reset();
-
-	//	Just because MaterializeColumnData returned FINISHED doesn't mean that the same thread will
-	//	get the result...
-	if (result && result->Count() == gsink.count) {
-		return result;
-	}
-
-	return nullptr;
+	return result;
 }
 
 SortStrategy::SortedGroup FullSort::GetSortedGroup(idx_t hash_bin, GlobalSinkState &gstate) const {

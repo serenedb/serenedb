@@ -72,23 +72,12 @@ public:
 		return format;
 	}
 	const std::vector<column_t> &OutputColumns() const {
-		return projection.output;
+		return rows.Output();
 	}
 
 private:
-	struct Projection {
-		Projection(const std::vector<LogicalType> &input_types, const std::vector<idx_t> &projection_map);
-
-		std::vector<LogicalType> PayloadTypes(const std::vector<LogicalType> &input_types) const;
-
-		std::vector<idx_t> payload;
-		std::vector<column_t> output;
-		std::vector<std::optional<size_t>> payload_column;
-	};
-
 	ClientContext &client_context;
 	std::vector<std::unique_ptr<Expression>> order_expressions;
-	const Projection projection;
 	const irs::KeyedRows rows;
 	const irs::RowFormat format;
 };

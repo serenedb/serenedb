@@ -21,6 +21,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -29,6 +30,7 @@
 
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/string.hpp"
 
 namespace irs::ordering {
 
@@ -44,39 +46,11 @@ IRS_FORCE_INLINE inline T LoadRaw(const char* from) {
   return value;
 }
 
-inline uint64_t ShortBytes(const char* data, size_t size) {
-  if (size >= sizeof(uint32_t)) {
-    const uint64_t first = std::byteswap(LoadRaw<uint32_t>(data));
-    const uint64_t last =
-      std::byteswap(LoadRaw<uint32_t>(data + size - sizeof(uint32_t)));
-    return first << 32 | last << (64 - 8 * size);
-  }
-  if (size == 0) {
-    return 0;
-  }
-  const auto byte = [&](size_t at) {
-    return uint64_t{static_cast<uint8_t>(data[at])} << (56 - 8 * at);
-  };
-  return byte(0) | byte(size / 2) | byte(size - 1);
-}
-
-IRS_FORCE_INLINE inline uint64_t BytesFrom(std::string_view text,
-                                           size_t offset) {
-  constexpr size_t kWord = sizeof(uint64_t);
-  if (text.size() < kWord) {
-    return ShortBytes(text.data() + offset, text.size() - offset);
-  }
-  const size_t from = std::min(offset, text.size() - kWord);
-  const size_t half = 4 * (offset - from);
-  return std::byteswap(LoadRaw<uint64_t>(text.data() + from)) << half << half;
-}
-
 }  // namespace detail
 
 IRS_FORCE_INLINE inline uint64_t TextWord(std::string_view text, size_t at) {
-  const size_t offset = std::min(at, text.size());
-  const size_t left = text.size() - offset;
-  return (detail::BytesFrom(text, offset) & ~uint64_t{0xFF}) |
+  const size_t left = text.size() - std::min(at, text.size());
+  return (HeadAt(ViewCast<byte_type>(text), at) & ~uint64_t{0xFF}) |
          (std::min(left, kTextStep + 1) + 1);
 }
 
@@ -96,10 +70,32 @@ IRS_FORCE_INLINE inline std::string_view TextAt(const void* string) {
           size};
 }
 
+IRS_FORCE_INLINE inline bytes_view PaddedText(std::string_view text) {
+  static_assert(sizeof(uint64_t) <= duckdb::string_t::INLINE_BYTES);
+  return ViewCast<byte_type>(
+    std::string_view{text.data(), std::max(text.size(), sizeof(uint64_t))});
+}
+
 IRS_FORCE_INLINE inline uint64_t FirstTextWord(const void* string) {
   const std::string_view text = TextAt(string);
-  const uint64_t bytes = std::byteswap(detail::LoadRaw<uint64_t>(text.data()));
-  return (bytes & ~uint64_t{0xFF}) | (std::min(text.size(), kTextStep + 1) + 1);
+  return (HeadAt(PaddedText(text), 0) & ~uint64_t{0xFF}) |
+         (std::min(text.size(), kTextStep + 1) + 1);
+}
+
+constexpr size_t WordsOfTexts(size_t longest) {
+  return longest / sizeof(uint64_t) + 1;
+}
+
+template<size_t Words>
+IRS_FORCE_INLINE inline std::array<uint64_t, Words> PackText(
+  const duckdb::string_t& text) {
+  const bytes_view bytes = PaddedText(text.AsView());
+  std::array<uint64_t, Words> words;
+  for (size_t i = 0; i < Words; ++i) {
+    words[i] = HeadAt(bytes, i * sizeof(uint64_t));
+  }
+  words.back() |= text.GetSize();
+  return words;
 }
 
 namespace detail {

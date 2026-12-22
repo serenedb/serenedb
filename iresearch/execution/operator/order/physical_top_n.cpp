@@ -52,7 +52,6 @@ public:
 
 private:
 	void SetKeys(KeyVectors &keys, const DataChunk &chunk) const;
-	void ReferenceRows(DataChunk &input);
 	bool Append(const DataChunk &source, std::span<const WordRow> added);
 	void Compact();
 	void Publish(SortKeyBoundary &boundary);
@@ -69,7 +68,6 @@ private:
 
 private:
 	Allocator &allocator;
-	const std::vector<idx_t> &projections;
 	const irs::KeyedRows &columns;
 	const idx_t heap_size;
 
@@ -95,8 +93,7 @@ private:
 };
 
 TopNHeap::TopNHeap(ClientContext &context, const PhysicalTopN &op, const irs::KeyedRows &columns_p)
-    : allocator(BufferAllocator::Get(context)), projections(op.projections), columns(columns_p),
-      heap_size(op.limit + op.offset), executor(context),
+    : allocator(BufferAllocator::Get(context)), columns(columns_p), heap_size(op.limit + op.offset), executor(context),
       boundary_filter(allocator, columns.OrderTypes(), columns.OrderModifiers()), passed_sel(STANDARD_VECTOR_SIZE),
       added_sel(STANDARD_VECTOR_SIZE), input_keys(columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()),
       input_items(std::make_unique_for_overwrite<WordRow[]>(STANDARD_VECTOR_SIZE)),
@@ -113,15 +110,6 @@ void TopNHeap::SetKeys(KeyVectors &keys, const DataChunk &chunk) const {
 	for (idx_t i = 0; i < columns.Keys().size(); i++) {
 		keys.Set(i, chunk.data[columns.Keys()[i].column]);
 	}
-}
-
-void TopNHeap::ReferenceRows(DataChunk &input) {
-	input_rows.Reset();
-	for (idx_t i = 0; i < input.ColumnCount(); i++) {
-		input_rows.data[i].Reference(input.data[i]);
-	}
-	columns.ReferenceKeys(sort_chunk, input.ColumnCount(), input_rows);
-	input_rows.SetChildCardinality(input.size());
 }
 
 void TopNHeap::Sink(DataChunk &input, SortKeyBoundary &boundary) {
@@ -141,7 +129,7 @@ void TopNHeap::Sink(DataChunk &input, SortKeyBoundary &boundary) {
 			input.Slice(passed_sel, passed);
 		}
 	}
-	ReferenceRows(input);
+	columns.Reference(input, sort_chunk, input_rows);
 	SetKeys(input_keys, input_rows);
 	const std::span<WordRow> added {input_items.get(), input.size()};
 	for (idx_t i = 0; i < added.size(); i++) {
@@ -287,9 +275,10 @@ std::vector<sel_t> TopNHeap::ScanOrder(idx_t offset) const {
 
 void TopNHeap::Scan(sel_t *order, idx_t count, DataChunk &chunk) const {
 	const SelectionVector scan_sel(order, count);
-	D_ASSERT(projections.size() == chunk.ColumnCount());
-	for (idx_t i = 0; i < projections.size(); ++i) {
-		chunk.data[i].Slice(rows->data[projections[i]], scan_sel, count);
+	const auto &output = columns.Output();
+	D_ASSERT(output.size() == chunk.ColumnCount());
+	for (idx_t i = 0; i < output.size(); ++i) {
+		chunk.data[i].Slice(rows->data[output[i]], scan_sel, count);
 	}
 	chunk.SetCardinalityUnsafe(count);
 }
@@ -297,7 +286,7 @@ void TopNHeap::Scan(sel_t *order, idx_t count, DataChunk &chunk) const {
 class TopNGlobalSinkState : public GlobalSinkState {
 public:
 	explicit TopNGlobalSinkState(const PhysicalTopN &op)
-	    : columns(op.orders, op.children[0].get().types, [](size_t input) { return input; }),
+	    : columns(op.orders, op.children[0].get().types, op.projections, irs::KeyedRows::Texts::Whole),
 	      boundary_value(op.orders[0].expression->GetReturnType(),
 	                     OrderModifiers(op.orders[0].type, op.orders[0].null_order), op.dynamic_filter) {
 	}

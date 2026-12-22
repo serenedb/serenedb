@@ -415,8 +415,8 @@ std::vector<KeyRange> KeyColumns::Ranges() {
   return ranges;
 }
 
-std::unique_ptr<uint64_t[]> KeyColumns::StartWords(const uint32_t* order,
-                                                   bool streams) {
+std::unique_ptr<uint64_t[]> KeyColumns::StartWords(
+  std::span<const uint32_t> order, bool streams) {
   const auto parts = KeyParts();
   const ordering::KeyPlan<KeyArrays> plan{KeyArrays{}, parts};
   const auto keys = plan.SortKeys();
@@ -433,10 +433,10 @@ std::unique_ptr<uint64_t[]> KeyColumns::StartWords(const uint32_t* order,
       words[begin + i] = items[i].word;
     }
   }
-  auto sorted = std::make_unique_for_overwrite<uint64_t[]>(_rows);
+  auto sorted = std::make_unique_for_overwrite<uint64_t[]>(order.size());
   std::array<uint64_t, kAtOnce> chunk;
-  for (size_t begin = 0; begin < _rows; begin += kAtOnce) {
-    const size_t count = std::min(_rows - begin, kAtOnce);
+  for (size_t begin = 0; begin < order.size(); begin += kAtOnce) {
+    const size_t count = std::min(order.size() - begin, kAtOnce);
     for (size_t i = 0; i < count; ++i) {
       chunk[i] = words[order[begin + i]];
     }

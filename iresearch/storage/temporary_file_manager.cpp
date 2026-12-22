@@ -711,30 +711,42 @@ TemporaryRunFile::~TemporaryRunFile() {
 		const absl::MutexLock lock(manager.manager_lock);
 		manager.run_files.erase(this);
 	}
-	const auto stored = size.load(std::memory_order_relaxed);
-	manager.DecreaseSizeOnDisk(stored);
-	evicted_data.fetch_sub(stored, std::memory_order_relaxed);
+	Forget(stored.load(std::memory_order_relaxed));
 	try {
 		FileSystem::GetFileSystem(manager.db).TryRemoveFile(handle->GetPath());
 	} catch (...) { // NOLINT
 	}
 }
 
+void TemporaryRunFile::Forget(idx_t stored_size) {
+	stored.fetch_sub(stored_size, std::memory_order_relaxed);
+	evicted_data.fetch_sub(stored_size, std::memory_order_relaxed);
+	manager.DecreaseSizeOnDisk(stored_size);
+}
+
+void TemporaryRunFile::Free(idx_t offset, idx_t stored_size) {
+	if (handle->file_system.Trim(*handle, offset, stored_size)) {
+		Forget(stored_size);
+	}
+}
+
 TemporaryRunFile::Range TemporaryRunFile::Append(QueryContext context, data_ptr_t bytes, idx_t bytes_size) {
-	Range range {size.load(std::memory_order_relaxed), bytes_size, bytes_size};
+	Range range {end, bytes_size, bytes_size};
 	if (bytes_size <= LZ4_MAX_INPUT_SIZE) {
 		const auto room = bytes_size - bytes_size / LEAST_SAVED;
 		if (compressed.GetSize() < room) {
 			compressed = Allocator::Get(manager.db).Allocate(room);
 		}
-		if (const auto stored = LZ4_compress_default(const_char_ptr_cast(bytes), char_ptr_cast(compressed.get()),
-		                                             static_cast<int>(bytes_size), static_cast<int>(room))) {
-			range.stored_size = static_cast<idx_t>(stored);
+		if (const auto compressed_size =
+		        LZ4_compress_default(const_char_ptr_cast(bytes), char_ptr_cast(compressed.get()),
+		                             static_cast<int>(bytes_size), static_cast<int>(room))) {
+			range.stored_size = static_cast<idx_t>(compressed_size);
 			bytes = compressed.get();
 		}
 	}
 	manager.IncreaseSizeOnDisk(range.stored_size);
-	size.fetch_add(range.stored_size, std::memory_order_relaxed);
+	end += range.stored_size;
+	stored.fetch_add(range.stored_size, std::memory_order_relaxed);
 	evicted_data.fetch_add(range.stored_size, std::memory_order_relaxed);
 	handle->Write(context, bytes, range.stored_size, range.offset);
 	return range;
@@ -762,7 +774,7 @@ void TemporaryRunFile::HintRead(const Range &range) const {
 }
 
 TemporaryFileInformation TemporaryRunFile::GetTemporaryFile() const {
-	return {handle->GetPath(), size.load(std::memory_order_relaxed)};
+	return {handle->GetPath(), stored.load(std::memory_order_relaxed)};
 }
 
 void TemporaryFileManager::EraseUsedBlock(TemporaryFileManagerLock &lock, block_id_t id, TemporaryFileHandle &handle,

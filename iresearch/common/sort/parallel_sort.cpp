@@ -52,6 +52,6 @@ ParallelSort::ParallelSort(duckdb::ClientContext& context,
     _keys{std::move(keys)},
     _columns{OrdersOf(types, _keys), types, output, KeyedRows::Texts::Whole},
     _format{context, _columns},
-    _sorter{context, _format} {}
+    _sorter{context, _format, nullptr} {}
 
 }  // namespace irs

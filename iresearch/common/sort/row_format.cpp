@@ -81,6 +81,23 @@ RowFormat::RowFormat(duckdb::ClientContext& context, const KeyedRows& rows)
     _rows{context, LayoutOf(rows), duckdb::MemoryTag::ORDER_BY},
     _width{_rows.GetLayout().GetRowWidth()} {}
 
+std::string RowFormat::SortKeyOf(uint64_t row) const {
+  return _columns.SortKey(
+    [&](size_t column, size_t words,
+        duckdb::string_t& text) -> duckdb::const_data_ptr_t {
+      if (_columns.CanHaveNull() && !RowValues::IsValid(row, column)) {
+        return nullptr;
+      }
+      const auto* const value = RowAt(row) + Layout().GetOffsets()[column];
+      if (words == 0) {
+        return value;
+      }
+      text = {reinterpret_cast<const char*>(value),
+              value[words * sizeof(uint64_t) - 1]};
+      return duckdb::const_data_ptr_cast(&text);
+    });
+}
+
 RowFormat::Plan RowFormat::PlanFor(std::span<const KeyRange> ranges) const {
   const auto keys = _columns.Keys().first(ranges.size());
   std::vector<ordering::KeyPart<RowValues::Source>> parts;
@@ -263,10 +280,9 @@ size_t RowCopier::HeapBytes(std::span<const ordering::WordRow> rows) const {
   if (_format.Layout().AllConstant()) {
     return 0;
   }
-  const size_t offset = _format.Layout().GetHeapSizeOffset();
   size_t bytes = 0;
   for (const auto& row : rows) {
-    bytes += duckdb::Load<duckdb::idx_t>(RowAt(row.row) + offset);
+    bytes += _format.HeapBytes(row.row);
   }
   return bytes;
 }

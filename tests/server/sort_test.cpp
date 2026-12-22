@@ -23,6 +23,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
 #include <gtest/gtest.h>
+#include <sys/stat.h>
 
 #include <algorithm>
 #include <atomic>
@@ -500,6 +501,7 @@ class SortTest : public ::testing::Test {
         chunk.Reference(*table.chunks[i]);
         duckdb::OperatorSinkInput input{*sorted.sink, *local, interrupt};
         sort.Sink(execution, chunk, input);
+        _after_sink();
       }
       duckdb::OperatorSinkCombineInput input{*sorted.sink, *local, interrupt};
       sort.Combine(execution, input);
@@ -626,6 +628,7 @@ class SortTest : public ::testing::Test {
 
   duckdb::Connection _connection{irs::Runtime::Get().Db()};
   bool _has_statistics = false;
+  std::function<void()> _after_sink = [] {};
 };
 
 TEST_F(SortTest, EveryTypeAloneInEveryDirection) {
@@ -810,6 +813,51 @@ TEST_F(SortTest, OnlyPagesThatDontShrinkAreStoredAsTheyAre) {
   }
 }
 
+TEST_F(SortTest, FreedPagesGiveTheirSpaceBack) {
+  constexpr size_t kPages = 8;
+  constexpr size_t kValues = size_t{1} << 14;
+  constexpr size_t kPageBytes = kValues * sizeof(uint64_t);
+  auto& context = *_connection.context;
+  auto& manager = duckdb::BufferManager::GetBufferManager(context);
+  const std::shared_ptr<duckdb::TemporaryRunFile> file =
+    manager.CreateTemporaryRunFile(duckdb::MemoryTag::ORDER_BY);
+  std::mt19937_64 rng{22};
+  std::vector<std::vector<uint64_t>> written(kPages);
+  std::vector<irs::SpilledPage> pages(kPages);
+  for (size_t i = 0; i != kPages; ++i) {
+    written[i].resize(kValues);
+    absl::c_generate(written[i], std::ref(rng));
+    pages[i].file = file;
+    pages[i].range = file->Append(
+      context, reinterpret_cast<duckdb::data_ptr_t>(written[i].data()),
+      kPageBytes);
+  }
+  const auto stored = [&] { return file->GetTemporaryFile().size; };
+  const auto on_disk = [&] {
+    struct stat status;
+    EXPECT_EQ(0, stat(file->GetTemporaryFile().path.c_str(), &status));
+    return static_cast<size_t>(status.st_blocks) * 512;
+  };
+  ASSERT_EQ(kPages * kPageBytes, stored());
+  ASSERT_LE(kPages * kPageBytes, on_disk());
+  irs::FreePages(std::span{pages}.subspan(1, 3));
+  irs::FreePages(std::span{pages}.subspan(6, 1));
+  EXPECT_EQ(4 * kPageBytes, stored());
+  EXPECT_GE(5 * kPageBytes, on_disk());
+  for (const size_t i : {0, 4, 5, 7}) {
+    std::vector<uint64_t> read(kValues);
+    duckdb::AllocatedData compressed;
+    file->Read(context, pages[i].range,
+               reinterpret_cast<duckdb::data_ptr_t>(read.data()), compressed);
+    EXPECT_EQ(written[i], read);
+  }
+  const auto last = file->Append(
+    context, reinterpret_cast<duckdb::data_ptr_t>(written[0].data()),
+    kPageBytes);
+  EXPECT_EQ(kPages * kPageBytes, last.offset);
+  EXPECT_EQ(5 * kPageBytes, stored());
+}
+
 TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
   static constexpr duckdb::data_t kUnwritten = 0xA5;
   constexpr size_t kRun = 3;
@@ -843,7 +891,8 @@ TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
       columns.Reference(*chunk, keys, rows);
       unit.Append(rows);
     }
-    const auto piece = unit.Sort(streams);
+    unit.Sort();
+    const auto piece = unit.TakeFirst(unit.Size(), streams);
     std::vector<irs::ordering::WordRow> sorted(piece.size);
     for (size_t row = 0; row != sorted.size(); ++row) {
       sorted[row].row = piece.Row(row);
@@ -1122,6 +1171,67 @@ TEST_F(SortTest, TheTopOfRowsThatGetBetterOrWorse) {
         CheckTop(table, orders, 1, 0, 10000);
         CheckTop(table, orders, 4, 3000, 20000);
       });
+    }
+  }
+}
+
+TEST_F(SortTest, ATopHoldsAboutTwiceItsLimit) {
+  constexpr size_t kLimit = 20000;
+  constexpr size_t kLimits = 12;
+  constexpr size_t kHeldLimits = 4;
+  const std::vector<LogicalType> types{
+    LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::VARCHAR};
+  const std::vector<Order> orders{
+    {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  auto& manager = duckdb::BufferManager::GetBufferManager(*_connection.context);
+  struct Held {
+    size_t memory = 0;
+    size_t stored = 0;
+  };
+  const auto most_held = [&](const Table& table, size_t threads,
+                             const std::optional<duckdb::SortTop>& top) {
+    const size_t before = manager.GetUsedMemory();
+    absl::Mutex mutex;
+    Held most;
+    _after_sink = [&] {
+      const absl::MutexLock lock{&mutex};
+      size_t stored = 0;
+      for (const auto& file : manager.GetTemporaryFiles()) {
+        stored += file.size;
+      }
+      most.memory = std::max(
+        most.memory, std::max(manager.GetUsedMemory(), before) - before);
+      most.stored = std::max(most.stored, stored);
+    };
+    CheckOnce(table, orders, {0, 1, 2}, threads, {}, top);
+    _after_sink = [] {};
+    return most;
+  };
+  Run("SET threads = 4");
+  const duckdb::SortTop top{0, kLimit, nullptr};
+  std::mt19937_64 rng{21};
+  for (const int64_t step : {-1, 0, 1}) {
+    SCOPED_TRACE(step);
+    const auto table =
+      TableOf(types, kLimits * kLimit, [&](size_t row, size_t i) {
+        if (i == 1) {
+          return Value::BIGINT(step == 0 ? static_cast<int64_t>(rng() / 2)
+                                         : step * static_cast<int64_t>(row));
+        }
+        std::string text;
+        while (text.size() < 400) {
+          absl::StrAppend(&text, absl::Hex(rng(), absl::kZeroPad16));
+        }
+        return Value{text};
+      });
+    for (const size_t threads : {1, 4}) {
+      SCOPED_TRACE(threads);
+      Run("SET debug_force_external = false");
+      EXPECT_LE(most_held(table, threads, top).memory,
+                most_held(table, threads, {}).memory / kLimits * kHeldLimits);
+      Run("SET debug_force_external = true");
+      EXPECT_LE(most_held(table, threads, top).stored,
+                most_held(table, threads, {}).stored / kLimits * kHeldLimits);
     }
   }
 }

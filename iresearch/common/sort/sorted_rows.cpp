@@ -107,7 +107,7 @@ void SortedRows::MergePart(size_t part, RowMerge::Scan::Buffers& buffers,
 }
 
 SortedRows::Item SortedRows::FirstOf(size_t page) const {
-  Item item{0, reinterpret_cast<uintptr_t>(_run.pages[page].first_row.get())};
+  Item item{0, _run.pages[page].FirstRow()};
   _plan.SortKeys().Load(&item, 1, 0);
   return item;
 }

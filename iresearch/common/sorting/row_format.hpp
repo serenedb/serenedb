@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "iresearch/common/allocator.hpp"
@@ -141,6 +142,7 @@ class RowFormat {
   const duckdb::TupleDataLayout& Layout() const { return _rows.GetLayout(); }
   size_t Width() const { return _width; }
 
+  std::string SortKeyOf(uint64_t row) const;
   Plan PlanFor(std::span<const KeyRange> ranges) const;
   std::vector<ordering::KeyBits::Field> StartFields(
     std::span<const KeyRange> ranges) const;
@@ -150,6 +152,11 @@ class RowFormat {
     constexpr size_t kLeast = 64;
     return std::clamp<size_t>(kCachedBytes / _width, kLeast,
                               STANDARD_VECTOR_SIZE);
+  }
+
+  size_t HeapBytes(uint64_t row) const {
+    return duckdb::Load<duckdb::idx_t>(RowAt(row) +
+                                       Layout().GetHeapSizeOffset());
   }
 
   void StoreTextWords(const duckdb::DataChunk& rows, size_t begin, size_t count,

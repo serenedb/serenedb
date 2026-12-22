@@ -31,7 +31,7 @@ namespace duckdb {
 TopN::TopN(ClientContext &context_p) : context(context_p) {
 }
 
-bool TopN::CanOptimize(LogicalOperator &op, optional_ptr<ClientContext> context) {
+bool TopN::CanOptimize(LogicalOperator &op) {
 	if (op.type == LogicalOperatorType::LOGICAL_LIMIT) {
 		auto &limit = op.Cast<LogicalLimit>();
 
@@ -45,26 +45,6 @@ bool TopN::CanOptimize(LogicalOperator &op, optional_ptr<ClientContext> context)
 		}
 
 		auto child_op = op.children[0].get();
-		if (context) {
-			// estimate child cardinality if the context is available
-			child_op->EstimateCardinality(*context);
-		}
-
-		if (child_op->has_estimated_cardinality) {
-			// only check if we should switch to full sorting if we have estimated cardinality
-			auto constant_limit = static_cast<double>(limit.limit_val.GetConstantValue());
-			if (limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-				constant_limit += static_cast<double>(limit.offset_val.GetConstantValue());
-			}
-			auto child_card = static_cast<double>(child_op->estimated_cardinality);
-
-			// if the limit is > 25% of the child cardinality, sorting the whole table is faster
-			bool limit_is_large = constant_limit > 5000;
-			if (constant_limit > child_card * 0.25 && limit_is_large) {
-				return false;
-			}
-		}
-
 		while (child_op->type == LogicalOperatorType::LOGICAL_PROJECTION) {
 			D_ASSERT(!child_op->children.empty());
 			child_op = child_op->children[0].get();
@@ -436,7 +416,7 @@ static bool LiftProjectionThroughTopN(LogicalTopN &topn, std::vector<std::unique
 }
 
 std::unique_ptr<LogicalOperator> TopN::Optimize(std::unique_ptr<LogicalOperator> op) {
-	if (CanOptimize(*op, &context)) {
+	if (CanOptimize(*op)) {
 		std::vector<std::unique_ptr<LogicalOperator>> projections;
 
 		// traverse operator tree and collect all projection nodes until we reach
@@ -466,11 +446,8 @@ std::unique_ptr<LogicalOperator> TopN::Optimize(std::unique_ptr<LogicalOperator>
 		topn->unpruned_offset = limit.unpruned_offset;
 		topn->projection_map = std::move(order_by.projection_map);
 		topn->AddChild(std::move(order_by.children[0]));
-		auto cardinality = limit_val;
-		if (topn->children[0]->has_estimated_cardinality && topn->children[0]->estimated_cardinality < limit_val) {
-			cardinality = topn->children[0]->estimated_cardinality;
-		}
-		topn->SetEstimatedCardinality(cardinality);
+		topn->SetEstimatedCardinality(
+		    std::min<idx_t>(limit_val, topn->children[0]->EstimateCardinality(context)));
 		op = std::move(topn);
 
 		// Lift the TopN's child projection above it so its computed expressions

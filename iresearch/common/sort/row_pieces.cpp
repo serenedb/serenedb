@@ -49,9 +49,10 @@ data_ptr_t RowHeap::Take(duckdb::Allocator& allocator, size_t size) {
     _at = 0;
   }
   if (_block == _blocks.size()) {
-    const size_t block =
-      _blocks.empty() ? size
-                      : std::max(size, std::clamp(_bytes, kLeastBlock, kMostBlock));
+    const size_t wanted =
+      _blocks.empty() ? _expected
+                      : std::clamp(_bytes, kLeastBlock, kMostBlock);
+    const size_t block = std::max(size, wanted);
     _blocks.push_back(allocator.Allocate(block));
     _bytes += block;
   }
@@ -60,6 +61,11 @@ data_ptr_t RowHeap::Take(duckdb::Allocator& allocator, size_t size) {
 }
 
 void RowHeap::Restart() {
+  if (_blocks.size() > 1 || _bytes > 2 * _used) {
+    _blocks.clear();
+    _bytes = 0;
+    _expected = _used + _used / 8;
+  }
   _block = 0;
   _at = 0;
   _used = 0;
@@ -68,7 +74,7 @@ void RowHeap::Restart() {
 RowUnit::RowUnit(const RowFormat& format, duckdb::Allocator& allocator)
   : _format{format},
     _allocator{allocator},
-    _sorted_row_bytes{SortedRowBytes(format)},
+    _key_bytes{KeyBytes(format)},
     _keys{format.Columns().KeyTypes(), format.Columns().KeyModifiers(), 0,
           KeyColumns::TextOwner::Caller},
     _copier{format} {
@@ -87,8 +93,8 @@ RowUnit::RowUnit(const RowFormat& format, duckdb::Allocator& allocator)
   _key_values.Initialize(allocator, types, is_text);
 }
 
-size_t RowUnit::SortedRowBytes(const RowFormat& format) {
-  size_t bytes = format.Width() + KeyColumns::kSortingBytes + sizeof(uint32_t);
+size_t RowUnit::KeyBytes(const RowFormat& format) {
+  size_t bytes = KeyColumns::kSortingBytes + sizeof(uint32_t);
   for (const auto& type : format.Columns().KeyTypes()) {
     bytes += KeyColumns::ColumnBytes(type);
   }
@@ -172,33 +178,73 @@ void RowUnit::AppendKeys(duckdb::DataChunk& rows) {
   _keys.Append(_key_values);
 }
 
-SortedPiece RowUnit::Sort(bool streams) {
-  uint32_t* const order = RoomFor(_order, _size);
-  KeyColumns::Sorter{_keys}.Sort(0, _size, order);
+void RowUnit::Sort() {
+  KeyColumns::Sorter{_keys}.Sort(0, _size, RoomFor(_order, _size));
+}
+
+SortedPiece RowUnit::TakeFirst(size_t count, bool streams) {
+  constexpr size_t kMostMoved = 512;
+  const auto row_of = [&](size_t at) { return SortedRow(at); };
+  const size_t texts =
+    count == _size ? _heap.Used() : HeapBytes(count, row_of);
+  const bool moves_texts =
+    texts <= std::max(count * kMostMoved, _heap.Used() / 2);
   const bool holds_words =
-    _size * _format.Width() + _heap.Used() > _size * ABSL_CACHELINE_SIZE;
-  SortedPiece piece = CopyRows(order, streams);
-  piece.size = _size;
+    count * _format.Width() + texts > count * ABSL_CACHELINE_SIZE;
+  SortedPiece piece;
+  piece.rows = CopyRows(count, moves_texts ? texts : 0, streams, row_of);
+  piece.size = count;
   piece.width = _format.Width();
   piece.ranges = _keys.Ranges();
   if (holds_words) {
-    piece.words = _keys.StartWords(order, streams);
+    piece.words = _keys.StartWords(std::span{_order}.first(count), streams);
     piece.fields = _format.StartFields(piece.ranges);
   }
-  _keys.Clear();
-  _size = 0;
+  if (!moves_texts) {
+    piece.texts = std::exchange(_heap, {});
+  }
+  Clear();
   return piece;
 }
 
-SortedPiece RowUnit::CopyRows(const uint32_t* order, bool streams) {
-  constexpr size_t kMostMoved = 512;
-  const bool moves_texts = _heap.Used() <= _size * kMostMoved;
-  SortedPiece piece;
-  piece.rows = _copier.Block(
-    _allocator, _size, moves_texts ? _heap.Used() : 0, streams,
+void RowUnit::Clear() {
+  _heap.Restart();
+  _keys.Clear();
+  _size = 0;
+}
+
+void RowUnit::Shorten(SortedPiece& piece, size_t count) {
+  const auto row_of = [&](size_t at) { return piece.Row(at); };
+  piece.rows = CopyRows(count, HeapBytes(count, row_of), false, row_of);
+  piece.texts = {};
+  if (piece.words) {
+    auto words = std::make_unique_for_overwrite<uint64_t[]>(count);
+    std::copy_n(piece.words.get(), count, words.get());
+    piece.words = std::move(words);
+  }
+  piece.size = count;
+}
+
+template<typename RowOf>
+size_t RowUnit::HeapBytes(size_t count, const RowOf& row_of) const {
+  if (_format.Layout().AllConstant()) {
+    return 0;
+  }
+  size_t bytes = 0;
+  for (size_t i = 0; i < count; ++i) {
+    bytes += _format.HeapBytes(row_of(i));
+  }
+  return bytes;
+}
+
+template<typename RowOf>
+duckdb::AllocatedData RowUnit::CopyRows(size_t count, size_t heap_bytes,
+                                        bool streams, const RowOf& row_of) {
+  return _copier.Block(
+    _allocator, count, heap_bytes, streams,
     [&](size_t begin, std::span<ordering::WordRow> rows) {
       for (size_t i = 0; i < rows.size(); ++i) {
-        rows[i].row = Row(order[begin + i]);
+        rows[i].row = row_of(begin + i);
       }
       const size_t width = _format.Width();
       if (width > ABSL_CACHELINE_SIZE) {
@@ -208,12 +254,6 @@ SortedPiece RowUnit::CopyRows(const uint32_t* order, bool streams) {
         }
       }
     });
-  if (moves_texts) {
-    _heap.Restart();
-  } else {
-    piece.texts = std::exchange(_heap, {});
-  }
-  return piece;
 }
 
 }  // namespace irs

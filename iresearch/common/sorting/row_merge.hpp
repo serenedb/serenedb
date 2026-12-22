@@ -22,6 +22,7 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -45,9 +46,17 @@ namespace irs {
 using SortedPieces = std::vector<SortedPiece>;
 using SpilledRuns = std::vector<SpilledRun>;
 
+inline constexpr size_t kSharedCaches = size_t{3} << 23;
+
+inline size_t CachedBytes(size_t threads) {
+  constexpr size_t kMost = size_t{1} << 22;
+  return std::clamp(kSharedCaches / threads, ordering::kLeastCachedBytes,
+                    kMost);
+}
+
 std::vector<KeyRange> RangesOf(size_t keys, const SortedPieces& pieces,
                                const SpilledRuns& runs);
-size_t RoundRowsOf(const RowFormat& format, size_t inputs);
+size_t RoundRowsOf(const RowFormat& format, size_t inputs, size_t threads);
 
 struct RowRange {
   size_t begin = 0;
@@ -72,6 +81,7 @@ class RowMerge {
   size_t Rows() const { return _range.end - _range.begin; }
   bool HasRuns() const { return !_runs.empty(); }
   const std::vector<KeyRange>& Ranges() const { return _ranges; }
+  SpilledRuns TakeRuns() { return std::move(_runs); }
 
   class Scan;
 
@@ -131,7 +141,9 @@ class RowMerge {
 
     size_t RowsFrom(size_t input, size_t begin, size_t count, Item* to) const;
     Item At(size_t input, size_t row) const;
-    void Load(std::span<ordering::InputRows> rows, Item* to);
+    void Locate(std::span<ordering::InputRows> rows, Item* to);
+    void LoadLocated(std::span<const ordering::InputRows> rows,
+                     Item* items) const;
 
    private:
     struct RunPages {
@@ -150,11 +162,13 @@ class RowMerge {
     };
 
     struct Input {
+      uint64_t first_row = 0;
+      const uint64_t* words = nullptr;
+      size_t size;
+      std::unique_ptr<RunPages> run;
+      const SortedPiece* piece = nullptr;
       size_t number;
       size_t begin;
-      size_t size;
-      const SortedPiece* piece = nullptr;
-      std::unique_ptr<RunPages> run;
     };
 
     void ReadPages(Input& from, size_t kept, size_t begin);
@@ -168,7 +182,7 @@ class RowMerge {
 
   Item ItemOf(uint64_t row) const;
   Item ItemOf(const SpilledPage& page) const {
-    return ItemOf(reinterpret_cast<uintptr_t>(page.first_row.get()));
+    return ItemOf(page.FirstRow());
   }
   template<typename Row, typename ItemOf>
   void LoadKeys(std::span<Row> rows, ItemOf item_of) const;
@@ -199,6 +213,7 @@ class RowMerge {
   duckdb::ClientContext& _context;
   duckdb::Allocator& _allocator;
   const RowFormat& _format;
+  const size_t _threads;
   SortedPieces _pieces;
   SpilledRuns _runs;
   std::vector<KeyRange> _ranges;

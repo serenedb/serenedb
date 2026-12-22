@@ -1,7 +1,6 @@
 add_library_unity(
   duckdb_sort
   OBJECT
-  bounded_rows.cpp
   clustered_sort.cpp
   full_sort.cpp
   hash_grouping.cpp

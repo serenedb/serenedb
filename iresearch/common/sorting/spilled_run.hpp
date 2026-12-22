@@ -43,6 +43,10 @@ struct SpilledPage {
   size_t rows = 0;
   size_t first = 0;
   std::unique_ptr<duckdb::data_t[]> first_row;
+
+  uint64_t FirstRow() const {
+    return reinterpret_cast<uintptr_t>(first_row.get());
+  }
 };
 
 struct SpilledRun {
@@ -52,8 +56,11 @@ struct SpilledRun {
   size_t bytes = 0;
 
   void Add(std::vector<SpilledPage> more);
+  void CutPages(size_t count, std::vector<SpilledPage>& cut);
   size_t PageOf(size_t row) const;
 };
+
+void FreePages(std::span<const SpilledPage> pages);
 
 class PageWriter {
  public:

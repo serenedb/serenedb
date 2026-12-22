@@ -12,7 +12,7 @@ import RailroadSource from './merge-into.diagram.js';
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-`MERGE INTO` pairs the rows of a source with the rows of a table by a condition you write, then updates, inserts or deletes rows in one statement. `INSERT INTO ... ON CONFLICT` finds the conflicting rows through a primary key or a unique constraint, so on a table without one it can't update them. `MERGE INTO` needs no key, so it can upsert, an `INSERT` plus an `UPDATE`, into a table that has no primary key.
+`MERGE INTO` pairs the rows of a source with the rows of a table by a condition you write, then updates, inserts or deletes rows in one statement. `INSERT INTO ... ON CONFLICT` finds the conflicting rows through a primary key or a unique constraint, so on a table without one it can't update them. `MERGE INTO` needs no key, so it can upsert, an `INSERT` plus an [`UPDATE`](./update.md), into a table that has no primary key.
 
 ## Examples
 

@@ -198,3 +198,4 @@ A vector column must be a fixed-size `FLOAT[N]` array -- all rows share dimensio
 - [Hybrid Search](./hybrid-search.md) -- combine vector ranking with full-text or structured filters
 - [Inverted Index](./index.md) · [Full-Text Search](./full-text-search.md)
 - [Vector Functions](../reference/sql/functions/vector.md) -- distance functions and the `<->` operator
+- [Finding Similar Documents](./recipes/results/similar-documents.md) -- more-like-this search and near-duplicates by embedding distance

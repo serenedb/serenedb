@@ -77,7 +77,7 @@ The `SELECT` clause lists what the query returns. It is written first, but its e
 
 ### `SELECT` List
 
-The select list is a list of expressions, one per result column. An expression can read any column of the sources in the `FROM` clause and combine them. A result is a table, so every column of it has a name: write `expr AS name` to set one, or SereneDB picks a name for the column.
+The select list is a list of [expressions](../expressions/index.md), one per result column. An expression can read any column of the sources in the `FROM` clause and combine them. A result is a table, so every column of it has a name: write `expr AS name` to set one, or SereneDB picks a name for the column.
 
 Compute two columns from `col1` and `col2` and name them:
 

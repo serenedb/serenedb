@@ -16,6 +16,8 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 SereneDB has both as SQL functions: [`BM25`](../reference/sql/functions/search/scoring.md#bm25) and [`TFIDF`](../reference/sql/functions/search/scoring.md#tfidf).
 
+Both rank the matches of a [full-text search database](https://serenedb.com/use-cases/full-text-search-database) that filters with `@@` and sorts by score in one SQL query.
+
 See [Setup](./recipes/index.md#setup) for the shared dataset used in all examples.
 
 ## How ranking works

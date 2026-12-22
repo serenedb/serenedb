@@ -69,3 +69,5 @@ To increase the revenue of all cities in France, join the `city` and the `countr
 ## Upsert (Insert or Update)
 
 See the [Insert documentation](./insert.md#on-conflict-clause) for details.
+
+To keep the old version of a row instead of overwriting it, see [SCD Type 2 with MERGE](../../../analytics/upserts-and-history.md).

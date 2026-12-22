@@ -14,6 +14,8 @@ If you are coming from Elasticsearch or OpenSearch, most search features map ont
 
 Existing Elasticsearch clients can also talk to SereneDB directly: the [Elasticsearch API](../../../integrations/elasticsearch-api.md) serves index, document and search requests for a subset of the Query DSL.
 
+[Full-text search database](https://serenedb.com/use-cases/full-text-search-database) shows what BM25 search in SQL looks like end to end, if you are still deciding whether to move.
+
 ## Key differences
 
 | Aspect | Elasticsearch | SereneDB |

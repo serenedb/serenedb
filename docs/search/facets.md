@@ -84,3 +84,5 @@ Populating a filter dropdown, a "3 brands" badge or a validation check all want 
 - [Term Dictionary](../reference/sql/functions/search/term-dictionary.md): the full `ts_dict_*` reference, `min`/`max`, per-term frequency and the standard-SQL rewrites
 - [Autocomplete](./recipes/results/autocomplete.md): prefix suggestions ranked by popularity from the same dictionary
 - [Exact Value Matching](./recipes/matching/exact-values.md): filter the catalog down before or after faceting
+- [Significant Terms](./recipes/analytics/significant-terms.md): the words that occur far more often in one category than in the whole index
+- [Counting Unique Results](./recipes/results/counting.md): the number of hits and of distinct values beside a search

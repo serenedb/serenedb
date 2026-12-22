@@ -39,6 +39,8 @@ Put the file's path where a table name would go:
 
 The sections below create this sample file and then cover reading, loading and searching Parquet files. SereneDB also writes Parquet with `COPY ... TO`, which [Write Parquet files](#writing-to-parquet-files) covers.
 
+To search Parquet files in S3 without loading them, see [data lake search engine](https://serenedb.com/use-cases/search-over-data-lake).
+
 ## Read a Parquet file in one query
 
 SereneDB reads a Parquet file when you put its path in the `FROM` clause. The steps below start a server, create a small file, and read it back.

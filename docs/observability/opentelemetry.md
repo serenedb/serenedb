@@ -11,7 +11,9 @@ sidebar_position: 1
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-SereneDB stores OpenTelemetry logs, traces and metrics in a fixed set of tables with inverted indexes, so a log body is full-text searchable and rankable with BM25 as soon as its export commits.
+SereneDB stores OpenTelemetry logs, traces and metrics in a fixed set of tables with inverted indexes, so a log body is full-text searchable and rankable with BM25 as soon as its export commits. [Observability](./index.md) shows how these tables, their indexes and the cold tiers fit together.
+
+For [log analysis](https://serenedb.com/use-cases/log-analysis) on these tables, from a search over log bodies to error counts per service, see the use-case page.
 
 The schema ships in the repository as [`resources/otel/otel_schema.sql`](https://github.com/serenedb/serenedb/blob/main/resources/otel/otel_schema.sql). Apply it with `psql`, or let the `otel` listener create it at startup.
 

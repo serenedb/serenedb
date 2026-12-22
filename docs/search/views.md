@@ -62,6 +62,8 @@ Wrap a search in a view and it becomes a named query you point applications at. 
 
 <SqlLogicTest id="search/views-examples/example_003" />
 
+To match an incoming document against many stored queries instead, as alerts do, see [Saved Searches](./recipes/results/saved-searches.md).
+
 ### No materialized views
 
 SereneDB has no `MATERIALIZED VIEW`. You do not need one here: an index on a view that `INCLUDE`s the columns you return already holds a searchable snapshot of the view that only moves when you run `REINDEX INDEX` or set `reindex_interval`, which covers the usual reason to reach for a materialized view in the first place.

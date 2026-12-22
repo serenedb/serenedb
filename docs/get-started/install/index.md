@@ -14,6 +14,8 @@ import DocCallout from "@site/src/components/DocCallout";
 
 SereneDB ships prebuilt for 64-bit Linux. Pick the method that fits where you are running it, then follow that page to install, start the server and connect.
 
+[What is SereneDB](../overview.md) says what it is for, what it guarantees and where its limits are.
+
 ## Choose an install method
 
 | Method | Best for | Guide |

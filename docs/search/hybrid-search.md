@@ -14,6 +14,8 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 Keyword search matches the words a shopper typed. Vector search matches what they meant. **Hybrid search** combines a lexical signal (full-text [`@@`](./full-text-search.md) matching, ranked by [BM25](./relevance.md)) with a [vector](./vector-search.md) signal (ANN distance). A single [inverted index](./index.md) can cover both a text column and a vector column, so you can rank by meaning, filter by keyword and fuse the two without leaving the query. There are two common strategies.
 
+If you are evaluating SereneDB as a [hybrid search database](https://serenedb.com/use-cases/hybrid-search-database), start there; this page is the reference for writing the queries.
+
 ```mermaid
 flowchart LR
     q["query"] --> lex["lexical branch<br/>@@ + BM25"]

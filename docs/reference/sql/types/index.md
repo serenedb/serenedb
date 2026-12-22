@@ -25,7 +25,7 @@ A domain is a named type over one of these types with constraints that every val
 | :--- | :--- | :--- |
 | `BIGINT` | `INT8`, `LONG`, `INT64` | Signed integer, 8 bytes |
 | `BIGNUM` | `VARINT` | Integer of any length |
-| `BIT` | `BITSTRING` | Sequence of 1s and 0s, see [Binary](./binary.md) |
+| `BIT` | `BITSTRING` | Sequence of 1s and 0s, see [Binary](./binary.md) and [bit string functions](../functions/binary.md) |
 | `BLOB` | `BYTEA`, `BINARY`, `VARBINARY` | Binary data of any length, see [Binary](./binary.md) |
 | `BOOLEAN` | `BOOL`, `LOGICAL` | `true` or `false`, see [Boolean](./boolean.md) |
 | `CIDR` | | IPv4 or IPv6 network address, see [Inet](./inet.md#cidr) |

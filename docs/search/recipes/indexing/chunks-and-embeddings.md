@@ -16,6 +16,8 @@ Chunking splits long documents into passages and gives each passage its own embe
 
 This recipe compares chunking strategies on 2,114 questions. It then splits and embeds documents in SQL with [`split_text`](../../../reference/sql/functions/search/tokenizers/split-text.md) and [`ai_embed`](../../../reference/sql/functions/ai.md#ai_embed).
 
+The chunks are what a [vector database for RAG](https://serenedb.com/use-cases/rag-database) retrieves for the chat model.
+
 ## Why split documents
 
 - An embedding model reads a limited number of tokens. `all-minilm` reads 256, which is about 190 English words, and ignores the rest.

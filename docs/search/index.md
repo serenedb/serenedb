@@ -146,5 +146,6 @@ An inverted index on a table is **transactional**: it changes in the same transa
 - [Full-Text Search](./full-text-search.md) · [Ranking](./relevance.md) · [Vector Search](./vector-search.md) · [Hybrid Search](./hybrid-search.md) · [Geospatial Search](./geospatial-search.md)
 - [Indexing Views](./views.md) · [Indexing External Data](./files-and-data-lakes.md) · [Maintenance & Introspection](./visibility-and-maintenance.md)
 - [`CREATE INDEX … USING inverted`](../reference/sql/statements/create-index.md) — full syntax reference
+- [Search Functions](../reference/sql/functions/search/index.md) — the SQL functions for matching, scoring and highlighting
 - [Migrating from Elasticsearch](../get-started/migration/elasticsearch/index.md) · [Search cookbook](./recipes/index.md)
 - [Benchmarks](../resources/benchmarks.md): SereneDB against Lucene, Tantivy and Elasticsearch on search queries

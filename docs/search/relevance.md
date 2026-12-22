@@ -49,6 +49,8 @@ The `^` operator multiplies a sub-query's contribution to the score, so you can 
 
 <SqlLogicTest id="search/relevance/example_004" />
 
+To put chosen rows above every scored match instead, see [Pinned Results](./recipes/ranking/pinned-results.md).
+
 ## Top-K queries and WAND pruning
 
 The common shape `ORDER BY <scorer> DESC LIMIT k` returns the best `k` matches. Creating the table with the [`optimize_top_k` table option](../reference/sql/statements/create-table.md#table-options) enables **WAND** pruning, which skips candidates that provably cannot reach the top `k`; an index over a view takes the option in its own [`CREATE INDEX ... WITH`](../reference/sql/statements/create-index.md#index-options):
@@ -110,3 +112,4 @@ To blend a lexical (BM25) ranking with a [vector](./vector-search.md) ranking �
 - [Scoring functions](../reference/sql/functions/search/scoring.md) — full scorer reference
 - [Text Analysis](./text-analysis.md#token-positions-and-feature-flags) — the `frequency` and `norm` flags scorers read
 - [BM25 vs TF-IDF](./bm25-vs-tf-idf.md) — how the two scorers differ, and parameter tuning
+- [Collapsing and Grouping Results](./recipes/results/grouping.md) — the best match per category, or the top N hits per group

@@ -961,7 +961,7 @@ Note that the use of `==` is not encouraged due to its limited portability.
 
 ### `VACUUM` and `ANALYZE`
 
-In PostgreSQL, the `VACUUM` statement garbage collects tables and analyzes tables. In SereneDB, `VACUUM` and `ANALYZE` without options do no work on SereneDB tables: their statistics follow their rows, and background compaction drops deleted rows as it merges segments. To reclaim space at once, use [`VACUUM (COMPACT_TABLE)`](../sql/statements/vacuum.md), which rewrites a table's segments without its deleted rows.
+In PostgreSQL, the `VACUUM` statement garbage collects tables and analyzes tables. In SereneDB, `VACUUM` and [`ANALYZE`](../sql/statements/analyze.md) without options do no work on SereneDB tables: their statistics follow their rows, and background compaction drops deleted rows as it merges segments. To reclaim space at once, use [`VACUUM (COMPACT_TABLE)`](../sql/statements/vacuum.md), which rewrites a table's segments without its deleted rows.
 
 ### Strings
 

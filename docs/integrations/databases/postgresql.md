@@ -101,6 +101,8 @@ When you write a date before AD 1 to an attached table, the binary and text prot
 
 `CREATE SCHEMA`, `CREATE TABLE` and `DROP TABLE` work on an attached database too, and create or drop the objects on the PostgreSQL server.
 
+An `ALTER TABLE` on an attached PostgreSQL table takes effect within the transaction. After `ROLLBACK`, the next query sees the original columns again.
+
 ## Read one table with `postgres_scan` {#scan-a-single-table}
 
 `postgres_scan` reads one table without attaching its database. It takes a connection string, a schema and a table name, and needs a superuser:

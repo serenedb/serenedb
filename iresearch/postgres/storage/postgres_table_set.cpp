@@ -494,6 +494,7 @@ void PostgresTableSet::AlterTable(ClientContext &context, PostgresTransaction &t
 		                      "support RENAME TABLE, RENAME COLUMN, "
 		                      "ADD COLUMN and DROP COLUMN");
 	}
+	transaction.StageCatalogChange(*this);
 	ClearEntries();
 }
 } // namespace duckdb

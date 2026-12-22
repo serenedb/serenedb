@@ -145,8 +145,6 @@ SELECT * FROM s.test
 2
 3
 
-# FIXME - alter table
-mode skip
 # rollback alter table
 statement ok
 BEGIN
@@ -176,6 +174,49 @@ ROLLBACK
 
 query rowsort
 SELECT * FROM s.test
+----
+1
+2
+3
+
+# A rolled-back catalog change must disappear even with remote staleness checks enabled.
+statement ok
+SET pg_staleness_query_enabled = true;
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE s.test RENAME COLUMN i TO renamed;
+
+query
+SELECT renamed FROM s.test ORDER BY renamed;
+----
+1
+2
+3
+
+statement ok
+ROLLBACK;
+
+query
+SELECT i FROM s.test ORDER BY i;
+----
+1
+2
+3
+
+statement ok
+BEGIN;
+
+statement ok
+DROP TABLE s.test;
+
+statement ok
+ROLLBACK;
+
+query
+SELECT i FROM s.test ORDER BY i;
 ----
 1
 2

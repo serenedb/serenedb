@@ -1,0 +1,89 @@
+statement ok
+SET VARIABLE sdbr_dsn = 'host=127.0.0.1 port=' || inet_server_port() || ' user=' || current_user || ' dbname=' || current_database();
+
+
+statement ok
+ATTACH getvariable('sdbr_dsn') AS sdbr (TYPE postgres);
+
+
+statement ok
+CREATE TABLE sdbr_news (id BIGINT PRIMARY KEY, title TEXT, score INTEGER);
+
+
+statement ok
+INSERT INTO sdbr_news VALUES (1, 'Rust is fast', 900), (2, 'Go and Rust', 700), (3, 'Zig', 800);
+
+
+statement ok
+CREATE TABLE sdbr_notes (title TEXT, score INTEGER);
+
+
+statement ok
+INSERT INTO sdbr_notes VALUES ('Rust is fast', 900), ('Go and Rust', 700), ('Zig', 800);
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sdbr_en AS split_text(case := 'lower');
+
+
+statement ok
+CREATE VIEW sdbr_news_view AS SELECT * FROM sdbr.public.sdbr_news;
+
+
+statement ok
+CREATE INDEX sdbr_news_idx ON sdbr_news_view USING inverted(title sdbr_en);
+
+
+query
+SELECT id, title, score FROM sdbr_news_idx WHERE title @@ ts_phrase('rust') ORDER BY id;
+----
+id	title	score
+1	Rust is fast	900
+2	Go and Rust	700
+
+
+query
+SELECT title FROM sdbr_news_idx WHERE title @@ ts_phrase('rust') ORDER BY score LIMIT 1;
+----
+title
+Go and Rust
+
+
+statement ok
+CREATE VIEW sdbr_notes_view AS SELECT * FROM sdbr.public.sdbr_notes;
+
+
+statement ok
+CREATE INDEX sdbr_notes_idx ON sdbr_notes_view USING inverted(title sdbr_en);
+
+
+query
+SELECT title, score FROM sdbr_notes_idx WHERE title @@ ts_phrase('rust') ORDER BY score;
+----
+title	score
+Go and Rust	700
+Rust is fast	900
+
+
+statement ok
+DROP VIEW sdbr_news_view CASCADE;
+
+
+statement ok
+DROP VIEW sdbr_notes_view CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY sdbr_en;
+
+
+statement ok
+DROP TABLE sdbr_news;
+
+
+statement ok
+DROP TABLE sdbr_notes;
+
+
+statement ok
+DETACH sdbr;

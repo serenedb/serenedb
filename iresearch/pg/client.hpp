@@ -154,7 +154,8 @@ class Connection {
   bool Execute(std::string_view sql, Result* result);
   bool Execute(std::string_view sql, std::vector<Result>& results);
   bool Execute(std::string_view sql, const Parameters& parameters,
-               int16_t result_format, Result& result);
+               int16_t result_format, Result& result,
+               Result* described = nullptr);
   bool Describe(std::string_view sql, Result& result);
 
   bool StartCopyOut(std::string_view sql);
@@ -199,7 +200,8 @@ class Connection {
     }
   }
   bool Collect(std::string_view query, Result* result,
-               std::vector<Result>* results, char* copy);
+               std::vector<Result>* results, char* copy,
+               Result* described = nullptr);
   bool Lost(bool sending);
   void ConnectFailed(std::string_view identity, std::string message,
                      int errcode);

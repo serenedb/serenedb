@@ -46,9 +46,11 @@ public:
 	             const PostgresParameters &params = PostgresParameters());
 	std::unique_ptr<PostgresResult> TryQuery(optional_ptr<ClientContext> context, const std::string &query,
 	                                    optional_ptr<std::string> error_message = nullptr,
-	                                    const PostgresParameters &params = PostgresParameters(), int result_format = 0);
+	                                    const PostgresParameters &params = PostgresParameters(), int result_format = 0,
+	                                    optional_ptr<irs::pg::Result> described = nullptr);
 	std::unique_ptr<PostgresResult> Query(optional_ptr<ClientContext> context, const std::string &query,
-	                                 const PostgresParameters &params = PostgresParameters(), int result_format = 0);
+	                                 const PostgresParameters &params = PostgresParameters(), int result_format = 0,
+	                                 optional_ptr<irs::pg::Result> described = nullptr);
 
 	//! Submits a set of queries to be executed in the connection.
 	std::vector<std::unique_ptr<PostgresResult>> ExecuteQueries(ClientContext &context, const std::string &queries);
@@ -86,7 +88,7 @@ public:
 
 private:
 	bool Run(optional_ptr<ClientContext> context, const std::string &query, const PostgresParameters &params,
-	         int result_format, irs::pg::Result &result);
+	         int result_format, irs::pg::Result &result, optional_ptr<irs::pg::Result> described);
 
 	std::shared_ptr<OwnedPostgresConnection> connection;
 	std::string dsn;

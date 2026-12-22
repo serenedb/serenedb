@@ -53,23 +53,25 @@ void PostgresConnection::LogQuery(optional_ptr<ClientContext> context, const std
 }
 
 bool PostgresConnection::Run(optional_ptr<ClientContext> context, const std::string &query,
-                             const PostgresParameters &params, int result_format, irs::pg::Result &result) {
+                             const PostgresParameters &params, int result_format, irs::pg::Result &result,
+                             optional_ptr<irs::pg::Result> described) {
 	auto start = std::chrono::steady_clock::now();
 	auto &conn = GetConn();
 	const bool ok = params.Empty() && result_format == 0
 	                    ? conn.Execute(query, &result)
-	                    : conn.Execute(query, params.Bind(), static_cast<int16_t>(result_format), result);
+	                    : conn.Execute(query, params.Bind(), static_cast<int16_t>(result_format), result, described.get());
 	LogQuery(context, query, start);
 	return ok;
 }
 
 std::unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<ClientContext> context, const std::string &query,
                                                         optional_ptr<std::string> error_message,
-                                                        const PostgresParameters &params, int result_format) {
+                                                        const PostgresParameters &params, int result_format,
+                                                        optional_ptr<irs::pg::Result> described) {
 	TaskScheduler::BlockingScope blocking;
 	absl::MutexLock guard(connection->connection_lock);
 	auto result = std::make_unique<PostgresResult>();
-	if (!Run(context, query, params, result_format, result->result)) {
+	if (!Run(context, query, params, result_format, result->result, described)) {
 		if (error_message) {
 			*error_message = absl::StrCat("Failed to execute query \"", query, "\": ", GetConn().ErrorText());
 		}
@@ -79,9 +81,10 @@ std::unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<Client
 }
 
 std::unique_ptr<PostgresResult> PostgresConnection::Query(optional_ptr<ClientContext> context, const std::string &query,
-                                                     const PostgresParameters &params, int result_format) {
+                                                     const PostgresParameters &params, int result_format,
+                                                     optional_ptr<irs::pg::Result> described) {
 	std::string error_msg;
-	auto result = TryQuery(context, query, &error_msg, params, result_format);
+	auto result = TryQuery(context, query, &error_msg, params, result_format, described);
 	if (!result) {
 		throw std::runtime_error(error_msg);
 	}

@@ -532,6 +532,7 @@ struct PostgresTableLookupLocalState : public LocalTableFunctionState {
 	PostgresConnection connection;
 	std::unique_ptr<PostgresKeyArrays> keys;
 	std::string sql;
+	irs::pg::Result described;
 	std::unique_ptr<PostgresRowDecoder> decoder;
 	std::unique_ptr<PostgresPadding> padding;
 	std::vector<idx_t> rows;
@@ -624,8 +625,8 @@ static void PrepareTableLookup(ClientContext &context, const PostgresBindData &b
 	                          "ord) JOIN ", TableName(bind_data), " AS t ON ", condition);
 }
 
-[[noreturn]] static void ThrowUnknownKey() {
-	throw IOException("Failed to look up rows in Postgres: a row belongs to none of the keys");
+[[noreturn]] static void ThrowUnexpectedRow(const std::string &sql) {
+	throw IOException("Failed to look up rows in Postgres: the rows do not match the query \"%s\"", sql);
 }
 
 static OperatorResultType PostgresTableLookup(ExecutionContext &context, TableFunctionInput &data, DataChunk &input,
@@ -635,8 +636,12 @@ static OperatorResultType PostgresTableLookup(ExecutionContext &context, TableFu
 	if (!lstate.keys) {
 		PrepareTableLookup(context.client, data.bind_data->Cast<PostgresBindData>(), gstate, lstate, input);
 	}
-	const auto response = lstate.connection.Query(context.client, lstate.sql, lstate.keys->Encode(input), 1);
+	const auto response =
+	    lstate.connection.Query(context.client, lstate.sql, lstate.keys->Encode(input), 1, &lstate.described);
 	const auto &result = response->result;
+	if (result.Rows() != 0 && result.Columns() != gstate.types.size() + 1) [[unlikely]] {
+		ThrowUnexpectedRow(lstate.sql);
+	}
 	const auto count = input.size();
 	lstate.rows.clear();
 	lstate.seen.assign(count, false);
@@ -644,7 +649,7 @@ static OperatorResultType PostgresTableLookup(ExecutionContext &context, TableFu
 		const auto ordinal = result.Value(row, 0);
 		const auto key = ordinal.size() == sizeof(uint64_t) ? absl::big_endian::Load64(ordinal.data()) - 1 : count;
 		if (key >= count) [[unlikely]] {
-			ThrowUnknownKey();
+			ThrowUnexpectedRow(lstate.sql);
 		}
 		if (lstate.seen[key]) {
 			continue;

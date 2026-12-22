@@ -240,8 +240,14 @@ void Result::Describe(std::string_view payload) {
 }
 
 bool Result::AddRow(std::string_view payload) {
-  if (payload.size() < 2 ||
-      absl::big_endian::Load16(payload.data()) != _fields.size()) {
+  if (payload.size() < 2) {
+    return false;
+  }
+  const auto columns = absl::big_endian::Load16(payload.data());
+  if (!_described && _rows == 0) {
+    _fields.resize(columns);
+  }
+  if (columns != _fields.size()) {
     return false;
   }
   _row_starts.push_back(_data.size());
@@ -778,7 +784,8 @@ bool Connection::Begin() {
 }
 
 bool Connection::Collect(std::string_view query, Result* result,
-                         std::vector<Result>* results, char* copy) {
+                         std::vector<Result>* results, char* copy,
+                         Result* described) {
   bool statement_rows = false;
   for (;;) {
     char type = 0;
@@ -791,8 +798,8 @@ bool Connection::Collect(std::string_view query, Result* result,
         if (results) {
           result = &results->emplace_back();
         }
-        if (result) {
-          result->Describe(payload);
+        if (auto* target = described ? described : result) {
+          target->Describe(payload);
         }
         statement_rows = true;
         break;
@@ -886,7 +893,8 @@ bool Connection::Execute(std::string_view sql, std::vector<Result>& results) {
 }
 
 bool Connection::Execute(std::string_view sql, const Parameters& parameters,
-                         int16_t result_format, Result& result) {
+                         int16_t result_format, Result& result,
+                         Result* described) {
   if (!Begin()) {
     return false;
   }
@@ -902,7 +910,7 @@ bool Connection::Execute(std::string_view sql, const Parameters& parameters,
     return false;
   }
   result.Clear();
-  return Collect(sql, &result, nullptr, nullptr);
+  return Collect(sql, &result, nullptr, nullptr, described);
 }
 
 bool Connection::Describe(std::string_view sql, Result& result) {

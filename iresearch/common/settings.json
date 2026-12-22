@@ -254,15 +254,6 @@
         "is_debug": true
     },
     {
-        "name": "debug_force_mbedtls_unsafe",
-        "description": "Enable mbedtls for encryption. Unsafe to use.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "custom_implementation": true,
-        "is_debug": true,
-        "struct": "ForceMbedtlsUnsafeSetting"
-    },
-    {
         "name": "debug_force_no_cross_product",
         "description": "Force disable cross product generation when the hyper graph isn't connected.",
         "type": "BOOLEAN",
@@ -429,9 +420,6 @@
         "default_scope": "global",
         "custom_implementation": [
             "set"
-        ],
-        "aliases": [
-            "null_order"
         ],
         "rebind": true,
         "context": "user"
@@ -927,9 +915,6 @@
         "type": "VARCHAR",
         "scope": "local",
         "custom_implementation": true,
-        "aliases": [
-            "streaming_buffer_size"
-        ],
         "context": "user"
     },
     {
@@ -1073,9 +1058,6 @@
         "type": "VARCHAR",
         "scope": "local",
         "custom_implementation": true,
-        "aliases": [
-            "profile_output"
-        ],
         "superuser_read": true
     },
     {
@@ -1167,9 +1149,6 @@
         "type": "BIGINT",
         "scope": "global_local",
         "custom_implementation": true,
-        "aliases": [
-            "worker_threads"
-        ],
         "context": "user"
     },
     {

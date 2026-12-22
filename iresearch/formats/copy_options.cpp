@@ -8,7 +8,7 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 #include "fast_float/fast_float.h"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -93,17 +93,6 @@ idx_t ParseRejectLimit(const std::vector<Value> &values) {
 	return static_cast<idx_t>(limit);
 }
 
-bool ParseBoolOption(const std::vector<Value> &values, std::string_view option) {
-	if (values.empty()) {
-		return true;
-	}
-	bool result;
-	if (!ParsePostgresBool(OptionText(values), result)) {
-		ThrowInvalid(absl::StrCat(option, " requires a Boolean value"));
-	}
-	return result;
-}
-
 void ParseHeader(CsvOptionValue &option, const std::vector<Value> &values) {
 	option.id = CopyOptionId::HEADER;
 	if (values.empty()) {
@@ -180,7 +169,7 @@ CsvOptionValue TextOption(CopyOptionId id, std::string text) {
 CsvOptionValue ParsePostgresCommonOption(const Identifier &key, const std::vector<Value> &values) {
 	if (key == "ignore_errors") {
 		auto option = Option(CopyOptionId::IGNORE_ERRORS);
-		option.flag = ParseBoolOption(values, "ON_ERROR");
+		option.flag = ParsePostgresBoolOption(values, "ON_ERROR");
 		return option;
 	}
 	if (key == "rejects_limit") {
@@ -195,7 +184,7 @@ CsvOptionValue ParsePostgresCommonOption(const Identifier &key, const std::vecto
 	}
 	if (key == "freeze") {
 		auto option = Option(CopyOptionId::FREEZE);
-		option.flag = ParseBoolOption(values, "freeze");
+		option.flag = ParsePostgresBoolOption(values, "freeze");
 		return option;
 	}
 	if (key == "compression_level") {
@@ -856,7 +845,7 @@ std::vector<std::pair<std::string, std::string>> CopyOptionKeyValues(const Value
 			throw BinderException("Metadata value for key \"%s\" must not be NULL", key);
 		}
 		auto bytes = value.type().id() == LogicalTypeId::BLOB ? StringValue::Get(value) : value.ToString();
-		if (text && !Utf8Proc::IsValid(bytes.data(), bytes.size())) {
+		if (text && !irs::utf8_utils::IsValid(bytes.data(), bytes.size())) {
 			throw BinderException("Metadata value for key \"%s\" is not valid UTF-8", key);
 		}
 		if (text && bytes.find('\0') != std::string::npos) {
@@ -1071,22 +1060,6 @@ void ThrowCopyError(std::string_view sqlstate, std::string_view message, std::st
 	throw CopyError(sqlstate, message, context, detail, hint);
 }
 
-bool ParsePostgresBool(const std::string &text, bool &result) {
-	for (auto word : {"1", "on", "true"}) {
-		if (absl::EqualsIgnoreCase(text, word)) {
-			result = true;
-			return true;
-		}
-	}
-	for (auto word : {"0", "off", "false"}) {
-		if (absl::EqualsIgnoreCase(text, word)) {
-			result = false;
-			return true;
-		}
-	}
-	return false;
-}
-
 CopyFormatOptions ParseCopyFormatOptions(CopyFormat format, bool from, const identifier_map_t<std::vector<Value>> &options) {
 	const auto dialect = CopyDialect::ForPostgres(format, from);
 	CopyFormatOptions result;
@@ -1250,11 +1223,18 @@ std::unique_ptr<Expression> BindCopyTimeFormat(ClientContext &context, std::uniq
 	if (format.empty()) {
 		return nullptr;
 	}
+	FunctionBinder binder(context);
 	std::vector<std::unique_ptr<Expression>> children;
 	children.reserve(2);
+	if ((id == LogicalTypeId::TIMESTAMP_TZ || id == LogicalTypeId::TIMESTAMP_TZ_NS) && format == ISO_TIMESTAMP_FORMAT) {
+		children.push_back(std::make_unique<BoundConstantExpression>(Value("UTC")));
+		children.push_back(std::move(expr));
+		expr = binder.BindScalarFunction(Identifier::DefaultSchema(), "timezone", std::move(children));
+		children.clear();
+	}
 	children.push_back(std::move(expr));
 	children.push_back(std::make_unique<BoundConstantExpression>(Value(format)));
-	return FunctionBinder(context).BindScalarFunction(Identifier::DefaultSchema(), "strftime", std::move(children));
+	return binder.BindScalarFunction(Identifier::DefaultSchema(), "strftime", std::move(children));
 }
 
 } // namespace duckdb

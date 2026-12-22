@@ -548,6 +548,10 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
       state.projected_types.push_back(file_index ? duckdb::LogicalType::UBIGINT
                                                  : duckdb::LogicalType::BIGINT);
+    } else if (col_id == duckdb::COLUMN_IDENTIFIER_ROW_NUMBER) {
+      state.numbering_output_idx = proj;
+      state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
+      state.projected_types.push_back(duckdb::LogicalType::BIGINT);
     } else if (col_id == duckdb::COLUMN_IDENTIFIER_EMPTY) {
       state.empty_output_idx = proj;
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
@@ -752,7 +756,8 @@ ScanShape DecideShape(const ScanGlobalState& g, const ScanBindData& ss) {
     return ScanShape::TopK;
   }
   if (ss.IsMatchAll() && !ss.offsets.Active() && !ss.score.text &&
-      !g.ScanScore() && !g.needs_lookup && g.has_real_column) {
+      !g.ScanScore() && !g.needs_lookup &&
+      (g.has_real_column || g.NumbersRows())) {
     return ScanShape::ColScan;
   }
   return ScanShape::Stream;

@@ -320,9 +320,8 @@ TEST_P(ScoreConstantTest, every_root_answers_every_combination) {
         ASSERT_NE(nullptr, plan);
         size_t seen = 0;
         constexpr auto kWindow = irs::doc_limits::kMinCapacity;
-        const auto end = irs::doc_limits::min() +
-                         static_cast<irs::doc_id_t>((index)[0].Docs());
-        for (auto min = irs::doc_limits::min(); min < end; min += kWindow) {
+        const auto end = static_cast<irs::doc_id_t>((index)[0].Docs());
+        for (auto min = irs::doc_limits::kMin; min < end; min += kWindow) {
           const auto max = std::min<irs::doc_id_t>(min + kWindow, end);
           const auto n = plan->Run(min, max, docs.data(), scores.data());
           if (n == 0) {
@@ -392,7 +391,7 @@ TEST_P(ScoreConstantTest, constant_over_freq_field_steps_over_full_blocks) {
   }
   ASSERT_EQ(kDocs, got.size());
   for (size_t i = 0; i != kDocs; ++i) {
-    EXPECT_EQ(irs::doc_limits::min() + i, got[i]);
+    EXPECT_EQ(i, got[i]);
   }
 }
 

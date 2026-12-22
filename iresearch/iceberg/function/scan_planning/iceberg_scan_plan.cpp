@@ -106,13 +106,11 @@ static std::unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context,
 	// resolves it (version hint, version, options).
 	IcebergTableSchemaVersion *table_entry = nullptr;
 	std::shared_ptr<IcebergScanInfo> scan_info;
-	auto qualified_name = QualifiedName::ParseComponents(input_string);
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	optional_ptr<CatalogEntry> catalog_entry;
-	if (qualified_name.size() == 3) {
-		EntryLookupInfo table_lookup(CatalogType::TABLE_ENTRY,
-		                             QualifiedName(qualified_name[0], qualified_name[1], qualified_name[2]));
+	if (const auto table_name = IcebergUtils::ParseFullName(input_string)) {
+		EntryLookupInfo table_lookup(CatalogType::TABLE_ENTRY, *table_name);
 		catalog_entry = retriever.GetEntry(AclMode::NoRights, table_lookup, OnEntryNotFound::RETURN_NULL);
 	}
 	if (catalog_entry) {

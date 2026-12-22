@@ -1,9 +1,6 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
+
+# The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
 
 # description: A varchar bound whose truncate(16) split a multi-byte character is repaired. The lower bound keeps the valid prefix. The upper bound increments the last code point, so a longer value with that prefix is still inside the bound.
 
@@ -11,16 +8,18 @@ control substitution on
 # The valid prefix is {"name":"John O. Rounding the last code point up yields {"name":"John P.
 query
 SELECT column_name, lower_bound, upper_bound
-FROM iceberg_column_stats('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/utf8_trunc_bounds')
+FROM iceberg_column_stats('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/utf8_trunc_bounds', allow_moved_paths = true)
 ORDER BY column_name;
 ----
+column_name	lower_bound	upper_bound
 id	1	3
 value	{"name":"John O	{"name":"John P
 
 # 'foo' is below the repaired lower bound, so the file is pruned.
 query
 SELECT id, value
-FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/utf8_trunc_bounds')
+FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/utf8_trunc_bounds', allow_moved_paths = true)
 WHERE value = 'foo'
 ORDER BY id;
 ----
+id	value

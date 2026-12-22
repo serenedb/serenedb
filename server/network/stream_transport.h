@@ -792,6 +792,7 @@ class StreamTransport : public TransportBase {
   void OnViewWritten(const asio_ns::error_code& ec) {
     if (ec) {
       Stop();
+      _task->RequestRun();
       return;
     }
     if (_stream.IsTls()) {

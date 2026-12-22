@@ -12,6 +12,8 @@
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/cleanup/cleanup.h>
+
 namespace duckdb {
 
 namespace {
@@ -90,8 +92,14 @@ void AggregateScalarFunc(DataChunk &args, ExpressionState &state, Vector &result
 	auto initialize = callbacks.GetStateInitCallback();
 	initialize(agg_input, states, count);
 
-	//	Update the state if the frame is not empty
 	AggregateFinalizeInputData aggr_bind_info(aggr.function, bind_info, arena_allocator);
+	absl::Cleanup destroy_states = [&] {
+		if (callbacks.HasStateDestructorCallback()) {
+			callbacks.GetStateDestructorCallback()(statev, aggr_bind_info, count);
+		}
+	};
+
+	//	Update the state if the frame is not empty
 	if (width) {
 		//	The arguments reference the input row
 		DataChunk inputs;
@@ -126,12 +134,6 @@ void AggregateScalarFunc(DataChunk &args, ExpressionState &state, Vector &result
 	//	Finalize the states
 	auto finalize = aggr.function.GetCallbacks().GetStateFinalizeCallback();
 	finalize(statev, aggr_bind_info, result, count, 0);
-
-	//	Deallocate the states
-	auto destructor = callbacks.GetStateDestructorCallback();
-	if (destructor) {
-		destructor(statev, aggr_bind_info, count);
-	}
 }
 
 void WindowScalarFunc(DataChunk &args, ExpressionState &state, Vector &result) {

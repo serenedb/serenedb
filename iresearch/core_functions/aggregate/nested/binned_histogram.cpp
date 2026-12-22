@@ -2,7 +2,6 @@
 #include "iresearch/core_functions/aggregate/nested_functions.hpp"
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
 #include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
@@ -353,7 +352,6 @@ AggregateFunction GetHistogramBinFunction(const LogicalType &type) {
 		return GetHistogramBinFunction<HIST>(LogicalType::DOUBLE);
 	}
 	switch (type.InternalType()) {
-#if !DUCKDB_SMALLER_BINARY(binned_histogram_types)
 	case PhysicalType::BOOL:
 		return GetHistogramBinFunction<HistogramFunctor, bool, HIST>(type);
 	case PhysicalType::UINT8:
@@ -378,7 +376,6 @@ AggregateFunction GetHistogramBinFunction(const LogicalType &type) {
 		return GetHistogramBinFunction<HistogramFunctor, double, HIST>(type);
 	case PhysicalType::VARCHAR:
 		return GetHistogramBinFunction<HistogramStringFunctor, string_t, HIST>(type);
-#endif
 	default:
 		return GetHistogramBinFunction<HistogramGenericFunctor, string_t, HIST>(type);
 	}

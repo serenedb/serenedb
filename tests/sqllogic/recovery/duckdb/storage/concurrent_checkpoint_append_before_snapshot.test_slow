@@ -14,85 +14,57 @@ INSERT INTO test SELECT i, 'str' || i FROM range(50000) t(i);
 statement ok
 CHECKPOINT
 
-# the timing table lives in a database the checkpoint does not write
-statement ok
-CREATE DATABASE mem;
-
-statement ok
-CREATE TABLE mem.timing (who VARCHAR, t TIMESTAMP, checkpoint_ended BOOLEAN);
-
-concurrentloop threadid 0 4
-
-# thread 3 is a reader that needs the state from before the insert below, so that this is a concurrent checkpoint
-onlyif threadid=3
+# a reader that needs the state from before the insert below, so that this is a concurrent checkpoint
+connection reader
 statement ok
 BEGIN TRANSACTION
 
-onlyif threadid=3
+connection reader
 query
 SELECT COUNT(*) FROM test
 ----
 50000
 
-sleep 1000ms
-
-onlyif threadid=0
 statement ok
 INSERT INTO test VALUES (-1, 'pre')
 
-onlyif threadid=0
+# the checkpoint parks after it became active, before it collects any table, and again after it collected the tables,
+# before it writes them
 statement ok
-INSERT INTO mem.timing (who, t) VALUES ('checkpoint start', now())
+SET sdb_faults = 'pause_checkpoint';
 
-onlyif threadid=0
 statement ok
+SET sdb_faults = 'pause_cover_after_collect';
+
+connection checkpointer
+statement async ok
 CHECKPOINT
 
-onlyif threadid=0
-statement ok
-INSERT INTO mem.timing (who, t) VALUES ('checkpoint end', now())
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_checkpoint:parked';
 
-sleep 2000ms
-
-# during the first sleep: the append sees the active checkpoint and starts a new row group
-onlyif threadid=1
+# during the first pause: the append sees the active checkpoint and starts a new row group
 statement ok
 INSERT INTO test SELECT i, 'first' FROM range(100000, 101000) t(i)
 
-onlyif threadid=1
 statement ok
-INSERT INTO mem.timing SELECT 'first', now(), EXISTS (SELECT 1 FROM mem.timing WHERE who = 'checkpoint end')
+SET sdb_faults = 'pause_checkpoint:release';
 
-sleep 4000ms
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_cover_after_collect:parked';
 
-# during the pause: the append goes into that row group, which the checkpoint must not be writing
-onlyif threadid=2
+# during the second pause: the append goes into that row group, which the checkpoint must not be writing
 statement ok
 INSERT INTO test SELECT i, 'second' FROM range(110000, 111000) t(i)
 
-onlyif threadid=2
 statement ok
-INSERT INTO mem.timing SELECT 'second', now(), EXISTS (SELECT 1 FROM mem.timing WHERE who = 'checkpoint end')
+SET sdb_faults = 'pause_cover_after_collect:release';
 
-onlyif threadid=3
+wait
+
+connection reader
 statement ok
 ROLLBACK
-
-endloop
-
-# the first append ran after the checkpoint started, the second one after the first, and both finished before the
-# checkpoint did: each records whether the checkpoint had ended when it finished
-# serened has no debug_checkpoint_sleep_ms or debug_checkpoint_scan_sleep_ms, which its settings in docs/reference/settings.md leave out, so its checkpoint ends before the appends start
-query
-SELECT COUNT(*) FROM mem.timing f, mem.timing s WHERE f.who = 'first' AND s.who = 'checkpoint start' AND f.t > s.t AND NOT f.checkpoint_ended
-----
-0
-
-# as above
-query
-SELECT COUNT(*) FROM mem.timing w, mem.timing f WHERE w.who = 'second' AND f.who = 'first' AND w.t > f.t AND NOT w.checkpoint_ended
-----
-0
 
 query
 SELECT COUNT(*), COUNT(*) FILTER (WHERE s = 'first'), COUNT(*) FILTER (WHERE s = 'second') FROM test

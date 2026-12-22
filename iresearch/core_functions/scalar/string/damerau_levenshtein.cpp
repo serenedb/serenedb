@@ -122,7 +122,7 @@ static void DamerauLevenshteinFunction(DataChunk &args, ExpressionState &state, 
 	const auto &target_vec = args.data[1];
 
 	BinaryExecutor::Execute<string_t, string_t, int64_t>(
-	    source_vec, target_vec, result, [&](string_t source, string_t target) {
+	    source_vec, target_vec, result, [&](const string_t &source, const string_t &target) {
 		    return UnsafeNumericCast<int64_t>(DamerauLevenshteinDistance(state, source, target));
 	    });
 }

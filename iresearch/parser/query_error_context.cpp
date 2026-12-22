@@ -5,7 +5,7 @@
 
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_grapheme.hpp"
 
 namespace duckdb {
 
@@ -65,16 +65,16 @@ std::string QueryErrorContext::Format(std::string_view query, std::string_view e
 	std::vector<idx_t> render_widths;
 	std::vector<idx_t> positions;
 	std::vector<idx_t> natural_break;
-	if (Utf8Proc::IsValid(buf, len)) {
+	if (irs::utf8_utils::IsValid(buf, len)) {
 		// for unicode awareness, we traverse the graphemes of the current line and keep track of their render widths
 		// and of their position in the string
 		for (idx_t cpos = 0; cpos < len;) {
-			auto char_render_width = Utf8Proc::RenderWidth(buf, len, cpos);
+			auto char_render_width = irs::utf8_utils::CharRenderWidth(buf, len, cpos);
 			positions.push_back(cpos);
 			render_widths.push_back(char_render_width);
 			natural_break.push_back(StringUtil::CharacterIsOperator(buf[cpos]) ||
 			                        absl::ascii_isspace(buf[cpos]));
-			cpos = Utf8Proc::NextGraphemeCluster(buf, len, cpos);
+			cpos = irs::utf8_utils::NextGraphemeBoundary(buf, len, cpos);
 		}
 	} else { // LCOV_EXCL_START
 		// invalid utf-8, we can't do much at this point

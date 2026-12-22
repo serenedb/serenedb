@@ -93,8 +93,8 @@ void StoreReplay::DeleteMemory(uint64_t base, const irs::DocumentMask& docs) {
   std::array<irs::MaskRun, 64> runs;
   while (const auto count = cursor.ReadRuns(runs)) {
     for (const auto& run : std::span{runs}.first(count)) {
-      const auto from = base + run.min - irs::doc_limits::min();
-      const auto to = base + run.max + 1 - irs::doc_limits::min();
+      const auto from = base + run.min;
+      const auto to = base + run.max + 1;
       auto it = absl::c_upper_bound(
         _chunks, from,
         [](uint64_t row, const Chunk& chunk) { return row < chunk.first; });
@@ -105,10 +105,7 @@ void StoreReplay::DeleteMemory(uint64_t base, const irs::DocumentMask& docs) {
         const auto begin = std::max(from, it->first);
         const auto end = std::min(to, it->first + it->rows->size());
         if (begin < end) {
-          it->deleted.AddRange(static_cast<irs::doc_id_t>(
-                                 begin - it->first + irs::doc_limits::min()),
-                               static_cast<irs::doc_id_t>(
-                                 end - it->first + irs::doc_limits::min()));
+          it->deleted.AddRange(begin - it->first, end - it->first);
         }
       }
     }
@@ -195,12 +192,13 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
   }
   for (auto& piece : _pieces) {
     const auto chunks = Chunks(piece);
-    auto entry = PieceEntry(std::move(piece.written), chunks.front().first);
+    auto entry =
+      store.PieceEntry(std::move(piece.written), chunks.front().first, {});
     irs::DocumentMaskBuilder deleted;
-    irs::doc_id_t offset = 0;
+    uint32_t offset = 0;
     for (auto& chunk : chunks) {
       deleted.AddShifted(chunk.deleted, offset);
-      offset += static_cast<irs::doc_id_t>(chunk.rows->size());
+      offset += chunk.rows->size();
     }
     std::vector<irs::FieldPatch> patches;
     SlicePatches(_memory_patches, entry->first, entry->first + entry->Docs(),

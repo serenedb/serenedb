@@ -143,8 +143,8 @@ struct QualifiedName {
 		result.main_is_default = main_is_default;
 		return result;
 	}
-	void ShowMainSchema() {
-		main_is_default = false;
+	void HideMainSchema() {
+		main_is_default = true;
 	}
 
 	//! Parse the (optional) schema and a name from a string in the format of e.g. "schema"."table"; if there is no dot
@@ -152,6 +152,7 @@ struct QualifiedName {
 	static QualifiedName Parse(std::string_view input, IdentifierCaseMode mode = IdentifierCaseMode::PRESERVE_CASE);
 	static std::vector<Identifier> ParseComponents(std::string_view input,
 	                                          IdentifierCaseMode mode = IdentifierCaseMode::PRESERVE_CASE);
+	static bool TryParseComponents(std::string_view input, std::vector<Identifier> &result);
 	std::string ToString(QualifiedNameToStringMode mode = QualifiedNameToStringMode::DEFAULT) const;
 	//! Render only the qualification (every component before the name), with a trailing "." after each component
 	std::string QualificationToString(QualifiedNameToStringMode mode = QualifiedNameToStringMode::DEFAULT) const;
@@ -169,7 +170,7 @@ private:
 	std::vector<Identifier> path;
 	//! Always-empty identifier, returned by the accessors when a catalog/schema/name component is absent
 	Identifier empty;
-	bool main_is_default = true;
+	bool main_is_default = false;
 };
 
 struct QualifiedColumnName {

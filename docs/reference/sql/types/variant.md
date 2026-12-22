@@ -23,6 +23,8 @@ A `VARIANT` column can hold values of different types across rows:
 
 <SqlLogicTest id="reference/sql/types/variant/example_001" />
 
+A `VARIANT` column can hold `DECIMAL` values of different widths and scales. Each value keeps its scale when converted to text.
+
 ### Checking the Type of a Value
 
 Use `variant_typeof` to inspect the underlying type of each row:

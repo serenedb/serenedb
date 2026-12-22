@@ -667,16 +667,24 @@ OperatorPartitionData PhysicalTopN::GetPartitionData(ExecutionContext &context, 
 	return OperatorPartitionData(lstate.batch_index);
 }
 
-InsertionOrderPreservingMap<std::string> PhysicalTopN::ParamsToString() const {
-	InsertionOrderPreservingMap<std::string> result;
+void PhysicalTopN::TopNParamsToString(InsertionOrderPreservingMap<std::string> &result, idx_t limit, idx_t offset,
+                                      const std::vector<OrderParam> &order_params) {
 	result["Top"] = absl::StrCat(limit);
 	if (offset > 0) {
 		result["Offset"] = absl::StrCat(offset);
 	}
-
-	result["Order By"] = absl::StrJoin(orders, "\n", [](std::string *out, const BoundOrderByNode &order) {
-		absl::StrAppend(out, order.expression->ToString(), " ", order.type == OrderType::DESCENDING ? "DESC" : "ASC");
+	result["Order By"] = absl::StrJoin(order_params, "\n", [](std::string *out, const OrderParam &order) {
+		absl::StrAppend(out, order.expression, " ", order.type == OrderType::DESCENDING ? "DESC" : "ASC");
 	});
+}
+
+InsertionOrderPreservingMap<std::string> PhysicalTopN::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
+	std::vector<OrderParam> order_params;
+	for (auto &order : orders) {
+		order_params.push_back({order.expression->ToString(), order.type});
+	}
+	TopNParamsToString(result, limit, offset, order_params);
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

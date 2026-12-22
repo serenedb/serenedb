@@ -24,7 +24,8 @@ the script exits 3, which the PR's pre-commit job turns into a pending
 `pre-commit` status. --rev checks the gitlinks of a commit instead of
 the index, --base compares with another commit.
 --reachable also checks that every gitlink, changed or not, can be
-fetched from its URL, all of them at once.
+fetched from its URL, all of them at once. A fetch that stalls or fails
+is tried again, unless the remote says it does not have the commit.
 
 Validation prefers the local submodule clone (pure git, works offline);
 without one (CI checks out with submodules: false) it falls back to the
@@ -36,6 +37,7 @@ import functools
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -46,9 +48,13 @@ import urllib.request
 VERSION_BRANCH = re.compile(r"^v20\d{2}\.\d{2}\.\d{2}$")
 WIP_BRANCH = re.compile(r"^v20\d{2}\.\d{2}\.\d{2}-wip$")
 GITHUB_URL = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?$")
+NOT_SERVED = "not our ref"
+FETCH_ATTEMPTS = 4
+FETCH_SECONDS = 30
 
 EXCLUDED = {
     "third_party/cmocka",  # upstream remote, no serenedb version branches
+    "third_party/postgres",  # upstream remote, no serenedb version branches
     "third_party/yaclib",  # upstream remote, no serenedb version branches
 }
 
@@ -418,14 +424,44 @@ def check(path: str, override_sha: str | None, rev: str | None) -> str:
     return status
 
 
+def fetch(work: str, url: str, sha: str) -> str | None:
+    error = ""
+    for attempt in range(FETCH_ATTEMPTS):
+        time.sleep(2 * attempt)
+        proc = subprocess.Popen(
+            ["git", "-C", work, "fetch", "-q", "--depth", "1", "--filter=tree:0", url, sha],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+        try:
+            _, error = proc.communicate(timeout=FETCH_SECONDS)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.communicate()
+            error = f"no answer within {FETCH_SECONDS} s"
+            continue
+        if proc.returncode == 0:
+            return None
+        error = error.strip() or f"git exited with {proc.returncode}"
+        if NOT_SERVED in error:
+            break
+    return error
+
+
 def unreachable(work: str, path: str, sha: str, rev: str | None) -> str | None:
     url = submodule_url(path, rev)
     if not url:
         return f"{path} is a gitlink without a .gitmodules entry"
-    fetch = ["fetch", "-q", "--depth", "1", "--filter=tree:0", url, sha]
-    if git("init", "-q", work) is None or git("-C", work, *fetch) is None:
+    if git("init", "-q", work) is None:
+        return f"{path}: cannot create a repository in {work}"
+    error = fetch(work, url, sha)
+    if error is None:
+        return None
+    if NOT_SERVED in error:
         return f"{path} points at {sha}, which {url} does not serve"
-    return None
+    return f"{path}: cannot fetch {sha} from {url}: {error.splitlines()[-1]}"
 
 
 def reachable(rev: str | None) -> bool:

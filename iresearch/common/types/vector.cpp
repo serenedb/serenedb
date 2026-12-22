@@ -10,7 +10,6 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/fsst.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
@@ -352,6 +351,9 @@ idx_t Vector::GetDataSize() const {
 }
 
 idx_t Vector::GetDataSize(idx_t count) const {
+	if (!buffer) {
+		return 0;
+	}
 	return Buffer().GetDataSize(type, count);
 }
 

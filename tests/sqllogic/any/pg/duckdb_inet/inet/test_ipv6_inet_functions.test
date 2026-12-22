@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3057
-
 # description: Test IPv6 inet type
 
 # host
@@ -129,23 +127,47 @@ SELECT INET '::ffff:127.0.0.31' + 32;
 ::ffff:127.0.0.63
 
 # underflow
+# Both servers report SQLSTATE 22003. SereneDB also identifies the arithmetic that failed.
+statement error (22003)
+SELECT INET '::' - 32;
+
+onlyif postgres
 statement error
 SELECT INET '::' - 32;
 ----
 db error: ERROR: result is out of range
 
 
+onlyif serenedb
+statement error
+SELECT INET '::' - 32;
+----
+db error: ERROR: Underflow in UHUGEINT subtraction: 0 - 32
+
+
 # overflow
+statement error (22003)
+SELECT INET 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff' - -32;
+
+onlyif postgres
 statement error
 SELECT INET 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff' - -32;
 ----
 db error: ERROR: result is out of range
 
 
-query rowsort
-SELECT * FROM (VALUES (netmask('2001:db8:3c4d::/48')), (broadcast('2001:db8:3c4d::/48')), (network('2001:db8:3c4d::/32')));
+onlyif serenedb
+statement error
+SELECT INET 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff' - -32;
 ----
-column1
+db error: ERROR: Overflow in UHUGEINT addition: 340282366920938463463374607431768211455 + 32
+
+
+# A shared column name lets both servers order the addresses by network prefix and host bits.
+query rowsort
+SELECT * FROM (VALUES (netmask('2001:db8:3c4d::/48')), (broadcast('2001:db8:3c4d::/48')), (network('2001:db8:3c4d::/32'))) t(ip);
+----
+ip
 2001:db8:3c4d:ffff:ffff:ffff:ffff:ffff/48
 2001:db8::/32
 ffff:ffff:ffff::

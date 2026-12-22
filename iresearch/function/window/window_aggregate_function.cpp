@@ -3,11 +3,13 @@
 
 #include "iresearch/common/enums/window_aggregation_mode.hpp"
 #include "iresearch/function/window/window_constant_aggregator.hpp"
+#include "iresearch/function/window/window_count_aggregator.hpp"
 #include "iresearch/function/window/window_custom_aggregator.hpp"
 #include "iresearch/function/window/window_distinct_aggregator.hpp"
 #include "iresearch/function/window/window_naive_aggregator.hpp"
 #include "iresearch/function/window/window_segment_tree.hpp"
 #include "iresearch/function/window/window_shared_expressions.hpp"
+#include "iresearch/function/window/window_sliding_aggregator.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
@@ -62,6 +64,8 @@ WindowAggregateExecutor::WindowAggregateExecutor(BoundWindowExpression &wexpr, C
 			throw InvalidInputException("Cannot use non-aggregate window function with naive window executor!");
 		}
 		aggregator = std::make_unique<WindowNaiveAggregator>(*this, shared);
+	} else if (WindowCountAggregator::CanAggregate(wexpr, mode)) {
+		aggregator = std::make_unique<WindowCountAggregator>(wexpr, shared);
 	} else if (WindowDistinctAggregator::CanAggregate(wexpr)) {
 		// build a merge sort tree
 		// see https://dl.acm.org/doi/pdf/10.1145/3514221.3526184
@@ -70,6 +74,8 @@ WindowAggregateExecutor::WindowAggregateExecutor(BoundWindowExpression &wexpr, C
 		aggregator = std::make_unique<WindowConstantAggregator>(wexpr, shared, client);
 	} else if (WindowCustomAggregator::CanAggregate(wexpr, mode)) {
 		aggregator = std::make_unique<WindowCustomAggregator>(wexpr, shared);
+	} else if (WindowSlidingAggregator::CanAggregate(wexpr, mode)) {
+		aggregator = std::make_unique<WindowSlidingAggregator>(wexpr, shared);
 	} else if (WindowSegmentTree::CanAggregate(wexpr)) {
 		// build a segment tree for frame-adhering aggregates
 		// see http://www.vldb.org/pvldb/vol8/p1058-leis.pdf

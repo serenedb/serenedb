@@ -331,7 +331,7 @@ ConstraintColumnDefinition PEGTransformerFactory::TransformColumnDefinition(
 				compression_level = cc_entry.compression_level;
 				if (compression_type == CompressionType::COMPRESSION_AUTO) {
 					throw ParserException("Unrecognized option for column compression, expected none, uncompressed, "
-					                      "rle, dictionary, pfor, bitpacking, fsst, chimp, patas, zstd, alp, alprd or "
+					                      "rle, dictionary, pfor, bitpacking, fsst, zstd, alp, alprd or "
 					                      "roaring");
 				}
 			} else if (cc_entry.constraint_name == "ForeignKeyConstraint") {
@@ -748,15 +748,15 @@ PEGTransformerFactory::TransformPartitionOptions(PEGTransformer &transformer,
 	return expression;
 }
 
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformSortedOptions(PEGTransformer &transformer,
-                                              std::vector<std::unique_ptr<ParsedExpression>> expression) {
-	return expression;
+std::vector<OrderByNode> PEGTransformerFactory::TransformSortedOptions(PEGTransformer &transformer,
+                                                                  std::vector<OrderByNode> order_by_expression) {
+	return order_by_expression;
 }
 
-PartitionSortedOptions PEGTransformerFactory::TransformPartitionOptSortedOptions(
-    PEGTransformer &transformer, std::vector<std::unique_ptr<ParsedExpression>> partition_options,
-    std::optional<std::vector<std::unique_ptr<ParsedExpression>>> sorted_options) {
+PartitionSortedOptions
+PEGTransformerFactory::TransformPartitionOptSortedOptions(PEGTransformer &transformer,
+                                                          std::vector<std::unique_ptr<ParsedExpression>> partition_options,
+                                                          std::optional<std::vector<OrderByNode>> sorted_options) {
 	PartitionSortedOptions result;
 	result.partition_keys = std::move(partition_options);
 	if (sorted_options) {
@@ -766,7 +766,7 @@ PartitionSortedOptions PEGTransformerFactory::TransformPartitionOptSortedOptions
 }
 
 PartitionSortedOptions PEGTransformerFactory::TransformSortedOptPartitionOptions(
-    PEGTransformer &transformer, std::vector<std::unique_ptr<ParsedExpression>> sorted_options,
+    PEGTransformer &transformer, std::vector<OrderByNode> sorted_options,
     std::optional<std::vector<std::unique_ptr<ParsedExpression>>> partition_options) {
 	PartitionSortedOptions result;
 	result.sort_keys = std::move(sorted_options);

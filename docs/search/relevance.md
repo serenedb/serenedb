@@ -21,7 +21,7 @@ Most scorers weigh how often the query's terms occur in each row, which the inde
 
 ## Scoring with BM25
 
-Okapi [`BM25`](../reference/sql/functions/search/scoring.md) is the standard relevance scorer. Use it in `ORDER BY`, highest score first:
+Okapi [`BM25`](../reference/sql/functions/search/scoring.md) is the standard relevance scorer: [What is BM25](./bm25-vs-tf-idf.md#what-is-bm25) explains its formula and its `k1` and `b` parameters. Use it in `ORDER BY`, highest score first:
 
 <SqlLogicTest id="search/relevance/example_001" />
 

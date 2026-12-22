@@ -1,6 +1,13 @@
 control substitution on
 
 query
+SELECT 'é' GLOB '*[!a][!a]' AS one_character_twice, '🦆' GLOB '*[!a]' AS after_star, 'a🦆b' GLOB '*[🦆]b' AS listed,
+       'xé' GLOB '*?' AS last, 'дом.csv' GLOB '*[а-я].csv' AS in_range, 'a?' GLOB '*[?]' AS literal_mark;
+----
+one_character_twice	after_star	listed	last	in_range	literal_mark
+f	t	t	t	t	t
+
+query
 SELECT 'é.csv' GLOB '?.csv' AS one, 'é.csv' GLOB '??.csv' AS two, '🦆é' GLOB '??' AS wide, 'é' GLOB '*??' AS too_many;
 ----
 one	two	wide	too_many

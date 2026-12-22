@@ -22,7 +22,6 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -76,18 +75,23 @@ class RowMerge {
   using Border = ordering::Border<Item>;
   using Sample = ordering::Sample<Item>;
 
-  using RowCounts = ScratchVector<size_t>;
+  struct Slice {
+    size_t input;
+    size_t begin;
+    size_t end;
+  };
+
+  using Slices = std::vector<Slice>;
 
   struct Edge {
     Border border;
-    RowCounts rows;
+    std::vector<size_t> rows;
     duckdb::AllocatedData kept;
   };
 
   struct SharedEdge {
     absl::Mutex mutex;
     std::optional<Edge> edge;
-    std::atomic<bool> is_known = false;
   };
 
   class PartSource {
@@ -98,7 +102,6 @@ class RowMerge {
     PartSource(const RowMerge& merge, size_t part);
 
     Keys SortKeys() const { return _merge._plan.SortKeys(); }
-    size_t Depth() const { return 0; }
     size_t Inputs() const { return _inputs.size(); }
     size_t Known(size_t input) const {
       const Input& from = _inputs[input];
@@ -113,7 +116,7 @@ class RowMerge {
     size_t Place(size_t input, size_t row) const {
       return _inputs[input].begin + row;
     }
-    size_t First() const { return _first; }
+    size_t First() const;
     size_t RoundRows() const;
     std::vector<Border> Borders() const;
     Item Least(size_t input) const;
@@ -125,10 +128,6 @@ class RowMerge {
     Item At(size_t input, size_t row) const;
     size_t Load(size_t input, size_t kept, size_t begin, size_t count,
                 Item* to);
-
-    bool Continues(const Item& before, const Item& after) const {
-      return after.row == before.row + _merge._format.Width();
-    }
 
    private:
     struct Input {
@@ -148,7 +147,6 @@ class RowMerge {
     const Edge* _from;
     const Edge* _until;
     std::vector<Input> _inputs;
-    size_t _first = 0;
   };
 
   Item ItemOf(uint64_t row) const;
@@ -160,19 +158,21 @@ class RowMerge {
   bool HoldsStartTexts(const SortedPiece& piece) const;
   void LoadWords(const SortedPiece* piece, size_t at, size_t count,
                  Item* to) const;
-  std::vector<Sample> SamplesEvery(size_t step) const;
-  size_t RankError(size_t step) const;
-  const Edge* EdgeBefore(size_t part) const;
-  const RowCounts* KnownRowsBefore(size_t edge) const;
-  Edge ExactEdge(size_t rank) const;
-  std::vector<Border> RowsBetween(const RowCounts& begins,
-                                  const RowCounts& ends,
-                                  HeldPages& pages) const;
-  RowCounts RowsNear(size_t rank, HeldPages& pages) const;
   bool IsBefore(const Border& row, const Border& border) const;
-  RowCounts RowsBefore(const Border& border,
-                       const RowCounts* least = nullptr) const;
-  RowCounts RowsBefore(const Border& border, HeldPages& pages) const;
+  Slices AllRows() const;
+  static size_t CountRows(const Slices& slices);
+  std::vector<Sample> SampleRows(const Slices& slices, size_t step) const;
+  const Edge* EdgeBefore(size_t part) const;
+  Edge ExactEdge(size_t rank) const;
+  void NarrowTo(size_t rank, size_t wanted_samples, Slices& around,
+                HeldPages& pages) const;
+  size_t RankError(const Slices& slices, size_t step) const;
+  std::vector<Border> RowsOf(const Slices& slices, HeldPages& pages) const;
+  std::vector<size_t> RowsBefore(const Border& border) const;
+  std::vector<size_t> RowsBefore(const Border& border, const Slices& around,
+                                 HeldPages& pages) const;
+  void SearchPieces(const Border& border, Slices open,
+                    std::vector<size_t>& rows) const;
   size_t RowsBefore(size_t input, uint64_t rows, const SpilledPage& page,
                     const Border& border) const;
   size_t PagesBefore(const SpilledRun& run, size_t input,
@@ -188,8 +188,6 @@ class RowMerge {
   size_t _exact_rows;
   size_t _rows = 0;
   size_t _parts = 1;
-  size_t _rank_error = 0;
-  std::vector<Sample> _samples;
   std::vector<Border> _borders;
   std::unique_ptr<SharedEdge[]> _edges;
 };

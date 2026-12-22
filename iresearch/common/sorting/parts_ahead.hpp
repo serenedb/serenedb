@@ -22,6 +22,7 @@
 
 #include <absl/base/thread_annotations.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -42,7 +43,7 @@ class PartsAhead {
  public:
   PartsAhead(duckdb::ClientContext& context,
              duckdb::StateWithBlockableTasks& reader, const RowMerge& merge,
-             const RowFormat& format, size_t helpers, size_t window);
+             const RowFormat& format, size_t window);
 
   PartsAhead(const PartsAhead&) = delete;
   PartsAhead& operator=(const PartsAhead&) = delete;
@@ -52,16 +53,21 @@ class PartsAhead {
   size_t Part() const { return _part; }
 
  private:
+  using Chunks = std::vector<std::unique_ptr<duckdb::DataChunk>>;
+
   struct Slot {
     std::optional<RowMerge::Scan> scan;
-    std::vector<std::unique_ptr<duckdb::DataChunk>> chunks;
+    Chunks chunks;
     size_t size = 0;
     bool is_filled = false;
   };
 
   Slot& SlotOf(size_t part) { return _slots[part % _slots.size()]; }
+  size_t EndAhead() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_reader.lock) {
+    return std::min(_part + _ahead, _merge.Parts());
+  }
   std::optional<size_t> TakePart() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_reader.lock);
-  void StartHelper() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_reader.lock);
+  void StartHelpers() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_reader.lock);
   void Help();
   void Fill(size_t part, RowGatherer& gatherer);
   void Advance();
@@ -70,14 +76,15 @@ class PartsAhead {
   duckdb::StateWithBlockableTasks& _reader;
   const RowMerge& _merge;
   const RowFormat& _format;
-  const size_t _most_helpers;
   RowGatherer _gatherer;
   std::optional<RowMerge::Scan> _own;
   size_t _part = 0;
   size_t _given = 0;
   std::vector<Slot> _slots;
+  size_t _ahead ABSL_GUARDED_BY(_reader.lock) = 1;
   size_t _next ABSL_GUARDED_BY(_reader.lock) = 0;
   size_t _helpers ABSL_GUARDED_BY(_reader.lock) = 0;
+  std::vector<Chunks> _free ABSL_GUARDED_BY(_reader.lock);
   duckdb::ErrorData _error ABSL_GUARDED_BY(_reader.lock);
   duckdb::TaskExecutor _executor;
 };

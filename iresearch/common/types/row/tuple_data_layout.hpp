@@ -67,10 +67,6 @@ public:
 	inline idx_t GetRowWidth() const {
 		return row_width;
 	}
-	inline void PadRows(const idx_t alignment) {
-		D_ASSERT(aggregates.empty());
-		row_width = AlignValue(row_width, alignment);
-	}
 	//! Returns the offset to the start of the data
 	inline idx_t GetDataOffset() const {
 		return flag_width;

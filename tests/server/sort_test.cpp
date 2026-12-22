@@ -56,7 +56,6 @@
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/storage/temporary_file_manager.hpp>
-#include <iresearch/utils/ordering/tuning.hpp>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -422,15 +421,21 @@ class SortTest : public ::testing::Test {
       [&] { CheckOnce(table, orders, projection, threads); });
   }
 
-  void CheckParts(const Table& table, duckdb::optional_idx batch_size,
-                  size_t part_rows) {
+  void CheckParts(const Table& table, size_t batch_rows) {
     const std::vector<Order> orders{
       {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
     InMemoryAndThroughFiles([&] {
-      CheckOnce(table, orders, {0, 1}, 3, batch_size);
+      CheckOnce(table, orders, {0, 1}, 3, batch_rows);
       const auto sizes =
-        PartSizes(SortTable(table, orders, {0, 1}, 3, batch_size), table, 4);
-      ASSERT_EQ((table.rows + part_rows - 1) / part_rows, sizes.size());
+        PartSizes(SortTable(table, orders, {0, 1}, 3, batch_rows), table, 4);
+      ASSERT_FALSE(sizes.empty());
+      const size_t part_rows = sizes.front();
+      if (sizes.size() > 1) {
+        ASSERT_EQ(0, part_rows % batch_rows);
+      }
+      if (_connection.context->config.verify_parallelism) {
+        ASSERT_EQ(std::min(batch_rows, table.rows), part_rows);
+      }
       for (size_t part = 0; part != sizes.size(); ++part) {
         ASSERT_EQ(std::min(part_rows, table.rows - part * part_rows),
                   sizes[part])
@@ -500,8 +505,7 @@ class SortTest : public ::testing::Test {
     duckdb::InterruptState interrupt;
     duckdb::OperatorSinkFinalizeInput finalize{*sorted.sink, interrupt};
     sort.Finalize(context, finalize);
-    sorted.source =
-      sort.GetGlobalSourceState(context, *sorted.sink, batch_size);
+    sorted.source = sort.GetBatchedSourceState(*sorted.sink, batch_size);
     return sorted;
   }
 
@@ -792,7 +796,7 @@ TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
     nullptr};
   auto& context = *_connection.context;
   auto& manager = duckdb::BufferManager::GetBufferManager(context);
-  const auto check = [&](const Table& table, size_t padding) {
+  const auto check = [&](const Table& table) {
     const auto nodes = NodesOf(table, {{1, duckdb::OrderType::ASCENDING,
                                         duckdb::OrderByNullType::NULLS_LAST}});
     std::vector<duckdb::idx_t> projection(table.types.size());
@@ -800,7 +804,6 @@ TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
     const irs::KeyedRows columns{nodes, table.types, projection,
                                  irs::KeyedRows::Texts::Packed};
     const irs::RowFormat format{context, columns};
-    ASSERT_LE(padding, format.Width() - format.FilledWidth());
     duckdb::ExpressionExecutor executor{context, *nodes[0].expression};
     duckdb::DataChunk keys;
     keys.Initialize(allocator, columns.OrderTypes());
@@ -820,7 +823,7 @@ TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
     }
     const std::shared_ptr<duckdb::TemporaryRunFile> file =
       manager.CreateTemporaryRunFile(duckdb::MemoryTag::ORDER_BY);
-    irs::PageWriter writer{context, format, file, irs::ordering::tuning::kPage};
+    irs::PageWriter writer{context, format, file, size_t{1} << 18};
     writer.Add(sorted);
     size_t written = 0;
     for (const auto& page : writer.Finish()) {
@@ -839,14 +842,10 @@ TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
   for (const auto& type : AllTypes()) {
     SCOPED_TRACE(type.ToString());
     ASSERT_NO_FATAL_FAILURE(
-      check(MakeTable({LogicalType::UBIGINT, type}, kRows, rng), 0));
+      check(MakeTable({LogicalType::UBIGINT, type}, kRows, rng)));
     all.push_back(type);
   }
-  ASSERT_NO_FATAL_FAILURE(check(MakeTable(all, kRows, rng), 0));
-  std::vector<LogicalType> padded{LogicalType::UBIGINT, LogicalType::BIGINT,
-                                  LogicalType::TINYINT};
-  padded.insert(padded.end(), 16, LogicalType::HUGEINT);
-  ASSERT_NO_FATAL_FAILURE(check(MakeTable(padded, kRows, rng), kRun));
+  ASSERT_NO_FATAL_FAILURE(check(MakeTable(all, kRows, rng)));
 }
 
 TEST_F(SortTest, LongRunsOfFewKeysInPiecesOfOneThread) {
@@ -984,17 +983,32 @@ TEST_F(SortTest, AllThreadsMergeASortThatFits) {
             sorted.source->MaxThreads());
 }
 
-TEST_F(SortTest, PartsHoldTheRowsThatASinkAsksFor) {
+TEST_F(SortTest, PartsHoldWholeBatchesOfTheSink) {
   std::mt19937_64 rng{5};
   const auto numbers =
     MakeTable({LogicalType::UBIGINT, LogicalType::BIGINT}, 260000, rng);
   const auto texts =
     MakeTable({LogicalType::UBIGINT, LogicalType::VARCHAR}, 260000, rng);
   for (const auto* const table : {&numbers, &texts}) {
-    CheckParts(*table, 7000, 119000);
-    CheckParts(*table, 100000, 100000);
-    CheckParts(*table, 1 << 20, DEFAULT_ROW_GROUP_SIZE);
+    for (const bool small_parts : {false, true}) {
+      _connection.context->config.verify_parallelism = small_parts;
+      CheckParts(*table, 7000);
+      CheckParts(*table, 100000);
+      CheckParts(*table, DEFAULT_ROW_GROUP_SIZE);
+    }
   }
+}
+
+TEST_F(SortTest, ALargerBatchThanARowGroupDoesntLeaveOneThreadMerging) {
+  Run("SET threads = 4");
+  std::mt19937_64 rng{14};
+  const auto table =
+    MakeTable({LogicalType::UBIGINT, LogicalType::BIGINT}, 300000, rng);
+  const auto sorted = SortTable(
+    table,
+    {{1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}},
+    {0, 1}, 3, 1 << 20);
+  EXPECT_EQ(4, sorted.source->MaxThreads());
 }
 
 TEST_F(SortTest, SmallPartsOfEveryKindOfInput) {
@@ -1005,14 +1019,14 @@ TEST_F(SortTest, SmallPartsOfEveryKindOfInput) {
     CheckParts(
       MakeTable({LogicalType::UBIGINT, AllTypes()[rng() % AllTypes().size()]},
                 1 + rng() % 70000, rng),
-      {}, STANDARD_VECTOR_SIZE);
+      STANDARD_VECTOR_SIZE);
   }
   CheckParts(MakeTable({LogicalType::UBIGINT, LogicalType::BIGINT},
                        3 * STANDARD_VECTOR_SIZE + 1, rng),
-             {}, STANDARD_VECTOR_SIZE);
+             STANDARD_VECTOR_SIZE);
   for (const size_t period : {1, 100, 32768, 1 << 30}) {
     SCOPED_TRACE(period);
-    CheckParts(RepeatingTable(150000, period), {}, STANDARD_VECTOR_SIZE);
+    CheckParts(RepeatingTable(150000, period), STANDARD_VECTOR_SIZE);
   }
 }
 

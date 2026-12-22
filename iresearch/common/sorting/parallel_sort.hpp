@@ -72,24 +72,20 @@ class ParallelSort {
     });
   }
 
-  size_t Merge(size_t exact_rows) {
-    _merging = _sorter.StartMerge(exact_rows);
-    return _merging.merge->Parts();
-  }
-
   template<typename Use>
-  void Read(const Use& use) const {
+  void Read(size_t batch_rows, const Use& use) {
+    const auto merging = _sorter.StartMerge(batch_rows);
     Workers workers = QueryWorkers(_context);
-    workers.width = std::min(workers.width, _merging.threads);
-    ParallelFor(workers, _merging.merge->Parts(), [&](size_t part) {
+    workers.width = std::min(workers.width, merging.threads);
+    ParallelFor(workers, merging.merge->Parts(), [&](size_t part) {
       RowGatherer gatherer{_format};
       duckdb::DataChunk rows;
       rows.Initialize(duckdb::BufferAllocator::Get(_context),
                       _columns.OutputTypes());
-      RowMerge::Scan scan{*_merging.merge, part};
+      RowMerge::Scan scan{*merging.merge, part};
       for (size_t row = scan.First(); scan.Next(gatherer, rows) != 0;) {
         _context.InterruptCheck();
-        use(part, row, rows);
+        use(row, rows);
         row += rows.size();
         rows.Reset();
         scan.Forget();
@@ -103,7 +99,6 @@ class ParallelSort {
   const KeyedRows _columns;
   const RowFormat _format;
   RowSorter _sorter;
-  RowSorter::Merging _merging;
 };
 
 }  // namespace irs

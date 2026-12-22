@@ -451,7 +451,8 @@ struct SortedAggregateFunction {
 			AppendSegments(order_bind, std::span(segments).subspan(begin, end - begin), append);
 		});
 
-		const auto parts = sort.Merge(SortedAggregateFinalizeState::ROWS_AT_ONCE);
+		constexpr auto ROWS_AT_ONCE = SortedAggregateFinalizeState::ROWS_AT_ONCE;
+		const auto parts = (group.total_capacity + ROWS_AT_ONCE - 1) / ROWS_AT_ONCE;
 		const auto first_arena = arenas.size();
 		std::vector<data_t> states(parts * finalize_state.state_size);
 		Vector sources(LogicalType::POINTER, parts);
@@ -474,7 +475,8 @@ struct SortedAggregateFunction {
 				destructor(sources, combine_input, parts);
 			}
 		};
-		sort.Read([&](const idx_t part, idx_t, DataChunk &rows) {
+		sort.Read(ROWS_AT_ONCE, [&](const idx_t row, DataChunk &rows) {
+			const auto part = row / ROWS_AT_ONCE;
 			AggregateInputData part_input(inner, order_bind.bind_info.get(), *arenas[first_arena + part]);
 			UpdateState(inner, rows, part_input, source[part]);
 		});

@@ -8,7 +8,6 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/utils/ordering/tuning.hpp"
 
 #include <optional>
 
@@ -128,9 +127,9 @@ ProgressData Sort::GetSinkProgress(const ProgressData &source_progress, idx_t so
 //===--------------------------------------------------------------------===//
 class SortGlobalSourceState : public GlobalSourceState {
 public:
-	SortGlobalSourceState(irs::RowSorter &sorter, idx_t exact_rows)
+	SortGlobalSourceState(irs::RowSorter &sorter, idx_t batch_rows)
 	    : total_rows(sorter.Rows()),
-	      merging(total_rows == 0 ? irs::RowSorter::Merging {} : sorter.StartMerge(exact_rows)),
+	      merging(total_rows == 0 ? irs::RowSorter::Merging {} : sorter.StartMerge(batch_rows)),
 	      parts(merging.merge ? merging.merge->Parts() : 0), unfinished_parts(parts) {
 	}
 
@@ -175,16 +174,14 @@ public:
 	std::unique_ptr<irs::PartsAhead> ahead;
 };
 
-std::unique_ptr<GlobalSourceState> Sort::GetGlobalSourceState(ClientContext &context, GlobalSinkState &sink,
-                                                              optional_idx batch_size) const {
-	idx_t exact_rows = 0;
-	if (context.config.verify_parallelism) {
-		exact_rows = STANDARD_VECTOR_SIZE;
-	} else if (batch_size.IsValid() && batch_size.GetIndex() != 0) {
-		const auto rows = MinValue<idx_t>(batch_size.GetIndex(), DEFAULT_ROW_GROUP_SIZE);
-		exact_rows = DEFAULT_ROW_GROUP_SIZE / rows * rows;
-	}
-	return std::make_unique<SortGlobalSourceState>(sink.Cast<SortGlobalSinkState>().sorter, exact_rows);
+std::unique_ptr<GlobalSourceState> Sort::GetGlobalSourceState(ClientContext &, GlobalSinkState &sink) const {
+	return GetBatchedSourceState(sink, optional_idx());
+}
+
+std::unique_ptr<GlobalSourceState> Sort::GetBatchedSourceState(GlobalSinkState &sink, optional_idx batch_size) const {
+	const bool makes_batches = batch_size.IsValid() && batch_size.GetIndex() <= DEFAULT_ROW_GROUP_SIZE;
+	const auto batch_rows = makes_batches ? batch_size.GetIndex() : 0;
+	return std::make_unique<SortGlobalSourceState>(sink.Cast<SortGlobalSinkState>().sorter, batch_rows);
 }
 
 std::unique_ptr<LocalSourceState> Sort::GetLocalSourceState(ExecutionContext &, GlobalSourceState &) const {
@@ -194,16 +191,16 @@ std::unique_ptr<LocalSourceState> Sort::GetLocalSourceState(ExecutionContext &, 
 void Sort::ReadAhead(ClientContext &context, GlobalSourceState &gstate_p, LocalSourceState &lstate) const {
 	auto &gstate = gstate_p.Cast<SortGlobalSourceState>();
 	const auto &merging = gstate.merging;
-	if (gstate.parts < 2 || merging.threads < 2) {
+	const auto wanted = MinValue(merging.threads, gstate.parts);
+	if (wanted < 2) {
 		return;
 	}
-	const auto wanted = MinValue(merging.threads * irs::ordering::tuning::kPartsAhead, gstate.parts);
 	const auto window = merging.RoomFor(context, wanted * merging.part_bytes) / merging.part_bytes;
 	if (window < 2) {
 		return;
 	}
-	lstate.Cast<SortLocalSourceState>().ahead = std::make_unique<irs::PartsAhead>(
-	    context, gstate, *merging.merge, format, MinValue(merging.threads, window) - 1, window);
+	lstate.Cast<SortLocalSourceState>().ahead =
+	    std::make_unique<irs::PartsAhead>(context, gstate, *merging.merge, format, window);
 }
 
 static bool NextRows(SortGlobalSourceState &gstate, SortLocalSourceState &lstate, DataChunk &chunk) {

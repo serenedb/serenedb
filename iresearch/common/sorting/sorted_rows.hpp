@@ -38,7 +38,6 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
-#include "iresearch/utils/ordering/tuning.hpp"
 
 namespace irs {
 
@@ -125,7 +124,8 @@ class SortedRows::Reader {
   }
 
   bool HoldsMany() const {
-    return _held.size() >= ordering::tuning::kPagesHeld;
+    constexpr size_t kMany = 32;
+    return _held.size() >= kMany;
   }
   void Forget();
 

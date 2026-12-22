@@ -33,7 +33,6 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/ordering/tuning.hpp"
 
 namespace irs {
 namespace {
@@ -48,11 +47,6 @@ std::shared_ptr<duckdb::TupleDataLayout> LayoutOf(const KeyedRows& rows) {
     rows.Types(), rows.CanHaveNull()
                     ? duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES
                     : duckdb::TupleDataValidityType::CANNOT_HAVE_NULL_VALUES);
-  if (const size_t width = layout->GetRowWidth(); width > MostMoved(rows)) {
-    layout->PadRows(std::min<size_t>(
-      std::bit_floor(width / ordering::tuning::kPaddedShare),
-      ABSL_CACHELINE_SIZE));
-  }
   return layout;
 }
 
@@ -65,15 +59,15 @@ struct OverlapAxis : Axis<0u, 1u, 2u, 4u, 8u, 16u, 32u, 64u> {
 };
 
 void CopyFixed(std::span<const ordering::WordRow> rows, data_ptr_t to,
-               size_t filled, size_t width) {
-  Resolve<OverlapAxis>(filled, [&]<uint32_t Half> {
+               size_t width) {
+  Resolve<OverlapAxis>(width, [&]<uint32_t Half> {
     for (const auto& row : rows) {
       const auto* const from = RowAt(row.row);
       if constexpr (Half == 0) {
-        std::memcpy(to, from, filled);
+        std::memcpy(to, from, width);
       } else {
         std::memcpy(to, from, Half);
-        std::memcpy(to + filled - Half, from + filled - Half, Half);
+        std::memcpy(to + width - Half, from + width - Half, Half);
       }
       to += width;
     }
@@ -85,7 +79,11 @@ void CopyFixed(std::span<const ordering::WordRow> rows, data_ptr_t to,
 RowFormat::RowFormat(duckdb::ClientContext& context, const KeyedRows& rows)
   : _columns{rows},
     _rows{context, LayoutOf(rows), duckdb::MemoryTag::ORDER_BY},
-    _width{_rows.GetLayout().GetRowWidth()} {}
+    _width{_rows.GetLayout().GetRowWidth()} {
+  constexpr size_t kPageBytes = size_t{1} << 18;
+  _page_shift = static_cast<uint32_t>(
+    std::bit_width(std::max<size_t>(kPageBytes / _width, 1)) - 1);
+}
 
 RowFormat::Plan RowFormat::PlanFor(std::span<const KeyRange> ranges) const {
   const auto keys = _columns.Keys().first(ranges.size());
@@ -175,9 +173,11 @@ void RowFormat::StoreTextWords(const duckdb::DataChunk& rows, size_t begin,
 }
 
 size_t MostMoved(const KeyedRows& rows) {
+  constexpr size_t kMost = 96;
+  constexpr size_t kMostOfTexts = 512;
   return rows.KeyTypes().front().InternalType() == duckdb::PhysicalType::VARCHAR
-           ? ordering::tuning::kMovedTextRow
-           : ordering::tuning::kMovedRow;
+           ? kMostOfTexts
+           : kMost;
 }
 
 RowGatherer::RowGatherer(const RowFormat& format,
@@ -214,11 +214,10 @@ void RowGatherer::Gather(size_t count, duckdb::DataChunk& to) {
 
 void RowGatherer::GatherSlice(size_t begin, size_t count,
                               duckdb::DataChunk& to) {
-  constexpr size_t kLine = 64;
-  if (const size_t width = _format.Width(); width > kLine) {
+  if (const size_t width = _format.Width(); width > ABSL_CACHELINE_SIZE) {
     const data_ptr_t* const rows = Rows() + begin;
     for (size_t i = 0; i < count; ++i) {
-      for (size_t at = 0; at < width; at += kLine) {
+      for (size_t at = 0; at < width; at += ABSL_CACHELINE_SIZE) {
         __builtin_prefetch(rows[i] + at);
       }
       __builtin_prefetch(rows[i] + width - 1);
@@ -285,12 +284,11 @@ size_t RowCopier::Copy(std::span<const ordering::WordRow> rows, data_ptr_t to,
                        data_ptr_t heap, uint64_t heap_address) {
   SDB_ASSERT(rows.size() <= STANDARD_VECTOR_SIZE);
   const size_t width = _format.Width();
-  CopyFixed(rows, to, _format.FilledWidth(), width);
+  CopyFixed(rows, to, width);
   if (_format.Layout().AllConstant()) {
     return 0;
   }
   const data_ptr_t first_heap = heap;
-  const bool is_in_place = heap == RowAt(heap_address);
   auto* const locations =
     FlatVector::GetDataMutable<data_ptr_t>(_state.row_locations);
   for (size_t i = 0; i < rows.size(); ++i) {
@@ -313,7 +311,7 @@ size_t RowCopier::Copy(std::span<const ordering::WordRow> rows, data_ptr_t to,
   }
   TupleDataAllocator::RecomputeHeapPointers(
     _state.heap_locations, *FlatVector::IncrementalSelectionVector(), locations,
-    _moved, 0, rows.size(), _format.Layout(), 0, is_in_place);
+    _moved, 0, rows.size(), _format.Layout(), 0);
   return static_cast<size_t>(heap - first_heap);
 }
 
@@ -339,6 +337,19 @@ void PointHeaps(const RowFormat& format, data_ptr_t rows, size_t count,
       written, *duckdb::ConstantVector::ZeroSelectionVector(), locations.data(),
       read, 0, size, format.Layout(), 0);
   }
+  VerifyRows(format, rows, count);
+}
+
+void VerifyRows(const RowFormat& format, data_ptr_t rows, size_t count) {
+#ifdef D_ASSERT_IS_ENABLED
+  if (format.Layout().AllConstant()) {
+    return;
+  }
+  for (size_t i = 0; i < count; ++i) {
+    const data_ptr_t row = rows + i * format.Width();
+    TupleDataAllocator::VerifyStrings(format.Layout(), &row, 0, 1, 0);
+  }
+#endif
 }
 
 }  // namespace irs

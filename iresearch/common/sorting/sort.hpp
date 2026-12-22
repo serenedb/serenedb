@@ -51,8 +51,8 @@ public:
 	// Source Interface
 	//===--------------------------------------------------------------------===//
 	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context, GlobalSourceState &gstate) const;
-	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context, GlobalSinkState &sink,
-	                                                        optional_idx batch_size = optional_idx()) const;
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context, GlobalSinkState &sink) const;
+	std::unique_ptr<GlobalSourceState> GetBatchedSourceState(GlobalSinkState &sink, optional_idx batch_size) const;
 	void ReadAhead(ClientContext &context, GlobalSourceState &gstate, LocalSourceState &lstate) const;
 	SourceResultType GetData(ExecutionContext &context, DataChunk &chunk, OperatorSourceInput &input) const;
 	OperatorPartitionData GetPartitionData(ExecutionContext &context, DataChunk &chunk, GlobalSourceState &gstate,

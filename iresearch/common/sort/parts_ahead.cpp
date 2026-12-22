@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <utility>
 
 #include "iresearch/common/allocator.hpp"
 
@@ -32,20 +33,14 @@ namespace irs {
 PartsAhead::PartsAhead(duckdb::ClientContext& context,
                        duckdb::StateWithBlockableTasks& reader,
                        const RowMerge& merge, const RowFormat& format,
-                       size_t helpers, size_t window)
+                       size_t window)
   : _context{context},
     _reader{reader},
     _merge{merge},
     _format{format},
-    _most_helpers{helpers},
     _gatherer{format},
     _slots(window),
-    _executor{context} {
-  const absl::MutexLock lock{&_reader.lock};
-  while (_helpers != std::min(_most_helpers, _merge.Parts() - 1)) {
-    StartHelper();
-  }
-}
+    _executor{context} {}
 
 duckdb::SourceResultType PartsAhead::Next(
   duckdb::DataChunk& to, const duckdb::InterruptState& interrupt) {
@@ -67,7 +62,9 @@ duckdb::SourceResultType PartsAhead::Next(
         _error.Throw();
       }
       if (!slot.is_filled) {
+        _ahead = std::min(2 * _ahead, _slots.size());
         part = TakePart();
+        StartHelpers();
         if (!part) {
           return _reader.BlockSource(interrupt);
         }
@@ -88,16 +85,22 @@ duckdb::SourceResultType PartsAhead::Next(
 }
 
 std::optional<size_t> PartsAhead::TakePart() {
-  if (_next == std::min(_part + _slots.size(), _merge.Parts()) ||
-      _error.HasError()) {
+  if (_next == EndAhead() || _error.HasError()) {
     return std::nullopt;
+  }
+  if (!_free.empty()) {
+    SlotOf(_next).chunks = std::move(_free.back());
+    _free.pop_back();
   }
   return _next++;
 }
 
-void PartsAhead::StartHelper() {
-  ++_helpers;
-  _executor.ScheduleTask([this] { Help(); }, "MergePartsAhead");
+void PartsAhead::StartHelpers() {
+  const size_t wanted =
+    std::min(EndAhead() - _next + _helpers, _slots.size() - 1);
+  for (; _helpers < wanted; ++_helpers) {
+    _executor.ScheduleTask([this] { Help(); }, "MergePartsAhead");
+  }
 }
 
 void PartsAhead::Help() {
@@ -156,11 +159,11 @@ void PartsAhead::Advance() {
   _given = 0;
   const absl::MutexLock lock{&_reader.lock};
   slot.is_filled = false;
-  ++_part;
-  if (_helpers != _most_helpers &&
-      _next < std::min(_part + _slots.size(), _merge.Parts())) {
-    StartHelper();
+  if (!slot.chunks.empty()) {
+    _free.push_back(std::exchange(slot.chunks, {}));
   }
+  ++_part;
+  StartHelpers();
 }
 
 }  // namespace irs

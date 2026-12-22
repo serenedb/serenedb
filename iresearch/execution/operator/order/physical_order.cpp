@@ -58,12 +58,12 @@ std::unique_ptr<LocalSourceState> PhysicalOrder::GetLocalSourceState(ExecutionCo
 }
 
 std::unique_ptr<GlobalSourceState> PhysicalOrder::GetGlobalSourceState(ClientContext &context) const {
-	return GetGlobalSourceState(context, OperatorPartitionInfo::NoPartitionInfo());
+	return sort.GetGlobalSourceState(context, *sink_state);
 }
 
 std::unique_ptr<GlobalSourceState>
 PhysicalOrder::GetGlobalSourceState(ClientContext &context, const OperatorPartitionInfo &partition_info) const {
-	return sort.GetGlobalSourceState(context, *sink_state, partition_info.preferred_batch_size);
+	return sort.GetBatchedSourceState(*sink_state, partition_info.preferred_batch_size);
 }
 
 SourceResultType PhysicalOrder::GetDataInternal(ExecutionContext &context, DataChunk &chunk,

@@ -76,7 +76,7 @@ class RowSorter {
     size_t RoomFor(duckdb::ClientContext& context, size_t bytes) const;
   };
 
-  Merging StartMerge(size_t exact_rows);
+  Merging StartMerge(size_t batch_rows);
   bool CanSpill() const { return _can_spill; }
 
  private:
@@ -94,21 +94,20 @@ class RowSorter {
     size_t part;
   };
 
-  size_t UnitBytes() const;
-  size_t WideUnitBytes() const;
+  size_t ThreadShare() const { return _memory->GetReservation() / _threads; }
+  size_t UnitBytes(bool is_wide) const;
   size_t PageBytes() const;
   size_t CollectingBytes() const;
   size_t MergingBytes(size_t runs) const
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  size_t PartRowsOf(size_t runs) const;
   size_t RowBytes() const;
-  MergeParts PartsOf(size_t exact_rows) const
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  size_t PartRows(size_t pieces, size_t runs) const;
+  size_t CountParts(size_t rows, size_t part_rows) const;
 
   void AddPiece(Local& local, SortedPiece piece);
   void AskForMemory() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t RoomForPieces() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  size_t SpillStep(size_t runs) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  size_t SpillStep() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void StartSpill(size_t wanted) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void JoinRuns() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes)
@@ -137,7 +136,7 @@ class RowSorter {
   std::list<std::shared_ptr<SpillJob>> _jobs ABSL_GUARDED_BY(_mutex);
   size_t _used ABSL_GUARDED_BY(_mutex) = 0;
   size_t _spilling ABSL_GUARDED_BY(_mutex) = 0;
-  size_t _started_runs ABSL_GUARDED_BY(_mutex) = 0;
+  size_t _spilled ABSL_GUARDED_BY(_mutex) = 0;
   bool _failed ABSL_GUARDED_BY(_mutex) = false;
 };
 

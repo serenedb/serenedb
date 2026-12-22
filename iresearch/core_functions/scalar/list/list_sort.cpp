@@ -262,8 +262,7 @@ void SortLongList(const ListSortBindData &info, const Vector &child, const ListT
 			append(rows);
 		}
 	});
-	sort.Merge(0);
-	sort.Read([&](idx_t, const idx_t row, const DataChunk &rows) {
+	sort.Read(1, [&](const idx_t row, const DataChunk &rows) {
 		std::copy_n(FlatVector::GetData<uint32_t>(rows.data[0]), rows.size(), order + row);
 	});
 }

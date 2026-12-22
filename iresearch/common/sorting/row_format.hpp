@@ -41,7 +41,6 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/ordering/key_plan.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
-#include "iresearch/utils/ordering/tuning.hpp"
 
 namespace irs {
 
@@ -138,15 +137,16 @@ class RowFormat {
   const duckdb::TupleDataCollection& Rows() const { return _rows; }
   const duckdb::TupleDataLayout& Layout() const { return _rows.GetLayout(); }
   size_t Width() const { return _width; }
-  size_t FilledWidth() const { return Layout().GetAggrOffset(); }
+  uint32_t PageShift() const { return _page_shift; }
 
   Plan PlanFor(std::span<const KeyRange> ranges) const;
   std::vector<ordering::KeyBits::Field> StartFields(
     std::span<const KeyRange> ranges) const;
 
   size_t RowsTogether() const {
-    return std::clamp<size_t>(ordering::tuning::kRowsTogether / _width,
-                              ordering::tuning::kLeastTogether,
+    constexpr size_t kCachedBytes = size_t{1} << 16;
+    constexpr size_t kLeast = 64;
+    return std::clamp<size_t>(kCachedBytes / _width, kLeast,
                               STANDARD_VECTOR_SIZE);
   }
 
@@ -157,6 +157,7 @@ class RowFormat {
   const KeyedRows& _columns;
   duckdb::TupleDataCollection _rows;
   size_t _width;
+  uint32_t _page_shift;
 };
 
 size_t MostMoved(const KeyedRows& rows);
@@ -194,6 +195,8 @@ class RowGatherer {
   RowSlices _slices;
 };
 
+void VerifyRows(const RowFormat& format, duckdb::data_ptr_t rows, size_t count);
+
 class RowCopier {
  public:
   explicit RowCopier(const RowFormat& format);
@@ -205,25 +208,28 @@ class RowCopier {
 
   template<typename Fill>
   duckdb::AllocatedData Page(duckdb::Allocator& allocator, size_t count,
-                             Fill&& fill) {
+                             const Fill& fill) {
     std::array<ordering::WordRow, STANDARD_VECTOR_SIZE> rows;
-    const size_t width = _format.Width();
-    if (_format.Layout().AllConstant()) {
-      auto page = allocator.Allocate(count * width);
+    const auto visit = [&](auto use) {
       for (size_t at = 0; at < count; at += rows.size()) {
         const auto chunk =
           std::span{rows}.first(std::min(count - at, rows.size()));
         fill(at, chunk);
-        Copy(chunk, page.get() + at * width, nullptr, 0);
+        use(at, chunk);
       }
-      return page;
+    };
+    size_t heap_bytes = 0;
+    if (!_format.Layout().AllConstant()) {
+      visit([&](size_t, auto chunk) { heap_bytes += HeapBytes(chunk); });
     }
-    SDB_ASSERT(count <= rows.size());
-    const auto chunk = std::span{rows}.first(count);
-    fill(0, chunk);
-    auto page = allocator.Allocate(count * width + HeapBytes(chunk));
-    const duckdb::data_ptr_t heap = page.get() + count * width;
-    Copy(chunk, page.get(), heap, reinterpret_cast<uintptr_t>(heap));
+    const size_t width = _format.Width();
+    auto page = allocator.Allocate(count * width + heap_bytes);
+    duckdb::data_ptr_t heap = page.get() + count * width;
+    visit([&](size_t at, auto chunk) {
+      heap += Copy(chunk, page.get() + at * width, heap,
+                   reinterpret_cast<uintptr_t>(heap));
+    });
+    VerifyRows(_format, page.get(), count);
     return page;
   }
 

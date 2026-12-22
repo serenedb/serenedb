@@ -33,14 +33,14 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/number_of_cores.hpp"
-#include "iresearch/utils/ordering/tuning.hpp"
+#include "iresearch/utils/math_utils.hpp"
 
 namespace irs {
-
-namespace tuning = ordering::tuning;
-
 namespace {
+
+constexpr size_t kPagesPerThread = 256;
+constexpr size_t kPagesPerRun = 3;
+constexpr size_t kMostRuns = kPagesPerThread / kPagesPerRun;
 
 void AskFor(duckdb::ClientContext& context, duckdb::TemporaryMemoryState& memory,
             size_t bytes) {
@@ -63,58 +63,55 @@ RowSorter::RowSorter(duckdb::ClientContext& context, const RowFormat& format)
       duckdb::Settings::Get<duckdb::DebugForceExternalSetting>(context)},
     _memory{duckdb::TemporaryMemoryManager::Get(context).Register(context)} {}
 
-size_t RowSorter::UnitBytes() const {
-  const size_t most =
-    std::clamp(_sorted_bytes.load(std::memory_order_relaxed) / tuning::kPieces,
-               tuning::kUnit, tuning::kWideUnit);
-  return std::clamp<size_t>(_memory->GetReservation() / (16 * _threads),
-                            tuning::kLeastUnit, most);
-}
-
-size_t RowSorter::WideUnitBytes() const {
-  return std::clamp<size_t>(_memory->GetReservation() / (4 * _threads),
-                            tuning::kLeastUnit, tuning::kWideUnit);
+size_t RowSorter::UnitBytes(bool is_wide) const {
+  constexpr size_t kLeast = size_t{1} << 16;
+  constexpr size_t kCached = size_t{1} << 21;
+  constexpr size_t kMost = size_t{1} << 25;
+  constexpr size_t kUnits = 512;
+  const size_t sorted = _sorted_bytes.load(std::memory_order_relaxed);
+  const size_t wanted =
+    is_wide ? kMost : std::clamp(sorted / kUnits, kCached, kMost);
+  return std::clamp(ThreadShare() / 16, kLeast, wanted);
 }
 
 size_t RowSorter::PageBytes() const {
-  return std::clamp<size_t>(_memory->GetReservation() / (256 * _threads),
-                            tuning::kLeastPage, tuning::kPage);
+  constexpr size_t kLeast = size_t{1} << 14;
+  constexpr size_t kMost = size_t{1} << 18;
+  return std::clamp(ThreadShare() / kPagesPerThread, kLeast, kMost);
 }
 
 size_t RowSorter::CollectingBytes() const {
   return _collecting.load(std::memory_order_relaxed) *
-         (RowUnit::MostBytes(_format, UnitBytes(), WideUnitBytes()) +
+         (UnitBytes(RowUnit::CanBeWide(_format)) +
+          STANDARD_VECTOR_SIZE * RowUnit::SortedRowBytes(_format) +
           2 * PageBytes());
 }
 
-size_t RowSorter::PartRowsOf(size_t runs) const {
-  return std::max(tuning::kPartRows, 8 * runs * PageBytes() / _format.Width());
+size_t RowSorter::MergingBytes(size_t runs) const {
+  return 4 * RoundRowsOf(_format, _pieces, _pieces.size() + runs) *
+           sizeof(ordering::WordRow) +
+         runs * kPagesPerRun * PageBytes();
 }
 
 size_t RowSorter::RowBytes() const {
   return _sorted_bytes.load(std::memory_order_relaxed) / SortedRows();
 }
 
-MergeParts RowSorter::PartsOf(size_t exact_rows) const {
-  if (exact_rows != 0) {
-    return {.exact_rows = exact_rows};
+size_t RowSorter::PartRows(size_t pieces, size_t runs) const {
+  constexpr size_t kBytesOfPiece = size_t{1} << 12;
+  constexpr size_t kPagesOfRun = 8;
+  if (_context.config.verify_parallelism) {
+    return STANDARD_VECTOR_SIZE;
   }
-  const size_t rows = SortedRows();
-  const size_t most = std::clamp<size_t>(tuning::kPartBytes / RowBytes(),
-                                         STANDARD_VECTOR_SIZE,
-                                         tuning::kPartRows);
-  const size_t part_rows = std::max(
-    {std::clamp(rows / _threads / tuning::kLeastPartShare,
-                most / tuning::kLeastPartShare, most),
-     _pieces.size() * tuning::kPieceRowsPerPart,
-     _runs.empty() ? 0 : PartRowsOf(_runs.size())});
-  return {.count = std::max<size_t>(rows / part_rows, 1)};
+  const size_t page = PageBytes();
+  const size_t bytes =
+    std::max({page, pieces * kBytesOfPiece, runs * kPagesOfRun * page});
+  return std::max<size_t>(bytes / RowBytes(), STANDARD_VECTOR_SIZE);
 }
 
-size_t RowSorter::MergingBytes(size_t runs) const {
-  return 4 * RoundRowsOf(_format, _pieces, _pieces.size() + runs) *
-           sizeof(ordering::WordRow) +
-         runs * tuning::kPagesPerRun * PageBytes();
+size_t RowSorter::CountParts(size_t rows, size_t part_rows) const {
+  constexpr size_t kMostPerThread = 16;
+  return std::clamp<size_t>(rows / part_rows, 1, kMostPerThread * _threads);
 }
 
 size_t RowSorter::RoomForPieces() const {
@@ -126,10 +123,9 @@ size_t RowSorter::RoomForPieces() const {
   return memory > 2 * collecting ? memory - collecting : memory / 2;
 }
 
-size_t RowSorter::SpillStep(size_t runs) const {
-  return RoomForPieces() *
-         std::min(tuning::kFirstSpill + runs, tuning::kMostSpill) /
-         tuning::kSpillShares;
+size_t RowSorter::SpillStep() const {
+  const size_t room = RoomForPieces();
+  return std::clamp(_spilled / 8, room / 8, room / 2);
 }
 
 void RowSorter::AskForMemory() {
@@ -144,7 +140,7 @@ void RowSorter::AskForMemory() {
 void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
   local.unit->Append(rows);
   _rows.fetch_add(rows.size(), std::memory_order_relaxed);
-  if (local.unit->Full(UnitBytes(), WideUnitBytes())) {
+  if (local.unit->Bytes() >= UnitBytes(local.unit->IsWide())) {
     AddPiece(local, local.unit->Sort());
   }
 }
@@ -168,7 +164,7 @@ void RowSorter::Finish(Local& local) {
         std::min(_threads * MergingBytes(runs), memory / 2);
       const size_t free = memory - std::min(memory, _used);
       if (wanted > free) {
-        StartSpill(wanted - free + SpillStep(0));
+        StartSpill(std::max(wanted - free, SpillStep()));
       }
     }
   }
@@ -185,7 +181,7 @@ void RowSorter::AddPiece(Local& local, SortedPiece piece) {
     _pieces.push_back(std::move(piece));
     AskForMemory();
     if (const size_t room = RoomForPieces(); _can_spill && _used > room) {
-      StartSpill(std::max(_used - room, SpillStep(_started_runs)));
+      StartSpill(std::max(_used - room, SpillStep()));
     }
   }
   Help(local);
@@ -216,8 +212,7 @@ void RowSorter::JoinRuns() {
   absl::c_sort(_runs, [](const auto& lhs, const auto& rhs) {
     return lhs.bytes < rhs.bytes;
   });
-  const size_t count =
-    std::min(_runs.size() - tuning::kMostRuns + 1, tuning::kMostRuns);
+  const size_t count = std::min(_runs.size() - kMostRuns + 1, kMostRuns);
   const auto end = _runs.begin() + static_cast<ptrdiff_t>(count);
   SpilledRuns runs{std::make_move_iterator(_runs.begin()),
                    std::make_move_iterator(end)};
@@ -233,10 +228,10 @@ void RowSorter::StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes) {
   for (const SpilledRun& run : runs) {
     rows += run.size;
   }
-  const MergeParts parts{.count = std::clamp<size_t>(
-                           rows / PartRowsOf(runs.size()), 1, 8 * _threads)};
-  auto merge = std::make_unique<RowMerge>(_context, _format, std::move(pieces),
-                                          std::move(runs), parts);
+  const size_t part_rows = PartRows(pieces.size(), runs.size() + 1);
+  auto merge = std::make_unique<RowMerge>(
+    _context, _format, std::move(pieces), std::move(runs),
+    MergeParts{.count = CountParts(rows, part_rows)});
   const size_t left = merge->Parts();
   _jobs.push_back(std::make_shared<SpillJob>(SpillJob{
     .merge = std::move(merge),
@@ -247,7 +242,7 @@ void RowSorter::StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes) {
     .left = left,
   }));
   _spilling += bytes;
-  ++_started_runs;
+  _spilled += bytes;
 }
 
 std::optional<RowSorter::SpillPart> RowSorter::TakePart() {
@@ -314,24 +309,26 @@ void RowSorter::FinishJob(const std::shared_ptr<SpillJob>& job) {
   _spilling -= job->bytes;
   _jobs.remove(job);
   _runs.push_back(std::move(run));
-  if (_runs.size() > tuning::kMostRuns) {
+  if (_runs.size() > kMostRuns) {
     JoinRuns();
   }
 }
 
-RowSorter::Merging RowSorter::StartMerge(size_t exact_rows) {
+RowSorter::Merging RowSorter::StartMerge(size_t batch_rows) {
   const absl::MutexLock lock{&_mutex};
   SDB_ASSERT(_jobs.empty());
-  const MergeParts parts = PartsOf(exact_rows);
+  const size_t part_rows = PartRows(_pieces.size(), _runs.size());
+  const MergeParts parts =
+    batch_rows == 0
+      ? MergeParts{.count = CountParts(SortedRows(), part_rows)}
+      : MergeParts{.exact_rows =
+                     math::DivCeil64(part_rows, batch_rows) * batch_rows};
   const size_t page_bytes = PageBytes();
   const size_t merging_bytes = MergingBytes(_runs.size());
-  const size_t most = ReadsInPlace(_pieces)
-                        ? std::min<size_t>(_threads, CountPhysicalCores())
-                        : _threads;
-  AskFor(_context, *_memory, _used + most * merging_bytes);
+  AskFor(_context, *_memory, _used + _threads * merging_bytes);
   const size_t memory = _memory->GetReservation();
   const size_t free = memory - std::min(memory, _used);
-  const size_t threads = std::clamp<size_t>(free / merging_bytes, 1, most);
+  const size_t threads = std::clamp<size_t>(free / merging_bytes, 1, _threads);
   auto merge =
     std::make_unique<RowMerge>(_context, _format, std::exchange(_pieces, {}),
                                std::exchange(_runs, {}), parts);

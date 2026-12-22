@@ -100,18 +100,13 @@ static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx
 	auto &data = aggregate->grouped_aggregate_data;
 	auto &group_limit = data.group_limit;
 	if (!group_limit.limit.IsValid() &&
-	    !aggregate->LimitCutsGroups(limit, GroupedAggregateData::GROUPS_PER_LIMIT)) {
+	    !GroupedAggregateData::LimitCutsGroups(context, limit, aggregate->estimated_cardinality)) {
 		return;
 	}
 	group_limit.limit = limit;
 	const auto is_small = limit <= STANDARD_VECTOR_SIZE;
 	const auto has_order = group_limit.filter || (is_small && !GroupedAggregateData::HasNestedKeys(data.groups));
-	if (limit == 0 || !has_order) {
-		return;
-	}
-	if (GroupTopNTable::Fits(context, limit)) {
-		aggregate->FuseTopN(0);
-	} else {
+	if (limit != 0 && has_order && !aggregate->TryFuseTopN(context, 0)) {
 		group_limit.columns.push_back(group_limit.filter_column);
 	}
 }

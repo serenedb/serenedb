@@ -25,7 +25,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <functional>
 #include <span>
 #include <string>
 #include <vector>
@@ -59,6 +58,7 @@ class KnownRows {
  private:
   void Take(std::vector<Point>& points) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void Tighten() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void JoinPoints() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   const size_t _limit;
   duckdb::SortKeyBoundary& _boundary;
@@ -80,12 +80,15 @@ struct SortedBatch {
     size_t begin = 0;
     for (const auto& [key, row] : quantiles) {
       const size_t end = row + 1;
-      if (const size_t known = std::invoke(
-            count, std::span{rows}.subspan(begin, end - begin))) {
+      if (const size_t known = count(begin, end)) {
         points.push_back({key, known});
       }
       begin = end;
     }
+  }
+
+  void AddPoints(std::vector<KnownRows::Point>& points) const {
+    AddPoints(points, [](size_t begin, size_t end) { return end - begin; });
   }
 
   std::vector<duckdb::sel_t> rows;

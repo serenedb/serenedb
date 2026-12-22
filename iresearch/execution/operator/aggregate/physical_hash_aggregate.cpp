@@ -329,21 +329,23 @@ void PhysicalHashAggregate::SetMultiScan(GlobalSinkState &state) {
 	}
 }
 
-bool PhysicalHashAggregate::LimitCutsGroups(idx_t limit, idx_t groups_per_limit) const {
-	return GroupedAggregateData::LimitCutsGroups(limit, children[0].get().estimated_cardinality, estimated_cardinality,
-	                                             groups_per_limit);
-}
-
-void PhysicalHashAggregate::FuseTopN(idx_t offset) {
+bool PhysicalHashAggregate::TryFuseTopN(ClientContext &context, idx_t offset) {
 	auto &data = grouped_aggregate_data;
 	auto &group_limit = data.group_limit;
-	D_ASSERT(group_limit.limit.GetIndex() != 0);
+	const auto limit = group_limit.limit.GetIndex();
+	D_ASSERT(limit != 0);
 	D_ASSERT(groupings.size() == 1 && !groupings[0].HasDistinct());
+	auto &grouping = groupings[0];
+	if (!GroupTopNTable::Fits(context, limit, grouping.Table().GetLayout().GetRowWidth())) {
+		return false;
+	}
 	group_limit.columns = group_limit.KeyColumns(data.groups.size());
 	group_limit.order = group_limit.KeyOrder(group_limit.columns.size());
-	auto &grouping = groupings[0];
 	const auto group_validity = grouping.Table().group_validity;
-	grouping.table_data.emplace<GroupTopNTable>(grouping_sets[0], data, group_validity, offset);
+	const auto is_sorted = GroupTopNTable::Sorts(context, limit);
+	grouping.table_data.emplace<GroupTopNTable>(grouping_sets[0], data, group_validity, is_sorted,
+	                                            is_sorted ? offset : 0);
+	return true;
 }
 
 optional_ptr<PhysicalHashAggregate> PhysicalHashAggregate::GetLimitable(PhysicalOperator &plan) {

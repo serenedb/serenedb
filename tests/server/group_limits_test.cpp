@@ -102,8 +102,15 @@ TEST(SharedGroupsTest, CountsEachGroupOnce) {
                              2 * distinct, kThreads};
     std::vector<size_t> counts(kThreads);
     OnThreads(kThreads, [&](size_t worker) {
+      std::vector<size_t> new_before;
       VisitChunks(rows, worker, kThreads, [&](auto chunk) {
-        counts[worker] += groups.CountNew(chunk);
+        groups.CountNew(chunk, new_before);
+        ASSERT_EQ(chunk.size() + 1, new_before.size());
+        ASSERT_EQ(0, new_before.front());
+        for (size_t i = 0; i != chunk.size(); ++i) {
+          ASSERT_LE(new_before[i + 1] - new_before[i], 1);
+        }
+        counts[worker] += new_before.back();
       });
     });
     const size_t count = absl::c_accumulate(counts, size_t{0});
@@ -166,7 +173,7 @@ Kept KeptGroups(const std::vector<int64_t>& keys, size_t limit, size_t threads,
   group_limit.limit = limit;
   group_limit.AddColumn(0, duckdb::OrderType::ASCENDING,
                         duckdb::OrderByNullType::NULLS_LAST);
-  irs::GroupBound bound{allocator, types, group_limit, threads};
+  irs::GroupBound bound{allocator, types, {}, group_limit, threads};
   std::vector<std::vector<int64_t>> kept(tables);
   const auto fill_table = [&](size_t worker) {
     duckdb::GroupedAggregateHashTable table{
@@ -193,8 +200,7 @@ Kept KeptGroups(const std::vector<int64_t>& keys, size_t limit, size_t threads,
         chunks = 0;
       }
     });
-    const auto first_key = groups.TakeFirstKey();
-    if (first_key.empty() || !bound.Contains(first_key)) {
+    if (!bound.Contains(groups.TakeFirstKey())) {
       return;
     }
     duckdb::AggregateHTScanState scan;
@@ -277,7 +283,7 @@ TEST(BoundedGroupsTest, FirstRowsOfGroupsWithTiesInTheFirstKey) {
         group_limit.AddColumn(column, duckdb::OrderType::ASCENDING,
                               duckdb::OrderByNullType::NULLS_LAST);
       }
-      irs::GroupBound bound{allocator, types, group_limit, 1};
+      irs::GroupBound bound{allocator, types, {}, group_limit, 1};
       irs::BoundedGroups bounded{allocator, bound, types, 1};
       duckdb::GroupedAggregateHashTable table{context, allocator, types};
       duckdb::DataChunk chunk;

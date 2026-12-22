@@ -145,6 +145,11 @@ GroupedAggregateHashTable::AcquirePartitionedData(std::unique_ptr<PartitionedTup
 	return result;
 }
 
+std::unique_ptr<PartitionedTupleData> GroupedAggregateHashTable::TakePinnedData() {
+	partitioned_data->FlushAppendState(partitioned_append);
+	return std::move(partitioned_data);
+}
+
 void GroupedAggregateHashTable::Abandon() {
 	// Start over
 	ClearPointerTable();
@@ -435,6 +440,23 @@ void GroupedAggregateHashTable::ReinsertTuples(PartitionedTupleData &data) {
 			}
 		} while (iterator.Next());
 	}
+}
+
+std::vector<data_ptr_t> GroupedAggregateHashTable::AllRows() {
+	partitioned_data->FlushAppendState(partitioned_append);
+	std::vector<data_ptr_t> rows;
+	rows.reserve(partitioned_data->Count());
+	for (auto &data_collection : partitioned_data->GetPartitions()) {
+		if (data_collection->Count() == 0) {
+			continue;
+		}
+		TupleDataChunkIterator iterator(*data_collection, TupleDataPinProperties::ALREADY_PINNED, false);
+		const auto row_locations = iterator.GetRowLocations();
+		do {
+			rows.insert(rows.end(), row_locations, row_locations + iterator.GetCurrentChunkCount());
+		} while (iterator.Next());
+	}
+	return rows;
 }
 
 void GroupedAggregateHashTable::KeepRows(const data_ptr_t *rows, const idx_t row_count) {
@@ -1852,9 +1874,8 @@ bool GroupedAggregateHashTable::PartitionChunks::StartSlice() {
 	return false;
 }
 
-void GroupedAggregateHashTable::CombineRows(TupleDataCollection &source, Vector &row_locations,
-                                            const SelectionVector &sel, const idx_t count, ValidityMask &alive,
-                                            const idx_t offset) {
+void GroupedAggregateHashTable::GatherRows(const TupleDataCollection &source, Vector &row_locations,
+                                           const SelectionVector &sel, const idx_t count) {
 	auto &buffers = Buffers();
 	if (buffers.groups.ColumnCount() == 0) {
 		source.InitializeChunk(buffers.groups, buffers.group_columns);
@@ -1867,6 +1888,45 @@ void GroupedAggregateHashTable::CombineRows(TupleDataCollection &source, Vector 
 	buffers.groups.SetChildCardinality(count);
 	source.Gather(row_locations, sel, count, buffers.group_columns.size(), buffers.hashes, incremental, nullptr);
 	FlatVector::SetSize(buffers.hashes, count);
+}
+
+void GroupedAggregateHashTable::MergeRows(const TupleDataCollection &source, std::vector<data_ptr_t> &rows) {
+	D_ASSERT(Count() == 0);
+	adopted_rows = true;
+	auto &buffers = Buffers();
+	const auto sources = FlatVector::GetDataMutable<data_ptr_t>(buffers.sources);
+	const auto targets = FlatVector::GetDataMutable<data_ptr_t>(buffers.targets);
+	idx_t kept = 0;
+	for (idx_t begin = 0; begin < rows.size(); begin += STANDARD_VECTOR_SIZE) {
+		context.InterruptCheck();
+		const auto count = MinValue<idx_t>(rows.size() - begin, STANDARD_VECTOR_SIZE);
+		const auto added = rows.data() + begin;
+		Vector locations(LogicalType::POINTER, data_ptr_cast(added), count);
+		GatherRows(source, locations, *FlatVector::IncrementalSelectionVector(), count);
+		FindOrCreateGroupsInternal(buffers.groups, buffers.hashes, buffers.addresses, buffers.new_groups, added);
+		const auto groups_of_rows = FlatVector::GetData<data_ptr_t>(buffers.addresses);
+		idx_t merged = 0;
+		for (idx_t i = 0; i < count; i++) {
+			const auto row = added[i];
+			const auto is_first = groups_of_rows[i] == row;
+			sources[merged] = row;
+			targets[merged] = groups_of_rows[i];
+			merged += !is_first;
+			rows[kept] = row;
+			kept += is_first;
+		}
+		FlatVector::SetSize(buffers.sources, merged);
+		FlatVector::SetSize(buffers.targets, merged);
+		RowOperations::CombineStates(state.row_state, *layout_ptr, buffers.sources, buffers.targets);
+	}
+	rows.resize(kept);
+}
+
+void GroupedAggregateHashTable::CombineRows(TupleDataCollection &source, Vector &row_locations,
+                                            const SelectionVector &sel, const idx_t count, ValidityMask &alive,
+                                            const idx_t offset) {
+	GatherRows(source, row_locations, sel, count);
+	auto &buffers = *merge_buffers;
 	const auto rows = FlatVector::GetData<data_ptr_t>(row_locations);
 	if (!sel.IsSet()) {
 		buffers.combined_rows = rows;

@@ -46,6 +46,10 @@ public:
 	bool ReturnsTopGroups() const {
 		return std::holds_alternative<GroupTopNTable>(table_data);
 	}
+	bool ReturnsSortedGroups() const {
+		const auto top_n = std::get_if<GroupTopNTable>(&table_data);
+		return top_n && top_n->IsSorted();
+	}
 };
 
 struct HashAggregateGroupingGlobalState {
@@ -121,8 +125,8 @@ public:
 	}
 
 	OrderPreservationType SourceOrder() const override {
-		return groupings.size() == 1 && groupings[0].ReturnsTopGroups() ? OrderPreservationType::FIXED_ORDER
-		                                                                            : OrderPreservationType::NO_ORDER;
+		return groupings.size() == 1 && groupings[0].ReturnsSortedGroups() ? OrderPreservationType::FIXED_ORDER
+		                                                                   : OrderPreservationType::NO_ORDER;
 	}
 
 public:
@@ -163,8 +167,7 @@ public:
 		bool decompressed = false;
 	};
 	static AggregateColumnSource AggregateColumn(PhysicalOperator &plan, idx_t column);
-	bool LimitCutsGroups(idx_t limit, idx_t groups_per_limit) const;
-	void FuseTopN(idx_t offset);
+	bool TryFuseTopN(ClientContext &context, idx_t offset);
 
 private:
 	//! When we only have distinct aggregates, we can delay adding groups to the main ht

@@ -15,10 +15,14 @@ namespace duckdb {
 class GroupTopNTable final : public GroupingSetTable {
 public:
 	GroupTopNTable(GroupingSet &grouping_set, const GroupedAggregateData &op, TupleDataValidityType group_validity,
-	               idx_t offset);
+	               bool is_sorted, idx_t offset);
 
-	static bool Fits(ClientContext &context, idx_t limit);
+	static bool Fits(ClientContext &context, idx_t limit, idx_t row_width);
+	static bool Sorts(ClientContext &context, idx_t limit);
 
+	bool IsSorted() const {
+		return is_sorted;
+	}
 	idx_t Offset() const {
 		return offset;
 	}
@@ -49,6 +53,7 @@ public:
 	idx_t MaxThreads(GlobalSinkState &sink) const;
 
 private:
+	const bool is_sorted;
 	const idx_t offset;
 };
 

@@ -143,6 +143,64 @@ t
 00002
 
 
+# The filter by the bound rests while every row passes it, and works again once the bound moves: 36,000 groups lie in the first
+# 18 vectors of 2,048 rows, 110,000 in the first 54, and no row behind these leaves the scan.
+statement ok
+CREATE TABLE topn_ordered (id INTEGER PRIMARY KEY, v BIGINT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO topn_ordered SELECT i, i FROM range(360000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) topn_ordered;
+
+
+query
+SELECT count(*), min(v), max(v), max(c) FROM (SELECT v, count(*) AS c FROM topn_ordered GROUP BY v LIMIT 36000) q;
+----
+count	min	max	max
+36000	0	35999	1
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT v, count(*) FROM topn_ordered GROUP BY v LIMIT 36000;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=36000, time=0.000000s) Limit: 36000
+      HASH_GROUP_BY (est=227563, rows=36000, time=0.000000s) Groups: #0; Aggregates: count_star(); Top: 36000; Order By: #0 ASC
+        TABLE_SCAN (est=360000, rows=36864, time=0.000000s) Table: topn_ordered; Projections: v
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Dynamic Column {Field: v; Check: optional: Dynamic Filter (v <= ?)}
+
+
+query
+SELECT count(*), min(v), max(v), max(c) FROM (SELECT v, count(*) AS c FROM topn_ordered GROUP BY v LIMIT 110000) q;
+----
+count	min	max	max
+110000	0	109999	1
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT v, count(*) FROM topn_ordered GROUP BY v LIMIT 110000;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=110000, time=0.000000s) Limit: 110000
+      HASH_GROUP_BY (est=227563, rows=110000, time=0.000000s) Groups: #0; Aggregates: count_star(); Top: 110000; Order By: #0 ASC
+        TABLE_SCAN (est=360000, rows=110592, time=0.000000s) Table: topn_ordered; Projections: v
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Dynamic Column {Field: v; Check: optional: Dynamic Filter (v <= ?)}
+
+
 statement ok
 RESET threads
 

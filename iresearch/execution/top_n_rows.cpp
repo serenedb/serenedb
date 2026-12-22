@@ -95,7 +95,7 @@ void TopNRows::Append(const duckdb::DataChunk& source,
 
 void TopNRows::Share() {
   const auto batch = _sorter.Sort(_rows, _shared);
-  batch.AddPoints(_points, &std::span<const duckdb::sel_t>::size);
+  batch.AddPoints(_points);
   _known.Add(_points);
   _shared = _rows.size();
 }

@@ -43,6 +43,7 @@
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/top_n_rows.hpp"
 #include "iresearch/planner/group_limit.hpp"
+#include "iresearch/storage/statistics/base_statistics.hpp"
 
 namespace irs {
 
@@ -59,7 +60,8 @@ class SharedGroups {
     return _size.load(std::memory_order_relaxed) < _most;
   }
 
-  size_t CountNew(std::span<const duckdb::hash_t> hashes);
+  void CountNew(std::span<const duckdb::hash_t> hashes,
+                std::vector<size_t>& new_before);
   size_t Select(std::span<const duckdb::hash_t> hashes,
                 duckdb::SelectionVector& sel);
 
@@ -76,6 +78,7 @@ class SharedGroups {
   static constexpr uint16_t kRefused = 2;
 
   Answer Add(duckdb::hash_t hash, bool is_open);
+  template<bool MostlyNew>
   void AddAll(std::span<const duckdb::hash_t> hashes, const auto& use);
 
   const size_t _most;
@@ -94,13 +97,21 @@ struct KnownGroups {
   KnownRows rows;
 };
 
+using GroupStatistics =
+  std::span<const std::unique_ptr<duckdb::BaseStatistics>>;
+
 class GroupBound {
  public:
   GroupBound(duckdb::Allocator& allocator,
              std::span<const duckdb::LogicalType> group_types,
+             GroupStatistics group_stats,
              const duckdb::GroupLimit& group_limit, size_t threads);
 
   bool Contains(const std::string& key) const;
+  bool HasEnoughGroups() const {
+    return _groups.load(std::memory_order_relaxed) >= limit;
+  }
+  void AddGroups(size_t count);
   std::shared_ptr<KnownGroups> NextKnown(const KnownGroups* last);
   void Reset(size_t threads);
 
@@ -111,6 +122,7 @@ class GroupBound {
 
  private:
   duckdb::Allocator& _allocator;
+  ABSL_CACHELINE_ALIGNED std::atomic<size_t> _groups{0};
   absl::Mutex _mutex;
   size_t _threads ABSL_GUARDED_BY(_mutex);
   std::shared_ptr<KnownGroups> _known ABSL_GUARDED_BY(_mutex);
@@ -126,7 +138,7 @@ class GroupBoundFilter {
   void Keep(const duckdb::TupleDataCollection& groups,
             std::vector<duckdb::data_ptr_t>& rows);
   std::vector<duckdb::data_ptr_t> RowsOf(
-    const duckdb::GroupedAggregateHashTable& table);
+    duckdb::GroupedAggregateHashTable& table);
 
  private:
   duckdb::Allocator& _allocator;
@@ -170,9 +182,9 @@ class BoundedGroups {
   bool AddTo(duckdb::GroupedAggregateHashTable& table,
              duckdb::DataChunk& groups, duckdb::DataChunk& payload,
              const std::vector<duckdb::idx_t>& filter);
-  bool DropDead(duckdb::GroupedAggregateHashTable& table);
   void ForgetTable();
   std::string TakeFirstKey();
+  GroupBoundFilter& Filter() { return _filter; }
 
  private:
   void AddSample(duckdb::GroupedAggregateHashTable& table,
@@ -202,6 +214,7 @@ class BoundedGroups {
   duckdb::DataChunk _batch;
   std::vector<duckdb::hash_t> _hashes;
   std::vector<duckdb::hash_t> _counted;
+  std::vector<size_t> _new_before;
   BatchSorter _sorter;
   std::vector<KnownRows::Point> _points;
   std::string _first_key;

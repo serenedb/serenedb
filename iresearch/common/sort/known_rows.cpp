@@ -58,6 +58,7 @@ void KnownRows::Tighten() {
   const auto added = _points.begin() + _sorted;
   std::sort(added, _points.end(), by_key);
   std::inplace_merge(_points.begin(), added, _points.end(), by_key);
+  JoinPoints();
   while (_rows - _points.back().rows >= _limit) {
     _rows -= _points.back().rows;
     _points.pop_back();
@@ -65,6 +66,22 @@ void KnownRows::Tighten() {
   _sorted = _points.size();
   _bound = _points.back().key;
   _boundary.Update(duckdb::string_t{_bound});
+}
+
+void KnownRows::JoinPoints() {
+  constexpr size_t kPointsPerLimit = 128;
+  size_t last = 0;
+  for (size_t i = 1; i < _points.size(); ++i) {
+    if (_points[last].rows + _points[i].rows <= _limit / kPointsPerLimit) {
+      _points[i].rows += _points[last].rows;
+    } else {
+      ++last;
+    }
+    if (last != i) {
+      _points[last] = std::move(_points[i]);
+    }
+  }
+  _points.resize(last + 1);
 }
 
 void KnownRows::Reset() {

@@ -230,6 +230,7 @@ public:
 
 	const PartitionedTupleData &GetPartitionedData() const;
 	std::unique_ptr<PartitionedTupleData> AcquirePartitionedData(std::unique_ptr<PartitionedTupleData> replacement = nullptr);
+	std::unique_ptr<PartitionedTupleData> TakePinnedData();
 	void Abandon();
 	void Abandon(idx_t capacity);
 	void Repartition();
@@ -239,6 +240,7 @@ public:
 	void Resize(idx_t size);
 	//! Resets the pointer table of the HT to all 0's
 	void ClearPointerTable();
+	std::vector<data_ptr_t> AllRows();
 	void KeepRows(const data_ptr_t *rows, idx_t row_count);
 	void AppendRows(TupleDataChunkState &input, data_ptr_t *rows, idx_t row_count);
 	void CompactRows(TupleDataChunkState &input, data_ptr_t *rows, idx_t row_count);
@@ -270,6 +272,7 @@ public:
 	//! Combines the data into this HT - combined_chunks (if set) is incremented for every combined chunk
 	void Combine(TupleDataCollection &other_data, optional_ptr<std::atomic<idx_t>> combined_chunks = nullptr);
 	void AdoptAllocators(GroupedAggregateHashTable &other);
+	void MergeRows(const TupleDataCollection &source, std::vector<data_ptr_t> &rows);
 	void CombineRows(TupleDataCollection &source, Vector &row_locations, const SelectionVector &sel, idx_t count,
 	                 ValidityMask &alive, idx_t offset);
 	void DropRows(const data_ptr_t rows[], const validity_t dropped[], idx_t count, ValidityMask &alive, idx_t offset);
@@ -406,6 +409,7 @@ private:
 	};
 	std::unique_ptr<MergeBuffers> merge_buffers;
 	MergeBuffers &Buffers();
+	void GatherRows(const TupleDataCollection &source, Vector &row_locations, const SelectionVector &sel, idx_t count);
 	template <bool SPARSE>
 	void CombineRowsAt(const data_ptr_t rows[], idx_t count, const sel_t positions[], ValidityMask &alive,
 	                   idx_t offset);

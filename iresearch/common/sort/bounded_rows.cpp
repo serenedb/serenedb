@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include <span>
 #include <string>
 #include <utility>
 
@@ -56,7 +55,7 @@ void BoundedRows::SortBatch() {
     return;
   }
   auto batch = _sorter.Sort(_rows, _sorted);
-  batch.AddPoints(_points, &std::span<const duckdb::sel_t>::size);
+  batch.AddPoints(_points);
   _known.Add(_points);
   _batches.push_back(std::move(batch));
   _sorted = _rows.size();

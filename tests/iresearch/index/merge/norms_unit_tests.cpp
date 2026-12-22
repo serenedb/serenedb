@@ -116,6 +116,16 @@ std::vector<uint32_t> DecodeAll(const irs::NormColumnReader& column,
   return values;
 }
 
+SegmentPtr MergeNorms(const tests::IndexDir& out,
+                      std::span<const irs::SegmentView* const> inputs) {
+  const irs::FunctionFieldOptions options{
+    PlainColumns,
+    irs::tests::MakeNormColumnIdProvider(),
+    DEFAULT_ROW_GROUP_SIZE,
+    {}};
+  return MergeInto(out, inputs, {.field_options = &options});
+}
+
 class MergedNormsTest : public ::testing::TestWithParam<bool> {
  protected:
   void SetUp() final {
@@ -241,6 +251,25 @@ TEST_P(MergedNormsTest, PermutedNormsFollowTheirRows) {
     }
   }
   EXPECT_NE(0, nonzero);
+}
+
+TEST(MergedNormColumnsTest, NormsOfDeletedRowsOnlyLeaveNoFile) {
+  auto dir = MemoryDir();
+  const auto writer =
+    OpenWriter(dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, PlainColumns));
+  WriteNormedDocs(*writer, std::vector<std::string>{"alpha", "alpha beta"});
+  WriteNormedDocs(*writer, std::vector<std::string>{"alpha", "beta", "gamma"});
+  const auto reader = writer->GetSnapshot();
+  const auto inputs = Segments(reader);
+  ASSERT_EQ(2, inputs.size());
+  const auto deleted = AllDeleted(*inputs[0]);
+  auto out = MemoryDir();
+  const auto merged = MergeNorms(
+    out, std::vector<const irs::SegmentView*>{deleted.get(), inputs[1]});
+  ASSERT_NE(nullptr, merged);
+  const auto* column = NormColumn(*merged, NormColumnOf(*merged));
+  ASSERT_NE(nullptr, column);
+  EXPECT_EQ((std::vector<uint32_t>{1, 1, 1}), DecodeAll(*column, 3));
 }
 
 TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {

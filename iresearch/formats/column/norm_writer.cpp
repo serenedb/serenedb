@@ -235,14 +235,10 @@ void NormColumnWriter::CloseRegion() {
 
 void NormColumnWriter::Begin(const NormStats& planned) {
   const auto layout = PickNormLayout(planned);
-  if (layout.bits != 0 && !_out) {
-    _out = &_open();
-  }
   _open_region = true;
   _region = {};
   _region.bits = static_cast<uint8_t>(layout.bits);
   _region.value = layout.value;
-  _region.file_offset = layout.bits == 0 ? 0 : _out->Position();
   if (layout.exceptions != 0) {
     _region.shift = PickShift(planned.rows, layout.exceptions);
     _region.exception_bytes =
@@ -302,11 +298,21 @@ void NormColumnWriter::EncodeSlots(std::span<const uint32_t> values,
 
 void NormColumnWriter::EncodeValues(std::span<const uint32_t> values,
                                     uint64_t first_row) {
+  if (_region.bits == 0) {
+    SDB_ASSERT(
+      absl::c_all_of(values, [&](uint32_t v) { return v == _region.value; }));
+    return;
+  }
+  if (values.empty()) {
+    return;
+  }
+  if (first_row == 0) {
+    if (!_out) {
+      _out = &_open();
+    }
+    _region.file_offset = _out->Position();
+  }
   switch (_region.bits) {
-    case 0:
-      SDB_ASSERT(
-        absl::c_all_of(values, [&](uint32_t v) { return v == _region.value; }));
-      return;
     case 8:
       return EncodeSlots<1>(values, first_row);
     case 16:

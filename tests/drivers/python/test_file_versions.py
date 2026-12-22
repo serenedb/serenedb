@@ -13,6 +13,7 @@ from collections.abc import Iterator
 
 import psycopg
 import pytest
+from fake_s3 import FakeS3
 from fake_store import FakeStore, Handler, byte_range, http_date
 from test_tablespaces import _Server, pytestmark  # noqa: F401
 
@@ -105,6 +106,15 @@ def web() -> Iterator[Web]:
         yield web
 
 
+@pytest.fixture
+def s3(conn: psycopg.Connection) -> Iterator[FakeS3]:
+    with FakeS3() as store:
+        conn.execute("CREATE OR REPLACE TEMPORARY SECRET versions (TYPE s3, "
+                     f"KEY_ID 'k', SECRET 's', ENDPOINT '{store.endpoint}', "
+                     "URL_STYLE 'path', USE_SSL false)")
+        yield store
+
+
 @contextlib.contextmanager
 def _globally(conn: psycopg.Connection, setting: str,
               value: str) -> Iterator[None]:
@@ -191,3 +201,22 @@ def test_reindex_asks_the_server_whatever_the_caches_may_answer(
         assert _reindex(conn) == "rebuild"
         assert conn.execute(
             "SELECT count(*) FROM vi WHERE body @@ 'owl'").fetchone() == (1,)
+
+
+@pytest.mark.parametrize("listed", [False, True])
+def test_an_index_remembers_the_version_it_read_from_the_cache(
+        web: Web, s3: FakeS3, conn: psycopg.Connection, listed: bool) -> None:
+    def put(body: bytes) -> str:
+        if listed:
+            s3.replace("files", "d.csv", body)
+            return "s3://files/*.csv"
+        return web.put("d.csv", body, LONG_AGO, True)
+
+    source = f"read_csv('{put(FOX)}')"
+    assert conn.execute(f"SELECT count(*) FROM {source}").fetchone() == (2,)
+    put(OWL)
+    with _globally(conn, "validate_external_file_cache", "'NO_VALIDATION'"):
+        _index(conn, source)
+        assert _search(conn, "fox") == [(1, "red fox")]
+    assert _reindex(conn) == ("delta" if listed else "rebuild")
+    assert _search(conn, "owl") == [(3, "red owl")]

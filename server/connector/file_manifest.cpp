@@ -22,12 +22,14 @@
 
 #include <absl/algorithm/container.h>
 
+#include <iresearch/common/enums/cache_validation_mode.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/multi_file/multi_file_states.hpp>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/storage/external_file_cache/caching_file_system.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache_util.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -72,24 +74,28 @@ const std::vector<duckdb::MultiFileColumnDefinition>& GlobalScanColumns(
 void FillFileIdentity(duckdb::ClientContext& context,
                       const duckdb::OpenFileInfo& file,
                       search::FileManifestEntry& entry) {
-  const auto observed_at =
-    duckdb::MetaTransaction::Get(context).GetCurrentTransactionStartTimestamp();
   duckdb::CacheValidationInfo version;
   if (const auto& listed = file.extended_info) {
     version = duckdb::ExternalFileCacheUtil::GetValidationInfo(*listed);
+    version.observed_at = duckdb::MetaTransaction::Get(context)
+                            .GetCurrentTransactionStartTimestamp();
   }
-  if (!duckdb::CacheValidation::HasValidationMetadata(version)) {
-    auto& fs = duckdb::FileSystem::GetFileSystem(context);
-    auto handle = fs.OpenFile(file.path, duckdb::FileFlags::FILE_FLAGS_READ);
-    version =
-      duckdb::ExternalFileCacheUtil::GetValidationInfo(*handle, observed_at);
+  const bool cache_may_answer =
+    duckdb::CachingFileSystem::ShouldCacheFile(*context.db, file.path) &&
+    duckdb::ExternalFileCacheUtil::GetCacheValidationMode(
+      file, context, *context.db) != duckdb::CacheValidationMode::VALIDATE_ALL;
+  if (cache_may_answer ||
+      !duckdb::CacheValidation::HasValidationMetadata(version)) {
+    version = duckdb::CachingFileSystem::Get(context)
+                .OpenFile(context, file, duckdb::FileFlags::FILE_FLAGS_READ)
+                ->GetValidationInfo();
   }
   entry.etag = std::move(version.version_tag);
   entry.mtime_micros = version.last_modified.value;
   if (version.file_size.IsValid()) {
     entry.size = version.file_size.GetIndex();
   }
-  entry.observed_micros = observed_at.value;
+  entry.observed_micros = version.observed_at.value;
 }
 
 std::vector<duckdb::OpenFileInfo> ListSourceFiles(

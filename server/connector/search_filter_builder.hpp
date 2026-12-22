@@ -282,8 +282,9 @@ bool IsStrictComparisonShape(const duckdb::Expression& expr);
 
 bool IsListContains(const duckdb::Expression& expr);
 
-std::optional<duckdb::Value> ExactColumnValue(const duckdb::LogicalType& type,
-                                              const duckdb::Value& value);
+const duckdb::Value* ExactColumnValue(const duckdb::LogicalType& type,
+                                      const duckdb::Value& value,
+                                      duckdb::Value& storage);
 
 absl::Status SetupTermClause(irs::TermClause& clause,
                              const SearchColumnInfo& column_info,

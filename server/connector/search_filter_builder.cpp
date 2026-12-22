@@ -75,6 +75,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/settings.hpp>
 #include <iresearch/utils/system_compiler.hpp>
+#include <iresearch/utils/term_ranking.hpp>
 #include <iresearch/utils/wildcard_utils.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
@@ -445,18 +446,33 @@ void AddBools(BoolTarget parent, const SearchColumnInfo& info,
 irs::BooleanFilter& AddTermSet(BoolTarget parent, irs::field_id field,
                                irs::DictRef dict, std::span<irs::bstring> terms,
                                size_t min_match) {
-  auto& node = AddFilter<irs::BooleanFilter>(parent);
-  absl::c_sort(terms);
-  terms = terms.subspan(
-    0, static_cast<size_t>(std::unique(terms.begin(), terms.end()) -
-                           terms.begin()));
-  const bool all = min_match >= terms.size();
-  const auto occur = all ? irs::Occur::Must : irs::Occur::Should;
-  for (auto& term : terms) {
-    node.Add(
-      irs::TermClause{.field = field, .dict = dict, .term = std::move(term)},
-      occur);
+  std::vector<irs::RankedTerm> ranked;
+  ranked.reserve(terms.size());
+  uint64_t min_key = std::numeric_limits<uint64_t>::max();
+  uint64_t max_key = 0;
+  for (const auto& term : terms) {
+    const auto key = irs::HeadAt(term, 0);
+    min_key = std::min(min_key, key);
+    max_key = std::max(max_key, key);
+    ranked.push_back({key, static_cast<uint32_t>(ranked.size())});
   }
+  std::vector<irs::RankedTerm> spare;
+  std::vector<uint32_t> counts;
+  irs::RankTerms(ranked, spare, counts, min_key, max_key, [&](uint32_t id) {
+    return duckdb::string_t{irs::ViewCast<char>(irs::bytes_view{terms[id]})};
+  });
+  std::vector<irs::TermClause> clauses;
+  clauses.reserve(terms.size());
+  for (const auto& [_, id] : ranked) {
+    if (clauses.empty() || clauses.back().term != terms[id]) {
+      clauses.push_back(
+        {.field = field, .dict = dict, .term = std::move(terms[id])});
+    }
+  }
+  auto& node = AddFilter<irs::BooleanFilter>(parent);
+  const bool all = min_match >= clauses.size();
+  node.Bucket(all ? irs::Occur::Must : irs::Occur::Should).terms =
+    std::move(clauses);
   if (!all) {
     SetMinMatch(node, min_match);
   }
@@ -561,8 +577,6 @@ bool ContainsIndexOnlyPredicate(const duckdb::Expression& expr) {
   });
 }
 
-// Term-surface comparison shapes: comparisons plus the scalar pattern
-// functions, excluding the index-only match sugar.
 bool IsListContains(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     return false;
@@ -576,6 +590,8 @@ bool IsListContains(const duckdb::Expression& expr) {
            args[1]->GetReturnType();
 }
 
+// Term-surface comparison shapes: comparisons plus the scalar pattern
+// functions, excluding the index-only match sugar.
 bool IsStrictComparisonShape(const duckdb::Expression& expr) {
   switch (expr.GetExpressionType()) {
     case duckdb::ExpressionType::COMPARE_EQUAL:
@@ -1085,7 +1101,9 @@ absl::Status FromBinaryEq(BoolTarget filter, const FilterContext& ctx,
   }
 
   const bool negated = ctx.negated != not_equal;
-  const auto exact = ExactColumnValue(column_info->logical_type, *const_val);
+  duckdb::Value cast;
+  const auto* exact =
+    ExactColumnValue(column_info->logical_type, *const_val, cast);
   if (!exact) {
     AddFilter<irs::Empty>(negated ? NegateScoped(filter, *column_info)
                                   : filter);
@@ -1305,6 +1323,9 @@ absl::Status FromInValues(BoolTarget filter, const FilterContext& ctx,
     return s;
   }
 
+  // Collect the constant values. NULL elements never satisfy the IN, but
+  // they keep NOT IN from ever being TRUE (the conjunct `x != NULL` is
+  // UNKNOWN), so under negation they force the empty result.
   std::vector<const duckdb::Value*> values;
   values.reserve(count);
   bool has_null = false;
@@ -1361,8 +1382,10 @@ absl::Status FromInValues(BoolTarget filter, const FilterContext& ctx,
   std::vector<irs::bstring> terms;
   terms.reserve(values.size());
   irs::TermClause clause;
+  duckdb::Value cast;
   for (const auto* value : values) {
-    const auto exact = ExactColumnValue(column_info->logical_type, *value);
+    const auto* exact =
+      ExactColumnValue(column_info->logical_type, *value, cast);
     if (!exact) {
       continue;
     }
@@ -3046,16 +3069,18 @@ bool TryEncodeTerm(irs::DictLayout layout, const duckdb::LogicalType& type,
 
 }  // namespace
 
-std::optional<duckdb::Value> ExactColumnValue(const duckdb::LogicalType& type,
-                                              const duckdb::Value& value) {
+const duckdb::Value* ExactColumnValue(const duckdb::LogicalType& type,
+                                      const duckdb::Value& value,
+                                      duckdb::Value& storage) {
   if (!term_dict::IsNumeric(type.id())) {
-    return value;
+    return &value;
   }
   auto cast = CastToColumn(value, type);
   if (cast.outside != 0 || CastOrder(cast.value, value) != 0) {
-    return std::nullopt;
+    return nullptr;
   }
-  return std::move(cast.value);
+  storage = std::move(cast.value);
+  return &storage;
 }
 
 void AddNumericRange(BoolTarget target, const FilterContext& ctx,

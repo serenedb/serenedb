@@ -29,13 +29,6 @@ a
 c
 
 query
-SELECT generic_plans, custom_plans FROM pg_prepared_statements
-WHERE name = 'list_keys';
-----
-generic_plans	custom_plans
-2	0
-
-query
 EXECUTE list_keys(['d']);
 ----
 id

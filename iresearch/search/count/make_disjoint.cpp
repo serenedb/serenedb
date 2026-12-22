@@ -22,7 +22,6 @@
 #include <absl/hash/hash.h>
 
 #include <array>
-#include <compare>
 #include <cstdint>
 #include <span>
 
@@ -41,35 +40,23 @@ struct MemberClauses {
   bool exact = false;
 };
 
-struct TermKey {
-  enum class Kind : uint8_t {
-    Inline,
-    Stored,
-  };
-
-  DictMember member;
-  Kind kind;
-  uint64_t at;
-
-  auto operator<=>(const TermKey&) const = default;
-};
-
-TermKey KeyOf(const detail::PostingClause& clause) noexcept {
+uint64_t KeyOf(const detail::PostingClause& clause) noexcept {
+  static_assert(kDictMembers <= 8);
   const auto& cookie = clause.state.cookie;
-  const auto member = clause.state.reader->meta().dict.member;
-  if (IsInline(cookie)) {
-    const uint32_t first = cookie.first;
-    return {.member = member, .kind = TermKey::Kind::Inline, .at = first};
-  }
-  return {
-    .member = member, .kind = TermKey::Kind::Stored, .at = cookie.doc_start};
+  const bool stored = !IsInline(cookie);
+  const uint64_t at =
+    stored ? uint64_t{cookie.doc_start} : static_cast<uint32_t>(cookie.first);
+  SDB_ASSERT(at >> 60 == 0);
+  return at << 4 |
+         static_cast<uint64_t>(clause.state.reader->meta().dict.member) << 1 |
+         uint64_t{stored};
 }
 
 bool DistinctTerms(std::span<const detail::PostingClause> clauses) {
   if (clauses.size() < 2) {
     return true;
   }
-  containers::SmallVector<TermKey, 16> keys;
+  containers::SmallVector<uint64_t, 16> keys;
   for (const auto& clause : clauses) {
     if (clause.group == 0) {
       keys.push_back(KeyOf(clause));

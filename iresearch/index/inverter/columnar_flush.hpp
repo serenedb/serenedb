@@ -27,6 +27,7 @@
 
 #include "iresearch/index/flush_order.hpp"
 #include "iresearch/index/inverter/fields_inverter.hpp"
+#include "iresearch/utils/term_ranking.hpp"
 
 namespace irs {
 
@@ -34,11 +35,6 @@ struct ScatterScratch {
   static constexpr size_t kBlockShift = 16;
   static constexpr size_t kBlockValues = size_t{1} << kBlockShift;
   static constexpr size_t kBlockMask = kBlockValues - 1;
-
-  struct RankedTerm {
-    uint64_t key;
-    uint32_t id;
-  };
 
   struct Occurrence {
     uint32_t doc;
@@ -116,12 +112,9 @@ class ScatteredField : util::Noncopyable {
 
   void BuildHistogram(const PostingLogBase& log, size_t vocab);
   void RankLiveTerms(std::span<const duckdb::string_t> entries);
-  void RekeyPastSharedPrefix(std::span<const duckdb::string_t> entries,
-                             uint64_t min_key, uint64_t max_key);
   uint64_t PrefixSums();
   template<typename T>
   T** AssignBlocks(std::vector<T*>& col, size_t nblocks, size_t& next);
-  void RadixSortByKey();
   template<TokenLayout kLayout>
   void RemapLogDocs(const DocOrder& order);
 

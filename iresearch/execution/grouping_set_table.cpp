@@ -10,8 +10,6 @@ GroupingSetTable::GroupingSetTable(GroupingSet &grouping_set_p, const GroupedAgg
                                    TupleDataValidityType group_validity_p)
     : grouping_set(grouping_set_p), op(op_p), group_validity(group_validity_p) {
 	auto groups_count = op.GroupCount();
-	null_groups.reserve(groups_count - grouping_set.size());
-	group_types.reserve(MaxValue<idx_t>(grouping_set.size(), 1));
 	for (auto group_idx : ProjectionIndex::GetIndexes(groups_count)) {
 		if (grouping_set.find(group_idx) == grouping_set.end()) {
 			null_groups.push_back(group_idx);
@@ -26,14 +24,12 @@ GroupingSetTable::GroupingSetTable(GroupingSet &grouping_set_p, const GroupedAgg
 	}
 	SetGroupingValues();
 
-	std::vector<LogicalType> row_types;
-	row_types.reserve(group_types.size() + 1);
-	row_types.insert(row_types.end(), group_types.begin(), group_types.end());
-	row_types.emplace_back(LogicalType::HASH);
+	auto group_types_copy = group_types;
+	group_types_copy.emplace_back(LogicalType::HASH);
 
 	auto layout = std::make_shared<TupleDataLayout>();
 	auto aggregate_objects = AggregateObject::CreateAggregateObjects(op.bindings);
-	layout->Initialize(std::move(row_types), std::move(aggregate_objects), group_validity);
+	layout->Initialize(std::move(group_types_copy), std::move(aggregate_objects), group_validity);
 	layout_ptr = std::move(layout);
 }
 
@@ -43,7 +39,6 @@ void GroupingSetTable::SetGroupingValues() {
 	// If it does, we return 0, otherwise we return 1
 	// We then use bitshifts to combine these values
 	auto &grouping_functions = op.GetGroupingFunctions();
-	grouping_values.reserve(grouping_functions.size());
 	for (auto &grouping : grouping_functions) {
 		int64_t grouping_value = 0;
 		D_ASSERT(grouping.size() < sizeof(int64_t) * 8);
@@ -66,9 +61,7 @@ const TupleDataLayout &GroupingSetTable::GetLayout() const {
 }
 
 std::vector<LogicalType> GroupingSetTable::ScanChunkTypes() const {
-	std::vector<LogicalType> types;
-	types.reserve(group_types.size() + op.aggregate_return_types.size());
-	types.insert(types.end(), group_types.begin(), group_types.end());
+	auto types = group_types;
 	types.insert(types.end(), op.aggregate_return_types.begin(), op.aggregate_return_types.end());
 	return types;
 }

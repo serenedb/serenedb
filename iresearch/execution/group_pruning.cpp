@@ -7,126 +7,17 @@
 #include "iresearch/core_functions/aggregate/distributive_functions.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/utils/distinct_estimate.hpp"
 #include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/distinct_estimate.hpp"
 #include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/ordering/select.hpp"
+#include "iresearch/utils/simd.hpp"
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
 
 namespace duckdb {
-
-namespace {
-
-constexpr idx_t MINIMUM_BIN_BITS = 6;
-constexpr idx_t MAXIMUM_WIDE_BITS = 16;
-constexpr idx_t ROWS_PER_WIDE_BIN = 16;
-constexpr idx_t PACKED_BINS_PER_GROUP = 4;
-constexpr idx_t SCALED_FLOOR_BITS = 24;
-constexpr idx_t HEAVIEST_BINS_PER_GROUP = 4;
-constexpr double GROUP_ROWS_NOISE = 1.2;
-
-template <typename T>
-bool HasNegative(const Vector &input, const idx_t count) {
-	auto lowest = T(0);
-	switch (input.GetVectorType()) {
-	case VectorType::CONSTANT_VECTOR:
-		return !ConstantVector::IsNull(input) && ConstantVector::GetData<T>(input)[0] < T(0);
-	case VectorType::DICTIONARY_VECTOR: {
-		const auto size = DictionaryVector::DictionarySize(input);
-		if (size.IsValid() && size.GetIndex() <= count) {
-			return HasNegative<T>(DictionaryVector::Child(input), size.GetIndex());
-		}
-		break;
-	}
-	case VectorType::FLAT_VECTOR: {
-		const auto values = FlatVector::GetData<T>(input);
-		const auto &validity = FlatVector::Validity(input);
-		if (validity.CannotHaveNull()) {
-			for (idx_t i = 0; i < count; i++) {
-				lowest = MinValue(lowest, values[i]);
-			}
-		} else {
-			for (idx_t i = 0; i < count; i++) {
-				lowest = MinValue(lowest, validity.RowIsValidUnsafe(i) ? values[i] : T(0));
-			}
-		}
-		return lowest < T(0);
-	}
-	default:
-		break;
-	}
-	UnifiedVectorFormat format;
-	input.ToUnifiedFormat(format);
-	const auto values = UnifiedVectorFormat::GetData<T>(format);
-	for (idx_t i = 0; i < count; i++) {
-		const auto index = format.sel->get_index(i);
-		lowest = MinValue(lowest, format.validity.RowIsValid(index) ? values[index] : T(0));
-	}
-	return lowest < T(0);
-}
-
-uint64_t ExtremeLoad(const int64_t key, const int64_t lowest_key) {
-	if (key < lowest_key) {
-		return 0;
-	}
-	const auto distance = uint64_t(key) - uint64_t(lowest_key);
-	return distance >= ExtremeBins::MAXIMUM ? ExtremeBins::MAXIMUM : distance + 1;
-}
-
-template <typename Loads, typename Load>
-idx_t MarkRows(const Loads &loads, const idx_t count, validity_t kept[], validity_t dropped[], Load &&load_of) {
-	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
-	idx_t kept_count = 0;
-	for (idx_t begin = 0; begin < count; begin += BITS) {
-		const auto rows = MinValue(BITS, count - begin);
-		validity_t lower = 0;
-		validity_t higher = 0;
-		for (idx_t i = 0; i < rows; i++) {
-			const uint64_t load = load_of(begin + i);
-			lower |= validity_t(load < loads.low) << i;
-			higher |= validity_t(load >= loads.high) << i;
-		}
-		const auto word = begin / BITS;
-		kept[word] = ~(lower | higher) & (~validity_t(0) >> (BITS - rows));
-		dropped[word] = loads.drops_lower ? lower : 0;
-		kept_count += UnsafeNumericCast<idx_t>(std::popcount(kept[word]));
-	}
-	return kept_count;
-}
-
-template <typename Loads>
-idx_t MarkRows(const Loads &loads, const uint32_t words[], const uint32_t bins_of_rows[], const idx_t count,
-               validity_t kept[], validity_t dropped[]) {
-	using irs::simd::U32x8;
-	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
-	static constexpr idx_t LANES = irs::simd::kLanes<U32x8>;
-	const auto low = uint32_t(loads.low);
-	const auto highest = uint32_t(MinValue<uint64_t>(loads.high - 1, WideBins::MAXIMUM));
-	const auto full = count / BITS * BITS;
-	idx_t kept_count = 0;
-	for (idx_t begin = 0; begin < full; begin += BITS) {
-		validity_t lower = 0;
-		validity_t higher = 0;
-		for (idx_t i = 0; i < BITS; i += LANES) {
-			const auto bins = irs::simd::Load<irs::simd::I32x8>(bins_of_rows + begin + i);
-			const auto row_loads = irs::simd::Gather(words, bins);
-			lower |= validity_t(irs::simd::MoveMask(row_loads < low)) << i;
-			higher |= validity_t(irs::simd::MoveMask(row_loads > highest)) << i;
-		}
-		const auto word = begin / BITS;
-		kept[word] = ~(lower | higher);
-		dropped[word] = loads.drops_lower ? lower : 0;
-		kept_count += UnsafeNumericCast<idx_t>(std::popcount(kept[word]));
-	}
-	return kept_count + MarkRows(loads, count - full, kept + full / BITS, dropped + full / BITS,
-	                             [&](const idx_t i) IRS_FORCE_INLINE { return words[bins_of_rows[full + i]]; });
-}
-
-} // namespace
 
 std::optional<PrunedValue> PrunedValue::Of(const BoundAggregateFunction &function,
                                            const optional_ptr<FunctionData> bind_data) {
@@ -200,7 +91,7 @@ std::optional<int64_t> PrunedValue::Minimum(const ExpressionType comparison, con
 
 void GroupPruning::ReadAmounts(const data_ptr_t rows[], const idx_t count, int64_t amounts[],
                                const int64_t unset) const {
-	Resolve(unset, [&](const auto amount_of) IRS_FORCE_INLINE {
+	Resolve(unset, [&](const auto amount_of) {
 		for (idx_t i = 0; i < count; i++) {
 			amounts[i] = amount_of(rows[i]);
 		}
@@ -255,6 +146,46 @@ double GroupPruning::MeanAmount(const idx_t sink_rows, const idx_t rows) const {
 	                    : sampled_amount.load(std::memory_order_relaxed) / double(sampled);
 }
 
+template <class T>
+static bool HasNegative(const Vector &input, const idx_t count) {
+	auto lowest = T(0);
+	switch (input.GetVectorType()) {
+	case VectorType::CONSTANT_VECTOR:
+		return !ConstantVector::IsNull(input) && ConstantVector::GetData<T>(input)[0] < T(0);
+	case VectorType::DICTIONARY_VECTOR: {
+		const auto size = DictionaryVector::DictionarySize(input);
+		if (size.IsValid() && size.GetIndex() <= count) {
+			return HasNegative<T>(DictionaryVector::Child(input), size.GetIndex());
+		}
+		break;
+	}
+	case VectorType::FLAT_VECTOR: {
+		const auto values = FlatVector::GetData<T>(input);
+		const auto &validity = FlatVector::Validity(input);
+		if (validity.CannotHaveNull()) {
+			for (idx_t i = 0; i < count; i++) {
+				lowest = MinValue(lowest, values[i]);
+			}
+		} else {
+			for (idx_t i = 0; i < count; i++) {
+				lowest = MinValue(lowest, validity.RowIsValidUnsafe(i) ? values[i] : T(0));
+			}
+		}
+		return lowest < T(0);
+	}
+	default:
+		break;
+	}
+	UnifiedVectorFormat format;
+	input.ToUnifiedFormat(format);
+	const auto values = UnifiedVectorFormat::GetData<T>(format);
+	for (idx_t i = 0; i < count; i++) {
+		const auto index = format.sel->get_index(i);
+		lowest = MinValue(lowest, format.validity.RowIsValid(index) ? values[index] : T(0));
+	}
+	return lowest < T(0);
+}
+
 void GroupPruning::FindNegative(const Vector &input, const idx_t count) {
 	if (irs::Resolve<SignedTypes>(sign_type, [&]<class T> { return HasNegative<T>(input, count); })) {
 		unsound.store(true, std::memory_order_relaxed);
@@ -295,14 +226,12 @@ void TopCandidates::Offer(const data_ptr_t group_rows[], const data_ptr_t row_lo
 	if (filtering) {
 		const auto floor = pruning.Floor();
 		const auto minimum = floor + (pruning.DropsTies(floor) && known_count >= pruning.limit);
-		pruning.Resolve(pruning.KeptUnset(), [&](const auto amount_of) IRS_FORCE_INLINE {
-			idx_t taken = 0;
+		pruning.Resolve(pruning.KeptUnset(), [&](const auto amount_of) {
 			for (idx_t i = 0; i < count; i++) {
 				const auto row = group_rows[i];
-				out[taken] = row;
-				taken += amount_of(row) >= minimum;
+				out[offered] = row;
+				offered += amount_of(row) >= minimum;
 			}
-			offered = taken;
 		});
 		distinct = distinct && offered == 0;
 	} else {
@@ -338,33 +267,30 @@ void TopCandidates::Compact() {
 		distinct = true;
 	}
 	static constexpr auto UNKNOWN = NumericLimits<int64_t>::Minimum();
-	const auto row_amounts = amounts.get();
-	pruning.ReadAmounts(begin, count, row_amounts, UNKNOWN);
+	pruning.ReadAmounts(begin, count, amounts.get(), UNKNOWN);
 	if (count >= pruning.limit) {
-		std::copy_n(row_amounts, count, ranked.get());
+		std::copy_n(amounts.get(), count, ranked.get());
 		pruning.RaiseFloor(pruning.NthLargest(ranked.get(), count));
 	}
 	const auto floor = pruning.Floor();
 	const auto drops_ties = pruning.DropsTies(floor);
 	const auto minimum = floor + drops_ties;
-	const auto limit = pruning.limit;
-	const auto keeps_unknown = pruning.nulls_first;
 	idx_t kept = 0;
 	idx_t known = 0;
 	for (idx_t i = 0; i < count; i++) {
 		const auto row = begin[i];
-		const auto amount = row_amounts[i];
+		const auto amount = amounts[i];
 		const auto is_known = amount != UNKNOWN;
-		const auto keeps = (amount >= minimum) | (keeps_unknown & !is_known);
+		const auto keeps = is_known ? amount >= minimum : pruning.nulls_first || minimum == UNKNOWN;
 		begin[i] = begin[kept];
-		row_amounts[i] = row_amounts[kept];
+		amounts[i] = amounts[kept];
 		begin[kept] = row;
-		row_amounts[kept] = amount;
+		amounts[kept] = amount;
 		kept += keeps;
-		known += keeps & is_known;
+		known += keeps && is_known;
 	}
-	for (idx_t i = kept; drops_ties && i < count && known < limit; i++) {
-		const auto ties = row_amounts[i] == floor;
+	for (idx_t i = kept; drops_ties && i < count && known < pruning.limit; i++) {
+		const auto ties = amounts[i] == floor;
 		begin[kept] = begin[i];
 		kept += ties;
 		known += ties;
@@ -379,6 +305,14 @@ idx_t TopCandidates::Finish() {
 	Compact();
 	return row_count;
 }
+
+static constexpr idx_t MINIMUM_BIN_BITS = 6;
+static constexpr idx_t MAXIMUM_WIDE_BITS = 16;
+static constexpr idx_t ROWS_PER_WIDE_BIN = 16;
+static constexpr idx_t PACKED_BINS_PER_GROUP = 4;
+static constexpr idx_t SCALED_FLOOR_BITS = 24;
+static constexpr idx_t HEAVIEST_BINS_PER_GROUP = 4;
+static constexpr double GROUP_ROWS_NOISE = 1.2;
 
 RowBins::RowBins(GroupPruning &pruning_p, const TupleDataLayout &layout)
     : pruning(pruning_p), hash_offset(layout.GetOffsets()[layout.ColumnCount() - 1]) {
@@ -411,15 +345,23 @@ double RowBins::RowsPerGroup(TupleDataCollection &data) {
 			sample_rows += count;
 		} while (iterator.Next());
 	}
-	const auto sample_groups = double(sampled_hashes.size());
-	if (sample_groups == 0) {
+	if (sampled_hashes.empty()) {
 		return 1;
 	}
-	if (whole) {
-		return double(row_count) / sample_groups;
+	auto groups = double(sampled_hashes.size());
+	if (!whole) {
+		const auto draws = -std::log1p(-double(sample_rows) / double(row_count)) * double(row_count);
+		groups = irs::ValuesForDistinct(groups, draws, double(row_count));
 	}
-	const auto draws = -std::log1p(-double(sample_rows) / double(row_count)) * double(row_count);
-	return double(row_count) / irs::ValuesForDistinct(sample_groups, draws, double(row_count));
+	return double(row_count) / groups;
+}
+
+static uint64_t ExtremeLoad(const int64_t key, const int64_t lowest_key) {
+	if (key < lowest_key) {
+		return 0;
+	}
+	const auto distance = uint64_t(key) - uint64_t(lowest_key);
+	return distance >= ExtremeBins::MAXIMUM ? ExtremeBins::MAXIMUM : distance + 1;
 }
 
 uint64_t RowBins::Threshold() const {
@@ -510,11 +452,10 @@ bool RowBins::MergeHeaviestFirst() {
 	}
 	sorted_loads = wide_words;
 	irs::ordering::Select(sorted_loads.data(), sorted_loads.size(), heaviest - 1, std::greater {});
-	const auto load = sorted_loads[heaviest - 1];
-	if (load <= Threshold()) {
+	if (sorted_loads[heaviest - 1] <= Threshold()) {
 		return false;
 	}
-	heaviest_load = load;
+	heaviest_load = sorted_loads[heaviest - 1];
 	round = Round::HEAVIEST;
 	return true;
 }
@@ -547,77 +488,55 @@ idx_t RowBins::KeptRows(const idx_t row_count) const {
 	return (row_count * kept_bins + filled_bins - 1) / filled_bins;
 }
 
-template <typename F>
-decltype(auto) RowBins::ResolveBins(F &&f) const {
-	const auto kind = packed ? Kind::PACKED : pruning.value.Adds() ? Kind::WIDE : Kind::EXTREME;
-	return irs::Resolve(kind, [&]<Kind KIND> -> decltype(auto) {
-		if constexpr (KIND == Kind::PACKED) {
-			return f.template operator()<PackedBins>();
-		} else if constexpr (KIND == Kind::WIDE) {
-			return f.template operator()<WideBins>();
-		} else {
-			return f.template operator()<ExtremeBins>();
-		}
-	});
-}
-
-template <typename Bins>
-auto RowBins::Words(this auto &self) {
-	if constexpr (std::is_same_v<Bins, PackedBins>) {
-		return self.packed_words.data();
-	} else {
-		return self.wide_words.data();
-	}
-}
-
-template <typename Bins, bool Positional, typename Amount>
-void RowBins::AddRows(uint32_t bins_of_rows[], const data_ptr_t rows[], const idx_t count, Amount &&amount_of) {
-	const auto words = Words<Bins>();
+template <class BINS, bool POSITIONAL, class AMOUNT>
+void RowBins::AddRows(typename BINS::Word words[], uint32_t bins_of_rows[], const data_ptr_t rows[], const idx_t count,
+                      AMOUNT &&amount_of) {
 	const auto mask = (hash_t(1) << bits) - 1;
 	const auto offset = hash_offset;
-	if constexpr (std::is_same_v<Bins, PackedBins> && Positional) {
+	if constexpr (std::is_same_v<BINS, PackedBins> && POSITIONAL) {
 		D_ASSERT(count <= STANDARD_VECTOR_SIZE);
 		for (idx_t i = 0; i < count; i++) {
 			const auto row = rows[i];
 			const auto bin = uint32_t(Load<hash_t>(row + offset) & mask);
 			bins_of_rows[i] = bin;
 			chunk_amounts[i] = amount_of(row);
-			__builtin_prefetch(words + bin / Bins::BINS_PER_WORD, 1);
+			__builtin_prefetch(words + bin / BINS::BINS_PER_WORD, 1);
 		}
 		for (idx_t i = 0; i < count; i++) {
-			Bins::Add(words, bins_of_rows[i], chunk_amounts[i]);
+			BINS::Add(words, bins_of_rows[i], chunk_amounts[i]);
 		}
 		return;
 	}
 	for (idx_t i = 0; i < count; i++) {
 		const auto row = rows[i];
 		const auto bin = uint32_t(Load<hash_t>(row + offset) & mask);
-		Bins::Add(words, bin, amount_of(row));
-		if constexpr (Positional) {
+		BINS::Add(words, bin, amount_of(row));
+		if constexpr (POSITIONAL) {
 			bins_of_rows[i] = bin;
 		}
 	}
 }
 
-template <typename Bins>
-void RowBins::AddRows(const optional_idx position, const data_ptr_t rows[], const idx_t count) {
+template <class BINS>
+void RowBins::AddRows(typename BINS::Word words[], const optional_idx position, const data_ptr_t rows[],
+                      const idx_t count) {
 	const auto at_position = positional && position.IsValid();
 	D_ASSERT(!at_position || position.GetIndex() + count <= row_bins_capacity);
 	const auto bins_of_rows = at_position ? row_bins.get() + position.GetIndex() : nullptr;
 	static constexpr auto HIGHEST = NumericLimits<int64_t>::Maximum();
-	irs::Resolve(at_position, [&]<bool Positional> IRS_FORCE_INLINE {
-		if constexpr (Bins::ADDS) {
+	irs::Resolve(at_position, [&]<bool POSITIONAL> IRS_FORCE_INLINE {
+		if constexpr (BINS::ADDS) {
 			pruning.ResolveAdded(pruning.nulls_first ? HIGHEST : 0, [&](const auto amount_of) IRS_FORCE_INLINE {
 				const auto shift = std::remove_cvref_t<decltype(amount_of)>::COUNTS ? 0 : amount_shift;
 				const auto round_up = (uint64_t(1) << shift) - 1;
-				AddRows<Bins, Positional>(bins_of_rows, rows, count, [&](const data_ptr_t row) IRS_FORCE_INLINE {
+				AddRows<BINS, POSITIONAL>(words, bins_of_rows, rows, count, [&](const data_ptr_t row) IRS_FORCE_INLINE {
 					return (uint64_t(amount_of(row)) + round_up) >> shift;
 				});
 			});
 		} else {
 			pruning.ResolveExtreme(pruning.KeptUnset(), [&](const auto amount_of) IRS_FORCE_INLINE {
 				const auto lowest = lowest_key;
-				AddRows<Bins, Positional>(bins_of_rows, rows, count, [&](const data_ptr_t row) IRS_FORCE_INLINE {
+				AddRows<BINS, POSITIONAL>(words, bins_of_rows, rows, count, [&](const data_ptr_t row) IRS_FORCE_INLINE {
 					return ExtremeLoad(amount_of(row), lowest);
 				});
 			});
@@ -626,7 +545,13 @@ void RowBins::AddRows(const optional_idx position, const data_ptr_t rows[], cons
 }
 
 void RowBins::Add(const optional_idx position, const data_ptr_t rows[], const idx_t count) {
-	ResolveBins([&]<typename Bins> { AddRows<Bins>(position, rows, count); });
+	if (packed) {
+		AddRows<PackedBins>(packed_words.data(), position, rows, count);
+	} else if (pruning.value.Adds()) {
+		AddRows<WideBins>(wide_words.data(), position, rows, count);
+	} else {
+		AddRows<ExtremeBins>(wide_words.data(), position, rows, count);
+	}
 }
 
 void RowBins::Add(TupleDataCollection &collection, const bool at_positions) {
@@ -643,31 +568,82 @@ void RowBins::Add(TupleDataCollection &collection, const bool at_positions) {
 	} while (iterator.Next());
 }
 
-template <typename Bins>
-idx_t RowBins::KeepRows(const optional_idx position, const data_ptr_t rows[], const idx_t count, validity_t kept[],
-                        validity_t dropped[]) const {
-	const auto words = Words<Bins>();
-	const auto loads = MergedLoads(Bins::MAXIMUM);
+template <class LOADS, class LOAD>
+static idx_t MarkRows(const LOADS &loads, const idx_t count, validity_t kept[], validity_t dropped[], LOAD &&load_of) {
+	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+	idx_t kept_count = 0;
+	for (idx_t begin = 0; begin < count; begin += BITS) {
+		const auto rows = MinValue(BITS, count - begin);
+		validity_t lower = 0;
+		validity_t higher = 0;
+		for (idx_t i = 0; i < rows; i++) {
+			const uint64_t load = load_of(begin + i);
+			lower |= validity_t(load < loads.low) << i;
+			higher |= validity_t(load >= loads.high) << i;
+		}
+		const auto word = begin / BITS;
+		kept[word] = ~(lower | higher) & (~validity_t(0) >> (BITS - rows));
+		dropped[word] = loads.drops_lower ? lower : 0;
+		kept_count += UnsafeNumericCast<idx_t>(std::popcount(kept[word]));
+	}
+	return kept_count;
+}
+
+template <class LOADS>
+static idx_t MarkRows(const LOADS &loads, const uint32_t words[], const uint32_t bins_of_rows[], const idx_t count,
+                      validity_t kept[], validity_t dropped[]) {
+	using irs::simd::U32x8;
+	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+	static constexpr idx_t LANES = irs::simd::kLanes<U32x8>;
+	const auto low = uint32_t(loads.low);
+	const auto highest = uint32_t(MinValue<uint64_t>(loads.high - 1, WideBins::MAXIMUM));
+	const auto full = count / BITS * BITS;
+	idx_t kept_count = 0;
+	for (idx_t begin = 0; begin < full; begin += BITS) {
+		validity_t lower = 0;
+		validity_t higher = 0;
+		for (idx_t i = 0; i < BITS; i += LANES) {
+			const auto bins = irs::simd::Load<irs::simd::I32x8>(bins_of_rows + begin + i);
+			const auto row_loads = irs::simd::Gather(words, bins);
+			lower |= validity_t(irs::simd::MoveMask(row_loads < low)) << i;
+			higher |= validity_t(irs::simd::MoveMask(row_loads > highest)) << i;
+		}
+		const auto word = begin / BITS;
+		kept[word] = ~(lower | higher);
+		dropped[word] = loads.drops_lower ? lower : 0;
+		kept_count += UnsafeNumericCast<idx_t>(std::popcount(kept[word]));
+	}
+	return kept_count + MarkRows(loads, count - full, kept + full / BITS, dropped + full / BITS,
+	                             [&](const idx_t i) IRS_FORCE_INLINE { return words[bins_of_rows[full + i]]; });
+}
+
+template <class BINS>
+idx_t RowBins::KeepRows(const typename BINS::Word words[], const optional_idx position, const data_ptr_t rows[],
+                        const idx_t count, validity_t kept[], validity_t dropped[]) const {
+	const auto loads = MergedLoads(BINS::MAXIMUM);
 	if (positional && position.IsValid()) {
 		D_ASSERT(position.GetIndex() + count <= row_bins_capacity);
 		const auto bins_of_rows = row_bins.get() + position.GetIndex();
-		if constexpr (!std::is_same_v<Bins, PackedBins>) {
+		if constexpr (std::is_same_v<BINS, WideBins>) {
 			return MarkRows(loads, words, bins_of_rows, count, kept, dropped);
 		} else {
 			return MarkRows(loads, count, kept, dropped,
-			                [&](const idx_t i) IRS_FORCE_INLINE { return Bins::Get(words, bins_of_rows[i]); });
+			                [&](const idx_t i) IRS_FORCE_INLINE { return BINS::Get(words, bins_of_rows[i]); });
 		}
 	}
 	const auto mask = (hash_t(1) << bits) - 1;
 	const auto offset = hash_offset;
 	return MarkRows(loads, count, kept, dropped, [&](const idx_t i) IRS_FORCE_INLINE {
-		return Bins::Get(words, uint32_t(Load<hash_t>(rows[i] + offset) & mask));
+		return BINS::Get(words, uint32_t(Load<hash_t>(rows[i] + offset) & mask));
 	});
 }
 
 idx_t RowBins::Keep(const optional_idx position, const data_ptr_t rows[], const idx_t count, validity_t kept[],
                     validity_t dropped[]) const {
-	return ResolveBins([&]<typename Bins> { return KeepRows<Bins>(position, rows, count, kept, dropped); });
+	if (packed) {
+		return KeepRows<PackedBins>(packed_words.data(), position, rows, count, kept, dropped);
+	}
+	return KeepRows<WideBins>(wide_words.data(), position, rows, count, kept, dropped);
 }
 
 } // namespace duckdb

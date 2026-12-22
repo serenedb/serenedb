@@ -17,7 +17,6 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/dispatch.hpp"
 
 #include <atomic>
 #include <optional>
@@ -32,7 +31,7 @@ using ExtremeTypes = KeyTypeAxis<PhysicalType::BOOL, PhysicalType::INT8, Physica
 using SignedTypes = KeyTypeAxis<PhysicalType::INT8, PhysicalType::INT16, PhysicalType::INT32, PhysicalType::INT64,
                                 PhysicalType::INT128>;
 
-template <typename T>
+template <class T>
 IRS_FORCE_INLINE int64_t PrunedKey(const T value) {
 	if constexpr (std::is_same_v<T, hugeint_t>) {
 		const auto low = hugeint_t(NumericLimits<int64_t>::Minimum());
@@ -51,8 +50,6 @@ IRS_FORCE_INLINE int64_t PrunedKey(const T value) {
 	}
 }
 
-enum class AddedAmount : uint8_t { COUNT, SUM, WIDE_SUM };
-
 struct PrunedValue {
 	PrunedAmount amount;
 	PhysicalType type;
@@ -61,12 +58,6 @@ struct PrunedValue {
 
 	bool Adds() const {
 		return amount == PrunedAmount::COUNT || amount == PrunedAmount::SUM;
-	}
-	AddedAmount Added() const {
-		if (amount == PrunedAmount::COUNT) {
-			return AddedAmount::COUNT;
-		}
-		return type == PhysicalType::INT128 ? AddedAmount::WIDE_SUM : AddedAmount::SUM;
 	}
 	bool Ranks(const OrderType order) const {
 		return (order == OrderType::ASCENDING) == (amount == PrunedAmount::MINIMUM);
@@ -77,7 +68,7 @@ private:
 	std::optional<int64_t> Key(const Value &value) const;
 };
 
-template <typename T, bool OPTIONAL>
+template <class T, bool OPTIONAL>
 struct AmountOf {
 	static constexpr bool COUNTS = !OPTIONAL;
 
@@ -99,23 +90,25 @@ class GroupPruning {
 public:
 	GroupPruning(PrunedValue value_p, idx_t state_offset_p, idx_t limit_p, int64_t minimum_p, bool strict_p,
 	             bool nulls_first_p, optional_idx sign_column_p, PhysicalType sign_type_p)
-	    : value(value_p), strict(strict_p), nulls_first(nulls_first_p), sign_type(sign_type_p),
-	      state_offset(state_offset_p), limit(limit_p), minimum(minimum_p), sign_column(sign_column_p),
-	      floor(minimum_p) {
+	    : value(value_p), strict(strict_p), nulls_first(nulls_first_p), state_offset(state_offset_p), limit(limit_p),
+	      minimum(minimum_p), sign_column(sign_column_p), sign_type(sign_type_p), floor(minimum_p) {
 	}
 
 	int64_t KeptUnset() const {
 		return nulls_first ? NumericLimits<int64_t>::Maximum() : NumericLimits<int64_t>::Minimum();
 	}
-	template <typename F>
+	template <class F>
 	void ResolveAdded(const int64_t unset, F &&f) const {
 		D_ASSERT(value.Adds());
-		irs::Resolve(value.Added(), [&]<AddedAmount ADDED> IRS_FORCE_INLINE {
-			using T = std::conditional_t<ADDED == AddedAmount::WIDE_SUM, hugeint_t, int64_t>;
-			f(AmountOf<T, ADDED != AddedAmount::COUNT> {state_offset, unset, 0});
-		});
+		if (value.amount == PrunedAmount::COUNT) {
+			f(AmountOf<int64_t, false> {state_offset, unset, 0});
+		} else if (value.type == PhysicalType::INT128) {
+			f(AmountOf<hugeint_t, true> {state_offset, unset, 0});
+		} else {
+			f(AmountOf<int64_t, true> {state_offset, unset, 0});
+		}
 	}
-	template <typename F>
+	template <class F>
 	void ResolveExtreme(const int64_t unset, F &&f) const {
 		D_ASSERT(!value.Adds());
 		const int64_t flip = value.amount == PrunedAmount::MINIMUM ? -1 : 0;
@@ -123,15 +116,13 @@ public:
 			f(AmountOf<T, true> {state_offset, unset, flip});
 		});
 	}
-	template <typename F>
+	template <class F>
 	void Resolve(const int64_t unset, F &&f) const {
-		irs::Resolve(value.Adds(), [&]<bool ADDS> IRS_FORCE_INLINE {
-			if constexpr (ADDS) {
-				ResolveAdded(unset, f);
-			} else {
-				ResolveExtreme(unset, f);
-			}
-		});
+		if (value.Adds()) {
+			ResolveAdded(unset, f);
+		} else {
+			ResolveExtreme(unset, f);
+		}
 	}
 	void ReadAmounts(const data_ptr_t rows[], idx_t count, int64_t amounts[], int64_t unset) const;
 	int64_t NthLargest(int64_t amounts[], idx_t count) const;
@@ -165,7 +156,6 @@ public:
 	const PrunedValue value;
 	const bool strict;
 	const bool nulls_first;
-	const PhysicalType sign_type;
 	const idx_t state_offset;
 	const idx_t limit;
 
@@ -174,6 +164,7 @@ private:
 
 	const int64_t minimum;
 	const optional_idx sign_column;
+	const PhysicalType sign_type;
 	std::atomic<int64_t> floor;
 	std::atomic<double> sampled_amount {0};
 	std::atomic<idx_t> sampled_rows {0};
@@ -289,7 +280,6 @@ public:
 	           validity_t dropped[]) const;
 
 private:
-	enum class Kind : uint8_t { WIDE, EXTREME, PACKED };
 	enum class Round : uint8_t { ALL, HEAVIEST, REST };
 	struct Loads {
 		uint64_t low;
@@ -300,17 +290,14 @@ private:
 	bool Prunes(idx_t row_count, double mean_amount, double group_rows, bool may_pack);
 	uint64_t Threshold() const;
 	Loads MergedLoads(uint32_t maximum) const;
-	template <typename F>
-	decltype(auto) ResolveBins(F &&f) const;
-	template <typename Bins>
-	auto Words(this auto &self);
-	template <typename Bins, bool Positional, typename Amount>
-	void AddRows(uint32_t bins_of_rows[], const data_ptr_t rows[], idx_t count, Amount &&amount_of);
-	template <typename Bins>
-	void AddRows(optional_idx position, const data_ptr_t rows[], idx_t count);
-	template <typename Bins>
-	idx_t KeepRows(optional_idx position, const data_ptr_t rows[], idx_t count, validity_t kept[],
-	               validity_t dropped[]) const;
+	template <class BINS, bool POSITIONAL, class AMOUNT>
+	void AddRows(typename BINS::Word words[], uint32_t bins_of_rows[], const data_ptr_t rows[], idx_t count,
+	             AMOUNT &&amount_of);
+	template <class BINS>
+	void AddRows(typename BINS::Word words[], optional_idx position, const data_ptr_t rows[], idx_t count);
+	template <class BINS>
+	idx_t KeepRows(const typename BINS::Word words[], optional_idx position, const data_ptr_t rows[], idx_t count,
+	               validity_t kept[], validity_t dropped[]) const;
 
 	GroupPruning &pruning;
 	const idx_t hash_offset;

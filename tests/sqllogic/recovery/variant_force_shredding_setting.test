@@ -1,3 +1,5 @@
+control substitution on
+
 query
 SELECT current_setting('debug_force_variant_shredding') AS shredding
 ----
@@ -36,6 +38,13 @@ SELECT current_setting('debug_force_variant_shredding') AS shredding
 ----
 shredding
 STRUCT(a INTEGER, b VARCHAR[])
+
+foreach type BOOLEAN TINYINT SMALLINT INTEGER BIGINT HUGEINT UTINYINT USMALLINT UINTEGER UBIGINT UHUGEINT FLOAT DOUBLE DECIMAL(18,3) DATE TIME TIMETZ TIME_NS TIMESTAMP TIMESTAMP_S TIMESTAMP_MS TIMESTAMP_NS TIMESTAMPTZ TIMESTAMPTZ_NS INTERVAL VARCHAR BYTEA UUID BIGNUM BIT GEOMETRY
+
+statement ok
+SET debug_force_variant_shredding = '${type}'
+
+endloop
 
 statement ok
 SET debug_force_variant_shredding = ''

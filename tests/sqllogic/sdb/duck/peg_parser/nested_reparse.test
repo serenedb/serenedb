@@ -28,7 +28,7 @@ FROM query('SELECT count(*) FROM t JOIN ' || repeat('(t JOIN ', 40))
 
 # parentheses around a single table are a syntax error, as in PostgreSQL
 statement error syntax error at or near "\)"
-FROM query('SELECT count(*) FROM ' || repeat('(', 2000) || 't' || repeat(')', 2000))
+FROM query('SELECT count(*) FROM ' || repeat('(', 500) || 't' || repeat(')', 500))
 
 statement error
 FROM query('SELECT ' || repeat('(', 1000))

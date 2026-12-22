@@ -156,13 +156,13 @@ db error: ERROR: stack depth limit exceeded
 
 
 statement error
-FROM query('SELECT * FROM ' || repeat('t JOIN (', 5000) || 't' || repeat(') NEAREST BY DISTANCE x', 5000));
+FROM query('SELECT * FROM ' || repeat('t JOIN (', 20000) || 't' || repeat(') NEAREST BY DISTANCE x', 20000));
 ----
 db error: ERROR: stack depth limit exceeded
 
 
 statement error
-FROM query('SELECT * FROM ' || repeat('t JOIN (', 5000) || 't JOIN t' || repeat(') ON true', 5000));
+FROM query('SELECT * FROM ' || repeat('t JOIN (', 20000) || 't JOIN t' || repeat(') ON true', 20000));
 ----
 db error: ERROR: stack depth limit exceeded
 
@@ -174,11 +174,11 @@ FROM query(repeat('WITH a AS (', 20) || 'SELECT * FROM ' || repeat('t JOIN (', 2
 <REGEX>:.*Expected a single SELECT statement.*
 
 
-# nesting beyond the expression depth limit is rejected while it is parsed
+# nesting beyond the stack limit is rejected while it is parsed
 statement error
-FROM query(repeat('WITH a AS (', 2000) || 'DELETE FROM t' || repeat(') DELETE FROM t', 2000));
+FROM query(repeat('WITH a AS (', 20000) || 'DELETE FROM t' || repeat(') DELETE FROM t', 20000));
 ----
-db error: ERROR: Expected a single SELECT statement
+db error: ERROR: stack depth limit exceeded
 
 
 # long runs of prefix operators

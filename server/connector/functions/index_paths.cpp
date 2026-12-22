@@ -116,9 +116,7 @@ RootColumn RootColumnOf(duckdb::ClientContext& context,
   const auto key = absl::c_find_if(
     config.keys, [&](const auto& entry) { return entry.field_id == root; });
   const auto slot = static_cast<size_t>(key - config.keys.begin());
-  if (slot >= index.parsed_expressions.size()) {
-    return {};
-  }
+  SDB_ASSERT(slot < index.parsed_expressions.size());
   return {.name = duckdb::Value{index.parsed_expressions[slot]->GetName()},
           .readable = readable};
 }

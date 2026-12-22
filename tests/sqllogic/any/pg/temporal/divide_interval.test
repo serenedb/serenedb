@@ -1,0 +1,36 @@
+# interval / number divides each field, without the rounding of a multiplication by 1 / number.
+
+query
+SELECT INTERVAL '49 months' / 49 AS months, INTERVAL '98 days' / 98 AS days, INTERVAL '147 microseconds' / 98 AS micros;
+----
+months	days	micros
+1 mon	1 day	00:00:00.000002
+
+
+query
+SELECT DATE '2024-01-31' + INTERVAL '49 months' / 49 AS d;
+----
+d
+2024-02-29 00:00:00
+
+
+query
+SELECT count(*) AS wrong FROM generate_series(1, 2000) AS t(n)
+WHERE n * INTERVAL '1 month' / n <> INTERVAL '1 month' OR n * INTERVAL '1 day' / n <> INTERVAL '1 day'
+  OR n * INTERVAL '1 microsecond' / n <> INTERVAL '1 microsecond';
+----
+wrong
+0
+
+
+query
+SELECT INTERVAL '1 month 1 day 1 hour' / 2 AS half, INTERVAL '-1 month' / 4 AS negative, INTERVAL '3 days' / 0.5 AS fraction, INTERVAL '1 day' / -2 AS by_negative;
+----
+half	negative	fraction	by_negative
+15 days 12:30:00	-7 days -12:00:00	6 days	-12:00:00
+
+
+statement error
+SELECT INTERVAL '2000000000 days' / 0.1;
+----
+<REGEX>:.*(out of range|Overflow).*

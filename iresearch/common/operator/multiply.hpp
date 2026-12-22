@@ -60,6 +60,7 @@ inline bool TryMultiplyOperator::Operation(uhugeint_t left, uhugeint_t right, uh
 
 template <>
 bool TryMultiplyOperator::Operation(interval_t left, double right, interval_t &result);
+bool TryDivideInterval(interval_t left, double right, interval_t &result);
 
 struct MultiplyOperatorOverflowCheck {
 	template <class TA, class TB, class TR>

@@ -979,12 +979,16 @@ static void CheckForeignKeyTypes(const ColumnList &pk_columns, const ColumnList 
 	}
 }
 
+static bool InSameSchema(const SchemaCatalogEntry &schema, const ForeignKeyConstraint &fk) {
+	return fk.info.schema.empty() || fk.info.schema == schema.name;
+}
+
 static EntryLookupInfo ReferencedTableLookup(SchemaCatalogEntry &schema, const ForeignKeyConstraint &fk) {
 	// Resolve the table reference in the same catalog/schema as the table being
 	// created, so FK references work for external catalogs (not just the default).
 	EntryLookupInfo table_lookup(CatalogType::TABLE_ENTRY, QualifiedName(fk.info.table));
 	QualifiedName fk_name;
-	if (fk.info.schema.empty() || fk.info.schema == schema.name) {
+	if (InSameSchema(schema, fk)) {
 		// a foreign key can only reference a table in the same (possibly nested) schema
 		fk_name = schema.GetQualifiedName(fk.info.table);
 	} else {
@@ -1013,6 +1017,7 @@ static void BindCreateTableConstraints(BoundCreateTableInfo &info, CatalogEntryR
                                        SchemaCatalogEntry &schema) {
 	auto &create_info = info.Base();
 	// If there is a foreign key constraint, resolve primary key column's index from primary key column's name
+	const IdentifierEquality same_name {schema.ParentCatalog().IsCaseSensitive()};
 	reference_set_t<SchemaCatalogEntry> fk_schemas;
 	for (idx_t i = 0; i < create_info.constraints.size(); i++) {
 		auto &cond = create_info.constraints[i];
@@ -1035,7 +1040,7 @@ static void BindCreateTableConstraints(BoundCreateTableInfo &info, CatalogEntryR
 		FindForeignKeyIndexes(create_info.columns, fk.fk_columns, fk.info.fk_keys);
 
 		// Resolve the self-reference.
-		if (create_info.GetTableName() == fk.info.table) {
+		if (InSameSchema(schema, fk) && same_name(create_info.GetTableName(), fk.info.table)) {
 			fk.info.type = ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE;
 			FindMatchingPrimaryKeyColumns(create_info.columns, create_info.constraints, fk);
 			FindForeignKeyIndexes(create_info.columns, fk.pk_columns, fk.info.pk_keys);

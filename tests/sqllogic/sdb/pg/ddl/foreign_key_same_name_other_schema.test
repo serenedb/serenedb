@@ -1,0 +1,57 @@
+statement ok
+CREATE SCHEMA fk_other;
+
+
+statement ok
+CREATE TABLE fk_other.fk_same (id INT PRIMARY KEY);
+
+
+statement error
+CREATE TABLE fk_same (id INT PRIMARY KEY, pid INT REFERENCES fk_other.fk_same (id));
+----
+db error: ERROR: Creating foreign keys across different schemas or catalogs is not supported
+
+
+statement ok
+CREATE TABLE fk_other.fk_self (id INT PRIMARY KEY, pid INT REFERENCES fk_other.fk_self (id));
+
+
+statement count 1
+INSERT INTO fk_other.fk_self VALUES (1, 1);
+
+
+statement ok
+CREATE TABLE fk_same (id INT PRIMARY KEY);
+
+
+statement count 1
+INSERT INTO fk_same VALUES (1);
+
+
+statement ok
+CREATE TABLE "Fk_Same" (id INT PRIMARY KEY, pid INT REFERENCES fk_same (id));
+
+
+statement count 1
+INSERT INTO "Fk_Same" VALUES (5, 1);
+
+
+statement error
+INSERT INTO "Fk_Same" VALUES (6, 6);
+----
+db error: ERROR: <slt:ignore>violates foreign key constraint<slt:ignore>
+
+
+query
+SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = '"Fk_Same"'::regclass AND contype = 'f';
+----
+def
+FOREIGN KEY (pid) REFERENCES fk_same(id)
+
+
+statement ok
+DROP TABLE "Fk_Same", fk_same;
+
+
+statement ok
+DROP SCHEMA fk_other CASCADE;

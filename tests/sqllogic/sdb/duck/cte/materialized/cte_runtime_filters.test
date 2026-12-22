@@ -9,7 +9,7 @@ statement ok
 SET disabled_optimizers='cte_filter_pusher,statistics_propagation,join_order,build_side_probe_side,compressed_materialization';
 
 statement ok
-SET max_execution_time=5000;
+SET statement_timeout=5000;
 
 statement ok
 CREATE TABLE probe AS SELECT i AS k,i%7 AS v FROM range(10000) t(i);

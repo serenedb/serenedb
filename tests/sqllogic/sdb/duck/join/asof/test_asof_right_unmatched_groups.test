@@ -7,7 +7,7 @@ control substitution on
 
 # a join that never schedules its last tasks does not return, so bound the queries
 statement ok
-SET max_execution_time = 5000 * ${SDB_SLOWDOWN};
+SET statement_timeout = 5000 * ${SDB_SLOWDOWN};
 
 statement ok
 CREATE TABLE build AS SELECT i * 2 + 3 AS t, i % 2 AS k, i AS w FROM range(5) r(i);

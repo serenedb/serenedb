@@ -32,7 +32,7 @@ CREATE TABLE c AS SELECT * FROM (VALUES (1),(2),(3)) t(k);
 
 # Bound CTE execution without timing the fixture loads.
 statement ok
-SET max_execution_time=10000;
+SET statement_timeout=10000;
 
 # Both consumers stream the same filtered input, including their overlapping key.
 query
@@ -97,13 +97,13 @@ SELECT (SELECT sum(length(payload)) FROM p JOIN b USING(k)),
 
 # Large source estimates also impose depth-first build ordering in release builds.
 statement ok
-SET max_execution_time=0;
+SET statement_timeout=0;
 
 statement ok
 CREATE TABLE large_facts AS SELECT i AS k FROM range(600000) t(i);
 
 statement ok
-SET max_execution_time=10000;
+SET statement_timeout=10000;
 
 query
 WITH p AS MATERIALIZED (SELECT * FROM large_facts)

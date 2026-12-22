@@ -223,7 +223,7 @@ class MaxSimTest : public ::testing::TestWithParam<MaxSimCase> {
   void ExpectExhaustive(uint32_t per_query,
                         const std::function<bool(irs::doc_id_t)>& admitted) {
     const auto& segment = _reader[0];
-    ASSERT_NE(nullptr, irs::ann::Entries(segment, kVec, kVec));
+    ASSERT_NE(nullptr, segment.Base().Reader().Entries(kVec));
     irs::ann::MaxSimCandidates candidates;
     const auto ends = Ends(per_query);
     candidates.Search(kDim, segment, {}, Options(), 1 << 20, _queries, ends);
@@ -258,7 +258,7 @@ class MaxSimTest : public ::testing::TestWithParam<MaxSimCase> {
 
 TEST_P(MaxSimTest, EntriesMapRowsAndListsBothWays) {
   const auto& segment = _reader[0];
-  const auto* entries = irs::ann::Entries(segment, kVec, kVec);
+  const auto* entries = segment.Base().Reader().Entries(kVec);
   ASSERT_NE(nullptr, entries);
   irs::detail::RawVectorReader reader{*segment.Column(kVec)->Child(),
                                       segment.Base().Reader(), kDim};
@@ -296,7 +296,7 @@ TEST_P(MaxSimTest, ExhaustiveBoundsAreTheExactScores) {
 
 TEST_P(MaxSimTest, DepthCountsEntriesBeforeExpandingSharedLists) {
   const auto& segment = _reader[0];
-  const auto* entries = irs::ann::Entries(segment, kVec, kVec);
+  const auto* entries = segment.Base().Reader().Entries(kVec);
   ASSERT_NE(nullptr, entries);
   irs::ann::MaxSimCandidates candidates;
   auto opts = Options();
@@ -335,7 +335,7 @@ TEST_P(MaxSimTest, RemovalsDropRows) {
 
 TEST_P(MaxSimTest, RescoreReadsEveryVectorOfTheRow) {
   const auto& segment = _reader[0];
-  const auto* entries = irs::ann::Entries(segment, kVec, kVec);
+  const auto* entries = segment.Base().Reader().Entries(kVec);
   ASSERT_NE(nullptr, entries);
   irs::detail::RawVectorReader reader{*segment.Column(kVec)->Child(),
                                       segment.Base().Reader(), kDim};

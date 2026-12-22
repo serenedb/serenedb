@@ -59,6 +59,8 @@ struct AnnJoinGlobalState final : duckdb::GlobalTableFunctionState {
   uint32_t batch_rows = 0;
   bool rescore = false;
   bool left_join = false;
+  std::vector<uint32_t> indexed_segments;
+  std::vector<uint32_t> exact_segments;
   std::vector<std::unique_ptr<duckdb::Expression>> outputs;
 
   duckdb::idx_t MaxThreads() const final { return scan.workers; }
@@ -163,6 +165,17 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> AnnJoinInitGlobal(
     state->options =
       &irs::utils::downCast<irs::ByVectorSimilarity>(*g.owned_filter).options();
   }
+  for (uint32_t seg = 0; seg < g.reader.size(); ++seg) {
+    const auto& segment = g.reader[seg];
+    if (segment.LiveDocs() == 0) {
+      continue;
+    }
+    if (!vs.exact && irs::ann::HasIndex(segment, vs.ann_id)) {
+      state->indexed_segments.push_back(seg);
+    } else {
+      state->exact_segments.push_back(seg);
+    }
+  }
   state->batch_rows = irs::ann::BatchRows(vs.dims);
   state->left_join = join.left_join;
   return state;
@@ -231,25 +244,6 @@ void SearchMaxSim(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
   }
 }
 
-void SearchApprox(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
-                  std::span<irs::ann::Collector> collectors) {
-  const auto reader = g.scan.reader;
-  const auto& vs = *g.scan.vector_scorer;
-  const irs::ann::QueryBatch batch{.vectors = l.vectors, .d = vs.dims};
-  for (uint32_t seg = 0; seg < reader.size(); ++seg) {
-    const auto& segment = reader[seg];
-    if (vs.maxsim) {
-      SearchMaxSim(g, l, segment, seg);
-      continue;
-    }
-    irs::ann::SearchBatch(segment, {}, *g.options, batch, g.options->nprobe,
-                          collectors);
-    for (uint32_t q = 0; q < l.rows.size(); ++q) {
-      Drain(l, q, seg);
-    }
-  }
-}
-
 std::span<const float> QueryOf(const AnnJoinGlobalState& g,
                                const AnnJoinLocalState& l, uint32_t query) {
   const size_t d = g.scan.vector_scorer->dims;
@@ -261,28 +255,38 @@ std::span<const float> QueryOf(const AnnJoinGlobalState& g,
 }
 
 void SearchExactly(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
-                   uint32_t query) {
-  const auto reader = g.scan.reader;
+                   uint32_t seg, uint32_t query) {
   const auto& vs = *g.scan.vector_scorer;
-  const auto vectors = QueryOf(g, l, query);
-  const auto where = g.scan.ClaimedWhere();
+  const auto prepared = irs::PrepareExactVectors(
+    g.scan.reader[seg], {}, vs.field_id, QueryOf(g, l, query), vs.ann_id,
+    vs.metric, g.scan.ClaimedWhere(), nullptr, false, vs.EffectiveRadius(),
+    false, irs::kNoBoost, vs.maxsim);
   const irs::VectorSimilarityScorer scorer;
   auto& collector = l.top.collectors[query];
-  for (uint32_t seg = 0; seg < reader.size(); ++seg) {
-    const auto& segment = reader[seg];
-    if (segment.LiveDocs() == 0) {
-      continue;
+  l.score_fetcher.Clear();
+  auto root = irs::ann::MakeRoot(
+    *prepared,
+    {.scorer = scorer, .fetcher = l.score_fetcher, .k = collector.K()});
+  EnsurePlanned(static_cast<bool>(root));
+  root->Run(collector);
+  Drain(l, query, seg);
+}
+
+void SearchIndexed(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
+                   std::span<irs::ann::Collector> collectors) {
+  const auto& vs = *g.scan.vector_scorer;
+  const irs::ann::QueryBatch batch{.vectors = l.vectors, .d = vs.dims};
+  for (const auto seg : g.indexed_segments) {
+    const auto& segment = g.scan.reader[seg];
+    if (vs.maxsim) {
+      SearchMaxSim(g, l, segment, seg);
+    } else {
+      irs::ann::SearchBatch(segment, {}, *g.options, batch, g.options->nprobe,
+                            collectors);
+      for (uint32_t q = 0; q < collectors.size(); ++q) {
+        Drain(l, q, seg);
+      }
     }
-    const auto prepared = irs::PrepareExactVectors(
-      segment, {}, vs.field_id, vectors, vs.ann_id, vs.metric, where, nullptr,
-      false, vs.EffectiveRadius(), false, irs::kNoBoost, vs.maxsim);
-    l.score_fetcher.Clear();
-    auto root = irs::ann::MakeRoot(
-      *prepared,
-      {.scorer = scorer, .fetcher = l.score_fetcher, .k = collector.K()});
-    EnsurePlanned(static_cast<bool>(root));
-    root->Run(collector);
-    Drain(l, query, seg);
   }
 }
 
@@ -486,23 +490,26 @@ void SearchRows(duckdb::ClientContext& ctx, AnnJoinGlobalState& g,
   for (auto& pool : l.pools) {
     pool.clear();
   }
-  if (!g.options) {
-    for (uint32_t q = 0; q < count; ++q) {
-      SearchExactly(g, l, q);
-    }
-  } else {
-    SearchApprox(g, l, collectors);
+  if (!g.indexed_segments.empty()) {
+    SearchIndexed(g, l, collectors);
     if (g.rescore) {
       Rescore(g, l);
     }
   }
   const auto want = std::min<uint64_t>(g.k, g.scan.view.version->LiveDocs());
   for (uint32_t q = 0; q < count; ++q) {
+    for (const auto seg : g.exact_segments) {
+      SearchExactly(g, l, seg, q);
+    }
     KeepTop(l.pools[q], g.k, g.scan.score_static_floor);
-    if (g.options && l.pools[q].size() < want) {
+    if (!g.indexed_segments.empty() && l.pools[q].size() < want) {
       l.pools[q].clear();
       l.top.floors[q].Reset(g.scan.score_static_floor);
-      SearchExactly(g, l, q);
+      for (uint32_t seg = 0; seg < g.scan.reader.size(); ++seg) {
+        if (g.scan.reader[seg].LiveDocs() != 0) {
+          SearchExactly(g, l, seg, q);
+        }
+      }
       KeepTop(l.pools[q], g.k, g.scan.score_static_floor);
     }
   }

@@ -117,6 +117,14 @@ void SegmentReader::AddColumn(std::unique_ptr<const ColumnReader> column) {
   const bool ok = _by_id.try_emplace(added->Id(), std::move(column)).second;
   SDB_ENSURE(ok, "columns: duplicate column field_id ", added->Id());
   _columns.push_back(added);
+#ifndef IRESEARCH_NO_VECTOR
+  const auto& type = added->Type();
+  if (type.id() == duckdb::LogicalTypeId::LIST &&
+      duckdb::ListType::GetChildType(type).id() ==
+        duckdb::LogicalTypeId::ARRAY) {
+    _entries.try_emplace(added->Id());
+  }
+#endif
 }
 
 const ColumnReader* SegmentReader::Column(field_id id) const noexcept {
@@ -181,13 +189,11 @@ void SegmentReader::Adopt(IndexInputs inputs, HnswBases& hnsw,
     missing();
     _hnsw.emplace(id, std::make_unique<HnswIndex>(std::move(entry), id, hnsw,
                                                   *_index_file));
-    _entries.try_emplace(id);
   }
   for (const auto& [id, ivf] : meta.ivf) {
     missing();
     _centroids.emplace(id,
                        std::make_unique<CentroidsTree>(ivf, id, *_index_file));
-    _entries.try_emplace(id);
   }
 #else
   SDB_ASSERT(meta.hnsw.empty() && meta.ivf.empty());
@@ -272,16 +278,15 @@ const CentroidsTree* SegmentReader::Centroids(
 }
 
 #ifndef IRESEARCH_NO_VECTOR
-const AnnEntries* SegmentReader::Entries(field_id ann,
-                                         const ColumnReader& list) const {
-  const auto it = _entries.find(ann);
-  if (it == _entries.end() || list.Type().id() != duckdb::LogicalTypeId::LIST) {
+const AnnEntries* SegmentReader::Entries(field_id column) const {
+  const auto it = _entries.find(column);
+  if (it == _entries.end()) {
     return nullptr;
   }
   return it->second
     .Get([&] {
       ReadContext ctx{*this};
-      return std::make_unique<const AnnEntries>(list, ctx);
+      return std::make_unique<const AnnEntries>(*Column(column), ctx);
     })
     .get();
 }

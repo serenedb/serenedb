@@ -99,7 +99,7 @@ class SegmentReader final {
   const HnswIndex* Hnsw(field_id field) const noexcept;
   const CentroidsTree* Centroids(field_id field) const noexcept;
 #ifndef IRESEARCH_NO_VECTOR
-  const AnnEntries* Entries(field_id ann, const ColumnReader& list) const;
+  const AnnEntries* Entries(field_id column) const;
 #endif
   const PostingsReader& Postings() const noexcept { return _postings; }
   const SegmentNorms& Norms() const noexcept { return _norms; }

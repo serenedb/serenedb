@@ -23,7 +23,6 @@
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/index/segment_reader.hpp"
-#include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/search/queries/vector_exact_query.hpp"
@@ -37,18 +36,21 @@ QueryBuilder::ptr PrepareExactVectors(
   const std::shared_ptr<const Filter>& index_part, bool has_column_part,
   float radius, bool inclusive, score_t boost, bool maxsim) {
   const auto* column = segment.Column(column_id);
-  if (!column || !column->Child() || column->RowCount() == 0) {
+  if (!column || column->RowCount() == 0) {
     return QueryBuilder::Empty();
   }
   const AnnEntries* entries = nullptr;
   if (maxsim) {
-    entries = ann::Entries(segment, ann_id, column_id);
-    column = column->Child();
-    if (!entries || !column->Child() || column->ArraySize() == 0 ||
+    entries = segment.Base().Reader().Entries(column_id);
+    if (!entries) {
+      return QueryBuilder::Empty();
+    }
+    column = &entries->Vectors();
+    if (!column->Child() || column->ArraySize() == 0 ||
         query.size() % column->ArraySize() != 0) {
       return QueryBuilder::Empty();
     }
-  } else if (column->ArraySize() != query.size()) {
+  } else if (!column->Child() || column->ArraySize() != query.size()) {
     return QueryBuilder::Empty();
   }
   QueryBuilder::ptr inner;

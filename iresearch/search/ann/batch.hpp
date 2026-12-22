@@ -28,27 +28,20 @@
 #include "iresearch/formats/ann_entries.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/ann/collector.hpp"
-#include "iresearch/search/detail/lazy_bitset.hpp"
+#include "iresearch/search/detail/bitset_storage.hpp"
 #include "iresearch/search/detail/vector_filter_options.hpp"
 
 namespace irs::ann {
 
 struct TokenRows {
   const AnnEntries& entries;
-  detail::LazyBitset* admitted;
-
-  bool Matches(uint32_t token) const {
-    if (!admitted) {
-      return true;
-    }
-    for (const auto doc : entries.RowsOf(token)) {
-      if (admitted->Contains(doc)) {
-        return true;
-      }
-    }
-    return false;
-  }
+  const uint64_t* admitted;
 };
+
+inline bool Admitted(const uint64_t* words, uint32_t id) noexcept {
+  constexpr auto kBits = detail::BitsetStorage::kBits;
+  return CheckBit(words[id / kBits], id % kBits);
+}
 
 struct QueryBatch {
   std::span<const float> vectors;
@@ -76,8 +69,9 @@ uint32_t BatchRows(uint32_t d) noexcept;
 void NormalizeQuery(std::span<const float> query,
                     std::span<float> out) noexcept;
 
-const AnnEntries* Entries(const SegmentView& segment, field_id ann,
-                          field_id column);
+inline bool HasIndex(const SegmentView& segment, field_id ann) {
+  return segment.Hnsw(ann) || segment.Centroids(ann);
+}
 
 void SearchBatch(const SegmentView& segment, const PrepareContext& ctx,
                  const VectorFilterOptions& opts, const QueryBatch& batch,

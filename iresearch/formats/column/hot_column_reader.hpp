@@ -81,6 +81,7 @@ class HotColumnReader final : public ColumnReader {
                   std::vector<std::unique_ptr<ColumnReader>> children);
 
   size_t Bytes() const noexcept;
+  std::span<const WriteChunk> Chunks() const noexcept { return _chunks; }
 
   bool FetchPoint(PointReader& reader, uint64_t row, duckdb::Vector& out,
                   duckdb::idx_t out_offset) const final;

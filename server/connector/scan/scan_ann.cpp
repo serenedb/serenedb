@@ -56,12 +56,12 @@ irs::detail::RawVectorReader* VectorScanLocalState::Rescorer(
       }
       return reader.get();
     }
-    const auto* entries = irs::ann::Entries(sub, vs.ann_id, vs.field_id);
+    const auto* entries = sub.Base().Reader().Entries(vs.field_id);
     if (!entries) {
       return nullptr;
     }
     reader = std::make_unique<irs::detail::RawVectorReader>(
-      *column->Child(), sub.Base().Reader(), vs.dims);
+      entries->Vectors(), sub.Base().Reader(), vs.dims);
     reader->SetMaxSim(vs.query_vector, *entries);
   }
   return reader.get();
@@ -185,13 +185,16 @@ void FlushSegment(ScanGlobalState& g, AnnLocalState& l) {
     for (auto& hit : pool) {
       hit.segment_idx = l.pool_seg;
     }
+    const bool rescore =
+      g.ann.rescore &&
+      irs::ann::HasIndex(g.reader[l.pool_seg], g.vector_scorer->ann_id);
     if (g.has_lookup_filter) {
       const auto ranked = absl::c_partition(
         pool, [floor = l.segment_floor->Load()](const irs::ScoreDoc& hit) {
           return hit.score >= floor;
         });
       pool = pool.first(static_cast<size_t>(ranked - pool.begin()));
-      if (g.ann.rescore && !pool.empty()) {
+      if (rescore && !pool.empty()) {
         SortByAddress(pool);
         RescoreUnit(g, l, pool);
       }
@@ -201,7 +204,7 @@ void FlushSegment(ScanGlobalState& g, AnnLocalState& l) {
         }
       }
       l.segment_floor->Reset(g.score_static_floor);
-    } else if (g.ann.rescore) {
+    } else if (rescore) {
       absl::c_copy_if(pool, std::back_inserter(l.pending),
                       [bar = RescoreBar(g.ann)](const irs::ScoreDoc& hit) {
                         return hit.score >= bar;
@@ -237,7 +240,9 @@ void CollectMaxSim(ScanGlobalState& g, AnnLocalState& l) {
 
 void CollectUnit(ScanGlobalState& g, AnnLocalState& l) {
   const auto& unit = l.unit;
-  const bool maxsim = g.vector_scorer->maxsim && !g.vector_scorer->exact;
+  const auto& vs = *g.vector_scorer;
+  const bool maxsim =
+    vs.maxsim && !vs.exact && irs::ann::HasIndex(g.reader[unit.seg], vs.ann_id);
   if (l.pool_seg != unit.seg) {
     if (l.pool_seg != std::numeric_limits<uint32_t>::max()) {
       FlushSegment(g, l);

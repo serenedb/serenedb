@@ -33,7 +33,6 @@
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/ann/ivf_scan.hpp"
-#include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/score_filter.hpp"
 #include "iresearch/search/detail/vector_filter_util.hpp"
@@ -43,21 +42,10 @@
 #include "iresearch/utils/dispatch.hpp"
 
 namespace irs::ann {
-namespace {
-
-bool Admitted(const uint64_t* admitted, doc_id_t doc) noexcept {
-  return CheckBit(admitted[doc / detail::LazyBitset::kBits],
-                  doc % detail::LazyBitset::kBits);
-}
-
-}  // namespace
 
 IvfQueryScan::IvfQueryScan(std::unique_ptr<QuantizerReader> reader,
-                           score_t boost, float width, const TokenRows* tokens)
-  : _reader{std::move(reader)},
-    _tokens{tokens && tokens->admitted ? tokens : nullptr},
-    _boost{boost},
-    _width{width} {}
+                           score_t boost, float width)
+  : _reader{std::move(reader)}, _boost{boost}, _width{width} {}
 
 void IvfQueryScan::Score(const irs::detail::ScoreArgs& args,
                          const SegmentView& segment,
@@ -82,7 +70,7 @@ void IvfQueryScan::Collect(Collector& collector, std::span<const doc_id_t> docs,
                            const score_t* errors, score_t floor) {
   const auto n = static_cast<uint32_t>(docs.size());
   uint32_t kept = 0;
-  if (!admitted && !_tokens) {
+  if (!admitted) {
     kept = Resolve(errors != nullptr, [&]<bool Errors>() IRS_FORCE_INLINE {
       return irs::detail::FilterSpread<Errors>(docs.data(), scores, errors,
                                                _width, floor, n, _docs.data(),
@@ -91,9 +79,7 @@ void IvfQueryScan::Collect(Collector& collector, std::span<const doc_id_t> docs,
   } else {
     for (uint32_t i = 0; i < n; ++i) {
       const auto spread = errors ? _width * errors[i] : 0.f;
-      if (scores[i] + spread < floor ||
-          !(_tokens ? _tokens->Matches(docs[i])
-                    : Admitted(admitted, docs[i]))) {
+      if (scores[i] + spread < floor || !Admitted(admitted, docs[i])) {
         continue;
       }
       _docs[kept] = docs[i];
@@ -243,7 +229,7 @@ void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
   for (uint32_t q = 0; q < batch.Size(); ++q) {
     scans.emplace_back(
       MakeQuantizerReader(stats->MakeCodebook(queries.Query(q))), ctx.boost,
-      opts.rescore_width, batch.tokens);
+      opts.rescore_width);
   }
   const bool centroids = QuantizerNeedsCentroid(opts.quant);
 

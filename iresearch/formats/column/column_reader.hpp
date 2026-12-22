@@ -516,6 +516,9 @@ class ColumnReader {
 
 const ColumnReader& ListEndsColumn(const ColumnReader& list);
 
+duckdb::idx_t ScanListEnds(const ColumnReader& list, ColumnReader::ScanState& s,
+                           duckdb::Vector& ends, duckdb::idx_t count);
+
 duckdb::idx_t ScanListCodes(const ColumnReader& list,
                             ColumnReader::ScanState& s, duckdb::Vector& codes,
                             duckdb::idx_t count);

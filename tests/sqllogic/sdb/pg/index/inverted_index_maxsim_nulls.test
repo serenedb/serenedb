@@ -1,0 +1,84 @@
+statement ok
+CREATE TABLE docs (id INTEGER, toks FLOAT[2][]);
+
+statement ok
+CREATE INDEX docs_ivf ON docs USING inverted (id, toks ivf (metric = 'ip', quant = 'none'));
+
+statement ok
+INSERT INTO docs VALUES (1, [[-1, 0], NULL]), (2, [[-0.5, 0]]), (3, [[-0.8, 0]]), (4, [NULL]);
+
+statement ok
+VACUUM (FLUSH_TABLE) docs;
+
+query error
+SELECT id, maxsim(toks, [[1, 0]]::FLOAT[2][]) AS s FROM docs_ivf ORDER BY id;
+----
+db error: ERROR: maxsim: left argument can not contain NULL values
+
+
+query error
+SELECT id FROM docs_ivf ORDER BY maxsim(toks, [[1, 0]]) DESC LIMIT 1;
+----
+db error: ERROR: maxsim: left argument can not contain NULL values
+
+
+statement ok
+CREATE TABLE probes AS SELECT [[1, 0]]::FLOAT[2][] AS q;
+
+query error
+SELECT d.id FROM probes p JOIN docs_ivf d NEAREST 1 BY SIMILARITY maxsim(d.toks, p.q);
+----
+db error: ERROR: maxsim: left argument can not contain NULL values
+
+
+query error
+SELECT d.id FROM probes p JOIN docs_ivf d EXACT NEAREST 1 BY SIMILARITY maxsim(d.toks, p.q);
+----
+db error: ERROR: maxsim: left argument can not contain NULL values
+
+
+query
+SELECT id, maxsim(toks, [[1, 0]]) AS s FROM docs_ivf WHERE id = 2 ORDER BY s DESC LIMIT 1;
+----
+id	s
+2	-0.5
+
+statement ok
+DELETE FROM docs WHERE id IN (1, 4);
+
+query
+SELECT id, maxsim(toks, [[1, 0]]) AS s FROM docs_ivf ORDER BY s DESC LIMIT 2;
+----
+id	s
+2	-0.5
+3	-0.8
+
+statement ok
+INSERT INTO docs VALUES (5, [[-2, NULL]]), (6, [NULL]);
+
+query error
+SELECT maxsim(toks, [[1, 0]]) AS s FROM docs_ivf WHERE id = 5;
+----
+db error: ERROR: maxsim: left argument can not contain NULL values
+
+
+query error
+SELECT id FROM docs_ivf WHERE id = 6 ORDER BY maxsim(toks, [[1, 0]]) DESC LIMIT 1;
+----
+db error: ERROR: maxsim: left argument can not contain NULL values
+
+
+statement ok
+VACUUM (FLUSH_TABLE) docs;
+
+query error
+SELECT maxsim(toks, [[1, 0]]) AS s FROM docs_ivf WHERE id = 5;
+----
+db error: ERROR: maxsim: left argument can not contain NULL values
+
+
+query
+SELECT id FROM docs_ivf WHERE id = 2 ORDER BY maxsim(toks, [[1, 0]]) DESC LIMIT 1;
+----
+id
+2

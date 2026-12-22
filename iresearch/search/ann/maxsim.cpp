@@ -21,12 +21,15 @@
 #include "iresearch/search/ann/maxsim.hpp"
 
 #include <absl/algorithm/container.h>
+#include <roaring/bitset_util.h>
 
 #include <algorithm>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <optional>
 
 #include "iresearch/search/ann/batch.hpp"
+#include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -41,17 +44,30 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
   SDB_ASSERT(opts.maxsim_depth != 0);
   _bounds.clear();
   _group_first.assign(group_ends.size() + 1, 0);
-  const auto* entries = Entries(segment, opts.ann_id, opts.column_id);
+  const auto* entries = segment.Base().Reader().Entries(opts.column_id);
   QueryBuilder::ptr inner;
   if (!entries || entries->Count() == 0 || vectors.empty() ||
       !PrepareInnerFilter(opts.inner, segment, ctx, inner)) {
     return;
   }
   std::optional<detail::LazyBitset> admitted;
+  std::optional<detail::BitsetStorage> token_mask;
   if (inner) {
     admitted.emplace(detail::MakeDocSet(inner.get(), segment.Docs()));
+    token_mask.emplace(entries->Count());
+    auto* words = token_mask->Words();
+    for (auto doc = admitted->Probe(doc_limits::kMin); !doc_limits::eof(doc);
+         doc = admitted->Probe(doc + 1)) {
+      roaring::internal::bitset_set_range(words, entries->First(doc),
+                                          entries->End(doc));
+    }
   }
-  const TokenRows tokens{*entries, admitted ? &*admitted : nullptr};
+  for (const auto doc : entries->InvalidRows()) {
+    if (!admitted || admitted->Contains(doc)) {
+      duckdb::ThrowMaxSimNullDocument();
+    }
+  }
+  const TokenRows tokens{*entries, token_mask ? token_mask->Words() : nullptr};
   const QueryBatch batch{.vectors = vectors, .d = d, .tokens = &tokens};
   const auto count = batch.Size();
   SDB_ASSERT(!group_ends.empty() && group_ends.back() == count);

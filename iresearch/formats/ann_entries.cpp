@@ -21,9 +21,14 @@
 #include "iresearch/formats/ann_entries.hpp"
 
 #include <algorithm>
+#include <iresearch/common/vector/array_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/formats/column/codecs/compression_function.hpp"
+#include "iresearch/formats/column/hot_column_reader.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -41,74 +46,205 @@ void CheckLimit(uint64_t count) {
   }
 }
 
-void ScanAll(const ColumnReader& column, ReadContext& ctx, uint64_t rows,
-             auto scan, auto visit) {
+void ScanAll(const ColumnReader& column, ReadContext& ctx, auto scan,
+             auto visit) {
   ColumnReader::VectorScratch scratch{duckdb::LogicalType::UBIGINT};
   auto state = column.InitScan(ctx);
-  for (uint64_t row = 0; row < rows;) {
-    const auto want = static_cast<duckdb::idx_t>(
-      std::min<uint64_t>(STANDARD_VECTOR_SIZE, rows - row));
+  for (uint64_t row = 0; row < column.RowCount();) {
+    const auto want =
+      std::min<uint64_t>(STANDARD_VECTOR_SIZE, column.RowCount() - row);
     auto& out = scratch.Reset();
     const auto got = scan(state, out, want);
-    SDB_ENSURE(got != 0 && got <= want, "list column: corrupted list codes");
-    const auto* data = duckdb::FlatVector::GetData<uint64_t>(out);
-    const auto& validity = duckdb::FlatVector::Validity(out);
-    for (duckdb::idx_t i = 0; i < got; ++i) {
-      visit(row + i, data[i], validity.RowIsValid(i));
+    if (got == 0 || got > want) [[unlikely]] {
+      codecs::ThrowCorrupted("list", "invalid list scan length");
     }
+    visit(row, out, got);
     row += got;
   }
+}
+
+void FindNulls(const ColumnReader& column, ReadContext& ctx, uint64_t width,
+               std::vector<uint32_t>& invalid) {
+  const auto* validity = column.Validity();
+  if (!validity) {
+    return;
+  }
+  ScanAll(
+    *validity, ctx,
+    [&](auto& state, auto& out, auto count) {
+      return validity->ScanCount(state, out, count, 0);
+    },
+    [&](uint64_t first, const duckdb::Vector& out, uint64_t count) {
+      const auto& mask = duckdb::FlatVector::Validity(out);
+      if (mask.CheckAllValid(count)) {
+        return;
+      }
+      for (uint64_t i = 0; i < count; ++i) {
+        if (!mask.RowIsValid(i)) {
+          const auto token = static_cast<uint32_t>((first + i) / width);
+          if (invalid.empty() || invalid.back() != token) {
+            invalid.push_back(token);
+          }
+        }
+      }
+    });
+}
+
+bool AllValid(const duckdb::UnifiedVectorFormat& tokens,
+              const duckdb::UnifiedVectorFormat& values, uint64_t first,
+              uint64_t end, uint64_t d) {
+  if (tokens.validity.CannotHaveNull() && values.validity.CannotHaveNull()) {
+    return true;
+  }
+  if (!tokens.sel->IsSet() && !values.sel->IsSet()) {
+    return tokens.validity.CheckAllValid(end, first) &&
+           values.validity.CheckAllValid(end * d, first * d);
+  }
+  for (auto i = first; i < end; ++i) {
+    const auto token = tokens.sel->get_index(i);
+    if (!tokens.validity.RowIsValid(token)) {
+      return false;
+    }
+    for (auto j = token * d; j < (token + 1) * d; ++j) {
+      if (!values.validity.RowIsValid(values.sel->get_index(j))) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 }  // namespace
 
 AnnEntries::AnnEntries(const ColumnReader& list, ReadContext& ctx) {
-  const auto& ends = ListEndsColumn(list);
-  const uint64_t lists = ends.RowCount();
-  const uint64_t rows = list.RowCount();
-  CheckLimit(lists);
-  CheckLimit(rows);
-  const auto none = static_cast<uint32_t>(lists);
-
-  _list_first.assign(lists + 2, 0);
-  ScanAll(
-    ends, ctx, lists,
-    [&](ColumnReader::ScanState& s, duckdb::Vector& out, duckdb::idx_t count) {
-      return ends.ScanCount(s, out, count, 0);
-    },
-    [&](uint64_t k, uint64_t end, bool) {
-      CheckLimit(end);
-      SDB_ENSURE(end >= _list_first[k], "list column: corrupted list ends");
-      _list_first[k + 1] = static_cast<uint32_t>(end);
-    });
-  _list_first[lists + 1] = _list_first[lists];
-
-  _row_list.resize(rows);
-  _rows_first.assign(lists + 2, 0);
-  ScanAll(
-    list, ctx, rows,
-    [&](ColumnReader::ScanState& s, duckdb::Vector& out, duckdb::idx_t count) {
-      return ScanListCodes(list, s, out, count);
-    },
-    [&](uint64_t row, uint64_t code, bool valid) {
-      if (!valid) {
-        _row_list[row] = none;
-        return;
-      }
-      SDB_ENSURE(code < lists, "list column: corrupted list codes");
-      _row_list[row] = static_cast<uint32_t>(code);
-      ++_rows_first[code + 1];
-    });
-
-  for (size_t k = 1; k < _rows_first.size(); ++k) {
-    _rows_first[k] += _rows_first[k - 1];
+  CheckLimit(list.RowCount());
+  _ranges.reserve(list.RowCount());
+  if (list.InMemory()) {
+    ReadHot(list, ctx);
+  } else {
+    ReadStored(list, ctx);
   }
-  _rows.resize(_rows_first[lists]);
-  std::vector<uint32_t> next{_rows_first.begin(), _rows_first.end() - 1};
-  for (uint32_t row = 0; row < rows; ++row) {
-    if (const auto code = _row_list[row]; code != none) {
-      _rows[next[code]++] = row;
+}
+
+void AnnEntries::ReadHot(const ColumnReader& list, ReadContext& ctx) {
+  const auto chunks = utils::downCast<HotColumnReader>(list).Chunks();
+  StagedColumn vectors{.id = list.Id(),
+                       .type = duckdb::ListType::GetChildType(list.Type())};
+  const auto d = duckdb::ArrayType::GetSize(vectors.type);
+  vectors.chunks.reserve(chunks.size());
+  uint64_t base = 0;
+  for (const auto& chunk : chunks) {
+    const auto& arrays = duckdb::ListVector::GetChild(chunk.data);
+    const auto count = duckdb::ListVector::GetListSize(chunk.data);
+    CheckLimit(base + count);
+    duckdb::UnifiedVectorFormat lists;
+    duckdb::UnifiedVectorFormat tokens;
+    duckdb::UnifiedVectorFormat values;
+    chunk.data.ToUnifiedFormat(lists);
+    arrays.ToUnifiedFormat(tokens);
+    duckdb::ArrayVector::GetChild(arrays).ToUnifiedFormat(values);
+    const auto* entries = lists.GetData<duckdb::list_entry_t>();
+    for (duckdb::idx_t i = 0; i < chunk.count; ++i) {
+      const auto pos = lists.sel->get_index(i);
+      if (!lists.validity.RowIsValid(pos)) {
+        _ranges.emplace_back(0, 0);
+        continue;
+      }
+      const auto [first, length] = entries[pos];
+      const auto end = first + length;
+      SDB_ASSERT(end <= count);
+      if (!AllValid(tokens, values, first, end, d)) {
+        _invalid.push_back(static_cast<doc_id_t>(_ranges.size()));
+      }
+      _ranges.emplace_back(static_cast<uint32_t>(base + first),
+                           static_cast<uint32_t>(base + end));
     }
+    if (count != 0) {
+      vectors.chunks.emplace_back(duckdb::Vector::Ref(arrays), count);
+      base += count;
+    }
+  }
+  _hot = HotColumnReader::Make(ctx.Database(), std::move(vectors), nullptr);
+  _vectors = _hot.get();
+}
+
+void AnnEntries::ReadStored(const ColumnReader& list, ReadContext& ctx) {
+  _vectors = list.Child();
+  const auto& ends = ListEndsColumn(list);
+  const auto lists = ends.RowCount();
+  CheckLimit(lists);
+  CheckLimit(_vectors->RowCount());
+  _list_first.reserve(lists + 1);
+  _list_first.push_back(0);
+  ScanAll(
+    ends, ctx,
+    [&](auto& state, auto& out, auto count) {
+      return ScanListEnds(list, state, out, count);
+    },
+    [&](uint64_t, const duckdb::Vector& out, uint64_t count) {
+      const auto* data = duckdb::FlatVector::GetData<uint64_t>(out);
+      for (uint64_t i = 0; i < count; ++i) {
+        if (data[i] < _list_first.back() || data[i] > Count()) [[unlikely]] {
+          codecs::ThrowCorrupted("list", "end out of range");
+        }
+        _list_first.push_back(static_cast<uint32_t>(data[i]));
+      }
+    });
+  if (_list_first.back() != Count()) [[unlikely]] {
+    codecs::ThrowCorrupted("list", "list ends do not cover the vector column");
+  }
+  std::vector<uint32_t> invalid;
+  FindNulls(*_vectors, ctx, 1, invalid);
+  FindNulls(*_vectors->Child(), ctx, _vectors->ArraySize(), invalid);
+  _rows_first.assign(lists + 1, 0);
+  std::vector<uint32_t> codes;
+  codes.reserve(list.RowCount());
+  ScanAll(
+    list, ctx,
+    [&](auto& state, auto& out, auto count) {
+      return ScanListCodes(list, state, out, count);
+    },
+    [&](uint64_t, const duckdb::Vector& out, uint64_t count) {
+      const auto* data = duckdb::FlatVector::GetData<uint64_t>(out);
+      const auto& mask = duckdb::FlatVector::Validity(out);
+      for (uint64_t i = 0; i < count; ++i) {
+        if (!mask.RowIsValid(i)) {
+          codes.push_back(static_cast<uint32_t>(lists));
+          _ranges.emplace_back(0, 0);
+          continue;
+        }
+        const auto code = data[i];
+        if (code >= lists) [[unlikely]] {
+          codecs::ThrowCorrupted("list", "code out of range");
+        }
+        codes.push_back(static_cast<uint32_t>(code));
+        ++_rows_first[code];
+        _ranges.emplace_back(_list_first[code], _list_first[code + 1]);
+      }
+    });
+  for (size_t i = 1; i < _rows_first.size(); ++i) {
+    _rows_first[i] += _rows_first[i - 1];
+  }
+  _rows.resize(_rows_first.back());
+  for (size_t row = codes.size(); row != 0; --row) {
+    if (const auto code = codes[row - 1]; code != lists) {
+      _rows[--_rows_first[code]] = static_cast<uint32_t>(row - 1);
+    }
+  }
+  if (!invalid.empty()) {
+    absl::c_sort(invalid);
+    uint32_t end = 0;
+    for (const auto token : invalid) {
+      if (token < end) {
+        continue;
+      }
+      const auto rows = RowsOf(token);
+      if (!rows.empty()) {
+        _invalid.append_range(rows);
+        end = End(rows.front());
+      }
+    }
+    absl::c_sort(_invalid);
   }
 }
 

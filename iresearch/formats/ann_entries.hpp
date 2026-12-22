@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -35,12 +36,15 @@ class AnnEntries {
  public:
   AnnEntries(const ColumnReader& list, ReadContext& ctx);
 
-  uint32_t Count() const noexcept { return _list_first.back(); }
-  uint32_t First(uint32_t row) const noexcept {
-    return _list_first[_row_list[row]];
+  const ColumnReader& Vectors() const noexcept { return *_vectors; }
+  uint32_t Count() const noexcept {
+    return static_cast<uint32_t>(_vectors->RowCount());
   }
-  uint32_t End(uint32_t row) const noexcept {
-    return _list_first[_row_list[row] + 1];
+  uint32_t First(uint32_t row) const noexcept { return _ranges[row].first; }
+  uint32_t End(uint32_t row) const noexcept { return _ranges[row].end; }
+  std::span<const doc_id_t> InvalidRows() const noexcept { return _invalid; }
+  bool Invalid(doc_id_t row) const noexcept {
+    return !_invalid.empty() && absl::c_binary_search(_invalid, row);
   }
   std::span<const uint32_t> RowsOf(uint32_t entry) const noexcept {
     const auto list = static_cast<size_t>(
@@ -50,7 +54,18 @@ class AnnEntries {
   }
 
  private:
-  std::vector<uint32_t> _row_list;
+  struct Range {
+    uint32_t first;
+    uint32_t end;
+  };
+
+  void ReadHot(const ColumnReader& list, ReadContext& ctx);
+  void ReadStored(const ColumnReader& list, ReadContext& ctx);
+
+  const ColumnReader* _vectors = nullptr;
+  std::unique_ptr<ColumnReader> _hot;
+  std::vector<Range> _ranges;
+  std::vector<doc_id_t> _invalid;
   std::vector<uint32_t> _list_first;
   std::vector<uint32_t> _rows_first;
   std::vector<uint32_t> _rows;

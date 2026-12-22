@@ -73,7 +73,8 @@ void HnswSearchEach(const HnswIndex& hnsw, const SegmentView& segment,
     for (size_t j = 0; j < scratch.nearest.size(); ++j) {
       const auto& hit = scratch.nearest[j];
       SDB_ENSURE(hit.node < limit, "an hnsw hit is outside its segment");
-      if (batch.tokens && !batch.tokens->Matches(hit.node)) {
+      if (batch.tokens && batch.tokens->admitted &&
+          !Admitted(batch.tokens->admitted, hit.node)) {
         continue;
       }
       docs.push_back(hit.node);
@@ -118,13 +119,6 @@ void NormalizeQuery(std::span<const float> query,
   duckdb::L2NormalizeOp::Operation(query.data(), out.data(), query.size());
 }
 
-const AnnEntries* Entries(const SegmentView& segment, field_id ann,
-                          field_id column) {
-  const auto& base = segment.Base();
-  const auto* list = base.Column(column);
-  return list ? base.Reader().Entries(ann, *list) : nullptr;
-}
-
 void SearchBatch(const SegmentView& segment, const PrepareContext& ctx,
                  const VectorFilterOptions& opts, const QueryBatch& batch,
                  uint32_t effort, std::span<Collector> collectors) {
@@ -146,8 +140,10 @@ void SearchBatch(const SegmentView& segment, const PrepareContext& ctx,
       admitted.emplace(detail::MakeDocSet(inner.get(), segment.Docs()));
       admitted->Reach(admitted->End());
     }
-    IvfSearchBatch(*tree, segment, ctx, opts, batch, effort, collectors,
-                   admitted ? admitted->Words() : nullptr);
+    const auto* words = batch.tokens ? batch.tokens->admitted
+                        : admitted   ? admitted->Words()
+                                     : nullptr;
+    IvfSearchBatch(*tree, segment, ctx, opts, batch, effort, collectors, words);
   }
 }
 

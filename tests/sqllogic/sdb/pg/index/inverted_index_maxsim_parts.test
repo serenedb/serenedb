@@ -1,0 +1,35 @@
+statement ok
+SET threads = 4;
+
+statement ok
+CREATE TABLE docs (id BIGINT, toks FLOAT[2][]) WITH (compaction_interval = 0, row_group_size = 2048);
+
+statement ok
+CREATE INDEX docs_ivf ON docs USING inverted (id, toks ivf (metric = 'ip', quant = 'none'));
+
+statement ok
+INSERT INTO docs SELECT i, [[i::FLOAT / 1000, 1], [0, (i % 7)::FLOAT / 100]]::FLOAT[2][] FROM range(12000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) docs;
+
+statement ok
+SET sdb_ivf_search_nprobe = 100000;
+
+statement ok
+SET sdb_maxsim_overfetch = 100000;
+
+query
+SELECT id, round(maxsim(toks, [[1, 0]]::FLOAT[2][]), 3) AS s FROM docs_ivf
+  ORDER BY maxsim(toks, [[1, 0]]::FLOAT[2][]) DESC LIMIT 3;
+----
+id	s
+11999	11.999
+11998	11.998
+11997	11.997
+
+query
+SELECT count(*) FROM docs_ivf WHERE round(maxsim(toks, [[1, 0]]::FLOAT[2][]) * 1000) <> id;
+----
+count
+0

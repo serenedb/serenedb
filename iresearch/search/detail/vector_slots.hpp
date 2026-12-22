@@ -153,6 +153,9 @@ class RawVectorReader {
 
   score_t MaxSim(doc_id_t doc, std::span<const float> queries) {
     SDB_ASSERT(_entries && queries.size() % _d == 0);
+    if (_entries->Invalid(doc)) [[unlikely]] {
+      duckdb::ThrowMaxSimNullDocument();
+    }
     const auto row = static_cast<uint32_t>(doc);
     auto entry = _entries->First(row);
     const auto end = _entries->End(row);

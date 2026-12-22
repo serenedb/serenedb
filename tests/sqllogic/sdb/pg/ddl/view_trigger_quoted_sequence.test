@@ -1,0 +1,80 @@
+# A view and a trigger body keep the capitals of the sequence they name, next to one whose name differs only in case.
+
+statement ok
+CREATE SEQUENCE "VtqSeq" START 100;
+
+
+statement ok
+CREATE SEQUENCE vtqseq START 900;
+
+
+statement ok
+CREATE VIEW vtq_v AS SELECT nextval('"VtqSeq"') AS id;
+
+
+statement ok
+CREATE VIEW vtq_cast AS SELECT nextval('"VtqSeq"'::regclass) AS id;
+
+
+statement ok
+CREATE VIEW vtq_lower AS SELECT nextval('VTQSEQ') AS id;
+
+
+query
+SELECT id FROM vtq_v;
+----
+id
+100
+
+
+query
+SELECT id FROM vtq_cast;
+----
+id
+101
+
+
+query
+SELECT id FROM vtq_lower;
+----
+id
+900
+
+
+statement ok
+CREATE TABLE vtq_t (a INT);
+
+
+statement ok
+CREATE TABLE vtq_log (id BIGINT);
+
+
+statement ok
+CREATE TRIGGER vtq_trg AFTER INSERT ON vtq_t FOR EACH STATEMENT INSERT INTO vtq_log VALUES (nextval('"VtqSeq"'));
+
+
+statement ok
+INSERT INTO vtq_t VALUES (1);
+
+
+query
+SELECT id FROM vtq_log;
+----
+id
+102
+
+
+statement ok
+DROP TABLE vtq_t;
+
+
+statement ok
+DROP TABLE vtq_log;
+
+
+statement ok
+DROP VIEW vtq_v, vtq_cast, vtq_lower;
+
+
+statement ok
+DROP SEQUENCE "VtqSeq", vtqseq;

@@ -83,7 +83,7 @@ With `preserve_case`, a name written with capitals keeps them:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/preserve_case" />
 
-The system catalogs have lowercase names, so with `uppercase` they need quotes, as in `"pg_class"`. Their columns don't: with `uppercase`, a column name matches in any case.
+The system catalogs have lowercase names, so with `uppercase` they need quotes, as in `"pg_class"`. With `uppercase`, the columns of a view, a subquery, a `WITH` query, a `VALUES` list or a table function such as `sdb_tables()` match in any case; the columns of a table match only in the case they have.
 
 ### Keys in nested values {#case-sensitivity-of-keys-in-nested-data-structures}
 

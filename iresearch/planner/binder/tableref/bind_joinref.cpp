@@ -121,9 +121,10 @@ BindingAlias Binder::RetrieveUsingBinding(Binder &current_binder, optional_ptr<U
 	return binding;
 }
 
-static std::vector<Identifier> RemoveDuplicateUsingColumns(const std::vector<Identifier> &using_columns) {
+static std::vector<Identifier> RemoveDuplicateUsingColumns(const std::vector<Identifier> &using_columns,
+                                                           bool case_sensitive) {
 	std::vector<Identifier> result;
-	identifier_set_t handled_columns(0, IdentifierHashFunction(true), IdentifierEquality(true));
+	identifier_set_t handled_columns(0, IdentifierHashFunction(case_sensitive), IdentifierEquality(case_sensitive));
 	for (auto &using_column : using_columns) {
 		if (handled_columns.find(using_column) == handled_columns.end()) {
 			handled_columns.insert(using_column);
@@ -249,7 +250,8 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 		// natural join, figure out which column names are present in both sides of the join
 		// first bind the left hand side and get a list of all the tables and column names
 		// Use a vector to preserve left-table column order (PG convention)
-		identifier_set_t lhs_columns_seen(0, IdentifierHashFunction(true), IdentifierEquality(true));
+		const bool case_sensitive = bind_context.CaseSensitiveColumns();
+		identifier_set_t lhs_columns_seen(0, IdentifierHashFunction(case_sensitive), IdentifierEquality(case_sensitive));
 		std::vector<Identifier> lhs_columns;
 		auto &lhs_binding_list = left_binder.bind_context.GetBindingsList();
 		for (auto &binding : lhs_binding_list) {
@@ -292,7 +294,7 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 	case JoinRefType::NEAREST:
 		throw InternalException("NEAREST BY should have been rewritten by BindNearestJoin");
 	}
-	extra_using_columns = RemoveDuplicateUsingColumns(extra_using_columns);
+	extra_using_columns = RemoveDuplicateUsingColumns(extra_using_columns, bind_context.CaseSensitiveColumns());
 
 	if (!extra_using_columns.empty()) {
 		std::vector<optional_ptr<UsingColumnSet>> left_using_bindings;

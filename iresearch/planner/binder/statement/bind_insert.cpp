@@ -134,7 +134,7 @@ void Binder::ComputeStoredGeneratedColumns(TableCatalogEntry &table, std::vector
 	auto column_index = GenerateTableIndex();
 	auto generated_binder = Binder::CreateBinder(context, this);
 	generated_binder->BindStoredDefinition();
-	generated_binder->bind_context.AddGenericBinding(column_index, table.name, names, types);
+	generated_binder->bind_context.AddGenericBinding(column_index, table.name, names, types, true);
 	ExpressionBinder generated_expr_binder(*generated_binder, context);
 	idx_t pos = 0;
 	for (auto &col : columns.Physical()) {

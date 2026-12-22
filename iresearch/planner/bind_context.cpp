@@ -24,9 +24,11 @@
 
 namespace duckdb {
 
-BindContext::BindContext(Binder &binder)
-    : binder(binder), case_sensitive_columns(Settings::Get<PreserveIdentifierCaseSetting>(binder.context) !=
-                                             IdentifierCaseMode::UPPERCASE) {
+BindContext::BindContext(Binder &binder, optional_ptr<const Binder> parent)
+    : binder(binder),
+      case_sensitive_columns(parent ? parent->bind_context.case_sensitive_columns
+                                    : Settings::Get<PreserveIdentifierCaseSetting>(binder.context) !=
+                                          IdentifierCaseMode::UPPERCASE) {
 }
 
 std::string MinimumUniqueAlias(const BindingAlias &alias, const BindingAlias &other) {
@@ -743,8 +745,7 @@ TableBinding &BindContext::AddBaseTable(TableIndex index, const Identifier &alia
                                         const std::vector<LogicalType> &types, std::vector<ColumnIndex> &bound_column_ids,
                                         TableCatalogEntry &entry, virtual_column_map_t virtual_columns) {
 	auto binding = std::make_unique<TableBinding>(GetEntryAlias(binder.context, alias, &entry), types, names, bound_column_ids,
-	                                       &entry, index, std::move(virtual_columns), std::vector<column_t>(),
-	                                       case_sensitive_columns);
+	                                       &entry, index, std::move(virtual_columns));
 	auto &result = *binding;
 	AddBinding(std::move(binding));
 	return result;
@@ -764,10 +765,11 @@ void BindContext::AddTableFunction(TableIndex index, const Identifier &alias, co
                                    const std::vector<LogicalType> &types, std::vector<ColumnIndex> &bound_column_ids,
                                    optional_ptr<StandardEntry> entry, virtual_column_map_t virtual_columns,
                                    std::vector<column_t> row_id_columns) {
+	const bool table_entry = entry && entry->type == CatalogType::TABLE_ENTRY;
 	auto binding = std::make_unique<TableBinding>(GetEntryAlias(binder.context, alias, entry), types, names, bound_column_ids,
 	                                       entry, index, std::move(virtual_columns), std::move(row_id_columns),
-	                                       case_sensitive_columns);
-	if (entry && entry->type == CatalogType::TABLE_ENTRY) {
+	                                       case_sensitive_columns || table_entry);
+	if (table_entry) {
 		binding->checks = binder.ReadChecks(*entry, TableRefUse::READ, AclMode::NoRights);
 	}
 	AddBinding(std::move(binding));
@@ -811,9 +813,9 @@ void BindContext::AddSubquery(TableIndex index, const Identifier &alias, TableFu
 }
 
 void BindContext::AddGenericBinding(TableIndex index, const Identifier &alias, const std::vector<Identifier> &names,
-                                    const std::vector<LogicalType> &types) {
-	AddBinding(
-	    std::make_unique<Binding>(BindingType::BASE, BindingAlias(alias), types, names, index, case_sensitive_columns));
+                                    const std::vector<LogicalType> &types, bool table_columns) {
+	AddBinding(std::make_unique<Binding>(BindingType::BASE, BindingAlias(alias), types, names, index,
+	                                     case_sensitive_columns || table_columns));
 }
 
 optional_ptr<Binding> BindContext::GetBinding(TableIndex index) {

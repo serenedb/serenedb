@@ -657,7 +657,7 @@ void Binder::BindGeneratedColumns(BoundCreateTableInfo &info, bool creates) {
 			callback(entry);
 		}
 	});
-	binder->bind_context.AddGenericBinding(table_index, base.GetTableName(), names, types);
+	binder->bind_context.AddGenericBinding(table_index, base.GetTableName(), names, types, true);
 	auto expr_binder = ExpressionBinder(*binder, context);
 	ErrorData ignore;
 	auto table_binding = binder->bind_context.GetBinding(base.GetTableName(), ignore);

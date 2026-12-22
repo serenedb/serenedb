@@ -10,8 +10,13 @@ CREATE VIEW ucn_v AS SELECT a AS "x" FROM ucn_t;
 statement ok
 SET preserve_identifier_case = 'uppercase';
 
+query error
+SELECT a FROM "ucn_t";
+----
+db error: ERROR: column "A" does not exist<slt:ignore>
+
 query
-SELECT a, mixed FROM "ucn_t";
+SELECT "a", "Mixed" FROM "ucn_t";
 ----
 a	Mixed
 1	2
@@ -49,10 +54,31 @@ x
 1
 
 query
+SELECT * FROM (SELECT 1 AS "x") l NATURAL JOIN (SELECT 1 AS "X") r;
+----
+x
+1
+
+query
 SELECT count(*) * 0 AS zero FROM sdb_logs(denormalized_table = true);
 ----
 ZERO
 0
+
+statement ok
+CREATE TABLE ucn_g ("a" INTEGER, a INTEGER, g INTEGER GENERATED ALWAYS AS (a * 10) VIRTUAL);
+
+statement ok
+INSERT INTO ucn_g VALUES (1, 2);
+
+query
+SELECT * FROM ucn_g;
+----
+a	A	G
+1	2	20
+
+statement ok
+DROP TABLE ucn_g;
 
 statement ok
 RESET preserve_identifier_case;

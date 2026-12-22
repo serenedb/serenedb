@@ -43,7 +43,7 @@ enum class ColumnBindType { EXPAND_GENERATED_COLUMNS, DO_NOT_EXPAND_GENERATED_CO
 //! encountered during the binding process.
 class BindContext {
 public:
-	explicit BindContext(Binder &binder);
+	BindContext(Binder &binder, optional_ptr<const Binder> parent);
 
 public:
 	//! Given a column name, find the matching table it belongs to. Throws an
@@ -107,7 +107,7 @@ public:
 	                              const std::vector<LogicalType> &types, StandardEntry &entry);
 	//! Adds a base table with the given alias to the BindContext.
 	void AddGenericBinding(TableIndex index, const Identifier &alias, const std::vector<Identifier> &names,
-	                       const std::vector<LogicalType> &types);
+	                       const std::vector<LogicalType> &types, bool table_columns = false);
 
 	//! Registers an alternative name for a column of the binding with the given index
 	//! The alias can be bound like a regular column, but is not emitted by *

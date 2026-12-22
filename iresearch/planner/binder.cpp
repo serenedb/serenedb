@@ -44,7 +44,7 @@ std::shared_ptr<Binder> Binder::CreateBinder(ClientContext &context, optional_pt
 }
 
 Binder::Binder(ClientContext &context, std::shared_ptr<Binder> parent_p, BinderType binder_type)
-    : context(context), bind_context(*this), parent(std::move(parent_p)), binder_type(binder_type),
+    : context(context), bind_context(*this, parent_p.get()), parent(std::move(parent_p)), binder_type(binder_type),
       global_binder_state(parent ? parent->global_binder_state : std::make_shared<GlobalBinderState>()),
       entry_retriever(context, acting) {
 	if (parent) {

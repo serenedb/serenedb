@@ -329,13 +329,17 @@ bool SplitDuckDBStruct(std::string_view text, KEY &&key, VALUE &&value) {
 struct PostgresArrayGrammar {
 	static idx_t SkipGroup(std::string_view text, idx_t pos) {
 		idx_t depth = 0;
-		const auto match = MatchAny('"', '{', '}');
+		const auto match = MatchAny('"', '{', '}', '\\');
 		while (true) {
 			pos = FindSpecial(text, pos, match);
 			if (pos >= text.size()) {
 				return DConstants::INVALID_INDEX;
 			}
 			const char c = text[pos];
+			if (c == '\\') {
+				pos += 2;
+				continue;
+			}
 			if (c == '"') {
 				pos = SkipArrayQuoted(text, pos);
 				if (pos == DConstants::INVALID_INDEX) {

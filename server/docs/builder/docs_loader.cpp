@@ -141,7 +141,8 @@ tables AS (
   WHERE (is_title_row OR is_whole_page)
     AND (starts_with(page, 'sql/') OR starts_with(page, 'reference/sql/')
          OR starts_with(page, 'data_import_and_export/') OR starts_with(page, 'data/')
-         OR page = 'reference/settings.md' OR page = 'search/inverted-index.md')
+         OR page IN ('reference/settings.md', 'search/inverted-index.md',
+                    'reference/system-catalogs/sdb-functions.md'))
 ),
 table_rows AS (
   SELECT page, path, breadcrumb, tbl.headers AS headers,
@@ -171,7 +172,8 @@ fn_rows AS (
              THEN headers[1] IN ('Function', 'Aggregate', 'Name')
              ELSE headers[1] IN ('Function', 'Aggregate')
                   AND (starts_with(page, 'data_import_and_export/')
-                       OR starts_with(page, 'data/')) END
+                       OR starts_with(page, 'data/')
+                       OR page = 'reference/system-catalogs/sdb-functions.md') END
 ),
 fn_union AS (
   SELECT 1 AS pref,

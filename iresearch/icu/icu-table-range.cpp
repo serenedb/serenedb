@@ -137,14 +137,11 @@ struct ICUTableRange {
 			throw BinderException("RANGE with infinite bounds is not supported");
 		}
 
-		if (result.increment.months == 0 && result.increment.days == 0 && result.increment.micros == 0) {
+		constexpr interval_t ZERO {0, 0, 0};
+		if (result.increment == ZERO) {
 			throw BinderException("interval cannot be 0!");
 		}
-		// all elements should point in the same direction
-		if (result.increment.months > 0 || result.increment.days > 0 || result.increment.micros > 0) {
-			if (result.increment.months < 0 || result.increment.days < 0 || result.increment.micros < 0) {
-				throw BinderException("RANGE with composite interval that has mixed signs is not supported");
-			}
+		if (result.increment > ZERO) {
 			result.greater_than_check = true;
 			if (result.start > result.end) {
 				result.empty_range = true;

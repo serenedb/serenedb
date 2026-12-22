@@ -3,6 +3,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "append_info-c.hpp"
 #include "dsdgen_helpers.hpp"
+#include "iresearch/catalog/catalog_entry_retriever.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
@@ -20,6 +21,7 @@
 #include <absl/strings/ascii.h>
 #include <algorithm>
 #include <atomic>
+#include <climits>
 #include <cmath>
 #include <thread>
 
@@ -68,8 +70,11 @@ struct DSDGenTableRange {
 
 struct DSDGenWorkItem {
 	int table_id;
+	//! The dsdgen PARALLEL and (0-based) CHILD the rows are generated as
 	int children;
 	int step;
+	//! The position of the work item in its table: the items of a table are inserted in this order
+	int order;
 	idx_t offset;
 	idx_t count;
 	idx_t progress_units_per_row;
@@ -78,16 +83,28 @@ struct DSDGenWorkItem {
 
 static int GetDSDGenChildTable(int table_id);
 
-static DSDGenTableRange GetDSDGenTableRange(idx_t row_count, int children, int current_step) {
+//! The revisions of a row of a slowly changing dimension take up to 3 rows, in a cycle of 6 rows: a revision copies
+//! fields of the previous one, so a range of such a table has to start at a whole cycle
+static constexpr idx_t DSDGEN_SCD_CYCLE_ROWS = 6;
+
+static idx_t GetDSDGenTableRangeUnit(int table_id) {
+	return GetTDefByNumber(table_id).fl_type_2 ? DSDGEN_SCD_CYCLE_ROWS : 1;
+}
+
+//! The rows of a child when splitting a table into children. With a unit of 1 these are the rows dsdgen generates
+//! for PARALLEL=children and CHILD=current_step + 1.
+static DSDGenTableRange GetDSDGenTableRange(int table_id, idx_t row_count, int children, int current_step) {
 	if (children <= 1) {
 		return DSDGenTableRange {0, row_count};
 	}
+	auto unit = GetDSDGenTableRangeUnit(table_id);
+	auto unit_count = (row_count + unit - 1) / unit;
 	auto child_count = static_cast<idx_t>(children);
 	auto step = static_cast<idx_t>(current_step);
-	auto base_count = row_count / child_count;
-	auto extra_rows = row_count % child_count;
-	auto offset = (base_count * step) + MinValue<idx_t>(step, extra_rows);
-	auto count = base_count + (step < extra_rows ? 1 : 0);
+	auto base_count = unit_count / child_count;
+	auto extra_units = unit_count % child_count;
+	auto offset = MinValue<idx_t>(((base_count * step) + MinValue<idx_t>(step, extra_units)) * unit, row_count);
+	auto count = MinValue<idx_t>((base_count + (step < extra_units ? 1 : 0)) * unit, row_count - offset);
 	return DSDGenTableRange {offset, count};
 }
 
@@ -211,6 +228,15 @@ static idx_t GetDSDGenTableChildCount(int table_id, idx_t row_count, idx_t threa
 	return MinValue<idx_t>(row_count_child_count, max_child_count);
 }
 
+//! The work items each step of a table is split into when only one of the steps is generated. It does not depend on
+//! the threads, so that the steps of different calls tile the table.
+static idx_t GetDSDGenStepItemCount(int table_id, idx_t row_count, uint32_t steps) {
+	auto step_row_count = (row_count + steps - 1) / steps;
+	auto item_count = GetDSDGenTableChildCount(table_id, step_row_count, DSDGEN_MAX_WORK_ITEMS_PER_TABLE);
+	// dsdgen takes PARALLEL as an int
+	return MaxValue<idx_t>(1, MinValue<idx_t>(item_count, INT_MAX / steps));
+}
+
 static int GetDSDGenChildTable(int table_id) {
 	switch (table_id) {
 	case CATALOG_SALES:
@@ -233,11 +259,12 @@ static bool DSDGenPhysicalTableMatches(int table_id, int physical_table_id) {
 }
 
 template <class T>
-static void CreateTPCDSTable(ClientContext &context, const Identifier &catalog_name, const Identifier &schema,
-                             std::string suffix, bool keys, bool overwrite) {
+static void CreateTPCDSTable(ClientContext &context, const Identifier &catalog_name,
+                             const std::vector<Identifier> &schema, std::string suffix, bool keys,
+                             OnCreateConflict on_conflict) {
 	auto info = std::make_unique<CreateTableInfo>();
-	info->SetQualifiedName(QualifiedName(catalog_name, schema, Identifier(T::Name + suffix)));
-	info->on_conflict = overwrite ? OnCreateConflict::REPLACE_ON_CONFLICT : OnCreateConflict::ERROR_ON_CONFLICT;
+	info->SetQualifiedName(QualifiedName::FromCatalogSchema(catalog_name, schema, Identifier(T::Name + suffix)));
+	info->on_conflict = on_conflict;
 	info->temporary = false;
 	for (idx_t i = 0; i < T::ColumnCount; i++) {
 		info->columns.AddColumn(ColumnDefinition(T::Columns[i], T::Types[i]));
@@ -253,46 +280,53 @@ static void CreateTPCDSTable(ClientContext &context, const Identifier &catalog_n
 	catalog.CreateTable(context, std::move(info));
 }
 
-void DSDGenWrapper::CreateTPCDSSchema(ClientContext &context, const Identifier &catalog, const Identifier &schema,
-                                      std::string suffix, bool keys, bool overwrite) {
-	CreateTPCDSTable<CallCenterInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<CatalogPageInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<CatalogReturnsInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<CatalogSalesInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<CustomerInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<CustomerAddressInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<CustomerDemographicsInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<DateDimInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<HouseholdDemographicsInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<IncomeBandInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<InventoryInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<ItemInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<PromotionInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<ReasonInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<ShipModeInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<StoreInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<StoreReturnsInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<StoreSalesInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<TimeDimInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<WarehouseInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<WebPageInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<WebReturnsInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<WebSalesInfo>(context, catalog, schema, suffix, keys, overwrite);
-	CreateTPCDSTable<WebSiteInfo>(context, catalog, schema, suffix, keys, overwrite);
+void DSDGenWrapper::CreateTPCDSSchema(ClientContext &context, const Identifier &catalog,
+                                      const std::vector<Identifier> &schema, std::string suffix, bool keys,
+                                      bool overwrite, bool partial) {
+	// the steps of a partial generation append to the tables
+	const auto on_conflict = overwrite ? OnCreateConflict::REPLACE_ON_CONFLICT
+	                         : partial ? OnCreateConflict::IGNORE_ON_CONFLICT
+	                                   : OnCreateConflict::ERROR_ON_CONFLICT;
+	CreateTPCDSTable<CallCenterInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<CatalogPageInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<CatalogReturnsInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<CatalogSalesInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<CustomerInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<CustomerAddressInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<CustomerDemographicsInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<DateDimInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<HouseholdDemographicsInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<IncomeBandInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<InventoryInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<ItemInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<PromotionInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<ReasonInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<ShipModeInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<StoreInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<StoreReturnsInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<StoreSalesInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<TimeDimInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<WarehouseInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<WebPageInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<WebReturnsInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<WebSalesInfo>(context, catalog, schema, suffix, keys, on_conflict);
+	CreateTPCDSTable<WebSiteInfo>(context, catalog, schema, suffix, keys, on_conflict);
 }
 
 DSDGenGenerator::~DSDGenGenerator() {
 }
 
 struct TPCDSDSDGenParameters {
-	TPCDSDSDGenParameters(ClientContext &context, Catalog &catalog, const Identifier &schema, const std::string &suffix) {
+	TPCDSDSDGenParameters(ClientContext &context, Catalog &catalog, const std::vector<Identifier> &schema,
+	                      const std::string &suffix) {
 		tables.resize(DBGEN_VERSION);
 		appends.resize(DBGEN_VERSION);
+		CatalogEntryRetriever retriever(context);
 		for (auto table_id = CALL_CENTER; table_id < DBGEN_VERSION; table_id++) {
 			auto table_def = GetTDefByNumber(table_id);
 			auto table_name = std::string(table_def.name) + suffix;
-			tables[table_id] = catalog.GetEntry<TableCatalogEntry>(
-			    context, QualifiedName(catalog.GetName(), schema, Identifier(table_name)));
+			tables[table_id] = &retriever.GetEntry<TableCatalogEntry>(
+			    AclMode::Insert, QualifiedName::FromCatalogSchema(catalog.GetName(), schema, Identifier(table_name)));
 			appends[table_id] = tables[table_id]->BeginAppend(context);
 		}
 	}
@@ -445,8 +479,10 @@ private:
 class TPCDSDSDGenGenerator : public DSDGenGenerator {
 public:
 	TPCDSDSDGenGenerator(ClientContext &context, double scale, const Identifier &catalog_name,
-	                     const Identifier &schema, std::string suffix)
-	    : context(context), scale(scale), catalog_name(catalog_name), schema(schema), suffix(std::move(suffix)) {
+	                     const std::vector<Identifier> &schema, std::string suffix, uint32_t children,
+	                     std::optional<uint32_t> step)
+	    : context(context), scale(scale), catalog_name(catalog_name), schema(schema), suffix(std::move(suffix)),
+	      children(children), step(step) {
 		if (Value::IsNan(scale)) {
 			throw InvalidInputException("DSDGen requires a valid scale factor");
 		}
@@ -459,6 +495,12 @@ public:
 		if (scale > DSDGEN_MAX_SCALE_FACTOR) {
 			throw InvalidInputException("DSDGen does not support a scale factor exceeding %d.",
 			                            DSDGEN_MAX_SCALE_FACTOR);
+		}
+
+		// a step past the last one generates nothing, as in tpch's dbgen
+		if (step && *step >= children) {
+			Finish();
+			return;
 		}
 
 #ifdef DEBUG
@@ -477,7 +519,8 @@ public:
 
 		auto thread_count = TaskScheduler::QueryThreads(context);
 		parallel_thread_count = thread_count;
-		if (thread_count > 1 && HasParallelWork()) {
+		// the step of a partial generation is planned as work items, also on one thread
+		if (step || (thread_count > 1 && HasParallelWork())) {
 			mode = DSDGenMode::PARALLEL;
 			can_yield = true;
 			InitializeParallelWorkItems();
@@ -663,21 +706,35 @@ private:
 		return false;
 	}
 
+	//! Splits the tables into work items. A step of a partial generation is the consecutive work items
+	//! [step * n, (step + 1) * n) of a table split into children * n items, so the steps of a table, in order, are
+	//! the rows of a full generation.
 	void InitializeParallelWorkItems() {
 		total_work = 0;
 		parallel_work_items.clear();
 		for (auto table_idx : DSDGEN_TABLES) {
 			auto row_count = NumericCast<idx_t>(GetRowCount(table_idx));
 			auto progress_units_per_row = GetDSDGenTableProgressUnitsPerRow(table_idx);
-			auto children = NumericCast<int>(GetDSDGenTableChildCount(table_idx, row_count, parallel_thread_count));
-			for (auto step = 0; step < children; step++) {
-				auto range = GetDSDGenTableRange(row_count, children, step);
+			idx_t item_count;
+			idx_t first_item = 0;
+			if (step) {
+				item_count = GetDSDGenStepItemCount(table_idx, row_count, children);
+				first_item = *step * item_count;
+			} else {
+				item_count = GetDSDGenTableChildCount(table_idx, row_count, parallel_thread_count);
+			}
+			auto dsdgen_children = NumericCast<int>(item_count * (step ? children : 1));
+			int order = 0;
+			for (idx_t item = 0; item < item_count; item++) {
+				auto dsdgen_step = NumericCast<int>(first_item + item);
+				auto range = GetDSDGenTableRange(table_idx, row_count, dsdgen_children, dsdgen_step);
 				if (range.count == 0) {
 					continue;
 				}
 				auto progress_units = range.count * progress_units_per_row;
-				parallel_work_items.push_back(DSDGenWorkItem {table_idx, children, step, range.offset, range.count,
-				                                              progress_units_per_row, progress_units});
+				parallel_work_items.push_back(DSDGenWorkItem {table_idx, dsdgen_children, dsdgen_step, order++,
+				                                              range.offset, range.count, progress_units_per_row,
+				                                              progress_units});
 				total_work += progress_units;
 			}
 		}
@@ -692,9 +749,9 @@ private:
 			          if (left_table_order != right_table_order) {
 				          return left_table_order < right_table_order;
 			          }
-			          return left.step < right.step;
+			          return left.order < right.order;
 		          });
-		parallel_next_flush_step.assign(DBGEN_VERSION, 0);
+		parallel_next_flush_order.assign(DBGEN_VERSION, 0);
 	}
 
 	bool StartNextTable() {
@@ -723,13 +780,13 @@ private:
 			auto &finished_appender = *finished_appenders[appender_idx];
 			auto table_id = finished_appender.work_item.table_id;
 			// Merge each table in generated row order, independent of task scheduling order.
-			if (finished_appender.work_item.step != parallel_next_flush_step[table_id]) {
+			if (finished_appender.work_item.order != parallel_next_flush_order[table_id]) {
 				continue;
 			}
 			auto flushed_count = finished_appender.appender->GeneratedWork();
 			finished_appender.appender->Combine();
 			flushed_work.fetch_add(flushed_count);
-			parallel_next_flush_step[table_id]++;
+			parallel_next_flush_order[table_id]++;
 			finished_appenders.erase(finished_appenders.begin() + UnsafeNumericCast<int64_t>(appender_idx));
 			return true;
 		}
@@ -767,8 +824,12 @@ private:
 	ClientContext &context;
 	double scale;
 	Identifier catalog_name;
-	Identifier schema;
+	std::vector<Identifier> schema;
 	std::string suffix;
+	//! Splits every table into this many steps, of which only `step` is generated
+	uint32_t children;
+	//! The step to generate, 0-based; every step when not given
+	std::optional<uint32_t> step;
 	std::unique_ptr<TPCDSDSDGenParameters> parameters;
 	std::vector<std::unique_ptr<tpcds_append_information>> append_info;
 	std::atomic<bool> finished {false};
@@ -783,7 +844,7 @@ private:
 	std::vector<DSDGenWorkItem> parallel_work_items;
 	idx_t parallel_work_offset = 0;
 	std::vector<std::unique_ptr<FinishedDSDGenAppender>> finished_appenders;
-	std::vector<int> parallel_next_flush_step;
+	std::vector<int> parallel_next_flush_order;
 
 	int table_id = CALL_CENTER;
 	bool table_started = false;
@@ -797,8 +858,21 @@ private:
 };
 
 std::unique_ptr<DSDGenGenerator> CreateDSDGenGenerator(ClientContext &context, double sf, const Identifier &catalog,
-                                                  const Identifier &schema, std::string suffix) {
-	return std::make_unique<TPCDSDSDGenGenerator>(context, sf, catalog, schema, std::move(suffix));
+                                                       const std::vector<Identifier> &schema, std::string suffix,
+                                                       uint32_t children, std::optional<uint32_t> step) {
+	return std::make_unique<TPCDSDSDGenGenerator>(context, sf, catalog, schema, std::move(suffix), children, step);
+}
+
+void DSDGenWrapper::ValidateSteps(uint32_t children, std::optional<uint32_t> step) {
+	if (children == 0) {
+		throw InvalidInputException("children must be at least 1");
+	}
+	if (children > INT_MAX) {
+		throw InvalidInputException("DSDGen does not support more than %d children", INT_MAX);
+	}
+	if (children > 1 && !step) {
+		throw InvalidInputException("Step must be defined when children are defined");
+	}
 }
 
 uint32_t DSDGenWrapper::QueriesCount() {

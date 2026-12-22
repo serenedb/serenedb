@@ -13,7 +13,7 @@
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/parser/parsed_data/create_table_function_info.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/arrow/schema_metadata.hpp"
 #include "iresearch/main/settings.hpp"

@@ -45,7 +45,7 @@ e	E	ee5	?column?	?column?	?column?	e
 1	0.5	2	100000	100000	1e-09	1
 
 
-statement error syntax error at or near "+"
+statement error syntax error at or near "\+"
 SELECT 1e+
 
 # a multi-dot literal without an underscore is a syntax error

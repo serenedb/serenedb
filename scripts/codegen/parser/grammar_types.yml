@@ -938,8 +938,7 @@ QualifiedName:
     - TableFunctionNameAsQualifiedName
     - UseTarget
     - UseTargetCatalogSchema
-    - SchemaNameAsUseTarget
-    - CatalogNameAsUseTarget
+    - UseTargetName
     - CatalogReservedSchemaIdentifier
     - SchemaReservedIdentifier
 

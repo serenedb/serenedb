@@ -16,6 +16,7 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/function/scalar_function.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -25,37 +26,15 @@ struct FunctionLocalState;
 struct BoundCastInfo;
 
 //! Extra data that can be attached to a bind function of a cast, and is available during binding
-struct BindCastInfo {
+struct BindCastInfo : public irs::utils::Castable {
 	DUCKDB_API virtual ~BindCastInfo();
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
 //! Extra data that can be returned by the bind of a cast, and is available during execution of a cast
-struct BoundCastData {
+struct BoundCastData : public irs::utils::Castable {
 	DUCKDB_API virtual ~BoundCastData();
 
 	DUCKDB_API virtual std::unique_ptr<BoundCastData> Copy() const = 0;
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
 struct CastParameters {

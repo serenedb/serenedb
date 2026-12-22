@@ -19,6 +19,7 @@
 #include <optional>
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -66,7 +67,7 @@ enum class FunctionCollationHandling : uint8_t {
 	IGNORE_COLLATIONS = 2
 };
 
-struct FunctionData {
+struct FunctionData : public irs::utils::Castable {
 public:
 	DUCKDB_API virtual ~FunctionData();
 
@@ -78,16 +79,6 @@ public:
 	DUCKDB_API virtual bool RegistersDataVersions() const;
 	DUCKDB_API virtual bool IsPointRead() const;
 
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 	// FIXME: this function should be removed in the future
 	template <class TARGET>
 	TARGET &CastNoConst() const {
@@ -105,19 +96,8 @@ struct TableFunctionData : public FunctionData {
 	DUCKDB_API bool Equals(const FunctionData &other) const override;
 };
 
-struct FunctionLocalState {
+struct FunctionLocalState : public irs::utils::Castable {
 	DUCKDB_API virtual ~FunctionLocalState();
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
 struct FunctionParameters {

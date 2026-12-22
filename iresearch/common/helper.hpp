@@ -81,12 +81,4 @@ bool RefersToSameObject(const T &a, const U &b) {
 	return static_cast<const void *>(&a) == static_cast<const void *>(&b);
 }
 
-template<class T, class SRC>
-void DynamicCastCheck(const SRC *source) {
-#ifndef __APPLE__
-	// Actual check is on the fact that dynamic_cast and reinterpret_cast are equivalent
-	D_ASSERT(reinterpret_cast<const T *>(source) == dynamic_cast<const T *>(source));
-#endif
-}
-
 } // namespace duckdb

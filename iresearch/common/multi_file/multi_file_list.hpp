@@ -14,6 +14,7 @@
 #include "iresearch/common/open_file_info.hpp"
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/common/enums/file_glob_options.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 class MultiFileList;
@@ -85,7 +86,7 @@ struct MultiFilePushdownInfo {
 
 //! Abstract class for lazily generated list of file paths/globs
 //! NOTE: subclasses are responsible for ensuring thread-safety
-class MultiFileList {
+class MultiFileList : public irs::utils::Castable {
 public:
 	MultiFileList();
 	virtual ~MultiFileList();
@@ -126,18 +127,6 @@ protected:
 	virtual bool FileIsAvailable(idx_t i) const;
 	//! Get the i-th expanded file
 	virtual OpenFileInfo GetFile(idx_t i) const = 0;
-
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
 //! MultiFileList that takes a list of files and produces the same list of paths. Useful for quickly wrapping

@@ -34,6 +34,7 @@
 #include "iresearch/parser/parsed_data/create_info.hpp"
 #include "iresearch/parser/parsed_data/create_subscription_info.hpp"
 #include "iresearch/storage/storage_index.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 #include <absl/functional/function_ref.h>
 #include <functional>
@@ -126,7 +127,7 @@ struct ConflictReplace {
 };
 
 //! The Catalog object represents the catalog of the database.
-class Catalog {
+class Catalog : public irs::utils::Castable {
 public:
 	explicit Catalog(AttachedDatabase &db);
 	virtual ~Catalog();
@@ -681,19 +682,6 @@ private:
 	virtual void DropSchema(ClientContext &context, DropInfo &info) = 0;
 	DUCKDB_API virtual void AlterSchemaEntry(CatalogTransaction transaction, SchemaCatalogEntry &schema,
 	                                         AlterInfo &info);
-
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
 } // namespace duckdb

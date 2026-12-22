@@ -62,4 +62,11 @@ auto downCast(std::unique_ptr<From> from) noexcept {
   return std::unique_ptr<To>{downCast<To>(from.release())};
 }
 
+struct Castable {
+  template<typename To, typename Self>
+  auto& Cast(this Self& self) noexcept {
+    return downCast<To>(self);
+  }
+};
+
 }  // namespace irs::utils

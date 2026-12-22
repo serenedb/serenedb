@@ -18,6 +18,7 @@
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/storage/statistics/variant_stats.hpp"
 #include "iresearch/storage/statistics/stats_merge_type.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 #include <span>
 
@@ -48,19 +49,8 @@ enum class StatisticsType : uint8_t {
 	VARIANT_STATS
 };
 
-struct ExtraStatsData {
+struct ExtraStatsData : public irs::utils::Castable {
 	virtual ~ExtraStatsData() = default;
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
 class BaseStatistics {

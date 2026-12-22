@@ -17,13 +17,14 @@
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/main/result_format.hpp"
 #include "iresearch/main/result_unit.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 #include <absl/algorithm/container.h>
 
 namespace duckdb {
 
 //! One instance per producer, merged into one global instance under the sink's lock
-class RetainedResultCollection {
+class RetainedResultCollection : public irs::utils::Castable {
 public:
 	DUCKDB_API virtual ~RetainedResultCollection();
 
@@ -35,18 +36,6 @@ public:
 	virtual void Finalize() = 0;
 	//! Rows stored so far; a format's unfinished partial unit counts once Combine flushes it
 	virtual idx_t Count() const = 0;
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
 //! The chunk format's retained deposit: a ColumnDataCollection (unordered or source ordered) or a

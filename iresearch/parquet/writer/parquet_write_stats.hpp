@@ -10,13 +10,14 @@
 
 #include "iresearch/parquet/column_writer.hpp"
 #include "iresearch/parquet/parquet_geometry.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
 class ParquetWriter;
 
-class ColumnWriterStatistics {
+class ColumnWriterStatistics : public irs::utils::Castable {
 public:
 	virtual ~ColumnWriterStatistics();
 
@@ -34,18 +35,6 @@ public:
 	virtual bool HasGeoStats();
 	virtual optional_ptr<GeometryStatsData> GetGeoStats();
 	virtual void WriteGeoStats(ParquetWriter &writer, duckdb_parquet::GeospatialStatistics &stats);
-
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		D_ASSERT(dynamic_cast<const TARGET *>(this));
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
 template <class SRC, class T, class OP>

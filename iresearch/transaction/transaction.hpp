@@ -13,6 +13,7 @@
 #include "iresearch/transaction/transaction_data.hpp"
 #include <memory>
 #include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 class Catalog;
@@ -30,7 +31,7 @@ struct DatabaseModificationType;
 
 //! The transaction object holds information about a currently running or past
 //! transaction
-class Transaction {
+class Transaction : public irs::utils::Castable {
 public:
 	DUCKDB_API Transaction(TransactionManager &manager, ClientContext &context);
 	DUCKDB_API virtual ~Transaction();
@@ -55,18 +56,6 @@ public:
 	//! What this transaction sees. A transaction without MVCC state of its own sees everything.
 	virtual SnapshotView GetSnapshotView() const {
 		return SnapshotView(transaction_t(-1), VisibilityBound::IncludingUncommitted());
-	}
-
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
 	}
 
 private:

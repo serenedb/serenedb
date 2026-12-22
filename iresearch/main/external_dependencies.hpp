@@ -7,27 +7,16 @@
 //===----------------------------------------------------------------------===//
 
 #include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include <functional>
 
 #pragma once
 
 namespace duckdb {
 
-class DependencyItem {
+class DependencyItem : public irs::utils::Castable {
 public:
 	virtual ~DependencyItem() {};
-
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
 using dependency_scan_t = std::function<void(const std::string &name, std::shared_ptr<DependencyItem> item)>;

@@ -16,6 +16,7 @@
 #include "iresearch/execution/execution_context.hpp"
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/execution/partition_info.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 class Event;
@@ -27,7 +28,7 @@ class MetaPipeline;
 class InterruptState;
 
 // LCOV_EXCL_START
-class OperatorState {
+class OperatorState : public irs::utils::Castable {
 public:
 	virtual ~OperatorState() {
 	}
@@ -41,33 +42,11 @@ public:
 
 	virtual void Reset() {
 	}
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
-class GlobalOperatorState {
+class GlobalOperatorState : public irs::utils::Castable {
 public:
 	virtual ~GlobalOperatorState() {
-	}
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
 	}
 
 	virtual idx_t MaxThreads(idx_t source_max_threads) {
@@ -75,7 +54,7 @@ public:
 	}
 };
 
-class GlobalSinkState : public StateWithBlockableTasks {
+class GlobalSinkState : public StateWithBlockableTasks, public irs::utils::Castable {
 public:
 	GlobalSinkState() : state(SinkFinalizeType::READY) {
 	}
@@ -98,23 +77,12 @@ public:
 		Reset(context);
 	}
 
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
-
 	virtual idx_t MaxThreads(idx_t source_max_threads) {
 		return source_max_threads;
 	}
 };
 
-class LocalSinkState {
+class LocalSinkState : public irs::utils::Castable {
 public:
 	virtual ~LocalSinkState() {
 	}
@@ -128,20 +96,9 @@ public:
 
 	virtual void Reset(ExecutionContext &context, GlobalSinkState &gstate) {
 	}
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
-class GlobalSourceState : public StateWithBlockableTasks {
+class GlobalSourceState : public StateWithBlockableTasks, public irs::utils::Castable {
 public:
 	virtual ~GlobalSourceState() {
 	}
@@ -160,21 +117,10 @@ public:
 		ResetBlocking();
 	}
 
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
-
 	std::atomic<bool> enough_rows {false};
 };
 
-class LocalSourceState {
+class LocalSourceState : public irs::utils::Castable {
 public:
 	virtual ~LocalSourceState() {
 	}
@@ -184,17 +130,6 @@ public:
 	}
 
 	virtual void Reset(ExecutionContext &context, GlobalSourceState &gstate) {
-	}
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
 	}
 };
 

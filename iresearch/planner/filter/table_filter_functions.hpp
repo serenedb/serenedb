@@ -18,6 +18,7 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -198,19 +199,8 @@ struct BloomFilterFunctionData : public FunctionData {
 //! Runtime prefix-range filter state used by join pushdown and internal tablefilter functions.
 class PrefixRangeFilter {
 public:
-	struct BuildState {
+	struct BuildState : public irs::utils::Castable {
 		virtual ~BuildState() = default;
-		template <class TARGET>
-
-		TARGET &Cast() {
-			DynamicCastCheck<TARGET>(this);
-			return reinterpret_cast<TARGET &>(*this);
-		}
-		template <class TARGET>
-		const TARGET &Cast() const {
-			DynamicCastCheck<TARGET>(this);
-			return reinterpret_cast<const TARGET &>(*this);
-		}
 	};
 
 	virtual ~PrefixRangeFilter() = default;

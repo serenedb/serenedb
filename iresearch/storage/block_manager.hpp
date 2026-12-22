@@ -15,6 +15,7 @@
 #include "iresearch/common/query_context.hpp"
 #include "iresearch/storage/block.hpp"
 #include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -23,7 +24,7 @@ class BufferManager;
 
 //! BlockManager is an abstract representation to manage blocks. When writing or reading blocks, the
 //! BlockManager creates and accesses them. The concrete types implement specific block storage strategies.
-class BlockManager {
+class BlockManager : public irs::utils::Castable {
 public:
 	BlockManager() = delete;
 	BlockManager(BufferManager &buffer_manager, const optional_idx block_alloc_size_p,
@@ -62,18 +63,6 @@ public:
 	//! Returns the size of the block that is available for usage.
 	idx_t GetBlockSize() const {
 		return block_alloc_size.GetIndex() - block_header_size.GetIndex();
-	}
-
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
 	}
 
 protected:

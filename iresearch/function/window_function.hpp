@@ -13,6 +13,7 @@
 #include "iresearch/execution/physical_operator_states.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/parser/result_modifier.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 class BoundWindowExpression;
@@ -57,19 +58,8 @@ private:
 	uint32_t members = 0;
 };
 
-struct WindowFunctionInfo {
+struct WindowFunctionInfo : public irs::utils::Castable {
 	DUCKDB_API virtual ~WindowFunctionInfo();
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
 class BindWindowFunctionInput : public BindFunctionInput {

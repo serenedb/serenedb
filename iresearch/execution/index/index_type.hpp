@@ -14,6 +14,7 @@
 #include <string>
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -22,19 +23,8 @@ class PhysicalPlanGenerator;
 class LogicalCreateIndex;
 class ClientContext;
 
-struct IndexTypeInfo {
+struct IndexTypeInfo : public irs::utils::Castable {
 	DUCKDB_API virtual ~IndexTypeInfo() = default;
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
 struct PlanIndexInput {

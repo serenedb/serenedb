@@ -21,6 +21,7 @@
 #include "iresearch/parser/parsed_data/sample_options.hpp"
 #include <optional>
 #include "iresearch/storage/table/scan_state.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -46,7 +47,7 @@ public:
 
 //! Parent class of single-file readers - this must be inherited from for readers implementing the MultiFileReader
 //! interface
-class BaseFileReader : public std::enable_shared_from_this<BaseFileReader> {
+class BaseFileReader : public std::enable_shared_from_this<BaseFileReader>, public irs::utils::Castable {
 public:
 	explicit BaseFileReader(OpenFileInfo file_p) : file(std::move(file_p)) {
 	}
@@ -142,23 +143,11 @@ public:
 	DUCKDB_API virtual void SetPartitionsToScan(std::vector<idx_t> partitions, std::optional<ScanSamplingInfo> sampling);
 
 	virtual std::string GetReaderType() const = 0;
-
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
 //! Parent class of union data - used for the UNION BY NAME. This is effectively a cache that is kept around per file
 //! that can be used to speed up opening the same file again afterwards - to avoid doing double work.
-class BaseUnionData {
+class BaseUnionData : public irs::utils::Castable {
 public:
 	explicit BaseUnionData(OpenFileInfo file_p) : file(std::move(file_p)) {
 	}
@@ -177,18 +166,6 @@ public:
 		return optional_idx();
 	}
 	virtual std::unique_ptr<BaseStatistics> GetStatistics(ClientContext &context, const Identifier &name);
-
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
 } // namespace duckdb

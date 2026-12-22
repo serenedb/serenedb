@@ -10,6 +10,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "pdqsort.h"
 
 namespace duckdb {
@@ -39,7 +40,7 @@ std::unique_ptr<GroupedAggregateHashTable> CreateRunTable(ClientContext &context
 	return table;
 }
 
-class GroupTopNRun {
+class GroupTopNRun : public irs::utils::Castable {
 public:
 	virtual ~GroupTopNRun() = default;
 
@@ -52,12 +53,6 @@ public:
 	                   const SelectionVector &sel, idx_t admitted) = 0;
 	virtual void Scan(idx_t offset, idx_t count, Vector &row_locations, const std::vector<column_t> &column_ids,
 	                  DataChunk &result, std::vector<std::unique_ptr<Vector>> &cast_vectors) = 0;
-
-	template <typename TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
 };
 
 template <typename CODEC>

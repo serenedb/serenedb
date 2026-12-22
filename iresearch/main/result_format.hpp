@@ -18,6 +18,7 @@
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/main/client_properties.hpp"
 #include "iresearch/main/result_unit.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -28,34 +29,14 @@ class ColumnDataCollection;
 class DataChunk;
 class RetainedResultCollection;
 
-class ResultFormatGlobalState {
+class ResultFormatGlobalState : public irs::utils::Castable {
 public:
 	DUCKDB_API virtual ~ResultFormatGlobalState();
-
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
-class ResultFormatLocalState {
+class ResultFormatLocalState : public irs::utils::Castable {
 public:
 	DUCKDB_API virtual ~ResultFormatLocalState();
-
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
 };
 
 //! Captured on the client thread at submission, because a worker may not read settings while the query runs
@@ -73,7 +54,7 @@ struct ResultFormatContext {
 //! state, so only local state is mutable
 //! AppendToUnit must copy out of the chunk: the pipeline reuses it (DataChunk::Reset restores the vector
 //! cache's buffers), and this is not enforced structurally
-class ResultFormat {
+class ResultFormat : public irs::utils::Castable {
 public:
 	DUCKDB_API virtual ~ResultFormat();
 
@@ -97,18 +78,6 @@ public:
 	template <class F>
 	bool Is() const {
 		return NameEquals(F::NAME);
-	}
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
 	}
 
 private:

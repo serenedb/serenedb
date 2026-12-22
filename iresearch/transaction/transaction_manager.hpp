@@ -13,6 +13,7 @@
 #include <vector>
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -25,7 +26,7 @@ class Transaction;
 
 //! The Transaction Manager is responsible for creating and managing
 //! transactions
-class TransactionManager {
+class TransactionManager : public irs::utils::Castable {
 public:
 	explicit TransactionManager(AttachedDatabase &db);
 	virtual ~TransactionManager();
@@ -58,18 +59,6 @@ public:
 protected:
 	//! The attached database
 	AttachedDatabase &db;
-
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		D_ASSERT(dynamic_cast<const TARGET *>(this));
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
 } // namespace duckdb

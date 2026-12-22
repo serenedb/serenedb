@@ -65,7 +65,6 @@ std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(ClientContext &c
 	if (!input.ref.bind_info) {
 		throw BinderException("arrow_scan requires an ArrowScanFactory bind input");
 	}
-	DynamicCastCheck<ArrowScanFactory>(input.ref.bind_info.get());
 	auto factory = irs::utils::downCast<ArrowScanFactory>(input.ref.bind_info);
 	auto res = std::make_unique<ArrowScanFunctionData>(std::move(factory));
 	res->factory->GetSchema(res->schema_root.arrow_schema);

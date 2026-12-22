@@ -9,6 +9,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/filter/table_filter_function_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "pdqsort.h"
 
 #include <absl/algorithm/container.h>
@@ -41,7 +42,7 @@ struct TopNScanState {
 	SelectionVector sel;
 };
 
-class TopNHeap {
+class TopNHeap : public irs::utils::Castable {
 public:
 	TopNHeap(ClientContext &context, const PhysicalTopN &op);
 	virtual ~TopNHeap() = default;
@@ -78,12 +79,6 @@ public:
 	void Scan(TopNScanState &state, DataChunk &chunk, idx_t &pos);
 
 	bool CheckBoundaryValues(DataChunk &sort_chunk, DataChunk &payload, const SortKeyBoundary &boundary);
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
 
 public:
 	idx_t ReduceThreshold() const {

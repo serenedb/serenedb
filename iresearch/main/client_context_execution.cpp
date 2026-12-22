@@ -2,6 +2,8 @@
 
 #include <chrono>
 #include "iresearch/common/error_data.hpp"
+#include "iresearch/common/operator/add.hpp"
+#include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/progress_bar/progress_bar.hpp"
 #include "iresearch/execution/executor.hpp"
@@ -52,10 +54,12 @@ void ClientContext::BeginQueryInternal(ClientContextLock &, const SQLStatement &
 		query_progress.Initialize();
 	}
 	// Set query deadline if max_execution_time is configured
-	constexpr int64_t TEN_YEARS_MS = int64_t {10} * 365 * 24 * 3600 * 1000;
-	const auto max_execution_time = MinValue<int64_t>(Settings::Get<MaxExecutionTimeSetting>(*this), TEN_YEARS_MS);
-	if (max_execution_time > 0) {
-		query_deadline = NumericCast<idx_t>(TimePoint::Now() + TimePoint::FromNanos(max_execution_time * 1000000));
+	const int64_t max_execution_time = Settings::Get<MaxExecutionTimeSetting>(*this);
+	int64_t nanos;
+	int64_t deadline;
+	if (max_execution_time > 0 && TryMultiplyOperator::Operation(max_execution_time, int64_t {1000000}, nanos) &&
+	    TryAddOperator::Operation(TimePoint::Now(), TimePoint::FromNanos(nanos), deadline)) {
+		query_deadline = NumericCast<idx_t>(deadline);
 	} else {
 		query_deadline.SetInvalid();
 	}

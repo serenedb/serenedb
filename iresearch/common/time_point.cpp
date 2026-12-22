@@ -1,4 +1,5 @@
 #include "iresearch/common/time_point.hpp"
+#include "iresearch/common/limits.hpp"
 
 namespace duckdb {
 
@@ -8,7 +9,8 @@ static double TicksPerNano() {
 }
 
 int64_t TimePoint::FromNanos(int64_t nanos) {
-	return static_cast<int64_t>(static_cast<double>(nanos) * TicksPerNano());
+	const auto ticks = static_cast<double>(nanos) * TicksPerNano();
+	return ticks < 0x1p63 ? static_cast<int64_t>(ticks) : NumericLimits<int64_t>::Maximum();
 }
 
 int64_t TimePoint::ToNanos(int64_t ticks) {

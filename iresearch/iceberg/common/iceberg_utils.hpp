@@ -39,8 +39,8 @@ public:
 	//! Somewhat hacky function that allows relative paths in iceberg tables to be resolved,
 	//! used for the allow_moved_paths debug option which allows us to test with iceberg tables that
 	//! were moved without their paths updated
-	static std::string GetFullPath(const std::string &iceberg_path, const std::string &recorded_location,
-	                               const std::string &recorded_path, FileSystem &fs);
+	static std::string GetFullPath(std::string_view iceberg_path, std::string_view recorded_location,
+	                               std::string_view recorded_path);
 	//! The name if the input is "catalog.schema.name", nothing if it is something else, such as a path
 	static std::optional<QualifiedName> ParseFullName(const std::string &input);
 	static std::string GetStorageLocation(CatalogEntryRetriever &retriever, const std::string &input);

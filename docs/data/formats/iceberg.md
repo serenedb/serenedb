@@ -34,13 +34,13 @@ Then pass the path of the table's metadata file to `iceberg_scan`:
 
 <SqlLogicTest id="data/formats/iceberg/iceberg_scan_s3" />
 
-If you copy a table and keep its `metadata/` and `data/` directories together, pass `allow_moved_paths = true` to `iceberg_scan`. A file such as `orders/metadata/v2.metadata.json` selects that snapshot and resolves its files under `orders/`. For a metadata file placed directly in `orders/`, the base is the same.
-
 Give the path of a `.metadata.json` file. A path to the table's folder fails when the folder has no `metadata/version-hint.text` file:
 
 ```console
 ERROR:  Failed to read iceberg table. No version was provided and no version-hint could be found, globbing the filesystem to locate the latest version is disabled by default as this is considered unsafe and could result in reading uncommitted data. To enable this use 'SET unsafe_enable_version_guessing = true;'
 ```
+
+To read a table that was copied or moved after it was written, pass `allow_moved_paths = true`. Its files are then found by their place in the table: `orders/metadata/v2.metadata.json` selects that snapshot and reads its files under `orders/`. The same holds for a metadata file directly in `orders/`, and for one in the directory the table's `write.metadata.path` names inside `orders/`. A file recorded outside the table's location is looked up by its last `data/` or `metadata/` directory; one with neither fails the scan with `Could not create full path from Iceberg Path (…) and the relative path (…)`.
 
 ### Save a scan plan for a copied table
 

@@ -884,6 +884,18 @@ statement ok
 DROP TABLE acip_commit_error
 
 
+statement error
+ALTER TABLE pg_catalog.pg_class ALTER COLUMN relname SET NOT NULL
+----
+db error: ERROR: permission denied: "pg_class" is a system catalog
+
+
+statement error
+ALTER TABLE pg_catalog.pg_class ADD CONSTRAINT acip_system_check CHECK (true)
+----
+db error: ERROR: permission denied: "pg_class" is a system catalog
+
+
 # The rows committed after the statement's check are checked at COMMIT.
 statement ok
 CREATE TABLE acip_passes (a int, b int)

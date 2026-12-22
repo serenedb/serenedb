@@ -1048,10 +1048,7 @@ std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindAlterAddIndex(
 std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindAlterConstraint(
   duckdb::Binder& binder, duckdb::TableCatalogEntry& table,
   std::unique_ptr<duckdb::AlterTableInfo> info) {
-  if (!IsSearchTable(table)) {
-    return std::make_unique<duckdb::LogicalAlter>(
-      std::unique_ptr<duckdb::AlterInfo>{std::move(info)});
-  }
+  const auto& search_table = SearchTable(table);
   auto added = search::RowConstraintAddedBy(table, *info);
   if (added) {
     binder.BindConstraint(*added, table.name, table.GetColumns());
@@ -1065,8 +1062,8 @@ std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindAlterConstraint(
   auto alter = std::make_unique<duckdb::LogicalAlter>(
     std::unique_ptr<duckdb::AlterInfo>{std::move(info)});
   if (added) {
-    alter->AddChild(connector::PlanConstraintCheck(
-      binder, table.Cast<SearchTableEntry>(), std::move(added)));
+    alter->AddChild(
+      connector::PlanConstraintCheck(binder, search_table, std::move(added)));
   }
   return alter;
 }

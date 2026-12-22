@@ -828,8 +828,8 @@ std::vector<Value> BindCopyOption(ClientContext &context, TableFunctionBinder &o
 			return result;
 		}
 	}
-	const bool names_columns =
-	    name == "partition_by" || name == "force_quote" || name == "force_not_null" || name == "force_null";
+	static const identifier_set_t column_options {"partition_by", "force_quote", "force_not_null", "force_null"};
+	const bool names_columns = column_options.contains(name);
 
 	if (names_columns) {
 		//! When binding an option that names columns, we don't want to resolve a column reference to a

@@ -75,6 +75,14 @@ t	t	t
 
 
 query
+SELECT encode_geojson('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (20 20, 20 21, 21 21, 21 20, 20 20))'::GEOMETRY('OGC:CRS84')) IS NULL AS wkb_hole_outside,
+       encode_geojson('{"type":"Polygon","coordinates":[[[0,0],[10,0],[10,10],[0,10],[0,0]],[[20,20],[20,21],[21,21],[21,20],[20,20]]]}') IS NULL AS geojson_hole_outside;
+----
+wkb_hole_outside	geojson_hole_outside
+t	t
+
+
+query
 SELECT encode_geojson('MULTIPOLYGON(((0 0, 4 0, 0 4, 0 0)), ((4 4, 1 4, 4 1, 4 4)))'::GEOMETRY('OGC:CRS84')) IS NOT NULL AS disjoint_triangles,
        encode_geojson('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (1 1, 1 2, 2 2, 2 1, 1 1), (5 5, 5 6, 6 6, 6 5, 5 5))'::GEOMETRY('OGC:CRS84')) IS NOT NULL AS disjoint_holes;
 ----

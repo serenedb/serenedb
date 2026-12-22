@@ -1,0 +1,27 @@
+statement ok
+CREATE TABLE gbdl_t (d DATE);
+
+
+statement ok
+INSERT INTO gbdl_t VALUES ('2024-01-11'), ('2024-11-01'), ('2024-02-03');
+
+
+query
+SELECT extract(year FROM d) || '-' || extract(month FROM d) || '1' || '1' || extract(day FROM d) AS k, count(*) AS n FROM gbdl_t GROUP BY 1 ORDER BY 1;
+----
+k	n
+2024-11111	2
+2024-2113	1
+
+
+query
+SELECT extract(year FROM d) || '-' || '0' || extract(month FROM d) || '/' || '-' || extract(day FROM d) AS k, count(*) AS n FROM gbdl_t GROUP BY 1 ORDER BY 1;
+----
+k	n
+2024-01/-11	1
+2024-011/-1	1
+2024-02/-3	1
+
+
+statement ok
+DROP TABLE gbdl_t;

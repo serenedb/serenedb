@@ -972,6 +972,11 @@ std::unique_ptr<BucketRewrite> TryDateLabel(const Folder &folder, Expression &gr
 			}
 			input = part.input;
 		}
+		if (part.kind == LabelPart::Kind::CONSTANT && !parts.empty() &&
+		    parts.back().kind == LabelPart::Kind::CONSTANT) {
+			parts.back().text += part.text;
+			continue;
+		}
 		parts.push_back(std::move(part));
 	}
 	if (!input || coordinates.two_digit_year) {

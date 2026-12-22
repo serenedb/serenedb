@@ -1,5 +1,7 @@
 #if defined(_WIN32) || defined(WIN32)
 #include <io.h>
+#include <process.h>
+#define getpid _getpid
 #else
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -17,7 +19,7 @@
 #include "history.hpp"
 #include "highlighting.hpp"
 #include "terminal.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_grapheme.hpp"
 #include <vector>
 #include <string>
 #include "iresearch/common/string_util.hpp"
@@ -186,7 +188,11 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 			// instead we display the list of suggestions
 			// but first, complete up to the longest common prefix (like shell behavior)
 			const std::string_view first = completions[0].completion;
+			// only consider the completed part - the text after the cursor is shared by all completions
 			idx_t common_len = first.size();
+			for (auto &completion : completions) {
+				common_len = MinValue<idx_t>(common_len, completion.cursor_pos);
+			}
 			for (idx_t i = 1; i < completions.size(); i++) {
 				auto &other = completions[i].completion;
 				idx_t min_len = MinValue<idx_t>(common_len, other.size());
@@ -198,11 +204,15 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 				}
 				common_len = j;
 			}
-			if (common_len > (idx_t)len) {
-				// there is a common prefix longer than the current input - apply it
-				const auto nwritten = CopyCompletionToBuffer(buf, buflen, first.substr(0, common_len));
-				pos = nwritten;
-				len = nwritten;
+			if (common_len > (idx_t)pos) {
+				// there is a common prefix longer than the input before the cursor - apply it
+				const auto prefix_len = MinValue<idx_t>(common_len, buflen - 1);
+				const auto suffix_len = MinValue<idx_t>(len - pos, buflen - 1 - prefix_len);
+				memmove(buf + prefix_len, buf + pos, suffix_len);
+				memcpy(buf, first.data(), prefix_len);
+				len = prefix_len + suffix_len;
+				buf[len] = '\0';
+				pos = prefix_len;
 			}
 			completion_idx = completion_list.selected;
 			render_completion_suggestion = true;
@@ -364,8 +374,9 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 				next_key.action = KEY_NULL;
 			}
 			/* Update buffer and return */
-			const auto nwritten = CopyCompletionToBuffer(buf, buflen, accepted_completion.completion);
-			pos = accepted_completion.cursor_pos;
+			const auto nwritten =
+			    MinValue<size_t>(CopyCompletionToBuffer(buf, buflen, accepted_completion.completion), buflen - 1);
+			pos = MinValue<idx_t>(accepted_completion.cursor_pos, nwritten);
 			len = nwritten;
 		}
 	}
@@ -430,7 +441,7 @@ size_t Linenoise::ComputeRenderWidth(const char *buf, size_t len) {
 		}
 
 		// --- 4. Handle UTF-8 grapheme clusters ---
-		int codepoint = duckdb::Utf8Proc::UTF8ToCodepoint(buf + cpos, sz, len - cpos);
+		int codepoint = irs::utf8_utils::Utf8ToCodepoint(buf + cpos, sz, len - cpos);
 		if (codepoint < 0) {
 			// invalid byte, treat as width 1
 			cpos++;
@@ -438,8 +449,8 @@ size_t Linenoise::ComputeRenderWidth(const char *buf, size_t len) {
 			continue;
 		}
 
-		size_t char_render_width = duckdb::Utf8Proc::RenderWidth(buf, len, cpos);
-		cpos = duckdb::Utf8Proc::NextGraphemeCluster(buf, len, cpos);
+		size_t char_render_width = irs::utf8_utils::CharRenderWidth(buf, len, cpos);
+		cpos = irs::utf8_utils::NextGraphemeBoundary(buf, len, cpos);
 		render_width += char_render_width;
 	}
 	return render_width;
@@ -469,12 +480,12 @@ void Linenoise::NextPosition(const char *buf, size_t len, size_t &cpos, int &row
 	}
 	int sz;
 	int char_render_width;
-	if (duckdb::Utf8Proc::UTF8ToCodepoint(buf + cpos, sz, len - cpos) < 0) {
+	if (irs::utf8_utils::Utf8ToCodepoint(buf + cpos, sz, len - cpos) < 0) {
 		char_render_width = 1;
 		cpos++;
 	} else {
-		char_render_width = (int)duckdb::Utf8Proc::RenderWidth(buf, len, cpos);
-		cpos = duckdb::Utf8Proc::NextGraphemeCluster(buf, len, cpos);
+		char_render_width = (int)irs::utf8_utils::CharRenderWidth(buf, len, cpos);
+		cpos = irs::utf8_utils::NextGraphemeBoundary(buf, len, cpos);
 	}
 	if (cols + char_render_width > ws.ws_col) {
 		// exceeded l->cols, move to next row
@@ -585,11 +596,11 @@ int Linenoise::EditInsertMulti(const char *c) {
 }
 
 size_t Linenoise::PrevChar() const {
-	return duckdb::Utf8Proc::PreviousGraphemeCluster(buf, len, pos);
+	return irs::utf8_utils::PrevGraphemeBoundary(buf, len, pos);
 }
 
 size_t Linenoise::NextChar() const {
-	return duckdb::Utf8Proc::NextGraphemeCluster(buf, len, pos);
+	return irs::utf8_utils::NextGraphemeBoundary(buf, len, pos);
 }
 
 /* Move cursor on the left. */
@@ -854,7 +865,6 @@ void Linenoise::EditSwapCharacter() {
 	if (pos == 0 || len < 2) {
 		return;
 	}
-	char temp_buffer[128];
 	if (pos + 1 > len) {
 		pos = PrevChar();
 	}
@@ -862,9 +872,9 @@ void Linenoise::EditSwapCharacter() {
 	int next_pos = NextChar();
 	int prev_char_size = pos - prev_pos;
 	int cur_char_size = next_pos - pos;
-	memcpy(temp_buffer, buf + prev_pos, prev_char_size);
+	std::string temp_buffer(buf + prev_pos, prev_char_size);
 	memmove(buf + prev_pos, buf + pos, cur_char_size);
-	memcpy(buf + prev_pos + cur_char_size, temp_buffer, prev_char_size);
+	memcpy(buf + prev_pos + cur_char_size, temp_buffer.c_str(), prev_char_size);
 	pos = next_pos;
 	RefreshLine();
 }
@@ -1010,6 +1020,10 @@ void Linenoise::AcceptSearch() {
 		auto match = search_matches[search_index];
 		auto history_entry = History::GetEntry(match.history_index);
 		auto history_len = strlen(history_entry);
+		if (history_len >= buflen) {
+			CancelSearch();
+			return;
+		}
 		memcpy(buf, history_entry, history_len);
 		buf[history_len] = '\0';
 		pos = match.match_end;
@@ -1151,7 +1165,7 @@ KeyPress Linenoise::Search(KeyPress key_press) {
 	case CTRL_H:    /* ctrl-h */
 	case CTRL_W:    /* ctrl-w */
 		// remove trailing UTF-8 bytes (if any)
-		while (!search_buf.empty() && Utf8Proc::IsContinuation(search_buf.back())) {
+		while (!search_buf.empty() && irs::utf8_utils::IsContinuation(search_buf.back())) {
 			search_buf.pop_back();
 		}
 		// finally remove the first UTF-8 byte
@@ -1264,8 +1278,8 @@ BufferedKeyPresses::BufferedKeyPresses() {
 }
 
 BufferedKeyPresses &BufferedKeyPresses::Get() {
-	static BufferedKeyPresses buffered_key_presses;
-	return buffered_key_presses;
+	static absl::NoDestructor<BufferedKeyPresses> buffered_key_presses;
+	return *buffered_key_presses;
 }
 
 void BufferedKeyPresses::BufferKeyPress(KeyPress key_press) {
@@ -1676,7 +1690,8 @@ int Linenoise::Edit() {
 			if (Terminal::IsMultiline() && len > 0) {
 				// check if this forms a complete SQL statement or not
 				buf[len] = '\0';
-				if (buf[0] != '.' && !AllWhitespace(buf) && !duckdb_shell::ShellState::SQLIsComplete(buf) &&
+				if (buf[0] != '.' && buf[0] != '!' && !AllWhitespace(buf) &&
+				    !duckdb_shell::ShellState::SQLIsComplete(buf) &&
 				    !duckdb_shell::ShellState::EndsWithBackslashCommand(buf)) {
 					// not a complete SQL statement yet! continuation
 					pos = len;

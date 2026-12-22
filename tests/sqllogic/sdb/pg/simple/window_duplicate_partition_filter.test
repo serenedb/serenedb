@@ -1,0 +1,42 @@
+# A filter reaches the rows below several windows only when every one of them
+# partitions by its expression. A PARTITION BY that repeats the expression
+# counts once.
+
+statement ok
+CREATE TABLE visits (day DATE, room INTEGER);
+
+
+statement ok
+INSERT INTO visits VALUES ('2020-01-01', 1), ('2021-01-01', 1), ('2022-01-01', 1);
+
+
+query
+SELECT day, same_year, same_room FROM (
+  SELECT
+    day,
+    count(*) OVER (PARTITION BY year(day), year(day)) AS same_year,
+    count(*) OVER (PARTITION BY room) AS same_room
+  FROM visits
+)
+WHERE day >= '2021-06-01';
+----
+day	same_year	same_room
+2022-01-01	1	3
+
+
+query
+EXPLAIN (FORMAT compact) SELECT day, same_year, last_room FROM (
+  SELECT
+    day,
+    count(*) OVER (PARTITION BY year(day), year(day)) AS same_year,
+    max(room) OVER (PARTITION BY room, year(day)) AS last_room
+  FROM visits
+)
+WHERE day >= '2021-06-01';
+----
+QUERY PLAN
+PROJECTION (est=0) Projections: #0, #2, #3
+  FILTER (est=0) Expression: (day >= '2021-06-01'::DATE)
+    WINDOW (est=1) Projections: "max(room) OVER (PARTITION BY room, \\"year\\"(day))"
+      WINDOW (est=1) Projections: "count() OVER (PARTITION BY \\"year\\"(day))"
+        IRESEARCH_SCAN (est=1) Table: visits; Projections: day, room; Column Filter: "(\\"year\\"(day) >= 2021)"

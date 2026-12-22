@@ -103,12 +103,16 @@ void CheckInlined(std::string_view in) {
     ASSERT_EQ(0, std::memcmp(&got, &rebuilt, sizeof got))
       << in << " " << got.AsView();
   };
-  duckdb::string_t text{in};
+  const duckdb::string_t text{in};
   if (!HasLead(text, kCasedLeads<ToLower>)) {
     check(CaseConvertTermViewAscii<ToLower>(text));
   }
-  if (CaseConvertTermViewUtf8<ToLower>(text)) {
-    check(text);
+  if (irs::utf8_utils::IsAscii(in.data(), in.size())) {
+    return;
+  }
+  duckdb::string_t converted;
+  if (CaseConvertTermViewUtf8<ToLower>(text, converted)) {
+    check(converted);
   } else {
     ASSERT_FALSE(KeepsEveryLength<ToLower>(in)) << in;
   }

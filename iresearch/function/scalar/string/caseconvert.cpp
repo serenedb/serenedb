@@ -21,8 +21,8 @@ template <bool IS_UPPER>
 IRS_NO_INLINE string_t ConvertCase(const string_t &input, StringHeap &heap) {
 	const auto view = input.AsView();
 	if (input.IsInlined()) {
-		auto converted = input;
-		if (irs::analysis::casing::CaseConvertTermViewUtf8<!IS_UPPER>(converted)) {
+		string_t converted;
+		if (irs::analysis::casing::CaseConvertTermViewUtf8<!IS_UPPER>(input, converted)) {
 			return converted;
 		}
 	} else if (irs::utf8_utils::AsciiPrefix(view.data(), view.size()) == view.size()) {

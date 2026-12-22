@@ -56,8 +56,8 @@ onlyif plain=TRUE
 statement error
 INSERT INTO dates VALUES (DATE '4714-11-23 (BC)');
 ----
-db error: ERROR: Failed to execute query "INSERT INTO "public"."dates" VALUES ('4714-11-23 (BC)')": ERROR:  date out of range: "4714-11-23 (BC)"
-LINE 1: INSERT INTO "public"."dates" VALUES ('4714-11-23 (BC)')
+db error: ERROR: Failed to execute query "INSERT INTO "public"."dates" VALUES ('4714-11-23 BC')": ERROR:  date out of range: "4714-11-23 BC"
+LINE 1: INSERT INTO "public"."dates" VALUES ('4714-11-23 BC')
                                              ^
 
 
@@ -83,26 +83,26 @@ onlyif plain=TRUE
 statement error
 INSERT INTO dates VALUES (DATE '5877642-06-25 (BC)');
 ----
-db error: ERROR: Failed to execute query "INSERT INTO "public"."dates" VALUES ('5877642-06-25 (BC)')": ERROR:  date out of range: "5877642-06-25 (BC)"
-LINE 1: INSERT INTO "public"."dates" VALUES ('5877642-06-25 (BC)')
+db error: ERROR: Failed to execute query "INSERT INTO "public"."dates" VALUES ('5877642-06-25 BC')": ERROR:  date out of range: "5877642-06-25 BC"
+LINE 1: INSERT INTO "public"."dates" VALUES ('5877642-06-25 BC')
                                              ^
 
 
 statement error date out of range
 INSERT INTO dates VALUES (DATE '5881580-07-10');
 
-# The wire format numbers 1 BC as year zero. Check both protocols in date order, including the earliest valid date.
+# Check both protocols in date order, including the earliest valid date.
 query
 SELECT * FROM dates ORDER BY d NULLS LAST
 ----
 d
--4713-11-24
+4714-11-24 BC
 1950-01-01
 1992-01-01
 5874897-12-31
 NULL
 
-# Cross the BC boundary in a nested value and in an UPDATE because both need PostgreSQL date input syntax.
+# Cross the BC boundary in a nested value and in an UPDATE.
 statement ok
 CREATE OR REPLACE TABLE date_arrays(d DATE, dates DATE[]);
 
@@ -113,7 +113,7 @@ query
 SELECT * FROM date_arrays
 ----
 d	dates
-0001-01-01	{-4713-11-24,0000-12-31,0001-01-01,NULL}
+0001-01-01	{"4714-11-24 BC","0001-12-31 BC",0001-01-01,NULL}
 
 statement count 1
 UPDATE date_arrays SET d = DATE '0001-12-31 (BC)';
@@ -122,7 +122,7 @@ query
 SELECT * FROM date_arrays
 ----
 d	dates
-0000-12-31	{-4713-11-24,0000-12-31,0001-01-01,NULL}
+0001-12-31 BC	{"4714-11-24 BC","0001-12-31 BC",0001-01-01,NULL}
 
 endloop
 
@@ -133,7 +133,7 @@ query
 SELECT * FROM dates ORDER BY d NULLS LAST
 ----
 d
--4713-11-24
+4714-11-24 BC
 1950-01-01
 1992-01-01
 5874897-12-31

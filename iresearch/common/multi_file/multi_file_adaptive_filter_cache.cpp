@@ -9,13 +9,12 @@ namespace duckdb {
 AdaptiveFilter &MultiFileAdaptiveFilterCache::InitializeAdaptiveFilter(ClientContext &context,
                                                                        const BaseFileReader &reader) {
 	identities.clear();
-	identities.reserve(reader.filter_global_indices.size());
 	for (const auto &global_index : reader.filter_global_indices) {
 		identities.push_back(global_index.GetIndex());
 	}
 	const bool seeded = filter && filter->Remap(*reader.filters, identities);
 	if (!seeded) {
-		filter = std::make_unique<AdaptiveFilter>(*reader.filters, std::move(identities));
+		filter = std::make_unique<AdaptiveFilter>(*reader.filters, identities);
 	}
 	filter->SetLogger(context.logger, reader.GetFileName(),
 	                  seeded ? AdaptiveFilterSource::SEEDED : AdaptiveFilterSource::INITIAL);

@@ -62,7 +62,6 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 	state.context = std::make_unique<irs::pg::SerializationContext>();
 	irs::pg::FillContext(context, *state.context);
 	if (state.format == PostgresCopyFormat::TEXT) {
-		state.context->postgres_input = true;
 		irs::pg::SetCopyText(*state.context, '\t', "\\N");
 	}
 	state.header = state.format == PostgresCopyFormat::BINARY;

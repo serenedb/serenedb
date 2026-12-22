@@ -1,0 +1,59 @@
+control substitution on
+
+# description: A scan learns no filter order from a file it finds nothing to read in, and keeps the order it learned before that file
+
+statement ok
+SET threads = 1;
+
+statement ok
+SET read_ahead_depth = 1;
+
+statement ok
+SET preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT i AS a, i % 10 AS b, i % 100 AS c FROM range(100000) t(i)) TO '${__TEST_DIR__}/full_1.parquet';
+
+statement ok
+COPY (SELECT i AS a, i % 10 AS b, i % 100 AS c FROM range(100000) t(i)) TO '${__TEST_DIR__}/full_2.parquet';
+
+statement ok
+COPY (SELECT i AS a, i % 10 AS b, i % 100 AS c FROM range(0) t(i)) TO '${__TEST_DIR__}/empty.parquet';
+
+statement ok
+COPY (SELECT i AS a, i % 10 AS b FROM range(0) t(i)) TO '${__TEST_DIR__}/empty_without_c.parquet';
+
+statement ok
+CALL enable_logging('AdaptiveFilter', storage = 'memory');
+
+query
+SELECT count(*) FROM read_parquet(['${__TEST_DIR__}/empty.parquet', '${__TEST_DIR__}/full_1.parquet'])
+WHERE a > 100 AND b > 3 AND c < 50;
+----
+count
+29970
+
+query
+SELECT parse_filename(file_path) AS file, info['source'] AS source FROM sdb_logs_parsed('AdaptiveFilter')
+WHERE event = 'INIT' AND file_path <> '' ORDER BY timestamp;
+----
+file	source
+full_1.parquet	INITIAL
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT count(*) FROM read_parquet(['${__TEST_DIR__}/full_1.parquet', '${__TEST_DIR__}/empty_without_c.parquet', '${__TEST_DIR__}/full_2.parquet'], union_by_name = true)
+WHERE a > 100 AND b > 3 AND (c < 50 OR c IS NULL);
+----
+count
+59940
+
+query
+SELECT parse_filename(file_path) AS file, info['source'] AS source FROM sdb_logs_parsed('AdaptiveFilter')
+WHERE event = 'INIT' AND file_path <> '' ORDER BY timestamp;
+----
+file	source
+full_1.parquet	INITIAL
+full_2.parquet	SEEDED

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3083
 show-column-names false
 control comparemode duckdb
 
@@ -20,14 +19,15 @@ insert into tbl select * from (VALUES
 # throwing on incompatible types. Integers, decimals and bignums fold into one NUMBER rank and
 # compare by numeric value; FLOAT/DOUBLE fold into REAL; the remaining types order by type rank
 # first, value second. Here the VARCHAR values rank above NUMBER, so they sort after 100.5.
+# serened sends a VARIANT to the client as JSON
 query
 select col from tbl where col > 100 order by col
 ----
 100.5
-1
-101
-99
-test
+"1"
+"101"
+"99"
+"test"
 
 # col > 0 : the NUMBER fold compares decimals and integers by numeric value
 query

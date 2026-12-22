@@ -7,7 +7,7 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-SereneDB connects to ClickHouse over the ClickHouse native protocol. Each ClickHouse database appears as a schema, so a table is named `server.database.table`, where `server` is the name of a foreign server or of an attached database. You can query ClickHouse tables, join them with SereneDB tables and write to them.
+SereneDB connects to ClickHouse over its HTTP interface. Each ClickHouse database appears as a schema, so a table is named `server.database.table`, where `server` is the name of a foreign server or of an attached database. You can query ClickHouse tables, join them with SereneDB tables and write to them.
 
 The examples read the ClickHouse table `shop.widgets`.
 
@@ -39,19 +39,21 @@ With `READ_ONLY`, statements that change the attached database fail with an erro
 
 ## ClickHouse connection options
 
-A connection string is a list of `key=value` pairs separated by spaces, such as `host=localhost port=9000`. Put a value that contains a space in single quotes. A server takes the same keys in its `OPTIONS`.
+A connection string is a list of `key=value` pairs separated by spaces, such as `host=localhost port=8123`. Put a value that contains a space in single quotes. A server takes the same keys in its `OPTIONS`.
 
 | Option | Also accepted as | Default | Meaning |
 |---|---|---|---|
 | `host` | `hostname` | | Host name or address of the ClickHouse server |
-| `port` | | `9000`, or `9440` with `secure` | Port of the native protocol |
+| `port` | | `8123`, or `8443` with `secure` | HTTP port of the ClickHouse server |
 | `user` | `username` | `default` | ClickHouse user |
 | `password` | `passwd` | empty | Password of the user |
 | `database` | `dbname`, `db` | `default` | Database whose tables you can also name as `server.table` |
-| `secure` | `ssl` | `false` | `true`, `1`, `yes` or `on` connects with TLS |
-| `compression` | | `lz4` | Compression of the data that SereneDB and ClickHouse exchange: `none`, `zstd` or `lz4` |
+| `secure` | `ssl` | `false` | `true`, `1`, `yes` or `on` connects with TLS; the server certificate is checked as `enable_curl_server_cert_verification` and `ca_cert_file` say |
+| `compression` | | `lz4` | Compression of the rows that SereneDB and ClickHouse exchange, in both directions: `none`, `zstd` or `lz4` |
 
 An unknown key fails with `Unrecognized ClickHouse connection option "<key>"`.
+
+Requests to ClickHouse keep their connections open for the next request the way every HTTP request does, following `http_keep_alive`, `http_connect_timeout_ms`, `http_retries` and `http_proxy`. They have no read timeout, so `ch_statement_timeout_millis` is what bounds a long query. A scan of a MergeTree table of more than half a million rows, without a pushed `ORDER BY` or `LIMIT`, reads ranges of the table's first primary-key column in parallel, one request each, a range per 262,144 rows and at most `threads` ranges. An attached database remembers which of its ClickHouse databases exist, like the tables it has read, until `clickhouse_clear_cache()`.
 
 A URI has the form `clickhouse://user:password@host:port/database`. Other options follow a `?`, joined with `&`, such as `?compression=zstd`. The scheme `clickhouses://` turns on `secure`.
 

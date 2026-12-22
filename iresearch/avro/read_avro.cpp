@@ -1,5 +1,6 @@
 #include "iresearch/avro/read_avro.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/avro/avro_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
@@ -10,7 +11,7 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -79,13 +80,15 @@ std::unique_ptr<FunctionData> ReadSingleAvroFileBind(ClientContext &context, Tab
 	} else {
 		columns.push_back(std::move(root));
 	}
+	irs::containers::ReserveMore(names, columns.size());
+	irs::containers::ReserveMore(return_types, columns.size());
 	for (auto &column : columns) {
 		names.push_back(column.name);
 		return_types.push_back(column.type);
 	}
 	if (input.file_info) {
 		for (auto &entry : source->header.metadata) {
-			input.file_info->metadata.insert(entry.key, Utf8Proc::IsValid(entry.value.c_str(), entry.value.size())
+			input.file_info->metadata.insert(entry.key, irs::utf8_utils::IsValid(entry.value.c_str(), entry.value.size())
 			                                                ? Value(entry.value)
 			                                                : Value::BLOB_RAW(entry.value));
 		}
@@ -153,7 +156,8 @@ void ReadSingleAvroFileFunction(ClientContext &context, TableFunctionInput &inpu
 			return;
 		}
 		scan.UseFilterOrder(input.filter_order);
-		if (scan.Scan(output) != 0 || local.claimed_externally) {
+		if (scan.Scan(output, input) != 0 || local.claimed_externally ||
+		    input.async_result.GetResultType() == AsyncResultType::BLOCKED) {
 			return;
 		}
 	}
@@ -215,8 +219,7 @@ TableFunctionMultiFileSettings ReadAvro::GetMultiFileSettings() {
 	return settings;
 }
 
-std::unique_ptr<TableRef> ReadAvro::Replacement(ClientContext &context, ReplacementScanInput &input,
-                                           optional_ptr<ReplacementScanData> data) {
+std::unique_ptr<TableRef> ReadAvro::Replacement(ClientContext &context, ReplacementScanInput &input) {
 	auto table_name = ReplacementScan::GetFullPath(input);
 	if (!ReplacementScan::CanReplace(table_name, {"avro"})) {
 		return nullptr;

@@ -59,8 +59,5 @@ public:
 	DUCKDB_API static TransactionException InvalidatedTransaction(ClientContext &context);
 
 	DUCKDB_API static ErrorManager &Get(ClientContext &context);
-
-private:
-	std::map<ErrorType, std::string> custom_errors;
 };
 } // namespace duckdb

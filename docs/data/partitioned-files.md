@@ -189,7 +189,7 @@ Three options allow it. `OVERWRITE` deletes all files in the folder first, on lo
 
 <a id="appending"></a>
 
-`APPEND` keeps the files that are there and writes each new file under a random UUID name, so no existing file is replaced. The new rows of January 2026 land beside the old ones:
+`APPEND` keeps the files that are there and writes each new file under a random UUID name, so no existing file is replaced. A [scheduled job](../analytics/scheduled-jobs.md#archive-old-rows-to-parquet) can archive old rows this way every day. The new rows of January 2026 land beside the old ones:
 
 <SqlLogicTest id="data/partitioned-files/append" />
 

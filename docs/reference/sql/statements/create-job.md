@@ -11,6 +11,8 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 A **job** is a catalog object that runs SQL statements on a schedule, inside the server. It lives in a schema next to tables and views, is persisted with the database, and keeps running across restarts until it is suspended or dropped.
 
+[Scheduled jobs](../../../analytics/scheduled-jobs.md) has recipes for jobs that roll up, delete and archive rows.
+
 ## Examples
 
 Roll up yesterday's events every day at 02:00 UTC, and run it once right away:
@@ -44,8 +46,6 @@ DROP JOB [ IF EXISTS ] name [ CASCADE | RESTRICT ]
 A run executes the statements of the body in order: each commits on its own unless the body groups them with `BEGIN` and `COMMIT`, and the first one that fails ends the run, leaving committed what committed before it. A transaction the body leaves open, by ending before its `COMMIT` or failing inside it, is rolled back when the run ends. The body is bound again on every run, so it always sees the current definition of the objects it references, and a missing table, column or privilege fails the run rather than `CREATE JOB`. When a statement of the body drops its own job, the run ends there and counts as a success: the statements after it do not run. Dropping or replacing the job from another session cancels the statement that is running, and the run fails without the statements after it. A job can that way run once and remove itself:
 
 <SqlLogicTest id="reference/sql/statements/create-job/example_009" />
-
-`EXECUTE JOB name` is shorthand for `CALL execute_job('name')`.
 
 ## Schedules
 

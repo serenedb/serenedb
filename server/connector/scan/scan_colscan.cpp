@@ -49,6 +49,14 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
   l.scanner = slot.get();
 }
 
+uint64_t RowsBeforeCursor(const ScanGlobalState& g, ColScanLocalState& l) {
+  l.counted_rows +=
+    l.doc_cursor - l.counted_end -
+    DeletedRows(g.reader[l.unit.seg], l.counted_end, l.doc_cursor);
+  l.counted_end = l.doc_cursor;
+  return l.counted_rows;
+}
+
 duckdb::idx_t SampleRows(const ScanGlobalState& g, ColScanLocalState& l,
                          duckdb::idx_t take, duckdb::idx_t live) {
   const bool every_row = live == take;
@@ -56,8 +64,7 @@ duckdb::idx_t SampleRows(const ScanGlobalState& g, ColScanLocalState& l,
     l.live_sel.Initialize(l.live_sel_data);
   }
   duckdb::idx_t kept = 0;
-  const auto first = g.segments[l.unit.seg].first_row + l.doc_cursor -
-                     DeletedRows(g.reader[l.unit.seg], 0, l.doc_cursor);
+  const auto first = RowsBeforeCursor(g, l);
   for (duckdb::idx_t i = 0; i != live; ++i) {
     const auto row = every_row ? i : l.live_sel.get_index(i);
     if (g.sampling.KeepsRow(first + i)) {
@@ -89,8 +96,7 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
       l.doc_cursor += take;
       continue;
     }
-    const auto first =
-      irs::doc_limits::min() + static_cast<irs::doc_id_t>(l.doc_cursor);
+    const irs::doc_id_t first = l.doc_cursor;
     const duckdb::SelectionVector* live = nullptr;
     duckdb::idx_t live_count = take;
     if (l.has_mask) {
@@ -118,6 +124,11 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
       DeclareProjected(g, l, l.doc_cursor);
     }
     scanner.Project(l.doc_cursor, take, produced, output);
+    if (g.NumbersRows()) {
+      SDB_ASSERT(produced == live_count);
+      output.data[g.numbering_output_idx].Sequence(
+        static_cast<int64_t>(RowsBeforeCursor(g, l)) + 1, 1, produced);
+    }
     l.doc_cursor += take;
     WriteRowPositions(g, l.unit.seg, first, scanner.Selection(), produced,
                       output);
@@ -152,6 +163,8 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
     const auto rows = g.RowsOf(l.unit);
     l.doc_cursor = rows.begin;
     l.doc_end = rows.end;
+    l.counted_end = 0;
+    l.counted_rows = g.segments[l.unit.seg].first_row;
     l.has_mask = static_cast<bool>(sub.Deleted());
     l.mask = irs::MakeGenericDocsMask(sub);
     OpenScanner(g, l);

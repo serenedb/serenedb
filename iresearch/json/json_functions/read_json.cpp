@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
@@ -226,6 +227,7 @@ static void BindGeoJSONFeatureColumns(const LogicalType &type, const std::vector
 			feature_members.insert(child.first.GetIdentifierName());
 		}
 	}
+	irs::containers::ReserveMore(feature_columns, names.size());
 	for (const auto &name : names) {
 		const auto from_properties = feature_members.find(name.GetIdentifierName()) == feature_members.end();
 		feature_columns.push_back(JSONFeatureColumn {from_properties, name.GetIdentifierName()});

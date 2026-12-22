@@ -73,8 +73,20 @@ Each row pairs a database with one of its schemas; the `current` column marks th
 
 <SqlLogicTest id="reference/sql/statements/show/example_006" />
 
+## Check the version
+
+`SHOW server_version` returns the PostgreSQL version the server reports to clients:
+
+<SqlLogicTest id="reference/sql/statements/show/server_version" />
+
+`SELECT version()` adds the SereneDB release:
+
+<SqlLogicTest id="reference/sql/statements/show/version" />
+
+[Check the version](../../../resources/releases/versioning.md#check-the-version) shows how to check it from the command line.
+
 ## See also
 
 - [DESCRIBE](describe.md) returns the columns of a table or query.
 - [SET](set.md) changes a session variable.
-- The [`information_schema`](../../system-catalogs/information-schema.md) views and the [`pg_catalog`](../../system-catalogs/pg-catalog.md) tables describe the tables, schemas and databases too, and a `sqlite_master` table is also defined. Many of the [PostgreSQL system catalog tables](https://www.postgresql.org/docs/18/catalogs.html) are there.
+- The [`information_schema`](../../system-catalogs/information-schema.md) views and the [`pg_catalog`](../../system-catalogs/pg-catalog.md) tables describe the tables, schemas and databases too. Many of the [PostgreSQL system catalog tables](https://www.postgresql.org/docs/18/catalogs.html) are there.

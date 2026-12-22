@@ -35,7 +35,6 @@ public:
 	PostgresTableEntry &table;
 	PostgresCopyState copy_state;
 	DataChunk insert_chunk;
-	DataChunk varchar_chunk;
 	std::string update_sql;
 	std::string update_table_name;
 	idx_t update_count;
@@ -86,6 +85,7 @@ std::unique_ptr<GlobalSinkState> PostgresUpdate::GetGlobalSinkState(ClientContex
 	result->update_sql = GetUpdateSQL(result->update_table_name, postgres_table, columns);
 	// initialize the insertion chunk
 	std::vector<LogicalType> insert_types;
+	insert_types.reserve(columns.size());
 	for (idx_t i = 0; i < columns.size(); i++) {
 		auto &col = table.GetColumn(LogicalIndex(columns[i].index));
 		insert_types.push_back(col.GetType());
@@ -141,7 +141,7 @@ SinkResultType PostgresUpdate::Sink(ExecutionContext &context, DataChunk &chunk,
 		                       gstate.update_table_name, column_names);
 		gstate.copy_is_active = true;
 	}
-	connection.CopyChunk(context.client, gstate.copy_state, gstate.insert_chunk, gstate.varchar_chunk);
+	connection.CopyChunk(context.client, gstate.copy_state, gstate.insert_chunk);
 	if (!keep_copy_alive) {
 		gstate.FinishCopyTo(connection);
 	}

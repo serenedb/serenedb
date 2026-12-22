@@ -1,7 +1,16 @@
 control substitution on
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rauth_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rauth_${__DATABASE__} (TYPE postgres);
 
 
 statement ok
@@ -80,58 +89,58 @@ CREATE TABLE rauth_allow (id INTEGER PRIMARY KEY, v TEXT);
 
 
 statement error
-CREATE SUBSCRIPTION rauth_bad CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=rauth_md5 password=wrong sslmode=disable' PUBLICATION rauth_md5;
+CREATE SUBSCRIPTION rauth_bad CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=rauth_md5 password=wrong sslmode=disable' PUBLICATION rauth_md5;
 ----
 db error: ERROR: subscription "rauth_bad" could not connect to the publisher: <slt:ignore>password authentication failed for user "rauth_md5"
 
 
 statement error
-CREATE SUBSCRIPTION rauth_bad CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=rauth_tls password=''tls secret'' sslmode=disable' PUBLICATION rauth_tls;
+CREATE SUBSCRIPTION rauth_bad CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=rauth_tls password=''tls secret'' sslmode=disable' PUBLICATION rauth_tls;
 ----
 db error: ERROR: subscription "rauth_bad" could not connect to the publisher: <slt:ignore>pg_hba.conf rejects connection<slt:ignore>
 
 
 statement error
-CREATE SUBSCRIPTION rauth_bad CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=rauth_tls password=''tls secret'' sslmode=verify-full sslrootcert=${RESOURCES}/ca.pem' PUBLICATION rauth_tls;
+CREATE SUBSCRIPTION rauth_bad CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=rauth_tls password=''tls secret'' sslmode=verify-full sslrootcert=${RESOURCES}/ca.pem' PUBLICATION rauth_tls;
 ----
 db error: ERROR: subscription "rauth_bad" could not connect to the publisher: <slt:ignore>
 
 
 statement error
-CREATE SUBSCRIPTION rauth_bad CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=rauth_tls password=''tls secret'' sslmode=verify-ca sslrootcert=/nonexistent/rauth_root.crt' PUBLICATION rauth_tls;
+CREATE SUBSCRIPTION rauth_bad CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=rauth_tls password=''tls secret'' sslmode=verify-ca sslrootcert=/nonexistent/rauth_root.crt' PUBLICATION rauth_tls;
 ----
 db error: ERROR: subscription "rauth_bad" could not connect to the publisher: <slt:ignore>: root certificate file "/nonexistent/rauth_root.crt" does not exist
 Either provide the file, use the system's trusted roots with sslrootcert=system, or change sslmode to disable server certificate verification.
 
 
 statement error
-CREATE SUBSCRIPTION rauth_bad CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=rauth_tls password=''tls secret'' sslmode=require sslrootcert=system' PUBLICATION rauth_tls;
+CREATE SUBSCRIPTION rauth_bad CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=rauth_tls password=''tls secret'' sslmode=require sslrootcert=system' PUBLICATION rauth_tls;
 ----
 db error: ERROR: subscription "rauth_bad" could not connect to the publisher: weak sslmode "require" may not be used with sslrootcert=system (use "verify-full")
 
 
 statement ok
-CREATE SUBSCRIPTION rauth_md5 CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=rauth_md5 password=''md5 secret'' sslmode=disable' PUBLICATION rauth_md5 WITH (slot_name = 'rauth_md5');
+CREATE SUBSCRIPTION rauth_md5 CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=rauth_md5 password=''md5 secret'' sslmode=disable' PUBLICATION rauth_md5 WITH (slot_name = 'rauth_md5');
 
 
 statement ok
-CREATE SUBSCRIPTION rauth_scram CONNECTION 'postgresql://rauth_scram:scram%20secret@${PGHOST}:${PGPORT}/postgres?sslmode=prefer&application_name=rauth_app' PUBLICATION rauth_scram WITH (slot_name = 'rauth_scram');
+CREATE SUBSCRIPTION rauth_scram CONNECTION 'postgresql://rauth_scram:scram%20secret@${PGHOST}:${PGPORT}/${__DATABASE__}?sslmode=prefer&application_name=rauth_app' PUBLICATION rauth_scram WITH (slot_name = 'rauth_scram');
 
 
 statement ok
-CREATE SUBSCRIPTION rauth_plain CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=rauth_plain password=''plain secret'' sslmode=disable connect_timeout=5' PUBLICATION rauth_plain WITH (slot_name = 'rauth_plain');
+CREATE SUBSCRIPTION rauth_plain CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=rauth_plain password=''plain secret'' sslmode=disable connect_timeout=5' PUBLICATION rauth_plain WITH (slot_name = 'rauth_plain');
 
 
 statement ok
-CREATE SUBSCRIPTION rauth_tls CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=rauth_tls password=''tls secret'' sslmode=verify-ca sslrootcert=${RESOURCES}/ca.pem' PUBLICATION rauth_tls WITH (slot_name = 'rauth_tls', binary = true);
+CREATE SUBSCRIPTION rauth_tls CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=rauth_tls password=''tls secret'' sslmode=verify-ca sslrootcert=${RESOURCES}/ca.pem' PUBLICATION rauth_tls WITH (slot_name = 'rauth_tls', binary = true);
 
 
 statement ok
-CREATE SUBSCRIPTION rauth_nossl CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=rauth_nossl password=''nossl secret'' sslmode=prefer' PUBLICATION rauth_nossl WITH (slot_name = 'rauth_nossl');
+CREATE SUBSCRIPTION rauth_nossl CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=rauth_nossl password=''nossl secret'' sslmode=prefer' PUBLICATION rauth_nossl WITH (slot_name = 'rauth_nossl');
 
 
 statement ok
-CREATE SUBSCRIPTION rauth_allow CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=rauth_tls password=''tls secret'' sslmode=allow' PUBLICATION rauth_allow WITH (slot_name = 'rauth_allow');
+CREATE SUBSCRIPTION rauth_allow CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=rauth_tls password=''tls secret'' sslmode=allow' PUBLICATION rauth_allow WITH (slot_name = 'rauth_allow');
 
 
 query ok retry 120 backoff 250ms
@@ -221,3 +230,12 @@ CALL postgres_execute('rauth_${__DATABASE__}', 'DO $$ DECLARE r text; BEGIN FORE
 
 statement ok
 DETACH rauth_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

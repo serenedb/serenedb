@@ -3,7 +3,6 @@ redirect_from:
     - /docs/sql/statements/export_and_import_database
 title: EXPORT / IMPORT DATABASE
 description: "Export a whole database to a directory of SQL and CSV or Parquet files with EXPORT DATABASE, and load it back with IMPORT DATABASE."
-unlisted: true
 split: headings
 sidebar_position: 30
 ---
@@ -36,10 +35,6 @@ Export to directory 'target_directory', tables serialized as Parquet, compressed
 Reload the database again:
 
 <SqlLogicTest id="reference/sql/statements/export-import-database/example_005" />
-
-Alternatively, use a `PRAGMA`:
-
-<SqlLogicTest id="reference/sql/statements/export-import-database/example_006" />
 
 For details regarding the writing of Parquet files, see [Write Parquet files](../../../data/formats/parquet.md#writing-to-parquet-files) and the [`COPY` Statement page](./copy.md).
 

@@ -31,6 +31,8 @@
 #include <iresearch/function/scalar/string_common.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/planner/table_filter.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/string_stats.hpp>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -57,11 +59,16 @@ struct OutputArgs {
   bool operator==(const OutputArgs&) const noexcept = default;
 };
 
+inline bool IsAscii(const duckdb::BaseStatistics& stats) noexcept {
+  return stats.GetType().id() == duckdb::LogicalTypeId::VARCHAR &&
+         !duckdb::StringStats::CanContainUnicode(stats);
+}
+
 inline std::string_view SliceOf(std::string_view value, OutputArgs args,
                                 bool ascii) noexcept {
-  return ascii ? value.substr(std::min<size_t>(args.skip, value.size()),
-                              args.take)
-               : duckdb::SubstringCodePoints(value, args.skip, args.take);
+  return ascii
+           ? value.substr(std::min<size_t>(args.skip, value.size()), args.take)
+           : duckdb::SubstringCodePoints(value, args.skip, args.take);
 }
 
 template<ColumnOutput O>
@@ -82,10 +89,13 @@ IRS_FORCE_INLINE auto OutputOf(std::string_view value,
 }
 
 template<ColumnOutput O>
-IRS_FORCE_INLINE auto OutputOf(duckdb::string_t value, OutputArgs args = {},
+IRS_FORCE_INLINE auto OutputOf(const duckdb::string_t& value,
+                               OutputArgs args = {},
                                bool ascii = false) noexcept {
   if constexpr (O == ColumnOutput::Values) {
     return value;
+  } else if constexpr (O == ColumnOutput::CharLength) {
+    return duckdb::Length<duckdb::string_t, int64_t>(value);
   } else {
     return OutputOf<O>(value.AsView(), args, ascii);
   }
@@ -104,12 +114,6 @@ class ScanColumn {
 
   static std::optional<ScanColumn> Of(const duckdb::Expression& expr);
 
-  static constexpr bool Measures(ColumnOutput output) noexcept {
-    return output == ColumnOutput::ByteLength ||
-           output == ColumnOutput::CharLength ||
-           output == ColumnOutput::NonZeroLength;
-  }
-
   static constexpr ColumnOutput ForSegment(ColumnOutput output,
                                            bool ascii) noexcept {
     return output == ColumnOutput::CharLength && ascii
@@ -122,51 +126,49 @@ class ScanColumn {
   OutputArgs Args() const noexcept { return _args; }
   bool Derived() const noexcept { return _output != ColumnOutput::Values; }
 
-  template<typename From, typename To>
-  void Derive(const duckdb::Vector& values, duckdb::idx_t count, From from,
-              To to, duckdb::Vector& out, bool ascii) const {
+  void Derive(const duckdb::Vector& values, duckdb::idx_t from,
+              duckdb::idx_t count, duckdb::Vector& out, duckdb::idx_t at,
+              bool ascii) const {
     SDB_ASSERT(Derived());
     if (_output == ColumnOutput::Substring && &out != &values) {
       duckdb::StringVector::AddHeapReference(out, values);
     }
-    Resolve(ForSegment(_output, ascii),
-            [&]<ColumnOutput O>() IRS_FORCE_INLINE {
-              if constexpr (O != ColumnOutput::Values) {
-                Map(values, count, from, to, out,
-                    [args = _args, ascii](duckdb::string_t value)
-                      IRS_FORCE_INLINE { return OutputOf<O>(value, args, ascii); });
-              }
-            });
+    Resolve(ForSegment(_output, ascii), [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+      if constexpr (O != ColumnOutput::Values) {
+        Map(values, from, count, out, at,
+            [args = _args, ascii](const duckdb::string_t& value)
+              IRS_FORCE_INLINE { return OutputOf<O>(value, args, ascii); });
+      }
+    });
   }
 
   void Copy(const duckdb::Vector& source, duckdb::idx_t from,
             duckdb::idx_t count, duckdb::Vector& out, duckdb::idx_t at) const {
-    if (!Derived()) {
-      out.Copy(source, *duckdb::FlatVector::IncrementalSelectionVector(),
-               from + count, from, at, count);
+    if (Derived()) {
+      Derive(source, from, count, out, at, false);
       return;
     }
-    Derive(
-      source, count, [from](duckdb::idx_t i) { return from + i; },
-      [at](duckdb::idx_t i) { return at + i; }, out, false);
+    out.Copy(source, *duckdb::FlatVector::IncrementalSelectionVector(),
+             from + count, from, at, count);
   }
 
   bool operator==(const ScanColumn&) const = default;
 
  private:
-  template<typename From, typename To, typename F>
-  static void Map(const duckdb::Vector& values, duckdb::idx_t count, From from,
-                  To to, duckdb::Vector& out, F&& map) {
+  template<typename F>
+  static void Map(const duckdb::Vector& values, duckdb::idx_t from,
+                  duckdb::idx_t count, duckdb::Vector& out, duckdb::idx_t at,
+                  F&& map) {
     using T = decltype(map(duckdb::string_t{}));
-    auto* data = duckdb::FlatVector::GetDataMutable<T>(out);
+    auto* data = duckdb::FlatVector::GetDataMutable<T>(out) + at;
     auto& validity = duckdb::FlatVector::ValidityMutable(out);
     if (values.GetVectorType() == duckdb::VectorType::FLAT_VECTOR &&
         duckdb::FlatVector::Validity(values).CannotHaveNull() &&
         validity.CannotHaveNull()) {
       const auto* strings =
-        duckdb::FlatVector::GetData<duckdb::string_t>(values);
+        duckdb::FlatVector::GetData<duckdb::string_t>(values) + from;
       for (duckdb::idx_t i = 0; i < count; ++i) {
-        data[to(i)] = map(strings[from(i)]);
+        data[i] = map(strings[i]);
       }
       return;
     }
@@ -175,13 +177,12 @@ class ScanColumn {
     const auto* strings =
       duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(format);
     for (duckdb::idx_t i = 0; i < count; ++i) {
-      const auto at = format.sel->get_index(from(i));
-      const auto row = to(i);
-      if (format.validity.RowIsValid(at)) {
-        data[row] = map(strings[at]);
-        validity.SetValid(row);
+      const auto row = format.sel->get_index(from + i);
+      if (format.validity.RowIsValid(row)) {
+        data[i] = map(strings[row]);
+        validity.SetValid(at + i);
       } else {
-        validity.SetInvalid(row);
+        validity.SetInvalid(at + i);
       }
     }
   }
@@ -194,6 +195,9 @@ class ScanColumn {
 struct ScanFilter {
   static std::optional<ScanFilter> Of(const duckdb::Expression& expr);
 
+  bool TestsEmptiness() const noexcept {
+    return input.Output() == ColumnOutput::NonZeroLength;
+  }
   bool AnsweredBy(const ScanColumn& column) const noexcept;
 
   ScanColumn input;

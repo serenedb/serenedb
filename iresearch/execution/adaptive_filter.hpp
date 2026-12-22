@@ -62,6 +62,8 @@ private:
 	std::vector<idx_t> swap_likeliness;
 	bool disable_permutations = false;
 	FilterReorder reorder = FilterReorder::ALWAYS;
+	bool observe = false;
+	bool warmup = false;
 	std::vector<bool> can_throw;
 	std::vector<idx_t> filter_global_pos;
 	//! used for adaptive expression reordering
@@ -72,8 +74,6 @@ private:
 	idx_t execute_interval = 0;
 	double runtime_sum = 0;
 	double prev_mean = 0;
-	bool observe = false;
-	bool warmup = false;
 	RandomEngine generator;
 	std::shared_ptr<Logger> logger;
 	std::string log_file_path;

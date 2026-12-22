@@ -26,10 +26,6 @@
 	path = third_party/zlib-ng
 	url = https://github.com/serenedb/zlib-ng.git
 	shallow = true
-[submodule "third_party/tcmalloc"]
-	path = third_party/tcmalloc
-	url = https://github.com/serenedb/tcmalloc.git
-	shallow = true
 [submodule "third_party/googletest"]
 	path = third_party/googletest
 	url = https://github.com/serenedb/googletest.git
@@ -72,10 +68,6 @@
 	path = third_party/zstd
 	url = https://github.com/serenedb/zstd.git
 	shallow = true
-[submodule "third_party/faiss"]
-	path = third_party/faiss
-	url = https://github.com/serenedb/faiss.git
-	shallow = true
 [submodule "third_party/yaclib"]
 	path = third_party/yaclib
 	url = https://github.com/YACLib/YACLib.git
@@ -84,14 +76,11 @@
 	path = third_party/snappy
 	url = https://github.com/serenedb/snappy.git
 	shallow = true
-[submodule "third_party/curl"]
-	path = third_party/curl
-	url = https://github.com/serenedb/curl.git
-	shallow = true
 [submodule "third_party/postgres"]
 	path = third_party/postgres
-	url = https://github.com/serenedb/postgres.git
+	url = https://github.com/postgres/postgres.git
 	shallow = true
+	update = none
 [submodule "third_party/simdutf"]
 	path = third_party/simdutf
 	url = https://github.com/serenedb/simdutf.git
@@ -99,10 +88,6 @@
 [submodule "third_party/ada"]
 	path = third_party/ada
 	url = https://github.com/serenedb/ada.git
-	shallow = true
-[submodule "third_party/clickhouse-cpp"]
-	path = third_party/clickhouse-cpp
-	url = https://github.com/serenedb/clickhouse-cpp.git
 	shallow = true
 [submodule "third_party/OpenBLAS"]
 	path = third_party/OpenBLAS
@@ -120,10 +105,6 @@
 	path = third_party/brotli
 	url = https://github.com/serenedb/brotli.git
 	shallow = true
-[submodule "third_party/azure-sdk-for-cpp"]
-	path = third_party/azure-sdk-for-cpp
-	url = https://github.com/serenedb/azure-sdk-for-cpp.git
-	shallow = true
 [submodule "third_party/libxml2"]
 	path = third_party/libxml2
 	url = https://github.com/serenedb/libxml2.git
@@ -131,10 +112,6 @@
 [submodule "third_party/cmark-gfm"]
 	path = third_party/cmark-gfm
 	url = https://github.com/serenedb/cmark-gfm.git
-	shallow = true
-[submodule "third_party/stringzilla"]
-	path = third_party/stringzilla
-	url = https://github.com/serenedb/StringZilla.git
 	shallow = true
 [submodule "third_party/libstemmer_c"]
 	path = third_party/libstemmer_c

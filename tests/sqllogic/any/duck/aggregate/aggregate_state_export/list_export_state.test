@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 # description: Test EXPORT_STATE for the list aggregate
@@ -54,16 +53,18 @@ SELECT finalize(list(v) EXPORT_STATE) FROM (VALUES ('apple'), ('this-is-a-very-l
 {apple,this-is-a-very-long-string-that-is-not-inlined,NULL,""}
 
 # nested lists
+# PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length: read the inner lists as text
 query
-SELECT finalize(list(l) EXPORT_STATE) FROM (VALUES ([1, 2]), ([]), (NULL), ([3])) t(l);
+SELECT finalize(list(l) EXPORT_STATE)::TEXT[] FROM (VALUES ([1, 2]), ([]), (NULL), ([3])) t(l);
 ----
-{{1,2},{},NULL,{3}}
+{"[1, 2]",[],NULL,[3]}
 
 # deeply nested lists with strings
+# PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length: read the inner lists as text
 query
-SELECT finalize(list(l) EXPORT_STATE) FROM (VALUES ([['a'], ['bb-cc-dd-ee-ff-gg-hh', NULL]]), ([[]]), ([NULL])) t(l);
+SELECT finalize(list(l) EXPORT_STATE)::TEXT[] FROM (VALUES ([['a'], ['bb-cc-dd-ee-ff-gg-hh', NULL]]), ([[]]), ([NULL])) t(l);
 ----
-{{{a},{bb-cc-dd-ee-ff-gg-hh,NULL}},{{}},{NULL}}
+{"[[a], [bb-cc-dd-ee-ff-gg-hh, NULL]]",[[]],[NULL]}
 
 # list of structs
 query
@@ -84,10 +85,11 @@ SELECT finalize(list(a) EXPORT_STATE) FROM (VALUES ([1, 2, 3]::INTEGER[3]), ([4,
 {{1,2,3},{4,5,6}}
 
 # list of maps
+# PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length: read the inner lists as text
 query
-SELECT finalize(list(m) EXPORT_STATE) FROM (VALUES (MAP {'k': 1}), (MAP {})) t(m);
+SELECT finalize(list(m) EXPORT_STATE)::TEXT[] FROM (VALUES (MAP {'k': 1}), (MAP {})) t(m);
 ----
-{{"(k,1)"},{}}
+{"{k=1}","{}"}
 
 # larger input - the linked list spans many segments
 query
@@ -154,14 +156,15 @@ SELECT list_sort(finalize(combine_aggr(s))) FROM (
 {1,2}
 
 # combine_aggr with nested types
+# PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length: read the inner lists as text
 query
-SELECT list_sort(finalize(combine_aggr(s))) FROM (
+SELECT list_sort(finalize(combine_aggr(s)))::TEXT[] FROM (
     SELECT list(v) EXPORT_STATE AS s FROM (VALUES ([1, 2]), ([NULL])) t(v)
     UNION ALL
     SELECT list(v) EXPORT_STATE AS s FROM (VALUES ([]::INTEGER[]), ([3])) t(v)
 ) t;
 ----
-{{},{1,2},{3},{NULL}}
+{[],"[1, 2]",[3],[NULL]}
 
 # to_aggregate_state converts a plain list back into an aggregate state
 query
@@ -169,10 +172,18 @@ SELECT finalize(to_aggregate_state([1, 2, 3], 'list', ['INTEGER']));
 ----
 {1,2,3}
 
+# DuckDB puts the second state's values first
+onlyif duckdb
 query
 SELECT finalize(combine(to_aggregate_state([1, 2], 'list', ['INTEGER']), to_aggregate_state([3], 'list', ['INTEGER'])));
 ----
 {3,1,2}
+
+skipif duckdb
+query
+SELECT finalize(combine(to_aggregate_state([1, 2], 'list', ['INTEGER']), to_aggregate_state([3], 'list', ['INTEGER'])));
+----
+{1,2,3}
 
 # stress test - list export/import roundtrips for all types
 query

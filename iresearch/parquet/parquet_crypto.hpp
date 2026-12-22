@@ -13,8 +13,7 @@
 
 #include "parquet_types.h"
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/encryption_state.hpp"
-#include "iresearch/common/encryption_functions.hpp"
+#include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/storage/object_cache.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include <memory>
@@ -25,7 +24,6 @@ namespace duckdb {
 class ParquetAdditionalAuthenticatedData;
 class ClientContext;
 class Deserializer;
-class EncryptionUtil;
 class Serializer;
 struct FunctionParameters;
 
@@ -74,21 +72,29 @@ public:
 	std::unique_ptr<ParquetAdditionalAuthenticatedData> additional_authenticated_data;
 };
 
-class ParquetAdditionalAuthenticatedData : public AdditionalAuthenticatedData {
+class ParquetAdditionalAuthenticatedData {
 public:
 	explicit ParquetAdditionalAuthenticatedData(Allocator &allocator);
-	~ParquetAdditionalAuthenticatedData() override;
 
 public:
+	const_data_ptr_t data() const;
+	idx_t size() const;
 	idx_t GetPrefixSize() const;
-	void Rewind() const;
+	void Rewind();
 	void WriteParquetAAD(const CryptoMetaData &crypto_meta_data);
 
 private:
+	template <typename T>
+	void WriteData(const T &val) {
+		additional_authenticated_data.WriteData(const_data_ptr_cast(&val), sizeof(val));
+	}
 	void WritePrefix(const std::string &prefix);
 	void WriteSuffix(const CryptoMetaData &crypto_meta_data);
 
 private:
+	static constexpr idx_t INITIAL_CAPACITY = 32;
+
+	MemoryStream additional_authenticated_data;
 	optional_idx additional_authenticated_data_prefix_size;
 };
 
@@ -144,14 +150,13 @@ public:
 public:
 	//! Decrypts the module at the transport's location
 	static AllocatedData ReadPlain(ThriftFileTransport &transport, const std::string &key,
-	                               const EncryptionUtil &encryption_util_p, const CryptoMetaData &crypto_meta_data);
+	                               const CryptoMetaData &crypto_meta_data);
 	//! Decrypts the module at the transport's location into [buffer_size] bytes
 	static uint32_t ReadData(ThriftFileTransport &transport, const data_ptr_t buffer, const uint32_t buffer_size,
-	                         const std::string &key, const EncryptionUtil &encryption_util_p,
-	                         const CryptoMetaData &crypto_meta_data);
+	                         const std::string &key, const CryptoMetaData &crypto_meta_data);
 	//! Encrypts [buffer_size] bytes into a module written to [out]
 	static uint32_t WriteData(WriteStream &out, const const_data_ptr_t buffer, const uint32_t buffer_size,
-	                          const std::string &key, const EncryptionUtil &encryption_util_p);
+	                          const std::string &key);
 	//! The unique file identifier of the algorithm a file is encrypted with
 	static std::string_view UniqueFileIdentifier(const duckdb_parquet::EncryptionAlgorithm &encryption_algorithm);
 
@@ -164,8 +169,6 @@ public:
 	static int8_t GetModule(const duckdb_parquet::ColumnChunk &chunk, PageType::type page_type, uint16_t page_ordinal);
 	static int16_t GetFinalPageOrdinal(const duckdb_parquet::ColumnChunk &chunk, uint8_t module, uint16_t page_ordinal);
 	static void GenerateAdditionalAuthenticatedData(Allocator &allocator, CryptoMetaData &aad_crypto_metadata);
-	static std::unique_ptr<ParquetAdditionalAuthenticatedData> GenerateFooterAAD(Allocator &allocator,
-	                                                                        const std::string &unique_file_identifier);
 };
 
 } // namespace duckdb

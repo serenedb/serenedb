@@ -1,11 +1,13 @@
 show-column-names false
 control comparemode duckdb
 
+control substitution on
+
 # description: Test the dict-surviving hash join - a global dictionary build-side DICTIONARY_VECTOR is stored as a narrow row-store index and re-emitted at probe time
 
 # force multi-threaded build so thread-local dictionaries reconcile through Merge
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 # keep the written join order so the dictionary lands on the downstream build side
 statement ok
@@ -178,7 +180,7 @@ NATION_2	1440
 NATION_3	1440
 NATION_4	1440
 
-# LEFT excluded: NextUniqueLeftJoin gathers outside GatherRHS; build_side_probe_side off keeps the dict side as build
+# LEFT preserves the upstream dictionary through NULL extension.
 statement ok
 SET disabled_optimizers='join_order,build_side_probe_side'
 
@@ -198,7 +200,7 @@ NO_MATCH	800
 statement ok
 SET disabled_optimizers='join_order'
 
-# FULL OUTER excluded: constant-NULL left-fill makes the output stream non-uniform
+# FULL OUTER preserves the dictionary in probe and build output.
 query
 SELECT COALESCE(u.n_name, 'NO_MATCH') AS nm, COUNT(*) AS cnt
 FROM orders_miss o
@@ -212,7 +214,7 @@ NATION_3	1440
 NATION_4	1440
 NO_MATCH	800
 
-# SINGLE excluded: needs FlatVector::SetNull on unmatched rows, which a dictionary cannot supply
+# SINGLE selects the reserved NULL entry for unmatched rows.
 query
 SELECT COUNT(*) FROM orders o
 WHERE o.ok < 10
@@ -222,6 +224,9 @@ WHERE o.ok < 10
 
 # external is supported: the in-memory dictionary and the narrow index column survive the spill/repartition,
 # so results must match the in-memory path
+statement ok
+SET debug_force_external=true
+
 query
 SELECT n.n_name, COUNT(*) AS cnt
 FROM nation n JOIN customer c ON n.nk = c.nk JOIN orders o ON o.ck = c.ck
@@ -273,6 +278,9 @@ EXCEPT
 SELECT n.n_name, o.ok
 FROM nation n JOIN customer c ON n.nk = c.nk JOIN orders o ON o.ck = c.ck
 ----
+
+statement ok
+SET debug_force_external=false
 
 # a column read by a residual predicate keeps native width (the predicate spans both sides to stay a residual)
 query
@@ -465,6 +473,35 @@ LABEL_1	104880
 LABEL_2	104880
 LABEL_3	104880
 LABEL_4	104880
+
+# Shared dictionary copies must own long strings and preserve NULLs, including after spill/repartition.
+statement ok
+UPDATE dim SET d_label = CASE WHEN d_key = 'KEY_0' THEN NULL ELSE repeat(d_key, 32) END
+
+foreach threads 1 8
+
+statement ok
+SET threads=${threads}
+
+foreach external false true
+
+statement ok
+SET debug_force_external=${external}
+
+query
+SELECT count(*), count(d.d_label), count(*) FILTER (
+    WHERE d.d_label IS DISTINCT FROM CASE WHEN substring(f2.f2_ckey, 6)::INTEGER % 100 = 0 THEN NULL
+        ELSE repeat('KEY_' || (substring(f2.f2_ckey, 6)::INTEGER % 100), 32) END)
+FROM dim d JOIN fact1 f1 ON d.d_key = f1.f1_dkey JOIN fact2 f2 ON f1.f1_ckey = f2.f2_ckey
+----
+524400	519156	0
+
+endloop
+
+endloop
+
+statement ok
+RESET debug_force_external
 
 statement ok
 SET disabled_optimizers='join_order,build_side_probe_side'

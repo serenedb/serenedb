@@ -1,7 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3032
 show-column-names false
 
 # description: Test division operator precedence
+
+# integer_division = true is serened's default: `/` between two integers truncates, as in PostgreSQL
+statement ok
+SET integer_division = true;
 
 # division operator precedence
 query
@@ -27,7 +30,7 @@ SELECT 6 * (1 // 2)
 query
 SELECT 6 + 1 / 2
 ----
-6.5
+6
 
 query
 SELECT 6 + 1 // 2

@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <absl/numeric/int128.h>
+
 #include <cmath>
 #include <concepts>
 #include <cstdint>
@@ -42,6 +44,14 @@ constexpr uint64_t DivCeil64(uint64_t num, uint64_t den) noexcept {
   SDB_ASSERT(den != 0);
   SDB_ASSERT((num + den) >= num);
   return (num + den - 1) / den;
+}
+
+constexpr uint64_t Proportion(uint64_t total, uint64_t part,
+                              uint64_t whole) noexcept {
+  if (whole == 0) {
+    return 0;
+  }
+  return static_cast<uint64_t>(absl::uint128{total} * part / whole);
 }
 
 }  // namespace irs::math

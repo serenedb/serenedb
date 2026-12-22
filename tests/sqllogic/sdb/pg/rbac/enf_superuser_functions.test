@@ -203,14 +203,16 @@ connection c_ved user=esf_vedernikoff password=esf_pw
 statement error
 CHECKPOINT;
 ----
-db error: ERROR: permission denied for function checkpoint
+db error: ERROR: permission denied to execute CHECKPOINT command
+DETAIL: Only roles with privileges of the "pg_checkpoint" role may execute this command.
 
 
 connection c_ved user=esf_vedernikoff password=esf_pw
 statement error
 FORCE CHECKPOINT;
 ----
-db error: ERROR: permission denied for function force_checkpoint
+db error: ERROR: permission denied to execute CHECKPOINT command
+DETAIL: Only roles with privileges of the "pg_checkpoint" role may execute this command.
 
 
 statement ok

@@ -122,7 +122,7 @@ struct ST_GeneratePoints {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		// TODO: Dont overload, make seed named parameter instead
 		TableFunctionSet set("ST_GeneratePoints");
 
@@ -143,7 +143,7 @@ struct ST_GeneratePoints {
 		TableFunction generate_points_seeded("ST_GeneratePoints", std::move(with_seed), Execute, Bind, Init);
 		generate_points_seeded.cardinality = Cardinality;
 		set.AddFunction(generate_points_seeded);
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 
 		InsertionOrderPreservingMap<std::string> tags;
 		tags.insert("ext", "spatial");
@@ -156,7 +156,7 @@ struct ST_GeneratePoints {
 //######################################################################################################################
 // Register
 //######################################################################################################################
-void RegisterSpatialTableFunctions(ExtensionLoader &loader) {
+void RegisterSpatialTableFunctions(BuiltinFunctions &loader) {
 	ST_GeneratePoints::Register(loader);
 }
 

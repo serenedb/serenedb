@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -104,7 +103,7 @@ EXPLAIN WITH ranked_posts AS (
 )
 SELECT * FROM top_posts ORDER BY post_id;
 ----
-logical_opt	<REGEX>:.*Join Type: (MARK|SEMI).*post_id.*post_id.*user_id = #[0-9]+.*
+logical_opt	<REGEX>:.*Join Type: (MARK|SEMI|RIGHT_SEMI).*post_id.*post_id.*(user_id = #[0-9]+|#[0-9]+ = user_id).*
 
 statement ok
 CREATE TABLE integers(i INTEGER, j integer)
@@ -410,10 +409,11 @@ SELECT count(*) FROM range(6) o(k) LEFT JOIN (SELECT * FROM range(6) d(y) WHERE 
 2
 
 # Same-key nested evidence joins can use the ordinary SEMI/ANTI rewrite
+# serened's estimates find the outer side the smaller side of both anti joins, so it builds both on it: two RIGHT_ANTI joins
 query
 EXPLAIN SELECT count(*), sum(payload) FROM outer_fact o, selected_dim d WHERE o.dim_id = d.id AND d.selected AND EXISTS (SELECT 1 FROM evidence_a a WHERE a.id = o.id) AND NOT EXISTS (SELECT 1 FROM evidence_b b WHERE b.id = o.id) AND NOT EXISTS (SELECT 1 FROM evidence_d e WHERE e.id = o.id);
 ----
-logical_opt	<REGEX>:.*Join Type: RIGHT_ANTI.*Join Type: ANTI.*Join Type: SEMI.*
+logical_opt	<REGEX>:.*Join Type: RIGHT_ANTI.*Join Type: RIGHT_ANTI.*Join Type: SEMI.*
 
 query
 EXPLAIN SELECT count(*), sum(payload) FROM outer_fact o, selected_dim d WHERE o.dim_id = d.id AND d.selected AND EXISTS (SELECT 1 FROM evidence_a a WHERE a.id = o.id) AND NOT EXISTS (SELECT 1 FROM evidence_b b WHERE b.id = o.id) AND NOT EXISTS (SELECT 1 FROM evidence_d e WHERE e.id = o.id);

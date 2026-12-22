@@ -22,7 +22,7 @@ CREATE VIEW test.v (b,c) AS SELECT * FROM test.t;
 
 # check the view info
 query rowsort view_info
-PRAGMA table_info('test.v')
+DESCRIBE test.v
 ----
 
 statement ok
@@ -45,7 +45,7 @@ SELECT 1;
 
 # can check info, but not query the view
 statement error Table with name v does not exist!
-PRAGMA table_info('test.v')
+DESCRIBE test.v
 
 statement error
 SELECT * FROM test.v

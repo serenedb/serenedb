@@ -938,8 +938,12 @@ static FilterPropagateResult CheckNotOperatorStatistics(optional_ptr<ClientConte
 	auto &child = *op_expr.GetChildren()[0];
 	if (child.GetExpressionType() == ExpressionType::COMPARE_IN) {
 		auto &children = child.Cast<BoundOperatorExpression>().GetChildren();
-		if (children.size() == 2 && children[1]->GetExpressionType() == ExpressionType::VALUE_CONSTANT &&
-		    children[1]->Cast<BoundConstantExpression>().GetValue().IsNull()) {
+		const auto is_null = [](const std::unique_ptr<Expression> &value) {
+			return value->GetExpressionType() == ExpressionType::VALUE_CONSTANT &&
+			       value->Cast<BoundConstantExpression>().GetValue().IsNull();
+		};
+		if (!child.CanThrow() && std::any_of(children.begin() + 1, children.end(), is_null)) {
+			// A match is false and a non-match is NULL after NOT; neither passes a filter.
 			return FilterPropagateResult::FILTER_FALSE_OR_NULL;
 		}
 	}

@@ -21,6 +21,7 @@ import datetime
 import http.server
 import json
 import os
+import stat
 import subprocess
 import threading
 import time
@@ -58,7 +59,7 @@ def _environment(fake: FakeS3, extra: dict[str, str]) -> dict[str, str]:
 
 class _Server:
     def __init__(self, url: str, node: Path, env: dict[str, str],
-                 *args: str) -> None:
+                 *args: str, umask: int = -1) -> None:
         self.reserved = reserve_port()
         self.port = self.reserved.getsockname()[1]
         node.mkdir(parents=True, exist_ok=True)
@@ -68,7 +69,7 @@ class _Server:
                 [SERENED_BIN, url, f"--wal_directory={node / 'wal'}",
                  f"--temp_directory={node / 'temp'}",
                  f"--listen=postgres://127.0.0.1:{self.port}", *args],
-                stdout=out, stderr=subprocess.STDOUT, env=env)
+                stdout=out, stderr=subprocess.STDOUT, env=env, umask=umask)
 
     def connect(self) -> psycopg.Connection:
         return psycopg.connect(host="127.0.0.1", port=self.port,
@@ -464,6 +465,41 @@ def test_a_restarted_server_reads_evicted_blocks_from_its_temporary_directory(
         assert fetched < stored / 2, (fetched, stored)
 
 
+def test_a_clean_restart_asks_for_no_directory_and_for_each_file_once(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        prefix = f"asked-{tmp_path.name}"
+        url = f"s3://bucket/{prefix}"
+        first = _Server(url, tmp_path / "a", env)
+        try:
+            assert first.wait_ready(), first.output()
+            with first.connect() as conn:
+                conn.execute("CREATE TABLE t (id INT, body TEXT)")
+                conn.execute("INSERT INTO t VALUES (1, 'kept')")
+                conn.execute("CHECKPOINT")
+        finally:
+            assert first.stop() == 0, first.output()
+        fake.trace = []
+        fake.log = []
+        again = _Server(url, tmp_path / "a", env)
+        try:
+            assert again.wait_ready(), again.output()
+            trace, fake.trace = fake.trace, None
+            read, fake.log = fake.log, None
+            assert _count(again) == 1
+        finally:
+            assert again.stop() == 0, again.output()
+    asked = sorted((entry["method"], entry["key"].removeprefix(f"{prefix}/"))
+                   for entry in trace)
+    assert asked == [("HEAD", "snapshot"), ("HEAD", "subscriptions.hold"),
+                     ("LIST", "backups/")], trace
+    whole = [entry["key"].removeprefix(f"{prefix}/") for entry in read
+             if entry["range"] is None]
+    assert sorted(whole) == ["OWNER", "snapshot"], read
+
+
 def test_a_snapshot_that_needs_its_wal_is_refused_without_the_owner(
         tmp_path: Path) -> None:
     with FakeS3() as fake:
@@ -664,6 +700,78 @@ def test_an_object_store_server_directory_needs_local_directories(
     assert result.returncode != 0, result
     assert "--wal_directory has to name a local directory" in \
         result.stdout + result.stderr, result
+
+
+@pytest.mark.parametrize("server_directory", ["local", "s3://bucket/nowhere"])
+@pytest.mark.parametrize("flag", ["wal_directory", "temp_directory"])
+def test_a_wal_or_temporary_directory_on_an_object_store_is_refused(
+        tmp_path: Path, server_directory: str, flag: str) -> None:
+    data = tmp_path / "data"
+    local = {"wal_directory": tmp_path / "wal",
+             "temp_directory": tmp_path / "temp"}
+    flags = [f"--{name}={'s3://bucket/elsewhere' if name == flag else path}"
+             for name, path in local.items()]
+    result = subprocess.run(
+        [SERENED_BIN,
+         str(data) if server_directory == "local" else server_directory,
+         *flags, "--listen=postgres://127.0.0.1:1"],
+        capture_output=True, text=True, timeout=60)
+    assert result.returncode != 0, result
+    assert (f"--{flag} 's3://bucket/elsewhere' has to name a local "
+            "directory") in result.stdout + result.stderr, result
+    assert not data.exists()
+
+
+def _mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def test_the_local_directories_of_an_object_store_server_are_private(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        url = f"s3://bucket/private-{tmp_path.name}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        node = tmp_path / "node"
+        created = tmp_path / "created"
+        given = tmp_path / "given"
+        given.mkdir()
+        given.chmod(0o755)
+        server = _Server(url, node, env, umask=0o022)
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                conn.execute(f"CREATE TABLESPACE created LOCATION '{created}'")
+                conn.execute(f"CREATE TABLESPACE given LOCATION '{given}'")
+                conn.execute("CREATE TABLE t (a INT) TABLESPACE created")
+                conn.execute("INSERT INTO t SELECT i FROM range(1000) r(i)")
+                conn.execute("CHECKPOINT")
+            assert _count(server) == 1000
+        finally:
+            assert server.stop() == 0, server.output()
+        for path in (node / "wal", node / "temp", created,
+                     created / "segments", given / "segments"):
+            assert _mode(path) == 0o700, path
+        assert _mode(given) == 0o755
+
+
+def test_local_directories_given_to_an_object_store_server_keep_their_permissions(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        url = f"s3://bucket/given-{tmp_path.name}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        node = tmp_path / "node"
+        for path in (node / "wal", node / "temp"):
+            path.mkdir(parents=True)
+            path.chmod(0o755)
+        server = _Server(url, node, env, umask=0o022)
+        try:
+            assert server.wait_ready(), server.output()
+        finally:
+            assert server.stop() == 0, server.output()
+        for path in (node / "wal", node / "temp"):
+            assert _mode(path) == 0o755, path
 
 
 _IMDS_TOKEN = "imds-token"

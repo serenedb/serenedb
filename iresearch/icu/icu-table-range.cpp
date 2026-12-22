@@ -3,7 +3,7 @@
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/icu/icu-datefunc.hpp"
@@ -258,7 +258,7 @@ struct ICUTableRange {
 		}
 	}
 
-	static void AddICUTableRangeFunction(ExtensionLoader &loader) {
+	static void AddICUTableRangeFunction(BuiltinFunctions &loader) {
 		const auto timestamps = FunctionSignature()
 		                            .AddPositionalOnly("start", LogicalType::TIMESTAMP_TZ)
 		                            .AddPositionalOnly("stop", LogicalType::TIMESTAMP_TZ)
@@ -271,7 +271,7 @@ struct ICUTableRange {
 		range_function.return_type = TableFunctionReturnType::SET_RETURNING_FUNCTION;
 		range.AddFunction(range_function);
 
-		loader.RegisterFunction(range);
+		loader.AddFunction(range);
 
 		// generate_series: similar to range, but inclusive instead of exclusive bounds on the RHS
 		TableFunctionSet generate_series("generate_series");
@@ -283,11 +283,11 @@ struct ICUTableRange {
 		generate_series_function.return_type = TableFunctionReturnType::SET_RETURNING_FUNCTION;
 		generate_series.AddFunction(generate_series_function);
 
-		loader.RegisterFunction(generate_series);
+		loader.AddFunction(generate_series);
 	}
 };
 
-void RegisterICUTableRangeFunctions(ExtensionLoader &loader) {
+void RegisterICUTableRangeFunctions(BuiltinFunctions &loader) {
 	ICUTableRange::AddICUTableRangeFunction(loader);
 }
 

@@ -263,7 +263,8 @@ IRS_FORCE_INLINE void Merge(score_t* IRS_RESTRICT res,
                             const score_t* IRS_RESTRICT args,
                             scores_size_t n) noexcept {
   for (scores_size_t i = 0; i != n; ++i) {
-    const auto bucket_index = hits[i] - base;
+    const auto bucket_index =
+      static_cast<std::make_unsigned_t<I>>(hits[i] - base);
     Merge<MergeType>(res[bucket_index], args[i]);
   }
 }

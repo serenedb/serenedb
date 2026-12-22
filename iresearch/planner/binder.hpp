@@ -25,6 +25,7 @@
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_role_info.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/parser/role_spec.hpp"
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
@@ -76,8 +77,10 @@ class LogicalGet;
 class LogicalUpdate;
 class CopyQueryNode;
 class LogicalVacuum;
+struct VacuumInfo;
 
 class ColumnList;
+struct DomainInfo;
 class ExternalDependency;
 class FunctionSignature;
 class TableFunction;
@@ -361,6 +364,8 @@ public:
 	std::unique_ptr<BoundCreateTableInfo> BindCreateTableInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema,
 	                                                     std::vector<std::unique_ptr<Expression>> &bound_defaults,
 	                                                     AlterBindMode bind_mode = AlterBindMode::BIND_ON_ALTER);
+	std::unique_ptr<CreateTypeInfo> BindCreateTypeInfo(std::unique_ptr<CreateInfo> info);
+	std::unique_ptr<CreateTypeInfo> BindCreateTypeInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema);
 	static std::unique_ptr<BoundCreateTableInfo> BindCreateTableCheckpoint(std::unique_ptr<CreateInfo> info,
 	                                                                  SchemaCatalogEntry &schema);
 
@@ -389,6 +394,12 @@ public:
 	void QualifyUserFunctions(const SchemaCatalogEntry &home, ParsedExpression &expression);
 	void QualifyUserFunctions(const SchemaCatalogEntry &home, ColumnDefinition &column);
 	void QualifyUserFunctions(const SchemaCatalogEntry &home, CreateTableInfo &info);
+	void QualifyUserFunctions(const SchemaCatalogEntry &home, DomainInfo &info);
+	void BindDomainInfo(SchemaCatalogEntry &schema, const Identifier &domain_name, DomainInfo &info,
+	                    const LogicalType &base_type, LogicalDependencyList &dependencies);
+	static std::vector<std::unique_ptr<BoundConstraint>>
+	BindDomainConstraints(ClientContext &context, const SchemaCatalogEntry &schema, const Identifier &domain_name,
+	                      const DomainInfo &info, const LogicalType &value_type);
 	std::unique_ptr<BoundConstraint> BindConstraint(const Constraint &constraint, const Identifier &table,
 	                                           const ColumnList &columns);
 	std::unique_ptr<BoundConstraint> BindUniqueConstraint(const Constraint &constraint, const Identifier &table,
@@ -659,6 +670,11 @@ private:
 	BoundStatement Bind(PragmaStatement &stmt);
 	BoundStatement Bind(ExplainStatement &stmt);
 	BoundStatement Bind(VacuumStatement &stmt);
+	BoundStatement BindVacuumMaintenance(VacuumStatement &stmt);
+	BoundStatement Bind(ReindexStatement &stmt);
+	BoundStatement Bind(DiscardStatement &stmt);
+	BoundStatement Bind(CheckpointStatement &stmt);
+	BoundStatement Bind(ExecuteJobStatement &stmt);
 	BoundStatement Bind(CallStatement &stmt);
 	BoundStatement Bind(ExportStatement &stmt);
 	BoundStatement Bind(SetStatement &stmt);
@@ -886,7 +902,8 @@ private:
 	                const std::vector<BindingAlias> &source_aliases, const std::vector<Identifier> &source_names,
 	                const RelationChecks &target, bool inserts_checked);
 
-	std::unique_ptr<MergeIntoStatement> GenerateMergeInto(InsertQueryNode &node, TableCatalogEntry &table);
+	std::unique_ptr<MergeIntoStatement> GenerateMergeInto(InsertQueryNode &node, TableCatalogEntry &table,
+	                                                 std::unique_ptr<TableRef> source);
 
 	static void CheckInsertColumnCountMismatch(idx_t expected_columns, idx_t result_columns, bool columns_provided,
 	                                           const Identifier &tname);

@@ -15,7 +15,6 @@
 #include "iresearch/common/exception/transaction_exception.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/progress_bar/progress_bar.hpp"
-#include "iresearch/common/serializer/buffered_file_writer.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/uuid.hpp"
@@ -24,6 +23,7 @@
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/main/appender.hpp"
 #include "iresearch/main/attached_database.hpp"
+#include "iresearch/main/builtins.hpp"
 #include "iresearch/main/client_context_file_opener.hpp"
 #include "iresearch/main/active_query_context.hpp"
 #include "iresearch/main/client_context_state.hpp"
@@ -128,16 +128,6 @@ struct DebugClientContextState : public ClientContextState {
 		active_transaction = false;
 	}
 #ifdef DUCKDB_DEBUG_REBIND
-	RebindQueryInfo OnPlanningError(ClientContext &context, SQLStatement &statement, ErrorData &error) override {
-		return RebindQueryInfo::ATTEMPT_TO_REBIND;
-	}
-	RebindQueryInfo OnFinalizePrepare(ClientContext &context, PreparedStatementData &prepared,
-	                                  PreparedStatementMode mode) override {
-		if (mode == PreparedStatementMode::PREPARE_AND_EXECUTE) {
-			return RebindQueryInfo::ATTEMPT_TO_REBIND;
-		}
-		return RebindQueryInfo::DO_NOT_REBIND;
-	}
 	RebindQueryInfo OnRebindPreparedStatement(ClientContext &context, BindPreparedStatementCallbackInfo &info,
 	                                          RebindQueryInfo current_rebind) override {
 		return RebindQueryInfo::ATTEMPT_TO_REBIND;
@@ -161,9 +151,8 @@ ClientContext::ClientContext(std::shared_ptr<DatabaseInstance> database,
 
 #ifdef __APPLE__
 	if (OsxRosettaIsActive()) {
-		DUCKDB_LOG_WARNING(*this, "OSX binary translation ('Rosetta') detected. Running DuckDB through Rosetta will "
-		                          "cause a significant performance degradation. DuckDB is available natively on Apple "
-		                          "silicon, please download an appropriate binary here: https://duckdb.org/install/");
+		DUCKDB_LOG_WARNING(*this, "OSX binary translation ('Rosetta') detected. Running SereneDB through Rosetta "
+		                          "causes a significant performance degradation: build SereneDB for arm64 instead.");
 	}
 #endif
 }
@@ -198,11 +187,11 @@ void ClientContext::DisconnectFromCatalog() {
 	is_connected = false;
 }
 
-std::shared_ptr<AttachedDatabase> ClientContext::TryGetConnectedCatalog() const {
+DatabasePin ClientContext::TryGetConnectedCatalog() const {
 	if (!is_connected) {
-		return nullptr;
+		return {};
 	}
-	return AttachedDatabase::TryGetReference(connected_to_database);
+	return AttachedDatabase::TryPin(connected_to_database);
 }
 
 //! True if `type` is a CONNECT control statement that must execute against LOCAL even while a
@@ -338,49 +327,16 @@ std::shared_ptr<PreparedStatementData> ClientContext::CreatePreparedStatementInt
 std::shared_ptr<PreparedStatementData> ClientContext::CreatePreparedStatement(ClientContextLock &lock,
                                                                          std::unique_ptr<SQLStatement> statement,
                                                                          const QueryParameters &parameters) {
-	// check if any client context state could request a rebind
-	bool can_request_rebind = false;
-	if (statement->type != StatementType::LOGICAL_PLAN_STATEMENT) {
-		for (auto &state : registered_state->States()) {
-			if (state->CanRequestRebind()) {
-				can_request_rebind = true;
-			}
-		}
-	}
-	if (can_request_rebind) {
-		bool rebind = false;
-		// if any registered state can request a rebind we do the binding on a copy first
-		std::shared_ptr<PreparedStatementData> result;
+	if (statement->type != StatementType::LOGICAL_PLAN_STATEMENT &&
+	    DatabaseManager::Get(*this).GetRemoteCatalogCount() > 0) {
 		try {
-			result = CreatePreparedStatementInternal(lock, statement->Copy(), parameters);
+			return CreatePreparedStatementInternal(lock, statement->Copy(), parameters);
 		} catch (std::exception &ex) {
-			ErrorData error(ex);
-			// check if any registered client context state wants to try a rebind
-			for (auto &state : registered_state->States()) {
-				auto info = state->OnPlanningError(*this, *statement, error);
-				if (info == RebindQueryInfo::ATTEMPT_TO_REBIND) {
-					rebind = true;
-				}
-			}
-			if (!rebind) {
+			if (!RebindAfterPlanningError(*this, ErrorData(ex))) {
 				throw;
 			}
 		}
-		if (result) {
-			D_ASSERT(!rebind);
-			for (auto &state : registered_state->States()) {
-				auto info = state->OnFinalizePrepare(*this, *result, PreparedStatementMode::PREPARE_AND_EXECUTE);
-				if (info == RebindQueryInfo::ATTEMPT_TO_REBIND) {
-					rebind = true;
-				}
-			}
-		}
-		if (!rebind) {
-			return result;
-		}
-		// an extension wants to do a rebind - do it once
 	}
-
 	return CreatePreparedStatementInternal(lock, std::move(statement), parameters);
 }
 
@@ -723,7 +679,6 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(ClientContextLock &l
 			// the rewrite is invisible to the user - keep reporting the SQL they issued
 			rewritten->query = std::move(statement->query);
 			statement = std::move(rewritten);
-			AttachedDatabase::InvokeCloseIfLastReference(live, *this);
 			// statement is now SELECT * FROM <remote-ref>; fall through.
 		}
 	}
@@ -769,27 +724,6 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(ClientContextLock &l
 	// the query it belonged to may already be gone
 	D_ASSERT(!active_query || active_query->IsOpenResult(*result));
 	return result;
-}
-
-void ClientContext::LogQueryInternal(ClientContextLock &, std::string_view query) {
-	if (!client_data->log_query_writer) {
-#ifdef DUCKDB_FORCE_QUERY_LOG
-		try {
-			std::string log_path(DUCKDB_FORCE_QUERY_LOG);
-			client_data->log_query_writer = std::make_unique<BufferedFileWriter>(FileSystem::GetFileSystem(*db), log_path,
-			                                                              BufferedFileWriter::DEFAULT_OPEN_FLAGS);
-		} catch (...) {
-			return;
-		}
-#else
-		return;
-#endif
-	}
-	// log query path is set: log the query
-	client_data->log_query_writer->WriteData(const_data_ptr_cast(query.data()), query.size());
-	client_data->log_query_writer->WriteData(const_data_ptr_cast("\n"), 1);
-	client_data->log_query_writer->Flush();
-	client_data->log_query_writer->Sync();
 }
 
 std::unique_ptr<QueryResult> ClientContext::Query(std::unique_ptr<SQLStatement> statement, QueryParameters parameters) {
@@ -891,7 +825,7 @@ std::unique_ptr<QueryResult> ClientContext::Query(std::string_view query, QueryP
 				}
 				// Reset the interrupted flag, this was set by the task that found the error
 				// Next statements should not be bothered by that interruption
-				interrupt_state = ClientInterruptState::NOT_INTERRUPTED;
+				ClearInterrupt();
 				return current_result;
 			}
 			// now append the result to the list of results
@@ -1085,6 +1019,7 @@ void ClientContext::Interrupt() {
 	ClientInterruptState expected = ClientInterruptState::NOT_INTERRUPTED;
 	if (interrupt_state.compare_exchange_strong(expected, ClientInterruptState::INTERRUPTED)) {
 		Notify();
+		scheduler_account->interrupts.Interrupt();
 	}
 }
 
@@ -1108,6 +1043,7 @@ bool ClientContext::IsInterrupted() const {
 
 void ClientContext::ClearInterrupt() {
 	interrupt_state = ClientInterruptState::NOT_INTERRUPTED;
+	scheduler_account->interrupts.Clear();
 }
 
 void ClientContext::SuppressInterrupts() {
@@ -1245,7 +1181,7 @@ void ClientContext::RunFunctionInTransactionInternal(ClientContextLock &lock, co
 	if (require_new_transaction) {
 		D_ASSERT(!active_query);
 		transaction.BeginTransaction();
-		interrupt_state = ClientInterruptState::NOT_INTERRUPTED;
+		ClearInterrupt();
 	}
 	try {
 		fun();

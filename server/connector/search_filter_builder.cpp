@@ -37,6 +37,7 @@
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/parser/query_parser.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_between_expression.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
@@ -68,9 +69,11 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <iresearch/utils/wildcard_utils.hpp>
 #include <limits>
@@ -90,7 +93,6 @@
 #include "geo_filter_builder.hpp"
 #include "inet_filter_builder.hpp"
 #include "iresearch/utils/down_cast.hpp"
-#include "pg/types/logical.h"
 #include "query/config.h"
 #include "search/scorer_options.h"
 
@@ -1502,6 +1504,7 @@ std::unique_ptr<duckdb::BoundFunctionExpression> BuildTSStartsWith(
 }
 
 void AppendEscapedLikePattern(std::string_view s, std::string& out) {
+  irs::containers::ReserveMore(out, s.size());
   for (char c : s) {
     if (c == '\\' || c == '%' || c == '_') {
       out.push_back('\\');
@@ -2790,7 +2793,8 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
     if (info->layout == irs::DictLayout::JsonList) {
       cast_type = irs::analysis::ElementType(cast_type);
     }
-    if (pg::IsInetOrCidr(cast_type) || pg::IsInetOrCidr(info->logical_type)) {
+    if (irs::pg::IsInetOrCidr(cast_type) ||
+        irs::pg::IsInetOrCidr(info->logical_type)) {
       if (cast_type != info->logical_type) {
         return nullptr;
       }
@@ -3577,7 +3581,7 @@ absl::Status MakeSearchFilter(
   ExprCache expr_cache;
 
   const auto levenshtein_max_terms =
-    GetIntSetting(context, "sdb_levenshtein_max_terms");
+    irs::GetIntSetting(context, "sdb_levenshtein_max_terms");
 
   FilterContext ctx{
     .negated = false,

@@ -31,7 +31,6 @@
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
-#include "iresearch/common/encryption_functions.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/optional_ptr.hpp"

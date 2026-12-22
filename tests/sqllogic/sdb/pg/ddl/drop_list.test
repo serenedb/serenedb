@@ -50,7 +50,7 @@ DROP MACRO dropl_tm3, dropl_sm;
 
 
 query
-SELECT count(*) AS n FROM sdb_functions() WHERE function_name LIKE 'dropl\_%' ESCAPE '\';
+SELECT count(*) AS n FROM sdb_functions() WHERE database_name = current_database() AND function_name LIKE 'dropl\_%' ESCAPE '\';
 ----
 n
 0

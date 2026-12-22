@@ -68,7 +68,7 @@ struct RecursiveCTEScheduleStage {
 	RecursiveCTEScheduleStage(PipelineScheduleStageType type_p, Pipeline &pipeline_p, bool has_source_tasks_p,
 	                          RecursiveCTEPipelineMetricType metric_type_p, bool is_invariant_build_p,
 	                          bool scans_invariant_source_p)
-	    : type(type_p), pipeline(pipeline_p), has_source_tasks(has_source_tasks_p),
+	    : pipeline(pipeline_p), type(type_p), has_source_tasks(has_source_tasks_p),
 	      is_invariant_build(is_invariant_build_p), scans_invariant_source(scans_invariant_source_p),
 	      metric_type(metric_type_p), dependency_count(0) {
 	}
@@ -77,8 +77,8 @@ struct RecursiveCTEScheduleStage {
 		return is_invariant_build || scans_invariant_source;
 	}
 
-	PipelineScheduleStageType type;
 	std::reference_wrapper<Pipeline> pipeline;
+	PipelineScheduleStageType type;
 	bool has_source_tasks;
 	bool is_invariant_build;
 	bool scans_invariant_source;
@@ -295,9 +295,9 @@ public:
 
 private:
 	std::atomic<idx_t> emitted_rows {0};
-	std::atomic<bool> finished {false};
 	//! Protects the iteration statistics, which are updated once per iteration
 	absl::Mutex iteration_lock;
+	std::atomic<bool> finished {false};
 	//! Whether the final state of a USING KEY recursion is being emitted (its size is then known)
 	bool draining = false;
 	idx_t iterations = 0;
@@ -428,6 +428,12 @@ private:
 	void ValidateDeferredUsingKeyCandidateReuse(DataChunk &candidates);
 	bool TryReuseChangedGroupCandidates(idx_t candidate_count);
 	idx_t FinalizeUsingKeyDelta(bool update_partial_indexes, bool collect_metrics);
+	const bool allow_executor_reuse;
+	RecursiveCTESourcePhase source_phase = RecursiveCTESourcePhase::INITIAL;
+	bool output_is_working = false;
+	bool use_local_union_all_output = true;
+	//! Whether invariant recursive meta-pipelines have already been materialized for this state
+	bool invariant_meta_pipelines_materialized = false;
 	std::unique_ptr<GroupedAggregateHashTable> ht;
 	std::vector<std::unique_ptr<RecursiveCTEPartialKeyIndex>> partial_key_indexes;
 	std::vector<std::unique_ptr<RecursiveCTEDistinctPartition>> distinct_partitions;
@@ -436,7 +442,6 @@ private:
 	DataChunk payload_rows;
 	Vector new_group_addresses;
 	SelectionVector new_groups;
-	const bool allow_executor_reuse;
 	RecursiveCTEMetrics metrics;
 	RecursiveCTESchedulerState scheduler;
 
@@ -447,8 +452,6 @@ private:
 	ColumnDataAppendState working_append_state;
 	std::vector<std::unique_ptr<GroupedAggregateHashTable>> local_preaggregates;
 	idx_t local_preaggregate_candidate_count = 0;
-	RecursiveCTESourcePhase source_phase = RecursiveCTESourcePhase::INITIAL;
-	bool output_is_working = false;
 	//! Cached chunk for distinct key extraction in the using_key Sink path
 	DataChunk distinct_rows;
 	//! Cached chunks for source-side hash table scans
@@ -457,9 +460,6 @@ private:
 	DataChunk source_distinct_rows;
 	AggregateHTScanState ht_scan_state;
 
-	bool use_local_union_all_output = true;
-	//! Whether invariant recursive meta-pipelines have already been materialized for this state
-	bool invariant_meta_pipelines_materialized = false;
 	//! Optional epoch distributions and capacity metrics, allocated only when structured logging is active
 	std::unique_ptr<RecursiveCTEEpochMetrics> epoch_metrics;
 

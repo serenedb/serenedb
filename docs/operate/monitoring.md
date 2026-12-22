@@ -17,7 +17,7 @@ SereneDB provides a number of functions and `PRAGMA` options to retrieve informa
 
 ## Version
 
-The `version()` function returns the version number of SereneDB.
+The `version()` function returns the version number of SereneDB. [Check the version](../resources/releases/versioning.md#check-the-version) shows the other ways to see it, from SQL and from the command line.
 
 <SqlLogicTest id="operate/monitoring/example_001" />
 

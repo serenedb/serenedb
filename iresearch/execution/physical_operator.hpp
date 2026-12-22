@@ -96,6 +96,11 @@ public:
 		return false;
 	}
 
+	//! Initialize the vectors this operator uses for its output
+	virtual void InitializeOutputChunk(Allocator &allocator, DataChunk &chunk) const {
+		chunk.Initialize(allocator, types);
+	}
+
 	//! Functions to help decide how to set up pipeline dependencies
 	idx_t EstimatedThreadCount() const;
 	bool CanSaturateThreads(ClientContext &context) const;
@@ -106,7 +111,7 @@ public:
 	// Operator interface
 	virtual std::unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const;
 	virtual std::unique_ptr<GlobalOperatorState> GetGlobalOperatorState(ClientContext &context) const;
-	virtual bool ResetGlobalOperatorState(ClientContext &context, GlobalOperatorState &state) const;
+	bool ResetGlobalOperatorState(ClientContext &context, GlobalOperatorState &state) const;
 	virtual OperatorResultType Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
 	                                   GlobalOperatorState &gstate, OperatorState &state) const;
 	virtual OperatorFinalizeResultType FinalExecute(ExecutionContext &context, DataChunk &chunk,
@@ -260,7 +265,7 @@ public:
 public:
 	// Pipeline construction
 	virtual std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources() const;
-	bool AllSourcesSupportBatchIndex() const;
+	bool AllSourcesSupport(const OperatorPartitionInfo &partition_info) const;
 
 	virtual void BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline);
 
@@ -322,10 +327,10 @@ public:
 	bool must_return_continuation_chunk = false;
 	OperatorResultType cached_result;
 
+	bool dict_cache_active = false;
 	//! One slot per cached column. Invariant: entry != null iff the column is accumulating a dictionary
 	//! (pinned by entry pointer identity); entry == null iff plain flat caching (the common case)
 	std::vector<CachedDictColumn> dict_columns;
-	bool dict_cache_active = false;
 };
 
 //! Base class that caches output from child Operator class. Note that Operators inheriting from this class should also

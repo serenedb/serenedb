@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3014
 show-column-names false
 control comparemode duckdb
 
@@ -6,11 +5,15 @@ control substitution on
 
 # description: Report runtime metrics for retained invariant recursive CTE builds
 
+# serened logs to stdout by default, which sdb_logs can't read: keep the log in memory, as DuckDB does
+statement ok
+SET logging_storage = 'memory';
+
 statement ok
 SET threads=8
 
 statement ok
-SET enable_caching_operators=true
+SET debug_enable_caching_operators=true
 
 # Unseeded sampling is non-repeatable and cannot be frozen in an invariant build.
 statement ok

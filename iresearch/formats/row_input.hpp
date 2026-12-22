@@ -139,7 +139,8 @@ private:
 };
 
 idx_t ReadFileToEnd(ClientContext &context, FileHandle &handle, const std::string &path, Allocator &allocator,
-                    AllocatedData &data, idx_t padding, idx_t max_size = NumericLimits<idx_t>::Maximum());
+                    AllocatedData &data, idx_t file_size, idx_t padding,
+                    idx_t max_size = NumericLimits<idx_t>::Maximum());
 std::shared_ptr<RowSource> ReadWholeFile(ClientContext &context, FileHandle &handle, const std::string &path);
 
 class PiecedRowSource : public RowSource {

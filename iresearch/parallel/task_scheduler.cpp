@@ -13,12 +13,10 @@
 
 #include <absl/algorithm/container.h>
 
-#ifndef DUCKDB_NO_THREADS
 #include "lightweightsemaphore.h"
 #include "iresearch/common/thread.hpp"
 
 #include <thread>
-#endif
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -34,7 +32,6 @@
 namespace duckdb {
 
 static constexpr int64_t MIN_SLICE_NANOS = TaskSchedulerQueue::TURN_NANOS;
-static constexpr int64_t INITIAL_FLUSH_WAIT = 500000;
 
 struct SchedulerWorker {
 	SchedulerWorker(TaskScheduler &scheduler_p, bool spare_p) : scheduler(scheduler_p), spare(spare_p) {
@@ -61,13 +58,12 @@ struct SchedulerWorker {
 	bool retired = false;
 	idx_t index = DConstants::INVALID_INDEX;
 	std::atomic<bool> woken {false};
-#ifndef DUCKDB_NO_THREADS
 	duckdb_moodycamel::LightweightSemaphore semaphore;
-#endif
 };
 
-static thread_local SchedulerWorker *current_worker = nullptr; // NOLINT
-static thread_local int64_t driver_slice_start = 0;            // NOLINT
+static thread_local SchedulerWorker *current_worker = nullptr;                             // NOLINT
+static thread_local int64_t driver_slice_start = 0;                                        // NOLINT
+static thread_local const TaskScheduler::InterruptScope *thread_interrupts = nullptr;     // NOLINT
 
 static int64_t MinSliceTicks() {
 	static const int64_t ticks = TimePoint::FromNanos(MIN_SLICE_NANOS);
@@ -75,12 +71,11 @@ static int64_t MinSliceTicks() {
 }
 
 static constexpr const char *WORKER_THREAD_NAME = "sdb_worker";
-static constexpr const char *BLOCKING_THREAD_NAME = "sdb_blocking";
 
 static void SetThreadName(const char *name) {
-#if !defined(DUCKDB_NO_THREADS) && defined(__linux__)
+#if defined(__linux__)
 	pthread_setname_np(pthread_self(), name);
-#elif !defined(DUCKDB_NO_THREADS) && defined(__APPLE__)
+#elif defined(__APPLE__)
 	pthread_setname_np(name);
 #else
 	(void)name;
@@ -88,25 +83,18 @@ static void SetThreadName(const char *name) {
 }
 
 static bool EnterBlocking(SchedulerWorker &worker) {
-	if (worker.blocking_depth++ > 0) {
-		return false;
-	}
-	SetThreadName(BLOCKING_THREAD_NAME);
-	return true;
+	return worker.blocking_depth++ == 0;
 }
 
 static bool LeaveBlocking(SchedulerWorker &worker) {
-	if (--worker.blocking_depth > 0) {
-		return false;
-	}
-	SetThreadName(WORKER_THREAD_NAME);
-	return true;
+	return --worker.blocking_depth == 0;
 }
 
 TaskScheduler::BlockingScope::BlockingScope() : BlockingScope(true) {
 }
 
-TaskScheduler::BlockingScope::BlockingScope(bool wake) : worker(current_worker) {
+TaskScheduler::BlockingScope::BlockingScope(bool wake)
+    : worker(current_worker && current_worker->in_task ? current_worker : nullptr) {
 	if (!worker || !EnterBlocking(*worker)) {
 		return;
 	}
@@ -133,6 +121,14 @@ TaskScheduler::BlockingScope::~BlockingScope() {
 	}
 }
 
+TaskScheduler::InterruptScope::InterruptScope(std::shared_ptr<SchedulerAccount> account_p)
+    : account(std::move(account_p)), previous(std::exchange(thread_interrupts, this)) {
+}
+
+TaskScheduler::InterruptScope::~InterruptScope() {
+	thread_interrupts = previous;
+}
+
 TaskScheduler::DriverSlice::DriverSlice() : previous(driver_slice_start) {
 	if (!current_worker && !previous) {
 		driver_slice_start = TimePoint::Now();
@@ -148,20 +144,16 @@ TaskScheduler::TaskScheduler(DatabaseInstance &db)
 }
 
 void TaskScheduler::Join() {
-#ifndef DUCKDB_NO_THREADS
 	pool->RelaunchThreads(*this, true);
-#endif
 }
 
 TaskScheduler::~TaskScheduler() {
-#ifndef DUCKDB_NO_THREADS
 	try {
 		Join();
 		BlockAllocator::Get(db).FlushAll();
 	} catch (...) {
 		// nothing we can do in the destructor if this fails
 	}
-#endif
 }
 
 TaskScheduler &TaskScheduler::GetScheduler(ClientContext &context) {
@@ -210,7 +202,6 @@ void TaskScheduler::ScheduleConcurrentTasks(ProducerToken &producer, std::span<s
 }
 
 bool TaskScheduler::StartBlockingTask(std::shared_ptr<Task> task) {
-#ifndef DUCKDB_NO_THREADS
 	if (!HasWorkers()) {
 		return false;
 	}
@@ -242,7 +233,6 @@ bool TaskScheduler::StartBlockingTask(std::shared_ptr<Task> task) {
 		started_count.fetch_sub(1, std::memory_order_relaxed);
 	}
 	Unblock();
-#endif
 	return false;
 }
 
@@ -289,7 +279,6 @@ bool TaskScheduler::GetTaskFromProducerLocked(ProducerToken &token, std::shared_
 }
 
 void TaskScheduler::Wake(idx_t count, optional_ptr<SchedulerAccount> account) {
-#ifndef DUCKDB_NO_THREADS
 	const auto slots = target.load(std::memory_order_relaxed);
 	const auto pending = waking.load(std::memory_order_relaxed);
 	const auto busy = running.load(std::memory_order_relaxed) + pending;
@@ -311,7 +300,6 @@ void TaskScheduler::Wake(idx_t count, optional_ptr<SchedulerAccount> account) {
 	while (count > 0 && SpawnSpare()) {
 		count--;
 	}
-#endif
 }
 
 void TaskScheduler::ReleaseHandoff(SchedulerWorker &worker) {
@@ -348,7 +336,6 @@ bool TaskScheduler::RetireSpare(SchedulerWorker &worker, bool force) {
 }
 
 void TaskScheduler::RetireIdleSpare() {
-#ifndef DUCKDB_NO_THREADS
 	for (idx_t word = 0; word < WORKER_WORDS; word++) {
 		auto bits = idle_bits[word].load(std::memory_order_seq_cst) & spare_bits[word].load(std::memory_order_relaxed);
 		while (bits) {
@@ -372,11 +359,9 @@ void TaskScheduler::RetireIdleSpare() {
 			return;
 		}
 	}
-#endif
 }
 
 void TaskScheduler::WakeAll() {
-#ifndef DUCKDB_NO_THREADS
 	for (idx_t word = 0; word < WORKER_WORDS; word++) {
 		auto bits = idle_bits[word].exchange(0, std::memory_order_seq_cst);
 		while (bits) {
@@ -389,7 +374,6 @@ void TaskScheduler::WakeAll() {
 			worker->semaphore.signal();
 		}
 	}
-#endif
 }
 
 void TaskScheduler::SetTargetThreads(idx_t count) {
@@ -456,7 +440,6 @@ std::shared_ptr<SchedulerAccount> TaskScheduler::Dispatch() {
 
 SchedulerWorker *TaskScheduler::HandOffListed(idx_t reserved) {
 	SchedulerWorker *woken = nullptr;
-#ifndef DUCKDB_NO_THREADS
 	while (idle_count.load(std::memory_order_seq_cst) != 0) {
 		const auto pending = waking.load(std::memory_order_relaxed);
 		const auto busy = running.load(std::memory_order_relaxed) + pending;
@@ -481,7 +464,6 @@ SchedulerWorker *TaskScheduler::HandOffListed(idx_t reserved) {
 		worker.next_woken = woken;
 		woken = &worker;
 	}
-#endif
 	return woken;
 }
 
@@ -743,7 +725,6 @@ bool TaskScheduler::ClaimIdle(idx_t &index) {
 }
 
 bool TaskScheduler::Park(SchedulerWorker &worker) {
-#ifndef DUCKDB_NO_THREADS
 	if (worker.retired) {
 		return false;
 	}
@@ -780,9 +761,6 @@ bool TaskScheduler::Park(SchedulerWorker &worker) {
 		SDB_PARK_ONCE_ON_FAILURE("scheduler_handed_off_worker_pauses");
 	}
 	return true;
-#else
-	return false;
-#endif
 }
 
 int64_t TaskScheduler::IdleWaitMicros(SchedulerWorker &worker) {
@@ -817,6 +795,14 @@ void TaskScheduler::IdleTimeout(SchedulerWorker &worker) {
 	worker.idle_phase = 2;
 }
 
+std::shared_ptr<SchedulerAccount> TaskScheduler::CurrentAccount() {
+	if (const auto *scope = thread_interrupts) {
+		return scope->account;
+	}
+	auto worker = current_worker;
+	return worker && worker->in_task ? worker->account : nullptr;
+}
+
 bool TaskScheduler::ShouldYield() {
 	auto worker = current_worker;
 	if (!worker) {
@@ -845,7 +831,6 @@ bool TaskScheduler::ShouldYield() {
 }
 
 void TaskScheduler::WorkerLoop(std::atomic<bool> *marker, bool spare) {
-#ifndef DUCKDB_NO_THREADS
 	SetThreadName(WORKER_THREAD_NAME);
 	SchedulerWorker worker(*this, spare);
 	std::shared_ptr<Task> task;
@@ -883,15 +868,17 @@ void TaskScheduler::WorkerLoop(std::atomic<bool> *marker, bool spare) {
 	}
 	Unregister(worker);
 	current_worker = nullptr;
-	// this thread will exit, flush all of its outstanding allocations
+	if (!spare) {
+		FlushThread();
+	}
+}
+
+void TaskScheduler::FlushThread() {
 	const auto &block_allocator = BlockAllocator::Get(db);
 	if (block_allocator.SupportsFlush()) {
 		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(db), 0, pool->NumberOfThreads());
 		Allocator::ThreadIdle();
 	}
-#else
-	throw NotImplementedException("DuckDB was compiled without threads! Background thread loop is not allowed.");
-#endif
 }
 
 void TaskScheduler::ExecuteForever(std::atomic<bool> *marker) {
@@ -937,72 +924,39 @@ void TaskScheduler::SetThreads(idx_t total_threads, idx_t external_threads) {
 	if (total_threads == 0) {
 		throw SyntaxException("Number of threads must be positive!");
 	}
-#ifndef DUCKDB_NO_THREADS
 	if (total_threads < external_threads) {
 		throw SyntaxException("Number of threads can't be smaller than number of external threads!");
 	}
 	if (total_threads > MAX_WORKERS) {
 		throw InvalidInputException("Number of threads can't be larger than %d!", MAX_WORKERS);
 	}
-#else
-	if (total_threads != external_threads) {
-		throw NotImplementedException(
-		    "DuckDB was compiled without threads! Setting total_threads != external_threads is not allowed.");
-	}
-#endif
 	pool->SetThreads(total_threads - external_threads);
 }
 
 void TaskScheduler::SetAsyncThreads(idx_t n) {
-#ifdef DUCKDB_NO_THREADS
-	if (n != 0) {
-		throw NotImplementedException(
-		    "DuckDB was compiled without threads! Setting async threads != 0 is not allowed.");
-	}
-#endif
 	async_threads.store(n, std::memory_order_relaxed);
 }
 
 void TaskScheduler::YieldThread() {
-#ifndef DUCKDB_NO_THREADS
 	std::this_thread::yield();
-#endif
 }
 
 idx_t TaskScheduler::GetEstimatedCPUId() {
-#if defined(__EMSCRIPTEN__)
-	// FIXME: Wasm + multithreads can likely be implemented as
-	//   return return (idx_t)std::hash<std::thread::id>()(std::this_thread::get_id());
-	return 0;
-#else
 	// this code comes from jemalloc
 #if defined(_WIN32)
 	return (idx_t)GetCurrentProcessorNumber();
-#elif defined(_GNU_SOURCE)
-	auto cpu = sched_getcpu();
-	if (cpu < 0) {
-#ifndef DUCKDB_NO_THREADS
-		// fallback to thread id
-		return (idx_t)std::hash<std::thread::id>()(std::this_thread::get_id());
-#else
-
-		return 0;
-#endif
-	}
-	return (idx_t)cpu;
 #elif defined(__aarch64__) && defined(__APPLE__)
 	/* Other oses most likely use tpidr_el0 instead */
 	uintptr_t c;
 	asm volatile("mrs %x0, tpidrro_el0" : "=r"(c)::"memory");
 	return (idx_t)(c & ((1 << 3) - 1));
 #else
-#ifndef DUCKDB_NO_THREADS
-	// fallback to thread id
-	return (idx_t)std::hash<std::thread::id>()(std::this_thread::get_id());
-#else
-	return 0;
+#if defined(__linux__) && defined(_GNU_SOURCE)
+	if (const auto cpu = sched_getcpu(); cpu >= 0) {
+		return static_cast<idx_t>(cpu);
+	}
 #endif
-#endif
+	return std::hash<std::thread::id>()(std::this_thread::get_id());
 #endif
 }
 

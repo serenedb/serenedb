@@ -1,6 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/encode_geojson
+    - /docs/sql/statements/create_text_search_dictionary/geojson
 title: "encode_geojson"
 description: "Index GeoJSON or GEOMETRY shapes such as polygons and lines for geospatial search with ST_Intersects. Options set the precision and storage size."
 split: headings

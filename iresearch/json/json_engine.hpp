@@ -141,13 +141,13 @@ public:
 		return claimed;
 	}
 	void Release();
-	idx_t Scan(DataChunk &output);
+	idx_t Scan(DataChunk &output, optional_ptr<TableFunctionInput> input = nullptr);
 	idx_t Sample(const JSONNode **&values, idx_t &bytes);
 	idx_t Lookup(std::span<const int64_t> offsets, std::span<idx_t> survivors, DataChunk &output);
 
 private:
-	idx_t ScanUnit(DataChunk &output);
-	void Load();
+	idx_t ScanUnit(DataChunk &output, optional_ptr<TableFunctionInput> input);
+	void Load(optional_ptr<TableFunctionInput> input = nullptr);
 	void LoadValueRange();
 	idx_t CutRecords(idx_t &searched_to);
 	void Begin();
@@ -235,6 +235,7 @@ private:
 	idx_t unit_records = 0;
 	bool claimed = false;
 	bool loaded = false;
+	std::optional<RowIntake> intake;
 	bool sampling = false;
 	bool first = false;
 	bool done = false;

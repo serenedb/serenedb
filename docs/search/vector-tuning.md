@@ -44,6 +44,8 @@ Choose `hnsw` for high recall at low latency: at the same recall it answered abo
 
 pgvector's `ivfflat` index corresponds to `ivf` with `quant = 'none'`, and its `hnsw` index to `hnsw` with `quant = 'none'`.
 
+For the two indexes on one million Cohere vectors, from a plain top-10 query to a 1% filter, with the SQL to reproduce it, see [HNSW vs IVF: recall, speed and memory measured in one engine](https://serenedb.com/blog/hnsw-vs-ivf).
+
 ## Measure recall on your data {#measure-recall}
 
 Recall depends on the data, so measure it with a sample of your own queries. The examples on this page use a table of 5,000 items with an 8-dimension embedding:
@@ -157,4 +159,5 @@ A query vector that comes from a subquery computes the distance of every row too
 
 - [Vector Search](./vector-search.md): the index options, the distance operators and filtered search
 - [RAG Evaluation](./recipes/ranking/rag-evaluation.md): score retrieval with recall@k, MRR and nDCG
+- [HNSW vs IVF: recall, speed and memory measured in one engine](https://serenedb.com/blog/hnsw-vs-ivf): both indexes measured on one million vectors
 - [Inverted index maintenance](./visibility-and-maintenance.md#session-settings): every session setting of the index

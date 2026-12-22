@@ -19,9 +19,9 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/planner/collation_binding.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -945,7 +945,7 @@ static idx_t InetSortKeySize(uint8_t ip_type, hugeint_t compat_address) {
 
 template <class T>
 static data_ptr_t AppendBigEndian(data_ptr_t out, T value) {
-	Store<T>(BSwap(value), out);
+	Store<T>(BSwapIfLE(value), out);
 	return out + sizeof(T);
 }
 
@@ -1057,7 +1057,7 @@ static bool CombineInetAndCidr(LogicalTypeResolver &, const LogicalType &, const
 	return true;
 }
 
-static std::vector<std::string> GetInetCollationFunctions(ClientContext &, const LogicalType &sql_type, CollationType type) {
+std::vector<std::string> GetInetCollationFunctions(ClientContext &, const LogicalType &sql_type, CollationType type) {
 	if (type == CollationType::EQUALITY_COLLATIONS || sql_type.id() != LogicalTypeId::STRUCT ||
 	    (sql_type.GetAlias() != INET_TYPE_NAME && sql_type.GetAlias() != CIDR_TYPE_NAME)) {
 		return {};
@@ -1099,66 +1099,66 @@ static void HtmlUnescapeFunction(DataChunk &args, ExpressionState &state, Vector
 //----------------------------------------------------------------------------------------------------------------------
 // EXTENSION ENTRY
 //----------------------------------------------------------------------------------------------------------------------
-void RegisterInetExtension(ExtensionLoader &loader) {
+void RegisterInet(BuiltinFunctions &loader) {
 	auto inet_type = make_inet_type();
-	loader.RegisterType("INET", inet_type);
+	loader.AddType("INET", inet_type);
 	auto cidr_type = make_cidr_type();
-	loader.RegisterType("CIDR", cidr_type);
+	loader.AddType("CIDR", cidr_type);
 
 	// Register cast functions
-	loader.RegisterCastFunction(inet_type, LogicalType::VARCHAR, BindInetToVarchar);
-	loader.RegisterCastFunction(LogicalType::VARCHAR, inet_type, BoundCastInfo(VarcharToInetCast<false>));
-	loader.RegisterCastFunction(cidr_type, LogicalType::VARCHAR, BoundCastInfo(InetToVarcharCast<true>));
-	loader.RegisterCastFunction(LogicalType::VARCHAR, cidr_type, BoundCastInfo(VarcharToInetCast<true>));
-	loader.RegisterCastFunction(cidr_type, inet_type, DefaultCasts::ReinterpretCast, 1);
-	loader.RegisterCastFunction(inet_type, cidr_type, BoundCastInfo(InetToCidrCast));
-	loader.RegisterCastFunction(inet_type, LogicalType::JSON(), BoundCastInfo(InetToVarcharCast<false, true>));
-	loader.RegisterCastFunction(cidr_type, LogicalType::JSON(), BoundCastInfo(InetToVarcharCast<true, true>));
-	loader.RegisterCombineTypesRule(CombineTypesRule {MatchesInetAndCidr, CombineInetAndCidr});
+	loader.AddCastFunction(inet_type, LogicalType::VARCHAR, BindInetToVarchar);
+	loader.AddCastFunction(LogicalType::VARCHAR, inet_type, BoundCastInfo(VarcharToInetCast<false>));
+	loader.AddCastFunction(cidr_type, LogicalType::VARCHAR, BoundCastInfo(InetToVarcharCast<true>));
+	loader.AddCastFunction(LogicalType::VARCHAR, cidr_type, BoundCastInfo(VarcharToInetCast<true>));
+	loader.AddCastFunction(cidr_type, inet_type, DefaultCasts::ReinterpretCast, 1);
+	loader.AddCastFunction(inet_type, cidr_type, BoundCastInfo(InetToCidrCast));
+	loader.AddCastFunction(inet_type, LogicalType::JSON(), BoundCastInfo(InetToVarcharCast<false, true>));
+	loader.AddCastFunction(cidr_type, LogicalType::JSON(), BoundCastInfo(InetToVarcharCast<true, true>));
+	loader.AddCombineTypesRule(CombineTypesRule {MatchesInetAndCidr, CombineInetAndCidr});
 	for (const auto &source : {LogicalType::STRUCT({{"any", LogicalType::ANY}}), LogicalType::TUPLE({LogicalType::ANY}),
 	                           LogicalType::JSON(), LogicalType::VARIANT()}) {
-		loader.RegisterCastFunction(source, inet_type, BindStructToInetCast<false>);
-		loader.RegisterCastFunction(source, cidr_type, BindStructToInetCast<true>);
+		loader.AddCastFunction(source, inet_type, BindStructToInetCast<false>);
+		loader.AddCastFunction(source, cidr_type, BindStructToInetCast<true>);
 	}
 
 	// scalar functions
-	loader.RegisterFunction(ScalarFunction("host", {inet_type}, LogicalType::VARCHAR, HostFunction));
-	loader.RegisterFunction(ScalarFunction("family", {inet_type}, LogicalType::UTINYINT, FamilyFunction));
-	loader.RegisterFunction(ScalarFunction("netmask", {inet_type}, inet_type, NetmaskFunction));
-	loader.RegisterFunction(ScalarFunction("network", {inet_type}, cidr_type, NetworkFunction));
-	loader.RegisterFunction(ScalarFunction("broadcast", {inet_type}, inet_type, BroadcastFunction));
+	loader.AddFunction(ScalarFunction("host", {inet_type}, LogicalType::VARCHAR, HostFunction));
+	loader.AddFunction(ScalarFunction("family", {inet_type}, LogicalType::UTINYINT, FamilyFunction));
+	loader.AddFunction(ScalarFunction("netmask", {inet_type}, inet_type, NetmaskFunction));
+	loader.AddFunction(ScalarFunction("network", {inet_type}, cidr_type, NetworkFunction));
+	loader.AddFunction(ScalarFunction("broadcast", {inet_type}, inet_type, BroadcastFunction));
 	ScalarFunction add_fun("+", {inet_type, LogicalType::HUGEINT}, inet_type, AddFunction);
 	add_fun.SetFallible();
-	loader.RegisterFunction(add_fun);
+	loader.AddFunction(add_fun);
 	ScalarFunction subtract_fun("-", {inet_type, LogicalType::HUGEINT}, inet_type, SubtractFunction);
 	subtract_fun.SetFallible();
-	loader.RegisterFunction(subtract_fun);
-	loader.RegisterFunction(ScalarFunction("<<=", {inet_type, inet_type}, LogicalType::BOOLEAN, ContainsLeftFunction));
-	loader.RegisterFunction(ScalarFunction("subnet_contained_by_or_equals", {inet_type, inet_type},
+	loader.AddFunction(subtract_fun);
+	loader.AddFunction(ScalarFunction("<<=", {inet_type, inet_type}, LogicalType::BOOLEAN, ContainsLeftFunction));
+	loader.AddFunction(ScalarFunction("subnet_contained_by_or_equals", {inet_type, inet_type},
 	                                       LogicalType::BOOLEAN, ContainsLeftFunction));
-	loader.RegisterFunction(ScalarFunction(">>=", {inet_type, inet_type}, LogicalType::BOOLEAN, ContainsRightFunction));
-	loader.RegisterFunction(ScalarFunction("subnet_contains_or_equals", {inet_type, inet_type}, LogicalType::BOOLEAN,
+	loader.AddFunction(ScalarFunction(">>=", {inet_type, inet_type}, LogicalType::BOOLEAN, ContainsRightFunction));
+	loader.AddFunction(ScalarFunction("subnet_contains_or_equals", {inet_type, inet_type}, LogicalType::BOOLEAN,
 	                                       ContainsRightFunction));
-	loader.RegisterFunction(
+	loader.AddFunction(
 	    ScalarFunction("<<", {inet_type, inet_type}, LogicalType::BOOLEAN, StrictlyContainedByFunction));
-	loader.RegisterFunction(
+	loader.AddFunction(
 	    ScalarFunction(">>", {inet_type, inet_type}, LogicalType::BOOLEAN, StrictlyContainsFunction));
-	loader.RegisterFunction(ScalarFunction("&&", {inet_type, inet_type}, LogicalType::BOOLEAN, OverlapsFunction));
-	loader.RegisterFunction(ScalarFunction("~", {inet_type}, inet_type, BitwiseNotFunction));
+	loader.AddFunction(ScalarFunction("&&", {inet_type, inet_type}, LogicalType::BOOLEAN, OverlapsFunction));
+	loader.AddFunction(ScalarFunction("~", {inet_type}, inet_type, BitwiseNotFunction));
 	ScalarFunction and_fun("&", {inet_type, inet_type}, inet_type, BitwiseBinaryFunction<true>);
 	and_fun.SetFallible();
-	loader.RegisterFunction(and_fun);
+	loader.AddFunction(and_fun);
 	ScalarFunction or_fun("|", {inet_type, inet_type}, inet_type, BitwiseBinaryFunction<false>);
 	or_fun.SetFallible();
-	loader.RegisterFunction(or_fun);
+	loader.AddFunction(or_fun);
 	ScalarFunction add_reversed_fun("+", {LogicalType::HUGEINT, inet_type}, inet_type, AddReversedFunction);
 	add_reversed_fun.SetFallible();
-	loader.RegisterFunction(add_reversed_fun);
+	loader.AddFunction(add_reversed_fun);
 	ScalarFunction difference_fun("-", {inet_type, inet_type}, LogicalType::BIGINT, DifferenceFunction);
 	difference_fun.SetFallible();
-	loader.RegisterFunction(difference_fun);
-	loader.RegisterFunction(ScalarFunction("masklen", {inet_type}, LogicalType::INTEGER, MasklenFunction));
-	loader.RegisterFunction(ScalarFunction("hostmask", {inet_type}, inet_type, HostmaskFunction));
+	loader.AddFunction(difference_fun);
+	loader.AddFunction(ScalarFunction("masklen", {inet_type}, LogicalType::INTEGER, MasklenFunction));
+	loader.AddFunction(ScalarFunction("hostmask", {inet_type}, inet_type, HostmaskFunction));
 	ScalarFunctionSet set_masklen("set_masklen");
 	ScalarFunction set_inet_masklen({inet_type, LogicalType::INTEGER}, inet_type, SetMasklenFunction<false>);
 	set_inet_masklen.SetFallible();
@@ -1166,25 +1166,24 @@ void RegisterInetExtension(ExtensionLoader &loader) {
 	ScalarFunction set_cidr_masklen({cidr_type, LogicalType::INTEGER}, cidr_type, SetMasklenFunction<true>);
 	set_cidr_masklen.SetFallible();
 	set_masklen.AddFunction(set_cidr_masklen);
-	loader.RegisterFunction(set_masklen);
+	loader.AddFunction(set_masklen);
 	ScalarFunctionSet abbrev("abbrev");
 	abbrev.AddFunction(ScalarFunction({inet_type}, LogicalType::VARCHAR, AbbrevFunction<false>));
 	abbrev.AddFunction(ScalarFunction({cidr_type}, LogicalType::VARCHAR, AbbrevFunction<true>));
-	loader.RegisterFunction(abbrev);
-	loader.RegisterFunction(
+	loader.AddFunction(abbrev);
+	loader.AddFunction(
 	    ScalarFunction("inet_same_family", {inet_type, inet_type}, LogicalType::BOOLEAN, SameFamilyFunction));
 	ScalarFunction merge_fun("inet_merge", {inet_type, inet_type}, cidr_type, MergeFunction);
 	merge_fun.SetFallible();
-	loader.RegisterFunction(merge_fun);
-	loader.RegisterFunction(ScalarFunction("inet_sort_key", {inet_type}, LogicalType::BLOB, InetSortKeyFunction));
-	CollationBinding::Get(loader.GetDatabaseInstance()).RegisterCollation(CollationCallback(GetInetCollationFunctions));
+	loader.AddFunction(merge_fun);
+	loader.AddFunction(ScalarFunction("inet_sort_key", {inet_type}, LogicalType::BLOB, InetSortKeyFunction));
 
 	ScalarFunctionSet html_escape("html_escape");
 	html_escape.AddFunction(ScalarFunction({LogicalType::VARCHAR}, LogicalType::VARCHAR, HtmlEscapeFunction));
 	html_escape.AddFunction(
 	    ScalarFunction({LogicalType::VARCHAR, LogicalType::BOOLEAN}, LogicalType::VARCHAR, HtmlEscapeQuoteFunction));
-	loader.RegisterFunction(html_escape);
-	loader.RegisterFunction(
+	loader.AddFunction(html_escape);
+	loader.AddFunction(
 	    ScalarFunction("html_unescape", {LogicalType::VARCHAR}, LogicalType::VARCHAR, HtmlUnescapeFunction));
 }
 

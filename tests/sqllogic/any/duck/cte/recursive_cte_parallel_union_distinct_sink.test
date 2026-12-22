@@ -74,7 +74,7 @@ statement ok
 SET threads=8;
 
 statement ok
-SET enable_caching_operators=false;
+SET debug_enable_caching_operators=false;
 
 query
 WITH RECURSIVE t(i, level) AS (
@@ -87,4 +87,4 @@ SELECT count(*), max(level) FROM t;
 20480	4
 
 statement ok
-RESET enable_caching_operators;
+RESET debug_enable_caching_operators;

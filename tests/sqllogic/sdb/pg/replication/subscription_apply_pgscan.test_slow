@@ -1,7 +1,16 @@
 control substitution on
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rapp_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rapp_${__DATABASE__} (TYPE postgres);
 
 
 statement ok
@@ -33,11 +42,11 @@ CREATE TABLE rapp_bin.types (id INTEGER PRIMARY KEY, i2 SMALLINT, i8 BIGINT, num
 
 
 statement ok
-CREATE SUBSCRIPTION rapp_text CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rapp_text_pub WITH (slot_name = 'rapp_text');
+CREATE SUBSCRIPTION rapp_text CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rapp_text_pub WITH (slot_name = 'rapp_text');
 
 
 statement ok
-CREATE SUBSCRIPTION rapp_bin CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rapp_bin_pub WITH (slot_name = 'rapp_bin', binary = true);
+CREATE SUBSCRIPTION rapp_bin CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rapp_bin_pub WITH (slot_name = 'rapp_bin', binary = true);
 
 
 statement ok
@@ -128,7 +137,7 @@ ALTER TABLE rapp_owned OWNER TO rapp_table_owner;
 
 
 statement ok
-CREATE SUBSCRIPTION rapp_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rapp_pub WITH (slot_name = 'rapp_sub');
+CREATE SUBSCRIPTION rapp_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rapp_pub WITH (slot_name = 'rapp_sub');
 
 
 query ok retry 120 backoff 250ms
@@ -501,3 +510,12 @@ CALL postgres_execute('rapp_${__DATABASE__}', 'DO $$ BEGIN DROP PUBLICATION rapp
 
 statement ok
 DETACH rapp_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

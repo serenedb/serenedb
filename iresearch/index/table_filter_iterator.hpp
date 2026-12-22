@@ -316,8 +316,7 @@ class ColFilterChain {
   // survivors to `out`, otherwise the words are left zeroed.
   template<bool Keep>
   duckdb::idx_t WalkMask(
-    irs::doc_id_t base,
-    std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
+    uint32_t base, std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
     duckdb::idx_t words, utils::Need<Keep, uint64_t*> out);
 
   template<bool Keep>

@@ -56,14 +56,12 @@ inline bool FetchSparse(std::unique_ptr<ColumnReader::PointReader>& point,
     point = std::make_unique<ColumnReader::PointReader>(col_reader, column);
   }
   if (!derives || !derives->st.column.Derived()) {
-    point->FetchRows(docs, doc_limits::min(), out, at);
+    point->FetchRows(docs, out, at);
     return true;
   }
   auto& values = ResetScratch(derives->values, column.Type());
-  point->FetchRows(docs, doc_limits::min(), values, 0);
-  derives->st.column.Derive(
-    values, hits, [](duckdb::idx_t i) { return i; },
-    [at](duckdb::idx_t i) { return at + i; }, out, false);
+  point->FetchRows(docs, values, 0);
+  derives->st.column.Derive(values, 0, hits, out, at, false);
   return true;
 }
 

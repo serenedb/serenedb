@@ -41,10 +41,10 @@
 #include <filesystem>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/attributes.hpp>
 #include <iresearch/utils/command.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <vector>
 
@@ -137,7 +137,7 @@ bool TestEnv::prepare() {
 
   // NOTE: --ires_log_level is parsed but currently has no effect: SDB_*
   // levels are now driven by the duckdb LogManager config installed at
-  // DuckDBEngine::Initialize() (default: INFO with HTTP+SSL muted). Adjust
+  // irs::Runtime construction (default: INFO with HTTP+SSL muted). Adjust
   // via SET logging_level inside the engine if needed.
 
   if (!gOptionOutput.empty()) {
@@ -269,7 +269,7 @@ bool IsLoadTest(std::string_view file) {
 
 int RunIResearchTests(int argc, char* argv[], const char* command,
                       bool (*mine)(std::string_view file)) {
-  // SDB_* needs a Logger installed before it fires. DuckDBEngine wires
+  // SDB_* needs a Logger installed before it fires. irs::Runtime wires
   // duckdb::LogManager into the shim during Initialize(). Tear it down
   // before the command returns -- duckdb's BlockAllocator dtor reads a
   // thread_local cache that libc destroys *before* static dtors, so any

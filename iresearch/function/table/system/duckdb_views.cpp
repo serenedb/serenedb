@@ -165,7 +165,7 @@ void DuckDBViewsFunction(ClientContext &context, TableFunctionInput &data_p, Dat
 				break;
 			}
 			default:
-				throw InternalException("Unsupported column index for duckdb_views");
+				throw InternalException("Unsupported column index for sdb_views");
 			}
 		}
 		count++;
@@ -173,7 +173,7 @@ void DuckDBViewsFunction(ClientContext &context, TableFunctionInput &data_p, Dat
 }
 
 void DuckDBViewsFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction duckdb_views(set.SystemObjectName("views"), {}, DuckDBViewsFunction, DuckDBViewsBind,
+	TableFunction duckdb_views(Identifier("sdb_views"), {}, DuckDBViewsFunction, DuckDBViewsBind,
 	                           DuckDBViewsInit);
 	duckdb_views.projection_pushdown = true;
 	duckdb_views.pushdown_complex_filter = DuckDBSystemIncludeHiddenBindData::PushdownDatabaseFilters;

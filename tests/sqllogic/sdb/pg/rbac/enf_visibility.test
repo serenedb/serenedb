@@ -108,23 +108,16 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 connection c_ved user=evis_vedernikoff password=evis_pw
 statement error
-SELECT * FROM pragma_table_info('evis_vault');
-----
-db error: ERROR: Table with name evis_vault does not exist!<slt:ignore>
-
-
-connection c_ved user=evis_vedernikoff password=evis_pw
-statement error
-PRAGMA table_info('evis_vault');
-----
-db error: ERROR: Table with name evis_vault does not exist!<slt:ignore>
-
-
-connection c_ved user=evis_vedernikoff password=evis_pw
-statement error
 DESCRIBE evis_vault;
 ----
 db error: ERROR: Table with name evis_vault does not exist!<slt:ignore>
+
+
+connection c_ved user=evis_vedernikoff password=evis_pw
+query
+SELECT column_name FROM information_schema.columns WHERE table_name = 'evis_vault';
+----
+column_name
 
 
 connection c_ved user=evis_vedernikoff password=evis_pw
@@ -138,14 +131,14 @@ Did you mean: "default_block_size"
 
 connection c_ved user=evis_vedernikoff password=evis_pw
 query
-SELECT name FROM pragma_table_info('evis_granted');
+SELECT column_name FROM information_schema.columns WHERE table_name = 'evis_granted';
 ----
-name
+column_name
 a
 
 
 statement ok
-CREATE VIEW evis_vault_columns AS SELECT name FROM pragma_table_info('evis_vault');
+CREATE VIEW evis_vault_columns AS SELECT column_name AS name FROM information_schema.columns WHERE table_name = 'evis_vault';
 
 
 statement ok
@@ -157,7 +150,6 @@ query
 SELECT name FROM evis_vault_columns;
 ----
 name
-secret_code
 
 
 connection c_ved user=evis_vedernikoff password=evis_pw

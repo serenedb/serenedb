@@ -770,6 +770,113 @@ int64_t LoadOffset(const void *data, idx_t index, int width) {
 	return width == 8 ? LoadValue<int64_t>(data, index) : LoadValue<int32_t>(data, index);
 }
 
+std::shared_ptr<ArrowArrayWrapper> AppendDictionary(const ArrowIpcField &field, const ArrowArray &head,
+                                              const ArrowArray &tail, Allocator &allocator) {
+	auto result = std::make_shared<ArrowArrayWrapper>();
+	auto &out = result->arrow_array;
+	auto data = new DecodedArrayData();
+	out.private_data = data;
+	out.release = ReleaseDecodedArray;
+	out.length = head.length + tail.length;
+	out.null_count = head.null_count + tail.null_count;
+	out.offset = 0;
+	out.n_children = 0;
+	out.children = nullptr;
+	out.dictionary = nullptr;
+	const std::array<const DecodedArrayData *, 2> parts {static_cast<const DecodedArrayData *>(head.private_data),
+	                                                     static_cast<const DecodedArrayData *>(tail.private_data)};
+	const std::array<idx_t, 2> lengths {static_cast<idx_t>(head.length), static_cast<idx_t>(tail.length)};
+	const auto add = [&](idx_t size) {
+		auto buffer = allocator.Allocate(MaxValue<idx_t>(size, 1));
+		const auto pointer = buffer.get();
+		data->owned.push_back(std::move(buffer));
+		data->buffers.push_back(pointer);
+		data->sizes.push_back(size);
+		return pointer;
+	};
+	const auto bits = [&](idx_t buffer) {
+		if (!parts[0]->buffers[buffer] && !parts[1]->buffers[buffer]) {
+			data->buffers.push_back(nullptr);
+			data->sizes.push_back(0);
+			return;
+		}
+		const auto size = BitmapBytes(out.length);
+		const auto to = add(size);
+		memset(to, 0, size);
+		idx_t at = 0;
+		for (idx_t part = 0; part < 2; part++) {
+			const auto from = static_cast<const_data_ptr_t>(parts[part]->buffers[buffer]);
+			for (idx_t i = 0; i < lengths[part]; i++, at++) {
+				if (!from || (from[i / 8] >> (i % 8)) & 1) {
+					to[at / 8] |= static_cast<data_t>(1 << (at % 8));
+				}
+			}
+		}
+	};
+	idx_t buffer = 0;
+	if (HasValidity(field.layout)) {
+		bits(buffer++);
+	}
+	switch (field.layout) {
+	case ArrowIpcLayout::NULL_TYPE:
+		break;
+	case ArrowIpcLayout::BOOLEAN:
+		bits(buffer);
+		break;
+	case ArrowIpcLayout::FIXED: {
+		const auto to = add((lengths[0] + lengths[1]) * field.width);
+		for (idx_t part = 0, at = 0; part < 2; at += lengths[part] * field.width, part++) {
+			if (lengths[part] != 0) {
+				memcpy(to + at, parts[part]->buffers[buffer], lengths[part] * field.width);
+			}
+		}
+		break;
+	}
+	case ArrowIpcLayout::BINARY:
+	case ArrowIpcLayout::LARGE_BINARY: {
+		const auto width = OffsetWidth(field.layout);
+		std::array<int64_t, 2> starts {};
+		std::array<int64_t, 2> ends {};
+		for (idx_t part = 0; part < 2; part++) {
+			if (lengths[part] != 0) {
+				starts[part] = LoadOffset(parts[part]->buffers[buffer], 0, width);
+				ends[part] = LoadOffset(parts[part]->buffers[buffer], lengths[part], width);
+			}
+		}
+		const auto offsets = add((lengths[0] + lengths[1] + 1) * static_cast<idx_t>(width));
+		const auto values = add(static_cast<idx_t>(ends[0] - starts[0] + ends[1] - starts[1]));
+		idx_t at = 0;
+		int64_t base = 0;
+		const auto store = [&](int64_t offset) {
+			if (width == 8) {
+				memcpy(offsets + at * 8, &offset, 8);
+			} else {
+				const auto narrow = static_cast<int32_t>(offset);
+				memcpy(offsets + at * 4, &narrow, 4);
+			}
+			at++;
+		};
+		for (idx_t part = 0; part < 2; part++) {
+			for (idx_t i = 0; i < lengths[part]; i++) {
+				store(base + LoadOffset(parts[part]->buffers[buffer], i, width) - starts[part]);
+			}
+			if (ends[part] != starts[part]) {
+				memcpy(values + base, static_cast<const_data_ptr_t>(parts[part]->buffers[buffer + 1]) + starts[part],
+				       static_cast<idx_t>(ends[part] - starts[part]));
+			}
+			base += ends[part] - starts[part];
+		}
+		store(base);
+		break;
+	}
+	default:
+		ThrowIpc("a delta dictionary batch of this type is not supported");
+	}
+	out.n_buffers = static_cast<int64_t>(data->buffers.size());
+	out.buffers = data->buffers.data();
+	return result;
+}
+
 ArrowIpcFieldNode CheckedNode(const ArrowIpcMessage &message, idx_t index) {
 	if (index >= message.NodeCount()) {
 		ThrowIpc("a record batch has fewer nodes than its schema has fields");
@@ -906,11 +1013,10 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage &message, const ArrowIpcBody 
 	const auto length = node.length;
 	if (HasValidity(field.layout)) {
 		read_buffer(0);
-		if (data->sizes.back() == 0) {
-			if (node.null_count > 0) {
-				ThrowIpc("a field with nulls has no validity bitmap");
-			}
+		if (node.null_count == 0) {
 			data->buffers.back() = nullptr;
+		} else if (data->sizes.back() == 0) {
+			ThrowIpc("a field with nulls has no validity bitmap");
 		} else if (data->sizes.back() < BitmapBytes(length)) {
 			ThrowIpc("a validity bitmap is smaller than its field");
 		}
@@ -1322,9 +1428,6 @@ void ArrowIpcDecoder::DecodeDictionary(const ArrowIpcMessage &message, const Arr
 	if (tree_index == DConstants::INVALID_INDEX) {
 		ThrowIpc(absl::StrCat("dictionary ", message.dictionary_id, " is used by no field"));
 	}
-	if (message.is_delta) {
-		ThrowIpc("delta dictionary batches are not supported");
-	}
 	State state {message, body};
 	auto decoded = std::make_shared<ArrowArrayWrapper>();
 	const auto root = tree.DictionaryRoot(tree_index);
@@ -1332,6 +1435,13 @@ void ArrowIpcDecoder::DecodeDictionary(const ArrowIpcMessage &message, const Arr
 	ValidateField(root, decoded->arrow_array, 0, decoded->arrow_array.length, 1);
 	const absl::MutexLock guard(dictionaries->lock);
 	auto &slot = dictionaries->arrays[message.dictionary_id];
+	if (message.is_delta) {
+		if (!slot) {
+			ThrowIpc(absl::StrCat("a delta of dictionary ", message.dictionary_id, " comes before the dictionary"));
+		}
+		slot = AppendDictionary(tree.Field(root), slot->arrow_array, decoded->arrow_array, allocator);
+		return;
+	}
 	if (slot) {
 		ThrowIpc(absl::StrCat("dictionary ", message.dictionary_id,
 		                      " is replaced, which needs the DICTIONARY_REPLACEMENT feature"));
@@ -1434,7 +1544,7 @@ int64_t ArrowIpcDecoder::CountedLength(const ArrowIpcMessage &message, const Arr
 		}
 	};
 	const idx_t first = HasValidity(field.layout) ? 1 : 0;
-	if (first && buffer_size(0) > 0 && buffer_size(0) < BitmapBytes(length)) {
+	if (first && node.null_count != 0 && buffer_size(0) > 0 && buffer_size(0) < BitmapBytes(length)) {
 		ThrowIpc("a record batch claims more rows than its buffers hold");
 	}
 	switch (field.layout) {

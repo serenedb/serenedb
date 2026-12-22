@@ -48,6 +48,20 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommentStatement(P
 	return std::move(result);
 }
 
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformCommentDomainStatement(PEGTransformer &transformer,
+                                                       const std::vector<std::string> &comment_target,
+                                                       const Value &comment_value) {
+	auto qualified_name = StringToQualifiedName(comment_target);
+	auto info = std::make_unique<SetCommentInfo>(CatalogType::TYPE_ENTRY, qualified_name.Catalog(),
+	                                             qualified_name.Schema(), qualified_name.Name(), comment_value,
+	                                             OnEntryNotFound::THROW_EXCEPTION);
+	info->is_domain = true;
+	auto result = std::make_unique<AlterStatement>();
+	result->info = std::move(info);
+	return std::move(result);
+}
+
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommentRoutineStatement(PEGTransformer &transformer,
                                                                                  ParseResult &parse_result) {
 	auto &list_pr = parse_result.Cast<ListParseResult>();

@@ -21,53 +21,51 @@
 #include "app/embedded.h"
 
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <optional>
 
 #include "jobs/scheduler.h"
 #include "pg/connection_context.h"
 #include "query/server_engine.h"
-#include "runtime/runtime.h"
 #include "storage/storage.h"
 
 namespace sdb::app {
 namespace {
 
 struct Services {
-  explicit Services(bool default_database)
-    : storage{runtime, {.default_database = default_database}} {}
+  Services(irs::Runtime& runtime, bool default_database)
+    : storage{runtime, {.default_database = default_database}}, jobs{runtime} {}
 
-  Runtime runtime{ReadIoThreads()};
   Storage storage;
-  JobScheduler jobs{runtime};
+  JobScheduler jobs;
 };
 
+std::optional<irs::Runtime> gRuntime;
 std::optional<Services> gServices;
 
 }  // namespace
 
 void StartEmbedded(bool default_database) {
-  if (gServices) {
+  if (gRuntime) {
     return;
   }
-  auto& engine = irs::DuckDBEngine::Instance();
-  engine.Initialize(&server::query::ConfigureShellDBConfig);
-  server::query::RegisterServerExtensions(engine.instance());
-  gServices.emplace(default_database);
+  auto& runtime = gRuntime.emplace(&server::query::ConfigureShellDBConfig);
+  server::query::RegisterServerExtensions(runtime.Db());
+  gServices.emplace(runtime, default_database);
   if (default_database) {
-    duckdb::DatabaseManager::Get(engine.instance())
+    duckdb::DatabaseManager::Get(runtime.Db())
       .SetDefaultDatabase(
         duckdb::Identifier{irs::StaticStrings::kDefaultDatabase});
   }
 }
 
 void StopEmbedded() {
-  if (!gServices) {
+  if (!gRuntime) {
     return;
   }
   gServices.reset();
-  irs::DuckDBEngine::Instance().Shutdown();
+  gRuntime.reset();
 }
 
 duckdb::DuckDB NewInstance(duckdb::DBConfig& config) {

@@ -31,6 +31,7 @@
 #include <iresearch/planner/constraints/bound_not_null_constraint.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <magic_enum/magic_enum.hpp>
@@ -105,6 +106,7 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(
                              std::move(types), estimated_cardinality),
     _table(table),
     _columns(std::move(columns)),
+    _assigned(_columns.begin(), _columns.begin() + update_column_count),
     _expressions(std::move(expressions)),
     _constraints(std::move(constraints)),
     _old_row_columns(std::move(old_row_columns)),
@@ -262,6 +264,7 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
       chunk.data[gstate.rowid.input_col_idx].Values<int64_t>();
     auto& order = lstate.segment_rows.order;
     order.clear();
+    irs::containers::ReserveMore(order, num_rows);
     for (duckdb::idx_t i = 0; i < num_rows; ++i) {
       order.emplace_back(static_cast<uint64_t>(positions.GetValueUnsafe(i)),
                          static_cast<duckdb::sel_t>(i));
@@ -290,8 +293,8 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
   duckdb::DataChunk new_row;
   new_row.InitializeEmpty(gstate.table.types);
   new_row.ReferenceColumns(chunk, gstate.new_row_src);
-  duckdb::TableCatalogEntry::VerifyRowConstraints(context.client, _table,
-                                                  _constraints, new_row);
+  duckdb::TableCatalogEntry::VerifyRowConstraints(
+    context.client, _table, _constraints, new_row, &_assigned);
   lstate.rows.Append(context.client, gstate.table, new_row);
 
   if (lstate.returned) {

@@ -4,6 +4,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/function_list.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -240,6 +241,8 @@ void BuiltinFunctions::Initialize() {
 	AddCollation("nocase", LowerFun::GetFunction(), true);
 	AddCollation("noaccent", StripAccentsFun::GetFunction(), true);
 	AddCollation("nfc", NFCNormalizeFun::GetFunction());
+
+	FunctionList::RegisterFunctions(*this, FunctionList::GetInternalFunctionList());
 }
 
 LogicalType FunctionSignature::LambdaSourceType() {

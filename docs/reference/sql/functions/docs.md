@@ -67,7 +67,7 @@ catalog says so.
 | `tokenizer` | The dictionary templates with a page under [`CREATE TEXT SEARCH DICTIONARY`](../statements/create-text-search-dictionary/index.md): `keyword`, `pipeline`, `sql` and `union`. Analysis templates such as `split_text` are functions. |
 | `type` | Data types, with their aliases. |
 | `setting` | Configuration options. |
-| `index_type` | Index access methods: `inverted` and `art`. |
+| `index_type` | The index access method `inverted`. |
 | `command` | [Dot commands](../../cli/serenedb-shell.md#dot-commands) of the shell such as `.timer`, with the bare word as an alias. |
 
 <SqlLogicTest id="reference/sql/functions/docs/example_001" />
@@ -256,40 +256,4 @@ wraps for itself.
 
 ## Documentation for AI agents over MCP
 
-An HTTP listener with `?api=mcp` serves this documentation to AI agents over the [Model Context Protocol](https://modelcontextprotocol.io). The endpoint is `POST /mcp`. It speaks JSON-RPC 2.0 and accepts protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05`. A request body is at most 4 MiB, the limit of the MCP TypeScript SDK's HTTP transport, and a larger one answers `413`. A listener that also serves other APIs (`?api=mcp&api=otel`) applies the largest of their limits to every request. The [Elasticsearch API](../../../integrations/elasticsearch-api.md#enabling-the-api) takes a listener of its own, so it never shares a port with this endpoint.
-
-```bash
-serened ./data --listen 'postgres://127.0.0.1:7890,http://127.0.0.1:8080?api=mcp'
-```
-
-`--listen` takes every endpoint in one comma-separated value. A second `--listen` replaces the first, so keep the PostgreSQL endpoint in the same list.
-
-Point your agent at `http://127.0.0.1:8080/mcp`. Every request logs in as a role, and the [client authentication rules](../../../operate/security/client-authentication.md) decide as they do for a `psql` login. The `Authorization` header takes `Basic`, `Bearer` or `ApiKey`, each followed by the base64 encoding of `role:password`. Every request needs the header, from the local machine too, and the endpoint answers 401 without it. With the default rules, only `postgres` logs in without a password, and only from the local machine. To register the endpoint with Claude Code:
-
-```bash
-claude mcp add --transport http serenedb http://127.0.0.1:8080/mcp \
-  --header "Authorization: Basic $(printf 'postgres:' | base64)"
-```
-
-The first five tools read the tables and functions above, and `check_sql` checks your
-own SQL against the server:
-
-| Tool | Arguments | Returns |
-| :--- | :--- | :--- |
-| `search_docs` | `query`, optional `limit` (default 5, at most 10) | Ranked sections with a path and a snippet, for keywords, a question or pasted text |
-| `read_doc` | `path` | One page or section as Markdown. Links in it become paths `read_doc` takes back, and a very long page is cut after listing its sections. The old path or docs link of a page that moved opens the page at its current path |
-| `list_docs` | optional `prefix` | `path - title` lines: the pages under a directory or the sections under a page |
-| `list_objects` | optional `kind` | One line per object with its signature, kind and summary |
-| `describe_object` | `name`, optional `kind` | Everything documented under a name or an alias: the section about it, or its summary when a reference table row documents it. A function or setting the docs miss comes from the server's own catalog |
-| `check_sql` | `sql` | The plan of one statement or the server's error with its hint |
-
-`check_sql` only plans the statement with `EXPLAIN` and never runs it. It refuses more
-than one statement and `EXPLAIN ANALYZE`. Tables resolve in the database the listener
-serves, so the plan shows whether an inverted index serves a predicate.
-
-Check that the endpoint answers:
-
-```bash
-curl -s -u postgres: http://127.0.0.1:8080/mcp -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-```
+An HTTP listener with `?api=mcp` serves this documentation to AI agents over the [Model Context Protocol](https://modelcontextprotocol.io). Five of its tools read the tables and functions above, and `check_sql` checks SQL against your tables without running it. [MCP endpoint](../../http-apis/mcp.md) shows how to start the endpoint, log in and use each tool.

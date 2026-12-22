@@ -19,11 +19,6 @@ namespace duckdb {
 IndexBinder::IndexBinder(Binder &binder, ClientContext &context) : ExpressionBinder(binder, context) {
 }
 
-void IndexBinder::InitCreateIndexInfo(LogicalGet &get, CreateIndexInfo &info, const Identifier &schema) {
-	// the schema is taken from the table the index is created on - it can be a nested schema
-	InitCreateIndexInfo(get, info);
-}
-
 void IndexBinder::InitCreateIndexInfo(LogicalGet &get, CreateIndexInfo &info) {
 	auto &column_ids = get.GetColumnIds();
 	for (auto &column_id : column_ids) {

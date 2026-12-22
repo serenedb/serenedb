@@ -102,7 +102,6 @@ public:
 	                                                         std::vector<std::unique_ptr<ParsedExpression>> children);
 	DUCKDB_API static std::unique_ptr<FunctionExpression> Builtin(const Identifier &function_name,
 	                                                         std::vector<FunctionArgument> arguments);
-	DUCKDB_API static void SetBuiltinPrefix(std::string prefix);
 
 public:
 	const QualifiedName &GetQualifiedName() const {
@@ -194,23 +193,23 @@ public:
 	idx_t PositionalArgumentCount() const;
 
 private:
-	//! Qualified name of the function (catalog.schema.name)
-	QualifiedName qualified_name;
 	//! Whether or not the function is an operator, only used for rendering
 	bool is_operator;
 	//! Whether this call originated from operator syntax; only used for "?column?" target-list naming
 	bool from_operator = false;
 	bool builtin = false;
-	//! List of arguments to the function
-	std::vector<FunctionArgument> arguments;
 	//! Whether or not the aggregate function is distinct, only used for aggregates
 	bool distinct;
+	//! whether this function should export its state or not
+	bool export_state;
+	//! Qualified name of the function (catalog.schema.name)
+	QualifiedName qualified_name;
+	//! List of arguments to the function
+	std::vector<FunctionArgument> arguments;
 	//! Expression representing a filter, only used for aggregates
 	std::unique_ptr<ParsedExpression> filter;
 	//! Modifier representing an ORDER BY, only used for aggregates
 	std::unique_ptr<OrderModifier> order_bys;
-	//! whether this function should export its state or not
-	bool export_state;
 
 private:
 	FunctionExpression();

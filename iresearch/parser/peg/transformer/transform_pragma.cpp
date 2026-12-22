@@ -31,14 +31,6 @@ PEGTransformerFactory::TransformPragmaAssign(PEGTransformer &transformer, const 
 	} else {
 		info.parameters.emplace_back(std::move(expr));
 	}
-	// SQLite does not distinguish between:
-	// "PRAGMA table_info='integers'"
-	// "PRAGMA table_info('integers')"
-	// for compatibility, any pragmas that match the SQLite ones are parsed as calls
-	identifier_set_t sqlite_compat_pragmas {"table_info"};
-	if (sqlite_compat_pragmas.find(info.name) != sqlite_compat_pragmas.end()) {
-		return std::move(result);
-	}
 	auto set_statement = std::make_unique<SetVariableStatement>(info.name, std::move(info.parameters[0]), SetScope::AUTOMATIC);
 	return std::move(set_statement);
 }

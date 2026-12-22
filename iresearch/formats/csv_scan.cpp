@@ -26,19 +26,18 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/formats/utf8_validation.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <simdutf.h>
 
 namespace duckdb {
 
 namespace {
 
 constexpr idx_t PROBE_BYTES = 1 << 6;
-constexpr idx_t RANGE_MIN = 1 << 20;
-constexpr idx_t RANGE_MAX = 1 << 23;
 constexpr idx_t QUOTED_RANGE_MAX = 1 << 21;
 constexpr idx_t HEAD_READ_BYTES = 1 << 16;
 
@@ -247,7 +246,7 @@ void LeanRawPredicates(const LeanSource &source, idx_t count, const std::vector<
 }
 
 bool LeanUnescapeText(const LeanSource &source, const char *value, idx_t size, Vector &vector, string_t &out) {
-	if (value + size > source.valid_end && !Utf8TextValid(value, size)) {
+	if (value + size > source.valid_end && !simdutf::validate_utf8_text(value, size)) {
 		return false;
 	}
 	auto target = StringVector::EmptyString(vector, size);
@@ -258,7 +257,7 @@ bool LeanUnescapeText(const LeanSource &source, const char *value, idx_t size, V
 	} catch (const Exception &) {
 		return false;
 	}
-	if (escaped_high_or_nul && !CopyValidText(text)) {
+	if (escaped_high_or_nul && !simdutf::validate_utf8_text(text.data(), text.size())) {
 		return false;
 	}
 	out = string_t(text.data(), UnsafeNumericCast<uint32_t>(text.size()));
@@ -309,8 +308,8 @@ void LeanStrings(const LeanSource &source, idx_t count, const CsvScanColumn &col
 			continue;
 		}
 		if (validate && value + size > source.valid_end &&
-		    !(source.reject_nul ? Utf8TextValid(value, size)
-		                        : Utf8Proc::IsValid(value, UnsafeNumericCast<uint32_t>(size)))) {
+		    !(source.reject_nul ? simdutf::validate_utf8_text(value, size)
+		                        : irs::utf8_utils::IsValid(value, UnsafeNumericCast<uint32_t>(size)))) {
 			retry.push_back(i);
 			out[i] = string_t();
 			continue;
@@ -356,7 +355,7 @@ string_t CsvRemoveEscape(const char *value, idx_t size, char escape, char quote,
 }
 
 void CsvSanitize(std::string &text) {
-	text.resize(Utf8Proc::MakeValid(&text[0], text.size()));
+	text.resize(irs::utf8_utils::MakeValid(&text[0], text.size()));
 }
 
 static CsvScanSource FileSource(CSVFileScan &file) {
@@ -519,11 +518,12 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 	if (!stream && !source.sniffing) {
 		const idx_t data_size = size - MinValue(start, size);
 		const idx_t threads = TaskScheduler::QueryThreads(context);
-		idx_t range_max = lean->Dialect().quoting == RowQuoting::ANYWHERE ? QUOTED_RANGE_MAX : RANGE_MAX;
+		idx_t range_max =
+		    lean->Dialect().quoting == RowQuoting::ANYWHERE ? QUOTED_RANGE_MAX : RowRanges::MAX_RANGE_BYTES;
 		if (!lean->SettlesAlone() && !count_only && threads > 1) {
-			range_max = RANGE_MIN;
+			range_max = RowRanges::MIN_RANGE_BYTES;
 		}
-		const idx_t wanted = RowRanges::RangeBytes(data_size, threads, RANGE_MIN, range_max);
+		const idx_t wanted = RowRanges::RangeBytes(data_size, threads, range_max);
 		range_bytes = MaxValue<idx_t>(MinValue<idx_t>(options.buffer_size_option.GetValue(), wanted), 1);
 	} else if (stream && !source.sniffing && options.parallel) {
 		const idx_t limit = RowInput::StreamBytes(input->host_stream != nullptr);
@@ -633,10 +633,7 @@ idx_t CsvScanGlobal::MaxThreads() const {
 	if (!options.parallel) {
 		return 1;
 	}
-	if (ranges->Intake()) {
-		return MaxValue<idx_t>(TaskScheduler::QueryThreads(context), 1);
-	}
-	return MaxValue<idx_t>(ranges->RangeCount(), 1);
+	return ranges->MaxThreads(context);
 }
 
 bool CsvScanGlobal::FinishRange(idx_t range, idx_t lines) {
@@ -1062,7 +1059,7 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn &column, idx_t row, Vector &ve
                               CsvRowError &error) {
 	const auto raw = RawField(column.file_column, row);
 	const idx_t position = static_cast<idx_t>(raw.data() - bytes->data) + bytes->offset;
-	if (position + raw.size() > valid_to && !Utf8TextValid(raw.data(), raw.size())) {
+	if (position + raw.size() > valid_to && !simdutf::validate_utf8_text(raw.data(), raw.size())) {
 		error = {CSVErrorType::INVALID_ENCODING, column.file_column, position, {}};
 		return false;
 	}
@@ -2002,7 +1999,7 @@ idx_t CsvScan::ValidTo(idx_t from, idx_t to) const {
 		}
 	}
 	if (cursor.non_ascii) {
-		size = Utf8Proc::ValidPrefixLength(data, size);
+		size = irs::utf8_utils::ValidPrefixLength(data, size);
 	}
 	return from + size;
 }
@@ -2183,16 +2180,16 @@ void CsvScan::FinishSniffChunk(idx_t count, idx_t max_rows, DataChunk &output) {
 	sniff_batches.clear();
 }
 
-bool CsvScan::Scan(DataChunk &output, idx_t max_rows) {
+bool CsvScan::Scan(DataChunk &output, idx_t max_rows, optional_ptr<TableFunctionInput> function_input) {
 	absl::Cleanup fail = [&] {
 		global.ranges->FailIntake();
 	};
-	const bool finished = ScanRange(output, max_rows);
+	const bool finished = ScanRange(output, max_rows, function_input);
 	std::move(fail).Cancel();
 	return finished;
 }
 
-bool CsvScan::ScanRange(DataChunk &output, idx_t max_rows) {
+bool CsvScan::ScanRange(DataChunk &output, idx_t max_rows, optional_ptr<TableFunctionInput> function_input) {
 	D_ASSERT(!done);
 	if (!started) {
 		started = true;
@@ -2201,16 +2198,28 @@ bool CsvScan::ScanRange(DataChunk &output, idx_t max_rows) {
 			             !global.columns.empty() && options.utf8_validation == Utf8Validation::STRICT_UTF8);
 		} else {
 			reserved = false;
-			if (!reader.StartIntake(range, !global.count_only, !source.sniffing,
-			                        !global.columns.empty() &&
-			                            options.utf8_validation == Utf8Validation::STRICT_UTF8)) {
+			if (!reader.ReadIntake(range, !global.count_only, !source.sniffing,
+			                       !global.columns.empty() &&
+			                           options.utf8_validation == Utf8Validation::STRICT_UTF8)) {
 				done = true;
 				return global.AllFinished();
 			}
+			cutting = true;
 		}
-		if (!prepared) {
-			Prepare();
+	}
+	if (cutting) {
+		const auto turn = reader.ClaimIntake(function_input);
+		if (turn == RowTurn::PARKED) {
+			return false;
 		}
+		cutting = false;
+		if (turn == RowTurn::ENDED) {
+			done = true;
+			return global.AllFinished();
+		}
+	}
+	if (!prepared) {
+		Prepare();
 	}
 	source.error_handler->ErrorIfNeeded();
 	if (ScanLean(output, max_rows)) {

@@ -64,6 +64,7 @@ enum class RemoveDirectoryMode : uint8_t {
 struct CreateDirectoryOptions {
 	CreateDirectoryMode mode = CreateDirectoryMode::SINGLE;
 	bool sync = false;
+	bool owner_only = false;
 };
 
 struct RemoveDirectoryOptions {
@@ -120,6 +121,16 @@ struct FileMetadata {
 	irs::containers::NodeHashMap<std::string, Value> extended_file_info;
 };
 
+//! What the writer of a file knows of it once it is closed: a reader told this opens the file without asking its
+//! filesystem for it
+struct WrittenFile {
+	idx_t size = 0;
+	std::string_view version_tag;
+	//! The version was read back from a record of the write instead of being told by the file's filesystem: the file
+	//! may have been stored again since, with the same bytes, so the first read of it is what confirms the tag
+	bool recorded = false;
+};
+
 //! Bytes after the end of a file written from start to end, which its writer fills in place
 struct FileWriteWindow {
 	data_ptr_t data = nullptr;
@@ -139,8 +150,9 @@ public:
 	//! Appends [nr_bytes] bytes of the caller's, after a commit, when the writer takes them that way at least as
 	//! cheaply as through its windows. Returns false, having written nothing, when they have to go through a window
 	DUCKDB_API virtual bool Append(const_data_ptr_t data, idx_t nr_bytes) = 0;
-	//! Finishes the file at the bytes committed
-	DUCKDB_API virtual void Close() = 0;
+	//! Finishes the file at the bytes committed. Returns the version tag its filesystem gave the file, empty when it
+	//! gave none
+	DUCKDB_API virtual std::string Close() = 0;
 	//! Drops the file and the bytes committed
 	DUCKDB_API virtual void Abort() noexcept = 0;
 };
@@ -263,6 +275,7 @@ public:
 	// File offset will not be changed.
 	DUCKDB_API void Read(void *buffer, idx_t nr_bytes, idx_t location);
 	DUCKDB_API void Read(QueryContext context, void *buffer, idx_t nr_bytes, idx_t location);
+	DUCKDB_API bool TryReadWithoutWaiting(QueryContext context, void *buffer, idx_t nr_bytes, idx_t location);
 	DUCKDB_API void ReadInPlace(QueryContext context, idx_t nr_bytes, idx_t location);
 	DUCKDB_API void Write(QueryContext context, void *buffer, idx_t nr_bytes, idx_t location);
 	DUCKDB_API void Seek(idx_t location);
@@ -345,12 +358,15 @@ public:
 	                                                              const MMapOptions &options,
 	                                                              optional_ptr<FileOpener> opener = nullptr);
 	//! [path] as a file of cache blocks, which a reader pins, when this filesystem reads the file through the
-	//! external file cache; null for a file it reads any other way, such as by mapping it
-	DUCKDB_API virtual std::shared_ptr<InputFile> OpenBlockFile(const std::string &path);
+	//! external file cache; null for a file it reads any other way, such as by mapping it. [written] is what the
+	//! file's writer knew of it
+	DUCKDB_API virtual std::shared_ptr<InputFile> OpenBlockFile(const std::string &path,
+	                                                       optional_ptr<const WrittenFile> written = nullptr);
 	//! Opens [path] to be read from memory: in cache blocks when this filesystem reads it through the external
 	//! file cache, mapped otherwise, with [access] as the way the mapping is read
 	DUCKDB_API std::shared_ptr<InputFile> OpenInputFile(const std::string &path,
-	                                               MappedFileAccess access = MappedFileAccess::NORMAL);
+	                                               MappedFileAccess access = MappedFileAccess::NORMAL,
+	                                               optional_ptr<const WrittenFile> written = nullptr);
 	//! A writer of a new file at [path], replacing any file there, that fills the file in place. A filesystem that
 	//! reads [path] through the external file cache keeps the blocks written there for the file's readers
 	DUCKDB_API virtual std::unique_ptr<FileWriter> OpenFileWriter(const std::string &path,
@@ -363,6 +379,7 @@ public:
 	//! Read exactly nr_bytes from the specified location in the file. Fails if nr_bytes could not be read. This is
 	//! equivalent to calling SetFilePointer(location) followed by calling Read().
 	DUCKDB_API virtual void Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location);
+	DUCKDB_API virtual bool TryReadWithoutWaiting(FileHandle &handle, void *buffer, idx_t nr_bytes, idx_t location);
 	DUCKDB_API virtual void ReadInPlace(FileHandle &handle, idx_t nr_bytes, idx_t location);
 	//! Reads the consecutive bytes at [location] into [targets] in order, as one read, skipping the bytes of a target
 	//! without data. Fails if they could not all be read.

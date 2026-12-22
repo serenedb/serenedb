@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 control comparemode duckdb
 
@@ -32,23 +31,26 @@ select variant_extract(a, 'a[1].c') from struct_cast_data();
 NULL
 NULL
 
+# serened sends a VARIANT to the client as JSON
 query rowsort
 select variant_extract(a, 'a').variant_extract(1::UINTEGER).variant_extract('c') from struct_cast_data();
 ----
 NULL
-f
+false
 
 # Using shorthand notation
 
+# as above
 query
 select ('{"a": 42, "b": [true, "test", true]}'::JSON::VARIANT).b[2];
 ----
-test
+"test"
 
+# as above
 query
 select ('{"a": 42, "b": [true, "test", true]}'::JSON::VARIANT)['b'][2];
 ----
-test
+"test"
 
 # When the argument is a string, it's taken as an object field, not an array index
 query
@@ -61,10 +63,11 @@ select ('{"a": 42, "b": [true, "test", true]}'::JSON::VARIANT)['b[2]'];
 ----
 NULL
 
+# as above
 query
 select ('{"a": 42, "b": [true, "test", true]}'::JSON::VARIANT)['b'][2];
 ----
-test
+"test"
 
 query
 select ([10, 20, 30]::VARIANT)[1];
@@ -93,15 +96,17 @@ SELECT variant_extract((SELECT list(i) FROM range(500) t(i))::VARIANT, 300::UINT
 ----
 299
 
+# as above
 query
 SELECT variant_extract( ['A','B']::variant, 1)
 ----
-A
+"A"
 
+# as above
 query
 SELECT variant_extract( ['A','B']::variant, 1::UINTEGER)
 ----
-A
+"A"
 
 statement error indexes are 1-based
 SELECT variant_extract( ['A','B']::variant, 0)

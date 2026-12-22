@@ -1,6 +1,7 @@
 #include "iresearch/iceberg/planning/metadata_io/avro/avro_scan.hpp"
 
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/database.hpp"
 
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
@@ -49,6 +50,7 @@ AvroScan::AvroScan(const std::string &path, ClientContext &context, std::shared_
 	                                  bound_table_function, empty);
 	bind_data = avro_scan->bind(context, bind_input, return_types, return_names);
 
+	irs::containers::ReserveMore(column_ids, return_types.size());
 	for (idx_t i = 0; i < return_types.size(); i++) {
 		column_ids.push_back(i);
 	}

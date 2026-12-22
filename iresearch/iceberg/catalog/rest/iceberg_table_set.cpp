@@ -1,4 +1,6 @@
 #include "iresearch/iceberg/catalog/rest/iceberg_table_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/iceberg/catalog/rest/iceberg_view_entry.hpp"
 
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -75,7 +77,7 @@ bool IcebergTableSet::TryFillEntryFromCache(ClientContext &context, IcebergTable
 bool IcebergTableSet::ApplyLoadResult(ClientContext &context, IcebergTable &table,
                                       IcebergLoadTableResult get_table_result, LoadTableCachePublication &publication) {
 	if (get_table_result.error_) {
-		if (get_table_result.status_ == HTTPStatusCode::NotFound_404) {
+		if (get_table_result.status_ == 404) {
 			// Glue returns 404 when a table is not an Iceberg Table with the error message
 			// "input table is not an iceberg table" of type "NoSuchIcebergTableException"
 			// Otherwise the error is a standard 404, we return false and duckdb will return
@@ -88,8 +90,8 @@ bool IcebergTableSet::ApplyLoadResult(ClientContext &context, IcebergTable &tabl
 		// surface all other errror messages. Not found will be returned as a catalog exception
 		// User should not if they do not have permission or if they are not authorized (or 500)
 		throw HTTPException(absl::StrCat("GetTableInformation endpoint returned response code ",
-		                                 magic_enum::enum_name(get_table_result.status_), " with message \"",
-		                                 get_table_result.error_->_error.message, "\""));
+		                                 magic_enum::enum_name(ToHTTPStatusCode(get_table_result.status_)),
+		                                 " with message \"", get_table_result.error_->_error.message, "\""));
 	}
 	auto &load_table_result = *get_table_result.result_;
 	table.InitializeFromCatalogResponse(context, load_table_result);
@@ -370,7 +372,7 @@ IcebergTable &IcebergTableSet::CreateNewEntry(ClientContext &context, IcebergCat
 		}
 	} else {
 		Value default_version_value;
-		if (context.TryGetCurrentSetting(DEFAULT_FORMAT_VERSION_CONFIG_VARIABLE, default_version_value)) {
+		if (context.TryGetCurrentSetting(IcebergDefaultFormatVersionSetting::Name, default_version_value)) {
 			iceberg_version = default_version_value.GetValue<uint64_t>();
 		} else {
 			iceberg_version = DEFAULT_ICEBERG_FORMAT_VERSION;
@@ -616,14 +618,14 @@ optional_ptr<CatalogEntry> IcebergTableSet::GetViewEntry(ClientContext &context,
 optional_ptr<CatalogEntry> IcebergTableSet::ApplyViewLoadResult(ClientContext &context, const std::string &view_name,
                                                                 IcebergLoadViewResult get_view_result) {
 	if (get_view_result.error_) {
-		if (get_view_result.status_ == HTTPStatusCode::NotFound_404) {
+		if (get_view_result.status_ == 404) {
 			// View legitimately does not exist in the catalog — let DuckDB report "View ... does not exist".
 			return nullptr;
 		}
 		// 401 / 403 / 500 / etc. — surface the real error rather than silently masking it as "not found".
 		throw HTTPException(absl::StrCat("GetView endpoint returned response code ",
-		                                 magic_enum::enum_name(get_view_result.status_), " with message \"",
-		                                 get_view_result.error_->_error.message, "\""));
+		                                 magic_enum::enum_name(ToHTTPStatusCode(get_view_result.status_)),
+		                                 " with message \"", get_view_result.error_->_error.message, "\""));
 	}
 	auto &load_result = *get_view_result.result_;
 
@@ -683,6 +685,7 @@ optional_ptr<CatalogEntry> IcebergTableSet::ApplyViewLoadResult(ClientContext &c
 	if (current_version) {
 		for (auto &view_schema : metadata.schemas) {
 			if (view_schema.object_1.schema_id && *view_schema.object_1.schema_id == current_version->schema_id) {
+				irs::containers::ReserveMore(view_info->aliases, view_schema.struct_type.fields.size());
 				for (auto &field : view_schema.struct_type.fields) {
 					view_info->aliases.emplace_back(field->name);
 				}

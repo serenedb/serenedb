@@ -206,6 +206,14 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlanInternal(LogicalOperator &op)
 		return CreatePlan(op.Cast<LogicalConnect>());
 	case LogicalOperatorType::LOGICAL_DISCONNECT:
 		return CreatePlan(op.Cast<LogicalDisconnect>());
+	case LogicalOperatorType::LOGICAL_DISCARD:
+		return CreatePlan(op.Cast<LogicalDiscard>());
+	case LogicalOperatorType::LOGICAL_CHECKPOINT:
+		return CreatePlan(op.Cast<LogicalCheckpoint>());
+	case LogicalOperatorType::LOGICAL_EXECUTE_JOB:
+		return CreatePlan(op.Cast<LogicalExecuteJob>());
+	case LogicalOperatorType::LOGICAL_REINDEX:
+		return CreatePlan(op.Cast<LogicalReindex>());
 	case LogicalOperatorType::LOGICAL_EXTERNAL_RESOURCE:
 		return CreatePlan(op.Cast<LogicalExternalResource>());
 	case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:

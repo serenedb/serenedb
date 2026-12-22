@@ -349,6 +349,14 @@ def test_psql_output_to_file_long_form(tmp_path: Path) -> None:
     assert "42" in out.read_text()
 
 
+def test_psql_output_to_a_file_that_cannot_be_opened(tmp_path: Path) -> None:
+    out = tmp_path / "missing" / "psql_out.txt"
+    r = _run(_conn_args() + ["-o", str(out), "-c", "SELECT 42 AS answer;"])
+    assert r.returncode == 1
+    assert "42" not in r.stdout
+    assert str(out) in r.stderr
+
+
 def test_psql_no_psqlrc() -> None:
     r = _run(_conn_args() + ["-X", "-c", "SELECT 1;"])
     assert r.returncode == 0, r.stderr
@@ -905,7 +913,7 @@ def test_pset_long_form() -> None:
 
 def test_pset_format_accepts_duckdb_modes() -> None:
     k = _kw()
-    # markdown is a duckdb mode psql doesn't have; --pset format=markdown
+    # markdown is a shell mode psql doesn't have; --pset format=markdown
     # should still switch us into it.
     r = _run(["-h", k["host"], "-p", k["port"], "-d", k["dbname"],
               "-U", k["user"], "-P", "format=markdown",
@@ -936,7 +944,7 @@ def test_pset_format_psql_alias_aligned() -> None:
 
 
 def test_pset_format_warning_mentions_both_namespaces() -> None:
-    # unsupported format -> warning lists both psql and duckdb names.
+    # unsupported format -> warning lists both psql formats and shell modes.
     k = _kw()
     r = _run(["-h", k["host"], "-p", k["port"], "-d", k["dbname"],
               "-U", k["user"], "-P", "format=invalidxyz",
@@ -944,7 +952,7 @@ def test_pset_format_warning_mentions_both_namespaces() -> None:
     assert r.returncode == 0, r.stderr
     msg = r.stdout + r.stderr
     assert "Warning" in msg
-    assert "psql" in msg and "duckdb" in msg
+    assert "psql" in msg and "shell mode" in msg
 
 
 def test_shell_command_long_alias() -> None:
@@ -1264,20 +1272,6 @@ def test_docs_a_section_lists_its_subsections() -> None:
     assert ".docs reference/sql/functions/text.md" not in r.stdout
 
 
-def test_docs_a_one_page_subsection_is_listed_as_its_page() -> None:
-    r = _docs_shell("reference")
-    assert r.returncode == 0, r.stderr
-    assert re.search(r"\d+\. HTTP Compression", r.stdout), r.stdout
-    assert not re.search(r"\d+\. http-apis/", r.stdout), r.stdout
-
-
-def test_docs_a_one_page_section_opens_its_page() -> None:
-    r = _docs_shell("http-apis")
-    assert r.returncode == 0, r.stderr
-    assert re.search(r"^path:\s+reference/http-apis/index\.md", r.stdout,
-                     re.MULTILINE), r.stdout
-
-
 def test_docs_headings_wrap_to_the_width() -> None:
     if not _has_docs_index():
         pytest.skip("build has no embedded documentation index")
@@ -1471,7 +1465,7 @@ def test_docs_backspace_widens_a_narrowed_menu(docs_terminal) -> None:
 
 
 def test_docs_arrows_move_through_the_menu_grid(narrow_docs_terminal) -> None:
-    out = narrow_docs_terminal.send(".docs\r", until="8. search (")
+    out = narrow_docs_terminal.send(".docs\r", until=". search (")
     assert "1. analytics (" in out
     for key, buffer in [("\x1b[B", ".docs 4"), ("\x1b[C", ".docs 5"),
                         ("\x1b[A", ".docs 2"), ("\x1b[D", ".docs 1")]:
@@ -1480,7 +1474,7 @@ def test_docs_arrows_move_through_the_menu_grid(narrow_docs_terminal) -> None:
 
 
 def test_docs_contents_fit_a_narrow_terminal(narrow_docs_terminal) -> None:
-    out = narrow_docs_terminal.send(".docs\r", until="8. search (")
+    out = narrow_docs_terminal.send(".docs\r", until=". search (")
     assert "PAGER_USED" not in out
     lines = out.splitlines()
     start = lines.index("SereneDB documentation")

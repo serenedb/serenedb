@@ -3,14 +3,18 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/function/aggregate_frame_kernels.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/function/window_function.hpp"
+#include "iresearch/function/window/window_count_aggregator.hpp"
 #include "iresearch/function/window/window_executor.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+
+#include <array>
 
 namespace duckdb {
 
@@ -37,13 +41,16 @@ public:
 	class AggregateState : public WindowExecutorStreamingState {
 	public:
 		AggregateState(ClientContext &client, BoundWindowExpression &wexpr, Allocator &allocator)
-		    : wexpr(wexpr), arena_allocator(BufferAllocator::Get((client))), executor(client), filter_executor(client),
+		    : wexpr(wexpr), kernels(wexpr.AggregateFunction()->GetFrameKernels()),
+		      is_count(WindowCountAggregator::IsCount(*wexpr.AggregateFunction())),
+		      arenas {ArenaAllocator(BufferAllocator::Get(client)), ArenaAllocator(BufferAllocator::Get(client))},
+		      executor(client), filter_executor(client),
 		      statev(LogicalType::POINTER, data_ptr_cast(&state_ptr), 1ULL), hashes(LogicalType::HASH),
 		      addresses(LogicalType::POINTER) {
 			D_ASSERT(wexpr.GetExpressionType() == ExpressionType::WINDOW_AGGREGATE);
 			auto &aggregate = *wexpr.AggregateFunction();
+			D_ASSERT(!aggregate.HasStateDestructorCallback());
 			bind_data = wexpr.BindInfo().get();
-			dtor = aggregate.GetCallbacks().GetStateDestructorCallback();
 			AggregateStateInput state_input(aggregate, bind_data);
 			state.resize(aggregate.GetCallbacks().GetStateSizeCallback()(state_input));
 			state_ptr = state.data();
@@ -67,20 +74,15 @@ public:
 			}
 		}
 
-		~AggregateState() override {
-			if (dtor) {
-				AggregateInputData aggr_input_data(*wexpr.AggregateFunction(), bind_data, arena_allocator);
-				state_ptr = state.data();
-				dtor(statev, aggr_input_data, 1);
-			}
-		}
-
 		void Execute(ExecutionContext &context, DataChunk &input, Vector &result);
 
 		//! The aggregate expression
 		BoundWindowExpression &wexpr;
-		//! The allocator to use for aggregate data structures
-		ArenaAllocator arena_allocator;
+		const optional_ptr<const AggregateFrameKernels> kernels;
+		const bool is_count;
+		//! The allocators to use for aggregate data structures
+		std::array<ArenaAllocator, 2> arenas;
+		idx_t state_arena = 0;
 		//! Reusable executor for the children
 		ExpressionExecutor executor;
 		//! Shared executor for FILTER clauses
@@ -93,12 +95,10 @@ public:
 		Vector statev;
 		//! The aggregate binding data (if any)
 		FunctionData *bind_data = nullptr;
-		//! The aggregate state destructor (if any)
-		aggregate_destructor_t dtor = nullptr;
 		//! The inputs rows that pass the FILTER
 		SelectionVector filter_sel;
-		//! The number of unfiltered rows so far for COUNT(*)
-		int64_t unfiltered = 0;
+		//! The number of rows COUNT has counted so far
+		int64_t counted = 0;
 		//! Argument types
 		std::vector<LogicalType> arg_types;
 		//! Argument value buffer
@@ -116,6 +116,12 @@ public:
 		SelectionVector distinct_sel;
 		//! Pointers to groups in the hash table.
 		Vector addresses;
+
+	private:
+		ValidityArray SelectRows(DataChunk &input);
+		void Count(const ValidityArray &selected, idx_t count, Vector &result);
+		void Run(const ValidityArray &selected, idx_t count, Vector &result);
+		void UpdateEachRow(const ValidityArray &selected, idx_t count, Vector &result);
 	};
 
 	explicit StreamingWindowState(ClientContext &client) : initialized(false), allocator(Allocator::Get(client)) {
@@ -159,6 +165,9 @@ public:
 public:
 	//! We can't initialise until we have an input chunk
 	bool initialized;
+	//! Set when `delayed` has been flushed into the output by reference - we must defer resetting (resizing) it
+	//! until the next call, by which point the referencing output chunk has been consumed.
+	bool flushed_delayed = false;
 	//! Function states
 	std::vector<std::unique_ptr<WindowExecutorStreamingState>> states;
 	Allocator &allocator;
@@ -170,9 +179,6 @@ public:
 	DataChunk delayed;
 	//! A buffer for shifting delayed input
 	DataChunk shifted;
-	//! Set when `delayed` has been flushed into the output by reference - we must defer resetting (resizing) it
-	//! until the next call, by which point the referencing output chunk has been consumed.
-	bool flushed_delayed = false;
 };
 
 StreamingWindowGlobalState::StreamingWindowGlobalState(ClientContext &client) {
@@ -203,82 +209,96 @@ std::unique_ptr<GlobalOperatorState> PhysicalStreamingWindow::GetGlobalOperatorS
 	return std::make_unique<StreamingWindowGlobalState>(client);
 }
 
-void StreamingWindowState::AggregateState::Execute(ExecutionContext &context, DataChunk &input, Vector &result) {
-	//	Establish the aggregation environment
-	const idx_t count = input.size();
-	auto &aggregate = *wexpr.AggregateFunction();
-	auto &aggr_state = *this;
-	auto &statev = aggr_state.statev;
-
-	// Compute the FILTER mask (if any)
-	ValidityMask filter_mask;
+ValidityArray StreamingWindowState::AggregateState::SelectRows(DataChunk &input) {
+	const auto count = input.size();
 	auto filtered = count;
-	auto &filter_sel = aggr_state.filter_sel;
 	if (wexpr.Filter()) {
 		filtered = filter_executor.SelectExpression(input, filter_sel);
-		if (filtered < count) {
-			filter_mask.Initialize(count);
-			filter_mask.SetAllInvalid(count);
-			for (idx_t f = 0; f < filtered; ++f) {
-				filter_mask.SetValid(filter_sel.get_index(f));
-			}
-		}
 	}
 
-	// Check for COUNT(*)
-	if (wexpr.GetChildren().empty()) {
-		D_ASSERT(GetTypeIdSize(result.GetType().InternalType()) == sizeof(int64_t));
-		auto data = FlatVector::Writer<int64_t>(result, count);
-		auto &unfiltered = aggr_state.unfiltered;
-		for (idx_t i = 0; i < count; ++i) {
-			unfiltered += int64_t(filter_mask.RowIsValid(i));
-			data.WriteValue(unfiltered);
-		}
-		return;
-	}
-
-	// Compute the arguments
-	auto &arg_chunk = aggr_state.arg_chunk;
-	arg_chunk.Reset();
-	executor.Execute(input, arg_chunk);
-	arg_chunk.Flatten();
-
-	// Update the distinct hash table
-	ValidityMask distinct_mask;
-	if (aggr_state.distinct) {
-		auto &distinct_args = aggr_state.distinct_args;
+	auto selected_count = filtered;
+	if (distinct) {
 		distinct_args.Reference(arg_chunk);
 		if (wexpr.Filter()) {
 			distinct_args.Slice(filter_sel, filtered);
 		}
-		idx_t distinct = 0;
-		auto &distinct_sel = aggr_state.distinct_sel;
 		if (filtered) {
 			// FindOrCreateGroups assumes non-empty input
-			auto &hashes = aggr_state.hashes;
 			distinct_args.Hash(hashes);
-
-			auto &addresses = aggr_state.addresses;
-			distinct = aggr_state.distinct->FindOrCreateGroups(distinct_args, hashes, addresses, distinct_sel);
-		}
-
-		//	Translate the distinct selection from filtered row numbers
-		//	back to input row numbers. We need to produce output for all input rows,
-		//	so we filter out
-		if (distinct < filtered) {
-			distinct_mask.Initialize(count);
-			distinct_mask.SetAllInvalid(count);
-			for (idx_t d = 0; d < distinct; ++d) {
-				const auto f = distinct_sel.get_index(d);
-				distinct_mask.SetValid(filter_sel.get_index(f));
-			}
+			selected_count = distinct->FindOrCreateGroups(distinct_args, hashes, addresses, distinct_sel);
 		}
 	}
+
+	ValidityArray selected;
+	selected.InitializeEmpty(count);
+	if (selected_count < count) {
+		selected.Initialize(count, false);
+		for (idx_t i = 0; i < selected_count; ++i) {
+			const auto filtered_row = distinct ? distinct_sel.get_index(i) : i;
+			selected.SetValidUnsafe(wexpr.Filter() ? filter_sel.get_index(filtered_row) : filtered_row);
+		}
+	}
+	return selected;
+}
+
+void StreamingWindowState::AggregateState::Count(const ValidityArray &selected, const idx_t count, Vector &result) {
+	const auto results = FlatVector::GetDataMutable<int64_t>(result);
+	const ValidityMask all_valid;
+	const auto &validity = arg_types.empty() ? all_valid : FlatVector::Validity(arg_chunk.data[0]);
+	auto total = counted;
+	if (selected.CannotHaveNull() && validity.CannotHaveNull()) {
+		for (idx_t i = 0; i < count; ++i) {
+			results[i] = total + static_cast<int64_t>(i) + 1;
+		}
+		total += static_cast<int64_t>(count);
+	} else {
+		for (idx_t i = 0; i < count; ++i) {
+			total += selected.RowIsValid(i) && validity.RowIsValid(i);
+			results[i] = total;
+		}
+	}
+	counted = total;
+}
+
+void StreamingWindowState::AggregateState::Run(const ValidityArray &selected, const idx_t count, Vector &result) {
+	const auto &aggregate = *wexpr.AggregateFunction();
+	const auto next_arena = 1 - state_arena;
+	AggregateInputData borrower(aggregate, bind_data, arenas[state_arena]);
+	borrower.borrow_strings = true;
+	AggregateInputData owner(aggregate, bind_data, arenas[next_arena]);
+	AggregateFinalizeInputData finalize_input(aggregate, bind_data, arenas[state_arena]);
+	AggregateFinalizeData finalize(result, finalize_input, count);
+	if (kernels->run(borrower, owner, {arg_chunk, selected, 0, count}, state.data(), finalize)) {
+		arenas[state_arena].Reset();
+		state_arena = next_arena;
+	}
+}
+
+void StreamingWindowState::AggregateState::Execute(ExecutionContext &context, DataChunk &input, Vector &result) {
+	const auto count = input.size();
+	if (!arg_types.empty()) {
+		arg_chunk.Reset();
+		executor.Execute(input, arg_chunk);
+		arg_chunk.Flatten();
+	}
+
+	const auto selected = SelectRows(input);
+	if (is_count) {
+		Count(selected, count, result);
+	} else if (kernels) {
+		Run(selected, count, result);
+	} else {
+		UpdateEachRow(selected, count, result);
+	}
+}
+
+void StreamingWindowState::AggregateState::UpdateEachRow(const ValidityArray &selected, const idx_t count,
+                                                         Vector &result) {
+	auto &aggregate = *wexpr.AggregateFunction();
 
 	// Iterate through them using a single SV
 	sel_t s = 0;
 	SelectionVector sel(&s, 1);
-	auto &arg_cursor = aggr_state.arg_cursor;
 	arg_cursor.Reset();
 	// This doesn't work for STRUCTs because the SV
 	// is not copied to the children when you slice
@@ -293,14 +313,13 @@ void StreamingWindowState::AggregateState::Execute(ExecutionContext &context, Da
 	}
 
 	// Update the state and finalize it one row at a time.
-	AggregateFinalizeInputData aggr_input_data(*wexpr.AggregateFunction(), wexpr.BindInfo().get(),
-	                                           aggr_state.arena_allocator);
+	AggregateFinalizeInputData aggr_input_data(aggregate, bind_data, arenas[state_arena]);
 	for (idx_t i = 0; i < count; ++i) {
 		sel.set_index(0, i);
 		for (const auto struct_idx : structs) {
 			arg_cursor.data[struct_idx].Slice(arg_chunk.data[struct_idx], sel, 1);
 		}
-		if (filter_mask.RowIsValid(i) && distinct_mask.RowIsValid(i)) {
+		if (selected.RowIsValid(i)) {
 			aggregate.GetStateUpdateCallback()(arg_cursor.data.data(), aggr_input_data, arg_cursor.ColumnCount(),
 			                                   statev, 1);
 		}

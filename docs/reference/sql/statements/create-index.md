@@ -2,6 +2,7 @@
 redirect_from:
     - /docs/sql/statements/create_index
     - /docs/sql/statements/create_index/inverted
+    - /docs/sql/indexes/art
 title: CREATE INDEX
 description: "Build, replace and drop indexes with CREATE INDEX, CREATE OR REPLACE INDEX and DROP INDEX, and pick dictionaries, INCLUDE columns and options."
 sidebar_position: 11

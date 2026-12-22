@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types/string_copy.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
@@ -13,6 +14,7 @@
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/strftime_format.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -74,7 +76,7 @@ static JSONGeometryFormat ParseGeometryFormat(const Value &value) {
 	                            StringValue::Get(value));
 }
 
-void JSONFunctions::ValidateGeometryFormat(ClientContext &, SetScope, Value &parameter) {
+void JsonGeometryFormatSetting::OnSet(SettingCallbackInfo &, Value &parameter) {
 	ParseGeometryFormat(parameter);
 }
 
@@ -214,6 +216,7 @@ static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &
 	// Struct and MAP are treated as JSON values
 	case LogicalTypeId::STRUCT: {
 		child_list_t<LogicalType> child_types;
+		child_types.reserve(StructType::GetChildTypes(type).size());
 		for (const auto &child_type : StructType::GetChildTypes(type)) {
 			child_types.emplace_back(child_type.first, GetJSONType(casts, child_type.second));
 		}
@@ -222,6 +225,7 @@ static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &
 	// A TUPLE is an unnamed struct: it is serialized as a JSON array (matching how Python serializes tuples)
 	case LogicalTypeId::TUPLE: {
 		std::vector<LogicalType> child_types;
+		irs::containers::ReserveMore(child_types, StructType::GetChildTypes(type).size());
 		for (const auto &child_type : StructType::GetChildTypes(type)) {
 			child_types.push_back(GetJSONType(casts, child_type.second));
 		}
@@ -232,6 +236,7 @@ static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &
 	}
 	case LogicalTypeId::UNION: {
 		child_list_t<LogicalType> member_types;
+		member_types.reserve(UnionType::GetMemberCount(type));
 		for (idx_t member_idx = 0; member_idx < UnionType::GetMemberCount(type); member_idx++) {
 			auto &member_name = UnionType::GetMemberName(type, member_idx);
 			auto &member_type = UnionType::GetMemberType(type, member_idx);
@@ -1637,7 +1642,7 @@ static BoundCastInfo AnyToJSONCastBind(BindCastInput &input, const LogicalType &
 	    InitNestedToJSONLocalState);
 }
 
-void JSONFunctions::RegisterJSONCreateCastFunctions(ExtensionLoader &loader) {
+void JSONFunctions::RegisterJSONCreateCastFunctions(BuiltinFunctions &loader) {
 	// Anything can be cast to JSON
 	for (const auto &type : LogicalType::AllTypes()) {
 		if (type.id() == LogicalTypeId::VARCHAR) {
@@ -1665,7 +1670,7 @@ void JSONFunctions::RegisterJSONCreateCastFunctions(ExtensionLoader &loader) {
 		// We prefer going to JSON over going to VARCHAR if a function can do either
 		const auto source_to_json_cost = MaxValue<int64_t>(
 		    CastFunctionSet::ImplicitCastCost(loader.GetDatabaseInstance(), source_type, LogicalType::VARCHAR) - 1, 0);
-		loader.RegisterCastFunction(source_type, LogicalType::JSON(), AnyToJSONCastBind, source_to_json_cost);
+		loader.AddCastFunction(source_type, LogicalType::JSON(), AnyToJSONCastBind, source_to_json_cost);
 	}
 }
 

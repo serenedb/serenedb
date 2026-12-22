@@ -1,6 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/split_text
+    - /docs/sql/statements/create_text_search_dictionary/segmentation
+    - /docs/sql/statements/create_text_search_dictionary/text
 title: "split_text"
 description: "Split text into words on Unicode word boundaries, or into sentences or lines. The usual first stage of a full-text search dictionary."
 split: headings

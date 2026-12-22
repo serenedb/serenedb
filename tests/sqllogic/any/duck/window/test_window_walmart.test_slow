@@ -1,12 +1,12 @@
-mode skip https://github.com/serenedb/serenedb/issues/3051
 show-column-names false
 
 control substitution on
 
 # description: Parallel window lag
 
+# Weekly_Sales is declared unquoted, as the queries name it: serened folds an unquoted name to lower case, as PostgreSQL does
 statement ok
-CREATE  TABLE "data" ("Store" INTEGER, "Dept" INTEGER, "Date" DATE, "Weekly_Sales" DOUBLE, "IsHoliday" BOOLEAN);
+CREATE  TABLE "data" ("Store" INTEGER, "Dept" INTEGER, "Date" DATE, Weekly_Sales DOUBLE, "IsHoliday" BOOLEAN);
 
 statement ok
 insert into data select * from read_csv_auto('${TEST_RESOURCES}/duckdb/test/sql/window/walmart.csv.gz');

@@ -38,3 +38,18 @@ FROM (SELECT repeat('a', i % 37) || repeat('😀', i // 37 % 3) || repeat('é', 
 ----
 mismatches
 0
+
+
+query
+SELECT count(*) AS slices, count(*) FILTER (WHERE slice <> wanted) AS mismatches,
+  max(octet_length(slice)) AS longest
+FROM (SELECT substring(repeat('é', a) || repeat('a', b) || repeat('€', c) || repeat('😀', d), f + 1, n) AS slice,
+             repeat('é', greatest(least(f + n, a) - f, 0))
+               || repeat('a', greatest(least(f + n, a + b) - greatest(f, a), 0))
+               || repeat('€', greatest(least(f + n, a + b + c) - greatest(f, a + b), 0))
+               || repeat('😀', greatest(least(f + n, a + b + c + d) - greatest(f, a + b + c), 0)) AS wanted
+      FROM (SELECT i % 23 AS a, i % 41 AS b, i % 5 AS c, i % 3 AS d, i % 19 AS f, i % 67 AS n
+            FROM range(14145) t(i)));
+----
+slices	mismatches	longest
+14145	0	93

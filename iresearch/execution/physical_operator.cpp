@@ -318,10 +318,10 @@ std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalOperator::Ge
 	return children[0].get().GetSources();
 }
 
-bool PhysicalOperator::AllSourcesSupportBatchIndex() const {
+bool PhysicalOperator::AllSourcesSupport(const OperatorPartitionInfo &partition_info) const {
 	auto sources = GetSources();
 	for (auto &source : sources) {
-		if (!source.get().SupportsPartitioning(OperatorPartitionInfo::BatchIndex())) {
+		if (!source.get().SupportsPartitioning(partition_info)) {
 			return false;
 		}
 	}

@@ -32,10 +32,11 @@
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -81,9 +82,12 @@ void BindTarget(duckdb::ClientContext& context,
                             "\" does not exist; create the OpenTelemetry "
                             "schema first"));
   }
+  const auto& columns = table->Cast<duckdb::TableCatalogEntry>().GetColumns();
+  irs::containers::ReserveMore(return_types, columns.LogicalColumnCount());
+  irs::containers::ReserveMore(names, columns.LogicalColumnCount());
+  irs::containers::ReserveMore(data.columns, columns.LogicalColumnCount());
   size_t index = 0;
-  for (const auto& column :
-       table->Cast<duckdb::TableCatalogEntry>().GetColumns().Logical()) {
+  for (const auto& column : columns.Logical()) {
     return_types.push_back(column.Type());
     names.emplace_back(column.Name().GetIdentifierName());
     data.columns.emplace(column.Name().GetIdentifierName(), index);
@@ -1030,21 +1034,21 @@ std::unique_ptr<duckdb::FunctionData> ParseBind(
 }  // namespace
 
 void RegisterOtelFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
 
   const auto add = [&]<typename Source>(const char* name) {
     for (auto arguments :
          {std::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},
           std::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR,
                                            duckdb::LogicalType::VARCHAR}}) {
-      loader.RegisterFunction(duckdb::TableFunction{
+      loader.AddFunction(duckdb::TableFunction{
         name, std::move(arguments), SourceExecute<Source>, ParseBind<Source>,
         SourceState<Source>::Init, SourceLocalState<Source>::Init});
     }
   };
 
   const auto source = [&]<typename Source>(std::string_view name) {
-    loader.RegisterFunction(duckdb::TableFunction{
+    loader.AddFunction(duckdb::TableFunction{
       duckdb::Identifier{name},
       std::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},
       SourceExecute<Source>, SourceBind<Source>, SourceState<Source>::Init,

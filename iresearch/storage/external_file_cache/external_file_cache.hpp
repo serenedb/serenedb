@@ -41,6 +41,8 @@ struct ExternalFileCacheFileInfo {
 	bool can_seek = true;
 	//! A file on local disk, read again as cheaply as a temporary file, so its evicted blocks are dropped
 	bool on_disk = false;
+	//! The version comes from a record of the file's write, which no read has confirmed
+	bool recorded = false;
 };
 
 //! A block held in the cache, or bytes read into a buffer the pin owns: they stay valid and unchanged while the pin

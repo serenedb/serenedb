@@ -1,4 +1,5 @@
 #include "iresearch/json/json_direct.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/json/json_common.hpp"
 #include "iresearch/json/json_geojson.hpp"
 #include "iresearch/json/json_scalar.hpp"
@@ -203,6 +204,9 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode> &nodes, const LogicalType &type, 
 			const idx_t child_count = StructType::GetChildCount(type);
 			const idx_t projected = index ? index->ChildIndexCount() : child_count;
 			std::vector<bool> kept(child_count, false);
+			irs::containers::ReserveMore(node.children, projected);
+			irs::containers::ReserveMore(node.names, projected);
+			irs::containers::ReserveMore(node.slots, projected);
 			for (idx_t i = 0; i < projected; i++) {
 				const idx_t slot = index ? index->GetChildIndex(i).GetPrimaryIndex() : i;
 				const auto &name = StructType::GetChildName(type, slot).GetIdentifierName();
@@ -248,6 +252,8 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode> &nodes, const LogicalType &type, 
 		}
 		case LogicalTypeId::UNION:
 			node.kind = JsonDirectKind::UNION;
+			irs::containers::ReserveMore(node.children, UnionType::GetMemberCount(type));
+			irs::containers::ReserveMore(node.names, UnionType::GetMemberCount(type));
 			for (idx_t i = 0; i < UnionType::GetMemberCount(type); i++) {
 				node.names.push_back(UnionType::GetMemberName(type, i).GetIdentifierName());
 				node.children.push_back(PlanJsonNode(nodes, UnionType::GetMemberType(type, i), nullptr, plan));

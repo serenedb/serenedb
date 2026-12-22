@@ -2,6 +2,7 @@
 
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/enums/join_type.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/optimizer/join_order/join_relation_set.hpp"
@@ -12,7 +13,10 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/list.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -447,8 +451,13 @@ void QueryGraphManager::ClearExtractedExpressions() {
 }
 
 std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(std::unique_ptr<LogicalOperator> plan) {
+	StackDepth::Check();
+	if (plan->children.size() == 1) {
+		LogicalOperatorVisitor::RewriteChild(
+		    *plan, 0, [&](std::unique_ptr<LogicalOperator> &child) { child = Reconstruct(std::move(child)); });
+		return plan;
+	}
 	// now we have to rewrite the plan
-	bool root_is_join = plan->children.size() > 1;
 	ClearExtractedExpressions();
 
 	irs::containers::NodeHashSet<RelationIndex> bindings;
@@ -489,25 +498,7 @@ std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(std::unique_ptr<
 		}
 	}
 
-	// find the first join in the relation to know where to place this node
-	if (root_is_join) {
-		// first node is the join, return it immediately
-		return std::move(join_tree.op);
-	}
-	D_ASSERT(plan->children.size() == 1);
-	// have to move up through the relations
-	auto op = plan.get();
-	auto parent = plan.get();
-	while (op->type != LogicalOperatorType::LOGICAL_CROSS_PRODUCT &&
-	       op->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
-	       op->type != LogicalOperatorType::LOGICAL_ASOF_JOIN) {
-		D_ASSERT(op->children.size() == 1);
-		parent = op;
-		op = op->children[0].get();
-	}
-	// have to replace at this node
-	parent->children[0] = std::move(join_tree.op);
-	return plan;
+	return std::move(join_tree.op);
 }
 
 static JoinCondition MaybeInvertConditions(std::unique_ptr<Expression> condition, bool invert) {
@@ -620,6 +611,8 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(std::vector<std::unique_pt
 				throw InternalException("Could not orient operator occurrence %llu in reconstructed join tree",
 				                        descriptor->index);
 			}
+			D_ASSERT(JoinOrderConflictDetector::IsCommutative(descriptor->type) ||
+			         JoinRelationSet::IsSubset(descriptor->right_relations, *right.set));
 			if (descriptor->type != JoinOrderOperatorType::CROSS_PRODUCT &&
 			    !reconstructed_operators.insert(descriptor->index).second) {
 				throw InternalException("Operator occurrence %llu was reconstructed more than once", descriptor->index);
@@ -1005,7 +998,15 @@ bool QueryGraphManager::CanCreateCrossProduct(const JoinRelationSet &left, const
 			return false;
 		}
 	}
-	return true;
+	return absl::c_none_of(join_operators, [&](const std::unique_ptr<JoinOrderOperator> &op) {
+		if (JoinOrderConflictDetector::IsCommutative(op->type) || JoinOrderConflictDetector::IsCompletedBy(*op, left) ||
+		    JoinOrderConflictDetector::IsCompletedBy(*op, right)) {
+			return false;
+		}
+		const auto &inner = op->right_relations.get();
+		return (JoinRelationSet::Intersects(left, inner) && !JoinRelationSet::IsSubset(inner, right)) ||
+		       (JoinRelationSet::Intersects(right, inner) && !JoinRelationSet::IsSubset(inner, left));
+	});
 }
 
 } // namespace duckdb

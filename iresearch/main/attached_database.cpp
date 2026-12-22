@@ -8,6 +8,7 @@
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/storage/storage_extension.hpp"
@@ -81,8 +82,7 @@ ValidChecker &ValidChecker::Get(AttachedDatabase &db) {
 AttachedDatabase::AttachedDatabase(DatabaseInstance &db, AttachedDatabaseType type)
     : CatalogEntry(CatalogType::DATABASE_ENTRY,
                    Identifier(type == AttachedDatabaseType::SYSTEM_DATABASE ? SYSTEM_CATALOG : TEMP_CATALOG), 0),
-      db(db), validity(db, ValidChecker::Scope::DATABASE), type(type), opened_read_only(false),
-      close_lock(std::make_shared<absl::Mutex>()) {
+      db(db), validity(db, ValidChecker::Scope::DATABASE), type(type), opened_read_only(false) {
 	D_ASSERT(type == AttachedDatabaseType::TEMP_DATABASE || type == AttachedDatabaseType::SYSTEM_DATABASE);
 	internal = true;
 	auto &create_internal_catalog = DBConfig::GetConfig(db).create_internal_catalog;
@@ -100,7 +100,7 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, AttachedDatabaseType ty
 AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Identifier name_p, AttachOptions &options)
     : CatalogEntry(CatalogType::DATABASE_ENTRY, std::move(name_p), DatabaseManager::Get(db).NextOid()), db(db),
       validity(db, ValidChecker::Scope::DATABASE), opened_read_only(options.access_mode == AccessMode::READ_ONLY),
-      parent_catalog(&catalog_p), close_lock(std::make_shared<absl::Mutex>()) {
+      parent_catalog(&catalog_p) {
 	SetAccessMode(options.access_mode);
 	visibility = options.visibility;
 	owner = options.owner;
@@ -116,7 +116,7 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Sto
                                    ClientContext &context, Identifier name_p, AttachInfo &info, AttachOptions &options)
     : CatalogEntry(CatalogType::DATABASE_ENTRY, std::move(name_p), DatabaseManager::Get(db).NextOid()), db(db),
       validity(db, ValidChecker::Scope::DATABASE), opened_read_only(options.access_mode == AccessMode::READ_ONLY),
-      parent_catalog(&catalog_p), storage_extension(&storage_extension_p), close_lock(std::make_shared<absl::Mutex>()) {
+      parent_catalog(&catalog_p), storage_extension(&storage_extension_p) {
 	SetAccessMode(options.access_mode);
 	visibility = options.visibility;
 	owner = options.owner;
@@ -175,40 +175,43 @@ Identifier AttachedDatabase::ExtractDatabaseName(DatabaseInstance &db, const std
 	return Identifier(name);
 }
 
-static bool IsLastReference(const std::shared_ptr<AttachedDatabase> &attached_db) {
-	if (attached_db.use_count() != 1) {
-		return false;
+DatabasePin AttachedDatabase::TryPin(const std::weak_ptr<AttachedDatabase> &attached_db) {
+	auto database = attached_db.lock();
+	if (!database) {
+		return {};
 	}
-	std::shared_ptr<AttachedDatabase>(attached_db).reset();
-	return true;
-}
-
-void AttachedDatabase::InvokeCloseIfLastReference(std::shared_ptr<AttachedDatabase> &attached_db, ClientContext &context) {
-	auto close_lock = attached_db->close_lock;
 	{
-		absl::MutexLock guard(*close_lock);
-		if (!IsLastReference(attached_db)) {
-			attached_db.reset();
-			return;
+		absl::MutexLock guard(&database->pin_lock);
+		if (database->closing) {
+			return {};
 		}
-		attached_db->is_closing = true;
+		database->pins++;
 	}
-	SDB_PARK_ONCE_ON_FAILURE("attached_database_close");
-	attached_db->Close();
-	attached_db.reset();
+	return DatabasePin(std::move(database));
 }
 
-std::shared_ptr<AttachedDatabase> AttachedDatabase::TryGetReference(const std::weak_ptr<AttachedDatabase> &attached_db) {
-	auto result = attached_db.lock();
-	if (!result) {
-		return nullptr;
+void AttachedDatabase::Unpin() {
+	absl::MutexLock guard(&pin_lock);
+	pins--;
+}
+
+DatabasePin &DatabasePin::operator=(DatabasePin &&other) noexcept {
+	if (this != &other) {
+		Reset();
+		database = std::move(other.database);
 	}
-	auto close_lock = result->close_lock;
-	absl::MutexLock guard(*close_lock);
-	if (result->is_closing) {
-		result.reset();
+	return *this;
+}
+
+DatabasePin::~DatabasePin() {
+	Reset();
+}
+
+void DatabasePin::Reset() noexcept {
+	if (database) {
+		database->Unpin();
+		database.reset();
 	}
-	return result;
 }
 
 void AttachedDatabase::Initialize(optional_ptr<ClientContext> context) {
@@ -276,10 +279,22 @@ std::unique_ptr<ResourceDeleter> AttachedDatabase::ExtractDeleter() {
 }
 
 void AttachedDatabase::Close() {
-	if (is_closed) {
-		return;
+	{
+		absl::MutexLock guard(&pin_lock);
+		if (closing) {
+			return;
+		}
+		closing = true;
 	}
-	is_closed = true;
+	SDB_PARK_ONCE_ON_FAILURE("attached_database_close");
+	{
+		std::optional<TaskScheduler::BlockingScope> blocking;
+		absl::MutexLock guard(&pin_lock);
+		if (pins != 0) {
+			blocking.emplace();
+			pin_lock.Await(absl::Condition(this, &AttachedDatabase::Unpinned));
+		}
+	}
 	Cleanup();
 }
 

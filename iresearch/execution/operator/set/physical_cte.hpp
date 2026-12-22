@@ -80,8 +80,8 @@ public:
 	bool preserve_order = false;
 	bool use_batch_index = false;
 	bool parallel = true;
-	optional_idx preferred_batch_size;
 	bool conflicting_batch_sizes = false;
+	optional_idx preferred_batch_size;
 
 public:
 	// Sink interface

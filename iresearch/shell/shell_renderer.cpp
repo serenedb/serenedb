@@ -1,5 +1,6 @@
 #include "iresearch/shell/shell_renderer.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/common/box_renderer.hpp"
 #include "iresearch/shell/shell_highlight.hpp"
@@ -8,7 +9,7 @@
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/formats/csv_encoder.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_replace.h>
@@ -277,6 +278,9 @@ SuccessState ShellState::RenderPreparedResult(ShellRenderer &renderer, Rendering
 }
 
 SuccessState ShellRenderer::RenderQueryResult(PrintStream &out, ShellState &state, RenderingQueryResult &result) {
+	if (result.FailedBeforeFirstRow()) {
+		return SuccessState::FAILURE;
+	}
 	RenderHeader(out, result.metadata);
 	for (auto &row_data : result) {
 		if (state.seenInterrupt) {
@@ -295,6 +299,13 @@ SuccessState ShellRenderer::RenderQueryResult(PrintStream &out, ShellState &stat
 
 bool RenderingQueryResult::HasError() const {
 	return stream && stream->HasError();
+}
+
+bool RenderingQueryResult::FailedBeforeFirstRow() {
+	if (loaded_row_count == 0) {
+		TryConvertChunk();
+	}
+	return loaded_row_count == 0 && HasError();
 }
 
 //===--------------------------------------------------------------------===//
@@ -349,6 +360,7 @@ ResultMetadata::ResultMetadata(const std::vector<duckdb::Identifier> &names,
 	idx_t nCol = names.size();
 	column_names.reserve(nCol);
 	types.reserve(nCol);
+	irs::containers::ReserveMore(type_names, nCol);
 	for (idx_t c = 0; c < nCol; c++) {
 		column_names.push_back(names[c].GetIdentifierName());
 		types.push_back(result_types[c]);
@@ -373,6 +385,7 @@ std::unique_ptr<duckdb::DataChunk> ShellRenderer::ConvertChunk(duckdb::DataChunk
 	// cast to the varchar chunk
 	auto varchar_chunk = std::make_unique<duckdb::DataChunk>();
 	std::vector<duckdb::LogicalType> all_varchar;
+	all_varchar.reserve(chunk.ColumnCount());
 	for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
 		all_varchar.emplace_back(duckdb::LogicalType(duckdb::LogicalTypeId::VARCHAR));
 	}
@@ -441,6 +454,7 @@ void ColumnRenderer::Analyze(RenderingQueryResult &result) {
 	}
 
 	// compute the column widths
+	irs::containers::ReserveMore(column_width, result.ColumnCount());
 	for (idx_t c = 0; c < result.ColumnCount(); c++) {
 		int w = c < state.colWidth.size() ? state.colWidth[c] : 0;
 		if (w < 0) {
@@ -625,6 +639,9 @@ public:
 		if (!compact) {
 			return ColumnRenderer::RenderQueryResult(out, state, result);
 		}
+		if (result.FailedBeforeFirstRow()) {
+			return SuccessState::FAILURE;
+		}
 		RenderHeader(out, result.metadata);
 		// the rows are buffered up to the cap (at most max_rows / max_bytes, which is small) so that a result that
 		// fits is rendered whole, and one that does not is rendered as a sample of its first and last rows
@@ -790,7 +807,7 @@ public:
 		char_count = 0;
 		cut = str_len;
 		for (idx_t i = 0; i < str_len; i++) {
-			if (duckdb::Utf8Proc::IsContinuation(value[i])) {
+			if (irs::utf8_utils::IsContinuation(value[i])) {
 				continue; // UTF-8 continuation byte
 			}
 			if (char_count == max_cell_width) {
@@ -1935,6 +1952,7 @@ SuccessState ModeDescribeRenderer::RenderQueryResult(PrintStream &out, ShellStat
 	std::vector<ShellTableInfo> result;
 	ShellTableInfo table;
 	table.table_name = state.describe_table_name;
+	table.columns.reserve(res.result->RowCount());
 	for (auto &row : *res.result) {
 		ShellColumnInfo column;
 		column.column_name = row.GetValue<std::string>(0);

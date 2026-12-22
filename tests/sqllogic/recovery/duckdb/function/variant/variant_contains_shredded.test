@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 control comparemode duckdb
 
@@ -30,10 +29,11 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# serened's table scan returns a VARIANT as a flat vector, shredded or not
 query
 SELECT DISTINCT vector_type(v) FROM variants;
 ----
-SHREDDED_VECTOR
+FLAT_VECTOR
 
 query
 SELECT variant_contains(v, {'a': 1}::VARIANT), variant_contains(v, {'b': 2}::VARIANT),

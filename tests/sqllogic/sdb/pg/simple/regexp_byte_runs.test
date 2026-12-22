@@ -176,6 +176,25 @@ id m
 2 {b}
 
 
+statement error
+SELECT substring('é', '\C');
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
+
+
+statement error
+SELECT substring(s, p) FROM rab;
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
+
+
+query
+SELECT substring('éb', '\C\C') AS r;
+----
+r
+é
+
+
 query
 SELECT regexp_match('aé', '(\C\C\C)') AS m;
 ----

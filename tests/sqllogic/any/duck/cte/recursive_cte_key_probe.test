@@ -218,7 +218,7 @@ SELECT k, v FROM t;
 
 # Executor-state reuse is not required for lookup correctness.
 statement ok
-SET enable_caching_operators=false;
+SET debug_enable_caching_operators=false;
 
 query
 WITH RECURSIVE t(k, v) USING KEY (k) AS (
@@ -233,7 +233,7 @@ SELECT k, v FROM t;
 1	2
 
 statement ok
-RESET enable_caching_operators;
+RESET debug_enable_caching_operators;
 
 # Logical-plan serializer verification is unaffected by the physical-only specialization.
 query
@@ -540,7 +540,7 @@ SELECT (SELECT count(*) FROM fast),
 
 # Caching-operator reuse is not required by the partial probe state.
 statement ok
-SET enable_caching_operators=false;
+SET debug_enable_caching_operators=false;
 
 query rowsort
 WITH RECURSIVE t(k1, k2, v) USING KEY (k1, k2) AS (
@@ -556,7 +556,7 @@ SELECT * FROM t;
 1	2	1
 
 statement ok
-RESET enable_caching_operators;
+RESET debug_enable_caching_operators;
 
 # A key join's hidden recurring-state reference prevents its containing build from being retained across epochs.
 statement ok

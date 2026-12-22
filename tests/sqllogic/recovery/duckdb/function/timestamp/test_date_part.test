@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 control comparemode duckdb
 
@@ -265,13 +264,14 @@ NULL	NULL
 2022-01-01	(2022,1,1)
 infinity	(,,)
 
+# serened prints a date before 1 AD with its astronomical year (https://github.com/serenedb/serenedb/issues/1571)
 query
 SELECT ts::DATE AS d, DATE_PART(['year', 'month', 'day'], ts) AS parts
 FROM millennia
 ORDER BY 1;
 ----
-1001-03-15 (BC)	(-1000,3,15)
-0044-03-15 (BC)	(-43,3,15)
+-1000-03-15	(-1000,3,15)
+-0043-03-15	(-43,3,15)
 0998-02-16	(998,2,16)
 1998-02-16	(1998,2,16)
 2001-02-16	(2001,2,16)
@@ -317,13 +317,14 @@ NULL	NULL
 2022-01-01	(1,3,21,202,1)
 infinity	(,,,,)
 
+# as above
 query
 SELECT ts::DATE AS d, DATE_PART(['era', 'millennium', 'century', 'decade', 'quarter'], ts) AS parts
 FROM millennia
 ORDER BY 1;
 ----
-1001-03-15 (BC)	(0,-2,-11,-100,1)
-0044-03-15 (BC)	(0,-1,-1,-4,1)
+-1000-03-15	(0,-2,-11,-100,1)
+-0043-03-15	(0,-1,-1,-4,1)
 0998-02-16	(1,1,10,99,1)
 1998-02-16	(1,2,20,199,1)
 2001-02-16	(1,3,21,200,1)
@@ -374,13 +375,14 @@ SELECT DATE_PART(['weekday', 'isodow', 'doy', 'julian'], '2008-01-01 00:00:01.89
 ----
 (2,2,1,2454467.0000219215)
 
+# as above
 query
 SELECT ts::DATE AS d, DATE_PART(['weekday', 'isodow', 'doy', 'julian'], ts) AS parts
 FROM millennia
 ORDER BY 1;
 ----
-1001-03-15 (BC)	(6,6,74,1355891.8601851852)
-0044-03-15 (BC)	(5,5,74,1705428.8601851852)
+-1000-03-15	(6,6,74,1355891.8601851852)
+-0043-03-15	(5,5,74,1705428.8601851852)
 0998-02-16	(5,5,47,2085619.8601851852)
 1998-02-16	(1,1,47,2450861.860185185)
 2001-02-16	(5,5,47,2451957.860185185)
@@ -426,13 +428,14 @@ NULL	NULL
 2022-01-01	(2021,52,202152)
 infinity	(,,)
 
+# as above
 query
 SELECT ts::DATE AS d, DATE_PART(['isoyear', 'week', 'yearweek'], ts) AS parts
 FROM millennia
 ORDER BY 1;
 ----
-1001-03-15 (BC)	(-1000,11,-100011)
-0044-03-15 (BC)	(-43,11,-4311)
+-1000-03-15	(-1000,11,-100011)
+-0043-03-15	(-43,11,-4311)
 0998-02-16	(998,7,99807)
 1998-02-16	(1998,8,199808)
 2001-02-16	(2001,7,200107)

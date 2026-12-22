@@ -16,8 +16,8 @@ namespace duckdb {
 struct CreateMacroInfo : public CreateFunctionInfo {
 	explicit CreateMacroInfo(CatalogType type);
 
-	std::vector<std::unique_ptr<MacroFunction>> macros;
 	bool is_procedure = false;
+	std::vector<std::unique_ptr<MacroFunction>> macros;
 
 public:
 	std::unique_ptr<CreateInfo> Copy() const override;

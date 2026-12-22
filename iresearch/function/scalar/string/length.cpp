@@ -14,7 +14,6 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "utf8proc.hpp"
 
 namespace duckdb {
 
@@ -27,14 +26,14 @@ std::unique_ptr<Expression> BindAsOctetLength(FunctionBindExpressionInput &input
 // length returns the number of unicode codepoints
 struct StringLengthOperator {
 	template <class TA, class TR>
-	static inline TR Operation(TA input) {
+	static inline TR Operation(const TA &input) {
 		return Length<TA, TR>(input);
 	}
 };
 
 struct GraphemeCountOperator {
 	template <class TA, class TR>
-	static inline TR Operation(TA input) {
+	static inline TR Operation(const TA &input) {
 		return GraphemeCount<TA, TR>(input);
 	}
 };
@@ -42,14 +41,14 @@ struct GraphemeCountOperator {
 // strlen returns the size in bytes
 struct StrLenOperator {
 	template <class TA, class TR>
-	static inline TR Operation(TA input) {
+	static inline TR Operation(const TA &input) {
 		return UnsafeNumericCast<TR>(input.GetSize());
 	}
 };
 
 struct OctetLenOperator {
 	template <class TA, class TR>
-	static inline TR Operation(TA input) {
+	static inline TR Operation(const TA &input) {
 		return UnsafeNumericCast<TR>(Bit::OctetLength(input));
 	}
 };
@@ -57,7 +56,7 @@ struct OctetLenOperator {
 // bitlen returns the size in bits
 struct BitLenOperator {
 	template <class TA, class TR>
-	static inline TR Operation(TA input) {
+	static inline TR Operation(const TA &input) {
 		return UnsafeNumericCast<TR>(8 * input.GetSize());
 	}
 };
@@ -65,7 +64,7 @@ struct BitLenOperator {
 // bitstringlen returns the amount of bits in a bitstring
 struct BitStringLenOperator {
 	template <class TA, class TR>
-	static inline TR Operation(TA input) {
+	static inline TR Operation(const TA &input) {
 		return UnsafeNumericCast<TR>(Bit::BitLength(input));
 	}
 };

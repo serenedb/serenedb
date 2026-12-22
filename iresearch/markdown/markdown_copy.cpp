@@ -4,6 +4,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/markdown/markdown_utils.hpp"
 #include "iresearch/markdown/md_block_vocabulary.hpp"
 #include "iresearch/markdown/md_block_functions.hpp"
@@ -27,7 +28,7 @@ using Vocab = MdBlockVocabulary;
 // Registration
 //===--------------------------------------------------------------------===//
 
-void MarkdownCopyFunction::Register(ExtensionLoader &loader) {
+void MarkdownCopyFunction::Register(BuiltinFunctions &loader) {
 	CopyFunction func("markdown");
 	func.extension = "md";
 
@@ -36,9 +37,9 @@ void MarkdownCopyFunction::Register(ExtensionLoader &loader) {
 	SetCopyRowsCallbacks(func);
 	func.execution_mode = ExecutionMode;
 
-	loader.RegisterFunction(func);
+	loader.AddFunction(func);
 	func.SetName("md");
-	loader.RegisterFunction(func);
+	loader.AddFunction(func);
 }
 
 //===--------------------------------------------------------------------===//
@@ -144,6 +145,7 @@ std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(ClientContext &context,
 
 	// For table mode, detect alignments
 	if (result->markdown_mode == WriteMarkdownBindData::MarkdownMode::TABLE) {
+		irs::containers::ReserveMore(result->alignments, sql_types.size());
 		for (const auto &type : sql_types) {
 			result->alignments.push_back(DetectAlignment(type));
 		}
@@ -433,6 +435,7 @@ void MarkdownCopyFunction::RenderChunk(const WriteMarkdownBindData &bind_data, W
 			return std::string_view(absent);
 		};
 		std::vector<std::pair<std::string_view, std::string_view>> row_attributes;
+		irs::containers::ReserveMore(lstate.blocks, count);
 		for (idx_t row_idx = 0; row_idx < count; row_idx++) {
 			MdBlockView block;
 			block.valid = true;

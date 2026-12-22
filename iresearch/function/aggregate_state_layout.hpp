@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/helper.hpp"
 #include <map>
@@ -249,6 +250,32 @@ struct AggregateStateField {
 	//! (populated by PopulateListFunctions, which requires the resolved logical type)
 	ListSegmentFunctions list_functions;
 
+	bool IsFixedSize(const LogicalType &type) const {
+		switch (kind) {
+		case AggregateFieldKind::PRIMITIVE:
+			return TypeIsConstantSize(type.InternalType());
+		case AggregateFieldKind::OPTIONAL_VALUE:
+			return children.size() == 1 && children[0].IsFixedSize(type);
+		case AggregateFieldKind::STRUCT: {
+			if (type.id() != LogicalTypeId::STRUCT) {
+				return false;
+			}
+			const auto &types = StructType::GetChildTypes(type);
+			if (types.size() != children.size()) {
+				return false;
+			}
+			for (idx_t i = 0; i < types.size(); ++i) {
+				if (!children[i].IsFixedSize(types[i].second)) {
+					return false;
+				}
+			}
+			return true;
+		}
+		default:
+			return false;
+		}
+	}
+
 	//! The alignment of this field when placed as a struct member, mirroring the C++ struct layout rules.
 	//! For OPTIONAL_VALUE the alignment is that of the wrapped value - the trailing is_set bool does not affect it.
 	idx_t GetAlignment() const {
@@ -356,6 +383,7 @@ struct AggregateStateField {
 		}
 		D_ASSERT(field.children.empty());
 		idx_t offset = 0;
+		irs::containers::ReserveMore(field.children, StructType::GetChildTypes(type).size());
 		for (auto &[name, child_type] : StructType::GetChildTypes(type)) {
 			idx_t child_size = GetPhysicalSize(child_type);
 			offset = AlignValue(offset, GetPhysicalAlignment(child_type));

@@ -27,6 +27,7 @@
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/formats/value_text.hpp>
 #include <iresearch/main/query_result.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <optional>
 #include <type_traits>
 
@@ -178,6 +179,8 @@ void ColumnTexts::AppendValueTexts(const duckdb::Vector& vector,
     column.write(column, 0, count, _cursors.data());
     return out;
   });
+  irs::containers::ReserveMore(_nulls, count);
+  irs::containers::ReserveMore(_offsets, count);
   for (duckdb::idx_t row = 0; row < count; ++row) {
     at += _sizes[row];
     _offsets.push_back(at);

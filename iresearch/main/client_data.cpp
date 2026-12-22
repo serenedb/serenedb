@@ -7,7 +7,6 @@
 #include "iresearch/common/enums/identifier_case_mode.hpp"
 #include "iresearch/common/opener_file_system.hpp"
 #include "iresearch/common/random_engine.hpp"
-#include "iresearch/common/serializer/buffered_file_writer.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"

@@ -135,8 +135,8 @@ public:
 private:
 	struct DirectoryEntry {
 		CopyDirectoryState state = CopyDirectoryState::PENDING;
-		std::exception_ptr error;
 		bool created = false;
+		std::exception_ptr error;
 	};
 
 private:
@@ -510,6 +510,8 @@ private:
 	friend struct PartitionFileOpenRequest;
 
 public:
+	//! Whether the copy was initialized
+	std::atomic<bool> initialized;
 	const PhysicalCopyToFile &op;
 	ClientContext &context;
 	//! Destroy after file states so their handles close before cleanup.
@@ -517,8 +519,6 @@ public:
 
 	//! Lock guarding the global state
 	mutable absl::Mutex lock;
-	//! Whether the copy was initialized
-	std::atomic<bool> initialized;
 
 	//! We write to files using the Prepare/Flush batch API:
 	//! - Prepare gets the data ready and can take a lot of time
@@ -1444,12 +1444,12 @@ public:
 
 	//! Whether a flushing state currently exists
 	std::atomic<bool> flushing;
+	//! Whether Finalize has been called
+	std::atomic<bool> finalized;
 	//! Progress used to register blocked producers without missing a wakeup
 	idx_t flush_progress ABSL_GUARDED_BY(lock) = 0;
 	//! How many threads are active
 	std::atomic<idx_t> locals;
-	//! Whether Finalize has been called
-	std::atomic<bool> finalized;
 
 	//! Current sink and combine states
 	std::shared_ptr<PartitionedCopyState> sinking_state ABSL_GUARDED_BY(lock);
@@ -2681,9 +2681,10 @@ std::vector<std::vector<Value>> PartitionedCopyState::FinishTask(const Partition
 	}
 
 	if (hash_group_completed) {
+		std::unique_ptr<PartitionedCopyHashGroup> completed_hash_group;
 		absl::MutexLock global_guard(lock);
 		std::erase(active_groups, group_idx);
-		finished_hash_group.reset();
+		completed_hash_group = std::move(finished_hash_group);
 	}
 	return partitions_to_finalize;
 }
@@ -2694,7 +2695,7 @@ std::vector<std::vector<Value>> PartitionedCopyState::FinishTask(const Partition
 PartitionedCopy::PartitionedCopy(const PhysicalCopyToFile &op_p, ClientContext &context_p,
                                  CopyToFileGlobalState &copy_gstate_p)
     : op(op_p), context(context_p), copy_gstate(copy_gstate_p), partition_writes(op_p, context_p),
-      sort_strategy(ConstructSortStrategy()), flushing(false), locals(0), finalized(false) {
+      sort_strategy(ConstructSortStrategy()), flushing(false), finalized(false), locals(0) {
 	irs::containers::NodeHashSet<idx_t> part_col_set(op.partition_columns.begin(), op.partition_columns.end());
 	for (idx_t col_idx = 0; col_idx < op.expected_types.size(); col_idx++) {
 		raw_columns.push_back(col_idx);
@@ -3519,7 +3520,7 @@ void PartitionedCopy::FinalizeFileStates(std::vector<FileStateHandle> files_to_f
 // Copy Global State
 //===--------------------------------------------------------------------===//
 CopyToFileGlobalState::CopyToFileGlobalState(const PhysicalCopyToFile &op_p, ClientContext &context_p)
-    : op(op_p), context(context_p), output_lifecycle(context_p), initialized(false), prepare_global_state(nullptr),
+    : initialized(false), op(op_p), context(context_p), output_lifecycle(context_p), prepare_global_state(nullptr),
       create_file_state_fun([&](FileStateHandle &file_state) ABSL_LOCKS_EXCLUDED(lock) { RequestFileState(file_state); }),
       lifecycle_executor(context_p), output_files(op_p), rows_copied(0), last_file_offset(0),
       memory_manager(context_p, 0) {

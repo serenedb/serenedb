@@ -269,7 +269,7 @@ std::unique_ptr<ColumnHelper> ColumnHelper::Create(ClientContext &context, Schem
 		break;
 	default:
 		throw NotImplementedException({{"catalog_type", std::string(CatalogTypeToString(entry.type))}},
-		                              "Unsupported catalog type for duckdb_columns");
+		                              "Unsupported catalog type for sdb_columns");
 	}
 	result->listed_schema = schema;
 	return result;
@@ -448,7 +448,7 @@ static double DuckDBColumnsProgress(ClientContext &context, const FunctionData *
 }
 
 void DuckDBColumnsFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction columns(set.SystemObjectName("columns"), {}, DuckDBColumnsFunction, DuckDBColumnsBind,
+	TableFunction columns(Identifier("sdb_columns"), {}, DuckDBColumnsFunction, DuckDBColumnsBind,
 	                      DuckDBColumnsInit);
 	columns.table_scan_progress = DuckDBColumnsProgress;
 	columns.pushdown_complex_filter = DuckDBSystemIncludeHiddenBindData::PushdownDatabaseFilters;

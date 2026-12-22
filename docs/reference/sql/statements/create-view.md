@@ -1,6 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/statements/create_view
+    - /docs/reference/statements/create-view
 title: "CREATE VIEW: save a query as a view"
 sidebar_label: CREATE VIEW
 description: "CREATE VIEW saves a query under a name that other queries read like a table. Examples cover CREATE OR REPLACE VIEW, column names, grants and secure views."

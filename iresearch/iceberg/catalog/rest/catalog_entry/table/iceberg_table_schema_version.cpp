@@ -3,7 +3,7 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/storage/table_storage_info.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"

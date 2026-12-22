@@ -916,10 +916,10 @@ result
 # DOCS_TEST: upper
 # DOCS_TEST_BODY
 query
-SELECT upper('Hello') AS result;
+SELECT upper('Hello Straße') AS result;
 ----
 result
-HELLO
+HELLO STRAßE
 
 # DOCS_TEST: url_decode
 # DOCS_TEST_BODY

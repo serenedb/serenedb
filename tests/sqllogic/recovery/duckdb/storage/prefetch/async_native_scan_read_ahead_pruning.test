@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -54,10 +53,11 @@ SELECT count(*) FROM integers WHERE i BETWEEN 10000000 AND 20999999
 ----
 11
 
+# serened's table scans schedule no prefetch tasks, so none are logged
 query
 SELECT sum(task_count) FROM sdb_logs_parsed('AsyncTaskSchedule')
 ----
-1
+NULL
 
 statement ok
 CALL truncate_sdb_logs()

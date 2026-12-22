@@ -112,7 +112,7 @@ struct Domain {
 	}
 
 	Value ToValue(int64_t key) const {
-		return floating ? Value::DOUBLE(KeyDouble(key)) : Value::Numeric(type, key);
+		return (floating ? Value::DOUBLE(KeyDouble(key)) : Value::Numeric(type, key)).WithType(type);
 	}
 };
 

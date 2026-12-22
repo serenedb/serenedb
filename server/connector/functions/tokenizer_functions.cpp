@@ -618,6 +618,7 @@ TokenizerValue MakeUnion(std::vector<TokenizerValue> branches) {
   value.definition = "[";
   value.full_definition = "[";
   pg::TokenizerOptionsList children;
+  children.reserve(branches.size());
   for (auto& branch : branches) {
     const std::string_view separator = value.definition.size() == 1 ? "" : ", ";
     absl::StrAppend(&value.definition, separator, branch.definition);
@@ -888,6 +889,7 @@ TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
   }
   if (auto* list = TokenizerListValue(*expr)) {
     std::vector<TokenizerValue> branches;
+    branches.reserve(list->GetChildrenMutable().size());
     for (auto& branch : list->GetChildrenMutable()) {
       branches.push_back(TakeValueFrom(context, binder, branch, operation));
     }
@@ -1769,21 +1771,20 @@ duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer) {
   return fn;
 }
 
-void RegisterTokenizerFunctions(duckdb::ExtensionLoader& loader) {
-  loader.RegisterType(std::string{kTokenizerValueTypeName}, TokenizerType());
+void RegisterTokenizerFunctions(duckdb::BuiltinFunctions& loader) {
+  loader.AddType(std::string{kTokenizerValueTypeName}, TokenizerType());
   const auto lambda = duckdb::FunctionSignature::LambdaSourceType();
   for (const auto& type : {TokenizerType(), lambda}) {
-    loader.RegisterCastFunction(duckdb::LogicalType::LIST(type),
-                                TokenizerType(),
-                                duckdb::BoundCastInfo{CastTokenizerList}, 1);
-    loader.RegisterCastFunction(
+    loader.AddCastFunction(duckdb::LogicalType::LIST(type), TokenizerType(),
+                           duckdb::BoundCastInfo{CastTokenizerList}, 1);
+    loader.AddCastFunction(
       type, duckdb::LogicalType::VARCHAR,
       duckdb::BoundCastInfo{duckdb::DefaultCasts::ReinterpretCast}, -1);
   }
-  loader.RegisterCastFunction(
+  loader.AddCastFunction(
     lambda, TokenizerType(),
     duckdb::BoundCastInfo{duckdb::DefaultCasts::ReinterpretCast}, 1);
-  loader.RegisterCombineTypesRule(duckdb::CombineTypesRule{
+  loader.AddCombineTypesRule(duckdb::CombineTypesRule{
     .matches =
       [](const duckdb::LogicalType& left, const duckdb::LogicalType& right) {
         const auto is_stage = [](const duckdb::LogicalType& type) {
@@ -1802,14 +1803,14 @@ void RegisterTokenizerFunctions(duckdb::ExtensionLoader& loader) {
     duckdb::ScalarFunctionSet set{duckdb::Identifier{"|"}};
     set.AddFunction(MakePipe(TokenizerType(), TokenizerType()));
     set.AddFunction(MakePipe(lambda, lambda));
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   }
   {
     const auto& keyword = pg::tokenizer_options::kKeywordGroup;
     duckdb::ScalarFunctionSet set{duckdb::Identifier{keyword.name}};
     set.AddFunction(MakeConstructor(keyword));
     set.no_match_error = ThrowUnmatchedCall;
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   }
   for (const auto& group : pg::tokenizer_options::kTokenizerSubgroups) {
     if (group.function.empty()) {
@@ -1841,7 +1842,7 @@ void RegisterTokenizerFunctions(duckdb::ExtensionLoader& loader) {
       set.AddFunction(MakeFilterConstructor(group));
     }
     set.no_match_error = ThrowUnmatchedCall;
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   }
 }
 

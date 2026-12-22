@@ -271,9 +271,7 @@ void ScanLiveRows(duckdb::ClientContext& context,
     chunk.SetChildCardinality(produced);
     std::span<const duckdb::sel_t> kept;
     if (has_mask) {
-      const duckdb::idx_t keep =
-        mask.FillLive(static_cast<irs::doc_id_t>(row + irs::doc_limits::min()),
-                      static_cast<uint32_t>(produced), live.data());
+      const duckdb::idx_t keep = mask.FillLive(row, produced, live.data());
       if (keep == 0) {
         continue;
       }

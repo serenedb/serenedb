@@ -48,24 +48,46 @@ The options follow `TYPE postgres` in the parentheses. `READ_ONLY` attaches a da
 
 ## PostgreSQL connection string {#connection-string}
 
-The connection string is a list of `key=value` pairs separated by spaces. `ATTACH`, `postgres_scan` and `CREATE SUBSCRIPTION` take the same keys. The common ones are:
+The connection string is a list of `key=value` pairs separated by spaces, such as `host=pg.internal port=5432 dbname=shop user=app`, or a URI, such as `postgresql://app:secret@pg.internal:5432/shop?sslmode=require`. `ATTACH`, `postgres_scan` and `CREATE SUBSCRIPTION` take the same keys:
 
-| Key | Meaning | Default |
-| --- | --- | --- |
-| `host` | Host name, or the directory of a Unix socket | the Unix socket in `/tmp` |
-| `hostaddr` | Host IP address, used instead of looking up `host` | |
-| `port` | Port | `5432` |
-| `user` | PostgreSQL user | the operating system user that runs SereneDB |
-| `password` | Password | |
-| `dbname` | Database | the user name |
-| `passfile` | File with passwords | `~/.pgpass` of the operating system user that runs SereneDB |
-| `sslmode` | When to use TLS, such as `require` or `verify-full` | `prefer` |
+- `host`, `hostaddr` and `port` may list several servers, tried in order, or in random order with `load_balance_hosts=random`; `target_session_attrs` skips servers in the wrong state. A `host` starting with `/` is the directory of a Unix-domain socket, and without `host` or `hostaddr` the connection goes to the socket in `/tmp`. `port` defaults to `5432`.
+- `user`, `password`, `dbname`, `application_name`, `fallback_application_name`, `options`, `client_encoding` and `connect_timeout`; `keepalives`, `keepalives_idle`, `keepalives_interval`, `keepalives_count` and `tcp_user_timeout` for the TCP connection.
+- `passfile` and `service`, read like libpq reads `~/.pgpass` and `pg_service.conf`. An option the string does not set comes from the environment of the server process (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and the other libpq variables); `user` defaults to the operating system user that runs SereneDB, and `dbname` to `user`.
+- `sslmode` (`prefer` by default), `sslnegotiation`, `sslrootcert`, `sslcert`, `sslkey`, `sslpassword`, `sslcertmode`, `sslcrl`, `sslcrldir`, `sslsni`, `ssl_min_protocol_version` and `ssl_max_protocol_version`, with the meanings they have for a [subscription](../../reference/sql/statements/create-subscription.md#create-subscription).
+- `require_auth`, `channel_binding`, `requirepeer`, `min_protocol_version` and `max_protocol_version`.
+
+The server may require `trust`, `password`, `md5`, `scram-sha-256` or OAuth authentication; the OAuth bearer token comes from the [`pg_oauth_token`](../../reference/settings.md#database-connectors) setting. GSSAPI and Kerberos are not supported: `gssencmode=require` fails, and `krbsrvname`, `gsslib`, `gssdelegation`, the `oauth_*` options, `sslcompression` and `sslkeylogfile` are accepted and ignored.
 
 A subscription connects with other defaults. Without `user`, it connects with the name of the role that owns the subscription. It reads `~/.pgpass` and the `PG*` environment variables only when that role is a superuser.
 
-`ATTACH`, `postgres_scan` and `CREATE SUBSCRIPTION` also take a URI, such as `postgresql://postgres@localhost:5432/shop`. [The PostgreSQL documentation](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING) describes both forms and every key.
-
 A [`postgres` secret](../../data/object-storage/credentials.md#postgres-secrets) holds these options, so that `ATTACH` and `CREATE SERVER` need no password. An `ATTACH` that a secret or a connection option such as `CONNECT_TIMEOUT` applies to needs the `key=value` form: a URI then fails with `missing "=" after "postgresql://..." in connection info string`.
+
+## PostgreSQL type mapping {#type-mapping}
+
+The columns of an attached table, and of the result of `postgres_query`, take these types:
+
+| PostgreSQL | SereneDB |
+| --- | --- |
+| `boolean`, `smallint`, `integer`, `bigint`, `real`, `double precision`, `uuid` | `BOOLEAN`, `SMALLINT`, `INTEGER`, `BIGINT`, `FLOAT`, `DOUBLE`, `UUID` |
+| `numeric(p, s)` | `DECIMAL(p, s)`: `DECIMAL(s, s)` for a scale above the precision, `DECIMAL(p - s, 0)` for a negative scale, and at most 38 digits, so `numeric(50, 4)` is `DECIMAL(38, 4)` |
+| `numeric` without a precision | `DECIMAL(38, 10)` |
+| `text`, `varchar(n)`, `char(n)` | `VARCHAR`, without the trailing spaces PostgreSQL pads a `char(n)` value with |
+| `json`, `jsonb` | `JSON` |
+| `bytea` | `BLOB` |
+| `bit(n)`, `bit varying(n)` | `BIT` |
+| `date`, `time`, `time with time zone`, `timestamp`, `timestamp with time zone`, `interval` | the same types |
+| `"char"`, `name`, `oid`, `tid`, `xid`, `xid8`, `cid`, `pg_lsn`, `int2vector`, `oidvector`, `refcursor`, `xml`, `money`, `inet`, `cidr`, `macaddr`, `macaddr8` | the same types |
+| `point`, `line`, `lseg`, `box`, `path`, `polygon`, `circle` | the same types |
+| `int4range`, `int8range`, `numrange`, `tsrange`, `tstzrange`, `daterange` and their multiranges | the same types; the bounds of a `numrange` are `DECIMAL(18, 3)` |
+| arrays | arrays of the element type, one level per dimension |
+| enum types | `ENUM` |
+| composite types | `STRUCT` with the type's fields |
+| PostGIS `geometry` | `GEOMETRY`, with the column's SRID as its CRS |
+| `regclass` and the other `reg*` types, `aclitem`, `tsvector`, `tsquery`, domains and any other type | `VARCHAR`, holding PostgreSQL's text output of the value |
+
+A `numeric` value with more digits after the point than its `DECIMAL` is rounded; one with more digits before the point, or an infinite one, fails the query. A `NaN` reads as `NULL` while [`pg_numeric_nan_as_null`](../../reference/settings.md#database-connectors) is on, the default, and fails the query otherwise.
+
+`INSERT` and `UPDATE` write each value as the PostgreSQL type of its column. A `DECIMAL` keeps every digit of its scale, so a `numeric` value read as `DECIMAL(38, 10)` and written back shows ten digits after the point. `CREATE TABLE … AS` creates each column with the PostgreSQL type that maps to the column's type in the table above, so an `INET` column becomes `inet` and an `INET[]` column `inet[]`. Types PostgreSQL lacks become the nearest one: `TINYINT` becomes `smallint`; `UTINYINT`, `USMALLINT` and `UINTEGER` become `bigint`; `UBIGINT` becomes `numeric(20, 0)`; `HUGEINT` becomes `double precision`; `TIMESTAMP_S`, `TIMESTAMP_MS` and `TIMESTAMP_NS` become `timestamp`. An unnamed `STRUCT` or `ENUM` cannot be created this way, and any other type becomes `varchar`.
 
 ## Write to PostgreSQL tables {#write-to-the-attached-database}
 

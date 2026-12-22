@@ -8,8 +8,8 @@ namespace duckdb {
 
 CSVSniffer::CSVSniffer(CSVReaderOptions &options_p, const MultiFileOptions &file_options,
                        std::shared_ptr<CSVBufferManager> buffer_manager_p, bool default_null_to_varchar_p)
-    : options(options_p), file_options(file_options), buffer_manager(std::move(buffer_manager_p)), lines_sniffed(0),
-      default_null_to_varchar(default_null_to_varchar_p) {
+    : default_null_to_varchar(default_null_to_varchar_p), options(options_p), file_options(file_options),
+      buffer_manager(std::move(buffer_manager_p)), lines_sniffed(0) {
 	// Initialize Format Candidates
 	for (const auto &format_template : format_template_candidates) {
 		auto &logical_type = format_template.first;

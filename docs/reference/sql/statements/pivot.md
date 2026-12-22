@@ -13,8 +13,7 @@ import RailroadSource from './pivot.diagram.js';
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-The `PIVOT` statement allows distinct values within a column to be separated into their own columns.
-The values within those new columns are calculated using an aggregate function on the subset of rows that match each distinct value.
+The `PIVOT` statement allows distinct values within a column to be separated into their own columns. The values within those new columns are calculated using an aggregate function on the subset of rows that match each distinct value. [Analytical SQL](../../../analytics/analytical-sql.md#pivot-and-unpivot) shows `PIVOT` and `UNPIVOT` on a table of sales.
 
 SereneDB implements both the SQL Standard `PIVOT` syntax and a simplified `PIVOT` syntax that automatically detects the columns to create while pivoting.
 `PIVOT_WIDER` may also be used in place of the `PIVOT` keyword.
@@ -61,7 +60,7 @@ This query produces a result that is identical to the one above:
 <SqlLogicTest id="reference/sql/statements/pivot/example_005" />
 
 <DocCallout type="tip">
-The SQL syntax permits [`FILTER` clauses](../select/index.md) with aggregate functions in the `USING` clause. The `PIVOT` statement ignores them without an error.
+A [`FILTER` clause](../select/index.md) on an aggregate in `USING` limits which rows contribute to that aggregate in each pivot column. Other aggregates in the same `PIVOT` still see all rows for that column.
 </DocCallout>
 
 ### Expressions in the `USING` clause
@@ -161,8 +160,7 @@ The full syntax diagram is below, but the SQL Standard `PIVOT` syntax can be sum
 
 <SqlLogicTest id="reference/sql/statements/pivot/example_015" hideResult />
 
-Unlike the simplified syntax, the `IN` clause must be specified for each column to be pivoted.
-If you are interested in dynamic pivoting, the simplified syntax is recommended.
+Each `FOR` clause requires at least one expression and an `IN` list. A row such as `(city, year)` takes pairs of values in its `IN` list. An empty `row()` is invalid. Use the simplified syntax for dynamic pivoting.
 
 Note that no commas separate the expressions in the `FOR` clause, but that `value` and `GROUP BY` expressions must be comma-separated!
 

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3026
 show-column-names false
 control comparemode duckdb
 
@@ -69,6 +68,7 @@ SELECT count(*), sum(n) FROM (
 statement ok
 pragma threads=4;
 
+# serened folds an unquoted name to lower case, as PostgreSQL does, so the classifiers hash to other values
 query
 SELECT count(*), sum(n), sum(hash(c)) FROM (
     SELECT * FROM (SELECT i % 37 AS p, i AS x, (i * 7) % 11 AS v FROM range(60000) t(i)) t
@@ -79,7 +79,7 @@ SELECT count(*), sum(n), sum(hash(c)) FROM (
     )
 )
 ----
-43543	195811	304588192825445155531597
+43543	195811	536611468996828047980025
 
 statement ok
 pragma threads=1;

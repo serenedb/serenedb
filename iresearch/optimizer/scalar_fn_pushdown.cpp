@@ -112,6 +112,7 @@ std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(BoundFunctionExpressio
 	}
 
 	const LogicalType return_type = analysis.get.returned_types[analysis.StorageIndex(column_index)];
+	bound_col_base->SetAlias(expr.GetName());
 	bound_col_base->SetReturnType(return_type);
 	if (projection != nullptr && !projection->types.empty()) {
 		projection->types[projection_column_index] = return_type;

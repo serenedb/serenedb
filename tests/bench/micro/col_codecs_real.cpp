@@ -54,11 +54,11 @@
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/storage_index.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <limits>
 #include <map>
@@ -68,9 +68,10 @@
 #include <string>
 #include <string_view>
 #include <thread>
-#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
+
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace {
 
@@ -90,9 +91,7 @@ constexpr irs::field_id kField = 0;
 constexpr std::string_view kSeg = "bench_seg";
 constexpr std::string_view kRoot = "memory://bench";
 
-duckdb::DatabaseInstance& CsDb() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+duckdb::DatabaseInstance& CsDb() { return irs::Runtime::Get().Db(); }
 
 struct Column {
   duckdb::LogicalType type;
@@ -321,7 +320,7 @@ irs::SegmentFiles ColFiles(duckdb::FileSystem& fs, std::string_view root) {
   if (fs.FileExists(path)) {
     files.Add(
       irs::kColFile, 0,
-      fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ)->GetFileSize());
+      fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ)->GetFileSize(), {});
   }
   return files;
 }
@@ -335,7 +334,7 @@ void OpenReader(ColSeg& seg) {
     CsDb(),
     irs::format_utils::OpenInput(
       fs, seg.path.string(), irs::FileName(kSeg, irs::kColFile),
-      files.Size(irs::kColFile), duckdb::MappedFileAccess::RANDOM),
+      files.Size(irs::kColFile), {}, duckdb::MappedFileAccess::RANDOM),
     std::move(meta));
   seg.col = seg.reader->Column(kField);
   if (seg.col == nullptr) {
@@ -457,7 +456,7 @@ Built Measure(duckdb::FileSystem& fs, std::string_view root,
   irs::SegmentReader reader{
     CsDb(),
     irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
-                                 files.Size(irs::kColFile),
+                                 files.Size(irs::kColFile), {},
                                  duckdb::MappedFileAccess::SEQUENTIAL),
     std::move(meta)};
   const auto* col = reader.Column(kField);
@@ -628,8 +627,8 @@ void Verify(const ColArm& arm, const ColSeg& seg) {
     }
   }
   {
-    const std::vector<uint32_t> rows{ScatteredRows().begin(),
-                                     ScatteredRows().end()};
+    const std::vector<irs::doc_id_t> rows{ScatteredRows().begin(),
+                                          ScatteredRows().end()};
     irs::ColumnReader::PointReader fetch{*seg.reader, *seg.col};
     duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(), data.type,
                               STANDARD_VECTOR_SIZE};
@@ -637,7 +636,7 @@ void Verify(const ColArm& arm, const ColSeg& seg) {
     for (size_t i = 0; i < rows.size(); i += STANDARD_VECTOR_SIZE) {
       const auto take = std::min<size_t>(rows.size() - i, STANDARD_VECTOR_SIZE);
       batch.ResetFromCache(cache);
-      fetch.FetchRows(std::span<const uint32_t>{&rows[i], take}, 0, batch, 0);
+      fetch.FetchRows(std::span<const irs::doc_id_t>{&rows[i], take}, batch, 0);
       for (size_t k = 0; k < take; ++k) {
         const auto got = batch.GetValue(k);
         if (!Same(got, SourceAt(rows[i + k]))) {
@@ -907,7 +906,7 @@ std::unique_ptr<duckdb::TableFilter> MakeFilter(bool like) {
   }
   const auto source = ValueAt(Data().rows / 2).GetValue<std::string>();
   const auto continuation = [&](size_t i) {
-    return i < source.size() && duckdb::Utf8Proc::IsContinuation(source[i]);
+    return i < source.size() && irs::utf8_utils::IsContinuation(source[i]);
   };
   auto begin = source.size() / 3;
   while (continuation(begin)) {
@@ -1045,8 +1044,8 @@ void ColPoint(benchmark::State& state, const ColArm* arm) {
 
 void ColFetch(benchmark::State& state, const ColArm* arm) {
   auto& seg = GetColSeg(arm);
-  const std::vector<uint32_t> rows{ScatteredRows().begin(),
-                                   ScatteredRows().end()};
+  const std::vector<irs::doc_id_t> rows{ScatteredRows().begin(),
+                                        ScatteredRows().end()};
   for (auto _ : state) {
     state.PauseTiming();
     Evict(seg);
@@ -1058,7 +1057,7 @@ void ColFetch(benchmark::State& state, const ColArm* arm) {
     for (size_t i = 0; i < rows.size(); i += STANDARD_VECTOR_SIZE) {
       const auto take = std::min<size_t>(rows.size() - i, STANDARD_VECTOR_SIZE);
       out.ResetFromCache(cache);
-      cursor.FetchRows(std::span<const uint32_t>{&rows[i], take}, 0, out, 0);
+      cursor.FetchRows(std::span<const irs::doc_id_t>{&rows[i], take}, out, 0);
       benchmark::DoNotOptimize(out);
     }
   }

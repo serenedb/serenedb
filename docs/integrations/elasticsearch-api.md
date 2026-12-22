@@ -44,10 +44,10 @@ curl -s -u postgres: http://127.0.0.1:9200/
 ```
 
 ```json
-{"name":"serenedb","cluster_name":"serenedb","version":{"number":"8.11.0","build_flavor":"default"},"tagline":"You Know, for Search"}
+{"name":"serenedb","cluster_name":"serenedb","version":{"number":"9.6.0","build_flavor":"default"},"tagline":"You Know, for Search"}
 ```
 
-The server reports version 8.11.0. Responses from its endpoints carry the `X-Elastic-Product: Elasticsearch` header that the official clients check before they accept a server.
+The listener targets the Elasticsearch 9.6.0 REST API for the operations on this page. Responses carry the `X-Elastic-Product: Elasticsearch` header that the official clients check before they accept a server.
 
 ## Authentication
 
@@ -60,13 +60,13 @@ The `Authorization` header carries a catalog role and its [password](../operate/
 | `Basic` | `Authorization: Basic <base64 of role:password>` |
 | `ApiKey` | `Authorization: ApiKey <base64 of role:password>` |
 | `Bearer` | `Authorization: Bearer <base64 of role:password>` |
-| `Bearer` | `Authorization: Bearer <JWT>`, under an [`oauth` or `jwt` rule](../operate/security/client-authentication.md), which maps the token to its role |
+| `Bearer` | `Authorization: Bearer <JWT>`, under an [`oauth` or `jwt` rule](../operate/security/client-authentication.md#logins-to-the-http-apis), which maps the token to its role |
 
 Over `https://`, a client certificate a `cert` rule accepts logs in without the header, as the role it maps to. A listener started with `anonymous_role=<role>` lets a request without credentials in as that role, when a rule (`trust`) admits it.
 
 `GET /_security/_authenticate` returns the role a request runs as, with the method that admitted it as the realm (`native` for passwords and `trust`, `ldap`, `pki` for certificates, `jwt` for tokens). A request with the header `es-security-runas-user: <role>` runs as that role, as after `SET ROLE`: the login must be a member of it, otherwise the request gets `403`.
 
-A login follows the server's [client authentication rules](../operate/security/client-authentication.md), as a `psql` login does, whatever the scheme: with the default rules `postgres` is trusted from a loopback address, which is why the examples on this page use `-u postgres:`, and every other role needs its password. A role that does not exist or has no `LOGIN`, a role whose `VALID UNTIL` has passed, a wrong password and a login a rule rejects get `401`.
+A login follows the server's [client authentication rules](../operate/security/client-authentication.md#logins-to-the-http-apis), as a `psql` login does, whatever the scheme: with the default rules `postgres` is trusted from a loopback address, which is why the examples on this page use `-u postgres:`, and every other role needs its password. A role that does not exist or has no `LOGIN`, a role whose `VALID UNTIL` has passed, a wrong password and a login a rule rejects get `401`.
 
 `ApiKey` and `Bearer` serve clients that send only those schemes:
 
@@ -468,7 +468,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_count \
 
 ## Using a client library
 
-Point an Elasticsearch client at the listener and give it role credentials. This example runs with the official Python client, versions 8.19 and 9.5:
+Point an Elasticsearch client at the listener and give it role credentials. This example uses the official Python client (`pip install elasticsearch==9.6.2`):
 
 ```python
 from elasticsearch import Elasticsearch, helpers

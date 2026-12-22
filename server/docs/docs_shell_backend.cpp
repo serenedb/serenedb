@@ -33,10 +33,10 @@
 #include <exception>
 #include <initializer_list>
 #include <iresearch/common/error_data.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/logging/log_manager.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/markdown/markdown_utils.hpp>
 #include <iresearch/shell/shell_docs.hpp>
 #include <iresearch/utils/log.hpp>
@@ -65,16 +65,6 @@ constexpr size_t kMaxCompletions = 40;
 constexpr std::string_view kSeparator = "  \xE2\x80\x94  ";
 constexpr std::string_view kOpenHint = "Open one with `.docs <number>`.\n";
 constexpr std::string_view kDocsSite = "https://serenedb.com/docs/";
-
-struct Choice {
-  std::string title;
-  std::string breadcrumb;
-  std::string body;
-  std::string path;
-  std::optional<Object> object;
-  bool directory = false;
-  std::string url;
-};
 
 bool LooksLikePath(std::string_view arg) {
   return arg.contains('/') || arg.contains('#') || arg.ends_with(".md") ||
@@ -284,36 +274,11 @@ std::string UnderHeading(std::string_view directory) {
                       connector::EscapeMarkdown(directory), "':");
 }
 
-std::vector<Choice> DirectoryChoices(duckdb::DatabaseInstance& db,
-                                     std::string_view directory) {
-  const auto prefix = absl::StrCat(directory, "/");
-  const auto entries = ListPrefix(db, prefix, /*pages_only=*/true);
-  const auto section_of = [&](const Entry& entry) {
-    const auto rest = std::string_view{entry.path}.substr(prefix.size());
-    const auto file = rest.substr(0, rest.find('#'));
-    const auto slash = file.find('/');
-    return slash == std::string_view::npos ? std::string_view{}
-                                           : file.substr(0, slash);
-  };
-  std::map<std::string_view, size_t> pages;
-  for (const auto& entry : entries) {
-    if (const auto section = section_of(entry); !section.empty()) {
-      ++pages[section];
-    }
-  }
-  std::vector<Choice> choices;
-  std::set<std::string_view> listed;
-  for (const auto& entry : entries) {
-    const auto section = section_of(entry);
-    if (section.empty() || pages[section] == 1) {
-      choices.push_back(EntryChoice(entry));
-    } else if (listed.insert(section).second) {
-      choices.push_back({.title = absl::StrCat(section, "/"),
-                         .path = absl::StrCat(prefix, section),
-                         .directory = true});
-    }
-  }
-  return choices;
+std::vector<Choice> ListDirectory(duckdb::DatabaseInstance& db,
+                                  std::string_view directory) {
+  return DirectoryChoices(directory,
+                          ListPrefix(db, absl::StrCat(directory, "/"),
+                                     /*pages_only=*/true));
 }
 
 std::string NameKey(std::string_view name) {
@@ -418,6 +383,7 @@ std::vector<duckdb_shell::DocsCompletion> KindItems(
     }
   }
   std::vector<duckdb_shell::DocsCompletion> items;
+  items.reserve(kinds.size());
   for (const auto& kind : kinds) {
     items.push_back(
       {.text = absl::StrCat(flags, "--kind ", kind, " "), .label = kind});
@@ -558,8 +524,7 @@ class Session {
 
     if (kind.empty()) {
       const auto directory = absl::StripSuffix(term, "/");
-      const bool listed =
-        !DirectoryChoices(*request.instance, directory).empty();
+      const bool listed = !ListDirectory(*request.instance, directory).empty();
       if (url || (!listed && LooksLikePath(term))) {
         if (const auto doc = ResolveLink(*request.instance, term)) {
           return Open(request, EntryChoice(*doc), out);
@@ -684,8 +649,10 @@ class Session {
   }
 
   std::string RenderIndex(const duckdb_shell::DocsRequest& request) {
+    const auto sections = TopSections(*request.instance);
     std::vector<Choice> choices;
-    for (const auto& [name, count] : TopSections(*request.instance)) {
+    choices.reserve(sections.size());
+    for (const auto& [name, count] : sections) {
       choices.push_back({.title = absl::StrCat(name, " (", count, ")"),
                          .path = name,
                          .directory = !LooksLikePath(name)});
@@ -705,7 +672,7 @@ class Session {
       return true;
     }
     if (choice.directory) {
-      auto under = DirectoryChoices(*request.instance, choice.path);
+      auto under = ListDirectory(*request.instance, choice.path);
       if (under.empty()) {
         out = absl::StrCat("Nothing is documented under ", choice.path, ".\n");
         return false;
@@ -735,7 +702,7 @@ class Session {
     std::vector<Choice> listed;
     for (const auto& choice : choices) {
       if (choice.directory) {
-        auto under = DirectoryChoices(*request.instance, choice.path);
+        auto under = ListDirectory(*request.instance, choice.path);
         parts.push_back(Render(
           request, Listing(UnderHeading(choice.path), under, listed.size())));
         absl::c_move(under, std::back_inserter(listed));
@@ -818,6 +785,37 @@ class Session {
 };
 
 }  // namespace
+
+std::vector<Choice> DirectoryChoices(std::string_view directory,
+                                     std::span<const Entry> entries) {
+  const auto prefix = absl::StrCat(directory, "/");
+  const auto section_of = [&](const Entry& entry) {
+    const auto rest = std::string_view{entry.path}.substr(prefix.size());
+    const auto file = rest.substr(0, rest.find('#'));
+    const auto slash = file.find('/');
+    return slash == std::string_view::npos ? std::string_view{}
+                                           : file.substr(0, slash);
+  };
+  std::map<std::string_view, size_t> pages;
+  for (const auto& entry : entries) {
+    if (const auto section = section_of(entry); !section.empty()) {
+      ++pages[section];
+    }
+  }
+  std::vector<Choice> choices;
+  std::set<std::string_view> listed;
+  for (const auto& entry : entries) {
+    const auto section = section_of(entry);
+    if (section.empty() || pages[section] == 1) {
+      choices.push_back(EntryChoice(entry));
+    } else if (listed.insert(section).second) {
+      choices.push_back({.title = absl::StrCat(section, "/"),
+                         .path = absl::StrCat(prefix, section),
+                         .directory = true});
+    }
+  }
+  return choices;
+}
 
 void RegisterShellDocsBackend() {
   auto session = std::make_shared<Session>();

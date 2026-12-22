@@ -214,7 +214,7 @@ static void ExternalResourcesFunction(ClientContext &context, TableFunctionInput
 }
 
 void DuckDBExternalResourcesFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction fn(set.SystemObjectName("external_resources"), {}, ExternalResourcesFunction, ExternalResourcesBind,
+	TableFunction fn(Identifier("sdb_external_resources"), {}, ExternalResourcesFunction, ExternalResourcesBind,
 	                 ExternalResourcesInit);
 	fn.GetSignature().WithTypedKwargs("options",
 	                                  [](TypedKwargs &options) { options.Add("discover", LogicalType::BOOLEAN); });

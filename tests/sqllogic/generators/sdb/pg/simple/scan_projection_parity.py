@@ -32,31 +32,15 @@ FEW_URLS = (
 )
 CHARS = (
     "CASE WHEN i % 17 = 0 THEN NULL WHEN i % 19 = 0 THEN '' "
+    "WHEN i % 29 = 0 THEN repeat(md5(i::TEXT), 5) "
     "ELSE repeat('ёжик и ', 3 + i % 11) || lpad((i / 7)::TEXT, 5, '0') || repeat('🦆', i % 3) "
     "|| chr((1 + i % 120)::INT) END"
 )
-CONSTANT = "'константа-🦆'"
-
-
-def urls_empty(i):
-    if i % 17 == 0 or 4096 <= i <= 6143:
-        return None
-    return i % 19 == 0
-
-
-def few_urls_empty(i):
-    return None if i % 23 == 0 else False
-
-
-def chars_empty(i):
-    return None if i % 17 == 0 else i % 19 == 0
-
 
 DATASETS = [
-    ("urls", [(name, codec, URLS, urls_empty) for name, codec in CODECS]
-     + [("a", "dict_fsst", FEW_URLS, few_urls_empty), ("pa", "fsst", FEW_URLS, few_urls_empty),
-        ("c", None, CONSTANT, lambda i: False)]),
-    ("chars", [(name, codec, CHARS, chars_empty) for name, codec in CODECS]),
+    ("urls", [(name, codec, URLS) for name, codec in CODECS]
+     + [("a", "dict_fsst", FEW_URLS), ("pa", "fsst", FEW_URLS), ("c", None, "'константа-🦆'"), ("v", None, "NULL")]),
+    ("chars", [(name, codec, CHARS) for name, codec in CODECS]),
 ]
 
 FORMS = [
@@ -81,71 +65,80 @@ FORMS = [
     "substr({}, 26, 4)",
 ]
 
-SHAPES = [
-    ("every row", "", None),
-    ("two rows of three", " WHERE i % 3 <> 1", lambda i: i % 3 != 1),
-    ("an irregular quarter of the rows", " WHERE i % 13 = 5 OR i % 4 = 1", lambda i: i % 13 == 5 or i % 4 == 1),
-    ("one row of a hundred and one", " WHERE i % 101 = 0", lambda i: i % 101 == 0),
-    ("the last 60 rows, fetched after a sort", " ORDER BY i DESC LIMIT 60", None),
-    ("the last 1200 rows, fetched after a sort", " ORDER BY i DESC LIMIT 1200", None),
-]
-
 FILTERS = [
     ("i", "{} <> ''"),
-    ("i", "octet_length({}) > 20"),
+    ("i", "{} = ''"),
+    ("i", "{0} <> '' AND {0} < 'https://example.com/path/01'"),
+    ("i", "({0} = '' OR {0} >= 'https://example.com/path/01')"),
+    ("i", "{} LIKE '%01%'"),
+    ("i", "12 <= length({})"),
+    ("i, length({})", "{} IS NOT NULL"),
+    ("i, length({})", "{} <> ''"),
     ("i, length({})", "length({}) > 20"),
     ("i, length({})", "octet_length({}) > 20"),
     ("i, octet_length({})", "{} <> ''"),
-    ("i, {}", "length({}) > 20"),
+    ("i, octet_length({})", "{} > 'https://example.com/path/01'"),
+    ("i, left({}, 3)", "{} <> ''"),
     ("i, left({}, 3)", "octet_length({}) > 20"),
+    ("i, left({}, 28)", "{} LIKE '%и%'"),
+    ("i, substring({}, 9, 11)", "{} <> ''"),
+    ("i, substring({}, 9, 11)", "{} IN ('ab', '')"),
+    ("i, length({})", "length({}) < i % 40"),
+    ("i, left({}, 3)", "{} < 'https://example.com/path/' || i"),
+    ("i, {}", "length({}) > 20"),
 ]
 
-def mismatches(pushed, computed):
-    return f"(SELECT count(*) FROM (({pushed} EXCEPT {computed}) UNION ALL ({computed} EXCEPT {pushed})))"
+COMPARISONS = [
+    ("i", f"{function}({{}}) {comparison} {length}")
+    for function in ("octet_length", "length")
+    for comparison in ("=", "<>", "<", "<=", ">", ">=")
+    for length in (0, 1, 12)
+]
+
+SHAPES = [
+    ("every row", "", FILTERS + COMPARISONS),
+    ("two rows of three", " WHERE i % 3 <> 1", FILTERS),
+    ("an irregular quarter of the rows", " WHERE (i % 13 = 5 OR i % 4 = 1)", FILTERS),
+    ("one row of a hundred and one", " WHERE i % 101 = 0", FILTERS + COMPARISONS),
+    ("the last 60 rows, fetched after a sort", " ORDER BY i DESC LIMIT 60", []),
+    ("the last 1200 rows, fetched after a sort", " ORDER BY i DESC LIMIT 1200", []),
+]
+
+
+def differs(table, where, listed, test, name):
+    pushed, computed = (f"(SELECT sum(hash({listed.format(value)})) FROM {table}{where}{test.format(value)})"
+                        for value in (name, f"{name} || ''"))
+    return f"({pushed} IS DISTINCT FROM {computed})::INT"
 
 
 t = Test(
-    "Lengths and slices that the columnstore scan computes from the encoded strings, and the emptiness and length "
-    "tests it answers from them, agree with the same functions of the values over every text codec: for every row, "
-    "for selections of several densities and for rows fetched after a sort.")
+    "Lengths and slices that the columnstore scan computes from the encoded strings, and the filters it answers from "
+    "them, agree with the same functions of the values over every text codec: for every row, for selections of "
+    "several densities and for rows fetched after a sort.")
 for dataset, columns in DATASETS:
     table = f"spp_{dataset}"
-    names = [name for name, _, _, _ in columns]
-    for about, shape, selected in SHAPES:
+    definitions = ", ".join(f"{name} TEXT" + (f" USING COMPRESSION {codec}" if codec else "")
+                            for name, codec, _ in columns)
+    values = ", ".join(value for _, _, value in columns)
+    for about, shape, filters in SHAPES:
         t.part()
         t.section(f"The {dataset} table, {about}.")
-        definitions = ", ".join(f"{name} TEXT" + (f" USING COMPRESSION {codec}" if codec else "")
-                                for name, codec, _, _ in columns)
         t.statement(f"CREATE TABLE {table} (i INT, {definitions}) WITH (compaction_interval = 0)")
-        values = ", ".join(value for _, _, value, _ in columns)
         t.statement(f"INSERT INTO {table} SELECT i, {values} FROM range({ROWS}) r(i)")
         t.statement(f"VACUUM (FLUSH_TABLE) {table}")
+        t.expect(f"SELECT column_name, string_agg(DISTINCT lower(compression), ',') AS codecs "
+                 f"FROM pragma_storage_info('{table}') WHERE segment_type = 'VARCHAR' AND compression <> 'Constant' "
+                 "GROUP BY column_name ORDER BY column_name",
+                 ["column_name", "codecs"], sorted((name, codec) for name, codec, _ in columns if codec))
         for form in FORMS:
-            computed = ", ".join(f"{form.format(name)} AS {name}" for name in names)
-            differs = " OR ".join(f"k.{name} IS DISTINCT FROM " + form.format(f"s.{name} || ''") for name in names)
+            computed = ", ".join(f"{form.format(name)} AS {name}" for name, _, _ in columns)
+            wrong = " OR ".join(f"k.{name} IS DISTINCT FROM " + form.format(f"s.{name} || ''")
+                                for name, _, _ in columns)
             t.expect(f"SELECT count(*) AS mismatches FROM (SELECT i, {computed} FROM {table}{shape}) k "
-                     f"JOIN {table} s USING (i) WHERE {differs}", ["mismatches"], [[0]])
-        if selected:
-            condition = shape.removeprefix(" WHERE ")
-            for name, _, _, empty_of in columns:
-                concatenated = f"{name} || ''"
-                pairs = [(f"SELECT {listed.format(name)} FROM {table} WHERE ({condition}) AND {test.format(name)}",
-                          f"SELECT {listed.format(concatenated)} FROM {table} "
-                          f"WHERE ({condition}) AND {test.format(concatenated)}")
-                         for listed, test in FILTERS]
-                matches = sum(1 for i in range(ROWS) if selected(i) and empty_of(i) is False)
-                t.expect(f"SELECT (SELECT count(*) FROM ({pairs[0][0]})) AS matches, "
-                         + " + ".join(mismatches(pushed, computed) for pushed, computed in pairs)
-                         + " AS mismatches",
-                         ["matches", "mismatches"], [[matches, 0]])
-        if shape:
-            continue
-        for name, _, _, empty_of in columns:
-            for op, wanted in (("<>", False), ("=", True)):
-                matches = sum(1 for i in range(ROWS) if empty_of(i) is wanted)
-                pushed = f"SELECT i FROM {table} WHERE {name} {op} ''"
-                computed = f"SELECT i FROM {table} WHERE {name} || '' {op} ''"
-                t.expect(f"SELECT (SELECT count(*) FROM ({pushed})) AS matches, "
-                         f"{mismatches(pushed, computed)} AS mismatches",
-                         ["matches", "mismatches"], [[matches, 0]])
+                     f"JOIN {table} s USING (i) WHERE {wrong}", ["mismatches"], [[0]])
+        where = f"{shape} AND " if shape else " WHERE "
+        for name, _, _ in columns:
+            for first in range(0, len(filters), 16):
+                wrong = [differs(table, where, listed, test, name) for listed, test in filters[first:first + 16]]
+                t.expect(f"SELECT {' + '.join(wrong)} AS mismatches", ["mismatches"], [[0]])
 t.write()

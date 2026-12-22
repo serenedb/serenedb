@@ -1,13 +1,11 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
 # description: Test parallel insert with a selective filter
 
-query
+# serened gives the row count of CREATE TABLE AS in the command tag, as PostgreSQL does
+statement count 10000000
 CREATE TABLE integers AS SELECT * FROM range(10000000) tbl(i);
-----
-10000000
 
 # loop and test both with and without preserve preserving order
 
@@ -16,10 +14,9 @@ loop attempts 0 2
 # insert values with a selective filter
 # not many values are inserted
 # verify that we are not creating many small row-groups due to the parallel insertion
-query
+# serened gives the row count of CREATE TABLE AS in the command tag, as PostgreSQL does
+statement count 100000
 CREATE TABLE integers2 AS SELECT * FROM integers WHERE i%100=0
-----
-100000
 
 loop i 0 10
 
@@ -44,10 +41,9 @@ DROP TABLE integers2
 # now test a mix of selective and non-selective filters
 # we insert all values that have a modulo 100 of 0
 # AND all values between 3 and 4 million
-query
+# serened gives the row count of CREATE TABLE AS in the command tag, as PostgreSQL does
+statement count 1090000
 CREATE TABLE integers2 AS SELECT * FROM integers WHERE i%100=0 OR (i >= 3000000 AND i <= 4000000)
-----
-1090000
 
 query
 SELECT SUM(i) FROM integers2

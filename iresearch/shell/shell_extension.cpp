@@ -2,26 +2,22 @@
 
 #include <absl/strings/str_replace.h>
 
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/planner/planner_extension.hpp"
+#include "iresearch/planner/planner_pass.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/parser/tableref/column_data_ref.hpp"
 #include "iresearch/shell/shell_renderer.hpp"
 #ifdef HAVE_LINENOISE
-#include "iresearch/shell/linenoise/history.hpp"
+#include "linenoise/history.hpp"
 #endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <algorithm>
-
-#ifndef DUCKDB_API_CLI
-#define DUCKDB_API_CLI "cli"
-#endif
 
 namespace duckdb {
 
@@ -45,10 +41,8 @@ static std::unique_ptr<FunctionData> GetEnvBind(BindScalarFunctionInput &input) 
 	return nullptr;
 }
 
-std::unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, ReplacementScanInput &input,
-                                         optional_ptr<ReplacementScanData> data) {
-	auto &table_name = input.table_name;
-	if (table_name != "_") {
+std::unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, ReplacementScanInput &input) {
+	if (input.name.Name() != "_" || !duckdb_shell::ShellState::GetReference()) {
 		return nullptr;
 	}
 	auto &state = duckdb_shell::ShellState::Get();
@@ -62,11 +56,11 @@ std::unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, Replacemen
 // Runs after the binder has finished. Releases the previous last_result early if it's
 // safe — i.e. the new query doesn't statically reference `_` (the replacement scan
 // would have fired)
-void ShellPostBind(PlannerExtensionInput &input, BoundStatement &statement) {
-	auto &state = duckdb_shell::ShellState::Get();
-	if (!state.conn || !RefersToSameObject(*state.conn->context, input.context)) {
+void ShellPostBind(PlannerPassInput &input, BoundStatement &statement) {
+	if (duckdb_shell::ShellState::interrupt_context.load(std::memory_order_acquire) != &input.context) {
 		return;
 	}
+	auto &state = duckdb_shell::ShellState::Get();
 	if (state.last_result_referenced) {
 		return;
 	}
@@ -122,25 +116,16 @@ static void ShellHistoryFunction(ClientContext &context, TableFunctionInput &dat
 	data.offset += chunk_count;
 }
 
-void RegisterShellExtension(DatabaseInstance &db) {
-	ExtensionLoader loader(db, "shell");
+void RegisterShell(DatabaseInstance &db) {
+	BuiltinFunctions loader(db);
 	ScalarFunction getenv_fun("getenv", {}, LogicalType::VARCHAR, GetEnvFunction, GetEnvBind);
 	getenv_fun.GetSignature().AddParameter("name", LogicalType::VARCHAR);
-	loader.RegisterFunction(getenv_fun);
+	loader.AddFunction(getenv_fun);
 
 	TableFunction shell_history("shell_history", {}, ShellHistoryFunction, ShellHistoryBind, ShellHistoryInit);
-	loader.RegisterFunction(shell_history);
+	loader.AddFunction(shell_history);
 
-	auto &config = duckdb::DBConfig::GetConfig(loader.GetDatabaseInstance());
-	config.SetOptionByName("duckdb_api", DUCKDB_API_CLI);
-	config.replacement_scans.push_back(duckdb::ReplacementScan(duckdb::ShellScanLastResult));
-
-	PlannerExtension planner_ext;
-	planner_ext.post_bind_function = duckdb::ShellPostBind;
-	PlannerExtension::Register(config, planner_ext);
-
-	// highlight the CLI profiler "query_tree" output
-	duckdb_shell::RegisterProfilerHighlighting(config);
+	duckdb::DBConfig::GetConfig(db).options.client_name = "shell";
 
 	duckdb_shell::RegisterCopyFileSystem(loader.GetDatabaseInstance());
 }

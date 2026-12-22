@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -8,10 +7,11 @@ CREATE TABLE tbl(i INT PRIMARY KEY, v VARIANT);
 statement ok
 INSERT INTO tbl select i, {'a': i, 'b': i % 5} from range(100) t(i)
 
+# serened sends a VARIANT to the client as JSON
 query
 SELECT v FROM tbl WHERE i=42;
 ----
-(42,2)
+{"a":42,"b":2}
 
 query
 SELECT v['a']::INTEGER FROM tbl WHERE i=42;
@@ -35,26 +35,28 @@ INSERT INTO tbl select i, {'a': i, 'b': i % 5} from range(100) t(i)
 statement ok
 checkpoint;
 
+# serened sends a VARIANT to the client as JSON
 query
 SELECT v FROM tbl WHERE i=42;
 ----
-(42,2)
+{"a":42,"b":2}
 
 query
 SELECT v['a']::INTEGER FROM tbl WHERE i=42;
 ----
 42
 
+# as above
 query rowsort
 select v from tbl WHERE i < 10
 ----
-(0,0)
-(1,1)
-(2,2)
-(3,3)
-(4,4)
-(5,0)
-(6,1)
-(7,2)
-(8,3)
-(9,4)
+{"a":0,"b":0}
+{"a":1,"b":1}
+{"a":2,"b":2}
+{"a":3,"b":3}
+{"a":4,"b":4}
+{"a":5,"b":0}
+{"a":6,"b":1}
+{"a":7,"b":2}
+{"a":8,"b":3}
+{"a":9,"b":4}

@@ -53,7 +53,6 @@
 #include "iresearch/utils/geo/geo_params.hpp"
 #include "iresearch/utils/log.hpp"
 #include "iresearch/utils/math_utils.hpp"
-#include "iresearch/utils/memory.hpp"
 
 namespace irs {
 namespace {
@@ -104,8 +103,8 @@ QueryBuilder::ptr PrepareCells(const SegmentView& segment,
     return QueryBuilder::Empty();
   }
 
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, kNoBoost, ScoreMergeType::Noop);
+  auto query =
+    std::make_unique<MultiTermQuery>(segment, kNoBoost, ScoreMergeType::Noop);
   auto& state = query->State();
   state.Prepare(reader);
   for (const auto term : sorted_terms) {
@@ -134,8 +133,8 @@ QueryBuilder::ptr MakeQuery(const SegmentView& segment,
   }
   const auto store_field_id = options.store_field_id;
   if (!field_limits::valid(store_field_id)) {
-    auto query = memory::make_tracked<ApproxQuery>(ctx.memory, segment,
-                                                   std::move(cells), boost);
+    auto query =
+      std::make_unique<ApproxQuery>(segment, std::move(cells), boost);
     query->SetStats(ctx.Record());
     return query;
   }
@@ -145,9 +144,9 @@ QueryBuilder::ptr MakeQuery(const SegmentView& segment,
   return std::visit(
     [&]<typename Parser, typename Acceptor>(
       Parser&& parser, const Acceptor& acceptor) -> QueryBuilder::ptr {
-      auto query = memory::make_tracked<GeoQuery<Parser, Acceptor>>(
-        ctx.memory, segment, std::move(cells), store_field_id,
-        std::move(parser), Acceptor{acceptor}, boost);
+      auto query = std::make_unique<GeoQuery<Parser, Acceptor>>(
+        segment, std::move(cells), store_field_id, std::move(parser),
+        Acceptor{acceptor}, boost);
       query->SetStats(ctx.Record());
       return query;
     },

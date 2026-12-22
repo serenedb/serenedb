@@ -15,11 +15,11 @@ SereneDB implements the SQL dialect of PostgreSQL. Not every PostgreSQL statemen
 
 - `SAVEPOINT`, `DECLARE ... CURSOR` and `FETCH`
 - `SELECT ... FOR UPDATE` and `FETCH FIRST ... WITH TIES`
-- `CREATE DOMAIN`, `CREATE EXTENSION` and `CREATE MATERIALIZED VIEW`
+- `CREATE EXTENSION` and `CREATE MATERIALIZED VIEW`
 - `CREATE UNLOGGED TABLE`, `CREATE INDEX CONCURRENTLY` and identity columns
 - `DO`
 
-SQL-language functions work. A function with `LANGUAGE plpgsql` fails with `language "plpgsql" is not supported`. `LISTEN`, `NOTIFY` and `UNLISTEN` parse and answer that they are not supported. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
+SQL-language functions work. A function with `LANGUAGE plpgsql` fails with `language "plpgsql" is not supported`. `LISTEN`, `NOTIFY`, `UNLISTEN` and `CREATE PUBLICATION` parse and answer that they are not supported. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
 
 This page gives a non-exhaustive overview of supported core SQL functionality, followed by the [behavioral differences](#behavioral-differences-from-postgresql) where SereneDB intentionally diverges from PostgreSQL.
 
@@ -40,7 +40,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Primary Keys            | Yes           |   |
 | Foreign Keys            | Yes           | Enforced; referential actions such as `ON DELETE CASCADE` are not supported |
 | Named Constraints       | Yes           |  |
-| Exclusion Constraints   | No            | See [issue](https://github.com/serenedb/serenedb/issues/205) |
+| Exclusion Constraints   | No            | `EXCLUDE` in `CREATE TABLE` or `ALTER TABLE ... ADD CONSTRAINT` is a syntax error |
 | System Columns          | Partial       | Every table has `tableoid`, `ctid`, `xmin`, `xmax`, `cmin` and `cmax`. `ctid` identifies a row and orders rows by their position, but its block and offset don't name storage pages, and the row a `ctid` names can move after an `UPDATE`, a commit, a compaction or an index build (see [Row IDs](../sql/select/index.md#row-ids)). `xmin`, `xmax`, `cmin` and `cmax` are always `0`. |
 
 ### Table Modification (ALTER TABLE)

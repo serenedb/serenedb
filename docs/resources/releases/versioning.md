@@ -7,6 +7,8 @@ split: page
 sidebar_position: 1
 ---
 
+import SqlLogicTest from "@site/src/components/SqlLogicTest";
+
 This page explains the version numbers, release lines and related terms used across SereneDB releases.
 
 - `vx.y.z`: a published SereneDB version, for example `v26.05.3`.
@@ -20,3 +22,21 @@ This page explains the version numbers, release lines and related terms used acr
 - Active release line: a release line that can still receive fixes.
 - Pre-release: a GitHub release intended for testing before it is treated as stable.
 - LTS release: a release line selected for longer support when the project announces one.
+
+## Check the version
+
+`SELECT version()` returns the PostgreSQL version the server reports to clients, followed by the SereneDB release in parentheses:
+
+<SqlLogicTest id="resources/releases/versioning/version" />
+
+`serened --version` prints the release and the commit the binary was built from:
+
+```sh
+serened --version
+```
+
+```text
+serened (SereneDB) 26.12.0 (59832e20834984ba6603dfb047d5ebb55ab9b9a9)
+```
+
+The release `26.12.0` is the version `v26.12.0`. [SereneDB Environment](../../operate/monitoring.md#version) shows more ways to check the version and the build.

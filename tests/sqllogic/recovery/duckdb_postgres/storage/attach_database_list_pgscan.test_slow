@@ -28,6 +28,6 @@ SELECT COUNT(*) FROM sdb_databases() WHERE database_name IN ('s1', 's2');
 1
 
 query
-SELECT name, file FROM pragma_database_list WHERE Name IN ('s1', 's2') ORDER BY name;
+SELECT database_name, path FROM sdb_databases() WHERE NOT internal AND database_name IN ('s1', 's2') ORDER BY database_name;
 ----
 s1	dbname=postgresscanner

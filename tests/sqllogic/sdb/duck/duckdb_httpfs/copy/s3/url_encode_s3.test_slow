@@ -97,7 +97,19 @@ SELECT * FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/url_encode/
 ----
 2
 
-# Due to our support for query parameters, this will fail
+# Question marks are literal object-key characters by default
+statement ok
+COPY test_4 TO '${prefix}test-bucket-public/url_encode/question?marks?are?even?worse.parquet' (FORMAT 'parquet');
+
+query
+SELECT * FROM "${prefix}test-bucket-public/url_encode/question?marks?are?even?worse.parquet" LIMIT 1;
+----
+4
+
+# Legacy URL parameter parsing still rejects this suffix
+statement ok
+SET GLOBAL s3_enable_deprecated_url_parameters=true;
+
 statement error
 COPY test_4 TO '${prefix}test-bucket-public/url_encode/question?marks?are?even?worse.parquet' (FORMAT 'parquet');
 ----
@@ -125,6 +137,9 @@ SELECT * FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/url_encode/
 
 statement ok
 SET s3_url_compatibility_mode=false;
+
+statement ok
+RESET GLOBAL s3_enable_deprecated_url_parameters;
 
 # Check that the generated urls are correct
 statement ok

@@ -1,6 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/stem_words
+    - /docs/sql/statements/create_text_search_dictionary/stem
 title: "stem_words"
 description: "Reduce each word to its Snowball stem for full-text search, so `running` and `runs` both index as `run`. Stemmers cover 35 languages, picked by locale."
 split: headings

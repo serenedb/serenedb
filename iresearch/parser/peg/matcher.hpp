@@ -193,15 +193,15 @@ struct MatchContext {
 	             IdentifierCaseMode identifier_case_mode_p = IdentifierCaseMode::PRESERVE_CASE,
 	             ParserPackratCache *packrat_cache_p = nullptr)
 	    : suggestions(suggestions_p), allocator(allocator_p), max_token_index(max_token_index_p),
-	      identifier_case_mode(identifier_case_mode_p), packrat_cache(packrat_cache_p), mode(mode_p) {
+	      packrat_cache(packrat_cache_p), identifier_case_mode(identifier_case_mode_p), mode(mode_p) {
 	}
 
 	std::vector<MatcherSuggestion> &suggestions;
 	ParseResultAllocator &allocator;
 	MatchProcessArena processes;
 	idx_t &max_token_index;
-	IdentifierCaseMode identifier_case_mode;
 	ParserPackratCache *packrat_cache;
+	IdentifierCaseMode identifier_case_mode;
 	MatchMode mode;
 	bool annotate_tokens = false;
 	std::vector<std::unique_ptr<reference_set_t<const Matcher>>> suggestion_scopes;
@@ -420,7 +420,7 @@ public:
 		}
 		return first_set.HasLiteral(state.token_iterator.CurrentLiteralInfo(*first_set_table).LiteralId());
 	}
-	virtual SuggestionType AddSuggestion(MatchState &state) const;
+	SuggestionType AddSuggestion(MatchState &state) const;
 	virtual SuggestionType AddSuggestionInternal(MatchState &state) const = 0;
 	virtual std::string ToString() const = 0;
 
@@ -484,19 +484,19 @@ protected:
 
 protected:
 	friend class MatcherAllocator;
-	MatcherType type;
-	uint32_t allocation_index = 0;
 	std::string name;
 	optional_idx packrat_slot;
+	optional_ptr<const CompiledGrammarRule> rule;
+	MatcherType type;
 	bool atomic = false;
 	bool collapsible = false;
 	bool built_in_match = false;
-	optional_ptr<const CompiledGrammarRule> rule;
+	bool checks_after_word = false;
 	MatcherFirstSet first_set;
 	optional_ptr<const GrammarLiteralTable> first_set_table;
 	MatcherFirstSet after_word_set;
+	uint32_t allocation_index = 0;
 	bool can_end_after_word = false;
-	bool checks_after_word = false;
 
 private:
 	DUCKDB_API bool CanFollowWord(MatchState &state) const;

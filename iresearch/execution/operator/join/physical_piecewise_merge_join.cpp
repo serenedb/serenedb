@@ -78,11 +78,11 @@ public:
 
 	void Sink(ExecutionContext &context, DataChunk &input, MergeJoinLocalState &lstate);
 
+	//! Should we not bother pushing down filters?
+	bool skip_filter_pushdown = false;
 	const PhysicalPiecewiseMergeJoin &op;
 	//! The sorted table
 	std::unique_ptr<GlobalSortedTable> table;
-	//! Should we not bother pushing down filters?
-	bool skip_filter_pushdown = false;
 	//! The global filter states to push down (if any)
 	std::unique_ptr<JoinFilterGlobalState> global_filter_state;
 
@@ -198,7 +198,7 @@ SinkFinalizeType PhysicalPiecewiseMergeJoin::Finalize(Pipeline &pipeline, Event 
                                                       OperatorSinkFinalizeInput &input) const {
 	auto &gstate = input.global_state.Cast<MergeJoinGlobalState>();
 	if (filter_pushdown && !gstate.skip_filter_pushdown) {
-		(void)filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
+		filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
 	}
 
 	gstate.table->Finalize(client, input.interrupt_state);
@@ -268,7 +268,6 @@ public:
 	std::vector<BoundOrderByNode> lhs_order;
 	std::unique_ptr<GlobalSortedTable> lhs_global_table;
 	std::unique_ptr<LocalSortedTable> lhs_local_table;
-	SortKeyType sort_key_type;
 	TupleDataScanState lhs_scan;
 
 	// Simple scans
@@ -277,6 +276,7 @@ public:
 	// Complex scans
 	bool first_fetch;
 	bool finished;
+	SortKeyType sort_key_type;
 	std::unique_ptr<ExternalBlockIteratorState> lhs_iterator;
 	std::unique_ptr<ExternalBlockIteratorState> rhs_iterator;
 	idx_t right_position;

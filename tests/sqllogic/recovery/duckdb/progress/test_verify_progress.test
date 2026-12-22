@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3086
 show-column-names false
 control comparemode duckdb
 
@@ -29,10 +28,14 @@ statement ok
 SET debug_verify_progress_ignore=''
 
 # a sequential scan feeding an ungrouped aggregate reports correct progress
-query
+# serened's table scan on one thread counts no progress until it ends: https://github.com/serenedb/serenedb/issues/3567
+query error
 SELECT sum(i) FROM integers
 ----
-124999750000
+db error: ERROR: Progress verification failed:
+- STALLED [IRESEARCH_SCAN] in pipeline IRESEARCH_SCAN -> UNGROUPED_AGGREGATE: source progress stuck at 0.0% for 245 chunks
+Ignore with SET debug_verify_progress_ignore='STALLED:IRESEARCH_SCAN'
+
 
 # range and generate_series report progress
 query
@@ -112,10 +115,14 @@ SET perfect_ht_threshold=16
 statement ok
 CREATE TABLE groups AS SELECT (i % 10000)::SMALLINT g FROM range(100000) t(i)
 
-query
+# serened's table scan on one thread counts no progress until it ends: https://github.com/serenedb/serenedb/issues/3567
+query error
 SELECT count(*), sum(c) FROM (SELECT g, count(*) c FROM groups GROUP BY g)
 ----
-10000	100000
+db error: ERROR: Progress verification failed:
+- STALLED [IRESEARCH_SCAN] in pipeline IRESEARCH_SCAN -> PERFECT_HASH_GROUP_BY: source progress stuck at 0.0% for 49 chunks
+Ignore with SET debug_verify_progress_ignore='STALLED:IRESEARCH_SCAN'
+
 
 statement ok
 RESET perfect_ht_threshold
@@ -124,15 +131,23 @@ RESET perfect_ht_threshold
 statement ok
 CREATE TABLE modified AS SELECT i FROM range(10000) t(i)
 
-query
+# serened's UPDATE in a CTE reports no progress: https://github.com/serenedb/serenedb/issues/3567
+query error
 WITH u AS (UPDATE modified SET i = i + 1 RETURNING i) SELECT count(*) FROM u
 ----
-10000
+db error: ERROR: Progress verification failed:
+- UNSUPPORTED_SOURCE [EXTENSION] in pipeline EXTENSION -> CTE: invalid progress after 1 of 5 chunks
+Ignore with SET debug_verify_progress_ignore='UNSUPPORTED_SOURCE:EXTENSION'
 
-query
+
+# serened's DELETE in a CTE reports no progress: https://github.com/serenedb/serenedb/issues/3567
+query error
 WITH d AS (DELETE FROM modified RETURNING i) SELECT count(*), sum(i) FROM d
 ----
-10000	50005000
+db error: ERROR: Progress verification failed:
+- UNSUPPORTED_SOURCE [EXTENSION] in pipeline EXTENSION -> CTE: invalid progress after 1 of 5 chunks
+Ignore with SET debug_verify_progress_ignore='UNSUPPORTED_SOURCE:EXTENSION'
+
 
 # reservoir samples report progress
 query
@@ -152,10 +167,14 @@ SELECT count(*) FROM (SELECT i, count(*) FROM range(500000) t(i) GROUP BY i)
 500000
 
 # table scans report progress within a row group
-query
+# serened's table scan on one thread counts no progress until it ends: https://github.com/serenedb/serenedb/issues/3567
+query error
 SELECT sum(i) FROM (SELECT i FROM integers LIMIT 100000 OFFSET 10)
 ----
-5000950000
+db error: ERROR: Progress verification failed:
+- STALLED [IRESEARCH_SCAN] in pipeline IRESEARCH_SCAN -> UNGROUPED_AGGREGATE: source progress stuck at 0.0% for 49 chunks
+Ignore with SET debug_verify_progress_ignore='STALLED:IRESEARCH_SCAN'
+
 
 statement ok
 CREATE INDEX integers_index ON integers(i)
@@ -272,8 +291,9 @@ SELECT max(i) FROM (SELECT i FROM integers WHERE i % 2 = 0 LIMIT 5000)
 statement ok
 SET debug_verify_progress='log'
 
+# serened logs to stdout by default, which sdb_logs can't read
 statement ok
-CALL enable_logging('ProgressVerification')
+CALL enable_logging('ProgressVerification', storage = 'memory')
 
 query
 SELECT sum(i) FROM unnest(range(500000)) t(i)

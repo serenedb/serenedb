@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/duckdb.hpp"
 
 #include <absl/algorithm/container.h>
@@ -35,12 +36,10 @@ bool ShellState::UseDescribeRenderMode(const duckdb::SQLStatement &statement, st
 		return false;
 	}
 	auto &showref = select_node.from_table->Cast<duckdb::ShowRef>();
-	// DESCRIBE always uses the compact describe rendering. Using SHOW to describe something - bareword "SHOW name" or
-	// "SHOW (query)" - is deprecated, but while it is still supported we render it the same way for consistency with
-	// DESCRIBE. Note that a bareword "SHOW name" may instead resolve to a setting value at execution time; that is a
-	// regular (non-describe) result, which ExecuteStatement detects from the result shape and renders with the default
-	// mode.
-	bool is_show = showref.show_type == duckdb::ShowType::SHOW && (!showref.GetTableName().empty() || showref.query);
+	// DESCRIBE always uses the compact describe rendering. Note that a bareword "SHOW name" may instead resolve to a
+	// setting value at execution time; that is a regular (non-describe) result, which ExecuteStatement detects from the
+	// result shape and renders with the default mode.
+	bool is_show = showref.show_type == duckdb::ShowType::SHOW && !showref.GetTableName().empty();
 	if (showref.show_type != duckdb::ShowType::DESCRIBE && !is_show) {
 		return false;
 	}
@@ -283,6 +282,7 @@ ShellTableRenderInfo::ShellTableRenderInfo(ShellTableInfo table_p, char decimal_
 	}
 
 	idx_t component_count = 2 + has_constraint_component;
+	irs::containers::ReserveMore(render_row.columns, table.columns.size());
 	for (auto &col_p : table.columns) {
 		ShellColumnRenderInfo col_display;
 		HighlightElementType column_name_type =
@@ -449,6 +449,7 @@ void ShellState::RenderTableMetadata(std::vector<ShellTableInfo> &tables) {
 	duckdb::BoxRendererConfig config;
 	// figure out the render width of each table
 	std::vector<ShellTableRenderInfo> table_list;
+	table_list.reserve(tables.size());
 	for (auto &table : tables) {
 		table_list.emplace_back(table, config.decimal_separator);
 	}
@@ -477,6 +478,10 @@ void ShellState::RenderTableMetadata(std::vector<ShellTableInfo> &tables) {
 
 		std::vector<ColumnRenderRow> new_renders;
 		new_renders.resize(split_count);
+		const auto per_split = (table.column_renders[0].columns.size() + split_count - 1) / split_count;
+		for (auto &render : new_renders) {
+			render.columns.reserve(per_split);
+		}
 		idx_t split_idx = 0;
 		for (auto &col : table.column_renders[0].columns) {
 			new_renders[split_idx % split_count].columns.push_back(std::move(col));
@@ -545,6 +550,7 @@ void ShellState::RenderTableMetadata(std::vector<ShellTableInfo> &tables) {
 						// however, we do need to "stretch" the line to fit the current unit
 						// get the maximum render width
 						std::vector<idx_t> new_max_component_widths;
+						new_max_component_widths.reserve(existing_line.max_component_widths.size());
 						for (idx_t component_idx = 0; component_idx < existing_line.max_component_widths.size();
 						     component_idx++) {
 							new_max_component_widths.push_back(

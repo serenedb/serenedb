@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -10,7 +9,8 @@ concurrentloop x 0 10
 
 foreach name db1 db2 db3 db4 db5
 
-statement ok
+# serened's writers don't wait for each other: creating a database another transaction creates fails, as sdb/pg/ddl/create_database_uncommitted_visibility.test expects, so the statement retries until that transaction commits
+statement ok retry 40 backoff 250ms
 CREATE DATABASE IF NOT EXISTS ${name};
 
 statement ok

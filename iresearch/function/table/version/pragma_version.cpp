@@ -1,11 +1,10 @@
 #include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/platform.hpp"
 
-#include <absl/strings/match.h>
 #include <cstdint>
+
+#include "build_commit.h"
 
 namespace duckdb {
 
@@ -37,16 +36,9 @@ static void PragmaVersionFunction(ClientContext &context, TableFunctionInput &da
 		// finished returning values
 		return;
 	}
-	auto &options = DBConfig::GetConfig(context).options;
-	if (options.product_version.empty()) {
-		output.data[0].Append(Value(DuckDB::LibraryVersion()));
-		output.data[1].Append(Value(DuckDB::SourceID()));
-		output.data[2].Append(Value(DuckDB::ReleaseCodename()));
-	} else {
-		output.data[0].Append(Value(options.product_version));
-		output.data[1].Append(options.product_source_id.empty() ? Value() : Value(options.product_source_id));
-		output.data[2].Append(Value());
-	}
+	output.data[0].Append(Value(DuckDB::LibraryVersion()));
+	output.data[1].Append(Value(DuckDB::SourceID()));
+	output.data[2].Append(Value());
 
 	data.finished = true;
 }
@@ -63,37 +55,11 @@ idx_t DuckDB::StandardVectorSize() {
 }
 
 const char *DuckDB::SourceID() {
-	return DUCKDB_SOURCE_ID;
+	return SERENEDB_COMMIT;
 }
 
 const char *DuckDB::LibraryVersion() {
-	return DUCKDB_VERSION;
-}
-
-const char *DuckDB::ReleaseCodename() {
-	// dev releases have no name
-	if (absl::StrContains(DUCKDB_VERSION, "-dev")) {
-		return "Development Version";
-	}
-	if (absl::StartsWith(DUCKDB_VERSION, "v1.2.")) {
-		return "Histrionicus";
-	}
-	if (absl::StartsWith(DUCKDB_VERSION, "v1.3.")) {
-		return "Ossivalis";
-	}
-	if (absl::StartsWith(DUCKDB_VERSION, "v1.4.")) {
-		return "Andium";
-	}
-	if (absl::StartsWith(DUCKDB_VERSION, "v1.5.")) {
-		return "Variegata";
-	}
-	if (absl::StartsWith(DUCKDB_VERSION, "v2.0.")) {
-		return "Cyanoptera";
-	}
-	// add new version names here
-
-	// we should not get here, but let's not fail because of it because tags on forks can be whatever
-	return "Unknown Version";
+	return SERENEDB_VERSION;
 }
 
 std::string DuckDB::Platform() {

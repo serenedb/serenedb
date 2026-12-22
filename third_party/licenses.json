@@ -28,20 +28,6 @@
       "paths": ["third_party/parquet"]
     },
     {
-      "name": "Azure SDK for C++",
-      "url": "https://github.com/Azure/azure-sdk-for-cpp",
-      "license": "MIT",
-      "files": [
-        "third_party/azure-sdk-for-cpp/LICENSE.txt",
-        "third_party/azure-sdk-for-cpp/sdk/core/azure-core/NOTICE.txt",
-        "third_party/azure-sdk-for-cpp/sdk/identity/azure-identity/NOTICE.txt",
-        "third_party/azure-sdk-for-cpp/sdk/storage/azure-storage-blobs/NOTICE.txt",
-        "third_party/azure-sdk-for-cpp/sdk/storage/azure-storage-common/NOTICE.txt",
-        "third_party/azure-sdk-for-cpp/sdk/storage/azure-storage-files-datalake/NOTICE.txt"
-      ],
-      "paths": ["third_party/azure-cmake", "third_party/azure-sdk-for-cpp"]
-    },
-    {
       "name": "Boost",
       "url": "https://www.boost.org",
       "license": "BSL-1.0",
@@ -54,20 +40,6 @@
       "license": "MIT",
       "files": ["third_party/brotli/LICENSE"],
       "paths": ["third_party/brotli"]
-    },
-    {
-      "name": "CityHash",
-      "url": "https://github.com/google/cityhash",
-      "license": "MIT",
-      "files": ["third_party/clickhouse-cpp/clickhouse/cityhash/COPYING"],
-      "paths": ["third_party/clickhouse-cpp/clickhouse/cityhash"]
-    },
-    {
-      "name": "clickhouse-cpp",
-      "url": "https://github.com/ClickHouse/clickhouse-cpp",
-      "license": "Apache-2.0",
-      "files": ["third_party/clickhouse-cpp/LICENSE"],
-      "paths": ["third_party/clickhouse-cpp"]
     },
     {
       "name": "cmark-gfm",
@@ -89,13 +61,6 @@
       "license": "Apache-2.0 OR MIT",
       "files": ["third_party/croaring/LICENSE"],
       "paths": ["third_party/croaring"]
-    },
-    {
-      "name": "curl",
-      "url": "https://curl.se",
-      "license": "curl",
-      "files": ["third_party/curl/COPYING"],
-      "paths": ["third_party/curl"]
     },
     {
       "name": "database-connector",
@@ -268,8 +233,8 @@
       "name": "duckdb-azure",
       "url": "https://github.com/duckdb/duckdb-azure",
       "license": "MIT",
-      "files": ["iresearch/azure/LICENSE"],
-      "paths": ["iresearch/azure"]
+      "files": ["iresearch/httpfs/azure/LICENSE"],
+      "paths": ["iresearch/httpfs/azure"]
     },
     {
       "name": "duckdb-httpfs",
@@ -321,13 +286,6 @@
       "paths": ["iresearch/spatial"]
     },
     {
-      "name": "Faiss",
-      "url": "https://github.com/facebookresearch/faiss",
-      "license": "MIT",
-      "files": ["third_party/faiss/LICENSE"],
-      "paths": ["third_party/faiss"]
-    },
-    {
       "name": "fast_float",
       "url": "https://github.com/fastfloat/fast_float",
       "license": "Apache-2.0 OR BSL-1.0 OR MIT",
@@ -337,20 +295,6 @@
         "third_party/fast_float/LICENSE-MIT"
       ],
       "paths": ["third_party/fast_float"]
-    },
-    {
-      "name": "FastPFor",
-      "url": "https://github.com/lemire/FastPFor",
-      "license": "Apache-2.0",
-      "files": ["third_party/fastpforlib/LICENSE"],
-      "paths": ["third_party/fastpforlib"]
-    },
-    {
-      "name": "fastText",
-      "url": "https://github.com/facebookresearch/fastText",
-      "license": "MIT",
-      "files": ["third_party/fastText/LICENSE"],
-      "paths": ["third_party/fastText"]
     },
     {
       "name": "fmt",
@@ -363,8 +307,7 @@
       "name": "FSST",
       "url": "https://github.com/cwida/fsst",
       "license": "MIT",
-      "files": ["third_party/fsst/LICENSE"],
-      "paths": ["third_party/fsst"]
+      "files": ["iresearch/utils/LICENSE.fsst"]
     },
     {
       "name": "GeographicLib",
@@ -411,13 +354,6 @@
       "files": ["iresearch/LICENSE"]
     },
     {
-      "name": "Jaro-Winkler",
-      "url": "https://github.com/maxbachmann/jarowinkler-cpp",
-      "license": "MIT",
-      "files": ["third_party/jaro_winkler/LICENSE"],
-      "paths": ["third_party/jaro_winkler"]
-    },
-    {
       "name": "jemalloc",
       "url": "https://jemalloc.net",
       "license": "BSD-2-Clause",
@@ -432,13 +368,6 @@
       "paths": ["third_party/OpenBLAS/lapack-netlib"]
     },
     {
-      "name": "libpq",
-      "url": "https://www.postgresql.org",
-      "license": "PostgreSQL",
-      "files": ["third_party/postgres/COPYRIGHT"],
-      "paths": ["third_party/libpq-cmake", "third_party/postgres"]
-    },
-    {
       "name": "libxml2",
       "url": "https://gitlab.gnome.org/GNOME/libxml2",
       "license": "MIT",
@@ -449,8 +378,8 @@
       "name": "linenoise",
       "url": "https://github.com/antirez/linenoise",
       "license": "BSD-2-Clause",
-      "files": ["iresearch/shell/linenoise/LICENSE"],
-      "paths": ["iresearch/shell/linenoise"]
+      "files": ["third_party/linenoise/LICENSE"],
+      "paths": ["third_party/linenoise"]
     },
     {
       "name": "llhttp",
@@ -481,13 +410,6 @@
       "paths": ["third_party/magic_enum"]
     },
     {
-      "name": "Mbed TLS",
-      "url": "https://www.trustedfirmware.org/projects/mbed-tls",
-      "license": "Apache-2.0 OR GPL-2.0-or-later",
-      "files": ["third_party/mbedtls/LICENSE"],
-      "paths": ["third_party/mbedtls"]
-    },
-    {
       "name": "OpenBLAS",
       "url": "https://www.openblas.net",
       "license": "BSD-3-Clause",
@@ -502,18 +424,18 @@
       "paths": ["third_party/openssl", "third_party/openssl-cmake"]
     },
     {
-      "name": "PCG",
-      "url": "https://www.pcg-random.org",
-      "license": "MIT",
-      "files": ["third_party/pcg/LICENSE"],
-      "paths": ["third_party/pcg"]
-    },
-    {
       "name": "pdqsort",
       "url": "https://github.com/orlp/pdqsort",
       "license": "Zlib",
       "files": ["third_party/pdqsort/LICENSE"],
       "paths": ["third_party/pdqsort"]
+    },
+    {
+      "name": "PostgreSQL",
+      "url": "https://www.postgresql.org",
+      "license": "PostgreSQL",
+      "files": ["resources/licenses/postgresql/COPYRIGHT"],
+      "paths": ["third_party/postgres-cmake"]
     },
     {
       "name": "RE2",
@@ -534,13 +456,6 @@
       "url": "https://github.com/serenedb/serenedb",
       "license": "Apache-2.0",
       "files": ["LICENSE", "NOTICE.md"]
-    },
-    {
-      "name": "shapelib",
-      "url": "https://github.com/OSGeo/shapelib",
-      "license": "MIT",
-      "files": ["third_party/shapelib/LICENSE-MIT"],
-      "paths": ["third_party/shapelib"]
     },
     {
       "name": "simdjson",
@@ -564,13 +479,6 @@
       "paths": ["third_party/ska_sort"]
     },
     {
-      "name": "skiplist",
-      "url": "https://github.com/paulross/skiplist",
-      "license": "MIT",
-      "files": ["third_party/skiplist/LICENSE"],
-      "paths": ["third_party/skiplist"]
-    },
-    {
       "name": "Snappy",
       "url": "https://github.com/google/snappy",
       "license": "BSD-3-Clause",
@@ -585,13 +493,6 @@
       "paths": ["third_party/libstemmer_c", "third_party/libstemmer_c-cmake"]
     },
     {
-      "name": "StringZilla",
-      "url": "https://github.com/ashvardanian/StringZilla",
-      "license": "Apache-2.0",
-      "files": ["third_party/stringzilla/LICENSE"],
-      "paths": ["third_party/stringzilla"]
-    },
-    {
       "name": "t-digest",
       "url": "https://github.com/duckdb/duckdb/tree/main/third_party/tdigest",
       "license": "Apache-2.0",
@@ -599,32 +500,18 @@
       "paths": ["third_party/tdigest"]
     },
     {
-      "name": "TCMalloc",
-      "url": "https://github.com/google/tcmalloc",
-      "license": "Apache-2.0",
-      "files": ["third_party/tcmalloc/LICENSE"],
-      "paths": ["third_party/tcmalloc"]
-    },
-    {
       "name": "TPC-DS dsdgen",
       "url": "https://www.tpc.org/tpcds",
       "license": "LicenseRef-TPC-EULA",
-      "files": ["resources/licenses/tpcds/LICENSE"],
-      "paths": ["iresearch/tpcds/dsdgen"]
+      "files": ["third_party/dbgen/LICENSE"],
+      "paths": ["third_party/dsdgen"]
     },
     {
       "name": "TPC-H dbgen",
       "url": "https://www.tpc.org/tpch",
       "license": "LicenseRef-TPC-EULA",
-      "files": ["iresearch/tpch/dbgen/LICENSE"],
-      "paths": ["iresearch/tpch/dbgen"]
-    },
-    {
-      "name": "utf8proc",
-      "url": "https://github.com/JuliaStrings/utf8proc",
-      "license": "MIT AND Unicode-DFS-2015",
-      "files": ["third_party/utf8proc/LICENSE"],
-      "paths": ["third_party/utf8proc"]
+      "files": ["third_party/dbgen/LICENSE"],
+      "paths": ["third_party/dbgen"]
     },
     {
       "name": "vergesort",

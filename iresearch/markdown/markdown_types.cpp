@@ -138,18 +138,18 @@ static BoundCastInfo BindDefaultMdBlockCast(BindCastInput &input, const LogicalT
 // Registration
 //===--------------------------------------------------------------------===//
 
-void MarkdownTypes::Register(ExtensionLoader &loader) {
+void MarkdownTypes::Register(BuiltinFunctions &loader) {
 	// Get the Markdown type
 	const auto markdown_type = MarkdownType();
 
 	// Register the Markdown type alias in the catalog
-	loader.RegisterType("markdown", markdown_type);
-	loader.RegisterType("md", markdown_type);
+	loader.AddType("markdown", markdown_type);
+	loader.AddType("md", markdown_type);
 
 	// Register Markdown<->VARCHAR cast functions (isomorphic - raw markdown)
-	loader.RegisterCastFunction(LogicalType(LogicalTypeId::VARCHAR), markdown_type, DefaultCasts::ReinterpretCast,
+	loader.AddCastFunction(LogicalType(LogicalTypeId::VARCHAR), markdown_type, DefaultCasts::ReinterpretCast,
 	                            0); // Implicit cast cost 0
-	loader.RegisterCastFunction(markdown_type, LogicalType(LogicalTypeId::VARCHAR), DefaultCasts::ReinterpretCast,
+	loader.AddCastFunction(markdown_type, LogicalType(LogicalTypeId::VARCHAR), DefaultCasts::ReinterpretCast,
 	                            0); // Implicit cast cost 0
 
 	// Note: md_block type is owned by md_block_utils extension
@@ -158,7 +158,7 @@ void MarkdownTypes::Register(ExtensionLoader &loader) {
 	// Register LIST(md_block shape) -> markdown cast
 	const auto md_block_type = MdBlockType();
 	const auto md_block_list_type = LogicalType::LIST(md_block_type);
-	loader.RegisterCastFunction(md_block_list_type, markdown_type, MdBlockListToMarkdownCast, 1);
+	loader.AddCastFunction(md_block_list_type, markdown_type, MdBlockListToMarkdownCast, 1);
 
 	// Accept the 6.4 widened shape wherever a md_block is taken. Both registrations
 	// are needed and neither is reached through the other by the implicit-cost rule:
@@ -171,8 +171,8 @@ void MarkdownTypes::Register(ExtensionLoader &loader) {
 	// overloaded on its block argument -- each of the three takes exactly one
 	// signature -- which is the condition that makes a single cost safe.
 	const auto md_block_with_filename = MdBlockWithFilenameType();
-	loader.RegisterCastFunction(md_block_with_filename, md_block_type, BindDefaultMdBlockCast, 10);
-	loader.RegisterCastFunction(LogicalType::LIST(md_block_with_filename), md_block_list_type, BindDefaultMdBlockCast,
+	loader.AddCastFunction(md_block_with_filename, md_block_type, BindDefaultMdBlockCast, 10);
+	loader.AddCastFunction(LogicalType::LIST(md_block_with_filename), md_block_list_type, BindDefaultMdBlockCast,
 	                            10);
 }
 

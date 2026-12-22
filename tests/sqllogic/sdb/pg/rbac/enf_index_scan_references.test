@@ -94,16 +94,16 @@ RESET search_path;
 
 connection c_ved user=eisr_vedernikoff password=eisr_pw
 statement error
-PRAGMA table_info('eisr_hidden.eisr_tucked');
+DESCRIBE eisr_hidden.eisr_tucked;
 ----
 db error: ERROR: Table with name "eisr_hidden.eisr_tucked" does not exist because schema "eisr_hidden" does not exist.
 
 
 connection c_ved user=eisr_vedernikoff password=eisr_pw
-statement error
-SELECT column_name FROM pragma_show('eisr_hidden.eisr_tucked');
+query
+SELECT column_name FROM information_schema.columns WHERE table_schema = 'eisr_hidden' AND table_name = 'eisr_tucked';
 ----
-db error: ERROR: Table with name "eisr_hidden.eisr_tucked" does not exist because schema "eisr_hidden" does not exist.
+column_name
 
 
 statement ok
@@ -120,7 +120,7 @@ a
 
 connection c_ved user=eisr_vedernikoff password=eisr_pw
 query
-SELECT column_name FROM pragma_show('eisr_hidden.eisr_tucked');
+SELECT column_name FROM information_schema.columns WHERE table_schema = 'eisr_hidden' AND table_name = 'eisr_tucked';
 ----
 column_name
 a

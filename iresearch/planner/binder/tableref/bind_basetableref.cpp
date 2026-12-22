@@ -1,6 +1,8 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/function/replacement_scan.hpp"
+#include "iresearch/main/builtins.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
@@ -34,26 +36,7 @@ BoundStatement Binder::BindWithReplacementScan(ClientContext &context, BaseTable
 		return BoundStatement();
 	}
 	ReplacementScanInput input(ref.GetQualifiedName(), entry_retriever);
-	std::unique_ptr<TableRef> replacement_function;
-
-	// Connection-scoped replacement scans are consulted first
-	for (const auto &scan : context.config.replacement_scans) {
-		if (auto result = scan->function(context, input, scan->data.get())) {
-			replacement_function = std::move(result);
-			break;
-		}
-	}
-
-	// Then the database-wide ones, including the built-in file scans
-	if (!replacement_function) {
-		for (const auto &scan : DBConfig::GetConfig(context).replacement_scans) {
-			if (auto result = scan.function(context, input, scan.data.get())) {
-				replacement_function = std::move(result);
-				break;
-			}
-		}
-	}
-
+	auto replacement_function = ReplaceTableRef(context, input);
 	if (!replacement_function) {
 		return BoundStatement();
 	}
@@ -220,7 +203,7 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 			auto &fs = FileSystem::GetFileSystem(context);
 			if (!fs.IsDisabledForPath(full_path) && fs.FileExists(full_path)) {
 				throw BinderException(
-				    "No extension found that is capable of reading the file \"%s\"\n* If this file is a supported file "
+				    "No reader can read the file \"%s\"\n* If this file is a supported file "
 				    "format you can explicitly use the reader functions, such as read_csv, read_json or read_parquet",
 				    full_path);
 			}

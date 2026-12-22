@@ -140,15 +140,17 @@ bool LogicalOperator::HasSideEffects() const {
 	return false;
 }
 
-bool LogicalOperator::HasVolatileExpressions() const {
-	StackDepth::Check();
+bool LogicalOperator::HasOwnVolatileExpressions() const {
 	bool is_volatile = false;
 	LogicalOperatorVisitor::EnumerateExpressions(*this, [&](const std::unique_ptr<Expression> *expression) {
-		if ((*expression)->IsVolatile()) {
-			is_volatile = true;
-		}
+		is_volatile |= (*expression)->IsVolatile();
 	});
-	if (is_volatile) {
+	return is_volatile;
+}
+
+bool LogicalOperator::HasVolatileExpressions() const {
+	StackDepth::Check();
+	if (HasOwnVolatileExpressions()) {
 		return true;
 	}
 	for (auto &child : children) {

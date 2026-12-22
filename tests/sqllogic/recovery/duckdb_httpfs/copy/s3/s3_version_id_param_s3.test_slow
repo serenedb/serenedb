@@ -7,6 +7,9 @@ control substitution on
 # description: Test reading a specific S3 object version with the s3_version_id query parameter
 
 statement ok
+SET s3_enable_deprecated_url_parameters=true;
+
+statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
 
 statement ok

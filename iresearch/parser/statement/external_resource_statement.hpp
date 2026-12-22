@@ -28,6 +28,8 @@ public:
 	explicit ExternalResourceStatement(ExternalResourceOperation operation);
 
 	ExternalResourceOperation operation;
+	//! Whether `SHOW ALL` was used (include discovered resources, not just locally registered).
+	bool all = false;
 	//! The resource type ('<recipe>'): a string literal, so it is fixed at parse time. Set for CREATE and REGISTER.
 	std::string type;
 	//! The local name: the `AS <name>` alias for CREATE/REGISTER (optional), or the target for DESTROY.
@@ -36,8 +38,6 @@ public:
 	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> options;
 	//! The `FROM <value>` handle expression. Set for REGISTER.
 	std::unique_ptr<ParsedExpression> handle;
-	//! Whether `SHOW ALL` was used (include discovered resources, not just locally registered).
-	bool all = false;
 
 protected:
 	ExternalResourceStatement(const ExternalResourceStatement &other);

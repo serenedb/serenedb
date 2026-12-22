@@ -1,10 +1,14 @@
-mode skip https://github.com/serenedb/serenedb/issues/3084
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
 # description: Test ROWS_SCANNED metric.
+
+# serened's table scan counts the rows it returns, which the join's runtime filter cuts only in a perf
+# build (serenedb/serenedb#3164), so the joins run without that filter
+statement ok
+SET disabled_optimizers = 'join_filter_pushdown';
 
 statement ok
 PRAGMA enable_profiling = 'json';

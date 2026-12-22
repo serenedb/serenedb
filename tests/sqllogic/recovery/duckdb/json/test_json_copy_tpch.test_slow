@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 control comparemode duckdb
 
@@ -96,9 +95,10 @@ endloop
 statement ok
 rollback
 
+# serened's EXPORT DATABASE names a table's file <schema>_<table> (docs/reference/sql/statements/export-import-database.md)
 statement ok
 CREATE VIEW lineitem AS SELECT * FROM read_ndjson(
-	'${__TEST_DIR__}/export_json_test/lineitem.json',
+	'${__TEST_DIR__}/export_json_test/public_lineitem.json',
 	columns={
 		l_orderkey: 'INTEGER',
 		l_partkey: 'INTEGER',
@@ -119,9 +119,10 @@ CREATE VIEW lineitem AS SELECT * FROM read_ndjson(
 	}
 );
 
+# as above
 statement ok
 CREATE VIEW orders AS SELECT * FROM read_ndjson(
-	'${__TEST_DIR__}/export_json_test/orders.json',
+	'${__TEST_DIR__}/export_json_test/public_orders.json',
 	columns={
 	    o_orderkey: 'INTEGER',
 		o_custkey: 'INTEGER',
@@ -135,9 +136,10 @@ CREATE VIEW orders AS SELECT * FROM read_ndjson(
     }
 );
 
+# as above
 statement ok
 CREATE VIEW partsupp AS SELECT * FROM read_ndjson(
-	'${__TEST_DIR__}/export_json_test/partsupp.json',
+	'${__TEST_DIR__}/export_json_test/public_partsupp.json',
 	columns={
 		ps_partkey: 'INTEGER',
 		ps_suppkey: 'INTEGER',
@@ -147,9 +149,10 @@ CREATE VIEW partsupp AS SELECT * FROM read_ndjson(
 	}
 );
 
+# as above
 statement ok
 CREATE VIEW part AS SELECT * FROM read_ndjson(
-	'${__TEST_DIR__}/export_json_test/part.json',
+	'${__TEST_DIR__}/export_json_test/public_part.json',
 	columns={
 		p_partkey: 'INTEGER',
 		p_name: 'VARCHAR',
@@ -163,9 +166,10 @@ CREATE VIEW part AS SELECT * FROM read_ndjson(
 	}
 );
 
+# as above
 statement ok
 CREATE VIEW customer AS SELECT * FROM read_ndjson(
-	'${__TEST_DIR__}/export_json_test/customer.json',
+	'${__TEST_DIR__}/export_json_test/public_customer.json',
 	columns={
 		c_custkey: 'INTEGER',
 		c_name: 'VARCHAR',
@@ -178,9 +182,10 @@ CREATE VIEW customer AS SELECT * FROM read_ndjson(
 	}
 );
 
+# as above
 statement ok
 CREATE VIEW supplier AS SELECT * FROM read_ndjson(
-	'${__TEST_DIR__}/export_json_test/supplier.json',
+	'${__TEST_DIR__}/export_json_test/public_supplier.json',
 	columns={
 		s_suppkey: 'INTEGER',
 		s_name: 'VARCHAR',
@@ -192,9 +197,10 @@ CREATE VIEW supplier AS SELECT * FROM read_ndjson(
 	}
 );
 
+# as above
 statement ok
 CREATE VIEW nation AS SELECT * FROM read_ndjson(
-	'${__TEST_DIR__}/export_json_test/nation.json',
+	'${__TEST_DIR__}/export_json_test/public_nation.json',
 	columns={
 		n_nationkey: 'INTEGER',
 		n_name: 'VARCHAR',
@@ -203,9 +209,10 @@ CREATE VIEW nation AS SELECT * FROM read_ndjson(
 	}
 );
 
+# as above
 statement ok
 CREATE VIEW region AS SELECT * FROM read_ndjson(
-	'${__TEST_DIR__}/export_json_test/region.json',
+	'${__TEST_DIR__}/export_json_test/public_region.json',
 	columns={
 		r_regionkey: 'INTEGER',
 		r_name: 'VARCHAR',

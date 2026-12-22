@@ -28,5 +28,6 @@ int64_t WalReceiverTimeoutMillis();
 int64_t WalReceiverStatusIntervalMillis();
 int64_t WalRetrieveRetryIntervalMillis();
 uint32_t MaxSyncWorkersPerSubscription();
+uint32_t DefaultMaxLogicalReplicationWorkers();
 
 }  // namespace sdb::replication

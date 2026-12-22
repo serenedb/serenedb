@@ -53,6 +53,7 @@
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -132,6 +133,7 @@ class FrameSpans {
 
   void Sizes(std::vector<size_t>& sizes) const {
     sizes.clear();
+    irs::containers::ReserveMore(sizes, _spans.size());
     for (const auto& span : _spans) {
       sizes.push_back(span.raw);
     }
@@ -420,6 +422,7 @@ class CompressionState {
   uint64_t Written() const noexcept { return _out->bytes.Size(); }
 
   void CompressRest() {
+    irs::containers::ReserveMore(_frames, _spans.size() - _frames.size());
     for (auto i = _frames.size(); i < _spans.size(); ++i) {
       const auto raw = Slice(i);
       const auto at = Written();
@@ -963,12 +966,6 @@ struct Fetch {
     return decoded_total + inflater.Loaded();
   }
 
-  uint64_t ByteLength(const ColumnSegment&, const Header&, duckdb::data_ptr_t,
-                      PackedReader& lengths, uint32_t, const FrameMeta&,
-                      uint32_t entry) {
-    return lengths.At(entry);
-  }
-
   IRS_FORCE_INLINE void Emit(const ColumnSegment&, const Header& h,
                              duckdb::data_ptr_t base, PackedReader& lengths,
                              uint32_t lo, const FrameMeta& f, uint32_t entry,
@@ -1073,7 +1070,6 @@ struct Scan {
   static constexpr ByteCodec kCodec = Codec::kCodec;
   static constexpr bool kStoredSizes = true;
   static constexpr bool kPrefixedEntries = false;
-  static constexpr bool kChained = false;
   using Fetch = blob::Fetch<Codec>;
 
   template<typename Frames>
@@ -1115,6 +1111,17 @@ struct Scan {
     if (off != raw_len) [[unlikely]] {
       ThrowCorrupted("text", "entry lengths are inconsistent");
     }
+  }
+
+  template<typename Frames>
+  void Stream(Frames& s, uint32_t f, char* out, uint32_t* ends) {
+    InflateFrame(s.header, s.base, s.frames[f], f, out);
+    uint32_t end = 0;
+    FrameEntries(s, f, out,
+                 [&](uint32_t k, duckdb::string_t value) IRS_FORCE_INLINE {
+                   end += static_cast<uint32_t>(value.GetSize());
+                   ends[k] = end;
+                 });
   }
 
   template<typename Frames>

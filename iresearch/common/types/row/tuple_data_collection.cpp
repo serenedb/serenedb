@@ -7,11 +7,13 @@
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
 
 #include "iresearch/common/printer.hpp"
+#include "iresearch/common/reference_map.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/row/tuple_data_allocator.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/parallel/parallel_destroy_task.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/dispatch.hpp"
 
 #include <absl/algorithm/container.h>
@@ -113,6 +115,24 @@ idx_t TupleDataCollection::ChunkCount() const {
 
 idx_t TupleDataCollection::SizeInBytes() const {
 	return data_size + stl_allocator->AllocationSize();
+}
+
+idx_t TupleDataCollection::GetBlockAllocationSize() const {
+	if (segments.empty() || (segments.size() == 1 && segments[0] && segments[0]->allocator == allocator)) {
+		return allocator->GetBlockAllocationSize();
+	}
+	reference_set_t<TupleDataAllocator> allocators;
+	allocators.insert(*allocator);
+	for (const auto &segment : segments) {
+		if (segment) {
+			allocators.insert(*segment->allocator);
+		}
+	}
+	idx_t result = 0;
+	for (auto &entry : allocators) {
+		result += entry.get().GetBlockAllocationSize();
+	}
+	return result;
 }
 
 void TupleDataCollection::Unpin() {
@@ -562,7 +582,7 @@ void TupleDataCollection::Combine(TupleDataCollection &other) {
 	if (this->layout.GetTypes() != other.GetLayout().GetTypes()) {
 		throw InternalException("Attempting to combine TupleDataCollection with mismatching types");
 	}
-	this->segments.reserve(this->segments.size() + other.segments.size());
+	irs::containers::ReserveMore(this->segments, other.segments.size());
 	for (auto &other_seg : other.segments) {
 		AddSegment(std::move(other_seg));
 	}
@@ -702,6 +722,23 @@ bool TupleDataCollection::Scan(TupleDataScanState &state, DataChunk &result) {
 	}
 	ScanAtIndex(state.pin_state, state.chunk_state, state.chunk_state.column_ids, segment_index, chunk_index, result);
 	return true;
+}
+
+idx_t TupleDataCollection::NextChunk(TupleDataScanState &state) {
+	const auto segment_index_before = state.segment_index;
+	idx_t segment_index;
+	idx_t chunk_index;
+	const auto found = NextScanIndex(state, segment_index, chunk_index);
+	if (segment_index_before < segments.size() && (!found || segment_index != segment_index_before)) {
+		FinalizePinState(state.pin_state, *segments[segment_index_before]);
+	}
+	return found ? segments[segment_index]->chunks[chunk_index]->count : 0;
+}
+
+void TupleDataCollection::LocateRows(TupleDataScanState &state) {
+	D_ASSERT(state.chunk_index != 0);
+	auto &segment = *segments[state.segment_index];
+	segment.allocator->InitializeChunkState(segment, state.pin_state, state.chunk_state, state.chunk_index - 1, false);
 }
 
 bool TupleDataCollection::Scan(TupleDataParallelScanState &gstate, TupleDataLocalScanState &lstate, DataChunk &result) {

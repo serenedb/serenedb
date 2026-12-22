@@ -1,6 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/split_text_icu
+    - /docs/sql/statements/create_text_search_dictionary/icu_text
 title: "split_text_icu"
 description: "Split text into words or sentences with ICU locale rules. Handles Chinese, Japanese and Thai, which do not put spaces between words."
 split: headings

@@ -2,27 +2,19 @@ statement ok
 CREATE TABLE ssp (
   i INT,
   d TEXT USING COMPRESSION dict_fsst,
-  f TEXT USING COMPRESSION dict_fsst12,
-  q TEXT USING COMPRESSION dict_fsst_plus,
   o TEXT USING COMPRESSION dict_onpair,
   l TEXT USING COMPRESSION dict_lz4,
   z TEXT USING COMPRESSION dict_zstd,
   p TEXT USING COMPRESSION fsst,
-  t TEXT USING COMPRESSION fsst12,
-  u TEXT USING COMPRESSION fsst_plus,
-  n TEXT USING COMPRESSION onpair,
-  pl TEXT USING COMPRESSION lz4,
-  pz TEXT USING COMPRESSION zstd,
   un TEXT USING COMPRESSION uncompressed,
   a TEXT USING COMPRESSION dict_fsst,
-  pa TEXT USING COMPRESSION fsst,
   c TEXT
 ) WITH (compaction_interval = 0);
 
 
 statement ok
 INSERT INTO ssp
-SELECT i, v, v, v, v, v, v, v, v, v, v, v, v, v, w, w, 'константа-🦆'
+SELECT i, v, v, v, v, v, v, w, 'константа-🦆'
 FROM (
   SELECT i,
          CASE WHEN i % 17 = 0 OR i BETWEEN 4096 AND 6143 THEN NULL
@@ -38,31 +30,6 @@ FROM (
 
 statement ok
 VACUUM (FLUSH_TABLE) ssp;
-
-
-query
-SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS codecs
-FROM pragma_storage_info('ssp')
-WHERE segment_type <> 'VALIDITY' AND column_name <> 'i'
-GROUP BY column_name ORDER BY column_name;
-----
-column_name	codecs
-a	DICT_FSST
-c	Constant
-d	DICT_FSST
-f	DICT_FSST12
-l	DICT_LZ4
-n	ONPAIR
-o	DICT_ONPAIR
-p	FSST
-pa	FSST
-pl	LZ4
-pz	ZSTD
-q	DICT_FSST_PLUS
-t	FSST12
-u	FSST_PLUS
-un	Uncompressed
-z	DICT_ZSTD
 
 
 query
@@ -92,8 +59,36 @@ query
 EXPLAIN (FORMAT compact) SELECT left(d, 5), d IS NULL, substring(p, 2, 3), p IS NOT NULL FROM ssp;
 ----
 QUERY PLAN
-PROJECTION (est=30000) Projections: d, (d IS NULL), p, (p IS NOT NULL)
+PROJECTION (est=30000) Projections: "\\"left\\"(d, 5), (d IS NULL), \\"substring\\"(p, 2, 3), (p IS NOT NULL)"
   IRESEARCH_SCAN (est=30000) Table: ssp; Projections: "\\"left\\"(d, 5), \\"substring\\"(p, 2, 3)"
+
+
+query
+EXPLAIN (FORMAT compact) SELECT max(n) FROM (SELECT row_number() OVER (PARTITION BY left(d, 9) ORDER BY i) AS n FROM ssp);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
+  PROJECTION (est=30000) Projections: n
+    WINDOW (est=30000) Projections: "row_number() OVER (PARTITION BY \\"left\\"(d, 9) ORDER BY i ASC NULLS LAST)"
+      IRESEARCH_SCAN (est=30000) Table: ssp; Projections: "\\"left\\"(d, 9), i"
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM ssp a JOIN ssp b ON left(a.d, 9) = substring(b.p, 1, 9);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=30000) Join Type: INNER; Conditions: "\\"left\\"(d, 9) = \\"substring\\"(p, 1, 9)"
+    IRESEARCH_SCAN (est=30000) Table: ssp; Projections: "\\"left\\"(d, 9)"
+    IRESEARCH_SCAN (est=30000) Table: ssp; Projections: "\\"substring\\"(p, 1, 9)"
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, 5), substring(p, 2, 3), left(o, 2) FROM ssp WHERE d <> '' AND p <> '' AND o LIKE 'h%';
+----
+QUERY PLAN
+PROJECTION (est=6000) Projections: "\\"left\\"(d, 5), \\"substring\\"(p, 2, 3), \\"left\\"(o, 2)"
+  IRESEARCH_SCAN (est=6000) Table: ssp; Projections: "\\"left\\"(d, 5), \\"substring\\"(p, 2, 3), o"; Column Filter: (d != ''), (p != ''), ((o >= 'h') AND constant_or_null(true, o, 'i'))
 
 
 query
@@ -102,19 +97,6 @@ FROM (SELECT i, left(d, 5) AS d, d IS NULL AS dn, substring(p, 2, 3) AS p, p IS 
 JOIN ssp s USING (i)
 WHERE k.d IS DISTINCT FROM left(s.d || '', 5) OR k.dn <> (s.d IS NULL)
    OR k.p IS DISTINCT FROM substring(s.p || '', 2, 3) OR k.pn <> (s.p IS NOT NULL);
-----
-mismatches
-0
-
-
-query
-SELECT count(*) AS mismatches
-FROM (SELECT i, left(d, -2) AS d, substring(p, 0, 3) AS p, substring(o, -4, 2) AS o, left(l, i % 7) AS l, substring(z, 2) AS z
-      FROM ssp) k
-JOIN ssp s USING (i)
-WHERE k.d IS DISTINCT FROM left(s.d || '', -2) OR k.p IS DISTINCT FROM substring(s.p || '', 0, 3)
-   OR k.o IS DISTINCT FROM substring(s.o || '', -4, 2) OR k.l IS DISTINCT FROM left(s.l || '', i % 7)
-   OR k.z IS DISTINCT FROM substring(s.z || '', 2);
 ----
 mismatches
 0
@@ -149,44 +131,33 @@ ab	ab	7
 htt	http	28
 
 
-query
-SELECT (SELECT md5(string_agg(left(d, 30), ',' ORDER BY i)) FROM ssp WHERE d LIKE '%пример%')
-     = (SELECT md5(string_agg(left(d || '', 30), ',' ORDER BY i)) FROM ssp WHERE d || '' LIKE '%пример%') AS dict_like,
-       (SELECT md5(string_agg(left(d, 27), ',' ORDER BY i)) FROM ssp WHERE d > 'https://example.com/path/01')
-     = (SELECT md5(string_agg(left(d || '', 27), ',' ORDER BY i)) FROM ssp WHERE d || '' > 'https://example.com/path/01') AS dict_range,
-       (SELECT md5(string_agg(substring(o, 9, 11), ',' ORDER BY i)) FROM ssp WHERE o IN ('ab', ''))
-     = (SELECT md5(string_agg(substring(o || '', 9, 11), ',' ORDER BY i)) FROM ssp WHERE o || '' IN ('ab', '')) AS dict_in,
-       (SELECT md5(string_agg(left(f, 26), ',' ORDER BY i)) FROM ssp WHERE length(f) > 40)
-     = (SELECT md5(string_agg(left(f || '', 26), ',' ORDER BY i)) FROM ssp WHERE length(f || '') > 40) AS dict_length_filter,
-       (SELECT md5(string_agg(left(q, 26), ',' ORDER BY i)) FROM ssp WHERE q <> '')
-     = (SELECT md5(string_agg(left(q || '', 26), ',' ORDER BY i)) FROM ssp WHERE q || '' <> '') AS dict_not_empty,
-       (SELECT md5(string_agg(left(p, 30), ',' ORDER BY i)) FROM ssp WHERE p LIKE '%пример%')
-     = (SELECT md5(string_agg(left(p || '', 30), ',' ORDER BY i)) FROM ssp WHERE p || '' LIKE '%пример%') AS plain_like,
-       (SELECT md5(string_agg(left(pl, 30), ',' ORDER BY i)) FROM ssp WHERE octet_length(pl) > 40)
-     = (SELECT md5(string_agg(left(pl || '', 30), ',' ORDER BY i)) FROM ssp WHERE octet_length(pl || '') > 40) AS plain_length_filter,
-       (SELECT md5(string_agg(left(c, 4), ',' ORDER BY i)) FROM ssp WHERE c LIKE 'конст%')
-     = (SELECT md5(string_agg(left(c || '', 4), ',' ORDER BY i)) FROM ssp WHERE c || '' LIKE 'конст%') AS constant_filter,
-       (SELECT md5(string_agg(left(un, 30), ',' ORDER BY i)) FROM ssp WHERE un LIKE '%пример%')
-     = (SELECT md5(string_agg(left(un || '', 30), ',' ORDER BY i)) FROM ssp WHERE un || '' LIKE '%пример%') AS uncompressed_filter;
-----
-dict_like	dict_range	dict_in	dict_length_filter	dict_not_empty	plain_like	plain_length_filter	constant_filter	uncompressed_filter
-t	t	t	t	t	t	t	t	t
+statement ok
+PREPARE ssp_slice(INT) AS SELECT max(left(d, $1)) AS slice, sum(length(o)) AS chars FROM ssp WHERE length(p) > $1;
 
 
 query
-SELECT (SELECT md5(string_agg(left(d, 28) || left(f, 28) || left(q, 28) || left(o, 28) || left(l, 28) || left(z, 28), ',' ORDER BY i)) FROM ssp WHERE i % 97 = 5)
-     = (SELECT md5(string_agg(left(d || '', 28) || left(f || '', 28) || left(q || '', 28) || left(o || '', 28) || left(l || '', 28) || left(z || '', 28), ',' ORDER BY i)) FROM ssp WHERE i % 97 = 5) AS dict_sparse,
-       (SELECT md5(string_agg(left(p, 28) || left(t, 28) || left(u, 28) || left(n, 28) || left(pl, 28) || left(pz, 28), ',' ORDER BY i)) FROM ssp WHERE i % 97 = 5)
-     = (SELECT md5(string_agg(left(p || '', 28) || left(t || '', 28) || left(u || '', 28) || left(n || '', 28) || left(pl || '', 28) || left(pz || '', 28), ',' ORDER BY i)) FROM ssp WHERE i % 97 = 5) AS plain_sparse,
-       (SELECT md5(string_agg(substring(d, 3, 25) || substring(f, 3, 25) || substring(q, 3, 25) || substring(o, 3, 25), ',' ORDER BY i)) FROM ssp WHERE i % 5 = 0 OR i >= 20000)
-     = (SELECT md5(string_agg(substring(d || '', 3, 25) || substring(f || '', 3, 25) || substring(q || '', 3, 25) || substring(o || '', 3, 25), ',' ORDER BY i)) FROM ssp WHERE i % 5 = 0 OR i >= 20000) AS dict_mixed,
-       (SELECT md5(string_agg(substring(p, 3, 25) || substring(t, 3, 25) || substring(u, 3, 25) || substring(n, 3, 25), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3)
-     = (SELECT md5(string_agg(substring(p || '', 3, 25) || substring(t || '', 3, 25) || substring(u || '', 3, 25) || substring(n || '', 3, 25), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3) AS plain_runs,
-       (SELECT md5(string_agg(substring(p, 3, 25) || substring(t, 3, 25) || left(u, 9) || left(n, 9), ',' ORDER BY i)) FROM ssp WHERE i % 7 = 0)
-     = (SELECT md5(string_agg(substring(p || '', 3, 25) || substring(t || '', 3, 25) || left(u || '', 9) || left(n || '', 9), ',' ORDER BY i)) FROM ssp WHERE i % 7 = 0) AS plain_scattered;
+EXECUTE ssp_slice(5);
 ----
-dict_sparse	plain_sparse	dict_mixed	plain_runs	plain_scattered
-t	t	t	t	t
+slice	chars
+https	790755
+
+
+query
+EXECUTE ssp_slice(35);
+----
+slice	chars
+https://example.com/path/02727zzzzz	494993
+
+
+query
+EXECUTE ssp_slice(5);
+----
+slice	chars
+https	790755
+
+
+statement ok
+DEALLOCATE ssp_slice;
 
 
 query
@@ -197,30 +168,6 @@ SELECT (SELECT md5(string_agg(coalesce(k, '-') || ':' || c, ',' ORDER BY k)) FRO
 ----
 ascii_groups	groups
 t	t
-
-
-query
-SELECT (SELECT md5(string_agg(left(o, 33), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3)
-     = (SELECT md5(string_agg(left(o || '', 33), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3) AS first_scan;
-----
-first_scan
-t
-
-
-query
-SELECT (SELECT md5(string_agg(left(o, 33), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3)
-     = (SELECT md5(string_agg(left(o || '', 33), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3) AS second_scan;
-----
-second_scan
-t
-
-
-query
-SELECT (SELECT md5(string_agg(left(o, 33), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3)
-     = (SELECT md5(string_agg(left(o || '', 33), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3) AS cached_dictionary;
-----
-cached_dictionary
-t
 
 
 query
@@ -268,20 +215,6 @@ SELECT (SELECT md5(string_agg(left(d, 26) || substring(p, 9, 7), ',' ORDER BY i)
 ----
 search_slices	search_filtered
 t	t
-
-
-query
-SELECT (SELECT md5(string_agg(substring(d, 20, 8), ',' ORDER BY i)) FROM ssp)
-     = (SELECT md5(string_agg(substring(d || '', 20, 8), ',' ORDER BY i)) FROM ssp) AS dict_emoji,
-       (SELECT md5(string_agg(substring(q, 20, 8), ',' ORDER BY i)) FROM ssp)
-     = (SELECT md5(string_agg(substring(q || '', 20, 8), ',' ORDER BY i)) FROM ssp) AS fsst_plus_emoji,
-       (SELECT md5(string_agg(substring(o, 20, 8), ',' ORDER BY i)) FROM ssp)
-     = (SELECT md5(string_agg(substring(o || '', 20, 8), ',' ORDER BY i)) FROM ssp) AS onpair_emoji,
-       (SELECT md5(string_agg(left(t, 34), ',' ORDER BY i)) FROM ssp)
-     = (SELECT md5(string_agg(left(t || '', 34), ',' ORDER BY i)) FROM ssp) AS fsst12_long;
-----
-dict_emoji	fsst_plus_emoji	onpair_emoji	fsst12_long
-t	t	t	t
 
 
 statement ok

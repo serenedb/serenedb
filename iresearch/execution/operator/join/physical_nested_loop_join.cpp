@@ -134,10 +134,12 @@ bool PhysicalNestedLoopJoin::IsSupported(const std::vector<JoinCondition> &condi
 	if (join_type == JoinType::MARK) {
 		return true;
 	}
+	idx_t comparison_count = 0;
 	for (auto &cond : conditions) {
 		if (!cond.IsComparison()) {
 			continue;
 		}
+		comparison_count++;
 		if (cond.GetLHS().GetReturnType().InternalType() == PhysicalType::STRUCT ||
 		    cond.GetLHS().GetReturnType().InternalType() == PhysicalType::LIST ||
 		    cond.GetLHS().GetReturnType().InternalType() == PhysicalType::ARRAY) {
@@ -149,15 +151,9 @@ bool PhysicalNestedLoopJoin::IsSupported(const std::vector<JoinCondition> &condi
 	// If there is an equality in the conditions, a hash join is planned
 	// with one condition, we can use mark join logic, otherwise we should use physical blockwise nl join
 	if (join_type == JoinType::SEMI || join_type == JoinType::ANTI) {
-		idx_t comparison_count = 0;
-		for (auto &cond : conditions) {
-			if (cond.IsComparison()) {
-				comparison_count++;
-			}
-		}
 		return comparison_count == 1;
 	}
-	return true;
+	return comparison_count > 0;
 }
 
 //===--------------------------------------------------------------------===//
@@ -180,10 +176,10 @@ public:
 	ColumnDataCollection right_condition_data;
 	//! Whether or not the RHS of the nested loop join has NULL values
 	std::atomic<bool> has_null;
-	//! A bool indicating for each tuple in the RHS if they found a match (only used in FULL OUTER JOIN)
-	OuterJoinMarker right_outer;
 	//! Should we not bother pushing down filters?
 	bool skip_filter_pushdown = false;
+	//! A bool indicating for each tuple in the RHS if they found a match (only used in FULL OUTER JOIN)
+	OuterJoinMarker right_outer;
 	//! The global filter states to push down (if any)
 	std::unique_ptr<JoinFilterGlobalState> global_filter_state;
 
@@ -310,7 +306,7 @@ SinkFinalizeType PhysicalNestedLoopJoin::Finalize(Pipeline &pipeline, Event &eve
                                                   OperatorSinkFinalizeInput &input) const {
 	auto &gsink = input.global_state.Cast<NestedLoopJoinGlobalState>();
 	if (filter_pushdown && !gsink.skip_filter_pushdown) {
-		(void)filter_pushdown->Finalize(context, *gsink.global_filter_state, *this);
+		filter_pushdown->Finalize(context, *gsink.global_filter_state, *this);
 	}
 
 	gsink.right_outer.Initialize(gsink.right_payload_data.Count());

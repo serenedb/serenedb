@@ -37,7 +37,7 @@ INSERT INTO early_release_t2 SELECT i, 'val_' || i::TEXT FROM generate_series(0,
 # with early connection release, pool connections from the first table's scan are returned
 # before the second table's scan begins, allowing it to also use pool connections
 statement ok
-SET pg_connection_limit=2
+SELECT * FROM postgres_configure_pool(catalog_name='s', max_connections=2)
 
 statement ok
 SET pg_pages_per_task=1

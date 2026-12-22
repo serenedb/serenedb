@@ -70,6 +70,17 @@ def test_the_sample_files_convert_to_the_expected_files(conv, tmp_path):
     assert json.loads((tmp_path / "converted.json").read_text()) == json.loads((CASES / "converted.json").read_text())
 
 
+def test_data_sizes_keeps_a_data_file_whose_name_looks_like_a_glob(conv, tmp_path):
+    csv = tmp_path / "data" / "csv"
+    csv.mkdir(parents=True)
+    (csv / "[avalon]_daily-avg.csv").write_text("a\tb\n")
+    (csv / "n_daily-avg.csv").write_text("x\n")
+    assert conv.data_sizes(tmp_path, ["data/csv/[avalon]_daily-avg.csv"]) == {
+        "data/csv/n_daily-avg.csv": 2, "data/csv/[avalon]_daily-avg.csv": 4}
+    assert conv.data_sizes(tmp_path, ["data/csv/*.csv"]) == {
+        "data/csv/n_daily-avg.csv": 2, "data/csv/[avalon]_daily-avg.csv": 4}
+
+
 def test_an_import_without_references_places_the_expected_files_and_manifest(conv, tmp_path):
     root = tmp_path / "root"
     assert conv.main(["import", "--duckdb", str(CASES / "duckdb"), "--duckdb-core", str(conv.DUCKDB_CORE), "--work", str(tmp_path / "work"),
@@ -329,6 +340,7 @@ def test_a_test_outside_test_sql_is_imported_under_its_directory(conv, tmp_path)
                                        ("function/list/lambdas/arrow/test_deprecated_lambda.test", "pg duck"),
                                        ("settings/deprecated_settings.test", "drop"),
                                        ("copy/parquet/parquet_debug_use_openssl.test", "drop"),
+                                       ("table_function/duckdb_dialects.test", "drop"),
                                        ("settings/integer_division_setting.test", "duck")])
 def test_duckdbs_tests_outside_test_sql_run_where_their_area_says(conv, rel, rule):
     assert conv.area_rule(rel)[1] == rule
@@ -484,6 +496,9 @@ def test_values_that_differ_are_not_the_same(conv, duck, ours):
 @pytest.mark.parametrize("duck, ours", [
     ("[1, 2, NULL]", "{1,2,NULL}"),
     ("[a b, '']", '{"a b",""}'),
+    ("[[1, 2], NULL, [], [a b]]", '{{1,2},NULL,{},{"a b"}}'),
+    ("[{a=1}]", '{{"(a,1)"}}'),
+    ("{'a': [1, 2]}", '("{1,2}")'),
     ("{'a': 1, 'b': x y}", '(1,"x y")'),
     ("true", "t"),
     ("-inf", "-Infinity"),
@@ -704,12 +719,28 @@ def test_an_extension_forks_tests_and_data_go_under_its_name(conv, tmp_path, mon
         "SELECT count(*) FROM '${TEST_RESOURCES}/duckdb_demo/data/csv/a.csv'"]
 
 
+def test_duckdbs_working_directory_alone_is_where_its_data_went(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nSET VARIABLE w = 'file:///' || ltrim('{WORKING_DIRECTORY}', '/')\n")
+    assert sql_of(conv, out) == ["SET VARIABLE w = 'file:///' || ltrim('${TEST_RESOURCES}/duckdb', '/')"]
+
+
 def test_a_write_to_duckdbs_data_goes_to_the_tests_directory(conv, tmp_path):
     out = convert_text(conv, tmp_path, "statement error\nCOPY t TO '{DATA_DIR}/csv/a.csv' (encoding 'utf-16')\n----\n"
                                        "not supported\n\nquery I\nSELECT count(*) FROM '{DATA_DIR}/csv/b.csv'\n----\n1\n")
     assert [o.sql for o in out.records if o.kind in ("statement", "query")] == [
         "COPY t TO '${__TEST_DIR__}/a.csv' (encoding 'utf-16')", "SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/csv/b.csv'"]
     assert out.data == {"data/csv/b.csv"}
+
+
+def test_a_session_that_sets_its_own_explain_format_keeps_it(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nSET explain_output_format = 'SERVER';\n\n"
+                                       "query II\nEXPLAIN SELECT 1\n----\nphysical_plan\t<REGEX>:.*PROJECTION.*\n")
+    assert [o.sql for o in out.records if "explain_output_format" in o.sql] == ["SET explain_output_format = 'SERVER';"]
+
+
+def test_a_copy_from_duckdbs_memory_database_copies_from_the_files_database(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nCOPY FROM DATABASE memory TO db1\n")
+    assert sql_of(conv, out) == ["COPY FROM DATABASE ${__DATABASE__} TO db1"]
 
 
 def test_each_session_that_checks_a_plan_gets_duckdbs_explain_columns(conv, tmp_path):
@@ -1543,3 +1574,20 @@ def test_relaxed_records_survive_a_reinstall_and_an_upstream_merge(conv, tmp_pat
     assert "# DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation\nstatement error\n" in merged
     assert "SELECT count(*) FROM t\n----\n1\n" in merged
     assert json.loads(record.read_text())["files"]["x/e.test"]["relaxed"] == manifest["files"]["x/e.test"]["relaxed"]
+
+
+def test_an_import_copies_a_data_link_as_a_link(conv, tmp_path):
+    duckdb = tmp_path / "duckdb"
+    (duckdb / "test" / "sql" / "x").mkdir(parents=True)
+    (duckdb / "data" / "csv").mkdir(parents=True)
+    (duckdb / "data" / "csv" / "a.csv").write_text("i\n1\n")
+    (duckdb / "data" / "csv" / "link.csv").symlink_to("a.csv")
+    (duckdb / "test" / "sql" / "x" / "link.test").write_text(
+        "query I\nSELECT count(*) FROM 'data/csv/a.csv'\n----\n1\n\n"
+        "query I\nSELECT count(*) FROM 'data/csv/link.csv'\n----\n1\n")
+    root = tmp_path / "root"
+    assert conv.main(["import", "--duckdb", str(duckdb), "--duckdb-core", str(conv.DUCKDB_CORE), "--work",
+                      str(tmp_path / "work"), "--root", str(root)]) == 0
+    data = root / "tests" / "resources" / "duckdb" / "data" / "csv"
+    assert (data / "a.csv").read_text() == "i\n1\n" and not (data / "a.csv").is_symlink()
+    assert (data / "link.csv").is_symlink() and str((data / "link.csv").readlink()) == "a.csv"

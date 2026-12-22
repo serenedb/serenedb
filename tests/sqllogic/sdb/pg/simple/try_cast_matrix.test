@@ -308,3 +308,114 @@ statement error
 SELECT s::UUID FROM try_cast_text_results;
 ----
 db error: ERROR: Could not convert string 'x' to UUID when casting from source column s
+
+
+statement ok
+CREATE TABLE try_cast_infinite (id INTEGER, ts TIMESTAMP);
+
+statement ok
+INSERT INTO try_cast_infinite VALUES (1, 'infinity'), (2, '-infinity'), (3, '2000-01-01 12:34:56');
+
+query
+SELECT id, TRY_CAST(ts AS TIME) AS t, TRY_CAST(ts AS TIME_NS) AS t_ns, TRY_CAST(ts AS TIMETZ) IS NULL AS tz_fails,
+       TRY_CAST(ts::TIMESTAMP_NS AS TIME) AS ns_t, TRY_CAST(ts::TIMESTAMP_NS AS TIME_NS) AS ns_t_ns,
+       TRY_CAST(ts::TIMESTAMP_NS AS TIMETZ) IS NULL AS ns_tz_fails,
+       TRY_CAST(ts::TIMESTAMP_MS AS TIME) AS ms_t, TRY_CAST(ts::TIMESTAMP_S AS TIME) AS s_t
+FROM try_cast_infinite ORDER BY id;
+----
+id	t	t_ns	tz_fails	ns_t	ns_t_ns	ns_tz_fails	ms_t	s_t
+1	NULL	NULL	t	NULL	NULL	t	NULL	NULL
+2	NULL	NULL	t	NULL	NULL	t	NULL	NULL
+3	12:34:56	12:34:56	f	12:34:56	12:34:56	f	12:34:56	12:34:56
+
+statement error
+SELECT ts::TIME FROM try_cast_infinite;
+----
+db error: ERROR: Can't get TIME of infinite TIMESTAMP when casting from source column ts
+
+
+statement error
+SELECT ts::TIMESTAMP_NS::TIME_NS FROM try_cast_infinite;
+----
+db error: ERROR: Can't get TIME_NS of infinite TIMESTAMP
+
+
+query
+SELECT id, TRY_CAST(ts::TIMESTAMP_MS AS TIME_NS) AS ms_t_ns, TRY_CAST(ts::TIMESTAMP_MS AS TIMETZ) IS NULL AS ms_tz_fails,
+       TRY_CAST(ts::TIMESTAMP_S AS TIME_NS) AS s_t_ns, TRY_CAST(ts::TIMESTAMP_S AS TIMETZ) IS NULL AS s_tz_fails
+FROM try_cast_infinite ORDER BY id;
+----
+id	ms_t_ns	ms_tz_fails	s_t_ns	s_tz_fails
+1	NULL	t	NULL	t
+2	NULL	t	NULL	t
+3	12:34:56	f	12:34:56	f
+
+statement error
+SELECT ts::TIMESTAMP_MS::TIME_NS FROM try_cast_infinite;
+----
+db error: ERROR: Can't get TIME_NS of infinite TIMESTAMP
+
+
+statement error
+SELECT ts::TIMESTAMP_MS::TIMETZ FROM try_cast_infinite;
+----
+db error: ERROR: Can't get TIME of infinite TIMESTAMP
+
+
+statement error
+SELECT ts::TIMESTAMP_S::TIME_NS FROM try_cast_infinite;
+----
+db error: ERROR: Can't get TIME_NS of infinite TIMESTAMP
+
+
+statement error
+SELECT ts::TIMESTAMP_S::TIMETZ FROM try_cast_infinite;
+----
+db error: ERROR: Can't get TIME of infinite TIMESTAMP
+
+
+query
+SELECT id, ts::TIMESTAMP_MS::DATE AS ms_d, ts::TIMESTAMP_S::DATE AS s_d, TRY_CAST(ts::TIMESTAMP_MS AS DATE) AS try_ms_d,
+       TRY_CAST(ts::TIMESTAMP_S AS DATE) AS try_s_d
+FROM try_cast_infinite ORDER BY id;
+----
+id	ms_d	s_d	try_ms_d	try_s_d
+1	infinity	infinity	infinity	infinity
+2	-infinity	-infinity	-infinity	-infinity
+3	2000-01-01	2000-01-01	2000-01-01	2000-01-01
+
+query
+SELECT ts, ts::TIMESTAMP_MS::DATE AS ms_d, ts::TIMESTAMP_S::DATE AS s_d
+FROM (VALUES (TIMESTAMP '1969-12-31 23:59:58'), (TIMESTAMP '1970-01-01 00:00:00'), (TIMESTAMP '0001-01-01 00:00:00'),
+             (TIMESTAMP '294247-01-10 04:00:54'), (NULL)) v(ts)
+ORDER BY ts;
+----
+ts	ms_d	s_d
+0001-01-01 00:00:00	0001-01-01	0001-01-01
+1969-12-31 23:59:58	1969-12-31	1969-12-31
+1970-01-01 00:00:00	1970-01-01	1970-01-01
+294247-01-10 04:00:54	294247-01-10	294247-01-10
+NULL	NULL	NULL
+
+statement ok
+CREATE TABLE try_cast_bits AS
+SELECT * FROM (VALUES (1, repeat('1', 72)::BIT), (2, repeat('0', 80)::BIT), (3, '101'::BIT)) t(id, b);
+
+query
+SELECT id, TRY_CAST(b AS UINTEGER) AS u32, TRY_CAST(b AS UBIGINT) AS u64 FROM try_cast_bits ORDER BY id;
+----
+id	u32	u64
+1	NULL	NULL
+2	NULL	NULL
+3	5	5
+
+statement error
+SELECT b::UINTEGER FROM try_cast_bits;
+----
+db error: ERROR: Bitstring doesn't fit inside of UINT32 when casting from source column b
+
+
+statement error
+SELECT b::UBIGINT FROM try_cast_bits;
+----
+db error: ERROR: Bitstring doesn't fit inside of UINT64 when casting from source column b

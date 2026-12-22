@@ -78,7 +78,9 @@ What lives in a server's catalog or session needs a server: the `pg_catalog` and
 
 ## Safe mode
 
-`--safe`, or `.safe_mode` inside a session, turns off everything that reaches outside the engine: file and network access from SQL (reading and writing files, `COPY`, remote URLs), the dot commands `.shell`, `.system`, `.read`, `.import`, `.output`, `.once`, `.cd` and `.log`, and the backslash commands `\i`, `\o`, `\g` with a file and `\copy`. It also locks the configuration for the rest of the session. The built-in documentation keeps working, since it is part of the binary, so `serenedb shell --safe -c ".docs <topic>"` gives a script or an agent the docs and nothing else.
+`--safe`, or `.safe_mode` inside a session, turns off everything that reaches outside the engine: file and network access from SQL (reading and writing files, `COPY`, remote URLs), the dot commands `.shell`, `.system`, `.edit`, `.read`, `.import`, `.output`, `.once`, `.cd` and `.log`, `!` commands, and the backslash commands `\e`, `\i`, `\o`, `\g` with a file and `\copy`. It also locks the configuration for the rest of the session. The built-in documentation keeps working, since it is part of the binary, so `serenedb shell --safe -c ".docs <topic>"` gives a script or an agent the docs and nothing else.
+
+Safe mode prints results directly to the terminal, even if a pager was enabled earlier or set through `SDB_PAGER` or `PAGER`. The shell refuses `.pager <command>` in safe mode.
 
 To let a session read and write a few locations only, allow them first and switch safe mode on afterwards:
 
@@ -109,7 +111,7 @@ serenedb shell -c "CREATE TABLE t (i INTEGER); INSERT INTO t VALUES (1), (2); SE
 
 ## Output modes
 
-The default output is DuckDB's `duckbox` table. `.mode MODE` or a `--MODE` flag switches to another DuckDB mode (`box`, `csv`, `json`, `markdown`, `line`, …):
+The default output is the `duckbox` table. `.mode MODE` or a `--MODE` flag switches to another shell mode (`box`, `csv`, `json`, `markdown`, `line`, …):
 
 ```sh
 serenedb shell --markdown -c "SELECT 1 AS a, 2 AS b;"
@@ -138,7 +140,7 @@ EOF
 (1 row)
 ```
 
-In the DuckDB modes, the psql switches pick the closest DuckDB mode: `-x` and `\x` the `line` mode, `-t` and `\t` the `list` mode without column names, `--csv` and `\pset format csv` the `csv` mode. `-A` switches to psql's unaligned output and `\a` to psql's aligned output.
+In the shell modes, the psql switches pick the closest shell mode: `-x` and `\x` the `line` mode, `-t` and `\t` the `list` mode without column names, `--csv` and `\pset format csv` the `csv` mode. `-A` switches to psql's unaligned output and `\a` to psql's aligned output.
 
 ## Formatting SQL
 
@@ -343,6 +345,8 @@ Every command is also an object of kind `command` in the
 [object catalog](../sql/functions/docs.md#the-object-catalog), so `.docs .timer` shows
 one and `.docs --kind command` lists them all.
 
+`.shell` and `.system` hand the rest of the line to the system shell as typed, with its quotes, variables, pipes and redirects. `!` at the start of a line is short for them, as in `!ls *.csv | head`. When the command fails, its exit code is printed.
+
 | Command | Arguments | Description |
 | :--- | :--- | :--- |
 | `.about` | | Show information about SereneDB. |
@@ -394,11 +398,11 @@ one and `.docs --kind command` lists them all.
 | `.safe_mode` | | Enable [safe mode](#safe-mode) for the rest of the session. |
 | `.schema` | `?PATTERN?` | Show the `CREATE` statements matching `PATTERN`. |
 | `.separator` | `COL ?ROW?` | Change the column and row separators. |
-| `.shell` | `CMD ARGS...` | Run `CMD ARGS...` in a system shell. |
+| `.shell` | `CMD ARGS...` | Run `CMD ARGS...` in a system shell, the same as `!CMD ARGS...`. |
 | `.show` | | Show the current values of the shell settings. |
 | `.singleline` | | Render in single-line mode. |
 | `.startup_text` | `none\|version\|all` | Choose the text shown at start-up. Set it as the first line of `~/.sdbrc`. |
-| `.system` | `CMD ARGS...` | Run `CMD ARGS...` in a system shell. |
+| `.system` | `CMD ARGS...` | Run `CMD ARGS...` in a system shell, the same as `!CMD ARGS...`. |
 | `.tables` | `?TABLE?` | List the tables whose names match the `LIKE` pattern `TABLE`. |
 | `.thousand_sep` | `SEP` | Set the thousands separator used to render numbers in `duckbox` mode. |
 | `.timer` | `on\|off` | Turn the SQL timer on or off. |

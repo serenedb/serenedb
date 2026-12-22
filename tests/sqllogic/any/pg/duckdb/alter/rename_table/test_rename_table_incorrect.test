@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 # description: Test RENAME TABLE: table does not exist and rename to an already existing table
 
 statement ok
@@ -8,10 +7,11 @@ statement ok
 CREATE TABLE tbl2(i INTEGER)
 
 # Renaming a non existing table
+# serened words this error as DuckDB does
 statement error
 ALTER TABLE non_table RENAME TO tbl
 ----
-db error: ERROR: relation "non_table" does not exist
+<REGEX>:.*(relation "non_table" does not exist|Table with name non_table does not exist!).*
 
 
 # rename to an already existing table

@@ -4,7 +4,7 @@
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast_rules.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/icu/icu-casts.hpp"
 #include "iresearch/icu/icu-datefunc.hpp"
@@ -284,7 +284,7 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
 		casts.RegisterCastFunction(source, target, BindCastFromNaive, implicit_cost);
 	}
 
-	static void AddCasts(ExtensionLoader &loader) {
+	static void AddCasts(BuiltinFunctions &loader) {
 		auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
 		auto &casts = config.GetCastFunctions();
 
@@ -494,7 +494,7 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 		casts.RegisterCastFunction(source, target, BindCastToNaive, implicit_cost);
 	}
 
-	static void AddCasts(ExtensionLoader &loader) {
+	static void AddCasts(BuiltinFunctions &loader) {
 		auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
 		auto &casts = config.GetCastFunctions();
 
@@ -560,10 +560,10 @@ struct ICULocalTimestampFunc : public ICUDateFunc {
 		rdata[0] = GetLocalTimestamp(state);
 	}
 
-	static void AddFunction(const Identifier &name, ExtensionLoader &loader) {
+	static void AddFunction(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(ScalarFunction({}, LogicalType::TIMESTAMP, Execute, BindNow));
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 };
 
@@ -576,10 +576,10 @@ struct ICULocalTimeFunc : public ICUDateFunc {
 		rdata[0] = Timestamp::GetTime(local);
 	}
 
-	static void AddFunction(const Identifier &name, ExtensionLoader &loader) {
+	static void AddFunction(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(ScalarFunction({}, LogicalType::TIME, Execute, ICULocalTimestampFunc::BindNow));
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 };
 
@@ -728,15 +728,15 @@ BoundCastInfo ICUToTimeTZ::BindCastFromTime(BindCastInput &input, const LogicalT
 	return BoundCastInfo(CastFromTime, std::move(cast_data));
 }
 
-void ICUToTimeTZ::AddCasts(ExtensionLoader &loader) {
+void ICUToTimeTZ::AddCasts(BuiltinFunctions &loader) {
 	const auto implicit_cost = CastRules::ImplicitCast(LogicalType::TIMESTAMP_TZ, LogicalType::TIME_TZ);
-	loader.RegisterCastFunction(LogicalType::TIMESTAMP_TZ, LogicalType::TIME_TZ, BindCastToTimeTZ, implicit_cost);
+	loader.AddCastFunction(LogicalType::TIMESTAMP_TZ, LogicalType::TIME_TZ, BindCastToTimeTZ, implicit_cost);
 
 	const auto ns_implicit_cost = CastRules::ImplicitCast(LogicalType::TIMESTAMP_TZ_NS, LogicalType::TIME_TZ);
-	loader.RegisterCastFunction(LogicalType::TIMESTAMP_TZ_NS, LogicalType::TIME_TZ, BindCastToTimeTZ, ns_implicit_cost);
+	loader.AddCastFunction(LogicalType::TIMESTAMP_TZ_NS, LogicalType::TIME_TZ, BindCastToTimeTZ, ns_implicit_cost);
 
 	const auto time_implicit_cost = CastRules::ImplicitCast(LogicalType::TIME, LogicalType::TIME_TZ);
-	loader.RegisterCastFunction(LogicalType::TIME, LogicalType::TIME_TZ, BindCastFromTime, time_implicit_cost);
+	loader.AddCastFunction(LogicalType::TIME, LogicalType::TIME_TZ, BindCastFromTime, time_implicit_cost);
 }
 
 struct ICUTimeZoneFunc : public ICUDateFunc {
@@ -773,7 +773,7 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
 		}
 	}
 
-	static void AddFunction(const Identifier &name, ExtensionLoader &loader) {
+	static void AddFunction(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		ScalarFunction ts_fun({}, LogicalType::TIMESTAMP_TZ,
 		                      Execute<ICUFromNaiveTimestamp, timestamp_t, timestamp_tz_t>, Bind);
@@ -815,7 +815,7 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
 				func.SetStatisticsCallback(ICUTimeZoneStats::Propagate);
 			}
 		});
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 };
 
@@ -823,10 +823,10 @@ timestamp_tz_t ICUDateFunc::FromNaive(Calendar *calendar, timestamp_t naive) {
 	return ICUFromNaiveTimestamp::Operation(calendar, naive);
 }
 
-void RegisterICUTimeZoneFunctions(ExtensionLoader &loader) {
+void RegisterICUTimeZoneFunctions(BuiltinFunctions &loader) {
 	//	Table functions
 	TableFunction tz_names("pg_timezone_names", {}, ICUTimeZoneFunction, ICUTimeZoneBind, ICUTimeZoneInit);
-	loader.RegisterFunction(tz_names);
+	loader.AddFunction(tz_names);
 
 	//	Scalar functions
 	ICUTimeZoneFunc::AddFunction("timezone", loader);

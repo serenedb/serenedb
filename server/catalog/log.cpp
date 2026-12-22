@@ -113,9 +113,7 @@ void ZeroFill(duckdb::FileHandle& file, uint64_t from, uint64_t to) {
 
 std::optional<std::vector<uint8_t>> ReadFile(duckdb::FileSystem& fs,
                                              const std::string& path) {
-  const auto file =
-    fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ |
-                        duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS);
+  const auto file = irs::OpenWhole(fs, path, true);
   if (!file) {
     return std::nullopt;
   }

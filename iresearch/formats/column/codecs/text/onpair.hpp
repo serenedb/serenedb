@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/internal/endian.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -74,10 +76,9 @@ class Table {
   uint64_t DecodedSize(const uint8_t* stream, uint64_t first,
                        uint64_t count) const {
     uint64_t size = 0;
-    ForEachCode<false>(
-      stream, first, count,
-      [&, tokens = _tokens.data()](uint32_t code)
-        IRS_FORCE_INLINE { size += tokens[code] >> 24; });
+    ForEachCode<false>(stream, first, count,
+                       [&, tokens = _tokens.data()](uint32_t code)
+                         IRS_FORCE_INLINE { size += tokens[code] >> 24; });
     return size;
   }
 
@@ -86,10 +87,9 @@ class Table {
   uint64_t DecodedChars(const uint8_t* stream, uint64_t first,
                         uint64_t count) const {
     uint64_t chars = 0;
-    ForEachCode<false>(
-      stream, first, count,
-      [&, token_chars = _token_chars.data()](uint32_t code)
-        IRS_FORCE_INLINE { chars += token_chars[code]; });
+    ForEachCode<false>(stream, first, count,
+                       [&, token_chars = _token_chars.data()](uint32_t code)
+                         IRS_FORCE_INLINE { chars += token_chars[code]; });
     return chars;
   }
 
@@ -107,9 +107,7 @@ class Table {
       const auto readable = (end + 7) / 8 + kPadding;
       while (bit + batch * bits <= end) {
         SDB_ASSERT(bit / 8 + sizeof(uint64_t) <= readable);
-        uint64_t word;
-        std::memcpy(&word, stream + bit / 8, sizeof(word));
-        word >>= bit % 8;
+        auto word = absl::little_endian::Load64(stream + bit / 8) >> (bit % 8);
         for (uint64_t k = 0; k < batch; ++k) {
           const auto code = static_cast<uint32_t>(word) & mask;
           word >>= bits;
@@ -124,7 +122,8 @@ class Table {
     for (; bit != end; bit += bits) {
       uint32_t word = 0;
       std::memcpy(&word, stream + bit / 8, 3);
-      const auto code = (word >> (bit % 8)) & mask;
+      const auto code =
+        (absl::little_endian::ToHost32(word) >> (bit % 8)) & mask;
       if (code >= limit) [[unlikely]] {
         Corrupted();
       }
@@ -138,24 +137,24 @@ class Table {
     const auto* tokens = _tokens.data();
     const auto* bytes = _bytes.data();
     uint64_t off = 0;
-    ForEachCode<kTail>(
-      stream, first, count, [&](uint32_t code) IRS_FORCE_INLINE {
-        const auto token = tokens[code];
-        const auto len = token >> 24;
-        const auto* from = bytes + (token & 0xFFFFFF);
-        if constexpr (kTail) {
-          if (off + len > capacity) [[unlikely]] {
-            Corrupted();
-          }
-          if (off + kMaxToken > capacity) {
-            std::memcpy(out + off, from, len);
-            off += len;
-            return;
-          }
-        }
-        std::memcpy(out + off, from, kMaxToken);
-        off += len;
-      });
+    ForEachCode<kTail>(stream, first, count,
+                       [&](uint32_t code) IRS_FORCE_INLINE {
+                         const auto token = tokens[code];
+                         const auto len = token >> 24;
+                         const auto* from = bytes + (token & 0xFFFFFF);
+                         if constexpr (kTail) {
+                           if (off + len > capacity) [[unlikely]] {
+                             Corrupted();
+                           }
+                           if (off + kMaxToken > capacity) {
+                             std::memcpy(out + off, from, len);
+                             off += len;
+                             return;
+                           }
+                         }
+                         std::memcpy(out + off, from, kMaxToken);
+                         off += len;
+                       });
     return off;
   }
 

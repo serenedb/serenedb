@@ -1,0 +1,145 @@
+statement ok
+CREATE SEQUENCE vcs_on;
+
+
+query
+SELECT count(*) AS n FROM (VALUES (1), (1), (1)) AS t (x) JOIN LATERAL (SELECT t.x + i AS y FROM generate_series(1, 2) AS g (i)) AS l ON l.y < nextval('vcs_on') + 100;
+----
+n
+6
+
+
+query
+SELECT currval('vcs_on') AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE SEQUENCE vcs_left_on;
+
+
+query
+SELECT count(*) AS n FROM (VALUES (1), (1), (1)) AS t (x) LEFT JOIN LATERAL (SELECT t.x + i AS y FROM generate_series(1, 2) AS g (i)) AS l ON l.y < nextval('vcs_left_on') + 100;
+----
+n
+6
+
+
+query
+SELECT currval('vcs_left_on') AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE SEQUENCE vcs_free_on;
+
+
+query
+SELECT count(*) AS n FROM (VALUES (1), (1), (1)) AS t (x) JOIN LATERAL (SELECT t.x + i AS y FROM generate_series(1, 2) AS g (i)) AS l ON nextval('vcs_free_on') > 0;
+----
+n
+6
+
+
+query
+SELECT currval('vcs_free_on') AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE SEQUENCE vcs_outer_on;
+
+
+query
+SELECT count(*) AS n FROM (VALUES (1), (1), (1)) AS t (x) JOIN LATERAL (SELECT t.x + i AS y FROM generate_series(1, 2) AS g (i)) AS l ON t.x < nextval('vcs_outer_on') + 100;
+----
+n
+6
+
+
+query
+SELECT currval('vcs_outer_on') AS calls;
+----
+calls
+3
+
+
+statement ok
+CREATE SEQUENCE vcs_both_on;
+
+
+query
+SELECT count(*) AS n FROM (VALUES (1), (1), (1)) AS t (x) JOIN LATERAL (SELECT t.x + i AS y FROM generate_series(1, 2) AS g (i)) AS l ON t.x + l.y < nextval('vcs_both_on') + 100;
+----
+n
+6
+
+
+query
+SELECT currval('vcs_both_on') AS calls;
+----
+calls
+6
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (VALUES (1), (1), (1)) AS t (x) JOIN LATERAL (SELECT t.x + i AS y FROM generate_series(1, 2) AS g (i)) AS l ON l.y < nextval('vcs_on') + 100;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=2) CTE Name: __duckdb_delim_25; Table Index: 25; Execution Mode: PIPELINE_DEPENDENT
+    STREAMING_WINDOW (est=3) Projections: limit_rownum
+      COLUMN_DATA_SCAN (est=3)
+    HASH_JOIN (est=2) Join Type: INNER; Conditions: delim_index IS NOT DISTINCT FROM delim_index
+      CTE_SCAN (est=3) CTE Index: 25
+      FILTER (est=2) Expression: (CAST(y AS BIGINT) < (nextval('vcs_on') + 100))
+        PROJECTION (est=2) Projections: y, delim_index
+          CROSS_PRODUCT
+            GENERATE_SERIES (est=2) Function: GENERATE_SERIES
+            HASH_GROUP_BY (est=1) Groups: #0, #1
+              PROJECTION (est=3) Projections: #[15.0], #[2.0]
+                CTE_SCAN (est=3) CTE Index: 25
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (VALUES (1), (1), (1)) AS t (x) JOIN LATERAL (SELECT t.x + i AS y FROM generate_series(1, 2) AS g (i)) AS l ON l.y < 100;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=2) Join Type: INNER; Conditions: x IS NOT DISTINCT FROM x
+    COLUMN_DATA_SCAN (est=3)
+    PROJECTION (est=2) Projections: #1
+      FILTER (est=2) Expression: (y < 100)
+        PROJECTION (est=2) Projections: y, x
+          CROSS_PRODUCT
+            GENERATE_SERIES (est=2) Function: GENERATE_SERIES
+            HASH_GROUP_BY (est=1) Groups: #0
+              COLUMN_DATA_SCAN (est=3)
+
+
+statement ok
+DROP SEQUENCE vcs_on;
+
+
+statement ok
+DROP SEQUENCE vcs_left_on;
+
+
+statement ok
+DROP SEQUENCE vcs_free_on;
+
+
+statement ok
+DROP SEQUENCE vcs_outer_on;
+
+
+statement ok
+DROP SEQUENCE vcs_both_on;

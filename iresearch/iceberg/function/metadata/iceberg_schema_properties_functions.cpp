@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
@@ -265,6 +266,7 @@ static void GetIcebergSchemaPropertiesFunction(ClientContext &context, TableFunc
 		return;
 	}
 	if (!global_state.all_properties_initialized) {
+		irs::containers::ReserveMore(global_state.all_properties, schema_properties.size());
 		for (auto &property : schema_properties) {
 			global_state.all_properties.push_back(std::make_pair(property.first, property.second));
 		}

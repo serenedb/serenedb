@@ -99,7 +99,7 @@ void CSVRejectsTable::InitializeTable(ClientContext &context, const ReadCSVData 
 	order_errors.SetValue(5, "INVALID ENCODING");
 	order_errors.SetValue(6, "INVALID STATE");
 
-	LogicalType enum_type = LogicalType::ENUM(enum_name, order_errors, number_of_accepted_errors);
+	LogicalType enum_type = LogicalType::ENUM(order_errors, number_of_accepted_errors);
 	auto type_info = std::make_unique<CreateTypeInfo>(enum_name, enum_type);
 	type_info->SetQualifiedName(
 	    QualifiedName(Identifier::TempCatalog(), *catalog.GetDefaultSchema(), Identifier(enum_name)));

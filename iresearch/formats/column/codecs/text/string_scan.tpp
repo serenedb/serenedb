@@ -33,7 +33,6 @@
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
-#include <iresearch/storage/statistics/string_stats.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -72,20 +71,20 @@ struct EntryFrames {
       header{SegmentHeader(base, segment_p, S, Leaf::kCodec)},
       type{segment_p.type},
       length_reader{base + header.off_lengths, header.length_width},
-      prefix_reader{base + header.off_lcps, header.lcp_width} {}
+      prefix_reader{base + header.off_lcps, header.lcp_width},
+      streams{segment_p.cache_slot.streams} {}
 
-  Leaf& Open() {
+  void Open() {
     if (!leaf) {
       LoadFrames();
       leaf.emplace(*segment, *this);
     }
-    return *leaf;
   }
 
-  Leaf& Allocate() {
-    auto& opened = Open();
-    if (values) {
-      return opened;
+  void Allocate() {
+    Open();
+    if (values || (!kDedup && streams)) {
+      return;
     }
     if constexpr (kDedup) {
       dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
@@ -97,12 +96,13 @@ struct EntryFrames {
     }
     auto& dict_data = dictionary->data;
     values = duckdb::FlatVector::GetDataMutable<string_t>(dict_data);
-    heap = duckdb::char_ptr_cast(
-      duckdb::StringVector::GetStringAllocator(dict_data).Allocate(
-        header.raw_bytes));
+    if (!streams) {
+      heap = duckdb::char_ptr_cast(
+        duckdb::StringVector::GetStringAllocator(dict_data).Allocate(
+          HeapSize()));
+    }
     duckdb::StringVector::AddAuxiliaryData(
       dict_data, std::make_unique<ImmutablePayloads>());
-    return opened;
   }
 
   void LoadFrames() {
@@ -120,7 +120,7 @@ struct EntryFrames {
         ThrowCorrupted("text", "frame table is inconsistent");
       }
       frames[i] = f;
-      frame_off[i] = raw;
+      frame_off[i] = raw + i * kFrameSlack;
       raw += f.raw_len;
     }
     if (!(raw == header.raw_bytes &&
@@ -169,7 +169,7 @@ struct EntryFrames {
               duckdb::Vector& result, string_t* out) {
     auto& strings = duckdb::StringVector::GetStringHeap(result);
     string_t slice;
-    SliceHeads heads{args, ascii,
+    SliceHeads heads{args, ascii, head_bytes,
                      [&](uint32_t e, std::string_view value, bool same)
                        IRS_FORCE_INLINE {
                          if (!same) {
@@ -179,33 +179,35 @@ struct EntryFrames {
                        }};
     ForEachFrame(
       first, end,
-      [&](uint32_t e, string_t value) IRS_FORCE_INLINE {
+      [&](uint32_t e, const string_t& value) IRS_FORCE_INLINE {
         heads.Cut(e, value.AsView(), std::numeric_limits<uint64_t>::max());
       },
       [&](uint32_t f, uint32_t from, uint32_t to) {
         leaf->FrameHeads(*this, f, from, to, heads);
       });
+    head_bytes = heads.Want();
   }
 
   template<ColumnOutput O, typename Visit>
   IRS_FORCE_INLINE void Lengths(uint32_t first, uint32_t end, Visit&& visit) {
-    if constexpr (FromPrefix(O, Leaf::kStoredSizes)) {
+    if constexpr (O == ColumnOutput::NonZeroLength && Leaf::kPrefixedEntries) {
+      length_reader.ForEach(
+        first, end,
+        [&](duckdb::idx_t e, uint32_t len, uint32_t prefix) IRS_FORCE_INLINE {
+          visit(static_cast<uint32_t>(e), uint64_t{(len | prefix) != 0});
+        },
+        prefix_reader);
+    } else if constexpr (FromPrefix(O, Leaf::kStoredSizes)) {
       length_reader.ForEach(
         first, end, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
-          if constexpr (O == ColumnOutput::NonZeroLength) {
-            bool filled = len != 0;
-            if constexpr (Leaf::kPrefixedEntries) {
-              filled = filled || prefix_reader.At(e) != 0;
-            }
-            visit(static_cast<uint32_t>(e), uint64_t{filled});
-          } else {
-            visit(static_cast<uint32_t>(e), uint64_t{len});
-          }
+          visit(static_cast<uint32_t>(e), O == ColumnOutput::NonZeroLength
+                                            ? uint64_t{len != 0}
+                                            : uint64_t{len});
         });
     } else {
       ForEachFrame(
         first, end,
-        [&](uint32_t e, string_t value) IRS_FORCE_INLINE {
+        [&](uint32_t e, const string_t& value) IRS_FORCE_INLINE {
           visit(e, static_cast<uint64_t>(OutputOf<O>(value)));
         },
         [&](uint32_t f, uint32_t from, uint32_t to) {
@@ -231,7 +233,17 @@ struct EntryFrames {
     ++decoded_count;
   }
 
-  char* FrameOut(uint32_t f) noexcept { return heap + frame_off[f]; }
+  char* FrameOut(uint32_t f) {
+    if (heap) {
+      return heap + frame_off[f];
+    }
+    SDB_ASSERT(streams);
+    auto frame = std::make_shared<FrameBytes>(frames[f].raw_len);
+    char* out = frame->data.get();
+    duckdb::StringVector::AddAuxiliaryData(
+      dictionary->data, std::make_unique<FrameReference>(std::move(frame)));
+    return out;
+  }
 
   void LocateFrame(uint32_t e, uint32_t& f) const noexcept {
     if (f == kNoFrame || e < frames[f].first_entry || e >= FrameEnd(f)) {
@@ -369,6 +381,10 @@ struct EntryFrames {
     std::construct_at(values + e, v);
   }
 
+  uint64_t HeapSize() const noexcept {
+    return header.raw_bytes + frames.size() * kFrameSlack;
+  }
+
   uint64_t CacheBytes() const noexcept {
     return DictionaryBytes(header) + (leaf ? leaf->HeapBytes() : 0);
   }
@@ -385,6 +401,7 @@ struct EntryFrames {
   duckdb::LogicalType type;
   PackedReader length_reader;
   PackedReader prefix_reader;
+  bool streams;
   duckdb::buffer_ptr<duckdb::DictionaryEntry> dictionary;
   string_t* values = nullptr;
   char* heap = nullptr;
@@ -394,6 +411,7 @@ struct EntryFrames {
   size_t decoded_count = 0;
   uint32_t sparse_frame = kNoFrame;
   uint32_t run_frame = kNoFrame;
+  uint64_t head_bytes = 0;
   std::optional<Leaf> leaf;
 };
 
@@ -439,14 +457,13 @@ struct FetchFrames {
 
   uint64_t ByteLength(const ColumnSegment& segment, data_ptr_t base,
                       uint32_t entry) {
-    if (decoded) {
-      return duckdb::FlatVector::GetData<string_t>(
-               decoded->Dictionary()->data)[entry]
-        .GetSize();
+    if constexpr (Leaf::kStoredSizes) {
+      return lengths.At(entry);
+    } else {
+      Locate(base, entry);
+      return leaf.ByteLength(segment, header, base, lengths, frame_index, frame,
+                             entry);
     }
-    Locate(base, entry);
-    return leaf.ByteLength(segment, header, base, lengths, frame_index, frame,
-                           entry);
   }
 
   bool switched = false;
@@ -471,22 +488,17 @@ constexpr bool Computes(ColumnOutput output, RowAccess access) noexcept {
   if (output == ColumnOutput::Values || FromPrefix(output, true)) {
     return true;
   }
-  if (access == RowAccess::Fetch) {
-    return false;
-  }
   if constexpr (Scan::kShape == Shape::Dictionary) {
-    return true;
+    return access != RowAccess::Fetch;
   } else {
-    return !Scan::kStoredSizes &&
-           (access == RowAccess::Scan || !Scan::kChained);
+    return access == RowAccess::Scan && !Scan::kStoredSizes;
   }
 }
 
 template<typename Scan>
 bool ReadsPrefix(const duckdb::BaseStatistics& stats,
                  ColumnOutput output) noexcept {
-  return FromPrefix(ScanColumn::ForSegment(
-                      output, !duckdb::StringStats::CanContainUnicode(stats)),
+  return FromPrefix(ScanColumn::ForSegment(output, IsAscii(stats)),
                     Scan::kStoredSizes);
 }
 
@@ -553,9 +565,13 @@ void Filter(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             duckdb::TableFilterState& filter_state) {
   ForOutput<Scan, RowAccess::Scan>(
     state, [&]<ColumnOutput O>(Scan& scan) IRS_FORCE_INLINE {
-      scan.template Filter<O>(result, state.GetPositionInSegment(),
-                              vector_count, sel, sel_count, filter,
-                              filter_state, state.filter_only);
+      if constexpr (O == ColumnOutput::Substring) {
+        SDB_ASSERT(false);
+      } else {
+        scan.template Filter<O>(result, state.GetPositionInSegment(),
+                                vector_count, sel, sel_count, filter,
+                                filter_state, state.filter_only);
+      }
     });
 }
 
@@ -572,6 +588,7 @@ template<typename Scan>
 void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                const idx_t* rows, idx_t count, duckdb::Vector& result,
                const duckdb::SelectionVector& result_sel, idx_t result_offset) {
+  SDB_ASSERT(!segment.cache_slot.streams);
   using Fetch = typename Scan::Fetch;
   auto& handle = state.GetOrInsertHandle(segment);
   auto* base = handle.GetDataMutable();
@@ -584,10 +601,19 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
   if (state.output != ColumnOutput::Values) {
     const bool filled = state.output == ColumnOutput::NonZeroLength;
     fetch.Read(base, rows, count, result, result_sel, result_offset);
-    auto* lengths = duckdb::FlatVector::GetDataMutable<int64_t>(result);
-    for (const auto& [entry, at] : frames.order) {
-      const auto bytes = frames.ByteLength(segment, base, entry);
+    const auto write = [filled,
+                        lengths = duckdb::FlatVector::GetDataMutable<int64_t>(
+                          result)](idx_t at, uint64_t bytes) IRS_FORCE_INLINE {
       lengths[at] = static_cast<int64_t>(filled ? bytes != 0 : bytes);
+    };
+    if (frames.decoded) {
+      ForEachDecoded(*frames.decoded, frames.order,
+                     [&](idx_t at, const string_t& value)
+                       IRS_FORCE_INLINE { write(at, value.GetSize()); });
+      return;
+    }
+    for (const auto& [entry, at] : frames.order) {
+      write(at, frames.ByteLength(segment, base, entry));
     }
     return;
   }

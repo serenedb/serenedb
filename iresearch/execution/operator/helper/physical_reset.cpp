@@ -11,15 +11,10 @@
 namespace duckdb {
 
 static bool CanResetBelowGlobal(const ConfigurationOption &option) {
-	if (option.default_value) {
+	if (option.IsGeneric()) {
 		return option.scope != SettingScopeTarget::GLOBAL_ONLY;
 	}
 	return option.reset_local != nullptr;
-}
-
-static bool CanResetAt(const ExtensionOption &option, SetScope effective_scope) {
-	return !(option.default_scope == SetScope::GLOBAL && effective_scope != SetScope::GLOBAL) &&
-	       !(option.default_scope == SetScope::SESSION && effective_scope == SetScope::LOCAL);
 }
 
 static bool ResetToStartValue(ClientContext &context, const Identifier &name, const Identifier &key,
@@ -34,50 +29,6 @@ static bool ResetToStartValue(ClientContext &context, const Identifier &name, co
 	return true;
 }
 
-void PhysicalReset::ResetExtensionVariable(ClientContext &context, DBConfig &config, const Identifier &name,
-                                           ExtensionOption &extension_option, SetScope effective_scope) {
-	// Compatibility: mirror the checks from PhysicalSet::SetExtensionVariable.
-	if (!CanResetAt(extension_option, effective_scope)) {
-		throw InvalidInputException("parameter \"%s\" cannot be reset locally", extension_option.description);
-	}
-	if (effective_scope == SetScope::GLOBAL && !context.transaction.IsAutoCommit()) {
-		throw InvalidInputException("parameter \"%s\" is global and cannot be reset inside a transaction",
-		                            extension_option.description);
-	}
-	if (ResetToStartValue(context, name, name, effective_scope)) {
-		return;
-	}
-
-	// RESET on an option the user never SET is a no-op — don't reapply the
-	// default via set_function, which would needlessly trigger side-effect
-	// callbacks (e.g. guards that reject any write).
-	auto &client_config = ClientConfig::GetConfig(context);
-	auto setting_index = extension_option.setting_index.GetIndex();
-	bool is_user_set = effective_scope == SetScope::GLOBAL || client_config.user_settings.IsSet(setting_index);
-	if (!is_user_set) {
-		return;
-	}
-
-	// The rollback observer only needs to see real changes; gate it with
-	// is_user_set so RESET ALL no-ops don't reach the sdb tracker.
-	context.OnSettingChange(name.GetIdentifierName(), effective_scope,
-	                        PhysicalSet::SessionValue(context, name, extension_option.setting_index));
-
-	if (extension_option.reset_function) {
-		extension_option.reset_function(context, effective_scope);
-	} else if (extension_option.set_function) {
-		extension_option.set_function(context, effective_scope, extension_option.default_value);
-	}
-	if (effective_scope == SetScope::GLOBAL) {
-		config.ResetOption(extension_option);
-	} else {
-		client_config.user_settings.ClearSetting(setting_index);
-	}
-	if (extension_option.rebind) {
-		PhysicalSet::Rebind(context, effective_scope);
-	}
-}
-
 void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const ConfigurationOption &option,
                                 const char *name, SetScope variable_scope) {
 	config.CheckLock(option.name);
@@ -85,7 +36,7 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 		return;
 	}
 
-	if (option.default_value) {
+	if (option.IsGeneric()) {
 		// RESET on an untouched generic option is a no-op — don't fire
 		// set_callback with default_value (write-rejecting guards would throw).
 		auto &client_config = ClientConfig::GetConfig(context);
@@ -101,8 +52,8 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 		if (option.set_callback) {
 			SettingCallbackInfo info(context, variable_scope);
 			info.is_reset = true;
-			auto parameter_type = DBConfig::ParseLogicalType(option.parameter_type);
-			Value reset_val = Value(option.default_value).CastAs(context, parameter_type);
+			Value reset_val(DBConfig::ParseLogicalType(option.parameter_type));
+			DBConfig::TryGetDefaultValue(&option, reset_val);
 			option.set_callback(info, reset_val);
 		}
 		if (variable_scope == SetScope::SESSION || variable_scope == SetScope::LOCAL) {
@@ -196,19 +147,11 @@ void PhysicalReset::ResetVariable(ClientContext &context, const Identifier &name
 		ResetOption(context, config, *option, name.GetIdentifierName().c_str(), variable_scope);
 		return;
 	}
-	ExtensionOption extension_option;
-	if (!config.TryGetExtensionOption(name, extension_option)) {
-		if (Settings::IsCustomName(name)) {
-			PhysicalSet::SetCustomVariable(context, name, scope, Value(std::string()));
-			return;
-		}
-		throw Catalog::UnrecognizedConfigurationError(context, name);
+	if (Settings::IsCustomName(name)) {
+		PhysicalSet::SetCustomVariable(context, name, scope, Value(std::string()));
+		return;
 	}
-	const auto variable_scope = PhysicalSet::GetSettingScope(extension_option, scope);
-	if (check_as) {
-		Settings::CheckChange(*check_as, name, extension_option.access, variable_scope);
-	}
-	ResetExtensionVariable(context, config, name, extension_option, variable_scope);
+	throw Catalog::UnrecognizedConfigurationError(context, name);
 }
 
 void PhysicalReset::ResetAll(ClientContext &context, SetScope scope, bool discard) {
@@ -219,7 +162,8 @@ void PhysicalReset::ResetAll(ClientContext &context, SetScope scope, bool discar
 	auto options_count = DBConfig::GetOptionCount();
 	for (idx_t i = 0; i < options_count; i++) {
 		auto option = DBConfig::GetOptionByIndex(i);
-		if (!option || option->no_reset_all || !CanResetBelowGlobal(*option)) {
+		if (!option || (option->no_reset_all && !(discard && option->access.session_identity)) ||
+		    !CanResetBelowGlobal(*option)) {
 			continue;
 		}
 		auto variable_scope =
@@ -228,14 +172,6 @@ void PhysicalReset::ResetAll(ClientContext &context, SetScope scope, bool discar
 			continue;
 		}
 		ResetOption(context, config, *option, option->name, variable_scope);
-	}
-	for (auto &ext : config.GetExtensionSettings()) {
-		auto variable_scope = PhysicalSet::GetSettingScope(ext.second, scope);
-		if ((ext.second.no_reset_all && !(discard && ext.second.access.session_identity)) ||
-		    variable_scope == SetScope::GLOBAL || !CanResetAt(ext.second, variable_scope)) {
-			continue;
-		}
-		ResetExtensionVariable(context, config, ext.first, ext.second, variable_scope);
 	}
 	if (scope == SetScope::GLOBAL) {
 		return;

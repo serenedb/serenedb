@@ -97,11 +97,13 @@ struct QualifiedName {
 
 	//! Return a copy of this name with the name replaced, keeping the (possibly nested) catalog/schema qualification
 	QualifiedName WithName(Identifier name) const {
-		std::vector<Identifier> qualification;
-		if (!path.empty()) {
-			qualification.insert(qualification.end(), path.begin(), path.end() - 1);
+		auto result = *this;
+		if (result.path.empty()) {
+			result.path.push_back(std::move(name));
+		} else {
+			result.path.back() = std::move(name);
 		}
-		return QualifiedName(std::move(qualification), std::move(name));
+		return result;
 	}
 	//! Return a copy of this name with the catalog/schema qualification replaced by the given path, keeping the name
 	QualifiedName WithQualification(std::vector<Identifier> schema_path) const {
@@ -129,13 +131,20 @@ struct QualifiedName {
 		if (path.size() < 2) {
 			return QualifiedName(std::move(catalog), Identifier(), Name());
 		}
+		const idx_t first = path.size() >= 3 ? 1 : 0;
 		std::vector<Identifier> qualification;
+		qualification.reserve(path.size() - first);
 		qualification.push_back(std::move(catalog));
 		// keep the (possibly nested) schema path, skipping the catalog component when the name is fully qualified
-		for (idx_t i = path.size() >= 3 ? 1 : 0; i + 1 < path.size(); i++) {
+		for (idx_t i = first; i + 1 < path.size(); i++) {
 			qualification.push_back(path[i]);
 		}
-		return QualifiedName(std::move(qualification), Name());
+		auto result = QualifiedName(std::move(qualification), Name());
+		result.main_is_default = main_is_default;
+		return result;
+	}
+	void HideMainSchema() {
+		main_is_default = true;
 	}
 
 	//! Parse the (optional) schema and a name from a string in the format of e.g. "schema"."table"; if there is no dot
@@ -143,6 +152,7 @@ struct QualifiedName {
 	static QualifiedName Parse(std::string_view input, IdentifierCaseMode mode = IdentifierCaseMode::PRESERVE_CASE);
 	static std::vector<Identifier> ParseComponents(std::string_view input,
 	                                          IdentifierCaseMode mode = IdentifierCaseMode::PRESERVE_CASE);
+	static bool TryParseComponents(std::string_view input, std::vector<Identifier> &result);
 	std::string ToString(QualifiedNameToStringMode mode = QualifiedNameToStringMode::DEFAULT) const;
 	//! Render only the qualification (every component before the name), with a trailing "." after each component
 	std::string QualificationToString(QualifiedNameToStringMode mode = QualifiedNameToStringMode::DEFAULT) const;
@@ -160,6 +170,7 @@ private:
 	std::vector<Identifier> path;
 	//! Always-empty identifier, returned by the accessors when a catalog/schema/name component is absent
 	Identifier empty;
+	bool main_is_default = false;
 };
 
 struct QualifiedColumnName {

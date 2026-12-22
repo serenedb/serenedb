@@ -13,6 +13,8 @@ struct BoolState {
 
 template <class REDUCE_OP, bool INIT_VALUE>
 struct BoolAggregate {
+	static constexpr bool PLAIN_STATE = true;
+
 	// No Initialize: StateInitialize falls back to memset(state, 0) = nullopt
 
 	template <class INPUT_TYPE, class STATE, class OP>

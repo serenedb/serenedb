@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -10,8 +9,13 @@ control substitution on
 statement ok
 PRAGMA temp_directory=''
 
+# a sort needs more memory the more threads it runs on, so the session sorts on one thread: then 12MB is too little for
+# the sort below without a temporary directory and enough once it spills, on 1, 16 and 64 CPUs alike
 statement ok
-PRAGMA memory_limit='2MB'
+SET threads = 1;
+
+statement ok
+PRAGMA memory_limit='12MB'
 
 # we can't offload anything to disk now
 # hence this creation should fail as the table does not fit within our memory limit
@@ -25,8 +29,10 @@ CREATE TABLE t2 AS SELECT * FROM range(1000000) ORDER BY range DESC;
 statement ok
 PRAGMA temp_directory='${__TEST_DIR__}/myfile.tmp'
 
+# serened's memory_limit caps the memory that queries reserve (docs/reference/settings.md), which a table's rows aren't,
+# so this CTAS sorts its rows, as the first one does, to spill them to the temporary directory
 statement ok
-CREATE TABLE t2 AS SELECT * FROM range(1000000);
+CREATE TABLE t2 AS SELECT * FROM range(1000000) ORDER BY range DESC;
 
 # after the temp directory is created, we can't change the temp directory again
 statement error

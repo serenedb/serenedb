@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3049
 show-column-names false
 
 control substitution on
@@ -164,7 +163,7 @@ UPDATE t SET u = s.u, v = s.v FROM s WHERE t.id = s.id;
 foreach force false true
 
 statement ok
-SET force_update_to_del_and_insert = ${force};
+SET debug_force_update_to_del_and_insert = ${force};
 
 statement ok
 CREATE TABLE w_${force} (id INTEGER PRIMARY KEY, u INTEGER UNIQUE, v INTEGER);
@@ -244,10 +243,11 @@ SELECT count(*) FROM g_${force} WHERE a = 3;
 ----
 286
 
+# serened words this error as PostgreSQL does: duplicate key value violates unique constraint
 statement error
 INSERT INTO g_${force} VALUES (3000, 0, 0);
 ----
-<REGEX>:.*Duplicate key.*
+<REGEX>:.*[Dd]uplicate key.*
 
 
 # an UPDATE ... FROM that matches each row twice updates it once, with the previous values of that row
@@ -275,10 +275,11 @@ SELECT count(*) FILTER (WHERE id <= 1000 AND u = CASE WHEN id % 2 = 0 THEN -id *
 ----
 1000	500	1500
 
+# as above
 statement error
 INSERT INTO f_${force} VALUES (5000, 10, 0);
 ----
-<REGEX>:.*Duplicate key.*
+<REGEX>:.*[Dd]uplicate key.*
 
 
 # the same when the UPDATE does not read the column it sets, so it fetches the previous values by row id
@@ -300,16 +301,17 @@ SELECT count(*) FILTER (WHERE id <= 1000 AND u = -id * 10 AND v = -id), count(*)
 ----
 1000	500	500	2000
 
+# as above
 statement error
 INSERT INTO f_${force} VALUES (6000, 30, 0);
 ----
-<REGEX>:.*Duplicate key.*
+<REGEX>:.*[Dd]uplicate key.*
 
 
 endloop
 
 statement ok
-RESET force_update_to_del_and_insert;
+RESET debug_force_update_to_del_and_insert;
 
 # MERGE updates in place the rows that keep their indexed values
 statement ok

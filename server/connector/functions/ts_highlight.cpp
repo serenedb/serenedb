@@ -622,7 +622,7 @@ duckdb::ScalarFunction MakeSugarFn(std::vector<duckdb::LogicalType> args) {
 
 }  // namespace
 
-void RegisterTsHighlight(duckdb::ExtensionLoader& loader) {
+void RegisterTsHighlight(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunctionSet set{duckdb::Identifier{kTsHighlight}};
   // POSTINGS: ts_highlight(doc, offsets[] [, opts]).
   set.AddFunction(
@@ -643,7 +643,7 @@ void RegisterTsHighlight(duckdb::ExtensionLoader& loader) {
   set.AddFunction(MakeSugarFn({duckdb::LogicalType::ANY}));
   set.AddFunction(
     MakeSugarFn({duckdb::LogicalType::ANY, duckdb::LogicalType::VARCHAR}));
-  loader.RegisterFunction(std::move(set));
+  loader.AddFunction(std::move(set));
 }
 
 }  // namespace sdb::connector

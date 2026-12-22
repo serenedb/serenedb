@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
 #include <queue>
 #include "iresearch/common/vector/struct_vector.hpp"
@@ -513,6 +514,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(PhysicalPlan &physical_plan, LogicalOpe
 	// Probe-side
 	const auto &probe_side_input_types = children[0].get().types;
 	probe_side_output_columns = FillProjectionMap(children[0].get(), lop.left_projection_map);
+	irs::containers::ReserveMore(probe_side_output_types, probe_side_output_columns.size());
 	for (const auto &probe_col_idx : probe_side_output_columns) {
 		const auto type = probe_side_input_types[probe_col_idx];
 		probe_side_output_types.push_back(type);
@@ -532,6 +534,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(PhysicalPlan &physical_plan, LogicalOpe
 
 	const auto &build_side_input_types = children[1].get().types;
 	auto right_projection_map_copy = FillProjectionMap(children[1].get(), lop.right_projection_map);
+	irs::containers::ReserveMore(build_side_output_types, right_projection_map_copy.size());
 	for (auto &rhs_col : right_projection_map_copy) {
 		auto &rhs_type = build_side_input_types[rhs_col];
 

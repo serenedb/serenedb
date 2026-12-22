@@ -49,7 +49,7 @@ void RegisterFloatConstructors(TypeConstructorSet &set) {
 //----------------------------------------------------------------------------------------------------------------------
 LogicalType BindDefaultDecimalType(BindLogicalTypeInput &input) {
 	if (input.context && Catalog::DefaultCompatibility(*input.context) == SqlCompatibility::POSTGRES) {
-		return LogicalType::DECIMAL(Decimal::MAX_WIDTH_DECIMAL, 10);
+		return DefaultTypeGenerator::PostgresNumericType();
 	}
 	return LogicalType::DECIMAL(18, 3);
 }
@@ -386,7 +386,6 @@ LogicalType BindGeometryType(BindLogicalTypeInput &input) {
 		    input.GetLocation(0),
 		    "Encountered unrecognized coordinate system '%s' when trying to create GEOMETRY type\n"
 		    "The coordinate system definition may be incomplete or invalid. Your options are as follows:\n"
-		    "* Load an extension that can identify this coordinate system\n"
 		    "* Provide a full coordinate system definition in e.g. \"PROJJSON\" or \"WKT2\" format\n"
 		    "* Set the 'ignore_unknown_crs' configuration option to drop the coordinate system from the resulting "
 		    "geometry type and make this error go away",
@@ -545,6 +544,10 @@ optional_ptr<const DefaultType> TryGetDefaultTypeEntry(const Identifier &name) {
 //----------------------------------------------------------------------------------------------------------------------
 // Default Type Generator
 //----------------------------------------------------------------------------------------------------------------------
+LogicalType DefaultTypeGenerator::PostgresNumericType() {
+	return LogicalType::DECIMAL(Decimal::MAX_WIDTH_DECIMAL, 10);
+}
+
 LogicalType DefaultTypeGenerator::GetDefaultType(const Identifier &name) {
 	auto entry = TryGetDefaultTypeEntry(name);
 	if (entry) {

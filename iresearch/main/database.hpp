@@ -72,9 +72,6 @@ public:
 
 	DUCKDB_API SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result) const;
 
-	DUCKDB_API std::shared_ptr<EncryptionUtil> GetEncryptionUtil(bool read_only = false);
-	std::shared_ptr<EncryptionUtil> GetMbedTLSUtil(bool force_mbedtls) const;
-
 	std::shared_ptr<AttachedDatabase> CreateAttachedDatabase(ClientContext &context, AttachInfo &info,
 	                                                    AttachOptions &options);
 
@@ -93,8 +90,7 @@ private:
 	void InitializeInstance(const char *path, DBConfig *config);
 	//! Launches the scheduler threads; last, since storage init races on the catalog otherwise.
 	void StartScheduler();
-	void CheckUnrecognizedOptions();
-	void RegisterBuiltinExtensions();
+	void RegisterBuiltins();
 
 	void Configure(DBConfig &config, const char *path);
 
@@ -143,7 +139,6 @@ public:
 public:
 	DUCKDB_API static const char *SourceID();
 	DUCKDB_API static const char *LibraryVersion();
-	DUCKDB_API static const char *ReleaseCodename();
 	DUCKDB_API static idx_t StandardVectorSize();
 	DUCKDB_API static std::string Platform();
 };

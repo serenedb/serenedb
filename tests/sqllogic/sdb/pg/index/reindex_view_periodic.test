@@ -124,13 +124,13 @@ COPY (SELECT 5 AS id, 'pudge races the cron' AS body)
 TO '${__TEST_DIR__}/rvp_glob/f4.parquet' (FORMAT PARQUET);
 
 statement ok
-CALL sdb_reindex('rvp_idx');
+REINDEX INDEX rvp_idx;
 
 statement ok
-CALL sdb_reindex('rvp_idx');
+REINDEX INDEX rvp_idx;
 
 statement ok
-CALL sdb_reindex('rvp_idx');
+REINDEX INDEX rvp_idx;
 
 query
 SELECT count(*) FROM rvp_idx;
@@ -189,7 +189,7 @@ count
 5
 
 statement ok
-CALL sdb_reindex('rvp_idx');
+REINDEX INDEX rvp_idx;
 
 query
 SELECT count(*) FROM rvp_idx;

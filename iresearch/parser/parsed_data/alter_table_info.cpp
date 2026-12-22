@@ -25,9 +25,13 @@ static std::string DottedNameToSQL(std::string_view name) {
 	return absl::StrJoin(absl::StrSplit(absl::StripSuffix(name, "."), '.'), ".", SQLIdentifierFormatter());
 }
 
-static std::string_view TargetKeywordToSQL(CatalogType type, bool include_functions, bool include_procedures) {
+static std::string_view TargetKeywordToSQL(CatalogType type, bool include_functions, bool include_procedures,
+                                           bool is_domain) {
 	if (type == CatalogType::MACRO_ENTRY) {
 		return ParseInfo::RoutineKeyword(include_functions, include_procedures);
+	}
+	if (is_domain) {
+		return "DOMAIN";
 	}
 	return ParseInfo::TypeToString(type);
 }
@@ -125,13 +129,15 @@ std::unique_ptr<AlterInfo> SetCommentInfo::Copy() const {
 	    std::make_unique<SetCommentInfo>(entry_catalog_type, GetQualifiedName().Catalog(), GetQualifiedName().Schema(),
 	                              GetQualifiedName().Name(), comment_value, if_not_found);
 	static_cast<RoutineReference &>(*result) = *this;
+	result->is_domain = is_domain;
 	return std::move(result);
 }
 
 std::string SetCommentInfo::ToString() const {
 	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : std::string();
-	return absl::StrCat("COMMENT ON ", TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures),
-	                    " ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	return absl::StrCat("COMMENT ON ",
+	                    TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures, is_domain), " ",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", " IS ", comment_value.ToSQLString(),
 	                    ";");
 }
@@ -154,12 +160,14 @@ CatalogType SetSchemaInfo::GetCatalogType() const {
 std::unique_ptr<AlterInfo> SetSchemaInfo::Copy() const {
 	auto result = std::make_unique<SetSchemaInfo>(entry_catalog_type, GetAlterEntryData(), new_schema);
 	static_cast<RoutineReference &>(*result) = *this;
+	result->is_domain = is_domain;
 	return std::move(result);
 }
 
 std::string SetSchemaInfo::ToString() const {
 	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : std::string();
-	return absl::StrCat("ALTER ", TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures), " ",
+	return absl::StrCat("ALTER ",
+	                    TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures, is_domain), " ",
 	                    if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
 	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", " SET SCHEMA ",
@@ -213,6 +221,7 @@ std::unique_ptr<AlterInfo> AlterPermissionsInfo::Copy() const {
 	result->target_roles = target_roles;
 	result->default_schemas = default_schemas;
 	result->default_scopes = default_scopes;
+	result->is_domain = is_domain;
 	return std::move(result);
 }
 
@@ -223,7 +232,8 @@ static std::string_view GrantTargetToSQL(const AlterPermissionsInfo &info) {
 	case CatalogType::FOREIGN_SERVER_ENTRY:
 		return "FOREIGN SERVER";
 	default:
-		return TargetKeywordToSQL(info.entry_catalog_type, info.include_functions, info.include_procedures);
+		return TargetKeywordToSQL(info.entry_catalog_type, info.include_functions, info.include_procedures,
+		                          info.is_domain);
 	}
 }
 
@@ -247,7 +257,8 @@ std::string AlterPermissionsInfo::ToString() const {
 		                                                                  object.has_func_args));
 	                      });
 	if (!new_owner.empty()) {
-		return absl::StrCat("ALTER ", TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures),
+		return absl::StrCat("ALTER ",
+		                    TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures, is_domain),
 		                    if_not_found == OnEntryNotFound::RETURN_NULL ? " IF EXISTS " : " ", targets, " OWNER TO ",
 		                    new_owner.ToString(), ";");
 	}
@@ -266,11 +277,11 @@ std::string AlterPermissionsInfo::ToString() const {
 	std::string_view object_suffix;
 	std::string_view object_targets;
 	if (default_privileges) {
-		object_keyword = TargetKeywordToSQL(default_objtype, true, false);
+		object_keyword = TargetKeywordToSQL(default_objtype, true, false, false);
 		object_suffix = "S";
 	} else if (all_in_schema) {
 		all = "ALL ";
-		object_keyword = TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures);
+		object_keyword = TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures, is_domain);
 		object_suffix = "S IN SCHEMA ";
 		object_targets = targets;
 	} else {
@@ -593,8 +604,8 @@ AddColumnInfo::AddColumnInfo(ColumnDefinition new_column_p)
 
 AddColumnInfo::AddColumnInfo(const AlterEntryData &data, ColumnDefinition new_column_p, bool if_column_not_exists_p,
                              AddColumnConstraints add_column_constraints_p)
-    : AlterTableInfo(AlterTableType::ADD_COLUMN, data), new_column(std::move(new_column_p)),
-      if_column_not_exists(if_column_not_exists_p), add_column_constraints(add_column_constraints_p) {
+    : AlterTableInfo(AlterTableType::ADD_COLUMN, data), if_column_not_exists(if_column_not_exists_p),
+      add_column_constraints(add_column_constraints_p), new_column(std::move(new_column_p)) {
 }
 
 AddColumnInfo::~AddColumnInfo() {
@@ -631,8 +642,8 @@ AddFieldInfo::AddFieldInfo(ColumnDefinition new_field_p)
 
 AddFieldInfo::AddFieldInfo(const AlterEntryData &data, std::vector<Identifier> column_path_p, ColumnDefinition new_field_p,
                            bool if_field_not_exists)
-    : AlterTableInfo(AlterTableType::ADD_FIELD, data), column_path(std::move(column_path_p)),
-      new_field(std::move(new_field_p)), if_field_not_exists(if_field_not_exists) {
+    : AlterTableInfo(AlterTableType::ADD_FIELD, data), if_field_not_exists(if_field_not_exists),
+      column_path(std::move(column_path_p)), new_field(std::move(new_field_p)) {
 }
 
 AddFieldInfo::~AddFieldInfo() {
@@ -660,8 +671,8 @@ RemoveColumnInfo::RemoveColumnInfo() : AlterTableInfo(AlterTableType::REMOVE_COL
 
 RemoveColumnInfo::RemoveColumnInfo(const AlterEntryData &data, std::string removed_column, bool if_column_exists,
                                    bool cascade)
-    : AlterTableInfo(AlterTableType::REMOVE_COLUMN, data), removed_column(std::move(removed_column)),
-      if_column_exists(if_column_exists), cascade(cascade) {
+    : AlterTableInfo(AlterTableType::REMOVE_COLUMN, data), if_column_exists(if_column_exists), cascade(cascade),
+      removed_column(std::move(removed_column)) {
 }
 RemoveColumnInfo::~RemoveColumnInfo() {
 }
@@ -686,8 +697,8 @@ RemoveFieldInfo::RemoveFieldInfo() : AlterTableInfo(AlterTableType::REMOVE_FIELD
 
 RemoveFieldInfo::RemoveFieldInfo(const AlterEntryData &data, std::vector<Identifier> column_path_p, bool if_column_exists,
                                  bool cascade)
-    : AlterTableInfo(AlterTableType::REMOVE_FIELD, data), column_path(std::move(column_path_p)),
-      if_column_exists(if_column_exists), cascade(cascade) {
+    : AlterTableInfo(AlterTableType::REMOVE_FIELD, data), if_column_exists(if_column_exists), cascade(cascade),
+      column_path(std::move(column_path_p)) {
 }
 RemoveFieldInfo::~RemoveFieldInfo() {
 }
@@ -772,8 +783,8 @@ SetColumnCompressionInfo::SetColumnCompressionInfo()
 
 SetColumnCompressionInfo::SetColumnCompressionInfo(const AlterEntryData &data, Identifier column_name_p,
                                                    CompressionType compression_type_p, uint8_t compression_level_p)
-    : AlterTableInfo(AlterTableType::SET_COLUMN_COMPRESSION, data), column_name(std::move(column_name_p)),
-      compression_type(compression_type_p), compression_level(compression_level_p) {
+    : AlterTableInfo(AlterTableType::SET_COLUMN_COMPRESSION, data), compression_type(compression_type_p),
+      compression_level(compression_level_p), column_name(std::move(column_name_p)) {
 }
 
 SetColumnCompressionInfo::~SetColumnCompressionInfo() {
@@ -848,9 +859,9 @@ AlterForeignKeyInfo::AlterForeignKeyInfo() : AlterTableInfo(AlterTableType::FORE
 AlterForeignKeyInfo::AlterForeignKeyInfo(const AlterEntryData &data, Identifier fk_table, std::vector<Identifier> pk_columns,
                                          std::vector<Identifier> fk_columns, std::vector<PhysicalIndex> pk_keys,
                                          std::vector<PhysicalIndex> fk_keys, AlterForeignKeyType type_p)
-    : AlterTableInfo(AlterTableType::FOREIGN_KEY_CONSTRAINT, data), fk_table(std::move(fk_table)),
+    : AlterTableInfo(AlterTableType::FOREIGN_KEY_CONSTRAINT, data), type(type_p), fk_table(std::move(fk_table)),
       pk_columns(std::move(pk_columns)), fk_columns(std::move(fk_columns)), pk_keys(std::move(pk_keys)),
-      fk_keys(std::move(fk_keys)), type(type_p) {
+      fk_keys(std::move(fk_keys)) {
 }
 AlterForeignKeyInfo::~AlterForeignKeyInfo() {
 }
@@ -995,8 +1006,9 @@ DropConstraintInfo::DropConstraintInfo() : AlterTableInfo(AlterTableType::DROP_C
 
 DropConstraintInfo::DropConstraintInfo(AlterEntryData data, std::string constraint_name_p, bool if_constraint_not_found_p,
                                        bool cascade_p)
-    : AlterTableInfo(AlterTableType::DROP_CONSTRAINT, std::move(data)), constraint_name(std::move(constraint_name_p)),
-      if_constraint_not_found(if_constraint_not_found_p), cascade(cascade_p) {
+    : AlterTableInfo(AlterTableType::DROP_CONSTRAINT, std::move(data)),
+      if_constraint_not_found(if_constraint_not_found_p), cascade(cascade_p),
+      constraint_name(std::move(constraint_name_p)) {
 }
 
 DropConstraintInfo::~DropConstraintInfo() {
@@ -1046,8 +1058,8 @@ SetTriggerFiringInfo::SetTriggerFiringInfo()
 
 SetTriggerFiringInfo::SetTriggerFiringInfo(const AlterEntryData &data, Identifier trigger_name_p,
                                            TriggerFiring firing_p)
-    : AlterTableInfo(AlterTableType::SET_TRIGGER_FIRING, data), trigger_name(std::move(trigger_name_p)),
-      firing(firing_p) {
+    : AlterTableInfo(AlterTableType::SET_TRIGGER_FIRING, data), firing(firing_p),
+      trigger_name(std::move(trigger_name_p)) {
 }
 
 SetTriggerFiringInfo::~SetTriggerFiringInfo() {

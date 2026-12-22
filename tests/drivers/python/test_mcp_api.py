@@ -382,10 +382,10 @@ def test_describe_object_reports_what_only_the_server_knows(conn):
 
 
 def test_describe_object_reads_macros_the_docs_miss(conn):
-    text, is_error = call_tool(conn, "describe_object", {"name": "pg_size_pretty"})
+    text, is_error = call_tool(conn, "describe_object", {"name": "pg_get_expr"})
     assert not is_error
     assert "The server has it, undocumented:" in text
-    assert "pg_size_pretty(bytes) (macro)" in text
+    assert "pg_get_expr(node_text, rel_oid) (macro)" in text
 
 
 def test_describe_object_prints_the_summary_of_a_table_row(conn):

@@ -6,7 +6,7 @@ statement ok
 SET threads=1
 
 statement ok
-SET enable_caching_operators=true
+SET debug_enable_caching_operators=true
 
 # A volatile projection on an otherwise invariant hash-join build must execute every recursive iteration.
 statement ok

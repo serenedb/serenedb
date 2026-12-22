@@ -12,8 +12,9 @@ public:
 
 public:
 	IdentifierMatcher(SuggestionState suggestion_type, const PEGKeywordHelper &keyword_helper_p)
-	    : AtomicMatcher(TYPE), suggestion_type(suggestion_type), literal_table(keyword_helper_p.GetLiteralTable()),
-	      identifier_mask(keyword_helper_p.GetIdentifierMask(suggestion_type)) {
+	    : AtomicMatcher(TYPE), suggestion_type(suggestion_type),
+	      identifier_mask(keyword_helper_p.GetIdentifierMask(suggestion_type)),
+	      literal_table(keyword_helper_p.GetLiteralTable()) {
 	}
 
 	bool IsQuoted(std::string_view text) const {
@@ -178,8 +179,8 @@ private:
 	}
 
 	SuggestionState suggestion_type;
-	const GrammarLiteralTable &literal_table;
 	const keyword_categories_t identifier_mask;
+	const GrammarLiteralTable &literal_table;
 };
 
 class ReservedIdentifierMatcher : public IdentifierMatcher {

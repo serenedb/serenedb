@@ -195,20 +195,39 @@ class Issuer(http.server.ThreadingHTTPServer):
         self.ec = ec.generate_private_key(ec.SECP256R1())
         numbers = self.rsa.public_key().public_numbers()
         point = self.ec.public_key().public_numbers()
+        public = {"kty": "RSA", "n": b64url(numbers.n.to_bytes(256, "big")),
+                  "e": b64url(numbers.e.to_bytes(3, "big"))}
         self.jwks = {"keys": [
-            {"kty": "RSA", "kid": "rsa", "alg": "RS256",
-             "n": b64url(numbers.n.to_bytes(256, "big")),
-             "e": b64url(numbers.e.to_bytes(3, "big"))},
+            dict(public, kid="rsa", alg="RS256"),
             {"kty": "EC", "kid": "ec", "crv": "P-256",
              "x": b64url(point.x.to_bytes(32, "big")),
              "y": b64url(point.y.to_bytes(32, "big"))},
+            dict(public, kid="rsa-enc", use="enc"),
+            dict(public, kid="rsa-es", alg="ES256"),
+            dict(public, kid="rsa-384", alg="RS384"),
         ]}
+        self.cache_control = "max-age=600"
+        self.key_status = 200
+        self.stalling = False
+        self.stalled = threading.Event()
+        self.release = threading.Event()
 
-    def token(self, claims, kid="rsa"):
-        alg = "RS256" if kid == "rsa" else "ES256"
-        signing = (b64url(json.dumps({"alg": alg, "kid": kid}).encode()) +
+    def stall(self):
+        self.release.clear()
+        self.stalled.clear()
+        self.stalling = True
+
+    def resume(self):
+        self.stalling = False
+        self.release.set()
+
+    def token(self, claims, kid="rsa", **header):
+        rsa_signed = kid.startswith("rsa")
+        fields = {"alg": "RS256" if rsa_signed else "ES256", "kid": kid,
+                  **header}
+        signing = (b64url(json.dumps(fields).encode()) +
                    "." + b64url(json.dumps(claims).encode()))
-        if kid == "rsa":
+        if rsa_signed:
             signature = self.rsa.sign(signing.encode(), padding.PKCS1v15(),
                                       hashes.SHA256())
         else:
@@ -226,15 +245,26 @@ class IssuerHandler(http.server.BaseHTTPRequestHandler):
         elif self.path == "/jwks":
             body = issuer.jwks
             issuer.key_fetches += 1
+            if issuer.stalling:
+                issuer.stalled.set()
+                issuer.release.wait(120)
+            if issuer.key_status != 200:
+                self.send_error(issuer.key_status)
+                return
         else:
             self.send_error(404)
             return
         data = json.dumps(body).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            if self.path == "/jwks":
+                self.send_header("Cache-Control", issuer.cache_control)
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def log_message(self, *args):
         pass
@@ -474,6 +504,7 @@ def make_pki(directory):
 
 def run(binary):
     failures = []
+    faults = os.environ.get("SDB_FAULT_INJECTION", "1") != "0"
 
     def check(name, got, want):
         ok = got == want
@@ -832,6 +863,65 @@ def run(binary):
             socket_path, "alice",
             issuer.token(dict(jwt_claims, iss="https://evil.example.com"))
             .encode()), 'JWT authentication failed for user "alice"')
+        for name, token in [
+            ("a header that lists critical extensions",
+             issuer.token(jwt_claims, crit=["exp"])),
+            ("a key whose use is encryption",
+             issuer.token(jwt_claims, kid="rsa-enc")),
+            ("a key whose algorithm does not fit it",
+             issuer.token(jwt_claims, kid="rsa-es")),
+            ("a key for another algorithm than the token's",
+             issuer.token(jwt_claims, kid="rsa-384")),
+        ]:
+            check(f"jwt, {name}",
+                  cleartext_login(socket_path, "alice", token.encode()),
+                  'JWT authentication failed for user "alice"')
+        es256 = issuer.token(jwt_claims, kid="ec")
+        check("jwt, an es256 token", login(f"{local} user=alice", es256),
+              "jwt:alice@example.com")
+        withdrawn = next(key for key in issuer.jwks["keys"]
+                         if key["kid"] == "ec")
+        issuer.jwks["keys"].remove(withdrawn)
+        check("jwt, a withdrawn key while the key set lasts",
+              login(f"{local} user=alice", es256), "jwt:alice@example.com")
+        if faults:
+            su("SET sdb_faults = 'key_set_lifetime_ends'")
+            try:
+                refused = 'JWT authentication failed for user "alice"'
+                deadline = time.monotonic() + 10
+                while (cleartext_login(socket_path, "alice", es256.encode())
+                       != refused and time.monotonic() < deadline):
+                    time.sleep(0.1)
+                check("jwt, a withdrawn key once the expired key set is "
+                      "fetched again",
+                      cleartext_login(socket_path, "alice", es256.encode()),
+                      refused)
+                issuer.key_status = 404
+                check("jwt, the last key set while the issuer fails",
+                      login(f"{local} user=alice", jwt),
+                      "jwt:alice@example.com")
+                issuer.key_status = 503
+                started = time.monotonic()
+                check("jwt, the last key set while the issuer throttles",
+                      login(f"{local} user=alice", jwt),
+                      "jwt:alice@example.com")
+                check("jwt, a throttling issuer does not hold up a login",
+                      time.monotonic() - started < 1, True)
+                issuer.key_status = 200
+                issuer.stall()
+                started = time.monotonic()
+                check("jwt, the kept key set while the issuer stalls",
+                      login(f"{local} user=alice", jwt),
+                      "jwt:alice@example.com")
+                check("jwt, a stalled issuer does not hold up a login",
+                      time.monotonic() - started < 1, True)
+                check("jwt, the expired key set is fetched in the background",
+                      issuer.stalled.wait(10), True)
+            finally:
+                issuer.resume()
+                issuer.key_status = 200
+                su("SET sdb_faults = '-key_set_lifetime_ends'")
+        issuer.jwks["keys"].append(withdrawn)
         check("http jwt, the token as the password",
               http_login(srv.http_port, "alice", jwt),
               (200, "jwt:alice@example.com"))
@@ -1057,7 +1147,20 @@ def run(binary):
             "NULL AND inet_server_addr() IS NULL AND inet_server_port() IS "
             "NULL, client_addr IS NULL, client_port FROM pg_stat_activity "
             "WHERE pid = pg_backend_pid()"), "t|t|-1")
+        if faults:
+            su(f"SET hba = 'local all all {jwt_rule}'")
+            su("SET sdb_faults = 'key_set_lifetime_ends'")
+            issuer.stall()
+            check("jwt, a login while the key set refresh stalls",
+                  login(f"{local} user=alice", jwt), "jwt:alice@example.com")
+            check("jwt, the key set refresh stalls at the issuer",
+                  issuer.stalled.wait(10), True)
+            started = time.monotonic()
+            code = srv.graceful_stop(timeout=60)
+            check("a stop ends a stalled key set refresh",
+                  (code, time.monotonic() - started < 10), (0, True))
     finally:
+        issuer.resume()
         srv.stop()
         issuer.shutdown()
         shutil.rmtree(pki, ignore_errors=True)

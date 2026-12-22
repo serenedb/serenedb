@@ -1,22 +1,23 @@
-mode skip https://github.com/serenedb/serenedb/issues/3051
 control substitution on
 
 # description: A single frame bound cannot start after the current row
 
 foreach framing ROWS RANGE GROUPS
 
+# serened starts this error with a capital letter
 statement error
 SELECT COUNT(*) OVER (ORDER BY x ${framing} 1 FOLLOWING)
 FROM (VALUES (1)) t(x);
 ----
-db error: ERROR: frame starting from following row cannot end with current row
+<REGEX>:.*[Ff]rame starting from following row cannot end with current row.*
 
 
+# as above
 statement error
 SELECT COUNT(*) OVER (ORDER BY x ${framing} 0 FOLLOWING)
 FROM (VALUES (1)) t(x);
 ----
-db error: ERROR: frame starting from following row cannot end with current row
+<REGEX>:.*[Ff]rame starting from following row cannot end with current row.*
 
 
 query

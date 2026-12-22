@@ -175,8 +175,8 @@ PhysicalCTE::~PhysicalCTE() {
 class CTEGlobalState : public GlobalSinkState {
 public:
 	explicit CTEGlobalState(ClientContext &context, const PhysicalCTE &op)
-	    : op(op), working_table_ref(op.working_table.get()),
-	      exchange(op.UseStreamingExchange() ? op.exchange : nullptr), execution_mode(op.GetExecutionMode()) {
+	    : execution_mode(op.GetExecutionMode()), op(op), working_table_ref(op.working_table.get()),
+	      exchange(op.UseStreamingExchange() ? op.exchange : nullptr) {
 		ResetState(context);
 	}
 
@@ -185,10 +185,10 @@ public:
 			exchange->Cancel();
 		}
 	}
+	CTEExecutionMode execution_mode;
 	const PhysicalCTE &op;
 	optional_ptr<ColumnDataCollection> working_table_ref;
 	std::shared_ptr<PipelineBroadcastExchange> exchange;
-	CTEExecutionMode execution_mode;
 	std::unique_ptr<BatchedDataCollection> ordered_data;
 
 	absl::Mutex lhs_lock;

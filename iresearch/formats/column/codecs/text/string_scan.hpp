@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <algorithm>
 #include <compare>
 #include <cstdint>
@@ -30,6 +32,7 @@
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
@@ -82,16 +85,17 @@ struct PackedReader {
     return values[i % kGroup];
   }
 
-  template<typename Visit>
+  template<typename Visit, typename... Readers>
   IRS_FORCE_INLINE void ForEach(duckdb::idx_t first, duckdb::idx_t end,
-                                Visit&& visit) {
+                                Visit&& visit, Readers&... readers) {
     while (first < end) {
       const duckdb::idx_t group = first / kGroup;
       Load(group);
+      (readers.Load(group), ...);
       const auto base = group * kGroup;
       const auto to = std::min<duckdb::idx_t>(end - base, kGroup);
       for (auto i = first - base; i < to; ++i) {
-        visit(base + i, values[i]);
+        visit(base + i, values[i], readers.values[i]...);
       }
       first = base + kGroup;
     }
@@ -127,7 +131,7 @@ struct PackedReader {
   duckdb::data_ptr_t src;
   uint8_t width;
   duckdb::idx_t loaded = std::numeric_limits<duckdb::idx_t>::max();
-  uint32_t values[kGroup];
+  alignas(ABSL_CACHELINE_SIZE) uint32_t values[kGroup];
 };
 
 inline FrameMeta FrameAt(duckdb::const_data_ptr_t table, uint32_t f) noexcept {
@@ -343,11 +347,11 @@ inline void Release(duckdb::ArenaAllocator& arena, uint64_t bytes) {
 template<typename Keep>
 class SliceHeads {
  public:
-  SliceHeads(OutputArgs args, bool ascii, Keep keep) noexcept
+  SliceHeads(OutputArgs args, bool ascii, uint64_t want, Keep keep) noexcept
     : _args{args},
       _ascii{ascii},
       _least{uint64_t{args.skip} + args.take + (ascii ? 0 : 1)},
-      _want{_least},
+      _want{std::max(_least, want)},
       _keep{std::move(keep)} {}
 
   uint64_t Want() const noexcept { return _want; }
@@ -355,9 +359,8 @@ class SliceHeads {
   IRS_FORCE_INLINE bool Cut(uint32_t e, std::string_view head, uint64_t want) {
     const auto slice = SliceOf(head, _args, _ascii);
     if (!_ascii) {
-      const uint64_t end = slice.empty()
-                             ? head.size()
-                             : slice.data() + slice.size() - head.data();
+      const uint64_t end =
+        slice.empty() ? head.size() : slice.data() + slice.size() - head.data();
       if (end == head.size() && head.size() >= want) [[unlikely]] {
         _want = 2 * want;
         return false;
@@ -424,6 +427,51 @@ struct HeapReference {
 
 void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
                    duckdb::Vector& result);
+
+inline constexpr uint64_t kFrameSlack = 64;
+
+struct FrameBytes {
+  explicit FrameBytes(uint32_t size)
+    : data{std::make_unique_for_overwrite<char[]>(size + kFrameSlack)},
+      size{size} {}
+
+  std::unique_ptr<char[]> data;
+  uint32_t size;
+};
+
+struct FrameReference final : duckdb::AuxiliaryDataHolder {
+  explicit FrameReference(std::shared_ptr<const FrameBytes> frame) noexcept
+    : frame{std::move(frame)} {}
+
+  duckdb::idx_t GetAllocationSize() const final { return frame->size; }
+  bool CertifiesImmutablePayloads() const final { return true; }
+
+  std::shared_ptr<const FrameBytes> frame;
+};
+
+struct FrameLink {
+  std::weak_ptr<duckdb::AuxiliaryDataSet> target_weak;
+  const duckdb::AuxiliaryDataSet* target = nullptr;
+  const FrameBytes* frame = nullptr;
+};
+
+void ReferenceFrame(FrameLink& link,
+                    const std::shared_ptr<const FrameBytes>& frame,
+                    duckdb::Vector& result);
+
+template<typename Visit>
+IRS_FORCE_INLINE void ForEachDecoded(const DecodedDictionary& decoded,
+                                     std::span<const EntryAt> order,
+                                     Visit&& visit) {
+  const auto* values =
+    duckdb::FlatVector::GetData<duckdb::string_t>(decoded.Dictionary()->data);
+  for (size_t i = 0; i < order.size(); ++i) {
+    if (i + kFetchAhead < order.size()) {
+      __builtin_prefetch(values + order[i + kFetchAhead].entry);
+    }
+    visit(order[i].at, values[order[i].entry]);
+  }
+}
 
 void EmitDecoded(const DecodedDictionary& decoded,
                  std::span<const EntryAt> order, duckdb::Vector& result,

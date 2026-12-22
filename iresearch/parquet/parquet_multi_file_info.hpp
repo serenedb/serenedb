@@ -12,7 +12,8 @@
 #include <string>
 #include <utility>
 
-#include "iresearch/common/multi_file/multi_file_function.hpp"
+#include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "iresearch/parallel/lookup_tasks.hpp"
 #include "iresearch/parquet/parquet_reader.hpp"
 #include "iresearch/common/enums/file_glob_options.hpp"
 #include "iresearch/common/multi_file/base_file_reader.hpp"
@@ -38,16 +39,6 @@ struct LogicalType;
 struct MultiFileBindData;
 struct MultiFileGlobalState;
 struct MultiFileOptions;
-
-class ParquetFileReaderOptions : public BaseFileReaderOptions {
-public:
-	explicit ParquetFileReaderOptions(ParquetOptions options_p) : options(std::move(options_p)) {
-	}
-	explicit ParquetFileReaderOptions(ClientContext &context) : options(context) {
-	}
-
-	ParquetOptions options;
-};
 
 struct ParquetReadGlobalState : public GlobalTableFunctionState {
 	explicit ParquetReadGlobalState(optional_ptr<const PhysicalOperator> op_p) : row_group_index(0), op(op_p) {
@@ -92,45 +83,6 @@ void ParquetLookupRows(ClientContext &context, ParquetReader &reader, ParquetRea
                        ParquetLookupCursor &cursor, std::span<const int64_t> rows, std::span<idx_t> survivors,
                        DataChunk &output);
 
-struct ParquetMultiFileInfo : MultiFileReaderInterface {
-	std::unique_ptr<BaseFileReaderOptions> InitializeOptions(ClientContext &context,
-	                                                    optional_ptr<TableFunctionInfo> info) override;
-	bool ParseCopyOption(ClientContext &context, const Identifier &key, const std::vector<Value> &values,
-	                     BaseFileReaderOptions &options, std::vector<Identifier> &expected_names,
-	                     std::vector<LogicalType> &expected_types) override;
-	bool ParseOption(ClientContext &context, const Identifier &key, const Value &val, MultiFileOptions &file_options,
-	                 BaseFileReaderOptions &options) override;
-	void BindReader(ClientContext &context, std::vector<LogicalType> &return_types, std::vector<Identifier> &names,
-	                MultiFileBindData &bind_data) override;
-	std::unique_ptr<TableFunctionData> InitializeBindData(MultiFileBindData &multi_file_data,
-	                                                 std::unique_ptr<BaseFileReaderOptions> options) override;
-	void FinalizeBindData(MultiFileBindData &multi_file_data) override;
-	void GetBindInfo(const TableFunctionData &bind_data, BindInfo &info) override;
-	optional_idx MaxThreads(const MultiFileBindData &bind_data, const MultiFileGlobalState &global_state,
-	                        FileExpandResult expand_result) override;
-	std::unique_ptr<GlobalTableFunctionState> InitializeGlobalState(ClientContext &context, MultiFileBindData &bind_data,
-	                                                           MultiFileGlobalState &global_state) override;
-	std::unique_ptr<LocalTableFunctionState> InitializeLocalState(ClientContext &, GlobalTableFunctionState &) override;
-
-	bool SupportsReadAhead(const MultiFileBindData &bind_data) const override {
-		return true;
-	}
-	std::shared_ptr<BaseFileReader> CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
-	                                        BaseUnionData &union_data, const MultiFileBindData &bind_data_p) override;
-	std::shared_ptr<BaseFileReader> CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
-	                                        const OpenFileInfo &file, idx_t file_idx,
-	                                        const MultiFileBindData &bind_data) override;
-	std::shared_ptr<BaseFileReader> CreateReader(ClientContext &context, const OpenFileInfo &file,
-	                                        BaseFileReaderOptions &options,
-	                                        const MultiFileOptions &file_options) override;
-	std::unique_ptr<NodeStatistics> GetCardinality(ClientContext &context, const MultiFileBindData &bind_data,
-	                                          idx_t file_count) override;
-	void GetVirtualColumns(ClientContext &context, MultiFileBindData &bind_data, virtual_column_map_t &result) override;
-	static void AddVirtualColumns(virtual_column_map_t &result);
-	std::unique_ptr<MultiFileReaderInterface> Copy() override;
-	FileGlobInput GetGlobInput() override;
-};
-
 class ParquetScanFunction {
 public:
 	//! The single-file parquet reader that the multi-file reader is built on
@@ -139,6 +91,8 @@ public:
 	static TableFunctionMultiFileSettings GetMultiFileSettings();
 	//! The named parameters that both of the above accept
 	static void AddNamedParameters(TableFunction &table_function);
+	static void ParseOption(ClientContext &context, const Identifier &key, const Value &val, ParquetOptions &options);
+	static virtual_column_map_t VirtualColumns(ClientContext &context, optional_ptr<FunctionData> bind_data);
 	//! The multi-file parquet reader, built by wrapping the single-file reader above
 	static TableFunction GetMultiFileFunction(Identifier name);
 	static bool ProjectionExpressionPushdown(ClientContext &context,

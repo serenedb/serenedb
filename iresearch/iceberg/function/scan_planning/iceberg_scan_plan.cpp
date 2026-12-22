@@ -9,6 +9,7 @@
 #include "iresearch/iceberg/planning/scan_plan/iceberg_scan_planner.hpp"
 #include "iresearch/iceberg/function/scan_planning/iceberg_scan_task_codec.hpp"
 #include "iresearch/iceberg/function/scan_planning/iceberg_row_filter.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 #include <absl/container/btree_map.h>
 #include <absl/strings/str_cat.h>
@@ -52,6 +53,7 @@ struct IcebergScanPlanGlobalState : public GlobalTableFunctionState {
 		}
 		if (bind.filter_expression) {
 			std::vector<ColumnIndex> columns;
+			columns.reserve(bind.scan_info->schema.columns.size());
 			for (idx_t i = 0; i < bind.scan_info->schema.columns.size(); i++) {
 				columns.emplace_back(i);
 			}
@@ -104,13 +106,11 @@ static std::unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context,
 	// resolves it (version hint, version, options).
 	IcebergTableSchemaVersion *table_entry = nullptr;
 	std::shared_ptr<IcebergScanInfo> scan_info;
-	auto qualified_name = QualifiedName::ParseComponents(input_string);
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	optional_ptr<CatalogEntry> catalog_entry;
-	if (qualified_name.size() == 3) {
-		EntryLookupInfo table_lookup(CatalogType::TABLE_ENTRY,
-		                             QualifiedName(qualified_name[0], qualified_name[1], qualified_name[2]));
+	if (const auto table_name = IcebergUtils::ParseFullName(input_string)) {
+		EntryLookupInfo table_lookup(CatalogType::TABLE_ENTRY, *table_name);
 		catalog_entry = retriever.GetEntry(AclMode::NoRights, table_lookup, OnEntryNotFound::RETURN_NULL);
 	}
 	if (catalog_entry) {
@@ -165,12 +165,16 @@ static std::unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context,
 		}
 	}
 	child_list_t<LogicalType> constants;
+	constants.reserve(sources.size());
 	for (const auto &source : sources) {
 		constants.emplace_back(absl::StrCat(source.first), source.second);
 	}
 	ret->partition_type = LogicalType::STRUCT(std::move(constants));
 
-	for (auto &column : IcebergScanTaskCodec::Columns(ret->partition_type, IcebergScanTaskCodec::SchemaType(schema))) {
+	const auto columns = IcebergScanTaskCodec::Columns(ret->partition_type, IcebergScanTaskCodec::SchemaType(schema));
+	irs::containers::ReserveMore(names, columns.size());
+	irs::containers::ReserveMore(return_types, columns.size());
+	for (auto &column : columns) {
 		names.emplace_back(column.first);
 		return_types.push_back(column.second);
 	}

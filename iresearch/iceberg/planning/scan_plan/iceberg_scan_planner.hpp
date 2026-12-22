@@ -50,7 +50,6 @@ public:
 	const std::string &GetPath() const;
 	const IcebergOptions &GetOptions() const;
 	bool HasScanInfo() const;
-	bool HasTransactionData() const;
 	const IcebergSnapshotScanInfo &GetSnapshot() const;
 
 	std::optional<IcebergFileScanTask> GetScanTask(idx_t file_id) const;

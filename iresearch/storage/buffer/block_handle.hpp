@@ -30,6 +30,7 @@ class BufferHandle;
 class BufferManager;
 class DatabaseInstance;
 class BlockHandle;
+class InterruptListeners;
 struct EvictionQueue;
 
 using BlockLock = std::unique_lock<absl::Mutex>;
@@ -165,6 +166,10 @@ public:
 		return loading.load(std::memory_order_acquire) != 0;
 	}
 	void WaitForLoad();
+	//! Waits until the block is not loading: false when [interrupts] fire first
+	bool WaitForLoad(InterruptListeners *interrupts);
+	//! Wakes the waits on the block's load so that each checks its interrupt again
+	void Kick();
 	void FinishLoad();
 	//! Adds a reader without the block lock, if the block is loaded.
 	bool TryPinLoaded() {
@@ -339,6 +344,8 @@ private:
 	std::atomic<bool> referenced {false};
 	static constexpr uint8_t CLAIMED = 1;
 	static constexpr uint8_t AWAITED = 2;
+	//! Added to an awaited load word by each Kick, whose bits above AWAITED count kicks
+	static constexpr uint8_t KICKED = 4;
 	std::atomic<uint8_t> loading {0};
 	//! The file buffer type.
 	const FileBufferType buffer_type;

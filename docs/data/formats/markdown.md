@@ -131,7 +131,13 @@ SELECT 1;
 
 ## Reading Several Files
 
-Each function takes a path, a glob such as `docs/*.md` or `docs/**/*.md`, a directory, for its `.md` and `.markdown` files without its subdirectories, or a list of these. Every file must end in `.md` or `.markdown`, or in one of them and `.gz` or `.zst` for a `gzip` or `zstd` file, which is decompressed as it is read. `filename = true`, or `include_filepath = true`, adds a `filename` column with the path of each row's file:
+Each function takes a path, a glob such as `docs/*.md` or `docs/**/*.md`, a directory, for its `.md` and `.markdown` files without its subdirectories, or a list of these. Every file must end in `.md` or `.markdown`, or in one of them and `.gz` or `.zst` for a `gzip` or `zstd` file, which is decompressed as it is read. Standard input is read whatever its name: in the local shell, `serenedb shell`, `read_markdown('/dev/stdin')` reads what a pipe sends:
+
+```bash
+cat README.md | serenedb shell -c "SELECT * FROM read_markdown('/dev/stdin')"
+```
+
+ `filename = true`, or `include_filepath = true`, adds a `filename` column with the path of each row's file:
 
 <SqlLogicTest id="data/formats/markdown/example_006" />
 

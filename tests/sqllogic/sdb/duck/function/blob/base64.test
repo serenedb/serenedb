@@ -1,21 +1,23 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 control comparemode duckdb
 
 # description: Test blob base64 functions
 
 # ASCII whitespace (spaces and newlines) is ignored -- WHATWG forgiving-base64
+# serened sends a BLOB in hex, as PostgreSQL sends a bytea
 query
 SELECT from_base64('YQ==    ');
 ----
-a
+\\x61
 
+# as above
 query
 SELECT from_base64('QQ ==');
 ----
-A
+\\x41
 
+# as above
 query
 SELECT from_base64('YWJj' || chr(10) || 'ZGVm');
 ----
-abcdef
+\\x616263646566

@@ -1,21 +1,37 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
 # Always shred
+statement ok
+SET variant_minimum_shredding_size = 0;
+
 # -------------------------- Shred 'tbl' on VARCHAR[] --------------------------
 
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# DuckDB's force_variant_shredding, which serened names debug_force_variant_shredding
+statement ok
+SET debug_force_variant_shredding = 'VARCHAR[]';
+
+# background compaction is off for this table: it would merge the row groups that the file shreds on different types
+# (compaction_interval in docs/reference/settings.md)
+statement ok
+SET compaction_interval = 0;
+
 statement ok
 create table tbl(col VARIANT);
 
 statement ok
 insert into tbl select NULL from range(122880)
+
+# serened shreds a VARIANT and has its exact statistics only once it writes the rows out, a few seconds after the last
+# write (https://github.com/serenedb/serenedb/issues/3745), so the file writes each insert out before it reads the table
+statement ok
+VACUUM (FLUSH_TABLE) tbl;
 
 statement ok
 checkpoint
@@ -34,10 +50,11 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # only nulls, so no min/max
+# serened's stats() returns a VARIANT, which it sends to the client as JSON, so its booleans are false and true
 query
 select s.has_no_null from (select s.fully_shredded.child_stats.stats s from (select stats(col) s from tbl limit 1));
 ----
-f
+false
 
 query
 select count(*) from tbl where col is null
@@ -45,18 +62,29 @@ select count(*) from tbl where col is null
 122880
 
 # FIXME: this is wrong
-mode skip instable
+# the column holds only NULLs, so its lists have no elements, and serened, as DuckDB 2.0.1, finds no NULL among them;
+# DuckDB's test skips this record
 query
 select s.has_null from (select s.fully_shredded.child_stats.stats s from (select stats(col) s from tbl limit 1));
 ----
-true
-
-mode unskip
+false
 
 # -------------------------- Shred 'tbl' on INTEGER[] --------------------------
 
+# the restart above reset this global setting
+statement ok
+SET variant_minimum_shredding_size = 0;
+
+# DuckDB's force_variant_shredding, as above
+statement ok
+SET debug_force_variant_shredding = 'INTEGER[]';
+
 statement ok
 insert into tbl select NULL from range(122880)
+
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) tbl;
 
 statement ok
 checkpoint
@@ -75,18 +103,35 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # Mixing VARCHAR[] + INTEGER[] results in inconsistent stats
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select s.shredding_state from (select stats(col) s from tbl limit 1);
 ----
-INCONSISTENT
+"INCONSISTENT"
 
 # -------------------------- Shred 'tbl2' on OBJECT(a INTEGER, b VARCHAR, c BOOLEAN) --------------------------
+
+# the restart above reset this global setting
+statement ok
+SET variant_minimum_shredding_size = 0;
+
+# DuckDB's force_variant_shredding, as above
+statement ok
+SET debug_force_variant_shredding = 'STRUCT(a INTEGER, b VARCHAR, c BOOLEAN)';
+
+# background compaction is off for this table too, as for tbl above: the restart above reset the session's setting
+statement ok
+SET compaction_interval = 0;
 
 statement ok
 create table tbl2 (col VARIANT)
 
 statement ok
 insert into tbl2 select NULL from range(122880)
+
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) tbl2;
 
 statement ok
 checkpoint
@@ -104,15 +149,28 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select s.fully_shredded.a.type, s.fully_shredded.b.type, s.fully_shredded.c.type from (select stats(col) s from tbl2 limit 1);
 ----
-INTEGER	VARCHAR	BOOLEAN
+"INTEGER"	"VARCHAR"	"BOOLEAN"
 
 # -------------------------- Shred 'tbl2' on OBJECT(b VARCHAR, a INTEGER, c BOOLEAN) --------------------------
 
+# the restart above reset this global setting
+statement ok
+SET variant_minimum_shredding_size = 0;
+
+# DuckDB's force_variant_shredding, as above
+statement ok
+SET debug_force_variant_shredding = 'STRUCT(b VARCHAR, a INTEGER, c BOOLEAN)';
+
 statement ok
 insert into tbl2 select NULL from range(122880)
+
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) tbl2;
 
 statement ok
 checkpoint
@@ -131,15 +189,28 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # Order of fields shouldn't matter
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select s.fully_shredded.a.type, s.fully_shredded.b.type, s.fully_shredded.c.type from (select stats(col) s from tbl2 limit 1);
 ----
-INTEGER	VARCHAR	BOOLEAN
+"INTEGER"	"VARCHAR"	"BOOLEAN"
 
 # -------------------------- Shred 'tbl2' on OBJECT(b VARCHAR, a INTEGER, c INTEGER) --------------------------
 
+# the restart above reset this global setting
+statement ok
+SET variant_minimum_shredding_size = 0;
+
+# DuckDB's force_variant_shredding, as above
+statement ok
+SET debug_force_variant_shredding = 'STRUCT(b VARCHAR, a INTEGER, c INTEGER)';
+
 statement ok
 insert into tbl2 select NULL from range(122880)
+
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) tbl2;
 
 statement ok
 checkpoint
@@ -158,15 +229,28 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # We lose field 'c' because its type is different
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select s.fully_shredded.a.type, s.fully_shredded.b.type from (select stats(col) s from tbl2 limit 1);
 ----
-INTEGER	VARCHAR
+"INTEGER"	"VARCHAR"
 
 # -------------------------- Shred 'tbl2' on OBJECT(b VARCHAR, c BOOLEAN) --------------------------
 
+# the restart above reset this global setting
+statement ok
+SET variant_minimum_shredding_size = 0;
+
+# DuckDB's force_variant_shredding, as above
+statement ok
+SET debug_force_variant_shredding = 'STRUCT(b VARCHAR, c BOOLEAN)';
+
 statement ok
 insert into tbl2 select NULL from range(122880)
+
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) tbl2;
 
 statement ok
 checkpoint
@@ -184,7 +268,8 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select s.fully_shredded.b.type from (select stats(col) s from tbl2 limit 1);
 ----
-VARCHAR
+"VARCHAR"

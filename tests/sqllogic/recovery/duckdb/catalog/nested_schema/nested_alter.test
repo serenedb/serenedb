@@ -73,10 +73,10 @@ statement ok
 ALTER TABLE s1.s2.t ALTER COLUMN k TYPE VARCHAR;
 
 query rowsort
-SELECT name, type FROM pragma_table_info('s1.s2.t');
+DESCRIBE s1.s2.t;
 ----
-i	INTEGER
-k	VARCHAR
+i	INTEGER	YES	NULL	NULL	NULL
+k	VARCHAR	YES	NULL	NULL	NULL
 
 statement ok
 ALTER TABLE s1.s2.t ALTER COLUMN k TYPE INTEGER;

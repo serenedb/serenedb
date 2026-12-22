@@ -22,17 +22,17 @@ CREATE VIEW test.v AS SELECT * FROM test.t;
 
 # read the info from the view
 query rowsort
-PRAGMA table_info('test.v')
+DESCRIBE test.v
 ----
-0	a	INTEGER	f	NULL	f
-1	b	INTEGER	f	NULL	f
+a	INTEGER	YES	NULL	NULL	NULL
+b	INTEGER	YES	NULL	NULL	NULL
 
 # drop the table the view is based on
 statement ok
 DROP TABLE test.t CASCADE;
 
 statement error
-PRAGMA table_info('test.v')
+DESCRIBE test.v
 
 # but querying the view fails
 statement error
@@ -51,7 +51,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement error
-PRAGMA table_info('test.v')
+DESCRIBE test.v
 
 statement error
 SELECT * FROM test.v
@@ -73,10 +73,10 @@ statement ok
 SELECT * FROM test.v
 
 query rowsort
-PRAGMA table_info('test.v')
+DESCRIBE test.v
 ----
-0	a	INTEGER	f	NULL	f
-1	b	INTEGER	f	NULL	f
+a	INTEGER	YES	NULL	NULL	NULL
+b	INTEGER	YES	NULL	NULL	NULL
 
 # drop the table again
 statement ok

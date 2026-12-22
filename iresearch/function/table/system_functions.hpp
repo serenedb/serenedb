@@ -42,16 +42,6 @@ struct DuckDBSystemIncludeHiddenBindData : public TableFunctionData {
 	std::function<bool(AttachedDatabase &)> DatabaseFilter(ClientContext &context) const;
 };
 
-struct PragmaCollations {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct PragmaTableInfo {
-	static void GetColumnInfo(TableCatalogEntry &table, const ColumnDefinition &column, DataChunk &output);
-
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
 struct PragmaStorageInfo {
 	static void RegisterFunction(BuiltinFunctions &set);
 };
@@ -69,14 +59,6 @@ struct PragmaDatabaseSize {
 };
 
 struct DuckDBSchemasFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBConnectionCountFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBApproxDatabaseCountFun {
 	static void RegisterFunction(BuiltinFunctions &set);
 };
 

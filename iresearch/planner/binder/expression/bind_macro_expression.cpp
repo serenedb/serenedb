@@ -886,15 +886,8 @@ void ExpressionBinder::UnfoldWindowMacroExpression(std::unique_ptr<ParsedExpress
 	if (!window_expr.Distinct()) {
 		window_expr.DistinctMutable() = agg_fn_expr.Distinct();
 	}
-	if (window_expr.Filter() && agg_fn_expr.Filter()) {
-		// Two FILTER clauses: combine
-		window_expr.FilterMutable() =
-		    std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(window_expr.FilterMutable()),
-		                                     std::move(agg_fn_expr.FilterMutable()));
-	} else if (agg_fn_expr.Filter()) {
-		//	One FILTER from the MACRO
-		window_expr.FilterMutable() = std::move(agg_fn_expr.FilterMutable());
-	}
+	window_expr.FilterMutable() =
+	    ConjunctionExpression::Conjoin(std::move(window_expr.FilterMutable()), std::move(agg_fn_expr.FilterMutable()));
 	// Transfer argument ORDER BYs
 	if (agg_fn_expr.OrderBy()) {
 		auto clone = agg_fn_expr.OrderBy()->Copy();
@@ -1820,12 +1813,7 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 			auto &target = aggregate.get()->Cast<FunctionExpression>();
 			target.DistinctMutable() = target.Distinct() || distinct;
 			if (filter) {
-				auto combined = filter->Copy();
-				if (target.Filter()) {
-					combined = std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND,
-					                                            std::move(target.FilterMutable()), std::move(combined));
-				}
-				target.FilterMutable() = std::move(combined);
+				target.FilterMutable() = ConjunctionExpression::Conjoin(std::move(target.FilterMutable()), filter->Copy());
 			}
 			if (ordered) {
 				auto prefix = order_by->Copy();

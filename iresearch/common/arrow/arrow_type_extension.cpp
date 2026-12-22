@@ -174,79 +174,74 @@ void ArrowTypeExtension::PopulateArrowSchema(DuckDBArrowSchemaHolder &root_holde
 	child.metadata = root_holder.metadata_info.back().get();
 }
 
-void DBConfig::RegisterArrowExtension(const ArrowTypeExtension &extension) const {
-	absl::MutexLock l(arrow_extensions->lock);
-	auto extension_info = extension.GetInfo();
-	if (arrow_extensions->type_extensions.find(extension_info) != arrow_extensions->type_extensions.end()) {
-		throw NotImplementedException("Arrow Extension with configuration %s is already registered",
-		                              extension_info.ToString());
-	}
-	arrow_extensions->type_extensions[extension_info] = extension;
-	if (extension.HasType()) {
-		const TypeInfo type_info(extension.GetLogicalType());
-		arrow_extensions->type_to_info[type_info].push_back(extension_info);
-		return;
-	}
-	const TypeInfo type_info(extension.GetInfo().GetExtensionName());
-	arrow_extensions->type_to_info[type_info].push_back(extension_info);
-}
+namespace {
 
-ArrowTypeExtension GetArrowExtensionInternal(
-    irs::containers::NodeHashMap<ArrowExtensionMetadata, ArrowTypeExtension, HashArrowTypeExtension> &type_extensions,
-    ArrowExtensionMetadata info) {
-	if (type_extensions.find(info) == type_extensions.end()) {
+struct ArrowTypeExtensionSet {
+	irs::containers::NodeHashMap<ArrowExtensionMetadata, ArrowTypeExtension, HashArrowTypeExtension> type_extensions;
+	irs::containers::NodeHashMap<TypeInfo, std::vector<ArrowExtensionMetadata>, HashTypeInfo> type_to_info;
+
+	void Add(const ArrowTypeExtension &extension) {
+		auto extension_info = extension.GetInfo();
+		if (type_extensions.find(extension_info) != type_extensions.end()) {
+			throw NotImplementedException("Arrow Extension with configuration %s is already registered",
+			                              extension_info.ToString());
+		}
+		type_extensions[extension_info] = extension;
+		if (extension.HasType()) {
+			type_to_info[TypeInfo(extension.GetLogicalType())].push_back(extension_info);
+			return;
+		}
+		type_to_info[TypeInfo(extension.GetInfo().GetExtensionName())].push_back(extension_info);
+	}
+
+	optional_ptr<const std::vector<ArrowExtensionMetadata>> FindInfos(TypeInfo type_info) const {
+		auto entry = type_to_info.find(type_info);
+		if (entry == type_to_info.end() || entry->second.empty()) {
+			type_info.type = LogicalTypeId::ANY;
+			entry = type_to_info.find(type_info);
+		}
+		if (entry == type_to_info.end() || entry->second.empty()) {
+			return nullptr;
+		}
+		return &entry->second;
+	}
+};
+
+const ArrowTypeExtensionSet &ArrowExtensions();
+
+} // namespace
+
+ArrowTypeExtension GetArrowExtension(ArrowExtensionMetadata info) {
+	auto &type_extensions = ArrowExtensions().type_extensions;
+	auto entry = type_extensions.find(info);
+	if (entry == type_extensions.end()) {
 		auto og_info = info;
 		info.SetArrowFormat("");
-		if (type_extensions.find(info) == type_extensions.end()) {
+		entry = type_extensions.find(info);
+		if (entry == type_extensions.end()) {
 			auto format = og_info.GetArrowFormat();
 			auto type = ArrowType::GetTypeFromFormat(format);
 			return ArrowTypeExtension(og_info, std::move(type));
 		}
 	}
-	return type_extensions[info];
-}
-ArrowTypeExtension DBConfig::GetArrowExtension(ArrowExtensionMetadata info) const {
-	absl::MutexLock l(arrow_extensions->lock);
-	return GetArrowExtensionInternal(arrow_extensions->type_extensions, std::move(info));
+	return entry->second;
 }
 
-ArrowTypeExtension DBConfig::GetArrowExtension(const LogicalType &type) const {
-	absl::MutexLock l(arrow_extensions->lock);
-	TypeInfo type_info(type);
-	if (!arrow_extensions->type_to_info[type_info].empty()) {
-		return GetArrowExtensionInternal(arrow_extensions->type_extensions,
-		                                 arrow_extensions->type_to_info[type_info].front());
-	}
-	type_info.type = LogicalTypeId::ANY;
-	return GetArrowExtensionInternal(arrow_extensions->type_extensions,
-	                                 arrow_extensions->type_to_info[type_info].front());
+ArrowTypeExtension GetArrowExtension(const LogicalType &type) {
+	return GetArrowExtension(ArrowExtensions().FindInfos(TypeInfo(type))->front());
 }
 
-bool DBConfig::HasArrowExtension(const LogicalType &type) const {
-	absl::MutexLock l(arrow_extensions->lock);
-	TypeInfo type_info(type);
-	if (!arrow_extensions->type_to_info[type_info].empty()) {
-		return true;
-	}
-	type_info.type = LogicalTypeId::ANY;
-	return !arrow_extensions->type_to_info[type_info].empty();
+bool HasArrowExtension(const LogicalType &type) {
+	return ArrowExtensions().FindInfos(TypeInfo(type)) != nullptr;
 }
 
-bool DBConfig::HasArrowExtension(ArrowExtensionMetadata info) const {
-	absl::MutexLock l(arrow_extensions->lock);
-	auto type_extensions = arrow_extensions->type_extensions;
-
+bool HasArrowExtension(ArrowExtensionMetadata info) {
+	auto &type_extensions = ArrowExtensions().type_extensions;
 	if (type_extensions.find(info) != type_extensions.end()) {
 		return true;
 	}
-
-	auto og_info = info;
 	info.SetArrowFormat("");
-	if (type_extensions.find(info) != type_extensions.end()) {
-		return true;
-	}
-
-	return false;
+	return type_extensions.find(info) != type_extensions.end();
 }
 
 struct ArrowJson {
@@ -729,39 +724,43 @@ struct ArrowVariant {
 	}
 };
 
-void ArrowTypeExtensionSet::Initialize(const DBConfig &config) {
-	// Types that are 1:1
-	config.RegisterArrowExtension({"arrow.uuid", "w:16", std::make_shared<ArrowTypeExtensionData>(LogicalType::UUID)});
-	config.RegisterArrowExtension(
-	    {"arrow.bool8", "c",
-	     std::make_shared<ArrowTypeExtensionData>(LogicalType::BOOLEAN, LogicalType::TINYINT, ArrowBool8::ArrowToDuck,
-	                                             ArrowBool8::DuckToArrow)});
+namespace {
 
-	config.RegisterArrowExtension(
-	    {"DuckDB", "hugeint", "w:16", std::make_shared<ArrowTypeExtensionData>(LogicalType::HUGEINT)});
-	config.RegisterArrowExtension(
-	    {"DuckDB", "uhugeint", "w:16", std::make_shared<ArrowTypeExtensionData>(LogicalType::UHUGEINT)});
-	config.RegisterArrowExtension(
-	    {"DuckDB", "time_tz", "w:8", std::make_shared<ArrowTypeExtensionData>(LogicalType::TIME_TZ)});
+const ArrowTypeExtensionSet &ArrowExtensions() {
+	static const ArrowTypeExtensionSet set = [] {
+		ArrowTypeExtensionSet result;
+		// Types that are 1:1
+		result.Add({"arrow.uuid", "w:16", std::make_shared<ArrowTypeExtensionData>(LogicalType::UUID)});
+		result.Add({"arrow.bool8", "c",
+		            std::make_shared<ArrowTypeExtensionData>(LogicalType::BOOLEAN, LogicalType::TINYINT,
+		                                                    ArrowBool8::ArrowToDuck, ArrowBool8::DuckToArrow)});
 
-	config.RegisterArrowExtension(
-	    {"geoarrow.wkb", ArrowGeometry::PopulateSchema, ArrowGeometry::GetType,
-	     std::make_shared<ArrowTypeExtensionData>(LogicalType::GEOMETRY(), LogicalType::BLOB, ArrowGeometry::ArrowToDuck,
-	                                             ArrowGeometry::DuckToArrow)});
+		result.Add({"DuckDB", "hugeint", "w:16", std::make_shared<ArrowTypeExtensionData>(LogicalType::HUGEINT)});
+		result.Add({"DuckDB", "uhugeint", "w:16", std::make_shared<ArrowTypeExtensionData>(LogicalType::UHUGEINT)});
+		result.Add({"DuckDB", "time_tz", "w:8", std::make_shared<ArrowTypeExtensionData>(LogicalType::TIME_TZ)});
 
-	// Types that are 1:n
-	config.RegisterArrowExtension({"arrow.json", &ArrowJson::PopulateSchema, &ArrowJson::GetType,
-	                               std::make_shared<ArrowTypeExtensionData>(LogicalType::JSON())});
+		result.Add({"geoarrow.wkb", ArrowGeometry::PopulateSchema, ArrowGeometry::GetType,
+		            std::make_shared<ArrowTypeExtensionData>(LogicalType::GEOMETRY(), LogicalType::BLOB,
+		                                                    ArrowGeometry::ArrowToDuck, ArrowGeometry::DuckToArrow)});
 
-	config.RegisterArrowExtension({"DuckDB", "bit", &ArrowBit::PopulateSchema, &ArrowBit::GetType,
-	                               std::make_shared<ArrowTypeExtensionData>(LogicalType::BIT), nullptr, nullptr});
+		// Types that are 1:n
+		result.Add({"arrow.json", &ArrowJson::PopulateSchema, &ArrowJson::GetType,
+		            std::make_shared<ArrowTypeExtensionData>(LogicalType::JSON())});
 
-	config.RegisterArrowExtension({"DuckDB", "bignum", &ArrowBignum::PopulateSchema, &ArrowBignum::GetType,
-	                               std::make_shared<ArrowTypeExtensionData>(LogicalType::BIGNUM), nullptr, nullptr});
+		result.Add({"DuckDB", "bit", &ArrowBit::PopulateSchema, &ArrowBit::GetType,
+		            std::make_shared<ArrowTypeExtensionData>(LogicalType::BIT), nullptr, nullptr});
 
-	config.RegisterArrowExtension(
-	    {"arrow.parquet.variant", &ArrowVariant::PopulateSchema, &ArrowVariant::GetType,
-	     std::make_shared<ArrowTypeExtensionData>(LogicalType::VARIANT(), ArrowVariant::StorageType(),
-	                                             ArrowVariant::ArrowToDuck, ArrowVariant::DuckToArrow)});
+		result.Add({"DuckDB", "bignum", &ArrowBignum::PopulateSchema, &ArrowBignum::GetType,
+		            std::make_shared<ArrowTypeExtensionData>(LogicalType::BIGNUM), nullptr, nullptr});
+
+		result.Add({"arrow.parquet.variant", &ArrowVariant::PopulateSchema, &ArrowVariant::GetType,
+		            std::make_shared<ArrowTypeExtensionData>(LogicalType::VARIANT(), ArrowVariant::StorageType(),
+		                                                    ArrowVariant::ArrowToDuck, ArrowVariant::DuckToArrow)});
+		return result;
+	}();
+	return set;
 }
+
+} // namespace
+
 } // namespace duckdb

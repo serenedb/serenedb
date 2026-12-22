@@ -22,9 +22,8 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/common/crypto/md5.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <memory>
-#include <string_view>
 #include <utility>
 
 #include "iresearch/analysis/token_batch.hpp"
@@ -36,12 +35,11 @@ namespace irs::analysis {
 template<typename Owner>
 Tokenizer::ptr MakeSynonyms(const typename Owner::Options& options,
                             const MakeContext& ctx) {
-  duckdb::MD5Context digest;
-  digest.Add(options.synonyms_text);
-  char hex[duckdb::MD5Context::MD5_HASH_LENGTH_TEXT];
-  digest.FinishHex(hex);
-  const auto key = absl::StrCat(Owner::State::ObjectType(), ":",
-                                std::string_view{hex, sizeof(hex)});
+  Md5 hash;
+  hash.Update(options.synonyms_text);
+  const auto hex = ToHex(hash.Finish());
+  const auto key =
+    absl::StrCat(Owner::State::ObjectType(), ":", std::string_view{hex});
   auto state = ctx.cache.GetOrBuild<typename Owner::State>(
     key, [&] { return Owner::MakeState(options.synonyms_text); });
   return std::make_unique<Owner>(std::move(state));

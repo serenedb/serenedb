@@ -50,6 +50,7 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace irs::codecs::text::onpair {
@@ -139,7 +140,6 @@ struct Scan : EntryScan {
   static constexpr ByteCodec kCodec = ByteCodec::OnPair;
   static constexpr bool kStoredSizes = false;
   static constexpr bool kPrefixedEntries = false;
-  static constexpr bool kChained = false;
   using Fetch = onpair::Fetch;
 
   template<typename Frames>
@@ -165,22 +165,33 @@ struct Scan : EntryScan {
     }
   }
 
-  template<typename Frames>
-  void DecodeFrame(Frames& s, uint32_t f, char* out) {
+  template<typename Frames, typename Visit>
+  void WalkFrame(Frames& s, uint32_t f, char* out, Visit&& visit) {
     const auto& m = s.frames[f];
     uint64_t off = 0;
-    WalkTokens(
-      s, f, m.first_entry, s.FrameEnd(f),
-      [&](uint32_t e, const uint8_t* stream, uint64_t token, uint64_t count)
-        IRS_FORCE_INLINE {
-          const auto n =
-            table.Decode(stream, token, count, out + off, m.raw_len - off);
-          s.Keep(e, std::string_view{out + off, n});
-          off += n;
-        });
+    WalkTokens(s, f, m.first_entry, s.FrameEnd(f),
+               [&](uint32_t e, const uint8_t* stream, uint64_t token,
+                   uint64_t count) IRS_FORCE_INLINE {
+                 const auto n = table.Decode(stream, token, count, out + off,
+                                             m.raw_len - off);
+                 visit(e, std::string_view{out + off, n});
+                 off += n;
+               });
     if (off != m.raw_len) [[unlikely]] {
       ThrowCorrupted("text", "frame is inconsistent");
     }
+  }
+
+  template<typename Frames>
+  void DecodeFrame(Frames& s, uint32_t f, char* out) {
+    WalkFrame(s, f, out, [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
+  }
+
+  template<typename Frames>
+  void Stream(Frames& s, uint32_t f, char* out, uint32_t* ends) {
+    WalkFrame(s, f, out, [&](uint32_t, std::string_view v) {
+      *ends++ = static_cast<uint32_t>(v.data() + v.size() - out);
+    });
   }
 
   template<typename Frames, typename Out>
@@ -211,14 +222,14 @@ struct Scan : EntryScan {
                   Visit& visit) {
     WalkTokens(
       s, f, from, to,
-      [&](uint32_t e, const uint8_t* stream, uint64_t token, uint64_t count)
-        IRS_FORCE_INLINE {
-          visit.Cut(e, s.frames[f].raw_len, [&](uint64_t bytes) IRS_FORCE_INLINE {
-            auto* out = Reserve(heads, bytes + table.Capacity(kHeadTokens));
-            return std::string_view{
-              out, table.DecodeHead(stream, token, count, out, bytes)};
-          });
+      [&](uint32_t e, const uint8_t* stream, uint64_t token,
+          uint64_t count) IRS_FORCE_INLINE {
+        visit.Cut(e, s.frames[f].raw_len, [&](uint64_t bytes) IRS_FORCE_INLINE {
+          auto* out = Reserve(heads, bytes + table.Capacity(kHeadTokens));
+          return std::string_view{
+            out, table.DecodeHead(stream, token, count, out, bytes)};
         });
+      });
   }
 
   uint64_t HeapBytes() const noexcept {
@@ -536,6 +547,7 @@ void Codec::Finalize() {
   }
   _chains.resize(n);
   _stack.clear();
+  irs::containers::ReserveMore(_stack, n);
   for (uint32_t t = 0; t < n; ++t) {
     const std::string_view token = _tokens[t];
     while (!_stack.empty() && !token.starts_with(_tokens[_stack.back()])) {

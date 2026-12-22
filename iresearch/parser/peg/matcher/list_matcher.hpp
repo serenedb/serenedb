@@ -53,9 +53,9 @@ public:
 	}
 
 public:
-	std::vector<std::reference_wrapper<Matcher>> matchers;
 	//! If true, this matcher will not contribute autocomplete suggestions (used for rules like ExpressionStatement)
 	bool suppress_suggestions = false;
+	std::vector<std::reference_wrapper<Matcher>> matchers;
 	optional_idx chain_core;
 	optional_ptr<const ChainEdges> chain_edges;
 	optional_ptr<const ListMatcher> nested_chain_level;

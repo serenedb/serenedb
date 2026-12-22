@@ -28,8 +28,13 @@ query rowsort join_result
 SELECT * FROM lhs JOIN rhs ON ST_Intersects(lhs.geom, rhs.geom);
 ----
 
+onlyif duckdb
 statement ok
 PRAGMA disabled_optimizers='extension'
+
+skipif duckdb
+statement ok
+PRAGMA disabled_optimizers='spatial_join'
 
 query rowsort left_join_result
 SELECT * FROM lhs LEFT JOIN rhs ON ST_Intersects(lhs.geom, rhs.geom);

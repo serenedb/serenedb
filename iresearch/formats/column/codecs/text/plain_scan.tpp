@@ -25,7 +25,6 @@
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/storage/statistics/string_stats.hpp>
 #include <string_view>
 #include <utility>
 
@@ -78,12 +77,11 @@ struct PlainScan final : SegmentScanState {
   static constexpr ByteCodec kCodec = Leaf::kCodec;
   static constexpr bool kDecodesWhole = Sorted(kCodec);
   static constexpr bool kStoredSizes = Leaf::kStoredSizes;
-  static constexpr bool kChained = Leaf::kChained;
   static constexpr auto kValidity = CompressionValidity::RequiresValidity;
 
   PlainScan(const ColumnSegment& segment, duckdb::BufferHandle handle)
     : entries{segment, std::move(handle)},
-      ascii{!duckdb::StringStats::CanContainUnicode(segment.stats)} {}
+      ascii{IsAscii(segment.stats)} {}
 
   void EnsureDictionary() {
     entries.Allocate();
@@ -96,7 +94,12 @@ struct PlainScan final : SegmentScanState {
     const auto first = static_cast<uint32_t>(start);
     const auto end = static_cast<uint32_t>(start + count);
     if constexpr (O == ColumnOutput::Values) {
-      entries.Allocate().DecodeInto(entries, result, result_offset, first, end);
+      entries.Allocate();
+      if (entries.streams) {
+        Stream(result, result_offset, start, count);
+      } else {
+        entries.leaf->DecodeInto(entries, result, result_offset, first, end);
+      }
     } else if constexpr (O == ColumnOutput::Substring) {
       entries.Slices(
         first, end, args, ascii, result,
@@ -120,13 +123,15 @@ struct PlainScan final : SegmentScanState {
   void Select(duckdb::Vector& result, idx_t result_offset, idx_t start,
               idx_t span, const duckdb::SelectionVector& rows, idx_t count,
               duckdb::ScanVectorType) {
+    SDB_ASSERT(!entries.streams);
     if constexpr (O == ColumnOutput::Values) {
       const auto entry_at = [start, sel = rows](idx_t i) {
         return start + sel.get_index(i);
       };
-      entries.Allocate().Select(entries, result, result_offset, count, entry_at,
-                                static_cast<uint32_t>(start),
-                                static_cast<uint32_t>(start + span));
+      entries.Allocate();
+      entries.leaf->Select(entries, result, result_offset, count, entry_at,
+                           static_cast<uint32_t>(start),
+                           static_cast<uint32_t>(start + span));
     } else {
       for (idx_t i = 0; i < count;) {
         const auto first = rows.get_index(i);
@@ -140,9 +145,43 @@ struct PlainScan final : SegmentScanState {
     }
   }
 
+  void Stream(duckdb::Vector& result, idx_t result_offset, idx_t start,
+              idx_t count) {
+    auto writer =
+      duckdb::FlatVector::Writer<string_t>(result, count, result_offset);
+    const auto stop = static_cast<uint32_t>(start + count);
+    for (auto e = static_cast<uint32_t>(start); e < stop;) {
+      if (frame == kNoFrame || e < entries.frames[frame].first_entry ||
+          e >= entries.FrameEnd(frame)) {
+        Open(entries.FrameOf(e));
+      }
+      ReferenceFrame(link, bytes, result);
+      const auto first_entry = entries.frames[frame].first_entry;
+      const auto end = std::min(stop, entries.FrameEnd(frame));
+      const char* data = bytes->data.get();
+      for (; e < end; ++e) {
+        const auto k = e - first_entry;
+        const uint32_t from = k == 0 ? 0 : ends[k - 1];
+        writer.WriteStringRef(string_t{data + from, ends[k] - from});
+      }
+    }
+  }
+
+  void Open(uint32_t f) {
+    ends.resize(entries.FrameEnd(f) - entries.frames[f].first_entry);
+    auto out = std::make_shared<FrameBytes>(entries.frames[f].raw_len);
+    entries.leaf->Stream(entries, f, out->data.get(), ends.data());
+    bytes = std::move(out);
+    frame = f;
+  }
+
   EntryFrames<Shape::Plain, Leaf> entries;
   bool ascii;
   OutputArgs args;
+  uint32_t frame = kNoFrame;
+  std::shared_ptr<const FrameBytes> bytes;
+  ScratchVector<uint32_t> ends;
+  FrameLink link;
 };
 
 }  // namespace irs::codecs::text

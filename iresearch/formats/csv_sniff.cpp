@@ -11,7 +11,8 @@
 namespace duckdb {
 
 CsvColumnCounts::CsvColumnCounts(CSVStateMachine &state_machine_p, idx_t result_size_p)
-    : state_machine(state_machine_p), column_counts(result_size_p), result_size(result_size_p) {
+    : state_machine(state_machine_p), result_size(result_size_p) {
+	column_counts.reserve(result_size);
 }
 
 idx_t CsvColumnCounts::GetMostFrequentColumnCount() const {
@@ -209,8 +210,8 @@ idx_t CsvColumnCounter::CountedTo() const {
 }
 
 void CsvColumnCounter::CountLike(const CsvColumnCounter &other) {
-	D_ASSERT(result.column_counts.size() == other.result.column_counts.size());
-	std::copy_n(other.result.column_counts.begin(), other.result.result_position, result.column_counts.begin());
+	result.column_counts.assign(other.result.column_counts.begin(),
+	                            other.result.column_counts.begin() + other.result.result_position);
 	result.rows_per_column_count = other.result.rows_per_column_count;
 	result.result_position = other.result.result_position;
 	result.error = other.result.error;
@@ -405,7 +406,7 @@ void CsvColumnCounter::AddRow(const RowCount &row) {
 	if (row.end != DConstants::INVALID_INDEX) {
 		LineTooLong(row.begin, row.end);
 	}
-	auto &count = result.column_counts[result.result_position];
+	auto &count = result.column_counts.emplace_back();
 	count.number_of_columns = row.columns;
 	count.empty_lines = row.empty_lines;
 	count.is_comment = (row.flags & ROW_COUNT_COMMENT) != 0;
@@ -425,6 +426,7 @@ void CsvColumnCounter::AddRow(const RowCount &row) {
 
 CsvColumnCounts &CsvColumnCounter::ParseChunk() {
 	result.result_position = 0;
+	result.column_counts.clear();
 	if (done || FinishedFile()) {
 		return result;
 	}
@@ -459,6 +461,7 @@ CsvColumnCounts &CsvColumnCounter::ParseChunk() {
 	}
 	if (cursor.invalid) {
 		result.result_position = 0;
+		result.column_counts.clear();
 		result.error = true;
 	}
 	ever_quoted = cursor.ever_quoted;

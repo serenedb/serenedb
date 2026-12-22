@@ -1,10 +1,7 @@
 analytics/performance/file-formats.md copied
-cookbook/database_integration/mysql.md copied
-cookbook/database_integration/sqlite.md copied
-cookbook/file_formats/excel_export.md copied
-cookbook/file_formats/excel_import.md copied
+https://github.com/serenedb/serenedb/issues/205 dropped
+https://unicode-org.github.io/icu-docs/apidoc/released/icu4c/classicu_1_1Calendar.html#aa6e19a88ca2225eddcbbe82313c9c095 dropped
 operate/logging.md copied
-reference/postgresql-compatibility/index.md unlinked
 reference/postgresql-compatibility/serenedb-extensions.md copied
 reference/sql/constraints.md copied
 reference/sql/expressions/subqueries.md copied
@@ -32,3 +29,8 @@ reference/sql/types/text.md copied
 reference/sql/types/variant.md copied
 reference/system-catalogs/sdb-functions.md copied
 resources/releases/index.md unlinked
+https://learn.microsoft.com/en-us/azure/developer/cpp/sdk/authentication/credential-chains dropped
+https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING dropped
+clickhouse_configure_pool dropped
+pragma_collations dropped
+pragma_table_info dropped

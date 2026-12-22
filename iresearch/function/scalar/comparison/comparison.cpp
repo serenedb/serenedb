@@ -1,5 +1,4 @@
 #include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/function/scalar/comparison_functions.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -34,7 +33,6 @@ void ComparisonFunction(DataChunk &args, ExpressionState &state, Vector &result)
 	}
 }
 
-#if !DUCKDB_SMALLER_BINARY(comparison_select)
 template <ExpressionType TYPE>
 idx_t ComparisonSelect(DataChunk &args, ExpressionState &state, optional_ptr<const SelectionVector> sel,
                        optional_ptr<SelectionVector> true_sel, optional_ptr<SelectionVector> false_sel) {
@@ -63,7 +61,6 @@ idx_t ComparisonSelect(DataChunk &args, ExpressionState &state, optional_ptr<con
 		throw InternalException("Unknown comparison type!");
 	}
 }
-#endif
 
 template <ExpressionType TYPE>
 ExpressionType ComparisonGetExpressionType(FunctionToStringInput &input) {
@@ -79,9 +76,7 @@ static ScalarFunction GetComparisonFunctionInternal(const std::string &name) {
 	if constexpr (TYPE == ExpressionType::COMPARE_DISTINCT_FROM || TYPE == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
 		comparison_fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	}
-#if !DUCKDB_SMALLER_BINARY(comparison_select)
 	comparison_fun.SetSelectCallback(ComparisonSelect<TYPE>);
-#endif
 	return comparison_fun;
 }
 

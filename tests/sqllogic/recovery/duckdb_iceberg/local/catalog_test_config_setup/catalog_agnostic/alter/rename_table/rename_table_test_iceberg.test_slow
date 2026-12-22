@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -24,6 +19,7 @@ statement ok
 set logging_level='debug'
 
 # Clean up any existing tables
+# A catalog hint may even suggest the hidden name (#4060). Check the missing name itself.
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.renamed_table1;
 
@@ -34,6 +30,8 @@ statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.renamed_table3;
 
 # Test 1: Basic rename with commit
+# A failed lookup aborts the transaction in SereneDB. Replay the rename to check both
+# the hidden old name before commit and the visible new name after commit.
 statement ok
 create table my_datalake.default_${__DATABASE__}.renamed_table1(i INTEGER);
 
@@ -49,12 +47,34 @@ alter table my_datalake.default_${__DATABASE__}.renamed_table1 rename to renamed
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2 order by i
 ----
+i
 1
 2
 3
 
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table1
+----
+db error: ERROR: Table with name renamed_table1 does not exist!<slt:ignore>
+
+
+statement ok
+rollback
+
+# Test 2: Rename with rollback
+statement ok
+begin transaction
+
+statement ok
+alter table my_datalake.default_${__DATABASE__}.renamed_table1 rename to renamed_table2
+
+query
+select * from my_datalake.default_${__DATABASE__}.renamed_table2 order by i
+----
+i
+1
+2
+3
 
 statement ok
 commit
@@ -62,13 +82,18 @@ commit
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2 order by i
 ----
+i
 1
 2
 3
 
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table1
+----
+db error: ERROR: Table with name renamed_table1 does not exist!<slt:ignore>
 
+
+# Test 3: Multiple renames in same transaction with commit
 # Test 2: Rename with rollback
 statement ok
 begin transaction
@@ -79,6 +104,7 @@ alter table my_datalake.default_${__DATABASE__}.renamed_table2 rename to renamed
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table3 order by i
 ----
+i
 1
 2
 3
@@ -89,14 +115,18 @@ rollback
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2 order by i
 ----
+i
 1
 2
 3
 
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table3
+----
+db error: ERROR: Table with name renamed_table3 does not exist!<slt:ignore>
 
-# Test 3: Multiple renames in same transaction with commit
+
+# The REST catalog rejects a second rename in one transaction.
 statement ok
 begin transaction
 
@@ -112,12 +142,16 @@ rollback
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2 order by i
 ----
+i
 1
 2
 3
 
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table3
+----
+db error: ERROR: Table with name renamed_table3 does not exist!<slt:ignore>
+
 
 # Test 4: Rename to existing table name (should fail)
 statement ok
@@ -128,6 +162,9 @@ insert into my_datalake.default_${__DATABASE__}.renamed_table1 values (1), (2), 
 
 statement error
 alter table my_datalake.default_${__DATABASE__}.renamed_table1 rename to renamed_table2
+----
+db error: ERROR: Table with name "renamed_table2" already exists!
+
 
 # Test 5: Rename and create table with same name in same transaction
 statement ok
@@ -139,10 +176,11 @@ begin transaction
 statement ok
 alter table my_datalake.default_${__DATABASE__}.renamed_table1 rename to renamed_table3
 
+# The fixture adds a per-test database suffix to the default namespace.
 statement error
 create table my_datalake.default_${__DATABASE__}.renamed_table1(j VARCHAR);
 ----
-<slt:ignore>Cannot create table deleted within a transaction: my_datalake.default.renamed_table1<slt:ignore>
+db error: ERROR: Cannot create table deleted within a transaction: my_datalake.default_<slt:ignore>.renamed_table1
 
 
 statement ok
@@ -169,6 +207,7 @@ insert into my_datalake.default_${__DATABASE__}.renamed_table1 values ('new');
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table3 order by i
 ----
+i
 1
 2
 3
@@ -176,6 +215,7 @@ select * from my_datalake.default_${__DATABASE__}.renamed_table3 order by i
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1
 ----
+j
 new
 
 statement ok
@@ -184,6 +224,7 @@ commit
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table3 order by i
 ----
+i
 1
 2
 3
@@ -191,6 +232,7 @@ select * from my_datalake.default_${__DATABASE__}.renamed_table3 order by i
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1
 ----
+j
 new
 
 # Test 6: Scan, insert, rename, scan, insert, scan
@@ -209,6 +251,7 @@ insert into my_datalake.default_${__DATABASE__}.renamed_table1 values (10);
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1
 ----
+i
 10
 
 statement ok
@@ -220,6 +263,7 @@ insert into my_datalake.default_${__DATABASE__}.renamed_table1 values (20);
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1 order by i
 ----
+i
 10
 20
 
@@ -238,6 +282,7 @@ alter table my_datalake.default_${__DATABASE__}.renamed_table1 rename to renamed
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2 order by i
 ----
+i
 10
 
 statement error Iceberg REST Catalog cannot commit this transaction atomically because it mixes table updates with rename/drop requests
@@ -249,6 +294,7 @@ rollback
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1 order by i
 ----
+i
 10
 
 # Test 7: Two concurrent transactions - isolation
@@ -280,21 +326,65 @@ connection con1
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2
 ----
+i
 100
 
 connection con1
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table1
+----
+db error: ERROR: Table with name renamed_table1 does not exist!<slt:ignore>
+
 
 connection con2
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1
 ----
+i
 100
 
 connection con2
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table2
+----
+db error: ERROR: Table with name renamed_table2 does not exist!<slt:ignore>
+
+
+# Both lookups failed in their own snapshots. Repeat the rename in a live transaction
+# so both connections can check its committed result.
+connection con1
+statement ok
+rollback
+
+connection con1
+statement ok
+begin transaction
+
+connection con2
+statement ok
+rollback
+
+connection con2
+statement ok
+begin transaction
+
+connection con1
+statement ok
+alter table my_datalake.default_${__DATABASE__}.renamed_table1 rename to renamed_table2
+
+connection con1
+query
+select * from my_datalake.default_${__DATABASE__}.renamed_table2
+----
+i
+100
+
+connection con2
+query
+select * from my_datalake.default_${__DATABASE__}.renamed_table1
+----
+i
+100
 
 connection con1
 statement ok
@@ -308,12 +398,14 @@ connection con1
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2
 ----
+i
 100
 
 connection con2
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2
 ----
+i
 100
 
 # Test 8: Rename after drop in same transaction
@@ -347,17 +439,20 @@ rollback
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1 order by i
 ----
+i
 1
 2
 
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2 order by i
 ----
+i
 a
 b
 
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1 order by i
 ----
+i
 1
 2

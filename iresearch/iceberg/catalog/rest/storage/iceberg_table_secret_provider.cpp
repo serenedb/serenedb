@@ -6,7 +6,7 @@
 #include "iresearch/common/exception/http_exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 
 #include "iresearch/iceberg/catalog/rest/api/catalog_api.hpp"
@@ -60,6 +60,7 @@ static Value RefreshInfoToStruct(const Value &refresh_info) {
 	}
 
 	child_list_t<Value> struct_fields;
+	struct_fields.reserve(MapValue::GetChildren(refresh_info).size());
 	for (const auto &kv_child : MapValue::GetChildren(refresh_info)) {
 		auto kv_pair = StructValue::GetChildren(kv_child);
 		if (kv_pair.size() != 2) {
@@ -188,8 +189,8 @@ static CreateSecretInput ReVendVendedCredentials(ClientContext &context, CreateS
 		throw HTTPException(absl::StrCat("Could not refresh Iceberg vended credentials for table '",
 		                                 table_name.GetIdentifierName(),
 		                                 "': GetTableInformation returned response code ",
-		                                 magic_enum::enum_name(refreshed_credentials.status_), " with message \"",
-		                                 refreshed_credentials.error_->_error.message, "\""));
+		                                 magic_enum::enum_name(ToHTTPStatusCode(refreshed_credentials.status_)),
+		                                 " with message \"", refreshed_credentials.error_->_error.message, "\""));
 	}
 	auto credentials = table_info.GetVendedCredentials(context, refreshed_credentials.result_->storage_credentials);
 
@@ -252,7 +253,7 @@ Value IcebergTableSecretProvider::MakeRefreshInfo(const std::string &catalog_nam
 	return Value::STRUCT(std::move(fields));
 }
 
-void IcebergTableSecretProvider::Register(ExtensionLoader &loader) {
+void IcebergTableSecretProvider::Register(BuiltinFunctions &loader) {
 	for (const char *type : {"s3", "gcs", "r2"}) {
 		CreateSecretFunction function = {type, Provider(), CreateSecret};
 
@@ -277,7 +278,7 @@ void IcebergTableSecretProvider::Register(ExtensionLoader &loader) {
 		function.named_parameters["http_proxy_password"] = LogicalType::VARCHAR;
 		function.named_parameters["extra_http_headers"] = LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
 
-		loader.RegisterFunction(function);
+		loader.AddFunction(function);
 	}
 }
 

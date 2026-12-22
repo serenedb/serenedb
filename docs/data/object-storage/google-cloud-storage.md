@@ -46,7 +46,7 @@ Google signs each request with an OAuth access token that is valid for one hour.
 | Production, with SereneDB on premises, on AWS or in any other data center | [Service account key](#service-account-key) |
 | Production, with SereneDB on Google Cloud (GCE, GKE) | [Attached service account](#attached-service-account): there is no key to store |
 | Personal use, development, trying things out from a laptop | [Your own Google account (ADC)](#your-own-google-account-adc) |
-| Cloud Storage files without an Iceberg catalog | [HMAC keys](#hmac-keys), which can also serve the data files next to a catalog credential |
+| Cloud Storage files without an Iceberg catalog | [A `gcp` secret](#cloud-storage-files-with-oauth), or [HMAC keys](#hmac-keys), which can also serve the data files next to a catalog credential |
 
 ## Service account key
 
@@ -96,7 +96,7 @@ Grant the VM's service account the three roles above, give the VM the `cloud-pla
 
 <SqlLogicTest id="data/object-storage/google-cloud-storage/example_secret_vm" />
 
-Without a key in the secret, SereneDB gets its tokens from the metadata server.
+With no key fields, SereneDB uses the application default credentials: the key or `authorized_user` file named by `GOOGLE_APPLICATION_CREDENTIALS`, else `application_default_credentials.json` in the gcloud configuration directory, else the metadata server. On a VM with neither file, that is the attached service account. `TOKEN_URI` belongs to a key and is refused without one.
 
 ## Your own Google account (ADC)
 
@@ -115,6 +115,22 @@ The `client_id` and `client_secret` in the file identify the gcloud application 
 <DocCallout type="attention">
     This credential is <strong>your personal identity</strong>, so keep it off shared and production servers. It stops working when your account is disabled, when your organization sets a <a href="https://support.google.com/a/answer/9368756">Google Cloud session-length policy</a> (tokens then expire every few hours), and when Google drops it under its limit of 100 refresh tokens per account and OAuth client. Cloud audit logs also show the queries under your name.
 </DocCallout>
+
+A `PROVIDER google` secret with no key fields reads the same file itself, on the machine SereneDB runs on: see [Attached service account](#attached-service-account).
+
+## Cloud Storage files with OAuth
+
+`gs://`, `gcs://` and `gcss://` paths (the last as the community `gcs` extension names them) can be read and written with OAuth tokens instead of HMAC keys, through a `gcp` secret. Its providers take the credential from where it already is:
+
+<SqlLogicTest id="data/object-storage/google-cloud-storage/example_gcp" />
+
+| Provider | Credential |
+| --- | --- |
+| `credential_chain` (default) | The application default credentials: the key or `authorized_user` file named by `GOOGLE_APPLICATION_CREDENTIALS`, else `application_default_credentials.json` in the gcloud configuration directory (`CLOUDSDK_CONFIG`, else `~/.config/gcloud`), else the metadata server of the machine (`GCE_METADATA_HOST` names another). |
+| `service_account` | The service account key file at `SERVICE_ACCOUNT_KEY_PATH`, read when the secret is created. |
+| `access_token` | The token in `ACCESS_TOKEN`, used as it is until it expires. |
+
+Tokens are minted and renewed by the server; a request that Cloud Storage refuses is sent once more with a fresh token. A `gcs` secret with `PROVIDER credential_chain` uses the application default credentials as well, and a `gcs` secret with keys or a `BEARER_TOKEN` takes precedence over any `gcp` secret. A `gcp` secret without `SCOPE` matches every path.
 
 ## HMAC keys
 

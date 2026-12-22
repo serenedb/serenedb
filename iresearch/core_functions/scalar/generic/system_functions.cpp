@@ -173,13 +173,6 @@ void TransactionIdCurrent(DataChunk &input, ExpressionState &state, Vector &resu
 	result.Reference(val, count_t(input.size()));
 }
 
-// version
-void VersionFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-	auto &product_version = DBConfig::GetConfig(state.GetContext()).options.product_version;
-	auto val = Value(product_version.empty() ? DuckDB::LibraryVersion() : product_version);
-	result.Reference(val, count_t(input.size()));
-}
-
 } // namespace
 
 ScalarFunction CurrentQueryFun::GetFunction() {
@@ -221,10 +214,6 @@ ScalarFunction CurrentTransactionIdFun::GetFunction() {
 	ScalarFunction txid_current({}, LogicalType::UBIGINT, TransactionIdCurrent);
 	txid_current.SetStability(FunctionStability::CONSISTENT_WITHIN_QUERY);
 	return txid_current;
-}
-
-ScalarFunction VersionFun::GetFunction() {
-	return ScalarFunction({}, LogicalType::VARCHAR, VersionFunction);
 }
 
 } // namespace duckdb

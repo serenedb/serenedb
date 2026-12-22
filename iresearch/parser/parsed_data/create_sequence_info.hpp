@@ -53,13 +53,13 @@ struct CreateSequenceInfo : public CreateInfo {
 	int64_t start_value;
 	//! Whether or not the sequence cycles
 	bool cycle;
+	bool serial = false;
 	uint64_t cache;
 	//! The most recently returned value
 	std::optional<int64_t> last_value;
 	std::optional<int64_t> recorded_start;
 	std::vector<Identifier> owned_by;
 	optional_idx owner_column;
-	bool serial = false;
 
 public:
 	std::unique_ptr<CreateInfo> Copy() const override;

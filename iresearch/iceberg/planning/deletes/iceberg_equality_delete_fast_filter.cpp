@@ -133,6 +133,10 @@ IcebergEqualityDeleteFastFilter::BuildResult IcebergEqualityDeleteFastFilterCach
 		std::vector<idx_t> sources;
 		std::vector<int32_t> field_ids;
 		std::vector<LogicalType> types;
+		columns.reserve(fields.size());
+		field_ids.reserve(fields.size());
+		sources.reserve(fields.size());
+		types.reserve(fields.size());
 		for (auto &field : fields) {
 			columns.push_back(field.target_index);
 			sources.push_back(field.source_index);

@@ -1,6 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/split_by_delimiters
+    - /docs/sql/statements/create_text_search_dictionary/delimiter
+    - /docs/sql/statements/create_text_search_dictionary/multi-delimiter
 title: "split_by_delimiters"
 description: "Split text into tokens at any of several delimiters, such as colon, semicolon and space, for full-text search. Delimiters can be multi-character strings."
 split: headings

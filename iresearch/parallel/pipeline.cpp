@@ -510,6 +510,15 @@ void Pipeline::FinishSourceAndPreventBlocking(ClientContext &context) {
 	source_state->UnblockTasks();
 }
 
+void Pipeline::StopClaiming(idx_t last_batch) {
+	if (IsExternalInput() || last_batch >= base_batch_index + PipelineBuildState::BATCH_INCREMENT) {
+		return;
+	}
+	if (const auto state = GetSourceState()) {
+		state->enough_rows.store(true, std::memory_order_relaxed);
+	}
+}
+
 void Pipeline::PreventSourceBlocking() {
 	auto source_state = GetSourceState();
 	if (!source_state) {

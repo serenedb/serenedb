@@ -44,7 +44,7 @@ void ScheduleFileReads(TaskExecutor &executor, FileHandle &handle, const std::ve
 
 void ReadConcurrently(TaskScheduler &scheduler, FileHandle &handle, const std::vector<FileRead> &reads,
                       QueryContext context) {
-	TaskExecutor executor(scheduler, TaskSchedulerType::ASYNC);
+	TaskExecutor executor(scheduler, TaskScheduler::CurrentAccount(), TaskSchedulerType::ASYNC);
 	ScheduleFileReads(executor, handle, reads, context);
 	executor.WorkOnTasks();
 }
@@ -98,7 +98,8 @@ void RemoteRowCursor::Launch(Batch &batch, idx_t begin, idx_t wanted_end) {
 		const auto size = MinValue<idx_t>(RemoteRowSource::CHUNK_BYTES, batch.end - chunk);
 		chunks.push_back(FileRead {batch.data.get() + (chunk - batch.begin), size, chunk});
 	}
-	batch.executor = std::make_unique<TaskExecutor>(source.scheduler, TaskSchedulerType::ASYNC);
+	batch.executor =
+	    std::make_unique<TaskExecutor>(source.scheduler, TaskScheduler::CurrentAccount(), TaskSchedulerType::ASYNC);
 	ScheduleFileReads(*batch.executor, source.handle, chunks, source.context);
 	launched_batches++;
 }

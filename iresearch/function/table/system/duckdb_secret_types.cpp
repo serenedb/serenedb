@@ -66,7 +66,7 @@ void DuckDBSecretTypesFunction(ClientContext &context, TableFunctionInput &data_
 }
 
 void DuckDBSecretTypesFun::RegisterFunction(BuiltinFunctions &set) {
-	set.AddFunction(TableFunction(set.SystemObjectName("secret_types"), {}, DuckDBSecretTypesFunction,
+	set.AddFunction(TableFunction(Identifier("sdb_secret_types"), {}, DuckDBSecretTypesFunction,
 	                              DuckDBSecretTypesBind, DuckDBSecretTypesInit));
 }
 

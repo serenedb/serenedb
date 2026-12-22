@@ -52,9 +52,6 @@ struct TemporaryFileOwner {
 	}
 };
 
-//! "<system object prefix>temp_<pid>_<instance>_" (the prefix ends in its own underscore: duckdb_temp_42_0_ by
-//! default), the start of every temporary file name. It keeps instances
-//! sharing a temp_directory off each other's paths, and says who to ask whether they are still live.
 DUCKDB_API std::string TemporaryFilePrefix(std::string_view file_prefix, const TemporaryFileOwner &owner);
 //! An empty file that exists for as long as an instance uses the directory. Creating it exclusively
 //! is what claims an id; no file of an instance's own is proof, since every one of them can be

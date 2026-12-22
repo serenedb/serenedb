@@ -1,7 +1,6 @@
 #include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/common/csv_writer.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/multi_file/multi_file_function.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/serializer/write_stream.hpp"

@@ -7,6 +7,7 @@
 #include <string.h>
 #include <vector>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/parallel/callback_async_task.hpp"
@@ -27,7 +28,6 @@
 #include "iresearch/parquet/thrift_tools.hpp"
 #include "parquet_types.h"
 #include "iresearch/parquet/parquet_prefetch_cost_model.hpp"
-#include "iresearch/common/encryption_state.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/table_filter.hpp"
@@ -168,6 +168,7 @@ void ParquetLoggerPrefetchMetrics::GeneratePrefetchGroup(ThriftFileTransport &tr
 	}
 
 	// Issue one log group per ReadHead, on the order they were registered
+	irs::containers::ReserveMore(prefetch_groups, bucket_order.size());
 	for (auto &rh_ref : bucket_order) {
 		auto &bucket = buckets[rh_ref];
 		absl::c_sort(bucket);
@@ -268,8 +269,7 @@ static void ParseParquetFooter(const_data_ptr_t buffer, const std::string &file_
 
 static std::shared_ptr<ParquetFileMetadataCache>
 LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &file_handle,
-             const std::shared_ptr<const ParquetEncryptionConfig> &encryption_config,
-             std::shared_ptr<EncryptionUtil> &encryption_util, optional_idx footer_size) {
+             const std::shared_ptr<const ParquetEncryptionConfig> &encryption_config, optional_idx footer_size) {
 	auto file_transport = CreateThriftFileTransport(context, file_handle, false);
 	auto &transport = *file_transport;
 	auto file_size = transport.GetSize();
@@ -334,12 +334,9 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 	}
 
 	auto footer = std::make_unique<ParquetFooterView>(allocator);
-	std::string encryption_key_hash;
+	ParquetFileMetadataCache::EncryptionKeyHash encryption_key_hash {};
 
 	if (footer_encrypted) {
-		// Get the encryption util
-		// The parquet reader only reads data, so we set util to true
-		encryption_util = context.db->GetEncryptionUtil(true);
 		ReadThriftCopy(transport, footer->arena, allocator, footer->crypto_bytes, footer->crypto);
 
 		if (footer->crypto.encryption_algorithm.__isset.AES_GCM_CTR_V1) {
@@ -354,10 +351,8 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 			aad_crypto_metadata.SetModule(ParquetCrypto::FOOTER);
 		}
 		ParquetCrypto::GenerateAdditionalAuthenticatedData(allocator, aad_crypto_metadata);
-		footer->copy = ParquetCrypto::ReadPlain(transport, encryption_config->GetFooterKey(), *encryption_util,
-		                                        aad_crypto_metadata);
-		auto hash_util = context.db->GetMbedTLSUtil(false);
-		encryption_key_hash = ParquetFileMetadataCache::CreateEncryptionKeyHash(*encryption_config, *hash_util);
+		footer->copy = ParquetCrypto::ReadPlain(transport, encryption_config->GetFooterKey(), aad_crypto_metadata);
+		encryption_key_hash = ParquetFileMetadataCache::CreateEncryptionKeyHash(*encryption_config);
 	} else {
 		// the footer was read in one piece above - it is decoded where it lies
 		const auto footer_pos = file_size - (footer_len + 8);
@@ -390,18 +385,15 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 	// Try to read the GeoParquet metadata (if present)
 	auto geo_metadata = GeoParquetFileMetadata::TryRead(footer->root, context);
 	return std::make_shared<ParquetFileMetadataCache>(std::move(footer), file_handle, std::move(geo_metadata),
-	                                                 footer_encrypted, std::move(encryption_key_hash), footer_len);
+	                                                 footer_encrypted, encryption_key_hash, footer_len);
 }
 
-static bool CanUseParquetMetadataStatistics(ClientContext &context,
-                                            const std::shared_ptr<ParquetFileMetadataCache> &metadata,
+static bool CanUseParquetMetadataStatistics(const std::shared_ptr<ParquetFileMetadataCache> &metadata,
                                             const ParquetOptions &parquet_options) {
-	std::string encryption_key_hash;
-	optional_ptr<const std::string> encryption_key_hash_ptr;
+	ParquetFileMetadataCache::EncryptionKeyHash encryption_key_hash {};
+	optional_ptr<const ParquetFileMetadataCache::EncryptionKeyHash> encryption_key_hash_ptr;
 	if (metadata->IsEncrypted() && parquet_options.encryption_config) {
-		auto hash_util = context.db->GetMbedTLSUtil(false);
-		encryption_key_hash =
-		    ParquetFileMetadataCache::CreateEncryptionKeyHash(*parquet_options.encryption_config, *hash_util);
+		encryption_key_hash = ParquetFileMetadataCache::CreateEncryptionKeyHash(*parquet_options.encryption_config);
 		encryption_key_hash_ptr = encryption_key_hash;
 	}
 	return metadata->CanUseMetadataStatistics(parquet_options.encryption_config, encryption_key_hash_ptr);
@@ -659,19 +651,6 @@ static std::unique_ptr<BaseStatistics> ReadStatisticsInternal(const FileMetaData
 	return ReadColumnStatistics(file_meta_data, root_schema.children[file_col_idx], parquet_options);
 }
 
-std::unique_ptr<BaseStatistics> ParquetReader::ReadStatistics(const Identifier &name) {
-	if (!can_use_metadata_statistics) {
-		return nullptr;
-	}
-	idx_t file_col_idx;
-	for (file_col_idx = 0; file_col_idx < columns.size(); file_col_idx++) {
-		if (columns[file_col_idx].name == name) {
-			break;
-		}
-	}
-	return ReadStatistics(file_col_idx);
-}
-
 std::unique_ptr<BaseStatistics> ParquetReader::ReadStatistics(idx_t file_col_idx) {
 	if (!can_use_metadata_statistics || file_col_idx >= columns.size()) {
 		return nullptr;
@@ -680,41 +659,15 @@ std::unique_ptr<BaseStatistics> ParquetReader::ReadStatistics(idx_t file_col_idx
 }
 
 std::unique_ptr<BaseStatistics>
-ParquetReader::ReadVirtualColumnStatistics(ClientContext &context, const ParquetOptions &parquet_options,
+ParquetReader::ReadVirtualColumnStatistics(const ParquetOptions &parquet_options,
                                            const std::shared_ptr<ParquetFileMetadataCache> &metadata,
                                            column_t virtual_column_id) {
 	if (virtual_column_id != MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER || !metadata ||
-	    !CanUseParquetMetadataStatistics(context, metadata, parquet_options)) {
+	    !CanUseParquetMetadataStatistics(metadata, parquet_options)) {
 		return nullptr;
 	}
 	// the row numbers of every row group follow on from those of the row groups before it
 	return ReadColumnStatistics(*metadata->metadata, ParquetColumnSchema::FileRowNumber(), parquet_options);
-}
-
-std::unique_ptr<BaseStatistics> ParquetReader::GetVirtualColumnStatistics(ClientContext &context,
-                                                                     column_t virtual_column_id) {
-	return ReadVirtualColumnStatistics(context, parquet_options, metadata, virtual_column_id);
-}
-
-std::unique_ptr<BaseStatistics> ParquetReader::ReadStatistics(ClientContext &context, const ParquetUnionData &union_data,
-                                                         const Identifier &name) {
-	if (!CanUseParquetMetadataStatistics(context, union_data.metadata, union_data.options)) {
-		return nullptr;
-	}
-	const auto &col_names = union_data.names;
-
-	idx_t file_col_idx;
-	for (file_col_idx = 0; file_col_idx < col_names.size(); file_col_idx++) {
-		if (col_names[file_col_idx] == name) {
-			break;
-		}
-	}
-	if (file_col_idx == col_names.size()) {
-		return nullptr;
-	}
-
-	return ReadStatisticsInternal(*union_data.metadata->metadata, *union_data.root_schema, union_data.options,
-	                              file_col_idx);
 }
 
 static bool IsFullyShredded(const BaseStatistics &variant_stats, const ColumnIndex &column_index) {
@@ -1097,6 +1050,7 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(idx_t depth, idx_t max_d
 		ParquetColumnSchema result;
 		if (child_schemas.size() > 1 || (!is_list && !is_map && !is_repeated)) {
 			child_list_t<LogicalType> struct_types;
+			struct_types.reserve(child_schemas.size());
 			for (auto &child_schema : child_schemas) {
 				struct_types.emplace_back(std::make_pair(child_schema.name, child_schema.type));
 			}
@@ -1200,6 +1154,7 @@ MultiFileColumnDefinition ParquetReader::ParseColumnDefinition(const FileMetaDat
 	// the (childless) global GEOMETRY column, breaking trivial column mapping and disabling row group pruning for
 	// spatial predicates. Treat it as a leaf.
 	if (element.schema_type != ParquetColumnSchemaType::GEOMETRY) {
+		irs::containers::ReserveMore(result.children, element.children.size());
 		for (auto &child : element.children) {
 			result.children.push_back(ParseColumnDefinition(file_meta_data, child));
 		}
@@ -1222,6 +1177,7 @@ void ParquetReader::InitializeSchema(ClientContext &context) {
 		                            GetFileName());
 	}
 	root_schema = ParseSchema(context);
+	irs::containers::ReserveMore(columns, root_schema->children.size());
 	for (idx_t i = 0; i < root_schema->children.size(); i++) {
 		auto &element = root_schema->children[i];
 		columns.push_back(ParseColumnDefinition(*file_meta_data, element));
@@ -1250,6 +1206,9 @@ ParquetReader::ParquetReader(ClientContext &context_p, OpenFileInfo file_p, Parq
       allocator(BufferAllocator::Get(context_p)), parquet_options(std::move(parquet_options_p)),
       projection_expressions(std::move(projection_expressions_p)) {
 	auto flags = FileFlags::FILE_FLAGS_READ;
+	if (!FileSystem::IsRemoteFile(file.path)) {
+		flags |= FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
+	}
 	file_handle = fs.OpenFile(context_p, file, flags);
 	if (!file_handle->CanSeek()) {
 		throw NotImplementedException(
@@ -1275,20 +1234,20 @@ ParquetReader::ParquetReader(ClientContext &context_p, OpenFileInfo file_p, Parq
 	// or if the cached version already expired
 	if (!metadata_p) {
 		if (!MetadataCacheEnabled(context_p)) {
-			metadata = LoadMetadata(context_p, allocator, *file_handle, parquet_options.encryption_config,
-			                        encryption_util, footer_size);
+			metadata =
+			    LoadMetadata(context_p, allocator, *file_handle, parquet_options.encryption_config, footer_size);
 		} else {
 			metadata = ObjectCache::GetObjectCache(context_p).GetWithTypePrefix<ParquetFileMetadataCache>(file.path);
 			if (!metadata || !metadata->IsValid(*file_handle)) {
-				metadata = LoadMetadata(context_p, allocator, *file_handle, parquet_options.encryption_config,
-				                        encryption_util, footer_size);
+				metadata =
+				    LoadMetadata(context_p, allocator, *file_handle, parquet_options.encryption_config, footer_size);
 				ObjectCache::GetObjectCache(context_p).PutWithTypePrefix<ParquetFileMetadataCache>(file.path, metadata);
 			}
 		}
 	} else {
 		metadata = std::move(metadata_p);
 	}
-	can_use_metadata_statistics = CanUseParquetMetadataStatistics(context_p, metadata, parquet_options);
+	can_use_metadata_statistics = CanUseParquetMetadataStatistics(metadata, parquet_options);
 	if (metadata->IsEncrypted()) {
 		if (!parquet_options.encryption_config) {
 			throw InvalidInputException("File '%s' is encrypted, but 'encryption_config' was not set",
@@ -1296,9 +1255,6 @@ ParquetReader::ParquetReader(ClientContext &context_p, OpenFileInfo file_p, Parq
 		}
 		if (!can_use_metadata_statistics) {
 			throw InvalidInputException("Computed AES tag differs from read AES tag, are you using the right key?");
-		}
-		if (!encryption_util) {
-			encryption_util = context_p.db->GetEncryptionUtil(true);
 		}
 	} else if (parquet_options.encryption_config) {
 		throw InvalidInputException("File '%s' is not encrypted, but 'encryption_config' was set",
@@ -1328,31 +1284,11 @@ std::shared_ptr<ParquetFileMetadataCache> ParquetReader::GetMetadataCacheEntry(C
 	return ObjectCache::GetObjectCache(context).GetWithTypePrefix<ParquetFileMetadataCache>(file.path);
 }
 
-ParquetUnionData::~ParquetUnionData() {
-}
-
-optional_idx ParquetUnionData::TryGetCardinalityEstimate() const {
-	if (reader) {
-		return reader->Cast<ParquetReader>().NumRows();
-	}
-	if (metadata) {
-		return NumericCast<idx_t>(metadata->metadata->num_rows);
-	}
-	return optional_idx();
-}
-
-std::unique_ptr<BaseStatistics> ParquetUnionData::GetStatistics(ClientContext &context, const Identifier &name) {
-	if (reader) {
-		return reader->Cast<ParquetReader>().GetStatistics(context, name);
-	}
-	return ParquetReader::ReadStatistics(context, *this, name);
-}
-
 ParquetReader::ParquetReader(ClientContext &context_p, ParquetOptions parquet_options_p,
                              std::shared_ptr<ParquetFileMetadataCache> metadata_p)
     : BaseFileReader(std::string()), fs(CachingFileSystem::Get(context_p)), allocator(BufferAllocator::Get(context_p)),
       metadata(std::move(metadata_p)), parquet_options(std::move(parquet_options_p)), rows_read(0) {
-	can_use_metadata_statistics = CanUseParquetMetadataStatistics(context_p, metadata, parquet_options);
+	can_use_metadata_statistics = CanUseParquetMetadataStatistics(metadata, parquet_options);
 	interval_bloom_filter_version = ParquetStatisticsUtils::GetIntervalBloomFilterVersion(*GetFileMetadata());
 	InitializeSchema(context_p);
 }
@@ -1368,8 +1304,7 @@ const FileMetaData *ParquetReader::GetFileMetadata() const {
 
 AllocatedData ParquetReader::ReadEncrypted(ThriftFileTransport &transport, CryptoMetaData &aad_crypto_metadata) const {
 	ParquetCrypto::GenerateAdditionalAuthenticatedData(allocator, aad_crypto_metadata);
-	return ParquetCrypto::ReadPlain(transport, parquet_options.encryption_config->GetFooterKey(), *encryption_util,
-	                                aad_crypto_metadata);
+	return ParquetCrypto::ReadPlain(transport, parquet_options.encryption_config->GetFooterKey(), aad_crypto_metadata);
 }
 
 uint32_t ParquetReader::ReadData(ThriftFileTransport &transport, const data_ptr_t buffer,
@@ -1381,7 +1316,7 @@ uint32_t ParquetReader::ReadDataEncrypted(ThriftFileTransport &transport, const 
                                           const uint32_t buffer_size, CryptoMetaData &aad_crypto_metadata) const {
 	ParquetCrypto::GenerateAdditionalAuthenticatedData(allocator, aad_crypto_metadata);
 	return ParquetCrypto::ReadData(transport, buffer, buffer_size, parquet_options.encryption_config->GetFooterKey(),
-	                               *encryption_util, aad_crypto_metadata);
+	                               aad_crypto_metadata);
 }
 
 static idx_t GetRowGroupOffset(const ParquetReader &reader, idx_t group_idx) {
@@ -1709,6 +1644,7 @@ bool ParquetReader::DynamicFiltersExclude(ParquetReaderScanState &state) {
 		    prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {
 			return true;
 		}
+		scan_filter->always_true = prune_result == FilterPropagateResult::FILTER_ALWAYS_TRUE;
 	}
 	return false;
 }
@@ -1772,6 +1708,7 @@ void ParquetReader::PrepareRowGroupBuffer(ClientContext &context, ParquetReaderS
 				state.offset_in_group = group.num_rows;
 				return;
 			}
+			scan_filter->always_true = prune_result == FilterPropagateResult::FILTER_ALWAYS_TRUE;
 		}
 	}
 
@@ -1786,18 +1723,6 @@ idx_t ParquetReader::NumRowGroups() const {
 	return GetFileMetadata()->row_groups.size();
 }
 
-idx_t ParquetReader::GetFileSize() const {
-	return file_handle->GetFileSize();
-}
-
-idx_t ParquetReader::GetDataSize() const {
-	idx_t data_size = 0;
-	for (auto &row_group : GetFileMetadata()->row_groups) {
-		data_size += row_group.total_compressed_size;
-	}
-	return data_size;
-}
-
 ParquetScanFilter::ParquetScanFilter(ClientContext &context, ProjectionIndex filter_idx, TableFilter &filter)
     : filter_idx(filter_idx), filter(filter) {
 	filter_state = TableFilterState::Initialize(context, filter);
@@ -1806,17 +1731,15 @@ ParquetScanFilter::ParquetScanFilter(ClientContext &context, ProjectionIndex fil
 ParquetScanFilter::~ParquetScanFilter() {
 }
 
-std::unique_ptr<CachingFileHandle> ParquetReader::OpenScanHandle(ClientContext &context) const {
+std::shared_ptr<CachingFileHandle> ParquetReader::OpenScanHandle(ClientContext &context) const {
+	if (!file_handle->IsRemoteFile()) {
+		return file_handle;
+	}
 	auto flags = FileFlags::FILE_FLAGS_READ;
 	if (ShouldAndCanPrefetch(context, *file_handle)) {
-		flags |= FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
-		if (file_handle->IsRemoteFile()) {
-			flags |= FileFlags::FILE_FLAGS_DIRECT_IO;
-		}
+		flags |= FileFlags::FILE_FLAGS_PARALLEL_ACCESS | FileFlags::FILE_FLAGS_DIRECT_IO;
 	}
-	auto handle = fs.OpenFile(context, file, flags);
-	handle->MapLocalFile();
-	return handle;
+	return fs.OpenFile(context, file, flags);
 }
 
 void ParquetReader::PrepareReadAhead(ClientContext &context, GlobalTableFunctionState &) {
@@ -1859,6 +1782,7 @@ void ParquetReader::InitializeScan(ClientContext &context, ParquetReaderScanStat
 		if (!state.filter_order) {
 			state.adaptive_filter_cache.InitializeAdaptiveFilter(context, *this);
 		}
+		irs::containers::ReserveMore(state.scan_filters, filters->FilterCount());
 		for (auto &entry : *filters) {
 			const idx_t column = entry.GetIndex();
 			if (column >= state.column_scan_filters.size()) {
@@ -1894,6 +1818,7 @@ void ParquetReader::InitializeScan(ClientContext &context, ParquetReaderScanStat
 			D_ASSERT(!expression_column_indexes.empty());
 
 			std::vector<std::unique_ptr<ColumnReader>> child_readers;
+			child_readers.reserve(expression_column_indexes.size());
 			for (auto &id : expression_column_indexes) {
 				auto &schema = root_schema->children[id.GetPrimaryIndex()];
 				child_readers.push_back(CreateReaderRecursive(context, id, schema));
@@ -2016,6 +1941,7 @@ void ParquetReader::GetPartitionStats(const duckdb_parquet::FileMetaData &metada
                                       optional_ptr<ParquetColumnSchema> root_schema,
                                       optional_ptr<ParquetOptions> parquet_options) {
 	idx_t offset = 0;
+	irs::containers::ReserveMore(result, metadata.row_groups.size());
 	for (idx_t i = 0; i < metadata.row_groups.size(); i++) {
 		auto &row_group = metadata.row_groups[i];
 		PartitionStatistics partition_stats;
@@ -2038,7 +1964,7 @@ CollectIOTasks(ThriftFileTransport &trans, const std::shared_ptr<CachingFileHand
 	std::vector<std::unique_ptr<AsyncTask>> io_tasks;
 	for (idx_t i = from; i < to; i++) {
 		auto &read_head = read_heads[i];
-		if (!read_head->data_isset) {
+		if (!read_head->data_isset && !read_head->TryFetchResident(*file_handle)) {
 			// fetch the read head's bytes on the async pool
 			io_tasks.push_back(std::make_unique<CallbackAsyncTask>(
 			    [read_head, file_handle] { read_head->Fetch(*file_handle); }, read_head->size));
@@ -2301,8 +2227,12 @@ idx_t ParquetReader::EvaluateFilters(ParquetReaderScanState &state, DataChunk &r
 
 		auto &result_vector = result.data[local_idx.GetIndex()];
 		ColumnReaderInput reader_input(scan_count, define_ptr, repeat_ptr);
-		child_reader.Filter(reader_input, result_vector, scan_filter.filter, *scan_filter.filter_state, state.sel,
-		                    filter_count, is_first_filter);
+		if (scan_filter.always_true) {
+			child_reader.Select(reader_input, result_vector, state.sel, filter_count);
+		} else {
+			child_reader.Filter(reader_input, result_vector, scan_filter.filter, *scan_filter.filter_state, state.sel,
+			                    filter_count, is_first_filter);
+		}
 		if (log_prefetch) {
 			auto &filters_used = state.prefetch_metrics.logger.filters_used;
 			if (filters_used.size() != state.scan_filters.size()) {

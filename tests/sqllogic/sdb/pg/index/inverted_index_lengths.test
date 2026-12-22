@@ -134,7 +134,7 @@ FROM ibl_struct_idx;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), sum_no_overflow(#1)
-  PROJECTION (est=50) Projections: octet_length(st), name
+  PROJECTION (est=50) Projections: octet_length(st), octet_length(name)
     IRESEARCH_SCAN (est=50) Index: ibl_struct_idx; Lookup: search; Projections: st.f, octet_length(name)
 
 

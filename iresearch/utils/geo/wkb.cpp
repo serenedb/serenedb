@@ -33,6 +33,7 @@
 #include <memory>
 #include <utility>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/geo/s2/multi_point_region.hpp"
 #include "iresearch/utils/geo/s2/multi_polyline_region.hpp"
@@ -438,6 +439,7 @@ void ParseMultiPolygon(R& r, ShapeContainer& region) {
       }
       std::vector<std::unique_ptr<S2Loop>> loops;
       ReadPolygonLoops(sub, loops);
+      irs::containers::ReserveMore(all_loops, loops.size());
       for (auto& loop : loops) {
         all_loops.push_back(std::move(loop));
       }

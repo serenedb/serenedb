@@ -34,7 +34,14 @@ void PostgresTransaction::Start() {
 void PostgresTransaction::Commit() {
 	if (transaction_state == PostgresTransactionState::TRANSACTION_STARTED) {
 		transaction_state = PostgresTransactionState::TRANSACTION_FINISHED;
-		GetConnectionRaw().Execute(GetContext(), "COMMIT");
+		auto &con = GetConnectionRaw();
+		try {
+			con.Execute(GetContext(), "COMMIT");
+		} catch (const std::exception &) {
+			if (!IsReadOnly() || con.GetConn().IsOpen()) {
+				throw;
+			}
+		}
 	}
 	std::vector<std::pair<std::reference_wrapper<PostgresCatalogSet>, std::string>> to_promote;
 	{
@@ -52,7 +59,7 @@ void PostgresTransaction::Rollback() {
 		try {
 			con.Execute(GetContext(), "ROLLBACK");
 		} catch (const std::exception &) {
-			if (PQstatus(con.GetConn()) == CONNECTION_OK) {
+			if (con.GetConn().IsOpen()) {
 				throw;
 			}
 		}
@@ -124,8 +131,6 @@ std::unique_ptr<PostgresResult> PostgresTransaction::Query(const std::string &qu
 		if (params.Empty()) {
 			return con.Query(GetContext(), absl::StrCat(GetBeginTransactionQuery(), ";\n", query));
 		}
-		// PQexecParams allows a single command only -- start the transaction
-		// separately.
 		con.Execute(GetContext(), GetBeginTransactionQuery());
 		return con.Query(GetContext(), query, params);
 	}

@@ -197,14 +197,14 @@ Identifier ViewCatalogEntry::ResolveColumnName(const Identifier &column_name) co
 	throw BinderException("View %s does not have a column with name %s", name, column_name);
 }
 
-void ViewCatalogEntry::BindView(ClientContext &context, BindViewAction action) {
+void ViewCatalogEntry::BindView(ClientContext &context) {
 	if (bind_state == ViewBindState::BINDING && bind_thread == ThreadUtil::GetThreadId()) {
 		throw InvalidInputException("View %s was requested to be bound but this thread is already binding that "
 		                            "view - this likely means the view was attempted to be bound recursively",
 		                            name);
 	}
 	absl::MutexLock guard(bind_lock);
-	if (action == BindViewAction::BIND_IF_UNBOUND && view_columns) {
+	if (view_columns) {
 		// already bound
 		return;
 	}

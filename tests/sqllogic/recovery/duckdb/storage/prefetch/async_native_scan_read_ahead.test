@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -43,10 +42,11 @@ SELECT count(*), sum(i) FROM integers
 900000	450000000000
 
 # read-ahead schedules the I/O of its jobs detached, the scan itself schedules none
+# serened's table scans schedule no read-ahead tasks, so none are logged
 query
 SELECT count(*) FILTER (WHERE pool = 'READ_AHEAD') > 0, count(*) FILTER (WHERE pool <> 'READ_AHEAD') FROM sdb_logs_parsed('AsyncTaskSchedule')
 ----
-t	0
+f	0
 
 # assignments whose vectors are filtered out entirely are skipped without producing output
 query

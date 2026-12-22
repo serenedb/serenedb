@@ -8,20 +8,26 @@
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/escaping.h>
+#include <tuple>
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 std::string BlockCopyName::ToString() const {
-	static constexpr char DIGITS[] = "0123456789abcdef";
-	std::string result(32, '0');
-	for (idx_t i = 0; i < 16; i++) {
-		result[i] = DIGITS[(high >> (60 - 4 * i)) & 0xF];
-		result[16 + i] = DIGITS[(low >> (60 - 4 * i)) & 0xF];
-	}
+	unsigned char bytes[16];
+	absl::big_endian::Store64(bytes, high);
+	absl::big_endian::Store64(bytes + 8, low);
+	std::string result;
+	result.resize_and_overwrite(2 * sizeof(bytes), [&](char *buf, size_t size) {
+		absl::BytesToHexStringInternal(bytes, buf, sizeof(bytes));
+		return size;
+	});
 	return result;
 }
 
@@ -65,21 +71,75 @@ BlockMemory::BlockMemory(BufferManager &buffer_manager, block_id_t block_id_p, M
       eviction_queue_idx(DConstants::INVALID_INDEX) {
 }
 
+namespace {
+
+//! Wakes the waits on a block's load when [interrupts] fire: it moves the load word, which every waiter waits on
+class LoadKick final : public InterruptListener {
+public:
+	LoadKick(BlockMemory &memory_p, InterruptListeners *interrupts_p) : memory(memory_p), interrupts(interrupts_p) {
+		if (interrupts) {
+			interrupts->Listen(*this);
+		}
+	}
+	~LoadKick() {
+		if (interrupts) {
+			interrupts->Unlisten(*this);
+		}
+	}
+	LoadKick(const LoadKick &) = delete;
+	LoadKick &operator=(const LoadKick &) = delete;
+
+	void Interrupted() noexcept final {
+		raised.store(true, std::memory_order_seq_cst);
+		memory.Kick();
+	}
+
+	BlockMemory &memory;
+	InterruptListeners *interrupts;
+	std::atomic<bool> raised {false};
+};
+
+} // namespace
+
 void BlockMemory::WaitForLoad() {
+	std::ignore = WaitForLoad(nullptr);
+}
+
+bool BlockMemory::WaitForLoad(InterruptListeners *interrupts) {
 	auto current = loading.load(std::memory_order_acquire);
 	if (current == 0) {
-		return;
+		return true;
 	}
+	LoadKick kick(*this, interrupts);
 	TaskScheduler::BlockingScope blocking;
-	while (current == CLAIMED && !loading.compare_exchange_weak(current, AWAITED, std::memory_order_seq_cst)) {
+	while (current != 0) {
+		if (current == CLAIMED) {
+			if (!loading.compare_exchange_weak(current, AWAITED, std::memory_order_seq_cst)) {
+				continue;
+			}
+			current = AWAITED;
+		}
+		if (kick.raised.load(std::memory_order_seq_cst)) {
+			return false;
+		}
+		loading.wait(current, std::memory_order_acquire);
+		current = loading.load(std::memory_order_acquire);
 	}
-	if (current != 0) {
-		loading.wait(AWAITED, std::memory_order_acquire);
+	return true;
+}
+
+void BlockMemory::Kick() {
+	auto current = loading.load(std::memory_order_seq_cst);
+	while ((current & AWAITED) &&
+	       !loading.compare_exchange_weak(current, uint8_t(current + KICKED), std::memory_order_seq_cst)) {
+	}
+	if (current & AWAITED) {
+		loading.notify_all();
 	}
 }
 
 void BlockMemory::FinishLoad() {
-	if (loading.exchange(0, std::memory_order_seq_cst) == AWAITED) {
+	if (loading.exchange(0, std::memory_order_seq_cst) & AWAITED) {
 		loading.notify_all();
 	}
 }

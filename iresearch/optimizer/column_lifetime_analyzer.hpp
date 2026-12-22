@@ -50,6 +50,6 @@ private:
 	static void GenerateProjectionMap(std::vector<ColumnBinding> bindings, column_binding_set_t &unused_bindings,
 	                                  std::vector<ProjectionIndex> &map);
 	void Verify(LogicalOperator &op);
-	void AddVerificationProjection(std::unique_ptr<LogicalOperator> &child);
+	void AddVerificationProjection(std::unique_ptr<LogicalOperator> &child, std::vector<ProjectionIndex> &projection_map);
 };
 } // namespace duckdb

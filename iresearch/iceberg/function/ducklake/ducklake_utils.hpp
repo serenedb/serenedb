@@ -79,7 +79,7 @@ struct DuckLakeUtils {
 
 		auto it = type_map.find(type.id());
 		if (it == type_map.end()) {
-			throw InvalidInputException("Failed to convert DuckDB type to DuckLake - unsupported type %s", type);
+			throw InvalidInputException("Failed to convert SereneDB type to DuckLake - unsupported type %s", type);
 		}
 		return it->second;
 	}

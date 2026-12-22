@@ -86,7 +86,7 @@ static double DuckDBExternalFileCacheProgress(ClientContext &context, const Func
 }
 
 void DuckDBExternalFileCacheFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction function(set.SystemObjectName("external_file_cache"), {}, DuckDBExternalFileCacheFunction,
+	TableFunction function(Identifier("sdb_external_file_cache"), {}, DuckDBExternalFileCacheFunction,
 	                       DuckDBExternalFileCacheBind, DuckDBExternalFileCacheInit);
 	function.table_scan_progress = DuckDBExternalFileCacheProgress;
 	function.required_capability = RoleCapability::Superuser;

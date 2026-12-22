@@ -112,9 +112,9 @@ public:
 		return false;
 	}
 
-	void Close() override {
+	std::string Close() override {
 		if (!open) {
-			return;
+			return {};
 		}
 		open = false;
 		if (appender) {
@@ -124,6 +124,7 @@ public:
 			file->data = file->heap.get();
 		}
 		file->closed.store(true, std::memory_order_release);
+		return {};
 	}
 
 	void Abort() noexcept override {
@@ -310,7 +311,7 @@ std::unique_ptr<MemoryMappedFile> MemoryFileSystem::MemoryMapFile(const OpenFile
 	return std::move(result);
 }
 
-std::shared_ptr<InputFile> MemoryFileSystem::OpenBlockFile(const std::string &path) {
+std::shared_ptr<InputFile> MemoryFileSystem::OpenBlockFile(const std::string &path, optional_ptr<const WrittenFile>) {
 	return FindExisting(path, "open", false)->blocks;
 }
 

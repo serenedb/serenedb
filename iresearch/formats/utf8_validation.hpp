@@ -11,7 +11,7 @@
 #include <string>
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <magic_enum/magic_enum.hpp>
 #include <string_view>
@@ -24,8 +24,6 @@ class Vector;
 enum class Utf8Validation : uint8_t { STRICT_UTF8 = 1, REPLACE_UTF8 = 2, IGNORE_UTF8 = 3 };
 
 Utf8Validation ParseUtf8Validation(const std::string &value);
-
-bool Utf8TextValid(const char *data, idx_t size);
 
 const ByteSet &NonAsciiBytes();
 
@@ -46,7 +44,7 @@ Utf8Checked RepairInvalidUtf8(Utf8Validation mode, Vector *result, const char *d
 
 inline Utf8Checked ValidateOrRepairUtf8(Utf8Validation mode, Vector *result, const char *data, idx_t size,
                                         string_t &repaired) {
-	if (Utf8Proc::IsValid(data, size)) {
+	if (irs::utf8_utils::IsValid(data, size)) {
 		return Utf8Checked::VALID;
 	}
 	return RepairInvalidUtf8(mode, result, data, size, repaired);

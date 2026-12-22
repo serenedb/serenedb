@@ -3,6 +3,7 @@
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <cstring>
 
 namespace duckdb {
@@ -299,14 +300,12 @@ void WriteAffix(char **cursors, idx_t rows, std::string_view text) {
 
 void WriteTag(char *&cursor, char tag, idx_t row_size) {
 	cursor[0] = tag;
-	const auto length = __builtin_bswap32(NumericCast<uint32_t>(row_size - 1));
-	memcpy(cursor + 1, &length, sizeof(length));
+	absl::big_endian::Store32(cursor + 1, NumericCast<uint32_t>(row_size - 1));
 	cursor += TextRows::ROW_TAG_BYTES;
 }
 
 void WriteFieldCount(char *&cursor, uint16_t fields) {
-	cursor[0] = static_cast<char>(fields >> 8);
-	cursor[1] = static_cast<char>(fields);
+	absl::big_endian::Store16(cursor, fields);
 	cursor += 2;
 }
 
@@ -314,9 +313,8 @@ void WriteFieldLengths(char **cursors, idx_t rows, const uint32_t *sizes, const 
                        idx_t begin) {
 	const VectorRows validity(framed);
 	for (idx_t i = 0; i < rows; i++) {
-		const uint32_t length = validity.Valid(validity.Index(begin + i)) ? __builtin_bswap32(sizes[i])
-		                                                                  : NumericLimits<uint32_t>::Maximum();
-		memcpy(cursors[i], &length, TextRows::FIELD_LENGTH_BYTES);
+		const auto length = validity.Valid(validity.Index(begin + i)) ? sizes[i] : NumericLimits<uint32_t>::Maximum();
+		absl::big_endian::Store32(cursors[i], length);
 		cursors[i] += TextRows::FIELD_LENGTH_BYTES;
 	}
 }

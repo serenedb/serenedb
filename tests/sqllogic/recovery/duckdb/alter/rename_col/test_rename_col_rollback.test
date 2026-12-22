@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 control comparemode duckdb
 
@@ -22,8 +21,12 @@ ALTER TABLE test RENAME COLUMN i TO k
 statement error Referenced column "i" not found in FROM clause
 SELECT i FROM test
 
-statement ok
+# the error above aborts the transaction despite SYNTACTIC_ERRORS_DO_NOT_INVALIDATE: https://github.com/serenedb/serenedb/issues/3574
+statement error
 SELECT k FROM test
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
 
 # rollback
 statement ok

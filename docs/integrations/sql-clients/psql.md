@@ -19,6 +19,8 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 psql -h localhost -p 7890 -U postgres
 ```
 
+[Connect](../../get-started/connect.md) shows connection strings, the environment variables psql reads and TLS.
+
 ## Useful commands
 
 | Command | Description |

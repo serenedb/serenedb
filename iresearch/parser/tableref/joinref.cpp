@@ -88,7 +88,8 @@ bool JoinRef::Equals(const TableRef &other_p) const {
 	}
 	return left->Equals(*other.left) && right->Equals(*other.right) &&
 	       ParsedExpression::Equals(condition, other.condition) &&
-	       ParsedExpression::Equals(ranking_expression, other.ranking_expression) && type == other.type;
+	       ParsedExpression::Equals(ranking_expression, other.ranking_expression) && type == other.type &&
+	       ref_type == other.ref_type;
 }
 
 std::unique_ptr<TableRef> JoinRef::Copy() {

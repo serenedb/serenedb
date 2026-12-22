@@ -51,12 +51,11 @@ public:
 		}
 	}
 
+	bool is_limit_set = false;
 	idx_t current_offset;
 	double limit_percent;
 	optional_idx offset;
 	ColumnDataCollection data;
-
-	bool is_limit_set = false;
 };
 
 std::unique_ptr<GlobalSinkState> PhysicalLimitPercent::GetGlobalSinkState(ClientContext &context) const {
@@ -109,11 +108,11 @@ public:
 	ColumnDataScanState scan_state;
 	optional_idx limit;
 	idx_t current_offset;
-	std::atomic<bool> limit_validated;
 	//! The number of rows that will be emitted, the rows scanned so far and whether the source finished
 	std::atomic<idx_t> total_rows {0};
 	std::atomic<idx_t> scanned_rows {0};
 	std::atomic<bool> finished {false};
+	std::atomic<bool> limit_validated;
 };
 
 std::unique_ptr<GlobalSourceState> PhysicalLimitPercent::GetGlobalSourceState(ClientContext &context) const {

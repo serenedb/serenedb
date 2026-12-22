@@ -156,8 +156,9 @@ static std::unique_ptr<ShowRef> BuildDescribeByName(ShowType show_type, std::opt
 
 	auto target = std::move(*describe_target);
 	if (target.is_table_name) {
-		// "DESCRIBE 'literal'": the string names the table directly.
-		showref->SetTableName(target.table_name);
+		auto relation = std::make_unique<BaseTableRef>();
+		relation->SetTable(target.table_name);
+		SetDescribeQuery(*showref, std::move(relation));
 		return showref;
 	}
 

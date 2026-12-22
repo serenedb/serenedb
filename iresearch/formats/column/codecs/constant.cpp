@@ -179,9 +179,9 @@ void Scan(const ColumnSegment& segment, ColumnScanState& state,
   if constexpr (kStored<T>) {
     if (state.column.Derived()) {
       Resolve(state.column.Output(), [&]<ColumnOutput O>() {
-        fill(Owned(OutputOf<O>(StoredValue(segment, Bytes(state)),
-                               state.column.Args()),
-                   result));
+        fill(Owned(
+          OutputOf<O>(StoredValue(segment, Bytes(state)), state.column.Args()),
+          result));
       });
       return;
     }

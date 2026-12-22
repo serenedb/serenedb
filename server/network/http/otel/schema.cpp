@@ -27,6 +27,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/query_result.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <memory>
@@ -120,6 +121,7 @@ class Creator {
       InsertSql(_schema, connector::kOtelTracesTable,
                 connector::kOtelSourceTracesFunction),
     };
+    irs::containers::ReserveMore(inserts, connector::kOtelMetricTables.size());
     for (size_t i = 0; i < connector::kOtelMetricTables.size(); ++i) {
       inserts.push_back(InsertSql(_schema, connector::kOtelMetricTables[i],
                                   connector::kOtelSourceMetricsFunctions[i]));

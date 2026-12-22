@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -38,8 +37,8 @@ SELECT b::${type}::VARCHAR FROM booleans
 query rowsort
 SELECT b::${type}::bool FROM booleans
 ----
-f
 NULL
+f
 t
 
 endloop

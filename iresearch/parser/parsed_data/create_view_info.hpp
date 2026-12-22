@@ -50,10 +50,10 @@ public:
 	//! WITH (security_invoker=true) -> the view runs with the caller's privileges;
 	//! false (default) is definer rights (the view owner's), matching PostgreSQL.
 	bool security_invoker = false;
+	bool immutable_indexes = false;
 	idx_t rule_oid = 0;
 	idx_t row_type_oid = 0;
 	std::vector<ColumnAcl> column_acls;
-	bool immutable_indexes = false;
 
 public:
 	std::unique_ptr<CreateInfo> Copy() const override;

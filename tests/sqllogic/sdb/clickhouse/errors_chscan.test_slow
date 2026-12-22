@@ -69,3 +69,127 @@ DETACH cherr2;
 # A malformed remote statement surfaces a clean error.
 statement error
 SELECT * FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'THIS IS NOT SQL');
+
+statement error
+ATTACH 'host=${CHHOST} port=${CHPORT} secure=true' AS cherr_tls (TYPE clickhouse);
+----
+db error: ERROR: Failed to connect to ClickHouse at <slt:ignore>ClickHouse error connecting: SSL error<slt:ignore>
+
+
+statement error
+SELECT * FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} compression=brotli', 'SELECT 1');
+----
+db error: ERROR: Unknown ClickHouse compression method "brotli"
+
+
+statement error
+SELECT * FROM clickhouse_execute('host=${CHHOST} port=0', 'SELECT 1');
+----
+db error: ERROR: Invalid ClickHouse port: '0'
+
+
+statement error
+SELECT * FROM clickhouse_execute('host=${CHHOST} port', 'SELECT 1');
+----
+db error: ERROR: Invalid ClickHouse connection option "port": expected key=value
+
+
+statement error
+SELECT * FROM clickhouse_execute('host=${CHHOST} password=''open', 'SELECT 1');
+----
+db error: ERROR: Invalid ClickHouse connection string: unterminated quoted value for "password"
+
+
+query
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} user=''default'' password='''' database=''de\fault'' compression=none', 'SELECT 1');
+----
+n
+1
+
+statement ok
+SET http_retries = 0;
+
+statement error
+SELECT * FROM clickhouse_execute('clickhouse://default@[::1]:1/default', 'SELECT 1');
+----
+db error: ERROR: ClickHouse error executing statement: <slt:ignore>
+
+
+statement error
+SELECT * FROM clickhouse_execute('clickhouse://default@sdb.invalid/default', 'SELECT 1');
+----
+db error: ERROR: ClickHouse error executing statement: <slt:ignore>
+
+
+statement ok
+RESET http_retries;
+
+query
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}',
+  'CREATE OR REPLACE TABLE default.err_narrow (id Int64, d Nullable(Date), dt Nullable(DateTime), a Array(DateTime64(6)), m Map(String, Date), t Tuple(x Nullable(DateTime))) ENGINE = MergeTree ORDER BY id');
+----
+n
+1
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS cherr4 (TYPE clickhouse);
+
+statement error
+INSERT INTO cherr4.default.err_narrow VALUES (1, DATE '1969-12-31', NULL, [], MAP {}, {'x': NULL});
+----
+db error: ERROR: DATE value 1969-12-31 is outside the range of the ClickHouse Date type
+
+
+statement error
+INSERT INTO cherr4.default.err_narrow VALUES (2, NULL, TIMESTAMP '1969-12-31 23:59:59', [], MAP {}, {'x': NULL});
+----
+db error: ERROR: TIMESTAMP value 1969-12-31 23:59:59 is outside the range of the ClickHouse DateTime type
+
+
+statement error
+INSERT INTO cherr4.default.err_narrow VALUES (3, NULL, NULL, [TIMESTAMP '1800-01-01 00:00:00'], MAP {}, {'x': NULL});
+----
+db error: ERROR: TIMESTAMP value 1800-01-01 00:00:00 is outside the range of the ClickHouse DateTime64 type
+
+
+statement error
+INSERT INTO cherr4.default.err_narrow VALUES (4, NULL, NULL, [], MAP {'k': DATE '2200-01-01'}, {'x': NULL});
+----
+db error: ERROR: DATE value 2200-01-01 is outside the range of the ClickHouse Date type
+
+
+statement error
+INSERT INTO cherr4.default.err_narrow VALUES (5, NULL, NULL, [], MAP {}, {'x': TIMESTAMP '2200-01-01 00:00:00'});
+----
+db error: ERROR: TIMESTAMP value 2200-01-01 00:00:00 is outside the range of the ClickHouse DateTime type
+
+
+statement ok
+INSERT INTO cherr4.default.err_narrow VALUES (6, DATE '2021-06-19', TIMESTAMP '2021-06-19 12:00:00', [TIMESTAMP '2021-06-19 12:00:00.5'], MAP {'k': DATE '2021-06-19'}, {'x': TIMESTAMP '2021-06-19 12:00:00'});
+
+query
+SELECT id, d, dt, a, m, t FROM cherr4.default.err_narrow;
+----
+id	d	dt	a	m	t
+6	2021-06-19	2021-06-19 12:00:00	{"2021-06-19 12:00:00.5"}	{"(k,2021-06-19)"}	("2021-06-19 12:00:00")
+
+statement error
+UPDATE cherr4.default.err_narrow SET d = DATE '1800-01-01' WHERE id = 6;
+----
+db error: ERROR: DATE value 1800-01-01 is outside the range of the ClickHouse Date32 type
+
+
+statement error
+UPDATE cherr4.default.err_narrow SET dt = 'infinity'::TIMESTAMP WHERE id = 6;
+----
+db error: ERROR: TIMESTAMP value infinity is outside the range of the ClickHouse DateTime64 type
+
+
+statement ok
+DETACH cherr4;
+
+query
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'DROP TABLE default.err_narrow');
+----
+n
+1

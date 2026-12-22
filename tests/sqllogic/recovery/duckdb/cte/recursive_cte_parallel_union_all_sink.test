@@ -81,7 +81,7 @@ statement ok
 RESET temp_directory;
 
 statement ok
-SET enable_caching_operators=false;
+SET debug_enable_caching_operators=false;
 
 query
 WITH RECURSIVE t(i) AS (
@@ -94,4 +94,4 @@ SELECT count(*) FROM t;
 8192
 
 statement ok
-RESET enable_caching_operators;
+RESET debug_enable_caching_operators;

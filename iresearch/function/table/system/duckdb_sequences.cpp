@@ -79,7 +79,8 @@ std::unique_ptr<GlobalTableFunctionState> DuckDBSequencesInit(ClientContext &con
 	// scan all the schemas for tables and collect themand collect them
 	auto &bind_data = input.bind_data->Cast<DuckDBSystemIncludeHiddenBindData>();
 	CatalogEntryRetriever retriever(NoCheck, context);
-	auto schemas = Catalog::GetAllSchemas(retriever, bind_data.include_hidden, bind_data.DatabaseFilter(context));
+	auto schemas = Catalog::GetAllSchemas(retriever, bind_data.include_hidden, bind_data.DatabaseFilter(context),
+	                                      {CatalogType::SEQUENCE_ENTRY});
 	for (auto &schema : schemas) {
 		Catalog::ScanListedEntries(retriever, schema.get(), CatalogType::SEQUENCE_ENTRY, [&](CatalogEntry &entry) {
 			result->entries.push_back(entry.Cast<SequenceCatalogEntry>());
@@ -161,7 +162,7 @@ void DuckDBSequencesFunction(ClientContext &context, TableFunctionInput &data_p,
 }
 
 void DuckDBSequencesFun::RegisterFunction(BuiltinFunctions &set) {
-	auto function = TableFunction(set.SystemObjectName("sequences"), {}, DuckDBSequencesFunction, DuckDBSequencesBind,
+	auto function = TableFunction(Identifier("sdb_sequences"), {}, DuckDBSequencesFunction, DuckDBSequencesBind,
 	                              DuckDBSequencesInit);
 	function.pushdown_complex_filter = DuckDBSystemIncludeHiddenBindData::PushdownDatabaseFilters;
 	function.GetSignature().AddKeywordOnly("include_hidden", LogicalType::BOOLEAN, Value::BOOLEAN(false));

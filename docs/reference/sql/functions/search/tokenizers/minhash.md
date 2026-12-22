@@ -1,6 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/minhash
+    - /docs/sql/statements/create_text_search_dictionary/minhash
 title: "minhash"
 description: "Reduce a token list to a MinHash signature with minhash() to find near-duplicate documents by Jaccard similarity using an inverted index."
 split: headings

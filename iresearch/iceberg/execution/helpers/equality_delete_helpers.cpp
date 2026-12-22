@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/execution/operator/iceberg_delete.hpp"
 
 #include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
@@ -27,6 +28,7 @@
 #include "iresearch/iceberg/core/expression/iceberg_value.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/iceberg/iceberg_options.hpp"
+#include "iresearch/main/settings.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -132,6 +134,7 @@ static bool TryGetOperatorColumnPath(const BoundOperatorExpression &struct_extra
 
 	auto remaining_fields = QualifiedName::ParseComponents(field_value.GetValue<std::string>());
 	//! A STRUCT_EXTRACT operator can encode more than one remaining field in its constant.
+	irs::containers::ReserveMore(column_path, remaining_fields.size());
 	for (auto &field : remaining_fields) {
 		column_path.push_back(std::move(field));
 	}
@@ -260,7 +263,7 @@ bool IcebergDelete::TryGetEqualityDeletePredicates(ClientContext &context, Icebe
                                                    std::vector<IcebergEqualityDeletePredicate> &equality_predicates) {
 	//! Gated behind an explicit testing-only setting.
 	Value setting_value;
-	if (!context.TryGetCurrentSetting(ENABLE_EQUALITY_DELETES_CONFIG_VARIABLE, setting_value) ||
+	if (!context.TryGetCurrentSetting(DebugIcebergEnableEqualityDeletesSetting::Name, setting_value) ||
 	    setting_value.IsNull() || !setting_value.GetValue<bool>()) {
 		return false;
 	}
@@ -411,6 +414,10 @@ void IcebergDelete::WriteEqualityDeleteFile(ClientContext &context, IcebergDelet
 	std::vector<std::string> names_to_write;
 	std::vector<LogicalType> types_to_write;
 	std::vector<int32_t> equality_ids;
+	equality_ids.reserve(equality_predicates.size());
+	field_id_values.reserve(equality_predicates.size());
+	names_to_write.reserve(equality_predicates.size());
+	types_to_write.reserve(equality_predicates.size());
 	for (auto &predicate : equality_predicates) {
 		field_id_values.emplace_back(predicate.column_name, Value::INTEGER(predicate.field_id));
 		names_to_write.push_back(predicate.column_name);
@@ -442,6 +449,7 @@ void IcebergDelete::WriteEqualityDeleteFile(ClientContext &context, IcebergDelet
 	for (auto &predicate : equality_predicates) {
 		std::vector<std::vector<Value>> expanded;
 		for (auto &existing_row : rows) {
+			irs::containers::ReserveMore(expanded, predicate.values.size());
 			for (auto &value : predicate.values) {
 				auto new_row = existing_row;
 				new_row.push_back(value);

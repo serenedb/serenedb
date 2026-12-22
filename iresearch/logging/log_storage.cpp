@@ -398,11 +398,9 @@ void FileLogStorage::SetPaths(const std::string &base_path) {
 	}
 
 	LocalFileSystem fs;
-	auto &config = DBConfig::GetConfig(db);
-	auto entries_path = fs.JoinPath(base_path, config.SystemObjectName("log_entries.csv"));
+	auto entries_path = fs.JoinPath(base_path, "sdb_log_entries.csv");
 	if (normalize_contexts) {
-		tables[LoggingTargetTable::LOG_CONTEXTS].path =
-		    fs.JoinPath(base_path, config.SystemObjectName("log_contexts.csv"));
+		tables[LoggingTargetTable::LOG_CONTEXTS].path = fs.JoinPath(base_path, "sdb_log_contexts.csv");
 		tables[LoggingTargetTable::LOG_ENTRIES].path = entries_path;
 	} else {
 		if (absl::EndsWith(base_path, ".csv")) {

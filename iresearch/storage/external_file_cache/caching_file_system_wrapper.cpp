@@ -175,6 +175,10 @@ void CachingFileSystemWrapper::Read(FileHandle &handle, void *buffer, int64_t nr
 	if (!caching_handle) {
 		return underlying_file_system.Read(handle, buffer, nr_bytes, location);
 	}
+	if (!caching_handle->CacheAllowed()) {
+		auto file_handle = caching_handle->GetFileHandle();
+		return underlying_file_system.Read(*file_handle, buffer, nr_bytes, location);
+	}
 
 	auto group = caching_handle->Read(NumericCast<idx_t>(nr_bytes), location);
 	group.CopyTo(static_cast<data_ptr_t>(buffer), NumericCast<idx_t>(nr_bytes));

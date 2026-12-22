@@ -101,7 +101,7 @@ When SereneDB runs **on Google Cloud**, on a GCE VM or in GKE, the machine has a
 
 <SqlLogicTest id="data/formats/iceberg/example_google_vm" />
 
-**The best choice for production on Google Cloud.** No credential exists that could be stored, rotated or leaked, and it is the setup [Google recommends](https://cloud.google.com/docs/authentication) for workloads on its cloud. Details: [Google Cloud Storage](../object-storage/google-cloud-storage.md#attached-service-account).
+**The best choice for production on Google Cloud.** No credential exists that could be stored, rotated or leaked, and it is the setup [Google recommends](https://cloud.google.com/docs/authentication) for workloads on its cloud. Without key fields the secret takes the application default credentials, so a key file named by `GOOGLE_APPLICATION_CREDENTIALS` or a `gcloud auth application-default login` on the server comes first. Details: [Google Cloud Storage](../object-storage/google-cloud-storage.md#attached-service-account).
 
 ### Google user account (ADC)
 

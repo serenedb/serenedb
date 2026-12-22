@@ -1,11 +1,13 @@
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_subquery_expression.hpp"
 #include "iresearch/planner/operator/logical_cte.hpp"
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/planner/subquery/column_binding_layout.hpp"
 
 namespace duckdb {
 
@@ -112,7 +114,7 @@ void ColumnBindingReplacer::AddReplacements(const std::vector<ColumnBinding> &ol
 	if (old_bindings.size() != new_bindings.size()) {
 		throw InternalException("Column binding replacement lists must have the same size");
 	}
-	replacement_bindings.reserve(replacement_bindings.size() + old_bindings.size());
+	irs::containers::ReserveMore(replacement_bindings, old_bindings.size());
 	for (idx_t i = 0; i < old_bindings.size(); i++) {
 		if (old_bindings[i] != new_bindings[i]) {
 			replacement_bindings.emplace_back(old_bindings[i], new_bindings[i]);
@@ -299,21 +301,17 @@ void ColumnBindingRewrite::RemapProjectionMapStrict(std::vector<ProjectionIndex>
 		projection_map.clear();
 		return;
 	}
-	column_binding_map_t<idx_t> after_positions;
-	after_positions.reserve(child_bindings_after.size());
-	for (idx_t i = 0; i < child_bindings_after.size(); i++) {
-		after_positions.emplace(child_bindings_after[i], i);
-	}
+	const ColumnBindingLayout layout_after(child_bindings_after);
 	std::vector<ProjectionIndex> new_projection_map;
 	new_projection_map.reserve(selected_bindings.size());
 	for (auto &binding : selected_bindings) {
-		auto entry = after_positions.find(binding);
-		if (entry == after_positions.end()) {
+		const auto position = layout_after.TryGetPosition(binding);
+		if (!position.IsValid()) {
 			throw InternalException("Binding rewrite lost projected child binding %s (selected %s, child output %s)",
 			                        binding.ToString(), LogicalOperator::ColumnBindingsToString(selected_bindings),
 			                        LogicalOperator::ColumnBindingsToString(child_bindings_after));
 		}
-		new_projection_map.emplace_back(entry->second);
+		new_projection_map.emplace_back(position.GetIndex());
 	}
 	projection_map = std::move(new_projection_map);
 }

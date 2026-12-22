@@ -44,6 +44,8 @@ The current date and time are those of the moment the current transaction starte
 | `localtime` | `current_localtime` | `TIME` | The time of day in the session time zone. |
 | `localtimestamp` | `current_localtimestamp` | `TIMESTAMP` | The date and time of day in the session time zone. |
 | `statement_timestamp()` | | `TIMESTAMPTZ` | The moment the current statement started. |
+| `clock_timestamp()` | | `TIMESTAMPTZ` | The moment the current transaction started, as `now()`. In PostgreSQL it returns the current time. |
+| `timeofday()` | | `TEXT` | The moment the current transaction started, as text such as `Mon Dec 14 09:37:17 2026 UTC`. The time is in the session time zone, though the text always ends in `UTC`. |
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/current" hideResult />
 
@@ -191,9 +193,11 @@ Returns the `TIMESTAMPTZ` that many seconds after 1970-01-01 00:00:00 UTC. The s
 
 Returns the `TIMESTAMP` that many microseconds after 1970-01-01 00:00:00.
 
+<a id="epoch_msmilliseconds"></a>
+
 ### make_timestamp_ms(milliseconds)
 
-Returns the `TIMESTAMP` that many milliseconds after 1970-01-01 00:00:00. Same as `epoch_ms(milliseconds)`.
+Returns the `TIMESTAMP` that many milliseconds after 1970-01-01 00:00:00.
 
 ### make_timestamp_ns(nanoseconds)
 
@@ -202,10 +206,6 @@ Returns the `TIMESTAMP` that many nanoseconds after 1970-01-01 00:00:00, with na
 ### make_timestamptz(microseconds)
 
 Returns the `TIMESTAMPTZ` that many microseconds after 1970-01-01 00:00:00 UTC.
-
-### epoch_ms(milliseconds)
-
-Returns the `TIMESTAMP` that many milliseconds after 1970-01-01 00:00:00. Same as `make_timestamp_ms(milliseconds)`.
 
 <a id="epochdate"></a>
 <a id="epochinterval"></a>
@@ -767,7 +767,7 @@ Add an interval to move a date or a timestamp, and subtract two values to get th
 
 `+` also takes its two values in the other order, as in `INTERVAL '1 day' + DATE '2024-02-29'`.
 
-With a `TIMESTAMPTZ`, an interval is added the way the [`add` function of ICU's calendar](https://unicode-org.github.io/icu-docs/apidoc/released/icu4c/classicu_1_1Calendar.html#aa6e19a88ca2225eddcbbe82313c9c095) adds it: each part of the interval moves its own calendar field, in the session time zone.
+With a `TIMESTAMPTZ`, each part of the interval moves its own field of the date and time, in the session time zone. In `America/Los_Angeles`, adding `INTERVAL '1 day'` to noon on March 9, 2024 gives noon on March 10, while adding `INTERVAL '24 hours'` gives 13:00, because the clocks go forward that night.
 
 Adding months or years keeps the day of the month. When the target month is shorter, the result is its last day:
 

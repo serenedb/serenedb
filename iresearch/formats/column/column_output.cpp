@@ -81,12 +81,8 @@ std::optional<ScanFilter> ScanFilter::Of(const duckdb::Expression& expr) {
 
 bool ScanFilter::AnsweredBy(const ScanColumn& column) const noexcept {
   const auto output = column.Output();
-  if (input.Output() != ColumnOutput::NonZeroLength) {
-    return output == input.Output();
-  }
-  return ScanColumn::Measures(output) ||
-         (output == ColumnOutput::Substring && column.Args().skip == 0 &&
-          column.Args().take != 0);
+  return output == input.Output() ||
+         (TestsEmptiness() && output == ColumnOutput::ByteLength);
 }
 
 }  // namespace irs

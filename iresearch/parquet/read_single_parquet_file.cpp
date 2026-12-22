@@ -1,5 +1,7 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
+#include "iresearch/main/profiler/profiling_node.hpp"
 #include "iresearch/parquet/parquet_multi_file_info.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/parquet/parquet_reader.hpp"
@@ -120,22 +122,14 @@ static std::unique_ptr<FunctionData> ReadSingleParquetFileBind(ClientContext &co
                                                           std::vector<Identifier> &names) {
 	auto &file_input = TableFunctionFileBindInput::Get(input);
 	auto result = std::make_unique<ReadSingleParquetFileData>();
-	if (input.inputs[0].IsNull()) {
-		throw BinderException("read_single_parquet_file requires a non-NULL file name");
-	}
 	result->file = TableFunctionFileBindInput::GetFile(context, input);
 
 	// the named parameters of this function are those of the multi-file parquet reader
-	ParquetMultiFileInfo interface;
-	MultiFileOptions file_options;
-	if (file_input.multi_file_options) {
-		file_options = *file_input.multi_file_options;
-	}
-	ParquetFileReaderOptions options(context);
+	ParquetOptions options(context);
 	for (auto &kv : input.named_parameters) {
-		interface.ParseOption(context, kv.first, kv.second, file_options, options);
+		ParquetScanFunction::ParseOption(context, kv.first, kv.second, options);
 	}
-	result->options = std::move(options.options);
+	result->options = std::move(options);
 
 	// read the metadata of the file to determine its schema - when this file was bound before, to determine the
 	// schema of the scan it is part of, its metadata is taken from that bind instead of being read again
@@ -147,6 +141,8 @@ static std::unique_ptr<FunctionData> ReadSingleParquetFileBind(ClientContext &co
 		}
 	}
 	auto reader = std::make_shared<ParquetReader>(context, result->file, result->options, std::move(known_metadata));
+	irs::containers::ReserveMore(names, reader->GetColumns().size());
+	irs::containers::ReserveMore(return_types, reader->GetColumns().size());
 	for (auto &column : reader->GetColumns()) {
 		names.push_back(column.name);
 		return_types.push_back(column.type);
@@ -176,10 +172,6 @@ static std::unique_ptr<FunctionData> ReadSingleParquetFileBind(ClientContext &co
 	}
 	return std::move(result);
 }
-
-//! The virtual columns the parquet reader can produce for a file
-static virtual_column_map_t ReadSingleParquetFileVirtualColumns(ClientContext &context,
-                                                                optional_ptr<FunctionData> bind_data);
 
 //! The columns of this file, as the parquet reader describes them
 static std::vector<MultiFileColumnDefinition> ReadSingleParquetFileColumns(ClientContext &context,
@@ -212,7 +204,7 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleParquetFileInitGlobal
 			reader.root_schema->children[column_idx].type = pushed.expression.return_type;
 		}
 	}
-	auto virtual_column_types = ReadSingleParquetFileVirtualColumns(context, nullptr);
+	auto virtual_column_types = ParquetScanFunction::VirtualColumns(context, nullptr);
 	// perform projection pushdown - the reader emits the columns in the order they are requested
 	std::vector<ColumnIndex> column_indexes;
 	for (auto &column_index : input.column_indexes) {
@@ -237,6 +229,7 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleParquetFileInitGlobal
 	reader.column_indexes = std::move(column_indexes);
 	if (input.CanRemoveFilterColumns()) {
 		result->projection_ids = input.projection_ids;
+		irs::containers::ReserveMore(result->scanned_types, reader.column_indexes.size());
 		for (auto &index : reader.column_indexes) {
 			auto &column = reader.columns[index.GetPrimaryIndex()];
 			result->scanned_types.push_back(index.HasType() ? index.GetScanType() : column.type);
@@ -310,25 +303,41 @@ static std::unique_ptr<LocalTableFunctionState> ReadSingleParquetFileInitLocal(E
 }
 
 //! Assign the next row group of the file to this thread
-static bool ClaimNextRowGroup(ClientContext &context, ReadSingleParquetFileGlobalState &gstate,
-                              ReadSingleParquetFileLocalState &lstate) {
-	{
-		absl::MutexLock guard(gstate.lock);
-		if (!gstate.reader->TryInitializeScan(context, gstate.state, lstate.state)) {
-			return false;
-		}
-	}
-	// preparing the scan of the claimed row group is done without the lock
+static bool ClaimRowGroup(ClientContext &context, ReadSingleParquetFileGlobalState &gstate,
+                          ReadSingleParquetFileLocalState &lstate) {
+	absl::MutexLock guard(gstate.lock);
+	return gstate.reader->TryInitializeScan(context, gstate.state, lstate.state);
+}
+
+static void PrepareRowGroup(ClientContext &context, ReadSingleParquetFileGlobalState &gstate,
+                            ReadSingleParquetFileLocalState &lstate) {
 	gstate.reader->PrepareScan(context, gstate.state, lstate.state);
 	lstate.has_row_group = true;
+}
+
+static bool ClaimNextRowGroup(ClientContext &context, ReadSingleParquetFileGlobalState &gstate,
+                              ReadSingleParquetFileLocalState &lstate) {
+	if (!ClaimRowGroup(context, gstate, lstate)) {
+		return false;
+	}
+	PrepareRowGroup(context, gstate, lstate);
 	return true;
+}
+
+static AsyncResult ScheduleRowGroup(ClientContext &context, ReadSingleParquetFileGlobalState &gstate,
+                                    ReadSingleParquetFileLocalState &lstate) {
+	auto result = gstate.reader->ScheduleIO(context, gstate.state, lstate.state);
+	if (result.GetResultType() == AsyncResultType::FINISHED) {
+		lstate.has_row_group = false;
+	}
+	return result;
 }
 
 //! Register and run the reads of the row group this thread claimed. Our caller schedules this I/O itself when it
 //! drives the scan through "schedule_io"
 static void LoadClaimedRowGroup(ClientContext &context, ReadSingleParquetFileGlobalState &gstate,
                                 ReadSingleParquetFileLocalState &lstate) {
-	auto io_result = gstate.reader->ScheduleIO(context, gstate.state, lstate.state);
+	auto io_result = ScheduleRowGroup(context, gstate, lstate);
 	if (io_result.GetResultType() == AsyncResultType::BLOCKED) {
 		io_result.ExecuteTasksSynchronously();
 	}
@@ -340,7 +349,12 @@ static bool ReadSingleParquetFileClaimBatch(ClientContext &context, TableFunctio
 	lstate.state.scan_state.filter_order = input.filter_order;
 	// our caller hands out the row groups, so we must not claim the next one ourselves
 	lstate.claimed_externally = true;
-	return ClaimNextRowGroup(context, gstate, lstate);
+	return ClaimRowGroup(context, gstate, lstate);
+}
+
+static void ReadSingleParquetFilePrepareBatch(ClientContext &context, TableFunctionInput &input) {
+	PrepareRowGroup(context, input.global_state->Cast<ReadSingleParquetFileGlobalState>(),
+	                input.local_state->Cast<ReadSingleParquetFileLocalState>());
 }
 
 //! Pre-open the handle the scan reads the file through, so that claiming a row group does not have to open the file
@@ -362,7 +376,7 @@ static AsyncResult ReadSingleParquetFileScheduleIO(ClientContext &context, Table
 	if (!lstate.has_row_group) {
 		return SourceResultType::HAVE_MORE_OUTPUT;
 	}
-	return gstate.reader->ScheduleIO(context, gstate.state, lstate.state);
+	return ScheduleRowGroup(context, gstate, lstate);
 }
 
 //! Release the row group this thread was reading
@@ -389,6 +403,9 @@ static void ReadSingleParquetFileFunction(ClientContext &context, TableFunctionI
 				return;
 			}
 			LoadClaimedRowGroup(context, gstate, lstate);
+			if (!lstate.has_row_group) {
+				continue;
+			}
 		}
 		if (!resuming_blocked_scan) {
 			// a blocked scan left partial data in the chunk that resuming it completes - everything else starts
@@ -462,21 +479,12 @@ static std::unique_ptr<NodeStatistics> ReadSingleParquetFileCardinality(ClientCo
 	return std::make_unique<NodeStatistics>(parquet_data.cardinality.GetIndex());
 }
 
-//! The virtual columns the parquet reader can produce for a file
-static virtual_column_map_t ReadSingleParquetFileVirtualColumns(ClientContext &context,
-                                                                optional_ptr<FunctionData> bind_data) {
-	virtual_column_map_t result;
-	ParquetMultiFileInfo::AddVirtualColumns(result);
-	return result;
-}
-
 //! The statistics of a column of this file, read from its metadata
 static std::unique_ptr<BaseStatistics>
 ReadSingleParquetFileStatistics(ClientContext &context, const FunctionData *bind_data_p, column_t column_index) {
 	auto &parquet_data = bind_data_p->Cast<ReadSingleParquetFileData>();
 	if (IsVirtualColumn(column_index)) {
-		return ParquetReader::ReadVirtualColumnStatistics(context, parquet_data.options, parquet_data.metadata,
-		                                                  column_index);
+		return ParquetReader::ReadVirtualColumnStatistics(parquet_data.options, parquet_data.metadata, column_index);
 	}
 	if (column_index >= parquet_data.parquet_names.size()) {
 		return nullptr;
@@ -591,7 +599,7 @@ TableFunction ParquetScanFunction::GetSingleFileFunction() {
 	read_parquet.table_scan_progress = ReadSingleParquetFileProgress;
 	read_parquet.cardinality = ReadSingleParquetFileCardinality;
 	read_parquet.statistics = ReadSingleParquetFileStatistics;
-	read_parquet.get_virtual_columns = ReadSingleParquetFileVirtualColumns;
+	read_parquet.get_virtual_columns = ParquetScanFunction::VirtualColumns;
 	read_parquet.get_partition_stats = ReadSingleParquetFilePartitionStats;
 	read_parquet.get_metrics = ReadSingleParquetFileGetMetrics;
 	read_parquet.projection_pushdown = true;
@@ -607,6 +615,7 @@ TableFunctionMultiFileSettings ParquetScanFunction::GetMultiFileSettings() {
 	settings.glob_input = FileGlobInput(FileGlobOptions::FALLBACK_GLOB, "parquet");
 	settings.reader_type = "Parquet";
 	settings.claim_batch = ReadSingleParquetFileClaimBatch;
+	settings.prepare_batch = ReadSingleParquetFilePrepareBatch;
 	settings.finish_batch = ReadSingleParquetFileFinishBatch;
 	settings.scans_partitions = true;
 	settings.supports_read_ahead = ReadSingleParquetFileSupportsReadAhead;

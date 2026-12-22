@@ -20,12 +20,11 @@
 namespace duckdb {
 
 std::string GetColumnsStringValue(ParsedExpression &expr) {
-	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
-		auto &colref = expr.Cast<ColumnRefExpression>();
-		return colref.GetColumnName().GetIdentifierName();
-	} else {
-		return expr.ToString();
+	auto column_ref = Binder::GetResolvedColumnExpression(expr);
+	if (column_ref) {
+		return column_ref->Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName();
 	}
+	return expr.ToString();
 }
 
 static const std::vector<FunctionArgument> &GetFunctionArguments(const ParsedExpression &expr) {
@@ -362,13 +361,17 @@ static std::unique_ptr<ParsedExpression> GetRowIdColumn(Binding &binding) {
 	if (binding.GetBindingType() != BindingType::TABLE) {
 		return nullptr;
 	}
-	auto &virtual_columns = binding.Cast<TableBinding>().virtual_columns;
-	auto entry = virtual_columns.find(COLUMN_IDENTIFIER_ROW_ID);
-	if (entry == virtual_columns.end()) {
+	auto &table_binding = binding.Cast<TableBinding>();
+	auto row_id = table_binding.RowIdColumn();
+	if (!row_id.IsValid()) {
+		return nullptr;
+	}
+	auto entry = table_binding.virtual_columns.find(row_id.GetIndex());
+	if (entry == table_binding.virtual_columns.end()) {
 		return nullptr;
 	}
 	column_t column_index;
-	if (!binding.TryGetBindingIndex(entry->second.name, column_index) || column_index != COLUMN_IDENTIFIER_ROW_ID) {
+	if (!binding.TryGetBindingIndex(entry->second.name, column_index) || column_index != row_id.GetIndex()) {
 		// the row id is shadowed by a regular column
 		return nullptr;
 	}

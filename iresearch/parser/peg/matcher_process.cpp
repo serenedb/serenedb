@@ -280,8 +280,8 @@ private:
 	MatchState &state;
 	MatchState repeat_state;
 	idx_t children_begin;
-	bool matched_once = false;
 	optional_idx start_offset;
+	bool matched_once = false;
 	bool awaiting_child = false;
 };
 

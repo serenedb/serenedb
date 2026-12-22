@@ -21,22 +21,15 @@
 #pragma once
 
 #include <algorithm>
-#include <span>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
 #include "iresearch/search/hits/root.hpp"
-#include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/types.hpp"
 
 namespace irs::hits {
 
 class All : public Root {
  public:
-  All(ColumnArgsFetcher& fetcher, doc_id_t count, score_t score = 0) noexcept
-    : _end{count}, _score{ScoreFunction::Constant(score)}, _fetcher{fetcher} {}
+  All(doc_id_t count, score_t score) noexcept : _end{count}, _score{score} {}
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT out,
                score_t* IRS_RESTRICT scores) final {
@@ -45,23 +38,13 @@ class All : public Root {
     for (uint32_t i = 0; i != n; ++i) {
       out[i] = min + i;
     }
-    static_assert(kPostingBlock > kScoreBlock);
-    uint32_t offset = 0;
-    for (; offset + kPostingBlock <= n; offset += kPostingBlock) {
-      FetchAndScorePostingBlock(_fetcher, _score, out + offset, scores + offset,
-                                doc_limits::kInvalid);
-    }
-    if (offset != n) {
-      FetchAndScore(_fetcher, _score, out + offset, scores + offset,
-                    n - offset);
-    }
+    std::fill_n(scores, n, _score);
     return n;
   }
 
  private:
   doc_id_t _end;
-  ScoreFunction _score;
-  ColumnArgsFetcher& _fetcher;
+  score_t _score;
 };
 
 }  // namespace irs::hits

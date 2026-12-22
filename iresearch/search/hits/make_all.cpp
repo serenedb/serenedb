@@ -26,10 +26,9 @@
 
 namespace irs::hits {
 
-Root::ptr Family::MakeAll(const SegmentView& segment, const Context& ctx,
+Root::ptr Family::MakeAll(const SegmentView& segment, const Context&,
                           ScoreMergeType, score_t score) {
-  return std::make_unique<All>(ctx.fetcher,
-                               static_cast<doc_id_t>(segment.Docs()), score);
+  return std::make_unique<All>(static_cast<doc_id_t>(segment.Docs()), score);
 }
 
 }  // namespace irs::hits

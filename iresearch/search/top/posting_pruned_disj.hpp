@@ -183,15 +183,14 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
                     slots[hits] = begin + i;
                     freqs[hits] = freq;
                     if (++hits == kScoreBlock) {
-                      FetchAndScoreBlock(*_score.fetcher, _score.score, docs,
-                                         scores);
+                      _score.ScoreBlock(docs, scores);
                       merge();
                     }
                   }
                 });
     }
     if (hits != 0) {
-      FetchAndScore(*_score.fetcher, _score.score, docs, scores, hits);
+      _score.Score(docs, scores, static_cast<scores_size_t>(hits));
       merge();
     }
     _provider.freq.value = _freqs.data;

@@ -22,6 +22,8 @@
 
 #include <memory>
 #include <span>
+#include <utility>
+#include <vector>
 
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
@@ -31,92 +33,124 @@
 
 namespace irs {
 
+class NormColumn {
+ public:
+  explicit NormColumn(NormReader::ptr reader) noexcept
+    : _reader{std::move(reader)} {}
+
+  NormColumn(NormColumn&&) = delete;
+  NormColumn& operator=(NormColumn&&) = delete;
+
+  const uint32_t* Values() const noexcept { return _norms; }
+
+  void Fetch(const doc_id_t* docs, scores_size_t n) {
+    SDB_ASSERT(n <= kPostingBlock);
+    _reader->Get(std::span<const doc_id_t>{docs, n},
+                 std::span<uint32_t>{_norms, kPostingBlock});
+  }
+
+  void FetchBlock(const doc_id_t* docs) {
+    _reader->GetScoreBlock(
+      std::span<const doc_id_t, kScoreBlock>{docs, kScoreBlock},
+      std::span<uint32_t, kScoreBlock>{_norms, kScoreBlock});
+  }
+
+  void FetchPostingBlock(const doc_id_t* docs, doc_id_t next_last,
+                         PostingBits bits) {
+    _reader->GetPostingBlock(
+      std::span<const doc_id_t, kPostingBlock>{docs, kPostingBlock},
+      PostingNorms{_norms}, next_last, bits);
+  }
+
+  void Fetch(doc_id_t doc) { _norms[0] = _reader->Get(doc); }
+
+  void Hint(doc_id_t first, doc_id_t last) noexcept {
+    _reader->Hint(first, last);
+  }
+
+ private:
+  NormReader::ptr _reader;
+  uint32_t _norms[PostingNorms::extent];
+};
+
 class ColumnArgsFetcher {
  public:
-  ColumnArgsFetcher() = default;
-  ColumnArgsFetcher(ColumnArgsFetcher&&) noexcept = default;
-  ColumnArgsFetcher& operator=(ColumnArgsFetcher&& rhs) noexcept {
-    if (this != &rhs) {
-      std::swap(_columns, rhs._columns);
-      std::swap(_index, rhs._index);
-    }
-    return *this;
-  }
-  ~ColumnArgsFetcher() { Free(); }
-
   const uint32_t* AddNorms(const SegmentView& segment, field_id field) {
-    auto [it, emplaced] = _index.try_emplace(field, nullptr);
-    if (!emplaced) {
-      return it->second;
+    const auto [it, added] = _index.try_emplace(field, nullptr);
+    if (added) {
+      if (auto reader = segment.Norms(field)) {
+        it->second =
+          _columns.emplace_back(std::make_unique<NormColumn>(std::move(reader)))
+            .get();
+      }
     }
-    auto reader = segment.Norms(field);
-    if (!reader) {
-      return nullptr;
-    }
-    auto& entry = _columns.emplace_back(std::move(reader), nullptr);
-    auto* norms = std::allocator<uint32_t>{}.allocate(PostingNorms::extent);
-    entry.norms = norms;
-    it->second = norms;
-    return norms;
+    return it->second ? it->second->Values() : nullptr;
+  }
+
+  NormColumn* Find(field_id field) const noexcept {
+    const auto it = _index.find(field);
+    return it != _index.end() ? it->second : nullptr;
   }
 
   void Clear() noexcept {
-    Free();
     _columns.clear();
     _index.clear();
   }
 
   void Fetch(const doc_id_t* docs, scores_size_t n) {
-    SDB_ASSERT(n <= kPostingBlock);
-    for (auto& entry : _columns) {
-      entry.reader->Get(std::span<const doc_id_t>{docs, n},
-                        std::span<uint32_t>{entry.norms, kPostingBlock});
+    for (const auto& column : _columns) {
+      column->Fetch(docs, n);
     }
   }
 
   void FetchBlock(const doc_id_t* docs) {
-    for (auto& entry : _columns) {
-      entry.reader->GetScoreBlock(
-        std::span<const doc_id_t, kScoreBlock>{docs, kScoreBlock},
-        std::span<uint32_t, kScoreBlock>{entry.norms, kScoreBlock});
+    for (const auto& column : _columns) {
+      column->FetchBlock(docs);
     }
   }
 
   void Hint(doc_id_t first, doc_id_t last) noexcept {
-    for (auto& entry : _columns) {
-      entry.reader->Hint(first, last);
-    }
-  }
-
-  void FetchPostingBlock(const doc_id_t* docs, doc_id_t next_last,
-                         PostingBits bits) {
-    for (auto& entry : _columns) {
-      entry.reader->GetPostingBlock(
-        std::span<const doc_id_t, kPostingBlock>{docs, kPostingBlock},
-        PostingNorms{entry.norms, PostingNorms::extent}, next_last, bits);
+    for (const auto& column : _columns) {
+      column->Hint(first, last);
     }
   }
 
   void Fetch(doc_id_t doc) {
-    for (auto& entry : _columns) {
-      entry.norms[0] = entry.reader->Get(doc);
+    for (const auto& column : _columns) {
+      column->Fetch(doc);
     }
   }
 
  private:
-  void Free() noexcept {
-    for (auto& entry : _columns) {
-      std::allocator<uint32_t>{}.deallocate(entry.norms, PostingNorms::extent);
+  std::vector<std::unique_ptr<NormColumn>> _columns;
+  irs::containers::FlatHashMap<field_id, NormColumn*> _index;
+};
+
+struct FieldScore {
+  void Score(const doc_id_t* docs, score_t* scores, scores_size_t n) const {
+    if (norms) {
+      norms->Fetch(docs, n);
     }
+    score.Score(scores, n);
   }
 
-  struct Entry {
-    NormReader::ptr reader;
-    uint32_t* norms = nullptr;
-  };
+  void ScoreBlock(const doc_id_t* docs, score_t* scores) const {
+    if (norms) {
+      norms->FetchBlock(docs);
+    }
+    score.ScoreBlock(scores);
+  }
 
-  std::vector<Entry> _columns;
-  irs::containers::FlatHashMap<field_id, uint32_t*> _index;
+  void ScorePostingBlock(const doc_id_t* docs, score_t* scores,
+                         doc_id_t next_last, PostingBits bits) const {
+    if (norms) {
+      norms->FetchPostingBlock(docs, next_last, bits);
+    }
+    score.ScorePostingBlock(scores);
+  }
+
+  NormColumn* norms = nullptr;
+  ScoreFunction score;
 };
 
 inline IRS_FORCE_INLINE void FetchAndScore(ColumnArgsFetcher& fetcher,
@@ -133,13 +167,6 @@ inline IRS_FORCE_INLINE void FetchAndScoreBlock(ColumnArgsFetcher& fetcher,
                                                 score_t* scores) {
   fetcher.FetchBlock(docs);
   score.ScoreBlock(scores);
-}
-
-inline IRS_FORCE_INLINE void FetchAndScorePostingBlock(
-  ColumnArgsFetcher& fetcher, const ScoreFunction& score, const doc_id_t* docs,
-  score_t* scores, doc_id_t next_last, PostingBits bits = {}) {
-  fetcher.FetchPostingBlock(docs, next_last, bits);
-  score.ScorePostingBlock(scores);
 }
 
 }  // namespace irs

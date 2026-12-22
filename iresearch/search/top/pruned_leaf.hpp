@@ -329,8 +329,11 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
 
   IRS_NO_INLINE void HintNorms(const BlockIndex& index,
                                std::span<const uint32_t> blocks) noexcept {
+    if (!_score.norms) {
+      return;
+    }
     for (const auto b : blocks) {
-      _score.fetcher->Hint(index.First(b), index.Last(b));
+      _score.norms->Hint(index.First(b), index.Last(b));
     }
   }
 
@@ -391,8 +394,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
                                len, least, kept_docs, kept_freqs);
     if (kept != 0) {
       _provider.freq.value = kept_freqs;
-      FetchAndScore(*_score.fetcher, _score.score, kept_docs, kept_scores,
-                    kept);
+      _score.Score(kept_docs, kept_scores, static_cast<scores_size_t>(kept));
       _provider.freq.value = _freqs.data;
     }
     return kept;

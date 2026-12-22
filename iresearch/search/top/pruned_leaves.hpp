@@ -311,8 +311,8 @@ class PrunedLeaves {
       if (hits == 0) {
         continue;
       }
-      _fetcher.Fetch(matched.docs, static_cast<scores_size_t>(hits));
-      leaf.ScoreWith(_scorers[c], matched.freqs, matched.scores, hits);
+      leaf.ScoreWith(_scorers[c], matched.docs, matched.freqs, matched.scores,
+                     hits);
       for (uint32_t h = 0; h != hits; ++h) {
         scores[matched.slots[h]] += matched.scores[h];
       }

@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <array>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/bitpacking.hpp>
 #include <iresearch/common/type_visitor.hpp>
@@ -47,6 +46,7 @@
 #include <string_view>
 #include <utility>
 
+#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/geometry_column_reader.hpp"
@@ -258,29 +258,19 @@ duckdb::GeometryShape ShapeOf(const duckdb::BaseStatistics& stats) {
 
 void Widen(const duckdb::Vector& axis, const duckdb::ValidityMask& valid,
            duckdb::idx_t count, double& min, double& max) {
-  constexpr duckdb::idx_t kLanes = 8;
-  const auto* IRS_RESTRICT values = duckdb::FlatVector::GetData<double>(axis);
-  std::array<double, kLanes> low;
-  std::array<double, kLanes> high;
-  low.fill(min);
-  high.fill(max);
-  duckdb::idx_t row = 0;
+  const auto* values = duckdb::FlatVector::GetData<double>(axis);
   if (valid.CheckAllValid(count)) {
-    for (; row + kLanes <= count; row += kLanes) {
-      for (duckdb::idx_t lane = 0; lane != kLanes; ++lane) {
-        low[lane] = std::min(low[lane], values[row + lane]);
-        high[lane] = std::max(high[lane], values[row + lane]);
-      }
-    }
+    const auto bounds = codecs::numeric::FloatBoundsOf<double>(values, count);
+    min = std::min(min, bounds.lo);
+    max = std::max(max, bounds.hi);
+    return;
   }
-  for (; row != count; ++row) {
+  for (duckdb::idx_t row = 0; row != count; ++row) {
     if (valid.RowIsValid(row)) {
-      low[0] = std::min(low[0], values[row]);
-      high[0] = std::max(high[0], values[row]);
+      min = std::min(min, values[row]);
+      max = std::max(max, values[row]);
     }
   }
-  min = std::ranges::min(low);
-  max = std::ranges::max(high);
 }
 
 duckdb::BaseStatistics NumbersStatistics(const duckdb::LogicalType& type,

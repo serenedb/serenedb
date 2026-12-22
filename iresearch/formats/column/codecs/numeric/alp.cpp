@@ -50,6 +50,7 @@
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_primitives.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_scan.tpp"
+#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/lower_bound.hpp"
@@ -788,10 +789,7 @@ class AlpCompressionState {
       _stats_writer.SetHasNull();
     }
     if (_vector_idx != _nulls_idx) {
-      _stats_writer.SetHasValid();
-      for (idx_t i = 0; i < _vector_idx; ++i) {
-        _stats_writer.UpdateMinMax(_input_vector[i]);
-      }
+      numeric::UpdateStats(_stats_writer, _input_vector, _vector_idx);
     }
     _segment.count += _vector_idx;
 

@@ -2471,7 +2471,7 @@ TEST_F(ColNumericCodecTest, RowsOfDifferenceBlocksReadInAnyOrder) {
 }
 
 TEST_F(ColNumericCodecTest, FloatRowGroupsKeepTheirMinAndMax) {
-  constexpr uint64_t kRows = 5000;
+  constexpr uint64_t kRows = 5003;
   const auto check = [&]<typename T, typename Bits>(
                        const duckdb::LogicalType& type,
                        duckdb::CompressionType codec, const char* name,
@@ -2552,7 +2552,8 @@ TEST_F(ColNumericCodecTest, FloatRowGroupsKeepTheirMinAndMax) {
       T{-2.25},
     };
     for (const auto codec :
-         {COMPRESSION_BITPACKING, COMPRESSION_RLE, COMPRESSION_COL_DICT}) {
+         {COMPRESSION_BITPACKING, COMPRESSION_RLE, COMPRESSION_COL_DICT,
+          COMPRESSION_ALP, COMPRESSION_ALPRD}) {
       check.template operator()<T, Bits>(
         type, codec, "specials with nulls",
         [&](uint64_t g) -> std::optional<T> {

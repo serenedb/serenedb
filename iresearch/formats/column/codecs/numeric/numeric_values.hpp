@@ -361,7 +361,7 @@ class Values final : public State {
       last = values[count - 1];
       ExtendBounds(b, bounds);
       if constexpr (std::is_floating_point_v<T>) {
-        MeasureFloats(values, count);
+        UpdateStats(_stats, values, count);
       }
     }
     _runs = runs;
@@ -411,60 +411,6 @@ class Values final : public State {
     _first = values[0];
     _runs = static_cast<uint32_t>(count);
     UpdateStatsBounds();
-  }
-
-  void MeasureFloats(const U* values, size_t count) {
-    constexpr size_t kLanes = 8;
-    constexpr auto kSign = static_cast<U>(U{1} << (8 * sizeof(U) - 1));
-    constexpr auto kInfinity =
-      std::bit_cast<U>(std::numeric_limits<T>::infinity());
-    T lo[kLanes];
-    T hi[kLanes];
-    std::fill_n(lo, kLanes, std::numeric_limits<T>::infinity());
-    std::fill_n(hi, kLanes, -std::numeric_limits<T>::infinity());
-    size_t i = 0;
-    for (; i + kLanes <= count; i += kLanes) {
-      for (size_t k = 0; k < kLanes; ++k) {
-        const auto v = std::bit_cast<T>(values[i + k]);
-        lo[k] = v < lo[k] ? v : lo[k];
-        hi[k] = v > hi[k] ? v : hi[k];
-      }
-    }
-    for (; i < count; ++i) {
-      const auto v = std::bit_cast<T>(values[i]);
-      lo[0] = v < lo[0] ? v : lo[0];
-      hi[0] = v > hi[0] ? v : hi[0];
-    }
-    for (size_t k = 1; k < kLanes; ++k) {
-      lo[0] = lo[k] < lo[0] ? lo[k] : lo[0];
-      hi[0] = hi[k] > hi[0] ? hi[k] : hi[0];
-    }
-    bool nan = false;
-    bool negative_zero = false;
-    bool positive_zero = false;
-    for (size_t j = 0; j < count; ++j) {
-      const U bits = values[j];
-      nan |= static_cast<U>(bits & static_cast<U>(~kSign)) > kInfinity;
-      negative_zero |= bits == kSign;
-      positive_zero |= bits == 0;
-    }
-    if (lo[0] <= hi[0]) {
-      _stats.Update(lo[0]);
-      _stats.Update(hi[0]);
-    }
-    if (negative_zero) {
-      _stats.Update(std::bit_cast<T>(kSign));
-    }
-    if (positive_zero) {
-      _stats.Update(T{0});
-    }
-    if (nan) {
-      size_t j = 0;
-      while (static_cast<U>(values[j] & static_cast<U>(~kSign)) <= kInfinity) {
-        ++j;
-      }
-      _stats.Update(std::bit_cast<T>(values[j]));
-    }
   }
 
   void Add(const duckdb::Vector& input) {

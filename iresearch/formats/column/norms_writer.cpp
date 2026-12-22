@@ -34,11 +34,17 @@ void SerializeNormRegion(duckdb::BinarySerializer& s, const NormRegionMeta& r) {
   s.WriteProperty(5, "min", r.stats.min);
   s.WriteProperty(6, "max", r.stats.max);
   s.WriteProperty(7, "bits", r.bits);
+  s.WritePropertyWithDefault<uint32_t>(15, "windows", r.windows, 0);
   if (r.bits == 0) {
     s.WriteProperty(8, "value", r.value);
-    return;
+    if (r.windows == 0) {
+      return;
+    }
   }
   s.WriteProperty(9, "file_offset", r.file_offset);
+  if (r.windows != 0) {
+    s.WriteProperty(16, "window_offset", r.window_offset);
+  }
   s.WritePropertyWithDefault<uint32_t>(10, "exceptions", r.exceptions, 0);
   if (r.exceptions != 0) {
     s.WriteProperty(11, "overflow", r.overflow);
@@ -93,15 +99,14 @@ NormColumnWriter& SegmentNormsWriter::Stream(field_id id) {
   return Add(id, 0);
 }
 
-void SegmentNormsWriter::Reorder(uint64_t rows,
-                                 std::span<const uint32_t> new2old) {
+void SegmentNormsWriter::Reorder(uint64_t rows, const DocOrder& order) {
   SDB_ASSERT(_deferred && !_reordered);
   _reordered = true;
   for (auto& writer : _writers) {
-    if (!new2old.empty()) {
+    if (!order.Empty()) {
       writer->PadTo(rows);
     }
-    writer->Reorder(new2old, _row_group_size);
+    writer->Reorder(order.new2old, order.old2doc, _row_group_size);
   }
 }
 

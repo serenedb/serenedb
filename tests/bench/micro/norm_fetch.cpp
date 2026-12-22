@@ -265,7 +265,7 @@ struct PackedColumn {
     }
     writer.Finalize();
     for (const auto& region : writer.Meta().regions) {
-      bytes += irs::NormSlotsSize(region) +
+      bytes += irs::NormDataSize(region) +
                (region.exceptions == 0 ? 0 : irs::NormTableSize(region));
     }
     data = tests::Bytes(file);

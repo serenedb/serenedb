@@ -5744,11 +5744,17 @@ void WriteNormRegion(duckdb::BinarySerializer& s,
   s.WriteProperty(5, "min", r.stats.min);
   s.WriteProperty(6, "max", r.stats.max);
   s.WriteProperty(7, "bits", r.bits);
+  s.WritePropertyWithDefault<uint32_t>(15, "windows", r.windows, 0);
   if (r.bits == 0) {
     s.WriteProperty(8, "value", r.value);
-    return;
+    if (r.windows == 0) {
+      return;
+    }
   }
   s.WriteProperty(9, "file_offset", r.file_offset);
+  if (r.windows != 0) {
+    s.WriteProperty(16, "window_offset", r.window_offset);
+  }
   s.WritePropertyWithDefault<uint32_t>(10, "exceptions", r.exceptions, 0);
   if (r.exceptions != 0) {
     s.WriteProperty(11, "overflow", r.overflow);
@@ -5887,6 +5893,44 @@ TEST_F(ColumnReaderTest, FooterNormsAndRowGroupStartsOutOfShapeAreCorrupted) {
   r.table_offset = 8190;
   OpenWithFooter(Db(), "norm exceptions on field id 7 out of range", norm({r}),
                  {});
+  const auto sparse = [&](uint8_t bits) {
+    auto r = region(bits);
+    r.stats.rows = 1000;
+    r.stats.non_zero = 1;
+    r.stats.min = 0;
+    r.windows = 1;
+    r.window_offset = (1000 + 1) * sizeof(uint16_t) + bits / 8;
+    return r;
+  };
+  for (const uint8_t bits : {0, 8, 16, 32}) {
+    SCOPED_TRACE(static_cast<int>(bits));
+    OpenWithFooter(Db(), "", norm({sparse(bits)}), {});
+  }
+  constexpr std::string_view kWindows =
+    "norm windows on field id 7 are corrupt";
+  r = sparse(8);
+  r.windows = 2;
+  OpenWithFooter(Db(), kWindows, norm({r}), {});
+  r.stats.rows = 100'000;
+  r.stats.non_zero = 1;
+  OpenWithFooter(Db(), kWindows, norm({r}), {});
+  r = sparse(8);
+  r.stats.non_zero = 1001;
+  OpenWithFooter(Db(), kWindows, norm({r}), {});
+  r = sparse(0);
+  r.file_offset = r.window_offset + 1;
+  OpenWithFooter(Db(), kWindows, norm({r}), {});
+  r = sparse(8);
+  r.window_offset = 8193;
+  OpenWithFooter(Db(), kWindows, norm({r}), {});
+  r = sparse(8);
+  r.window_offset = 8190;
+  OpenWithFooter(Db(), "norm data on field id 7 out of range", norm({r}), {});
+  r = sparse(8);
+  r.exceptions = 1001;
+  r.exception_bytes = 2;
+  r.table_offset = 1024;
+  OpenWithFooter(Db(), kExceptions, norm({r}), {});
   OpenWithFooter(Db(), "norms of field id 7 hold 0 rows across 0 regions",
                  norm({}), {});
   r = region(0);
@@ -6528,6 +6572,66 @@ TEST_F(ColumnReaderTest, ANormReaderOfOneNormForEveryDocHintsNothing) {
   for (uint64_t d = 30000; d != 30128; ++d) {
     EXPECT_EQ(reader->Get(doc(d)), kNorm) << "doc " << d;
   }
+}
+
+TEST_F(ColumnReaderTest, ANormReaderHintsTheSparseWindowsItEnters) {
+  constexpr uint64_t kWindows = 9;
+  constexpr uint64_t kDocs = kWindows * irs::kNormWindowDocs;
+  constexpr irs::field_id kN = 50;
+  const auto norm_val = [](uint64_t d) {
+    return d % 70 == 0 ? static_cast<uint32_t>(70'000 + d) : 0;
+  };
+  const auto doc = [](uint64_t window, uint64_t d) -> irs::doc_id_t {
+    return window * irs::kNormWindowDocs + d;
+  };
+
+  tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
+  irs::SegmentNormsWriter w{mem.Tracker("seg")};
+  auto& nw = w.Open(kN, kDocs);
+  for (uint64_t d = 0; d < kDocs; d += 70) {
+    nw.Append(d, norm_val(d));
+  }
+  mem.CommitNorms("seg", w.Commit(kDocs));
+
+  ScriptedFileSystem fs{mem.Fs()};
+  const auto opened = OpenNorms(Db(), fs, mem, "seg");
+  const auto& index = *opened;
+  ASSERT_NE(fs.mapped, nullptr);
+  const auto* nr = index.Norms().Column(kN);
+  ASSERT_NE(nr, nullptr);
+  ASSERT_TRUE(nr->Paged());
+  ASSERT_TRUE(nr->Sparse());
+  ASSERT_EQ(nr->WindowCount(), kWindows);
+  ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
+  duckdb::PageResidency::Invalidate();
+  auto& prefetched = fs.mapped->prefetched;
+  prefetched.clear();
+  const auto hints_of = [&](irs::NormReader& reader, uint64_t window) {
+    prefetched.clear();
+    for (uint64_t d = 100; d != 300; ++d) {
+      const auto at = doc(window, d);
+      EXPECT_EQ(reader.Get(at), norm_val(at)) << "doc " << at;
+    }
+    return prefetched.size();
+  };
+
+  const auto reader = irs::MakePersistedNormReader(*nr);
+  reader->Hint(doc(0, 100), doc(0, 227));
+  EXPECT_TRUE(prefetched.empty());
+  const size_t in_order[kWindows] = {1, 1, 0, 1, 0, 0, 0, 1, 0};
+  for (uint64_t window = 0; window != kWindows; ++window) {
+    EXPECT_EQ(hints_of(*reader, window), in_order[window]) << window;
+  }
+  EXPECT_EQ(hints_of(*reader, 0), 0);
+
+  const auto warm = irs::MakePersistedNormReader(*nr);
+  EXPECT_EQ(hints_of(*warm, 4), 0);
+
+  duckdb::PageResidency::Invalidate();
+  const auto jumping = irs::MakePersistedNormReader(*nr);
+  EXPECT_EQ(hints_of(*jumping, 5), 1);
+  EXPECT_EQ(hints_of(*jumping, 2), 1);
+  EXPECT_EQ(hints_of(*jumping, 5), 0);
 }
 
 TEST_F(ColumnReaderTest,

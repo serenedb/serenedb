@@ -224,7 +224,8 @@ std::vector<GeneratedDoc> GenerateDocs(Generator& gen,
     if (shape.has_tag && gen.Coin(0.7)) {
       doc.tag = absl::StrCat("tag", gen.Uniform(0, 5));
     }
-    if (shape.has_norm_field) {
+    if (shape.has_norm_field &&
+        (shape.norm_ratio == 1 || gen.Coin(shape.norm_ratio))) {
       doc.normed = gen.Text(30);
     }
     doc.mixed = kWords[gen.Uniform(0, 4)];
@@ -339,6 +340,12 @@ SegmentShape RandomShape(Generator& gen) {
   shape.mixed = kMixedFeatures[gen.Uniform(0, std::size(kMixedFeatures) - 1)];
   shape.has_tag = gen.Coin(0.8);
   shape.has_norm_field = gen.Coin(0.8);
+  return shape;
+}
+
+SegmentShape RandomShape(Generator& gen, uint64_t seed) {
+  auto shape = RandomShape(gen);
+  shape.norm_ratio = seed % 3 == 0 ? 0.005 : 1;
   return shape;
 }
 

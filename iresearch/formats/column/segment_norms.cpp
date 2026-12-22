@@ -20,9 +20,9 @@
 
 #include "iresearch/formats/column/segment_norms.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/formats/norm_reader_impl.hpp"
-#include "iresearch/utils/pg/errcodes.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -30,11 +30,6 @@ namespace {
 
 bool InRange(uint64_t offset, uint64_t size, uint64_t end) noexcept {
   return size <= end && offset <= end - size;
-}
-
-template<typename... Parts>
-[[noreturn]] void ThrowCorrupted(const Parts&... parts) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED), ERR_MSG(parts...));
 }
 
 NormRegionMeta DeserializeNormRegion(duckdb::BinaryDeserializer& d, field_id id,
@@ -52,16 +47,31 @@ NormRegionMeta DeserializeNormRegion(duckdb::BinaryDeserializer& d, field_id id,
         r.stats.min <= r.stats.max &&
         (r.bits == 0 || r.bits == 8 || r.bits == 16 || r.bits == 32)))
     [[unlikely]] {
-    ThrowCorrupted(".nrm reader: norm region on field id ", id, " is corrupt");
+    ThrowCorruptedNorms(
+      absl::StrCat("norm region on field id ", id, " is corrupt"));
   }
+  r.windows = d.ReadPropertyWithExplicitDefault<uint32_t>(15, "windows", 0);
   if (r.bits == 0) {
     r.value = d.ReadProperty<uint32_t>(8, "value");
-    return r;
+    if (r.windows == 0) {
+      return r;
+    }
   }
   r.file_offset = d.ReadProperty<uint64_t>(9, "file_offset");
-  if (!InRange(r.file_offset, NormSlotsSize(r), file_size)) [[unlikely]] {
-    ThrowCorrupted(".nrm reader: norm data on field id ", id,
-                   " out of range (offset ", r.file_offset, ")");
+  if (r.windows != 0) {
+    r.window_offset = d.ReadProperty<uint64_t>(16, "window_offset");
+    if (!(r.windows <= r.stats.non_zero && r.stats.non_zero <= r.stats.rows &&
+          r.windows <= ((r.stats.rows - 1) >> kNormWindowShift) + 1 &&
+          r.file_offset <= r.window_offset && r.window_offset <= file_size))
+      [[unlikely]] {
+      ThrowCorruptedNorms(
+        absl::StrCat("norm windows on field id ", id, " are corrupt"));
+    }
+  }
+  if (!InRange(r.file_offset, NormDataSize(r), file_size)) [[unlikely]] {
+    ThrowCorruptedNorms(absl::StrCat("norm data on field id ", id,
+                                     " out of range (offset ", r.file_offset,
+                                     ")"));
   }
   r.exceptions =
     d.ReadPropertyWithExplicitDefault<uint32_t>(10, "exceptions", 0);
@@ -72,15 +82,16 @@ NormRegionMeta DeserializeNormRegion(duckdb::BinaryDeserializer& d, field_id id,
   r.shift = d.ReadProperty<uint8_t>(12, "shift");
   r.exception_bytes = d.ReadProperty<uint8_t>(13, "exception_bytes");
   r.table_offset = d.ReadProperty<uint64_t>(14, "table_offset");
-  if (!(r.bits != 32 && r.exceptions <= r.stats.rows &&
+  if (!((r.bits == 8 || r.bits == 16) && r.exceptions <= r.stats.rows &&
         r.overflow <= r.exceptions && r.shift <= kNormMaxShift &&
         (r.exception_bytes == 2 || r.exception_bytes == 4))) [[unlikely]] {
-    ThrowCorrupted(".nrm reader: norm exceptions on field id ", id,
-                   " are corrupt");
+    ThrowCorruptedNorms(
+      absl::StrCat("norm exceptions on field id ", id, " are corrupt"));
   }
   if (!InRange(r.table_offset, NormTableSize(r), file_size)) [[unlikely]] {
-    ThrowCorrupted(".nrm reader: norm exceptions on field id ", id,
-                   " out of range (offset ", r.table_offset, ")");
+    ThrowCorruptedNorms(absl::StrCat("norm exceptions on field id ", id,
+                                     " out of range (offset ", r.table_offset,
+                                     ")"));
   }
   return r;
 }
@@ -103,9 +114,9 @@ NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
               });
   if (meta.regions.empty() || meta.row_count > doc_limits::kMaxDocs)
     [[unlikely]] {
-    ThrowCorrupted(".nrm reader: norms of field id ", spec.id, " hold ",
-                   meta.row_count, " rows across ", meta.regions.size(),
-                   " regions");
+    ThrowCorruptedNorms(absl::StrCat("norms of field id ", spec.id, " hold ",
+                                     meta.row_count, " rows across ",
+                                     meta.regions.size(), " regions"));
   }
   return spec;
 }
@@ -117,7 +128,8 @@ SegmentNorms::SegmentNorms(std::shared_ptr<duckdb::InputFile> file,
   for (const auto& spec : specs) {
     if (!_columns.emplace(spec.id, std::make_unique<LazyColumn>(spec.meta))
            .second) [[unlikely]] {
-      ThrowCorrupted(".nrm reader: duplicate norms of field id ", spec.id);
+      ThrowCorruptedNorms(
+        absl::StrCat("duplicate norms of field id ", spec.id));
     }
   }
 }

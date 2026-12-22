@@ -21,9 +21,12 @@
 #include "iresearch/formats/column/norm_column_reader.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <cstring>
 #include <span>
 
 #include "iresearch/utils/containers/reserve.hpp"
@@ -35,8 +38,66 @@ namespace {
 
 constexpr uint32_t kPageShift =
   static_cast<uint32_t>(std::countr_zero(duckdb::PageResidency::PAGE_SIZE));
+constexpr size_t kCollectRows = 4096;
+
+template<uint32_t Bytes, typename Visit>
+void VisitWindow(const NormRegion& region, const NormWindow& window,
+                 doc_id_t first, doc_id_t end, Visit& visit) {
+  uint32_t row = first - window.first_doc;
+  const uint32_t last = end - window.first_doc;
+  for (auto slot = FindNormSlot(window, first, 0).slot; slot < window.count;
+       ++slot) {
+    const uint32_t at = absl::little_endian::Load16(
+      window.rows + size_t{slot} * sizeof(uint16_t));
+    if (at >= last) {
+      return;
+    }
+    const auto doc = window.first_doc + static_cast<doc_id_t>(at);
+    const auto region_row = static_cast<uint32_t>(doc - region.first_doc);
+    if (at < row) [[unlikely]] {
+      region.Corrupt(region_row);
+    }
+    row = at + 1;
+    auto value = region.value;
+    if constexpr (Bytes != 0) {
+      value = LoadNormSlot<Bytes>(window.slots, slot);
+    }
+    if (region.exceptions && value >= region.first_code) [[unlikely]] {
+      value = region.Exception(region_row, value);
+    }
+    visit(doc, value);
+  }
+}
+
+template<typename Visit>
+void VisitSparse(const NormRegion& region, doc_id_t first, doc_id_t end,
+                 Visit&& visit) {
+  const auto windows = region.sparse;
+  Resolve<NormSlotBytesAxis>(region.bits, [&]<uint32_t Bytes>() {
+    for (auto it = FindNormWindow(windows, first);
+         it != windows.end() && it->first_doc < end; ++it) {
+      VisitWindow<Bytes>(region, *it, std::max(first, it->first_doc),
+                         std::min(end, it->end_doc), visit);
+    }
+  });
+}
 
 }  // namespace
+
+uint32_t ScanNormRows(const byte_type* rows, uint32_t slot, uint32_t count,
+                      uint32_t row) noexcept {
+  const auto want = simd::U16x8{} + static_cast<uint16_t>(row);
+  for (; slot < count; slot += kNormRowLanes) {
+    const auto past = simd::MoveMask(std::bit_cast<simd::U8x16>(
+      simd::Load<simd::U16x8>(rows + size_t{slot} * sizeof(uint16_t)) >= want));
+    if (past != 0) {
+      const auto lane = static_cast<uint32_t>(std::countr_zero(past)) /
+                        static_cast<uint32_t>(sizeof(uint16_t));
+      return std::min(slot + lane, count);
+    }
+  }
+  return count;
+}
 
 uint32_t NormRegion::Overflow(uint32_t row) const {
   uint32_t lo = 0;
@@ -51,15 +112,19 @@ uint32_t NormRegion::Overflow(uint32_t row) const {
   }
   if (lo == overflow || absl::little_endian::Load32(
                           overflow_rows + size_t{lo} * 4) != row) [[unlikely]] {
-    Corrupt(first_doc + row);
+    Corrupt(row);
   }
   return absl::little_endian::Load32(overflow_values + size_t{lo} * 4);
 }
 
-void NormRegion::Corrupt(doc_id_t doc) const {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-    ERR_MSG(".nrm reader: norm exception for doc ", doc, " is missing"));
+void ThrowCorruptedNorms(std::string_view what) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+                  ERR_MSG(".nrm reader: ", what));
+}
+
+void NormRegion::Corrupt(uint32_t row) const {
+  ThrowCorruptedNorms(absl::StrCat(
+    "norm of doc ", static_cast<uint32_t>(first_doc) + row, " is corrupt"));
 }
 
 const byte_type* NormColumnReader::Map(const duckdb::InputFile& file,
@@ -78,16 +143,23 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
     _id{id},
     _row_count{meta.row_count},
     _paged{file && file->IsPaged()} {
-  SDB_ASSERT(file || absl::c_all_of(meta.regions,
-                                    [](const auto& m) { return m.bits == 0; }));
+  SDB_ASSERT(file || absl::c_all_of(meta.regions, [](const auto& m) {
+               return NormDataSize(m) == 0;
+             }));
   const bool blocks = file && !file->IsMapped();
   containers::SmallVector<duckdb::FileRange, 16> ranges;
+  size_t windows = 0;
   for (const auto& m : meta.regions) {
-    if (m.bits == 0) {
+    const auto size = NormDataSize(m);
+    if (size == 0) {
       continue;
     }
+    windows += m.windows;
     if (blocks) {
-      ranges.push_back({.offset = m.file_offset, .size = NormSlotsSize(m)});
+      ranges.push_back({.offset = m.file_offset, .size = size});
+    } else if (m.windows != 0) {
+      ranges.push_back({.offset = m.window_offset,
+                        .size = uint64_t{m.windows} * kNormWindowBytes});
     }
     if (m.exceptions != 0) {
       ranges.push_back({.offset = m.table_offset,
@@ -100,6 +172,7 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
   if (!ranges.empty()) {
     file->Prefetch(std::span{ranges.data(), ranges.size()});
   }
+  _sparse.reserve(windows);
   _regions.reserve(meta.regions.size());
   _stats.reserve(meta.regions.size());
   auto first = doc_limits::kMin;
@@ -113,24 +186,27 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
     _sum += m.stats.sum;
     _non_zero += m.stats.non_zero;
     first = r.end_doc;
-    if (m.bits == 0) {
+    const uint64_t size = NormDataSize(m);
+    if (size == 0) {
       continue;
     }
-    const uint64_t bytes = m.bits / 8;
-    const uint64_t size = NormSlotsSize(m);
-    const auto* slots = Map(*file, m.file_offset, size);
-    r.base = slots - static_cast<uint32_t>(r.first_doc) * bytes;
+    const auto* data = Map(*file, m.file_offset, size);
     r.window = _windows.size();
-    const uint64_t window_bytes = (uint64_t{1} << kNormWindowShift) * bytes;
-    irs::containers::ReserveMore(_windows,
-                                 size == 0 ? 0 : (size - 1) / window_bytes + 1);
-    for (uint64_t at = 0; at < size; at += window_bytes) {
-      _windows.emplace_back(slots + at, std::min(window_bytes, size - at));
+    if (m.windows != 0) {
+      OpenWindows(m, data, r);
+    } else {
+      const uint64_t bytes = m.bits / 8;
+      r.base = data - static_cast<uint32_t>(r.first_doc) * bytes;
+      const uint64_t window_bytes = (uint64_t{1} << kNormWindowShift) * bytes;
+      irs::containers::ReserveMore(_windows, (size - 1) / window_bytes + 1);
+      for (uint64_t at = 0; at < size; at += window_bytes) {
+        _windows.emplace_back(data + at, std::min(window_bytes, size - at));
+      }
     }
     r.windows = _windows.size() - r.window;
-    r.first_page = reinterpret_cast<uintptr_t>(slots) >> kPageShift;
+    r.first_page = reinterpret_cast<uintptr_t>(data) >> kPageShift;
     r.page = _pages;
-    _pages += (reinterpret_cast<uintptr_t>(slots + size - 1) >> kPageShift) -
+    _pages += (reinterpret_cast<uintptr_t>(data + size - 1) >> kPageShift) -
               r.first_page + 1;
     if (m.exceptions == 0) {
       continue;
@@ -150,24 +226,75 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
     uint32_t prev = 0;
     for (uint64_t b = 0; b != buckets; ++b) {
       const auto at = absl::little_endian::Load32(r.bases + b * 4);
-      SDB_ENSURE(at >= prev && at <= r.direct,
-                 ".nrm reader: norm exceptions index on column id ", _id,
-                 " is corrupt at bucket ", b);
+      if (!(at >= prev && at <= r.direct)) [[unlikely]] {
+        ThrowCorruptedNorms(absl::StrCat("norm exceptions index on column id ",
+                                         _id, " is corrupt at bucket ", b));
+      }
       prev = at;
     }
     for (uint32_t k = 0; k != m.overflow; ++k) {
       const auto row =
         absl::little_endian::Load32(r.overflow_rows + size_t{k} * 4);
-      SDB_ENSURE(row < m.stats.rows &&
-                   (k == 0 || row > absl::little_endian::Load32(
-                                      r.overflow_rows + size_t{k - 1} * 4)),
-                 ".nrm reader: norm overflow exceptions on column id ", _id,
-                 " are corrupt at ", k);
+      if (!(row < m.stats.rows &&
+            (k == 0 || row > absl::little_endian::Load32(r.overflow_rows +
+                                                         size_t{k - 1} * 4))))
+        [[unlikely]] {
+        ThrowCorruptedNorms(
+          absl::StrCat("norm overflow exceptions on column id ", _id,
+                       " are corrupt at ", k));
+      }
     }
   }
   if (_paged) {
     _residency.Reset(_pages);
   }
+}
+
+void NormColumnReader::OpenWindows(const NormRegionMeta& meta,
+                                   const byte_type* data, NormRegion& region) {
+  const uint64_t size = meta.window_offset - meta.file_offset;
+  const auto* entry = data + size;
+  const auto opened = _sparse.size();
+  irs::containers::ReserveMore(_windows, meta.windows);
+  uint64_t at = 0;
+  uint64_t values = 0;
+  uint64_t first_row = 0;
+  const auto check = [&](bool valid) {
+    if (!valid) [[unlikely]] {
+      ThrowCorruptedNorms(absl::StrCat("norms on column id ", _id,
+                                       " are corrupt at window ",
+                                       _sparse.size() - opened));
+    }
+  };
+  for (uint32_t k = 0; k != meta.windows; ++k, entry += kNormWindowBytes) {
+    const uint32_t number = absl::little_endian::Load16(entry);
+    const uint32_t count = absl::little_endian::Load16(entry + 2) + 1;
+    const uint32_t shift = absl::little_endian::Load16(entry + 4);
+    const uint64_t row = uint64_t{number} << kNormWindowShift;
+    check(row >= first_row && row < meta.stats.rows &&
+          shift <= kNormWindowShift);
+    const auto rows = NormWindowRows(meta.stats.rows, number);
+    const uint64_t index =
+      uint64_t{NormWindowBuckets(rows, shift)} * sizeof(uint16_t);
+    const uint64_t slots = index + uint64_t{count} * sizeof(uint16_t);
+    const uint64_t bytes = slots + uint64_t{count} * (meta.bits / 8);
+    check(count <= rows && bytes <= size - at);
+    _windows.emplace_back(data + at, bytes);
+    _sparse.push_back({
+      .buckets = data + at,
+      .rows = data + at + index,
+      .slots = data + at + slots,
+      .first_doc = region.first_doc + static_cast<doc_id_t>(row),
+      .end_doc = region.first_doc + static_cast<doc_id_t>(row + rows),
+      .count = count,
+      .shift = shift,
+    });
+    at += bytes;
+    values += count;
+    first_row = row + rows;
+  }
+  check(at == size && values == meta.stats.non_zero);
+  region.sparse = std::span{_sparse}.subspan(opened);
 }
 
 const NormRegion& NormColumnReader::Locate(doc_id_t doc) const noexcept {
@@ -187,6 +314,13 @@ void NormColumnReader::Decode(doc_id_t first, size_t n,
   }
   const auto& r = Locate(first);
   SDB_ASSERT(n <= static_cast<uint32_t>(r.end_doc - first));
+  if (!r.sparse.empty()) {
+    std::memset(values, 0, n * sizeof(uint32_t));
+    VisitSparse(r, first, first + static_cast<doc_id_t>(n),
+                [&](doc_id_t doc, uint32_t value)
+                  IRS_FORCE_INLINE { values[doc - first] = value; });
+    return;
+  }
   if (r.bits == 0) {
     std::fill_n(values, n, r.value);
     return;
@@ -199,8 +333,36 @@ void NormColumnReader::Decode(doc_id_t first, size_t n,
   });
   if (r.exceptions) {
     PatchNormSlots(
-      r, [first](size_t i) { return first + static_cast<doc_id_t>(i); }, values,
-      n);
+      r,
+      [row = static_cast<uint32_t>(first - r.first_doc)](size_t i) {
+        return row + static_cast<uint32_t>(i);
+      },
+      values, n);
+  }
+}
+
+void NormColumnReader::Collect(doc_id_t first, size_t n,
+                               std::vector<NormEntry>& entries) const {
+  SDB_ASSERT(n != 0);
+  const auto& r = Locate(first);
+  const auto end = first + static_cast<doc_id_t>(n);
+  if (!r.sparse.empty()) {
+    VisitSparse(r, first, end,
+                [&](doc_id_t doc, uint32_t value) IRS_FORCE_INLINE {
+                  entries.emplace_back(static_cast<uint32_t>(doc), value);
+                });
+    return;
+  }
+  std::array<uint32_t, kCollectRows> values;
+  for (auto doc = first; doc != end;) {
+    const auto rows = std::min<size_t>(end - doc, kCollectRows);
+    Decode(doc, rows, values.data());
+    for (size_t i = 0; i != rows; ++i) {
+      if (values[i] != 0) {
+        entries.emplace_back(static_cast<uint32_t>(doc + i), values[i]);
+      }
+    }
+    doc += static_cast<doc_id_t>(rows);
   }
 }
 

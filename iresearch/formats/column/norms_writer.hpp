@@ -28,6 +28,7 @@
 #include "iresearch/formats/column/segment_norms.hpp"
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/flush_order.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs {
@@ -53,7 +54,7 @@ class SegmentNormsWriter final {
 
   NormColumnWriter& Open(field_id id, uint32_t row_group_size);
   NormColumnWriter& Stream(field_id id);
-  void Reorder(uint64_t rows, std::span<const uint32_t> new2old);
+  void Reorder(uint64_t rows, const DocOrder& order);
   uint64_t StagedBytes() const noexcept;
   WrittenNorms Commit(uint64_t rows);
 

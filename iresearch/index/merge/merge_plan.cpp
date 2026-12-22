@@ -661,13 +661,13 @@ void MergePlan::PlanTermSplits() {
 
 void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
   const auto permuted = DocsOrder() == MergedDocOrder::Permuted;
-  const auto norm_memory = NormMergeBytes(DocsOrder(), _docs, _doc_map.size());
   for (const auto id : norm_fields) {
+    const auto norms = PlannedNorms(_sources, id);
     AddUnit({
       .kind = MergeUnitKind::Norms,
       .id = id,
-      .cost = _docs,
-      .memory = norm_memory,
+      .cost = PickNormLayout(norms).sparse ? norms.non_zero : _docs,
+      .memory = NormMergeBytes(DocsOrder(), norms, _docs, _doc_map.size()),
     });
   }
   const auto column_bytes = AddColumns();

@@ -40,6 +40,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
@@ -126,21 +127,72 @@ SegmentPtr MergeNorms(const tests::IndexDir& out,
   return MergeInto(out, inputs, {.field_options = &options});
 }
 
-class MergedNormsTest : public ::testing::TestWithParam<bool> {
+std::vector<std::string> VariedTexts(size_t count, size_t every) {
+  std::vector<std::string> texts(count);
+  for (size_t i = 0; i < count; i += every) {
+    texts[i] = "alpha";
+    for (size_t w = 0; w != i % 7; ++w) {
+      texts[i] += " beta";
+    }
+  }
+  return texts;
+}
+
+std::vector<irs::MergeSource> MergeSourcesOf(
+  std::span<const irs::SegmentView* const> inputs) {
+  std::vector<irs::MergeSource> sources;
+  for (const auto* input : inputs) {
+    sources.push_back(irs::MergeSource{.reader = input,
+                                       .col_reader = &input->Base().Reader(),
+                                       .alive_count = input->LiveDocs()});
+  }
+  return sources;
+}
+
+std::vector<irs::DocRemap> Remaps(
+  std::span<const irs::SegmentView* const> inputs,
+  std::span<const uint32_t> ranks, bool ordered) {
+  std::vector<irs::DocRemap> remaps(inputs.size());
+  std::vector<uint64_t> starts;
+  uint64_t rows = 0;
+  for (size_t i = 0; i != inputs.size(); ++i) {
+    starts.push_back(rows);
+    if (ordered) {
+      remaps[i].id_map.resize(inputs[i]->Docs());
+    } else {
+      remaps[i].base_id = static_cast<irs::doc_id_t>(rows);
+    }
+    rows += inputs[i]->Docs();
+  }
+  for (size_t row = 0; ordered && row != ranks.size(); ++row) {
+    const auto input =
+      absl::c_upper_bound(starts, ranks[row]) - starts.begin() - 1;
+    remaps[input].id_map[ranks[row] - starts[input]] =
+      static_cast<irs::doc_id_t>(row);
+  }
+  return remaps;
+}
+
+class MergedNormsTest
+  : public ::testing::TestWithParam<std::tuple<bool, double>> {
  protected:
   void SetUp() final {
-    const auto* sort = GetParam() ? &_sort : nullptr;
-    _writer = OpenWriter(_dir, WriterOptions(kRegionRows, PlainColumns));
+    const auto [sorted, norm_ratio] = GetParam();
+    const auto* sort = sorted ? &_sort : nullptr;
+    const uint32_t scale = norm_ratio == 1 ? 1 : 8;
+    _writer =
+      OpenWriter(_dir, WriterOptions(scale * kRegionRows, PlainColumns));
     Generator gen{17};
     size_t next_id = 0;
     for (const auto& [delete_ratio, has_norm_field] :
          {InputShape{0.0, true}, InputShape{0.3, true}, InputShape{0.2, false},
           InputShape{0.0, true}, InputShape{0.5, true}}) {
       SegmentShape shape;
-      shape.docs = 700;
+      shape.docs = scale * 700;
       shape.delete_ratio = delete_ratio;
       shape.columns = {0};
       shape.has_norm_field = has_norm_field;
+      shape.norm_ratio = norm_ratio;
       WriteSegment(*_writer, gen, shape, next_id, sort);
     }
     WriteNormedDocs(*_writer,
@@ -272,29 +324,51 @@ TEST(MergedNormColumnsTest, NormsOfDeletedRowsOnlyLeaveNoFile) {
   EXPECT_EQ((std::vector<uint32_t>{1, 1, 1}), DecodeAll(*column, 3));
 }
 
-TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
+TEST(MergedNormColumnsTest, SmallSegmentsShareARegion) {
+  constexpr size_t kInputs = 100;
+  auto dir = MemoryDir();
+  const auto writer =
+    OpenWriter(dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, PlainColumns));
+  std::vector<uint32_t> expected;
+  for (size_t i = 0; i != kInputs; ++i) {
+    std::string text = "alpha";
+    for (size_t w = 0; w != i % 3; ++w) {
+      text += " beta";
+    }
+    expected.push_back(1 + i % 3);
+    WriteNormedDocs(*writer, std::vector<std::string>{text});
+  }
+  const auto reader = writer->GetSnapshot();
+  const auto inputs = Segments(reader);
+  ASSERT_EQ(kInputs, inputs.size());
+  auto out = MemoryDir();
+  const auto merged = MergeNorms(out, inputs);
+  ASSERT_NE(nullptr, merged);
+  const auto* column = NormColumn(*merged, NormColumnOf(*merged));
+  ASSERT_NE(nullptr, column);
+  EXPECT_EQ(1, column->RegionCount());
+  EXPECT_EQ(expected, DecodeAll(*column, kInputs));
+}
+
+class NormItemsTest : public ::testing::TestWithParam<size_t> {};
+
+TEST_P(NormItemsTest, EveryStepWritesAtMostAChunk) {
   constexpr size_t kDocs = irs::kMergeStepRows + 1000;
   auto dir = MemoryDir();
   auto writer =
     OpenWriter(dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, PlainColumns));
-  WriteNormedDocs(*writer, std::vector<std::string>(kDocs, "alpha beta gamma"));
-  std::vector<std::string> varied(kDocs, "alpha");
-  for (size_t i = 0; i != kDocs; ++i) {
-    for (size_t w = 0; w != i % 7; ++w) {
-      varied[i] += " beta";
-    }
+  std::vector<std::string> even(kDocs);
+  for (size_t i = 0; i < kDocs; i += GetParam()) {
+    even[i] = "alpha beta gamma";
   }
-  WriteNormedDocs(*writer, varied);
+  WriteNormedDocs(*writer, even);
+  WriteNormedDocs(*writer, VariedTexts(kDocs, GetParam()));
   const auto reader = writer->GetSnapshot();
   const auto inputs = Segments(reader);
   ASSERT_LE(2, inputs.size());
-  std::vector<irs::MergeSource> sources;
   std::vector<uint32_t> live;
   std::vector<uint64_t> starts;
   for (const auto* input : inputs) {
-    sources.push_back(irs::MergeSource{.reader = input,
-                                       .col_reader = &input->Base().Reader(),
-                                       .alive_count = input->LiveDocs()});
     starts.push_back(live.size());
     auto norms = input->Norms(NormColumnOf(*input));
     ASSERT_NE(nullptr, norms);
@@ -314,7 +388,7 @@ TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
   std::shuffle(interleaved.begin(), interleaved.end(), std::mt19937{5});
   std::vector<uint32_t> interleaved_ranks(rows);
   auto next = starts;
-  irs::MergeOrder interleaved_order{sources.size(), rows};
+  irs::MergeOrder interleaved_order{inputs.size(), rows};
   for (uint64_t row = 0; row != rows; ++row) {
     interleaved_ranks[row] = static_cast<uint32_t>(next[interleaved[row]]++);
     interleaved_order.Set(row, interleaved[row]);
@@ -323,7 +397,7 @@ TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
   }
   std::vector<uint32_t> permuted_ranks = ranks;
   std::shuffle(permuted_ranks.begin(), permuted_ranks.end(), std::mt19937{9});
-  irs::MergeOrder permuted_order{sources.size(), rows};
+  irs::MergeOrder permuted_order{inputs.size(), rows};
   for (uint64_t row = 0; row != rows; ++row) {
     permuted_order.Set(row, input_of(permuted_ranks[row]));
   }
@@ -345,6 +419,11 @@ TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
   auto out = MemoryDir();
   for (const auto& c : cases) {
     SCOPED_TRACE(c.name);
+    auto sources = MergeSourcesOf(inputs);
+    const auto remaps = Remaps(inputs, *c.ranks, c.order != nullptr);
+    for (size_t i = 0; i != sources.size(); ++i) {
+      sources[i].remap = &remaps[i];
+    }
     irs::SegmentNormsWriter writer{out.Tracker(std::string{c.name})};
     auto& norms = writer.Stream(column_id);
     const auto item = irs::MergeNormColumn(norms, kNormField, sources, c.order);
@@ -358,6 +437,7 @@ TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
     const auto written = writer.Commit(rows);
     const auto* column = written.norms.Column(column_id);
     ASSERT_NE(nullptr, column);
+    EXPECT_EQ(GetParam() > 40, column->Sparse());
     const auto actual = DecodeAll(*column, rows);
     for (uint64_t row = 0; row != rows; ++row) {
       ASSERT_EQ(live[(*c.ranks)[row]], actual[row]) << "row " << row;
@@ -365,7 +445,7 @@ TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
   }
 }
 
-TEST(NormItemsTest, EveryOrderStaysWithinItsCharge) {
+TEST_P(NormItemsTest, EveryOrderStaysWithinItsCharge) {
 #ifndef SERENEDB_HAVE_JEMALLOC
   GTEST_SKIP() << "needs jemalloc's per-thread counters";
 #else
@@ -375,24 +455,13 @@ TEST(NormItemsTest, EveryOrderStaysWithinItsCharge) {
   auto dir = MemoryDir();
   auto writer =
     OpenWriter(dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, PlainColumns));
-  std::vector<std::string> varied(kDocs, "alpha");
-  for (size_t i = 0; i != kDocs; ++i) {
-    for (size_t w = 0; w != i % 7; ++w) {
-      varied[i] += " beta";
-    }
-  }
+  const auto varied = VariedTexts(kDocs, GetParam());
   for (size_t i = 0; i != kInputs; ++i) {
     WriteNormedDocs(*writer, varied);
   }
   const auto reader = writer->GetSnapshot();
   const auto inputs = Segments(reader);
   ASSERT_EQ(kInputs, inputs.size());
-  std::vector<irs::MergeSource> sources;
-  for (const auto* input : inputs) {
-    sources.push_back(irs::MergeSource{.reader = input,
-                                       .col_reader = &input->Base().Reader(),
-                                       .alive_count = input->LiveDocs()});
-  }
   constexpr uint64_t kRows = kInputs * kDocs;
   std::vector<uint8_t> interleaved(kRows);
   for (uint64_t row = 0; row != kRows; ++row) {
@@ -400,8 +469,12 @@ TEST(NormItemsTest, EveryOrderStaysWithinItsCharge) {
   }
   std::shuffle(interleaved.begin(), interleaved.end(), std::mt19937{5});
   irs::MergeOrder interleaved_order{kInputs, kRows};
+  std::vector<uint32_t> interleaved_ranks(kRows);
+  std::vector<uint32_t> next(kInputs);
   for (uint64_t row = 0; row != kRows; ++row) {
-    interleaved_order.Set(row, interleaved[row]);
+    const auto input = interleaved[row];
+    interleaved_ranks[row] = input * kDocs + next[input]++;
+    interleaved_order.Set(row, input);
   }
   while (interleaved_order.FinishStep()) {
   }
@@ -421,14 +494,23 @@ TEST(NormItemsTest, EveryOrderStaysWithinItsCharge) {
   const struct {
     std::string_view name;
     const irs::MergeOrder* order;
+    const std::vector<uint32_t>* ranks;
     irs::MergedDocOrder docs_order;
   } cases[] = {
-    {"concatenated", nullptr, irs::MergedDocOrder::Concatenated},
-    {"interleaved", &interleaved_order, irs::MergedDocOrder::Interleaved},
-    {"permuted", &permuted_order, irs::MergedDocOrder::Permuted},
+    {"concatenated", nullptr, &ranks, irs::MergedDocOrder::Concatenated},
+    {"interleaved", &interleaved_order, &interleaved_ranks,
+     irs::MergedDocOrder::Interleaved},
+    {"permuted", &permuted_order, &ranks, irs::MergedDocOrder::Permuted},
   };
   for (const auto& c : cases) {
     SCOPED_TRACE(c.name);
+    auto sources = MergeSourcesOf(inputs);
+    const auto remaps = Remaps(inputs, *c.ranks, c.order != nullptr);
+    for (size_t i = 0; i != sources.size(); ++i) {
+      sources[i].remap = &remaps[i];
+    }
+    const auto charge = irs::NormMergeBytes(
+      c.docs_order, irs::PlannedNorms(sources, kNormField), kRows, kInputs);
     CountingOutput out;
     irs::NormColumnWriter norms{column_id, 0,
                                 [&]() -> duckdb::WriteStream& { return out; }};
@@ -443,15 +525,15 @@ TEST(NormItemsTest, EveryOrderStaysWithinItsCharge) {
       }
     }
     EXPECT_EQ(kRows, norms.RowCount());
-    EXPECT_LE(peak, static_cast<int64_t>(
-                      irs::NormMergeBytes(c.docs_order, kRows, kInputs)) +
-                      kSlack);
+    EXPECT_LE(peak, static_cast<int64_t>(charge) + kSlack);
   }
 #endif
 }
 
 TEST_P(MergedNormsTest, InputsCoverEveryRegionShape) {
+  const bool rare = std::get<1>(GetParam()) != 1;
   size_t multi_region = 0;
+  size_t sparse = 0;
   bool constant = false;
   bool escaped = false;
   for (const auto* input : _inputs) {
@@ -462,16 +544,22 @@ TEST_P(MergedNormsTest, InputsCoverEveryRegionShape) {
     const auto* column = NormColumn(*input, id);
     ASSERT_NE(nullptr, column);
     multi_region += column->RegionCount() > 1;
+    sparse += column->Sparse();
     for (size_t r = 0; r != column->RegionCount(); ++r) {
       constant |= column->Region(r).bits == 0;
       escaped |= column->Region(r).exceptions;
     }
   }
-  EXPECT_GE(multi_region, 4);
+  EXPECT_GE(rare ? sparse : multi_region, 4);
   EXPECT_TRUE(constant);
   EXPECT_TRUE(escaped);
 }
 
-INSTANTIATE_TEST_SUITE_P(MergedNorms, MergedNormsTest, ::testing::Bool());
+INSTANTIATE_TEST_SUITE_P(MergedNorms, MergedNormsTest,
+                         ::testing::Combine(::testing::Bool(),
+                                            ::testing::Values(1, 0.01)));
+
+INSTANTIATE_TEST_SUITE_P(Rows, NormItemsTest,
+                         ::testing::Values(1, 40, 100, 500));
 
 }  // namespace

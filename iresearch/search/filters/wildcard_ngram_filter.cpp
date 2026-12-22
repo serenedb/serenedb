@@ -251,8 +251,11 @@ class GramQueryPreparer {
 
   BooleanBuilder MakeBuilder(uint32_t min_should_match) const {
     return {
-      _segment, min_should_match, _sub_ctx.boost, ScoreMergeType::Sum,
-      nullptr,  _ctx.needs_terms,
+      _segment,
+      min_should_match,
+      _sub_ctx.boost,
+      ScoreMergeType::Sum,
+      {.needs_terms = _ctx.needs_terms},
     };
   }
 

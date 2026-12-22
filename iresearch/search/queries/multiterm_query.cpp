@@ -58,33 +58,44 @@ void PrefetchPostings(const TermReader& reader,
   }
 }
 
-bool CollectsOnce(uint64_t terms, uint64_t docs, doc_id_t docs_count) noexcept {
+}  // namespace
+
+bool MultiTermQuery::CollectsOnce(const SegmentView& segment, uint64_t terms,
+                                  uint64_t docs) noexcept {
   constexpr uint64_t kMinTerms = 64;
+  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   return terms >= kMinTerms &&
          docs <= terms * detail::SegmentWindows(docs_count) &&
          detail::FoldIsFaster(detail::kFoldPostings<detail::FillNode::ptr>,
                               terms, docs, docs_count);
 }
 
-}  // namespace
+QueryBuilder::ptr MultiTermQuery::Collected(
+  const SegmentView& segment, std::span<const detail::PostingClause> terms,
+  uint64_t docs) {
+  auto query = std::make_unique<MultiTermQuery>(segment, kNoBoost,
+                                                ScoreMergeType::Noop);
+  query->_postings = docs;
+  query->_leaves = static_cast<uint32_t>(terms.size());
+  query->Collect(terms, nullptr);
+  return query;
+}
 
-void MultiTermQuery::Collect() {
-  const auto docs_count = static_cast<doc_id_t>(_segment.Docs());
-  detail::BitsetStorage docs{docs_count};
-  const auto& field = *_state.Reader();
-  const auto* const doc = detail::DocOf(field);
-  auto& terms = _state.Terms();
+template<typename Term>
+void MultiTermQuery::Collect(std::span<const Term> terms,
+                             const TermReader* field) {
+  detail::BitsetStorage docs{static_cast<doc_id_t>(_segment.Docs())};
+  const auto* const doc = detail::DocOf(detail::FieldOf(terms.front(), field));
   detail::OrBits bits{docs.Words()};
   Resolve(doc, [&]<typename Input> {
     detail::PostingReader<Input> reader{doc};
-    detail::ReadTerms(std::span<const MultiTermState::Entry>{terms}, &field,
-                      reader, bits);
+    detail::ReadTerms(terms, field, reader, bits);
   });
   docs.Trim();
   const auto count = static_cast<uint32_t>(
     CountBits(std::as_const(docs).Words(), docs.WordCount()));
   _docs = std::move(docs);
-  terms = std::vector<MultiTermState::Entry>{};
+  _state = {};
   _estimate_min = count;
   _estimate_max = count;
   _estimate_matches = count;
@@ -104,9 +115,9 @@ QueryBuilder::ptr MultiTermQuery::Finish(std::unique_ptr<MultiTermQuery> query,
   query->_postings = sum;
   query->_leaves = static_cast<uint32_t>(terms.size());
   if (ctx.workers > 1 && !ctx.KeepsTerms() &&
-      CollectsOnce(terms.size(), sum,
-                   static_cast<doc_id_t>(query->_segment.Docs()))) {
-    query->Collect();
+      CollectsOnce(query->_segment, terms.size(), sum)) {
+    query->Collect(std::span<const MultiTermState::Entry>{terms},
+                   query->_state.Reader());
     return query;
   }
   const auto* const scorer = ctx.Record().scorer;

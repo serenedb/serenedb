@@ -65,7 +65,7 @@ Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx) {
 
 Root::ptr Family::Make(const MultiTermQuery& query, const Context& ctx) {
   const auto* const field = query.State().Reader();
-  SDB_ASSERT(field);
+  SDB_ASSERT(field || query.Docs());
   const auto& segment = query.Segment();
   if (!query.Docs() && !ctx.table && field->single_valued &&
       segment.LiveDocs() == segment.Docs()) {

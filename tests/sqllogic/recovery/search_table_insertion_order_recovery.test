@@ -55,6 +55,45 @@ INSERT INTO sir_mixed SELECT i, true FROM range(700000, 700010) t(i);
 statement ok
 INSERT INTO sir_mixed SELECT i, true FROM range(700010, 1000000) t(i);
 
+# The transaction with the first ordered rows also deletes whole segments of the
+# older ones.
+
+statement ok
+CREATE TABLE sir_started (id BIGINT, ordered BOOLEAN) WITH (compaction_interval = 0);
+
+statement ok
+SET preserve_insertion_order = false;
+
+statement ok
+INSERT INTO sir_started SELECT i, false FROM range(0, 300000) t(i);
+
+statement ok
+INSERT INTO sir_started SELECT i, false FROM range(300000, 600000) t(i);
+
+statement ok
+INSERT INTO sir_started SELECT i, false FROM range(600000, 600010) t(i);
+
+statement ok
+SET preserve_insertion_order = true;
+
+statement ok
+BEGIN;
+
+statement ok
+DELETE FROM sir_started WHERE id < 300000 OR id % 3 = 0;
+
+statement ok
+INSERT INTO sir_started SELECT i, true FROM range(600010, 600020) t(i);
+
+statement ok
+INSERT INTO sir_started SELECT i, true FROM range(600020, 1000000) t(i);
+
+statement ok
+COMMIT;
+
+statement ok
+INSERT INTO sir_started SELECT i, true FROM range(1000000, 1000010) t(i);
+
 loop restart 0 2
 
 statement ok
@@ -91,6 +130,20 @@ SELECT (SELECT max(rowid) FROM sir_mixed WHERE NOT ordered) < (SELECT min(rowid)
 ----
 in_front
 t
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM sir_started WHERE ordered);
+----
+n	misplaced
+400000	0
+
+query
+SELECT count(*) AS n, max(rowid) < (SELECT min(rowid) FROM sir_started WHERE ordered) AS in_front
+FROM sir_started WHERE NOT ordered;
+----
+n	in_front
+200006	t
 
 statement ok
 CHECKPOINT;

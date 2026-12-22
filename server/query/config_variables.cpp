@@ -22,6 +22,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
@@ -43,7 +44,6 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/main/settings.hpp>
 #include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/pg/types/xml.hpp>
 #include <iresearch/search/detail/pattern_cache.hpp>
@@ -57,6 +57,7 @@
 #include <iterator>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
+#include <ranges>
 #include <string>
 #include <string_view>
 
@@ -78,6 +79,52 @@
 #include "utils/run_history.h"
 
 namespace sdb {
+namespace {
+
+constexpr std::pair<std::string_view, double> kTimeUnits[] = {
+  {"us", 0.001},  {"ms", 1},      {"s", 1000},
+  {"min", 60000}, {"h", 3600000}, {"d", 86400000},
+};
+
+}  // namespace
+
+int64_t ParseDurationMillis(std::string_view name, std::string_view text,
+                            double unitless_ms) {
+  const auto trimmed = absl::StripAsciiWhitespace(text);
+  double number = 0;
+  const auto [ptr, ec] = fast_float::from_chars(
+    trimmed.data(), trimmed.data() + trimmed.size(), number);
+  if (ec != std::errc{} || !std::isfinite(number)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""));
+  }
+  const auto unit = absl::StripLeadingAsciiWhitespace(
+    trimmed.substr(static_cast<size_t>(ptr - trimmed.data())));
+  double scale = unitless_ms;
+  if (!unit.empty()) {
+    const auto it = absl::c_find_if(
+      kTimeUnits, [&](const std::pair<std::string_view, double>& time_unit) {
+        return time_unit.first == unit;
+      });
+    if (it == std::end(kTimeUnits)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""),
+        ERR_HINT("Valid units for this parameter are \"us\", "
+                 "\"ms\", \"s\", \"min\", \"h\", and \"d\"."));
+    }
+    scale = it->second;
+  }
+  const auto ms = std::round(number * scale);
+  if (ms < 0 || ms > std::numeric_limits<int32_t>::max()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(absl::StrFormat("%g", ms),
+                            " ms is outside the valid range for parameter \"",
+                            name, "\" (0 ms .. 2147483647 ms)"));
+  }
+  return static_cast<int64_t>(ms);
+}
 
 duckdb::Value GetGlobalSetting(const duckdb::DBConfig& config,
                                std::string_view name) {
@@ -243,6 +290,10 @@ void NoOverwrite(duckdb::ClientContext& ctx, duckdb::SetScope,
       "\" is accepted for compatibility but is not enforced by serened")));
 }
 
+int64_t ParseStatementTimeout(std::string_view text) {
+  return ParseDurationMillis("statement_timeout", text, 1);
+}
+
 uint64_t ParseMaxWalSize(const std::string& text) {
   uint64_t bytes = 0;
   try {
@@ -255,6 +306,38 @@ uint64_t ParseMaxWalSize(const std::string& text) {
                             kMaxWalSizeSetting, "\": \"", text, "\""));
   }
   return bytes;
+}
+
+std::string FormatDuration(int64_t ms) {
+  if (ms == 0) {
+    return "0";
+  }
+  for (const auto& [unit, scale] : std::views::reverse(kTimeUnits)) {
+    const auto factor = static_cast<int64_t>(scale);
+    if (factor != 0 && ms % factor == 0) {
+      return absl::StrCat(ms / factor, unit);
+    }
+  }
+  return absl::StrCat(ms, "ms");
+}
+
+void SetStatementTimeout(duckdb::ClientContext& ctx, duckdb::SetScope scope,
+                         duckdb::Value& value) {
+  const auto ms = ParseStatementTimeout(value.ToString());
+  value = duckdb::Value{FormatDuration(ms)};
+  if (scope == duckdb::SetScope::GLOBAL) {
+    duckdb::DBConfig::GetConfig(ctx).statement_timeout_ms = ms;
+  } else if (scope != duckdb::SetScope::AUTOMATIC) {
+    duckdb::ClientConfig::GetConfig(ctx).statement_timeout_ms = ms;
+  }
+}
+
+void ResetStatementTimeout(duckdb::ClientContext& ctx, duckdb::SetScope scope) {
+  if (scope == duckdb::SetScope::GLOBAL) {
+    duckdb::DBConfig::GetConfig(ctx).statement_timeout_ms = 0;
+  } else {
+    duckdb::ClientConfig::GetConfig(ctx).statement_timeout_ms.reset();
+  }
 }
 
 void SetObjectCacheSize(duckdb::ClientContext& context,
@@ -272,9 +355,8 @@ template<irs::utils::detail::FixedString Name, int64_t UnitlessMs>
 void SetServerDuration(duckdb::ClientContext&, duckdb::SetScope,
                        duckdb::Value& value) {
   constexpr std::string_view kName{Name};
-  value = duckdb::Value{duckdb::DBConfig::FormatDurationMillis(
-    duckdb::DBConfig::ParseDurationMillis(kName, value.ToString(),
-                                          static_cast<double>(UnitlessMs)))};
+  value = duckdb::Value{FormatDuration(ParseDurationMillis(
+    kName, value.ToString(), static_cast<double>(UnitlessMs)))};
 }
 
 void SetCreateroleSelfGrant(duckdb::ClientContext&, duckdb::SetScope,
@@ -1629,7 +1711,8 @@ constexpr std::pair<std::string_view, VariableDescription>
         "Aborts any statement that takes more than the specified amount of "
         "time (milliseconds without a unit). 0 disables the timeout.",
         [] { return duckdb::Value{"0"}; },
-        SetServerDuration<"statement_timeout", 1>,
+        SetStatementTimeout,
+        ResetStatementTimeout,
       },
     },
     {

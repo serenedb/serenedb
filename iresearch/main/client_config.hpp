@@ -19,6 +19,8 @@
 #include "iresearch/common/enums/profiling_coverage.hpp"
 #include "iresearch/main/user_settings.hpp"
 
+#include <optional>
+
 namespace duckdb {
 
 class ClientContext;
@@ -74,6 +76,8 @@ struct ClientConfig {
 	//! The maximum memory for query intermediates (sorts, hash tables) per connection (in bytes). Default: Global
 	//! memory limit.
 	optional_idx operator_memory_limit;
+
+	std::optional<int64_t> statement_timeout_ms;
 
 	//! Callback to create a progress bar display
 	progress_bar_display_create_func_t display_create_func = nullptr;

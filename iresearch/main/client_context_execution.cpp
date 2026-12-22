@@ -51,11 +51,7 @@ void ClientContext::BeginQueryInternal(ClientContextLock &, const SQLStatement &
 		absl::MutexLock guard(query_progress_lock);
 		query_progress.Initialize();
 	}
-	Value statement_timeout;
-	const auto timeout_ms =
-	    TryGetCurrentSetting(NoCheck, "statement_timeout", statement_timeout)
-	        ? DBConfig::ParseDurationMillis("statement_timeout", StringValue::Get(statement_timeout), 1)
-	        : 0;
+	const auto timeout_ms = config.statement_timeout_ms.value_or(DBConfig::GetConfig(*this).statement_timeout_ms);
 	if (timeout_ms > 0) {
 		query_deadline = NumericCast<idx_t>(TimePoint::Now() + TimePoint::FromNanos(timeout_ms * 1000000));
 	} else {

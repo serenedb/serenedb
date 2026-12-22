@@ -39,8 +39,7 @@ duckdb::Value Global(std::string_view name) {
 }
 
 int64_t Millis(std::string_view name) {
-  return duckdb::DBConfig::ParseDurationMillis(name, Global(name).ToString(),
-                                               1);
+  return ParseDurationMillis(name, Global(name).ToString(), 1);
 }
 
 }  // namespace

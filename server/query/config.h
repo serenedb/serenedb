@@ -87,6 +87,9 @@ const VariableDescription* FindVariable(std::string_view name);
 
 std::string_view GetOriginalName(std::string_view name);
 
+int64_t ParseDurationMillis(std::string_view name, std::string_view text,
+                            double unitless_ms);
+
 bool IsNonTransactionalSetting(std::string_view name);
 
 namespace connector {

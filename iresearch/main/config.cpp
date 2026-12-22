@@ -15,22 +15,13 @@
 
 #include "iresearch/common/thread.hpp"
 
-#include "iresearch/utils/pg/errcodes.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-
-#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 #include <absl/strings/str_replace.h>
-#include <fast_float/fast_float.h>
 #include <sys/resource.h>
 #include <cinttypes>
-#include <cmath>
 #include <cstdio>
-#include <limits>
-#include <ranges>
 
 namespace duckdb {
 
@@ -504,57 +495,6 @@ void DBConfig::SetDisabledCompressionMethods(const std::vector<CompressionType> 
 std::vector<CompressionType> DBConfig::GetDisabledCompressionMethods() const {
 	absl::MutexLock guard(disabled_compression_lock);
 	return disabled_compression_methods;
-}
-
-namespace {
-
-constexpr std::pair<std::string_view, double> kTimeUnits[] = {
-    {"us", 0.001}, {"ms", 1}, {"s", 1000}, {"min", 60000}, {"h", 3600000}, {"d", 86400000},
-};
-
-} // namespace
-
-int64_t DBConfig::ParseDurationMillis(std::string_view name, std::string_view text, double unitless_ms) {
-	const auto trimmed = absl::StripAsciiWhitespace(text);
-	double number = 0;
-	const auto [ptr, ec] = fast_float::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), number);
-	if (ec != std::errc {} || !std::isfinite(number)) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-		                ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""));
-	}
-	const auto unit = absl::StripLeadingAsciiWhitespace(trimmed.substr(static_cast<size_t>(ptr - trimmed.data())));
-	double scale = unitless_ms;
-	if (!unit.empty()) {
-		const auto it = absl::c_find_if(
-		    kTimeUnits, [&](const std::pair<std::string_view, double> &time_unit) { return time_unit.first == unit; });
-		if (it == std::end(kTimeUnits)) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-			                ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""),
-			                ERR_HINT("Valid units for this parameter are \"us\", "
-			                         "\"ms\", \"s\", \"min\", \"h\", and \"d\"."));
-		}
-		scale = it->second;
-	}
-	const auto ms = std::round(number * scale);
-	if (ms < 0 || ms > std::numeric_limits<int32_t>::max()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-		                ERR_MSG(absl::StrFormat("%g", ms), " ms is outside the valid range for parameter \"", name,
-		                        "\" (0 ms .. 2147483647 ms)"));
-	}
-	return static_cast<int64_t>(ms);
-}
-
-std::string DBConfig::FormatDurationMillis(int64_t ms) {
-	if (ms == 0) {
-		return "0";
-	}
-	for (const auto &[unit, scale] : std::views::reverse(kTimeUnits)) {
-		const auto factor = static_cast<int64_t>(scale);
-		if (factor != 0 && ms % factor == 0) {
-			return absl::StrCat(ms / factor, unit);
-		}
-	}
-	return absl::StrCat(ms, "ms");
 }
 
 idx_t DBConfig::ParseMemoryLimit(const std::string &arg) {

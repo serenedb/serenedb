@@ -261,6 +261,8 @@ A foreign server is owned by the role that created it and carries a single privi
 | `iceberg_load_table_response` | Superuser: it returns the storage credentials the catalog hands out |
 | `GRANT` / `REVOKE USAGE` | Ownership, `WITH GRANT OPTION`, or superuser |
 
+Iceberg property functions require a table or schema in an Iceberg catalog. A superuser can pass several keys to `remove_iceberg_schema_properties` in one call. It removes every listed key and ignores keys that are already absent.
+
 `USAGE` is checked at query time, so granting and revoking it takes effect on the next statement:
 
 ```sql

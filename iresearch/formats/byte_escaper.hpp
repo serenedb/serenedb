@@ -14,6 +14,7 @@
 #include <array>
 #include <bit>
 #include <cstring>
+#include <string>
 #include <string_view>
 
 namespace duckdb {
@@ -47,6 +48,30 @@ private:
 	Members members = {};
 	uint8_t low[16] = {};
 	uint8_t high[16] = {};
+};
+
+class EntityEscaper {
+public:
+	explicit EntityEscaper(std::string_view bytes, std::string_view apostrophe = "&#x27;");
+
+	static const EntityEscaper &Xml();
+
+	idx_t EscapedSize(std::string_view text) const;
+	char *Write(char *out, std::string_view text) const;
+	std::string Escaped(std::string_view text) const;
+
+private:
+	struct Entity {
+		char text[7];
+		uint8_t size;
+	};
+
+	const Entity &EntityOf(char byte) const {
+		return entities[byte & 0x0F];
+	}
+
+	ByteSet specials;
+	Entity entities[16] = {};
 };
 
 template <class... BYTES>

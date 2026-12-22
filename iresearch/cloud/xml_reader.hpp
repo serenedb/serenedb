@@ -33,6 +33,4 @@ bool ReadXml(std::string_view body,
                                     std::string_view text)>
                end);
 
-void AppendXmlEscaped(std::string& out, std::string_view text);
-
 }  // namespace irs::cloud

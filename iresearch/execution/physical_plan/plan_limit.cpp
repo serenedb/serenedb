@@ -106,8 +106,8 @@ static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx
 	group_limit.limit = limit;
 	const auto is_small = limit <= STANDARD_VECTOR_SIZE;
 	const auto has_order = group_limit.filter || (is_small && !GroupedAggregateData::HasNestedKeys(data.groups));
-	if (limit != 0 && has_order && !aggregate->TryFuseTopN(context, false, 0)) {
-		group_limit.columns.push_back(group_limit.filter_column);
+	if (limit != 0 && has_order && !aggregate->TryFuseTopN(context, false, 0) && group_limit.columns.empty()) {
+		group_limit.columns.push_back(0);
 	}
 }
 

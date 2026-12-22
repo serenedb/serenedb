@@ -569,6 +569,7 @@ void CompressedMaterialization::BucketDateTruncGroups(std::unique_ptr<LogicalOpe
 		if (removed[group_idx - 1]) {
 			groups.erase(groups.begin() + NumericCast<int64_t>(group_idx - 1));
 			group_stats.erase(group_stats.begin() + NumericCast<int64_t>(group_idx - 1));
+			aggregate.group_limit.RemoveGroup(group_idx - 1);
 		}
 	}
 	if (!aggregate.grouping_sets.empty()) {

@@ -27,9 +27,9 @@
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/allocator.hpp>
+#include <iresearch/common/type_visitor.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/function/create_sort_key.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
@@ -199,7 +199,8 @@ KeyEncoder::KeyEncoder(duckdb::Allocator& allocator,
   : _modifiers(types.size(), kKeyOrder) {
   std::vector<duckdb::LogicalType> intervals;
   for (size_t i = 0; i != types.size(); ++i) {
-    if (types[i].id() == duckdb::LogicalTypeId::INTERVAL) {
+    if (duckdb::TypeVisitor::Contains(types[i],
+                                      duckdb::LogicalTypeId::INTERVAL)) {
       _intervals.push_back(i);
       intervals.push_back(types[i]);
     }
@@ -216,9 +217,7 @@ void KeyEncoder::Encode(duckdb::DataChunk& input, duckdb::Vector& keys) {
     for (size_t i = 0; i != _intervals.size(); ++i) {
       auto& column = input.data[_intervals[i]];
       auto& normalized = _normalized.data[i];
-      duckdb::UnaryExecutor::Execute<duckdb::interval_t, duckdb::interval_t>(
-        column, normalized, count,
-        [](duckdb::interval_t value) { return value.Normalize(); });
+      duckdb::CreateSortKeyHelpers::NormalizeIntervals(column, normalized);
       column.Reference(normalized);
     }
   }

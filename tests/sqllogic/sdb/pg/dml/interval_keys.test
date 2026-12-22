@@ -57,3 +57,70 @@ DROP TABLE ik_child
 
 statement ok
 DROP TABLE ik_parent
+
+
+statement ok
+CREATE TABLE ik_list (k INTERVAL[] PRIMARY KEY)
+
+
+statement ok
+INSERT INTO ik_list VALUES (ARRAY['1 day', NULL]::INTERVAL[]), (ARRAY['1 mon']::INTERVAL[])
+
+
+statement error
+INSERT INTO ik_list VALUES (ARRAY['24 hours', NULL]::INTERVAL[])
+----
+db error: ERROR: duplicate key value violates unique constraint "ik_list_pkey"
+DETAIL: Key (k)=([1 day, NULL]) already exists.
+
+
+statement count 1
+INSERT INTO ik_list VALUES (ARRAY['720 hours']::INTERVAL[]), (ARRAY['31 days']::INTERVAL[]) ON CONFLICT DO NOTHING
+
+
+statement ok
+CREATE TABLE ik_list_child (k INTERVAL[] REFERENCES ik_list (k))
+
+
+statement ok
+INSERT INTO ik_list_child VALUES (ARRAY['30 days']::INTERVAL[])
+
+
+statement ok
+CREATE TABLE ik_struct (id INT, k STRUCT(a INTERVAL, b INTERVAL[2]))
+
+
+statement ok
+INSERT INTO ik_struct SELECT i, {'a': to_days(i), 'b': [to_hours(i), NULL]} FROM range(10000) r(i)
+
+
+statement ok
+CREATE UNIQUE INDEX ik_struct_key ON ik_struct (k)
+
+
+query rowsort
+INSERT INTO ik_struct SELECT -i, {'a': to_hours(24 * i), 'b': [to_minutes(60 * i), NULL]} FROM range(9990, 10010) r(i) ON CONFLICT DO NOTHING RETURNING id
+----
+id
+-10000
+-10001
+-10002
+-10003
+-10004
+-10005
+-10006
+-10007
+-10008
+-10009
+
+
+statement ok
+DROP TABLE ik_struct
+
+
+statement ok
+DROP TABLE ik_list_child
+
+
+statement ok
+DROP TABLE ik_list

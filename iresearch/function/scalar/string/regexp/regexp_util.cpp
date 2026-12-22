@@ -1,5 +1,6 @@
 #include "iresearch/function/scalar/regexp.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "re2/re2.h"
 #include "re2/stringpiece.h"
 #include "iresearch/utils/utf8_utils.hpp"
@@ -176,6 +177,15 @@ duckdb_re2::RE2 &RegexPatternCache::Get(duckdb_re2::StringPiece pattern) {
 		entries[last_used] = std::make_pair(std::move(key), std::move(re));
 	}
 	return *entries[last_used].second;
+}
+
+RegexRowPattern::RegexRowPattern(ExpressionState &state) {
+	auto &local = *ExecuteFunctionState::GetFunctionState(state);
+	if (state.expr.Cast<BoundFunctionExpression>().BindInfo()->Cast<RegexpBaseBindData>().constant_pattern) {
+		constant = &local.Cast<RegexLocalState>().constant_pattern;
+	} else {
+		cache = &local.Cast<RegexPatternCacheState>().cache;
+	}
 }
 
 } // namespace duckdb

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <bit>
 
 #include "iresearch/common/swar.hpp"
@@ -38,6 +39,24 @@ inline idx_t Utf8CharacterCount(const char *input, idx_t n) {
 	}
 	return n - continuation;
 }
+
+inline idx_t CharacterOffset(const char *data, idx_t size, idx_t chars) {
+	auto ascii = irs::utf8_utils::AsciiPrefix(data, std::min(size, chars));
+	if (ascii == chars) {
+		return chars;
+	}
+	idx_t seen = ascii;
+	for (idx_t i = ascii; i < size; i++) {
+		if (!irs::utf8_utils::IsContinuation(data[i])) {
+			if (seen == chars) {
+				return i;
+			}
+			seen++;
+		}
+	}
+	return size;
+}
+
 template <typename Write>
 string_t WriteBoundedString(StringHeap &heap, size_t size, size_t bound, Write &&write) {
 	if (size <= string_t::INLINE_LENGTH) {

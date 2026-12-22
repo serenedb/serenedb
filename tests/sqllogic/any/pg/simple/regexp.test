@@ -265,6 +265,97 @@ regexp_count
 4
 
 
+# regexp_instr finds nothing from a start behind the end of the text
+query
+SELECT regexp_instr('abcabc', '', 7, 1) AS at_end, regexp_instr('abcabc', '', 8, 1) AS behind_end,
+       regexp_instr('абв', '', 4, 1) AS at_end_utf8, regexp_instr('абв', '', 5, 1) AS behind_end_utf8,
+       regexp_instr('', '', 1, 1) AS empty_text, regexp_instr('', '', 2, 1) AS behind_empty_text,
+       regexp_instr('abcabc', 'b', 2147483647, 1) AS far_start, regexp_instr('abcabc', 'b', 1, 2147483647) AS far_match
+----
+at_end	behind_end	at_end_utf8	behind_end_utf8	empty_text	behind_empty_text	far_start	far_match
+7	0	4	0	1	0	0	0
+
+
+query
+SELECT i, regexp_instr('abcabc', 'b', i, 1) AS first_from, regexp_instr('abcabc', '[ab]', 1, i) AS match_i
+FROM generate_series(1, 7) AS g(i)
+ORDER BY i
+----
+i	first_from	match_i
+1	2	1
+2	2	2
+3	5	4
+4	5	5
+5	5	0
+6	0	0
+7	0	0
+
+
+# the start and the number of the match are at least 1
+statement error
+SELECT regexp_instr('abcabc', 'b', 0, 1)
+----
+db error: ERROR: invalid value for parameter "start": 0
+
+
+statement error
+SELECT regexp_instr('abcabc', 'b', -3, 1)
+----
+db error: ERROR: invalid value for parameter "start": -3
+
+
+statement error
+SELECT regexp_instr('abcabc', 'b', 1, 0)
+----
+db error: ERROR: invalid value for parameter "n": 0
+
+
+statement error
+SELECT regexp_instr('abcabc', 'b', 1, -2147483648)
+----
+db error: ERROR: invalid value for parameter "n": -2147483648
+
+
+skipif postgres
+statement error
+SELECT regexp_instr('abcabc', 'b', 1, -9223372036854775808)
+----
+db error: ERROR: invalid value for parameter "n": -9223372036854775808
+
+
+statement error
+SELECT regexp_instr('abcabc', '(', 0, 0)
+----
+db error: ERROR: invalid value for parameter "start": 0
+
+
+statement error
+SELECT regexp_instr('abcabc', 'b', i, 1) FROM generate_series(-1, 3) AS g(i)
+----
+db error: ERROR: invalid value for parameter "start": -1
+
+
+query
+SELECT regexp_instr('abcabc', 'b', NULL, 0) AS null_start, regexp_instr('abcabc', 'b', 0, NULL) AS null_match,
+       regexp_instr(NULL, 'b', 0, 0) AS null_text, regexp_instr('abcabc', NULL, 0, 0) AS null_pattern
+----
+null_start	null_match	null_text	null_pattern
+NULL	NULL	NULL	NULL
+
+
+query
+SELECT i, CASE WHEN i > 0 THEN regexp_instr('abcabc', 'b', i, i) END AS guarded
+FROM generate_series(-1, 3) AS g(i)
+ORDER BY i
+----
+i	guarded
+-1	NULL
+0	NULL
+1	2
+2	5
+3	0
+
+
 # regexp_match over a column, with a constant pattern and a pattern per row
 statement ok
 CREATE TABLE regexp_match_rows (id INT PRIMARY KEY, txt VARCHAR, pat VARCHAR)
@@ -348,6 +439,34 @@ count
 5000
 
 
+# a pattern per row, more of them than the function keeps compiled, over parts too long to inline
+query
+SELECT count(*) AS rows,
+       count(regexp_match(txt, pat)) AS matched,
+       count(*) FILTER (WHERE (regexp_match(txt, pat))[1] = 'number ' || i::text || ' on the top shelf') AS same_part,
+       sum(regexp_instr(txt, pat)) AS starts
+FROM (SELECT i, 'the item number ' || i::text || ' on the top shelf' AS txt,
+             '(number \d*' || (i % 13)::text || ' on the top shelf)' AS pat
+      FROM generate_series(1, 5000) AS g(i)) AS t
+----
+rows	matched	same_part	starts
+5000	401	401	4010
+
+
+statement ok
+CREATE TABLE regexp_match_kept AS
+SELECT i, regexp_match('the item number ' || i::text || ' on the top shelf', '(item) (number \d+ on the top shelf)') AS parts
+FROM generate_series(1, 5000) AS g(i)
+
+
+query
+SELECT count(*) FROM regexp_match_kept
+WHERE parts = ARRAY['item', 'number ' || i::text || ' on the top shelf']
+----
+count
+5000
+
+
 # an invalid constant pattern fails on the first row it is applied to
 statement ok
 CREATE TABLE regexp_match_empty (txt VARCHAR)
@@ -362,6 +481,31 @@ count
 
 statement error
 SELECT regexp_match(txt, '(') FROM regexp_match_rows
+----
+db error: ERROR: invalid regular expression: <slt:ignore>
+
+
+query
+SELECT count(regexp_instr(txt, '(')) FROM regexp_match_empty
+----
+count
+0
+
+
+statement error
+SELECT regexp_instr(txt, '(') FROM regexp_match_rows
+----
+db error: ERROR: invalid regular expression: <slt:ignore>
+
+
+statement error
+SELECT regexp_match('abc', p) FROM (VALUES ('b'), ('(')) AS t(p)
+----
+db error: ERROR: invalid regular expression: <slt:ignore>
+
+
+statement error
+SELECT regexp_instr('abc', p) FROM (VALUES ('b'), ('(')) AS t(p)
 ----
 db error: ERROR: invalid regular expression: <slt:ignore>
 

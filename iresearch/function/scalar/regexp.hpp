@@ -223,6 +223,20 @@ struct RegexPatternCacheState : public FunctionLocalState {
 
 std::unique_ptr<FunctionLocalState> RegexInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
                                                    FunctionData *bind_data);
+
+class RegexRowPattern {
+public:
+	explicit RegexRowPattern(ExpressionState &state);
+
+	duckdb_re2::RE2 &Get(const string_t &pattern) {
+		return constant ? *constant : cache->Get(regexp_util::CreateStringPiece(pattern));
+	}
+
+private:
+	optional_ptr<duckdb_re2::RE2> constant;
+	optional_ptr<RegexPatternCache> cache;
+};
+
 std::unique_ptr<FunctionData> RegexpMatchesBind(BindScalarFunctionInput &input);
 
 } // namespace duckdb

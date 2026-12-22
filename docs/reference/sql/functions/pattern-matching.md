@@ -413,7 +413,7 @@ Returns the number of matches, which don't overlap. `start` is the position of t
 
 #### `regexp_instr(string, regex[, start, n])`
 
-Returns the position of the first character of the match, or `0` if nothing matches. The first character of the string has the position `1`. With `start` and `n`, the search begins at the character `start` and returns the position of match number `n`.
+Returns the position of the first character of the match, or `0` if nothing matches. The first character of the string has the position `1`. With `start` and `n`, the search begins at the character `start` and returns the position of match number `n`. Both count from `1`, and a smaller number is an error.
 
 ### Regex options {#options-for-regular-expression-functions}
 

@@ -307,6 +307,15 @@ TEST(OrderingTest, ManyNeighbouringWordsAreSorted) {
   }
 }
 
+TEST(OrderingTest, ManyWordsOfAnyValueAreSorted) {
+  Rng rng{29};
+  std::vector<uint64_t> words(irs::ordering::tuning::kTwoPassItems + 60'000);
+  absl::c_generate(words, std::ref(rng));
+  ASSERT_NO_FATAL_FAILURE(CheckSorts(
+    words, irs::ordering::OneWord{[](uint64_t word) { return word; }},
+    std::less<>{}));
+}
+
 TEST(OrderingTest, TwoRangesAreMergedWhateverTheirSizes) {
   Rng rng{26};
   const auto less = [](const KeyAndPlace& lhs, const KeyAndPlace& rhs) {
@@ -1347,10 +1356,10 @@ TEST(OrderingTest, ManyTextsWithTheSameStartAreSorted) {
   for (size_t row = 0; row < kRows; ++row) {
     mostly_one.emplace_back(
       row % 16 == 0 ? letters(12) : "the same text of more than two words");
-    few_starts.emplace_back("aaaaaa" + letters(11));
-    few_starts.back()->at(6) = static_cast<char>('a' + rng() % 3);
+    few_starts.emplace_back("azzzzzzz" + letters(11));
+    few_starts.back()->front() = static_cast<char>('a' + rng() % 3);
   }
-  few_starts[kRows / 2] = "aaaaaae and more";
+  few_starts[kRows / 2] = "ezzzzzzz and more";
   ASSERT_NO_FATAL_FAILURE(CheckTextSort(TextTable{std::move(mostly_one)}, 0));
   ASSERT_NO_FATAL_FAILURE(CheckTextSort(TextTable{std::move(few_starts)}, 0));
 }

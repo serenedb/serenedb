@@ -21,6 +21,7 @@
 #include "iresearch/common/sorting/row_format.hpp"
 
 #include <absl/base/internal/endian.h>
+#include <absl/base/optimization.h>
 
 #include <algorithm>
 #include <bit>
@@ -32,6 +33,7 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/ordering/tuning.hpp"
 
 namespace irs {
 namespace {
@@ -46,6 +48,11 @@ std::shared_ptr<duckdb::TupleDataLayout> LayoutOf(const KeyedRows& rows) {
     rows.Types(), rows.CanHaveNull()
                     ? duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES
                     : duckdb::TupleDataValidityType::CANNOT_HAVE_NULL_VALUES);
+  if (const size_t width = layout->GetRowWidth(); width > MostMoved(rows)) {
+    layout->PadRows(std::min<size_t>(
+      std::bit_floor(width / ordering::tuning::kPaddedShare),
+      ABSL_CACHELINE_SIZE));
+  }
   return layout;
 }
 
@@ -58,15 +65,15 @@ struct OverlapAxis : Axis<0u, 1u, 2u, 4u, 8u, 16u, 32u, 64u> {
 };
 
 void CopyFixed(std::span<const ordering::WordRow> rows, data_ptr_t to,
-               size_t width) {
-  Resolve<OverlapAxis>(width, [&]<uint32_t Half> {
+               size_t filled, size_t width) {
+  Resolve<OverlapAxis>(filled, [&]<uint32_t Half> {
     for (const auto& row : rows) {
       const auto* const from = RowAt(row.row);
       if constexpr (Half == 0) {
-        std::memcpy(to, from, width);
+        std::memcpy(to, from, filled);
       } else {
         std::memcpy(to, from, Half);
-        std::memcpy(to + width - Half, from + width - Half, Half);
+        std::memcpy(to + filled - Half, from + filled - Half, Half);
       }
       to += width;
     }
@@ -168,6 +175,12 @@ void RowFormat::StoreTextWords(const duckdb::DataChunk& rows,
   }
 }
 
+size_t MostMoved(const KeyedRows& rows) {
+  return rows.KeyTypes().front().InternalType() == duckdb::PhysicalType::VARCHAR
+           ? ordering::tuning::kMovedTextRow
+           : ordering::tuning::kMovedRow;
+}
+
 RowGatherer::RowGatherer(const RowFormat& format,
                          std::vector<duckdb::column_t> columns)
   : _format{format} {
@@ -237,7 +250,7 @@ size_t RowCopier::Copy(std::span<const ordering::WordRow> rows, data_ptr_t to,
                        data_ptr_t heap, uint64_t heap_address) {
   SDB_ASSERT(rows.size() <= STANDARD_VECTOR_SIZE);
   const size_t width = _format.Width();
-  CopyFixed(rows, to, width);
+  CopyFixed(rows, to, _format.FilledWidth(), width);
   if (_format.Layout().AllConstant()) {
     return 0;
   }

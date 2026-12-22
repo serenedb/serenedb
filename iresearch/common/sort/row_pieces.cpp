@@ -44,13 +44,6 @@ uint32_t RowsShift(size_t bytes, size_t row_bytes) {
     std::bit_width(std::max<size_t>(bytes / row_bytes, 1)) - 1);
 }
 
-size_t MostMoved(const RowFormat& format) {
-  const auto& first_key = format.Columns().KeyTypes().front();
-  return first_key.InternalType() == PhysicalType::VARCHAR
-           ? ordering::tuning::kMovedTextRow
-           : ordering::tuning::kMovedRow;
-}
-
 }  // namespace
 
 uint32_t SortedPiece::PageShift(const RowFormat& format, size_t row_bytes) {
@@ -105,7 +98,7 @@ size_t SortedPiece::Bytes() const {
 RowUnit::RowUnit(const RowFormat& format, duckdb::Allocator& allocator)
   : _format{format},
     _allocator{allocator},
-    _most_moved{MostMoved(format)},
+    _most_moved{MostMoved(format.Columns())},
     _block_shift{RowsShift(ordering::tuning::kUnit, format.Width())},
     _keys{format.Columns().KeyTypes(), format.Columns().KeyModifiers(), 0,
           KeyColumns::TextOwner::Caller},
@@ -128,7 +121,7 @@ RowUnit::RowUnit(const RowFormat& format, duckdb::Allocator& allocator)
 size_t RowUnit::MostBytes(const RowFormat& format, size_t unit_bytes,
                           size_t wide_bytes) {
   const bool can_be_wide =
-    !format.Layout().AllConstant() || format.Width() > MostMoved(format);
+    !format.Layout().AllConstant() || format.Width() > MostMoved(format.Columns());
   const size_t most = can_be_wide ? wide_bytes : unit_bytes;
   const size_t most_rows = most / format.Width();
   const size_t rows =

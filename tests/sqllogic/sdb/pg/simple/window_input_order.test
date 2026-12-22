@@ -213,20 +213,49 @@ rows	misplaced
 300000	0
 
 
-query
-SELECT count(*) AS rows, count(DISTINCT p) AS partitions, count(*) FILTER (WHERE previous >= i) AS out_of_order, count(*) FILTER (WHERE previous IS NULL) AS firsts
-FROM (SELECT i, p, lag(i) OVER (PARTITION BY p) AS previous FROM (SELECT i, -(i // 3000) AS p FROM range(300000) t(i) WHERE i % 2048 < 1000) r) q;
-----
-rows	partitions	out_of_order	firsts
-146992	100	0	100
+statement ok
+CREATE TABLE thinned (r INTEGER, place INTEGER) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO thinned SELECT i // 2048 * 1000 + i % 2048, i % 2048 FROM range(245760) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) thinned;
 
 
 query
 SELECT count(*) AS rows, count(DISTINCT p) AS partitions, count(*) FILTER (WHERE previous >= r) AS out_of_order, count(*) FILTER (WHERE previous IS NULL) AS firsts
-FROM (
-  SELECT r, p, lag(r) OVER (PARTITION BY p) AS previous
-  FROM (SELECT r, least(r, 2049) AS p FROM (SELECT i // 2048 * 1000 + i % 2048 AS r FROM range(20480) t(i) WHERE i % 2048 < 1000) numbered) keyed
-) q;
+FROM (SELECT r, p, lag(r) OVER (PARTITION BY p) AS previous FROM (SELECT r, -((r + 500) // 1000) AS p FROM thinned WHERE place + random() < 1000) keyed) q;
 ----
 rows	partitions	out_of_order	firsts
-10000	2050	0	2050
+120000	121	0	121
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT p) AS partitions, count(*) FILTER (WHERE previous >= r) AS out_of_order, count(*) FILTER (WHERE previous IS NULL) AS firsts
+FROM (SELECT r, p, lag(r) OVER (PARTITION BY p) AS previous FROM (SELECT r, least(r, 2049) AS p FROM thinned WHERE place + random() < 1000) keyed) q;
+----
+rows	partitions	out_of_order	firsts
+120000	2050	0	2050
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE place <> 2 * (59999 - r % 60000) + 1) AS misplaced
+FROM (SELECT r, rank() OVER (ORDER BY -(r % 60000)) AS place FROM thinned WHERE place + random() < 1000) q;
+----
+rows	misplaced
+120000	0
+
+
+statement ok
+COPY (SELECT i::INTEGER AS i FROM range(200000) t(i)) TO '${__TEST_DIR__}/window_input_order_3.parquet' (FORMAT parquet, ROW_GROUP_SIZE 200000);
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE place <> 200000 - i) AS misplaced
+FROM (SELECT i, rank() OVER (ORDER BY 500000 - i) AS place FROM read_parquet('${__TEST_DIR__}/window_input_order_3.parquet')) q;
+----
+rows	misplaced
+200000	0

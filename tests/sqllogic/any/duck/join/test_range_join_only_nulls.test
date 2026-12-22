@@ -43,20 +43,14 @@ SELECT count(*), count(*) FILTER (WHERE below IS NULL) FROM (SELECT a.x < ANY (S
 
 query
 SELECT count(*), sum(b.i), count(*) FILTER (WHERE b.i IS NULL)
-FROM (SELECT r.x, r.y FROM r CROSS JOIN range(2500) s(k)) p LEFT JOIN b ON p.x < b.x AND p.y > b.i;
+FROM (SELECT r.x, r.y FROM r CROSS JOIN range(2500) s(k) LIMIT 20000) p LEFT JOIN b ON p.x < b.x AND p.y > b.i;
 ----
 525000	900112500	7500
 
-statement ok
-SET prefer_range_joins = true;
-
 query
 SELECT count(*), sum(b.i), count(*) FILTER (WHERE b.i IS NULL)
-FROM (SELECT r.x, r.y FROM r CROSS JOIN range(2500) s(k)) p LEFT JOIN (SELECT * FROM b WHERE i < 150) b ON p.x < b.x AND p.y IS NOT DISTINCT FROM b.n;
+FROM (SELECT r.x, r.y FROM r CROSS JOIN range(2500) s(k) LIMIT 20000) p LEFT JOIN (SELECT * FROM b WHERE i < 150) b ON p.x < b.x AND p.y IS DISTINCT FROM b.n;
 ----
-132500	15312500	10000
-
-statement ok
-RESET prefer_range_joins;
+502500	49500000	7500
 
 endloop

@@ -177,20 +177,13 @@ KeyedRows::KeyedRows(std::span<const duckdb::BoundOrderByNode> orders,
              modifiers, std::move(range));
     }
   }
-  const auto project = [&](size_t input) {
+  for (const size_t input : projection) {
     if (!column_of[input]) {
       add_input(input);
       _can_have_null = true;
     }
     _output.push_back(*column_of[input]);
     _output_types.push_back(input_types[input]);
-  };
-  if (projection.empty()) {
-    for (size_t input = 0; input < input_types.size(); ++input) {
-      project(input);
-    }
-  } else {
-    absl::c_for_each(projection, project);
   }
 }
 

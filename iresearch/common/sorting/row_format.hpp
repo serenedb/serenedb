@@ -136,6 +136,7 @@ class RowFormat {
   const duckdb::TupleDataCollection& Rows() const { return _rows; }
   const duckdb::TupleDataLayout& Layout() const { return _rows.GetLayout(); }
   size_t Width() const { return _width; }
+  size_t FilledWidth() const { return Layout().GetAggrOffset(); }
 
   Plan PlanFor(std::span<const KeyRange> ranges) const;
   std::vector<ordering::KeyBits::Field> StartFields(
@@ -149,6 +150,8 @@ class RowFormat {
   duckdb::TupleDataCollection _rows;
   size_t _width;
 };
+
+size_t MostMoved(const KeyedRows& rows);
 
 class RowGatherer {
  public:

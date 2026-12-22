@@ -200,8 +200,9 @@ class CachedWord {
         Load(items, n, closer);
       }
       return closer;
+    } else {
+      return depth;
     }
-    return depth;
   }
 
   bool Last(const WordRow& item, size_t depth) const {

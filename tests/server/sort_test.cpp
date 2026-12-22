@@ -30,13 +30,18 @@
 #include <fstream>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/optional_idx.hpp>
+#include <iresearch/common/sorting/keyed_rows.hpp>
+#include <iresearch/common/sorting/row_format.hpp>
+#include <iresearch/common/sorting/row_pieces.hpp>
 #include <iresearch/common/sorting/sort.hpp>
+#include <iresearch/common/sorting/spilled_run.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/interval.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/execution/execution_context.hpp>
+#include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/execution/partition_info.hpp>
 #include <iresearch/function/create_sort_key.hpp>
 #include <iresearch/main/client_context.hpp>
@@ -49,6 +54,7 @@
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/storage/temporary_file_manager.hpp>
+#include <iresearch/utils/ordering/tuning.hpp>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -747,6 +753,76 @@ TEST_F(SortTest, ADamagedTemporaryFileIsNotRead) {
   }
   EXPECT_THROW(file->Read(context, range, read.data(), compressed),
                duckdb::IOException);
+}
+
+TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
+  static constexpr duckdb::data_t kUnwritten = 0xA5;
+  constexpr size_t kRun = 3;
+  duckdb::Allocator allocator{
+    [](duckdb::PrivateAllocatorData* data, duckdb::idx_t size) {
+      const auto memory = duckdb::Allocator::DefaultAllocate(data, size);
+      std::fill_n(memory, size, kUnwritten);
+      return memory;
+    },
+    duckdb::Allocator::DefaultFree, duckdb::Allocator::DefaultReallocate,
+    nullptr};
+  auto& context = *_connection.context;
+  auto& manager = duckdb::BufferManager::GetBufferManager(context);
+  const auto check = [&](const Table& table, size_t padding) {
+    const auto nodes = NodesOf(table, {{1, duckdb::OrderType::ASCENDING,
+                                        duckdb::OrderByNullType::NULLS_LAST}});
+    std::vector<duckdb::idx_t> projection(table.types.size());
+    absl::c_iota(projection, duckdb::idx_t{0});
+    const irs::KeyedRows columns{nodes, table.types, projection,
+                                 irs::KeyedRows::Texts::Packed};
+    const irs::RowFormat format{context, columns};
+    ASSERT_LE(padding, format.Width() - format.FilledWidth());
+    duckdb::ExpressionExecutor executor{context, *nodes[0].expression};
+    duckdb::DataChunk keys;
+    keys.Initialize(allocator, columns.OrderTypes());
+    duckdb::DataChunk rows;
+    columns.Initialize(allocator, rows);
+    irs::RowUnit unit{format, allocator};
+    for (const auto& chunk : table.chunks) {
+      keys.Reset();
+      executor.Execute(*chunk, keys);
+      columns.Reference(*chunk, keys, rows);
+      unit.Append(rows);
+    }
+    const auto piece = unit.Sort();
+    std::vector<irs::ordering::WordRow> sorted(piece.size);
+    for (size_t row = 0; row != sorted.size(); ++row) {
+      sorted[row].row = piece.Row(row);
+    }
+    const std::shared_ptr<duckdb::TemporaryRunFile> file =
+      manager.CreateTemporaryRunFile(duckdb::MemoryTag::ORDER_BY);
+    irs::PageWriter writer{context, format, file, irs::ordering::tuning::kPage};
+    writer.Add(sorted);
+    size_t written = 0;
+    for (const auto& page : writer.Finish()) {
+      std::vector<duckdb::data_t> bytes(page.range.size);
+      duckdb::AllocatedData compressed;
+      file->Read(context, page.range, bytes.data(), compressed);
+      ASSERT_EQ(bytes.end(),
+                std::search_n(bytes.begin(), bytes.end(), kRun, kUnwritten));
+      written += page.rows;
+    }
+    ASSERT_EQ(table.rows, written);
+  };
+  std::mt19937_64 rng{12};
+  constexpr size_t kRows = 2 * STANDARD_VECTOR_SIZE + 100;
+  std::vector<LogicalType> all{LogicalType::UBIGINT};
+  for (const auto& type : AllTypes()) {
+    SCOPED_TRACE(type.ToString());
+    ASSERT_NO_FATAL_FAILURE(
+      check(MakeTable({LogicalType::UBIGINT, type}, kRows, rng), 0));
+    all.push_back(type);
+  }
+  ASSERT_NO_FATAL_FAILURE(check(MakeTable(all, kRows, rng), 0));
+  std::vector<LogicalType> padded{LogicalType::UBIGINT, LogicalType::BIGINT,
+                                  LogicalType::TINYINT};
+  padded.insert(padded.end(), 16, LogicalType::HUGEINT);
+  ASSERT_NO_FATAL_FAILURE(check(MakeTable(padded, kRows, rng), kRun));
 }
 
 TEST_F(SortTest, LongRunsOfFewKeysInPiecesOfOneThread) {

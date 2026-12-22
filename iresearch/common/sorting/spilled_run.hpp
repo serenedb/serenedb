@@ -72,7 +72,7 @@ class PageWriter {
   std::shared_ptr<duckdb::TemporaryRunFile> _file;
   const size_t _page_bytes;
   RowCopier _copier;
-  ScratchVector<duckdb::data_t> _page;
+  std::vector<duckdb::data_t> _page;
   ScratchVector<duckdb::data_t> _heap;
   size_t _rows = 0;
   size_t _heap_bytes = 0;

@@ -2289,7 +2289,8 @@ void PartitionedCopyHashGroup::Mask(const PartitionedCopyTask &task) {
 	if (!row_sizes.empty()) {
 		CopyBatchSlicer batch_slicer(partitioned_copy.write_types, partitioned_copy.op.batch_size_bytes);
 		WindowCollectionChunkScanner scanner(*collection, partitioned_copy.write_columns, chunk_begin);
-		for (idx_t chunk_idx = chunk_begin; chunk_idx < chunk_end && scanner.Scan(); chunk_idx++) {
+		for (idx_t chunk_idx = chunk_begin; chunk_idx < chunk_end; chunk_idx++) {
+			scanner.Scan();
 			auto sizes = batch_slicer.ComputeRowSizes(scanner.chunk).Values<idx_t>();
 			auto row_idx = scanner.state.current_row_index;
 			for (auto entry : sizes) {
@@ -2300,7 +2301,7 @@ void PartitionedCopyHashGroup::Mask(const PartitionedCopyTask &task) {
 
 	// Only compare partition columns (not order columns)
 	const auto key_count = partitioned_copy.op.partition_columns.size();
-	if (key_count != 0 && chunk_begin < chunk_end) {
+	if (key_count != 0) {
 		auto &scan_cols = partitioned_copy.sort_strategy->sort_ids;
 		WindowDeltaScanner(*collection, chunk_begin, chunk_end, scan_cols, key_count,
 		                   [&](const idx_t row_idx, DataChunk &, DataChunk &, const idx_t ndistinct,

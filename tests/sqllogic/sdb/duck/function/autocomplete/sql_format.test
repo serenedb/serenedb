@@ -33,7 +33,7 @@ t
 
 # A dollar sign without a name is not a parameter.
 query
-SELECT sdb_format_sql('select $ + 1, $') = 'SELECT $ + 1, $';
+SELECT sdb_format_sql('select $ + 1, $') = 'SELECT $ + 1, $' AND sdb_format_sql('select $ ') = 'SELECT $';
 ----
 t
 

@@ -2256,8 +2256,16 @@ struct LineRange {
 };
 
 static bool MayHoldCodeBlock(std::string_view text) {
-	return absl::StrContains(text, "```") || absl::StrContains(text, "~~~") || absl::StrContains(text, "    ") ||
-	       absl::StrContains(text, '\t');
+	if (absl::StrContains(text, '\t')) {
+		return true;
+	}
+	int found = 0;
+	for (size_t i = 3; i < text.size(); i++) {
+		const int c = text[i - 3];
+		const int run = int {c == text[i - 2]} & int {c == text[i - 1]};
+		found |= run & (int {c == '`'} | int {c == '~'} | (int {c == ' '} & int {c == text[i]}));
+	}
+	return found != 0;
 }
 
 static std::vector<LineRange> CodeBlockLines(std::string_view markdown_str) {

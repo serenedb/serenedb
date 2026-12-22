@@ -484,7 +484,7 @@ class PrunedTopTest : public tests::IndexTestBase {
   void DropCaches() {
     tests::DropScriptedMappings();
     if (_cold_store) {
-      auto& cache = tests::Database().GetExternalFileCache();
+      auto& cache = tests::Host::Get().FileCache();
       cache.SetEnabled(false);
       cache.SetEnabled(true);
     }
@@ -745,7 +745,7 @@ class PrunedTopTest : public tests::IndexTestBase {
   template<typename F>
   void InColdStore(F&& check) {
     _cold = true;
-    auto& cache = tests::Database().GetExternalFileCache();
+    auto& cache = tests::Host::Get().FileCache();
     if (std::get<0>(GetParam()).name == "sim") {
       cache.SetRemotePieceSize(64 * 1024);
       cache.SetBlockSize(32 * 1024);

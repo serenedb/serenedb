@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <atomic>
 #include <iresearch/common/types/value.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/index/document_mask.hpp>

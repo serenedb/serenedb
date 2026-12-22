@@ -1232,9 +1232,7 @@ int64_t ArrayDatumSize(const duckdb::Value& value) {
   while (element->id() == duckdb::LogicalTypeId::LIST ||
          element->id() == duckdb::LogicalTypeId::ARRAY) {
     ++dimensions;
-    element = element->id() == duckdb::LogicalTypeId::LIST
-                ? &duckdb::ListType::GetChildType(*element)
-                : &duckdb::ArrayType::GetChildType(*element);
+    element = &duckdb::ListOrArrayChildType(*element);
   }
   const auto alignment = Alignment(DescribeColumnType(*element).align);
   int64_t items = 0;
@@ -1242,10 +1240,7 @@ int64_t ArrayDatumSize(const duckdb::Value& value) {
   bool nulls = false;
   const auto visit = [&](this const auto& self, const duckdb::Value& list,
                          int64_t depth) -> void {
-    const auto& children = list.type().id() == duckdb::LogicalTypeId::LIST
-                             ? duckdb::ListValue::GetChildren(list)
-                             : duckdb::ArrayValue::GetChildren(list);
-    for (const auto& child : children) {
+    for (const auto& child : duckdb::ListOrArrayChildren(list)) {
       if (depth + 1 < dimensions) {
         if (!child.IsNull()) {
           self(child, depth + 1);

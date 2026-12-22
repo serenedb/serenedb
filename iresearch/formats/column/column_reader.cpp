@@ -39,7 +39,6 @@
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/storage/statistics/array_stats.hpp>
 #include <iresearch/storage/statistics/list_stats.hpp>
 #include <iresearch/storage/statistics/struct_stats.hpp>
 #include <limits>
@@ -1866,9 +1865,9 @@ class ArrayColumnReader final : public ColumnReader {
     SDB_ASSERT(_children.size() == 1 && _array_size != 0);
     const auto& child = *_children.front();
     _row_count = child.RowCount() / _array_size;
-    auto stats = duckdb::ArrayStats::CreateEmpty(_type);
-    duckdb::ArrayStats::SetChildStats(stats,
-                                      child.MergedStatistics().ToUnique());
+    auto stats = duckdb::ListStats::CreateEmpty(_type);
+    duckdb::ListStats::SetChildStats(stats,
+                                     child.MergedStatistics().ToUnique());
     FinishStats(std::move(stats));
   }
 

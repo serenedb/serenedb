@@ -201,10 +201,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
         id != duckdb::LogicalTypeId::ARRAY) {
       return false;
     }
-    const auto& children = id == duckdb::LogicalTypeId::LIST
-                             ? duckdb::ListValue::GetChildren(value)
-                             : duckdb::ArrayValue::GetChildren(value);
-    for (const auto& item : children) {
+    for (const auto& item : duckdb::ListOrArrayChildren(value)) {
       if (item.IsNull()) {
         continue;
       }

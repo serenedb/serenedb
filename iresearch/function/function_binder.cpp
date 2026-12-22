@@ -1158,11 +1158,10 @@ static void ExtractCollationFromType(const LogicalType &source_type, const Logic
 	}
 	case LogicalTypeId::LIST:
 	case LogicalTypeId::ARRAY: {
-		auto &source_child = source_type.id() == LogicalTypeId::LIST ? ListType::GetChildType(source_type)
-		                                                             : ArrayType::GetChildType(source_type);
-		auto &target_child = target.id() == LogicalTypeId::LIST    ? ListType::GetChildType(target)
-		                     : target.id() == LogicalTypeId::ARRAY ? ArrayType::GetChildType(target)
-		                                                           : source_child;
+		auto &source_child = ListOrArrayChildType(source_type);
+		auto &target_child = target.id() == LogicalTypeId::LIST || target.id() == LogicalTypeId::ARRAY
+		                         ? ListOrArrayChildType(target)
+		                         : source_child;
 		ExtractCollationFromType(source_child, target_child, collations);
 		break;
 	}
@@ -1407,11 +1406,8 @@ static void InferTemplateType(ClientContext &context, const LogicalType &source,
 	case LogicalTypeId::ARRAY: {
 		if ((source.id() == LogicalTypeId::ARRAY || source.id() == LogicalTypeId::LIST) &&
 		    (target.id() == LogicalTypeId::LIST || target.id() == LogicalTypeId::ARRAY)) {
-			const auto &source_child =
-			    source.id() == LogicalTypeId::LIST ? ListType::GetChildType(source) : ArrayType::GetChildType(source);
-			const auto &target_child =
-			    target.id() == LogicalTypeId::LIST ? ListType::GetChildType(target) : ArrayType::GetChildType(target);
-			InferTemplateType(context, source_child, target_child, bindings, current_expr, function);
+			InferTemplateType(context, ListOrArrayChildType(source), ListOrArrayChildType(target), bindings, current_expr,
+			                  function);
 		}
 	} break;
 	case LogicalTypeId::MAP: {

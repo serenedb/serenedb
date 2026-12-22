@@ -464,6 +464,8 @@ struct ArrayValue {
 	DUCKDB_API static const std::vector<Value> &GetChildren(const Value &value);
 };
 
+const std::vector<Value> &ListOrArrayChildren(const Value &value);
+
 struct UnionValue {
 	DUCKDB_API static const Value &GetValue(const Value &value);
 	DUCKDB_API static uint8_t GetTag(const Value &value);

@@ -670,6 +670,9 @@ struct ArrayType {
 	DUCKDB_API static LogicalType ConvertToList(const LogicalType &type);
 };
 
+//! The child type of a LIST or ARRAY
+const LogicalType &ListOrArrayChildType(const LogicalType &type);
+
 struct AnyType {
 	DUCKDB_API static LogicalType GetTargetType(const LogicalType &type);
 	DUCKDB_API static idx_t GetCastScore(const LogicalType &type);

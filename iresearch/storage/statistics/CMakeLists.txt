@@ -3,7 +3,6 @@ add_library_unity(
   OBJECT
   base_statistics.cpp
   distinct_statistics.cpp
-  array_stats.cpp
   list_stats.cpp
   numeric_stats.cpp
   string_stats.cpp

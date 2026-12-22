@@ -96,7 +96,7 @@ std::string PGGetCreateViewSQL(PostgresSchemaEntry &schema, CreateViewInfo &info
 	                       ") ");
 	return absl::StrCat("CREATE VIEW ", PostgresUtils::QuotePostgresIdentifier(schema.name.GetIdentifierName()), ".",
 	                    PostgresUtils::QuotePostgresIdentifier(info.GetViewName().GetIdentifierName()), " ", aliases,
-	                    "AS ", info.query->ToString());
+	                    info.security_invoker ? "WITH (security_invoker = true) " : "", "AS ", info.query->ToString());
 }
 
 optional_ptr<CatalogEntry> PostgresSchemaEntry::CreateView(CatalogTransaction transaction, CreateViewInfo &info) {

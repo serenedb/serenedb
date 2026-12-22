@@ -81,7 +81,6 @@ public:
 	std::atomic<idx_t> next_chunk {0};
 	std::unique_ptr<GlobalSourceState> sort_source;
 	std::unique_ptr<ColumnDataCollection> direct_column_data;
-	std::vector<std::unique_ptr<ColumnDataCollection>> direct_column_fragments;
 
 private:
 	GlobalSinkState &SortSink(ClientContext &client) ABSL_EXCLUSIVE_LOCKS_REQUIRED(scan_lock) {
@@ -631,39 +630,12 @@ void BuildDirectColumnData(ClientContext &client, const std::vector<LogicalType>
 		local_column_data->Append(append_state, chunk);
 	}
 
-	if (local_column_data->Count()) {
-		absl::MutexLock direct_guard(hash_group.scan_lock);
-		hash_group.direct_column_fragments.emplace_back(std::move(local_column_data));
-	}
-}
-
-#ifdef D_ASSERT_IS_ENABLED
-idx_t ExpectedChunkCount(idx_t count) {
-	return (count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
-}
-#endif
-
-void PackDirectColumnData(HashedSortGroup &hash_group) {
 	absl::MutexLock direct_guard(hash_group.scan_lock);
 	if (hash_group.direct_column_data) {
-		return;
+		hash_group.direct_column_data->Combine(*local_column_data);
+	} else {
+		hash_group.direct_column_data = std::move(local_column_data);
 	}
-
-	auto &fragments = hash_group.direct_column_fragments;
-	if (fragments.empty()) {
-		return;
-	}
-
-	auto result = std::move(fragments[0]);
-
-	// Downstream source tasks address hash groups by packed chunk index.
-	for (idx_t fragment_idx = 1; fragment_idx < fragments.size(); fragment_idx++) {
-		result->Append(*fragments[fragment_idx]);
-	}
-
-	D_ASSERT(result->ChunkCount() == ExpectedChunkCount(result->Count()));
-	hash_group.direct_column_data = std::move(result);
-	fragments.clear();
 }
 
 } // namespace
@@ -859,12 +831,7 @@ void HashedSort::MaterializeColumnData(ExecutionContext &context, idx_t hash_bin
 	auto &hash_group = *gsink.hash_groups[hash_bin];
 	gsink.ReleasePartition(hash_bin);
 
-	if (hash_group.grouping && hash_group.grouping->result) {
-		return;
-	}
-
-	if (gsink.CanBypassSort(hash_bin)) {
-		PackDirectColumnData(hash_group);
+	if ((hash_group.grouping && hash_group.grouping->result) || gsink.CanBypassSort(hash_bin)) {
 		return;
 	}
 

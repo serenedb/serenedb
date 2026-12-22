@@ -23,6 +23,9 @@ static const DefaultMacro JSON_MACROS[] = {
     {DEFAULT_SCHEMA, "json_group_structure", "(x) AS json_structure(json_group_array(x))->0"},
     {DEFAULT_SCHEMA, "json", "(x) AS json_extract(x, '$')"},
     {DEFAULT_SCHEMA, "json_copy_strftime_if_date", "(x, format) AS x, (x DATE, format) AS strftime(x, format);"},
+    {DEFAULT_SCHEMA, "json_copy_utc_if_timestamptz",
+     "(x) AS x, (x DATE) AS x, (x TIMESTAMP) AS x, (x TIMESTAMP_NS) AS x, (x TIMESTAMP_MS) AS x, "
+     "(x TIMESTAMP_S) AS x, (x TIMESTAMPTZ) AS timezone('UTC', x), (x TIMESTAMPTZ_NS) AS timezone('UTC', x);"},
     {DEFAULT_SCHEMA, "json_copy_strftime_if_timestamp",
      "(x, format) AS x, (x TIMESTAMP, format) AS strftime(x, format), "
      "(x TIMESTAMP_NS, format) AS strftime(x, format), "

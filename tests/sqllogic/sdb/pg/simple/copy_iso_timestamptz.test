@@ -52,6 +52,18 @@ DROP TABLE copy_iso_back;
 endloop
 
 
+statement count 3
+COPY (SELECT tz, tz::TIMESTAMPTZ_NS AS ns, ts, 1 AS v FROM copy_iso) TO '${__TEST_DIR__}/copy_iso_part_json' (FORMAT json, PARTITION_BY (tz, ns, ts), TIMESTAMPFORMAT 'iso');
+
+
+query
+SELECT count(*) AS n FROM glob('${__TEST_DIR__}/copy_iso_part_json/*/*/*/*') g(file)
+WHERE replace(file, '%3A', ':') LIKE '%/tz=2024-01-01T12:00:00.000000Z/ns=2024-01-01T12:00:00.000000Z/ts=2024-01-01T12:00:00.000000Z/%';
+----
+n
+1
+
+
 statement ok
 DROP TABLE copy_iso;
 

@@ -43,7 +43,6 @@ constexpr std::string_view COPY_FORMAT_OPTIONS[] = {
 };
 
 constexpr const char *ISO_DATE_FORMAT = "%Y-%m-%d";
-constexpr const char *ISO_TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ";
 
 [[noreturn]] void ThrowRequiresCsv(std::string_view option) {
 	ThrowCopyError(SQLSTATE_FEATURE_NOT_SUPPORTED, absl::StrCat("COPY ", option, " requires CSV mode"));

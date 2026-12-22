@@ -86,6 +86,11 @@ static std::unique_ptr<ParsedExpression> JSONCopyPartitionColumnExpression(const
 	if (!date_format.empty()) {
 		result = JSONCopyFormatExpression(std::move(result), "json_copy_strftime_if_date", date_format);
 	}
+	if (timestamp_format == ISO_TIMESTAMP_FORMAT) {
+		std::vector<std::unique_ptr<ParsedExpression>> args;
+		args.push_back(std::move(result));
+		result = std::make_unique<FunctionExpression>("json_copy_utc_if_timestamptz", std::move(args));
+	}
 	if (!timestamp_format.empty()) {
 		result = JSONCopyFormatExpression(std::move(result), "json_copy_strftime_if_timestamp", timestamp_format);
 	}

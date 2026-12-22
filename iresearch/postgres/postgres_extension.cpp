@@ -111,9 +111,6 @@ void duckdb::RegisterPostgresScanner(BuiltinFunctions &loader) {
 	PostgresQueryFunction query_func;
 	loader.AddFunction(query_func);
 
-	PostgresLookupFunction lookup_func;
-	loader.AddFunction(lookup_func);
-
 	PostgresExecuteFunction execute_func;
 	loader.AddFunction(execute_func);
 

@@ -13,7 +13,6 @@ avro_metadata
 check_peg_parser
 clickhouse_clear_cache
 clickhouse_execute
-clickhouse_lookup
 clickhouse_query
 clickhouse_scan
 clickhouse_scan_pushdown
@@ -101,7 +100,6 @@ pg_timezone_names
 postgres_attach
 postgres_configure_pool
 postgres_execute
-postgres_lookup
 postgres_query
 postgres_scan
 postgres_scan_pushdown

@@ -12,7 +12,6 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/parser/parsed_data/create_table_function_info.hpp"
 
-#include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/pg/catalog/builtin_types.hpp"
 
@@ -30,19 +29,6 @@ namespace duckdb {
 static constexpr uint32_t POSTGRES_TID_MAX = 4294967295;
 
 struct PostgresGlobalState;
-
-struct PostgresLookupState {
-	std::unique_ptr<PostgresRowDecoder> decoder;
-	std::unique_ptr<PostgresPadding> padding;
-	std::vector<idx_t> selected;
-	std::unique_ptr<PostgresResult> result;
-	idx_t row = 0;
-	std::unique_ptr<PostgresKeyArrays> keys;
-	//! Keys in the in-flight request; dedups result ordinals so a duplicate
-	//! remote row cannot claim a second survivor slot.
-	idx_t key_count = 0;
-	std::vector<bool> seen;
-};
 
 struct PostgresLocalState : public LocalTableFunctionState {
 	bool done = false;
@@ -82,9 +68,6 @@ struct PostgresGlobalState : public GlobalTableFunctionState {
 	idx_t MaxThreads() const override {
 		return max_threads;
 	}
-
-	PostgresPoolConnection lookup_pool_connection;
-	PostgresLookupState lookup;
 
 private:
 	PostgresConnection connection;
@@ -350,19 +333,6 @@ static std::unique_ptr<GlobalTableFunctionState> PostgresInitGlobalState(ClientC
 		result->collection->InitializeScan(result->scan_state);
 		return std::move(result);
 	}
-	if (bind_data.lookup) {
-		if (pg_catalog) {
-			{
-				auto oauth_token_holder = SetThreadLocalOAuthTokenFromSessionOption(context);
-				result->lookup_pool_connection = pg_catalog->GetConnectionPool().ForceAcquire();
-			}
-			result->SetConnection(result->lookup_pool_connection.GetConnection().GetConnection());
-		} else {
-			result->SetConnection(PostgresConnection::Open(bind_data.dsn, bind_data.attach_path));
-		}
-		return std::move(result);
-	}
-
 	if (pg_catalog) {
 		auto &transaction = Transaction::Get(context, *pg_catalog).Cast<PostgresTransaction>();
 		auto &con =
@@ -540,100 +510,6 @@ void PostgresLocalState::ScanChunk(ClientContext &context, const PostgresBindDat
 			return;
 		}
 	}
-}
-
-static OperatorResultType PostgresLookupRows(ClientContext &context, const PostgresBindData &bind_data,
-                                             irs::pg::Connection &conn, PostgresLookupState &state, DataChunk &keys,
-                                             std::span<idx_t> survivors, DataChunk &output) {
-	// A live result means this call continues draining the request the
-	// previous call started (duckdb re-invokes with the same input chunk after
-	// HAVE_MORE_OUTPUT); otherwise the keys begin a new remote request.
-	if (!state.result) {
-		const idx_t key_count = keys.ColumnCount();
-		if (key_count != bind_data.lookup_param_types.size()) {
-			throw BinderException("postgres_lookup expected %llu key columns, got %llu",
-			                      bind_data.lookup_param_types.size(), key_count);
-		}
-		if (!state.keys) {
-			std::vector<Oid> elements;
-			elements.reserve(key_count);
-			for (const auto type : bind_data.lookup_param_types) {
-				const auto *array = irs::pg::FindBaseType(type);
-				elements.push_back(array ? static_cast<Oid>(array->elem) : 0);
-			}
-			state.keys = std::make_unique<PostgresKeyArrays>(context, keys.GetTypes(), elements);
-		}
-		const auto params = state.keys->Encode(keys);
-		auto start = std::chrono::steady_clock::now();
-		state.result = std::make_unique<PostgresResult>();
-		const bool executed = conn.Execute(bind_data.sql, params.Bind(), 1, state.result->result);
-		PostgresConnection::LogQuery(context, bind_data.sql, start);
-		if (!executed || !state.result->result.HasRows()) {
-			state.result.reset();
-			throw IOException("Failed to execute lookup statement \"%s\": %s", bind_data.sql, conn.ErrorText());
-		}
-		state.row = 0;
-		state.key_count = keys.size();
-		state.seen.assign(keys.size(), false);
-	}
-	auto &res = state.result->result;
-	const auto total = static_cast<idx_t>(res.Rows());
-	const auto nfields = res.Columns();
-	// Result column 0 is the 1-based ordinal of the requested key: consumed per
-	// row (it feeds pk_survivors), never emitted, so the output carries result
-	// columns [1, nfields).
-	if (nfields - 1 != output.ColumnCount()) {
-		throw BinderException("postgres_lookup returned %llu columns, output expects %llu", nfields - 1,
-		                      output.ColumnCount());
-	}
-	if (!state.decoder) {
-		state.decoder = std::make_unique<PostgresRowDecoder>(
-		    context, std::vector<LogicalType>(bind_data.types.begin() + 1, bind_data.types.begin() + nfields),
-		    irs::pg::VarFormat::Binary, bind_data.type_config);
-		std::vector<const PostgresType *> types;
-		types.reserve(nfields - 1);
-		for (idx_t c = 1; c < nfields; c++) {
-			types.push_back(c < bind_data.postgres_types.size() ? &bind_data.postgres_types[c] : nullptr);
-		}
-		state.padding = std::make_unique<PostgresPadding>(std::move(types));
-	}
-	const idx_t at = output.size();
-	idx_t dst = at;
-	state.selected.clear();
-	while (state.row < total && dst < STANDARD_VECTOR_SIZE) {
-		const auto row = state.row++;
-		if (res.IsNull(row, 0)) {
-			continue;
-		}
-		const auto ordinal = res.Value(row, 0);
-		if (ordinal.size() != sizeof(uint64_t)) {
-			throw BinderException("postgres_lookup expects a bigint first result column");
-		}
-		const auto ord = static_cast<int64_t>(absl::big_endian::Load64(ordinal.data()));
-		if (ord < 1 || static_cast<idx_t>(ord) > state.key_count || state.seen[ord - 1]) {
-			continue;
-		}
-		state.seen[ord - 1] = true;
-		survivors[dst] = static_cast<idx_t>(ord) - 1;
-		state.selected.push_back(row);
-		dst++;
-	}
-	state.decoder->Decode(
-	    res, 1, state.selected.size(), [&](idx_t i) { return state.selected[i]; }, output, at);
-	state.padding->Trim(output, at, dst);
-	output.SetCardinalityUnsafe(dst);
-	if (state.row < total) {
-		return OperatorResultType::HAVE_MORE_OUTPUT;
-	}
-	state.result.reset();
-	return OperatorResultType::NEED_MORE_INPUT;
-}
-
-OperatorResultType PostgresLookupScan(ExecutionContext &context, TableFunctionInput &data, DataChunk &keys,
-                                      DataChunk &output) {
-	auto &gstate = data.global_state->Cast<PostgresGlobalState>();
-	return PostgresLookupRows(context.client, data.bind_data->Cast<PostgresBindData>(),
-	                          gstate.GetConnection().GetConn(), gstate.lookup, keys, data.pk_survivors, output);
 }
 
 struct PostgresTableLookupGlobalState : public GlobalTableFunctionState {

@@ -25,7 +25,6 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 #include "connector/column_id.h"
-#include "connector/index_source_external_lookup.h"
 #include "connector/index_source_native.h"
 #include "connector/scan/scan_bind.h"
 #include "connector/view_fast_path.h"
@@ -60,11 +59,6 @@ std::unique_ptr<irs::IndexSource> MakeIndexSource(
     // view index, which has no pin to carry.
     if (manifest) {
       fp.pinned_iceberg_snapshot_id = manifest->version;
-    }
-    if (fp.catalog_ref && IsExternalPK(fp.pk_spec)) {
-      return std::make_unique<ExternalLookupIndexSource>(
-        context, std::move(fp), projected_columns, projected_types,
-        bind_column_ids);
     }
     return std::make_unique<NativeIndexSource>(
       context, std::move(fp), nullptr, manifest, projected_columns,

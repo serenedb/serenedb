@@ -416,7 +416,14 @@ std::optional<ViewFastPath> ResolveViewFastPath(
   binder->SetBodySearchPath(view_catalog, view.GetQualifiedName().Schema(),
                             as_owner);
   if (body->source.type == duckdb::TableReferenceType::BASE_TABLE) {
-    return ResolveTableSource(*binder, std::move(*body), key_columns);
+    auto out = ResolveTableSource(*binder, std::move(*body), key_columns);
+    if (out && IsExternalPK(out->pk_spec) && out->projection_columns.empty() &&
+        view.aliases.empty()) {
+      absl::c_transform(
+        view.names, std::back_inserter(out->projection_columns),
+        [](const auto& name) { return name.GetIdentifierName(); });
+    }
+    return out;
   }
   if (body->source.type == duckdb::TableReferenceType::TABLE_FUNCTION) {
     return ResolveFunctionSource(*binder, std::move(*body));

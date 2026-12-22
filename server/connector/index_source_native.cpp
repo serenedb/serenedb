@@ -51,6 +51,8 @@ NativeIndexSource::NativeIndexSource(
   if (table) {
     BindTable(context, *table, projected_columns, projected_types,
               bind_column_ids);
+  } else if (IsExternalPK(_fast_path.pk_spec)) {
+    BindExternal(context, projected_columns, projected_types, bind_column_ids);
   } else {
     BindFiles(context, file_manifest, projected_columns, projected_types,
               bind_column_ids);
@@ -65,6 +67,7 @@ NativeIndexSource::NativeIndexSource(
                                       _source->GetColumnIds(), {},
                                       _pushed_filters.get());
   init.bound_role = _source->bound_role;
+  init.lookup_key = std::move(_lookup_key);
   if (_lookup.init_global) {
     _global = _lookup.init_global(context, init);
   }
@@ -78,9 +81,6 @@ NativeIndexSource::NativeIndexSource(
                                 duckdb::LogicalType::UBIGINT,
                                 duckdb::LogicalType::BIGINT,
                               });
-  } else {
-    _keys.InitializeEmpty(
-      std::vector<duckdb::LogicalType>{duckdb::LogicalType::ROW_TYPE});
   }
   if (HasDerivedColumns()) {
     std::vector<duckdb::LogicalType> types;
@@ -138,6 +138,36 @@ void NativeIndexSource::BindTable(
       SDB_ASSERT(it->second < columns.LogicalColumnCount());
       return add_column(duckdb::LogicalIndex(it->second));
     });
+}
+
+void NativeIndexSource::BindExternal(
+  duckdb::ClientContext& context,
+  std::span<const duckdb::idx_t> projected_columns,
+  std::span<const duckdb::LogicalType> projected_types,
+  std::span<const ColumnId> bind_column_ids) {
+  _source = BindFastPathSource(context, _fast_path);
+  const SourceColumns by_name{_source->names,
+                              &duckdb::Identifier::GetIdentifierName};
+  if (_fast_path.pk_spec == PkSpec::ExternalPostgresCtid) {
+    _lookup_key.push_back(duckdb::COLUMN_IDENTIFIER_ROW_ID);
+  } else {
+    absl::c_transform(
+      _fast_path.key_columns, std::back_inserter(_lookup_key),
+      [&](const ExternalKeyColumn& key) { return by_name(key.name); });
+  }
+  auto& column_ids = _source->GetMutableColumnIds();
+  InitProjection(context, projected_columns, projected_types, bind_column_ids,
+                 by_name, [&](duckdb::idx_t column) {
+                   if (column >= _source->names.size()) {
+                     THROW_SQL_ERROR(
+                       ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                       ERR_MSG("the source of the indexed view has fewer "
+                               "columns than the view"));
+                   }
+                   _lookup_columns.push_back(column_ids.size());
+                   column_ids.emplace_back(column);
+                   return _source->returned_types[column];
+                 });
 }
 
 void NativeIndexSource::BindFiles(
@@ -390,6 +420,18 @@ void NativeIndexSource::FillDerivedColumns(duckdb::ClientContext& context,
   }
 }
 
+void NativeIndexSource::BorrowKeys(duckdb::Vector& pk, duckdb::idx_t count) {
+  const auto columns =
+    _fast_path.pk_spec == PkSpec::ExternalColumnKey
+      ? std::span<duckdb::Vector>{duckdb::StructVector::GetEntries(pk)}
+      : std::span{&pk, 1};
+  _keys.data.clear();
+  for (const auto& column : columns) {
+    _keys.data.emplace_back(duckdb::Vector::Ref(column));
+  }
+  _keys.SetChildCardinality(count);
+}
+
 duckdb::idx_t NativeIndexSource::Materialize(duckdb::ClientContext& context,
                                              duckdb::Vector& pk,
                                              duckdb::idx_t count,
@@ -421,8 +463,7 @@ duckdb::idx_t NativeIndexSource::Materialize(duckdb::ClientContext& context,
     }
     _keys.SetChildCardinality(keys);
   } else {
-    _keys.data[0].Reference(pk);
-    _keys.SetChildCardinality(count);
+    BorrowKeys(pk, count);
   }
 
   auto& target = HasDerivedColumns() ? _lookup_target : _tf_target;

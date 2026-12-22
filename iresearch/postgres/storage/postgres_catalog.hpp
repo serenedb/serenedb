@@ -129,11 +129,6 @@ public:
 
 	void ClearCache();
 
-	//! Cached postgres_query DESCRIBE results, keyed by the describe SQL
-	//! (the statement itself for parameterized queries, whose text is
-	//! constant; the schema_query otherwise). A per-batch caller skips the
-	//! per-bind PQprepare/PQdescribePrepared round trips; cleared with
-	//! ClearCache.
 	struct DescribeCacheEntry {
 		std::vector<Identifier> names;
 		std::vector<LogicalType> types;

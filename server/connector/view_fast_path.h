@@ -134,7 +134,7 @@ struct ViewFastPath {
   bool is_glob = false;
   // 0 = not pinned. Set at query time from the index's commit payload.
   int64_t pinned_iceberg_snapshot_id = 0;
-  PkSpec pk_spec;
+  PkSpec pk_spec = PkSpec::FileRowNumber;
   // ExternalColumnKey: the key columns in order (any types, count >= 1);
   // empty for ExternalPostgresCtid (keyed on the virtual duckdb rowid).
   std::vector<ExternalKeyColumn> key_columns;

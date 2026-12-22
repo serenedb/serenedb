@@ -53,11 +53,6 @@ struct ClickHouseGlobalState final : GlobalTableFunctionState {
   std::atomic<idx_t> next = 0;
   TableFilterSet local_filters;
   std::atomic<idx_t> rows = 0;
-  std::unique_ptr<ClickHouseArrowWriter> keys;
-  std::string structure;
-  DataChunk sent;
-  DataChunk found;
-  std::vector<bool> seen;
 
   idx_t MaxThreads() const final { return std::max<idx_t>(tasks.size(), 1); }
 };
@@ -65,6 +60,20 @@ struct ClickHouseGlobalState final : GlobalTableFunctionState {
 struct ClickHouseLocalState final : LocalTableFunctionState {
   std::unique_ptr<ClickHouseResult> result;
   PushedFilters filters;
+};
+
+struct ClickHouseLookupState final : GlobalTableFunctionState {
+  std::string sql;
+  std::vector<LogicalType> types{LogicalType::BIGINT};
+  std::vector<const ClickHouseType*> sources{nullptr};
+};
+
+struct ClickHouseLookupLocalState final : LocalTableFunctionState {
+  std::unique_ptr<ClickHouseArrowWriter> keys;
+  std::string structure;
+  DataChunk sent;
+  DataChunk found;
+  std::vector<bool> seen;
 };
 
 bool BinaryAsBlob(ClientContext& context) {
@@ -92,6 +101,11 @@ void Output(const ClickHouseColumns& columns, std::vector<LogicalType>& types,
   }
 }
 
+std::string TableName(const ClickHouseBindData& bind) {
+  return absl::StrCat(ClickHouseQuoteIdentifier(bind.database), ".",
+                      ClickHouseQuoteIdentifier(bind.table));
+}
+
 std::string ScanSql(const ClickHouseBindData& bind,
                     const std::vector<column_t>& column_ids,
                     std::string_view where) {
@@ -111,8 +125,7 @@ std::string ScanSql(const ClickHouseBindData& bind,
   if (bind.table.empty()) {
     absl::StrAppend(&sql, "(", bind.sql, ")");
   } else {
-    absl::StrAppend(&sql, ClickHouseQuoteIdentifier(bind.database), ".",
-                    ClickHouseQuoteIdentifier(bind.table));
+    absl::StrAppend(&sql, TableName(bind));
   }
   if (!where.empty()) {
     absl::StrAppend(&sql, " WHERE ", where);
@@ -309,6 +322,58 @@ void Scan(ClientContext& context, TableFunctionInput& data, DataChunk& output) {
   }
 }
 
+std::string LookupSql(const ClickHouseBindData& bind,
+                      std::span<const ColumnIndex> columns,
+                      std::span<const column_t> key) {
+  std::string fetched;
+  std::string selects;
+  for (const auto& column : columns) {
+    const auto id = column.GetPrimaryIndex();
+    absl::StrAppend(&fetched, ", t.",
+                    ClickHouseQuoteIdentifier(bind.columns.names[id]));
+    absl::StrAppend(&selects, ", ", bind.columns.selects[id]);
+  }
+  std::string key_columns;
+  std::string sent;
+  std::string condition;
+  for (size_t k = 0; k < key.size(); ++k) {
+    const auto column =
+      absl::StrCat("t.", ClickHouseQuoteIdentifier(bind.columns.names[key[k]]));
+    absl::StrAppend(&key_columns, k == 0 ? "" : ", ", column);
+    absl::StrAppend(&sent, k == 0 ? "k" : ", k", k);
+    absl::StrAppend(&condition, k == 0 ? "" : " AND ", column, " = e.k", k);
+  }
+  return absl::StrCat(
+    "SELECT __sdb_ord", selects, " FROM (SELECT toInt64(e.__sdb_ord) AS ",
+    "__sdb_ord", fetched, " FROM ", TableName(bind),
+    " AS t INNER JOIN (SELECT *, row_number() OVER () AS __sdb_ord FROM "
+    "`lookup`) AS e ON ",
+    condition, " WHERE (", key_columns, ") IN (SELECT ", sent,
+    " FROM `lookup`))");
+}
+
+std::unique_ptr<GlobalTableFunctionState> InitLookup(
+  ClientContext&, TableFunctionInitInput& input) {
+  const auto& bind = input.bind_data->Cast<ClickHouseBindData>();
+  auto state = std::make_unique<ClickHouseLookupState>();
+  const auto columns = input.OutputColumns();
+  state->sql = LookupSql(bind, columns, input.lookup_key);
+  irs::containers::ReserveMore(state->types, columns.size());
+  irs::containers::ReserveMore(state->sources, columns.size());
+  for (const auto& column : columns) {
+    const auto id = column.GetPrimaryIndex();
+    const auto& source = bind.columns.parsed[id];
+    state->types.push_back(bind.columns.types[id]);
+    state->sources.push_back(source ? &*source : nullptr);
+  }
+  return state;
+}
+
+std::unique_ptr<LocalTableFunctionState> InitLookupLocal(
+  ExecutionContext&, TableFunctionInitInput&, GlobalTableFunctionState*) {
+  return std::make_unique<ClickHouseLookupLocalState>();
+}
+
 std::string Multipart(std::string_view boundary, bool head) {
   return head ? absl::StrCat("--", boundary,
                              "\r\nContent-Disposition: form-data; "
@@ -321,7 +386,8 @@ OperatorResultType Lookup(ExecutionContext& context, TableFunctionInput& data,
                           DataChunk& keys, DataChunk& output) {
   auto& client = context.client;
   const auto& bind = data.bind_data->Cast<ClickHouseBindData>();
-  auto& state = data.global_state->Cast<ClickHouseGlobalState>();
+  const auto& lookup = data.global_state->Cast<ClickHouseLookupState>();
+  auto& state = data.local_state->Cast<ClickHouseLookupLocalState>();
   const auto count = keys.size();
   if (!state.keys) {
     std::vector<LogicalType> sent;
@@ -351,8 +417,8 @@ OperatorResultType Lookup(ExecutionContext& context, TableFunctionInput& data,
   const auto tail = Multipart(boundary, false);
   ClickHouseRequest request{
     .op = "running a lookup",
-    .sql = state.sql,
-    .params = absl::StrCat("&query=", StringUtil::URLEncode(state.sql),
+    .sql = lookup.sql,
+    .params = absl::StrCat("&query=", StringUtil::URLEncode(lookup.sql),
                            "&lookup_format=ArrowStream&lookup_structure=",
                            StringUtil::URLEncode(state.structure)),
     .content_type = "",
@@ -368,10 +434,10 @@ OperatorResultType Lookup(ExecutionContext& context, TableFunctionInput& data,
   const auto content_type =
     absl::StrCat("multipart/form-data; boundary=", boundary);
   request.content_type = content_type;
-  ClickHouseResult result{client, bind.params, request, &state.types,
-                          state.sources};
+  ClickHouseResult result{client, bind.params, request, &lookup.types,
+                          lookup.sources};
   if (state.found.ColumnCount() == 0) {
-    state.found.Initialize(client, state.types);
+    state.found.Initialize(client, lookup.types);
   }
   state.seen.assign(count, false);
   SelectionVector selection{STANDARD_VECTOR_SIZE};
@@ -444,13 +510,7 @@ std::unique_ptr<FunctionData> BindQuery(ClientContext& context,
     bind->params = ClickHouseConnectionParams::Parse(target);
   }
   bind->sql = TrimStatement(input.inputs[1].GetValue<std::string>());
-  std::string_view schema_sql = bind->sql;
-  const auto schema_query = input.named_parameters.find("schema_query");
-  if (schema_query != input.named_parameters.end() &&
-      !schema_query->second.IsNull()) {
-    schema_sql = StringValue::Get(schema_query->second);
-  }
-  const auto describe = absl::StrCat("DESCRIBE (", schema_sql, ")");
+  const auto describe = absl::StrCat("DESCRIBE (", bind->sql, ")");
   if (!catalog) {
     DescribeClickHouse(context, bind->params, describe, bind->columns);
   } else {
@@ -465,9 +525,12 @@ std::unique_ptr<FunctionData> BindQuery(ClientContext& context,
   return bind;
 }
 
-std::unique_ptr<GlobalTableFunctionState> InitLookup(
-  ClientContext& context, TableFunctionInitInput& input) {
-  return InitState(context, input, false);
+TableFunction GetLookupFunction(ClientContext&, const LogicalGet&) {
+  TableFunction lookup;
+  lookup.init_global = InitLookup;
+  lookup.init_local = InitLookupLocal;
+  lookup.in_out_function = Lookup;
+  return lookup;
 }
 
 BindInfo ScanBindInfo(const optional_ptr<FunctionData> bind_data) {
@@ -543,16 +606,6 @@ void SetScanCallbacks(TableFunction& function) {
   function.table_scan_progress = ScanProgress;
   function.to_string = ScanToString;
   function.projection_pushdown = true;
-}
-
-FunctionSignature QuerySignature() {
-  FunctionSignature signature;
-  signature.AddParameter("database", LogicalType::VARCHAR)
-    .AddParameter("sql", LogicalType::VARCHAR)
-    .WithTypedKwargs("options", [](TypedKwargs& options) {
-      options.Add("schema_query", LogicalType::VARCHAR);
-    });
-  return signature;
 }
 
 struct ExecuteData final : TableFunctionData {
@@ -687,27 +740,23 @@ TableFunction ClickHouseScanFunction(bool filter_pushdown) {
         }};
   SetScanCallbacks(function);
   function.filter_pushdown = filter_pushdown;
+  function.get_lookup_function = GetLookupFunction;
   return function;
 }
 
 TableFunction ClickHouseQueryFunction() {
   TableFunction function{
-    Identifier{"clickhouse_query"}, QuerySignature(), Scan, BindQuery,
-    [](ClientContext& context, TableFunctionInitInput& input) {
+    Identifier{"clickhouse_query"},
+    FunctionSignature()
+      .AddParameter("database", LogicalType::VARCHAR)
+      .AddParameter("sql", LogicalType::VARCHAR),
+    Scan, BindQuery, [](ClientContext& context, TableFunctionInitInput& input) {
       return InitScan(context, input, false);
     }};
   SetScanCallbacks(function);
   function.get_bind_info = nullptr;
   function.cardinality = nullptr;
   function.table_scan_progress = nullptr;
-  return function;
-}
-
-TableFunction ClickHouseLookupFunction() {
-  TableFunction function{Identifier{"clickhouse_lookup"}, QuerySignature(),
-                         nullptr, BindQuery, InitLookup};
-  function.in_out_function = Lookup;
-  function.required_capability = RoleCapability::Superuser;
   return function;
 }
 

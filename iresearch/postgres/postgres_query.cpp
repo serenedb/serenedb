@@ -3,7 +3,6 @@
 #include "iresearch/main/client_context.hpp"
 
 #include <absl/strings/ascii.h>
-#include <absl/strings/str_cat.h>
 
 #include "iresearch/parser/parsed_data/create_table_function_info.hpp"
 #include "iresearch/postgres/postgres_parameters.hpp"
@@ -11,7 +10,6 @@
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
-#include "iresearch/postgres/storage/postgres_table_entry.hpp"
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
 
 namespace duckdb {
@@ -57,48 +55,8 @@ static std::unique_ptr<FunctionData> BindDML(ClientContext &context, TableFuncti
 	return std::move(result);
 }
 
-static void TypeColumnsFromTable(ClientContext &context, const Identifier &catalog, TableFunctionBindInput &input,
-                                 std::vector<LogicalType> &return_types, PostgresBindData &bind_data) {
-	auto schema = input.named_parameters.find("schema");
-	auto table = input.named_parameters.find("table");
-	if (schema == input.named_parameters.end() || table == input.named_parameters.end()) {
-		return;
-	}
-	bind_data.table_name = table->second.GetValue<std::string>();
-	auto attached =
-	    PostgresTableEntry::Lookup(context, QualifiedName(catalog, Identifier(schema->second.GetValue<std::string>()),
-	                                                      Identifier(bind_data.table_name)));
-	auto &entry = attached.Get<PostgresTableEntry>();
-	for (idx_t c = 0; c < bind_data.names.size(); c++) {
-		Identifier name(bind_data.names[c]);
-		const auto index = entry.GetColumnIndex(name, true);
-		if (!index.IsValid()) {
-			continue;
-		}
-		return_types[c] = entry.GetColumn(index).GetType();
-		bind_data.types[c] = return_types[c];
-		bind_data.postgres_types[c] = entry.postgres_types[index.index];
-	}
-}
-
-static void CastLookupColumnsToVarchar(PostgresBindData &bind_data) {
-	std::string columns;
-	std::string projection;
-	for (idx_t c = 0; c < bind_data.types.size(); c++) {
-		const std::string_view prefix = c == 0 ? "c" : ", c";
-		absl::StrAppend(&columns, prefix, c);
-		absl::StrAppend(&projection, prefix, c,
-		                PostgresUtils::VarcharCast(bind_data.types[c], bind_data.postgres_types[c], bind_data.table_name,
-		                                           bind_data.names[c]));
-	}
-	if (projection != columns) {
-		bind_data.sql = absl::StrCat("SELECT ", projection, " FROM (", bind_data.sql, ") AS t(", columns, ")");
-	}
-}
-
-static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context, TableFunctionBindInput &input,
-                                                    std::vector<LogicalType> &return_types, std::vector<Identifier> &names,
-                                                    bool lookup) {
+static std::unique_ptr<FunctionData> PGQueryBind(ClientContext &context, TableFunctionBindInput &input,
+                                            std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	if (input.inputs[0].IsNull() || input.inputs[1].IsNull()) {
 		throw BinderException("Parameters to postgres_query cannot be NULL");
 	}
@@ -138,29 +96,6 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 		}
 		param_values = StructValue::GetChildren(struct_val);
 	}
-	if (lookup && !param_values.empty()) {
-		throw BinderException("postgres_lookup supplies parameters per call; params := cannot be used");
-	}
-
-	// schema_query: an optional cheaper query with the SAME result schema, used
-	// only for the prepare/describe round trips. A caller re-issuing a
-	// large-literal query per batch (e.g. the external-lookup index source)
-	// passes a tiny constant variant whose describe result caches in the
-	// catalog, so repeated binds cost no round trip at all. Ignored when
-	// `params` are given: parameter-count validation needs the real statement.
-	std::string schema_query;
-	auto schema_it = input.named_parameters.find("schema_query");
-	const bool has_schema_query =
-	    !lookup && param_values.empty() && schema_it != input.named_parameters.end() && !schema_it->second.IsNull();
-	if (has_schema_query) {
-		schema_query = schema_it->second.GetValue<std::string>();
-		absl::StripTrailingAsciiWhitespace(&schema_query);
-		while (!schema_query.empty() && schema_query.back() == ';') {
-			schema_query.pop_back();
-			absl::StripTrailingAsciiWhitespace(&schema_query);
-		}
-	}
-	const std::string &schema_sql = has_schema_query ? schema_query : sql;
 
 	auto &con = use_transaction ? transaction.GetConnection() : transaction.GetConnectionWithoutTransaction();
 
@@ -174,13 +109,9 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 	auto result = std::make_unique<PostgresBindData>(context);
 	auto type_config = PostgresTypeConfig::FromContext(context);
 	std::vector<Oid> param_types;
-	// Parameterized statements have constant text, so the statement itself is
-	// the describe-cache key (param types included); plain statements key on
-	// the schema_query.
-	const std::string &cache_key = (param_values.empty() && !lookup) ? schema_sql : sql;
 	PostgresCatalog::DescribeCacheEntry cached;
-	if (pg_catalog.TryGetDescribe(cache_key, cached)) {
-		if (!lookup && cached.param_types.size() != param_values.size()) {
+	if (pg_catalog.TryGetDescribe(sql, cached)) {
+		if (cached.param_types.size() != param_values.size()) {
 			throw BinderException("Incorrect number of parameters specified, expected: %zu, actual: %zu, query: \"%s\"",
 			                      cached.param_types.size(), param_values.size(), sql);
 		}
@@ -192,10 +123,10 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 		auto &conn = con.GetConn();
 		irs::pg::Result described;
 		auto start = std::chrono::steady_clock::now();
-		const bool prepared = conn.Describe(schema_sql, described);
-		PostgresConnection::LogQuery(context, schema_sql, start);
+		const bool prepared = conn.Describe(sql, described);
+		PostgresConnection::LogQuery(context, sql, start);
 		if (!prepared) {
-			throw BinderException("Failed to prepare query \"%s\": %s", schema_sql, conn.ErrorText());
+			throw BinderException("Failed to prepare query \"%s\": %s", sql, conn.ErrorText());
 		}
 		const auto fields = described.Fields();
 		const auto described_params = described.ParameterTypes();
@@ -229,13 +160,13 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 			return_types.emplace_back(converted_type);
 			names.emplace_back(field.name);
 		}
-		if (!lookup && nparams != param_values.size()) {
+		if (nparams != param_values.size()) {
 			throw BinderException("Incorrect number of parameters specified, expected: %llu, actual: %zu, query: \"%s\"",
 			                      nparams, param_values.size(), sql);
 		}
 		param_types.assign(described_params.begin(), described_params.end());
 		pg_catalog.StoreDescribe(
-		    cache_key, PostgresCatalog::DescribeCacheEntry {names, return_types, result->postgres_types, param_types});
+		    sql, PostgresCatalog::DescribeCacheEntry {names, return_types, result->postgres_types, param_types});
 	}
 
 	// set up the bind data
@@ -249,34 +180,17 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 	}
 	result->read_only = false;
 	result->sql = std::move(sql);
-	if (lookup) {
-		result->lookup = true;
-		result->lookup_param_types = std::move(param_types);
-		TypeColumnsFromTable(context, pg_catalog.GetName(), input, return_types, *result);
-		CastLookupColumnsToVarchar(*result);
-	} else {
-		result->params = PostgresParameters(context, std::move(param_types), std::move(param_values));
-	}
+	result->params = PostgresParameters(context, std::move(param_types), std::move(param_values));
 	result->use_transaction = use_transaction;
 	PostgresScanFunction::PrepareBind(pg_catalog.GetPostgresVersion(), context, *result, 0, pg_catalog);
 	return std::move(result);
 }
 
-static std::unique_ptr<FunctionData> PGQueryBind(ClientContext &context, TableFunctionBindInput &input,
-                                            std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
-	return PGQueryBindInternal(context, input, return_types, names, /*lookup=*/false);
-}
-
 static std::unique_ptr<FunctionData> PGExecuteBind(ClientContext &context, TableFunctionBindInput &input,
                                               std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
-	auto result = PGQueryBindInternal(context, input, return_types, names, /*lookup=*/false);
+	auto result = PGQueryBind(context, input, return_types, names);
 	result->Cast<PostgresBindData>().plain_query = true;
 	return result;
-}
-
-static std::unique_ptr<FunctionData> PGLookupBind(ClientContext &context, TableFunctionBindInput &input,
-                                             std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
-	return PGQueryBindInternal(context, input, return_types, names, /*lookup=*/true);
 }
 
 static FunctionSignature PostgresQuerySignature(bool suppress_dml_output) {
@@ -289,20 +203,6 @@ static FunctionSignature PostgresQuerySignature(bool suppress_dml_output) {
 			    options.Add("suppress_dml_output", LogicalType::BOOLEAN);
 		    }
 		    options.Add("prepare", LogicalType::BOOLEAN);
-		    options.Add("schema_query", LogicalType::VARCHAR);
-	    });
-	return signature;
-}
-
-static FunctionSignature PostgresLookupSignature() {
-	FunctionSignature signature;
-	signature.AddParameter("database", LogicalType::VARCHAR)
-	    .AddParameter("sql", LogicalType::VARCHAR)
-	    .WithTypedKwargs("options", [&](TypedKwargs &options) {
-		    options.Add("use_transaction", LogicalType::BOOLEAN)
-		        .Add("schema_query", LogicalType::VARCHAR)
-		        .Add("schema", LogicalType::VARCHAR)
-		        .Add("table", LogicalType::VARCHAR);
 	    });
 	return signature;
 }
@@ -329,12 +229,4 @@ PostgresExecuteFunction::PostgresExecuteFunction()
 	global_initialization = TableFunctionInitialization::INITIALIZE_ON_SCHEDULE;
 }
 
-PostgresLookupFunction::PostgresLookupFunction()
-    : TableFunction("postgres_lookup", PostgresLookupSignature(), nullptr, PGLookupBind) {
-	required_capability = RoleCapability::Superuser;
-	PostgresScanFunction scan_function;
-	init_global = scan_function.init_global;
-	in_out_function = PostgresLookupScan;
-	global_initialization = TableFunctionInitialization::INITIALIZE_ON_SCHEDULE;
-}
 } // namespace duckdb

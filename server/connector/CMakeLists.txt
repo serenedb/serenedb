@@ -47,7 +47,6 @@ target_sources(
         index_source_view.cpp
         iresearch_replacement_scan.cpp
         index_source_native.cpp
-        index_source_external_lookup.cpp
         view_fast_path.cpp
         view_index_bind.cpp
         duckdb_copy_filesystem.cpp

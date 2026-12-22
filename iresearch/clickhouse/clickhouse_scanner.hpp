@@ -71,7 +71,6 @@ ClickHouseTableStats ClickHouseStats(ClientContext& context,
 
 TableFunction ClickHouseScanFunction(bool filter_pushdown);
 TableFunction ClickHouseQueryFunction();
-TableFunction ClickHouseLookupFunction();
 TableFunction ClickHouseExecuteFunction();
 TableFunction ClickHouseClearCacheFunction();
 

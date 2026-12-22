@@ -78,6 +78,10 @@ class NativeIndexSource final : public ViewIndexSourceBase {
                  std::span<const duckdb::idx_t> projected_columns,
                  std::span<const duckdb::LogicalType> projected_types,
                  std::span<const ColumnId> bind_column_ids);
+  void BindExternal(duckdb::ClientContext& context,
+                    std::span<const duckdb::idx_t> projected_columns,
+                    std::span<const duckdb::LogicalType> projected_types,
+                    std::span<const ColumnId> bind_column_ids);
   void BindFiles(duckdb::ClientContext& context,
                  const search::FileManifest* file_manifest,
                  std::span<const duckdb::idx_t> projected_columns,
@@ -96,6 +100,7 @@ class NativeIndexSource final : public ViewIndexSourceBase {
   void SelectFileKeys(duckdb::ClientContext& context, duckdb::Vector& pk,
                       duckdb::idx_t count);
   void FillDerivedColumns(duckdb::ClientContext& context, duckdb::idx_t rows);
+  void BorrowKeys(duckdb::Vector& pk, duckdb::idx_t count);
 
   std::unique_ptr<duckdb::LogicalGet> _source;
   duckdb::TableFunction _lookup;
@@ -107,6 +112,7 @@ class NativeIndexSource final : public ViewIndexSourceBase {
   std::unique_ptr<duckdb::TableFilterSet> _pushed_filters;
   bool _by_file = false;
   bool _no_files = false;
+  std::vector<duckdb::column_t> _lookup_key;
   std::vector<duckdb::idx_t> _lookup_columns;
   std::vector<FileConstant> _file_constants;
   std::optional<RowNumber> _row_number;

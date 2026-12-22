@@ -35,7 +35,6 @@ void RegisterClickhouseScanner(BuiltinFunctions& loader) {
   loader.AddFunction(ClickHouseScanFunction(false));
   loader.AddFunction(ClickHouseScanFunction(true));
   loader.AddFunction(ClickHouseQueryFunction());
-  loader.AddFunction(ClickHouseLookupFunction());
   loader.AddFunction(ClickHouseExecuteFunction());
   loader.AddFunction(ClickHouseClearCacheFunction());
   loader.AddSecretType(ClickHouseSecretType());

@@ -182,7 +182,7 @@ SortedPiece RowUnit::Sort(bool streams) {
   piece.width = _format.Width();
   piece.ranges = _keys.Ranges();
   if (holds_words) {
-    piece.words = _keys.StartWords(order);
+    piece.words = _keys.StartWords(order, streams);
     piece.fields = _format.StartFields(piece.ranges);
   }
   _keys.Clear();

@@ -30,8 +30,10 @@
 
 namespace irs {
 
-inline void StreamCopy(uint8_t* to, const uint8_t* from, size_t bytes) {
+inline void StreamCopy(void* target, const void* source, size_t bytes) {
   using Block = uint8_t __attribute__((vector_size(32)));
+  auto* to = static_cast<uint8_t*>(target);
+  const auto* from = static_cast<const uint8_t*>(source);
   const size_t before =
     std::min(bytes, -reinterpret_cast<uintptr_t>(to) % ABSL_CACHELINE_SIZE);
   std::memcpy(to, from, before);

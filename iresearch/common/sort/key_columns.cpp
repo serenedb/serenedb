@@ -32,6 +32,7 @@
 #include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/stream_copy.hpp"
 
 namespace irs {
 namespace {
@@ -414,7 +415,8 @@ std::vector<KeyRange> KeyColumns::Ranges() {
   return ranges;
 }
 
-std::unique_ptr<uint64_t[]> KeyColumns::StartWords(const uint32_t* order) {
+std::unique_ptr<uint64_t[]> KeyColumns::StartWords(const uint32_t* order,
+                                                   bool streams) {
   const auto parts = KeyParts();
   const ordering::KeyPlan<KeyArrays> plan{KeyArrays{}, parts};
   const auto keys = plan.SortKeys();
@@ -432,8 +434,18 @@ std::unique_ptr<uint64_t[]> KeyColumns::StartWords(const uint32_t* order) {
     }
   }
   auto sorted = std::make_unique_for_overwrite<uint64_t[]>(_rows);
-  for (size_t i = 0; i < _rows; ++i) {
-    sorted[i] = words[order[i]];
+  std::array<uint64_t, kAtOnce> chunk;
+  for (size_t begin = 0; begin < _rows; begin += kAtOnce) {
+    const size_t count = std::min(_rows - begin, kAtOnce);
+    for (size_t i = 0; i < count; ++i) {
+      chunk[i] = words[order[begin + i]];
+    }
+    const size_t bytes = count * sizeof(uint64_t);
+    if (streams) {
+      StreamCopy(sorted.get() + begin, chunk.data(), bytes);
+    } else {
+      std::memcpy(sorted.get() + begin, chunk.data(), bytes);
+    }
   }
   return sorted;
 }

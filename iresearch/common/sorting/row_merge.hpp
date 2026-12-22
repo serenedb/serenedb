@@ -47,8 +47,7 @@ using SpilledRuns = std::vector<SpilledRun>;
 
 std::vector<KeyRange> RangesOf(size_t keys, const SortedPieces& pieces,
                                const SpilledRuns& runs);
-size_t RoundRowsOf(const RowFormat& format, const SortedPieces& pieces,
-                   size_t inputs);
+size_t RoundRowsOf(const RowFormat& format, size_t inputs);
 
 struct RowRange {
   size_t begin = 0;
@@ -89,19 +88,6 @@ class RowMerge {
   };
 
   using Slices = std::vector<Slice>;
-
-  struct Search : Slice {
-    uint64_t low = 0;
-    uint64_t high = ~uint64_t{0};
-
-    size_t Middle() const { return begin + (end - begin) / 2; }
-    size_t Guess(uint64_t word) const;
-  };
-
-  struct GuideRow {
-    uint64_t word;
-    size_t row;
-  };
 
   struct Edge {
     Border border;
@@ -187,8 +173,6 @@ class RowMerge {
   template<typename Row, typename ItemOf>
   void LoadKeys(std::span<Row> rows, ItemOf item_of) const;
   bool HoldsWords(const SortedPiece& piece) const;
-  void KeepGuide(std::span<const Sample> samples);
-  Search SearchByGuide(size_t input, uint64_t word) const;
   void LoadHeldWords(const SortedPiece& piece, size_t at, size_t count,
                      Item* to) const;
   void LoadWords(Item* items, size_t count) const;
@@ -205,9 +189,7 @@ class RowMerge {
   std::vector<size_t> RowsBefore(const Border& border) const;
   std::vector<size_t> RowsBefore(const Border& border, const Slices& around,
                                  HeldPages& pages) const;
-  void LoadScattered(std::span<const Search> searches,
-                     std::span<const size_t> rows, Item* to) const;
-  void SearchPieces(const Border& border, std::vector<Search> open,
+  void SearchPieces(const Border& border, Slices open,
                     std::vector<size_t>& rows) const;
   size_t RowsBefore(size_t input, uint64_t rows, const SpilledPage& page,
                     const Border& border) const;
@@ -228,8 +210,6 @@ class RowMerge {
   std::optional<Edge> _first;
   std::optional<Edge> _last;
   std::vector<Border> _borders;
-  std::vector<GuideRow> _guide;
-  std::vector<size_t> _guide_ends;
   bool _holds_words;
   std::unique_ptr<SharedEdge[]> _edges;
 };

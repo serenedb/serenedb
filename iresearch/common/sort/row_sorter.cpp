@@ -38,7 +38,7 @@
 namespace irs {
 namespace {
 
-constexpr size_t kSharedCaches = size_t{1} << 25;
+constexpr size_t kSharedCaches = size_t{3} << 23;
 constexpr size_t kPagesPerThread = 256;
 constexpr size_t kPagesPerRun = 3;
 constexpr size_t kMostRuns = kPagesPerThread / kPagesPerRun;
@@ -67,7 +67,7 @@ RowSorter::RowSorter(duckdb::ClientContext& context, const RowFormat& format)
 size_t RowSorter::UnitBytes() const {
   constexpr size_t kLeast = size_t{1} << 16;
   constexpr size_t kLeastCached = size_t{1} << 20;
-  constexpr size_t kMostCached = size_t{1} << 21;
+  constexpr size_t kMostCached = size_t{1} << 22;
   constexpr size_t kMost = size_t{1} << 25;
   constexpr size_t kUnits = 512;
   const size_t cached =
@@ -90,7 +90,7 @@ size_t RowSorter::CollectingBytes() const {
 }
 
 size_t RowSorter::MergingBytes(size_t runs) const {
-  return 4 * RoundRowsOf(_format, _pieces, _pieces.size() + runs) *
+  return 4 * RoundRowsOf(_format, _pieces.size() + runs) *
            sizeof(ordering::WordRow) +
          runs * kPagesPerRun * PageBytes();
 }

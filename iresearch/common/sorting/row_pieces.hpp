@@ -55,12 +55,12 @@ class RowHeap {
 
 struct SortedPiece {
   duckdb::AllocatedData rows;
-  RowHeap texts;
   std::unique_ptr<uint64_t[]> words;
-  std::vector<ordering::KeyBits::Field> fields;
-  std::vector<KeyRange> ranges;
   size_t size = 0;
   size_t width = 0;
+  std::vector<ordering::KeyBits::Field> fields;
+  std::vector<KeyRange> ranges;
+  RowHeap texts;
 
   uint64_t Row(size_t at) const {
     return reinterpret_cast<uintptr_t>(rows.get()) + at * width;
@@ -83,17 +83,14 @@ struct SortedPiece {
         return field.ValueIn(packed[i]);
       };
     };
-    const auto rank_at = value_of(RowValues::kNullRank);
-    if (source.part == RowValues::kNullRank) {
-      use(rank_at);
-      return;
-    }
     const auto word_at = value_of(source.part);
-    if (!ranges[source.key].has_null) {
+    if (source.part == RowValues::kNullRank || !source.has_null ||
+        !ranges[source.key].has_null) {
       use(word_at);
       return;
     }
-    use([rank_at, word_at, valid = uint64_t{source.nulls_first},
+    use([rank_at = value_of(RowValues::kNullRank), word_at,
+         valid = uint64_t{source.nulls_first},
          null_word = source.null_word](size_t i) {
       return rank_at(i) == valid ? word_at(i) : null_word;
     });

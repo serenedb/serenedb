@@ -148,7 +148,6 @@ jobs:
       CONFIG: dev
       TEST_ARGS: ${{ needs.prepare.outputs.test_args }}
       BIGLAKE_TEST_ARGS: ${{ inputs.BIGLAKE && '--biglake --suite sqllogic --suite recovery --suite stress --stress-profile biglake-reindex-smoke' || '' }}
-      COVERAGE: true
       PR_SHA: ${{ inputs.PR_SHA }}
       PR_NUMBER: ${{ inputs.PR_NUMBER }}
     secrets: inherit
@@ -218,7 +217,7 @@ jobs:
     if: ${{ !cancelled() && needs.dev.outputs.remote == 'true' }}
     runs-on:
       - linux-amd64
-      - lan
+      - test-s3
     timeout-minutes: 60
     env:
       SDB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -242,7 +241,6 @@ jobs:
         with:
           ref: ${{ inputs.PR_SHA || github.sha }}
           fetch-depth: 1
-          submodules: true
           clean: false
 
       - name: Clean the checkout

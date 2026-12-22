@@ -30,6 +30,11 @@ namespace tests {
 namespace {
 
 constexpr size_t kMostScripted = 1024;
+#ifdef __APPLE__
+constexpr int kFault = SIGBUS;
+#else
+constexpr int kFault = SIGSEGV;
+#endif
 
 constinit std::array<std::atomic<ScriptedMapping*>, kMostScripted> gScripted{};
 struct sigaction gPrevious = {};
@@ -42,15 +47,15 @@ void OnFault(int /*signal*/, siginfo_t* info, void* /*context*/) {
       return;
     }
   }
-  ::sigaction(SIGSEGV, &gPrevious, nullptr);
+  ::sigaction(kFault, &gPrevious, nullptr);
 }
 
 void Install() {
   struct sigaction action = {};
   action.sa_sigaction = &OnFault;
   action.sa_flags = SA_SIGINFO;
-  ::sigemptyset(&action.sa_mask);
-  ::sigaction(SIGSEGV, &action, &gPrevious);
+  sigemptyset(&action.sa_mask);
+  ::sigaction(kFault, &action, &gPrevious);
 }
 
 }  // namespace

@@ -1,0 +1,36 @@
+statement error
+SET profiling_renderer_settings = {'deterministic': NULL};
+----
+db error: ERROR: Renderer setting "deterministic" must not be NULL
+
+
+statement error
+SET profiling_renderer_settings = {'thousand_separator': NULL};
+----
+db error: ERROR: Renderer setting "thousand_separator" must not be NULL
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+statement error
+SET profiling_renderer_settings = {'Deterministic': NULL};
+----
+db error: ERROR: Renderer setting "deterministic" must not be NULL
+
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+
+statement ok
+EXPLAIN (FORMAT compact) SELECT 1;
+
+
+statement ok
+RESET profiling_renderer_settings;
+
+
+statement ok
+RESET enable_profiling;

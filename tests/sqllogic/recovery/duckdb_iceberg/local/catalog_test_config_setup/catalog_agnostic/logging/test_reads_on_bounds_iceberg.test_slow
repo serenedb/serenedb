@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -25,8 +21,9 @@ set enable_logging=true
 statement ok
 SET TimeZone = 'UTC';
 
+# Keep Iceberg pruning decisions in memory so sdb_logs can count them.
 statement ok
-call enable_logging('Iceberg');
+call enable_logging('Iceberg', storage='memory');
 
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.test_filter_on_bounds;
@@ -49,16 +46,19 @@ insert into my_datalake.default_${__DATABASE__}.test_filter_on_bounds select ran
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_filter_on_bounds where col1 >= 50 and col1 < 100;
 ----
+count
 50
 
 # verify there are 5 files
 query
 select count(*) = 5 from (from iceberg_metadata('my_datalake.default_${__DATABASE__}.test_filter_on_bounds') select manifest_sequence_number, file_path group by all order by manifest_sequence_number);
 ----
-1
+?column?
+t
 
 # verify 4 have been filtered out.
 query
 select count(*) = 4 from sdb_logs() where type = 'Iceberg' and regexp_matches(message, '.*col1.*did not match filter.*');
 ----
-1
+?column?
+t

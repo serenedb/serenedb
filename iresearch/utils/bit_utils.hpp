@@ -108,8 +108,8 @@ inline constexpr size_t kHarleySealWords = 256;
 
 #ifdef __AVX2__
 inline bool HasRoaringAvx512() noexcept {
-  const auto& cpu = GetCpuFeatures();
-  return cpu.avx512_vbmi2 && cpu.avx512_vpopcntdq && cpu.avx512_bitalg;
+  return gCpuFeatures.avx512_vbmi2 && gCpuFeatures.avx512_vpopcntdq &&
+         gCpuFeatures.avx512_bitalg;
 }
 #endif
 
@@ -260,6 +260,25 @@ IRS_FORCE_INLINE uint32_t CompressStore(T* IRS_RESTRICT out,
   }
 #endif
   return static_cast<uint32_t>(std::popcount(mask));
+}
+
+IRS_FORCE_INLINE inline uint32_t CompressStore(uint8_t* IRS_RESTRICT out,
+                                               simd::U8x16 bytes,
+                                               uint32_t mask) noexcept {
+  SDB_ASSERT(mask < 65536);
+  const auto half = [&](uint32_t bits, uint8_t offset,
+                        uint8_t* to) IRS_FORCE_INLINE {
+    const auto positions =
+      simd::Load<simd::U8x8>(duckdb::SET_BIT_POSITIONS[bits].data()) + offset;
+    const auto kept = simd::Lookup16(
+      bytes, __builtin_shufflevector(positions, positions, 0, 1, 2, 3, 4, 5, 6,
+                                     7, 0, 1, 2, 3, 4, 5, 6, 7));
+    simd::Store(to,
+                __builtin_shufflevector(kept, kept, 0, 1, 2, 3, 4, 5, 6, 7));
+    return static_cast<uint32_t>(std::popcount(bits));
+  };
+  const uint32_t low = half(mask & 0xFF, 0, out);
+  return low + half(mask >> 8, 8, out + low);
 }
 
 #if defined(__aarch64__)

@@ -2081,6 +2081,7 @@ static int Main(int argc, char** argv) {
   }
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
+  sdb::bench::StopEngine();
   return 0;
 }
 

@@ -61,8 +61,6 @@ public:
 	}
 
 	idx_t BreakBegin(bool flips_partitions) const;
-	idx_t FirstKeyEnd() const;
-	idx_t LastKeyBegin() const;
 	bool IsPeer(const idx_t row) const {
 		return steps[row - 1] == 0;
 	}

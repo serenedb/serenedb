@@ -113,21 +113,4 @@ idx_t RowOrderCheck::BreakBegin(const bool flips_partitions) const {
 	return begin;
 }
 
-idx_t RowOrderCheck::FirstKeyEnd() const {
-	idx_t end = 1;
-	while (IsPeer(end)) {
-		++end;
-		D_ASSERT(end <= pairs);
-	}
-	return end;
-}
-
-idx_t RowOrderCheck::LastKeyBegin() const {
-	auto begin = pairs;
-	while (begin && IsPeer(begin)) {
-		--begin;
-	}
-	return begin;
-}
-
 } // namespace duckdb

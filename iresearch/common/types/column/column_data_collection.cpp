@@ -1229,21 +1229,6 @@ void ColumnDataCollection::Combine(ColumnDataCollection &other) {
 	Verify();
 }
 
-void ColumnDataCollection::Truncate(const idx_t row_count) {
-	while (count > row_count) {
-		auto &segment = *segments.back();
-		const auto chunk_rows = segment.chunk_data.back().count;
-		D_ASSERT(count - chunk_rows >= row_count);
-		segment.chunk_data.pop_back();
-		segment.count -= chunk_rows;
-		count -= chunk_rows;
-		if (segment.chunk_data.empty()) {
-			segments.pop_back();
-		}
-	}
-	finished_append = false;
-}
-
 void ColumnDataCollection::Swap(ColumnDataCollection &other) {
 	if (types != other.types) {
 		throw InternalException("Attempting to swap ColumnDataCollections with mismatching types");

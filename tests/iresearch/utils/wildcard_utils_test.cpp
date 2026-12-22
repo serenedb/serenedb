@@ -20,11 +20,15 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <iresearch/analysis/text/case/case.hpp>
 #include <iresearch/utils/regexp_acceptor.hpp>
+#include <iresearch/utils/utf8_utils.hpp>
 #include <iresearch/utils/wildcard_utils.hpp>
+#include <map>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "tests_shared.hpp"
 
@@ -1025,4 +1029,53 @@ TEST_F(WildcardUtilsTest, match_wildcard_truncated_utf8) {
     EXPECT_FALSE(Accepts(a, "\xF0\x9F"));
     EXPECT_FALSE(Accepts(a, "\xF0\x9F\x98\x81"));
   }
+}
+
+TEST_F(WildcardUtilsTest, like_regexp_ignores_case_as_lower_does) {
+  const auto lower = [](const std::string& text) {
+    irs::bstring out(irs::analysis::casing::CaseConvertUtf8Bound(text.size()),
+                     0);
+    out.resize(irs::analysis::casing::CaseConvertUtf8<true>(text, out.data()));
+    return out;
+  };
+  const auto upper = [](const std::string& text) {
+    irs::bstring out(irs::analysis::casing::CaseConvertUtf8Bound(text.size()),
+                     0);
+    out.resize(irs::analysis::casing::CaseConvertUtf8<false>(text, out.data()));
+    return out;
+  };
+  std::vector<std::string> letters;
+  std::map<irs::bstring, std::vector<std::string>> related;
+  for (uint32_t cp = 1; cp != 0x20000; ++cp) {
+    if (cp >= 0xD800 && cp < 0xE000) {
+      continue;
+    }
+    std::string letter;
+    irs::utf8_utils::FromUTF32({&cp, 1}, letter);
+    if (lower(letter) == B(letter) && upper(letter) == B(letter)) {
+      continue;
+    }
+    related[lower(letter)].push_back(letter);
+    related[upper(letter)].push_back(letter);
+    letters.push_back(std::move(letter));
+  }
+  ASSERT_FALSE(letters.empty());
+  for (const auto& letter : letters) {
+    const auto pattern = irs::LikeRegexp(letter, true);
+    const irs::RegexpAcceptor acceptor{B(pattern)};
+    for (const auto& key : {lower(letter), upper(letter)}) {
+      for (const auto& other : related[key]) {
+        ASSERT_EQ(lower(letter) == lower(other), Accepts(acceptor, other))
+          << pattern << " " << other;
+      }
+    }
+  }
+}
+
+TEST_F(WildcardUtilsTest, like_regexp) {
+  EXPECT_EQ("(?s)\\AData.*\\z", irs::LikeRegexp("Data%", false));
+  EXPECT_EQ("(?si)\\AData.*\\z", irs::LikeRegexp("Data%", true));
+  EXPECT_EQ("(?si)\\A(?-i:[iIİ])(?-i:[sS]).%\\.é\\z",
+            irs::LikeRegexp("Is_\\%.é", true));
+  EXPECT_EQ("(?s)\\A\xC3.*\\z", irs::LikeRegexp("\xC3%", false));
 }

@@ -362,6 +362,7 @@ query
 SELECT id FROM wdm_c_idx WHERE msg ILIKE 'istanbul%' ORDER BY id
 ----
 id
+3
 
 query
 EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE msg ILIKE 'istanbul%'
@@ -369,9 +370,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE msg ILIKE 'istanbul%'
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
   Index Filter:
-    Wildcard NGram {Field: msg(string); Pattern: (?si)\\Aistanbul.*\\z; Syntax: perl; Has Pos: false; Query: "And(Or(\\"\\\\xffISTA\\", \\"\\\\xffISTa\\", \\"\\\\xffIStA\\", \\"\\\\xffISta\\", \\"\\\\xffIsTA\\", \\"\\\\xffIsTa\\", \\"\\\\xffIstA\\", \\"\\\\xffIsta\\", \\"\\\\xffI\\\\xc5\\\\xbfTA\\", \\"\\\\xffI\\\\xc5\\\\xbfTa\\", \\"\\\\xffI\\\\xc5\\\\xbftA\\", \\"\\\\xffI\\\\xc5\\\\xbfta\\", \\"\\\\xffiSTA\\", \\"\\\\xffiSTa\\", \\"\\\\xffiStA\\", \\"\\\\xffiSta\\", \\"\\\\xffisTA\\", \\"\\\\xffisTa\\", \\"\\\\xffistA\\", \\"\\\\xffista\\", \\"\\\\xffi\\\\xc5\\\\xbfTA\\", \\"\\\\xffi\\\\xc5\\\\xbfTa\\", \\"\\\\xffi\\\\xc5\\\\xbftA\\", \\"\\\\xffi\\\\xc5\\\\xbfta\\"), Or(\\"TANB\\", \\"tANB\\", \\"TaNB\\", \\"taNB\\", \\"TAnB\\", \\"tAnB\\", \\"TanB\\", \\"tanB\\", \\"TANb\\", \\"tANb\\", \\"TaNb\\", \\"taNb\\", \\"TAnb\\", \\"tAnb\\", \\"Tanb\\", \\"tanb\\"), Or(\\"NBUL\\", \\"nBUL\\", \\"NbUL\\", \\"nbUL\\", \\"NBuL\\", \\"nBuL\\", \\"NbuL\\", \\"nbuL\\", \\"NBUl\\", \\"nBUl\\", \\"NbUl\\", \\"nbUl\\", \\"NBul\\", \\"nBul\\", \\"Nbul\\", \\"nbul\\"))"; Verify: false}
+    Wildcard NGram {Field: msg(string); Pattern: (?si)\\A(?-i:[iI\\xc4\\xb0])(?-i:[sS])tanbul.*\\z; Syntax: perl; Has Pos: false; Query: "And(Or(\\"\\\\xffISTA\\", \\"\\\\xffISTa\\", \\"\\\\xffIStA\\", \\"\\\\xffISta\\", \\"\\\\xffIsTA\\", \\"\\\\xffIsTa\\", \\"\\\\xffIstA\\", \\"\\\\xffIsta\\", \\"\\\\xffiSTA\\", \\"\\\\xffiSTa\\", \\"\\\\xffiStA\\", \\"\\\\xffiSta\\", \\"\\\\xffisTA\\", \\"\\\\xffisTa\\", \\"\\\\xffistA\\", \\"\\\\xffista\\", \\"\\\\xff\\\\xc4\\\\xb0STA\\", \\"\\\\xff\\\\xc4\\\\xb0STa\\", \\"\\\\xff\\\\xc4\\\\xb0StA\\", \\"\\\\xff\\\\xc4\\\\xb0Sta\\", \\"\\\\xff\\\\xc4\\\\xb0sTA\\", \\"\\\\xff\\\\xc4\\\\xb0sTa\\", \\"\\\\xff\\\\xc4\\\\xb0stA\\", \\"\\\\xff\\\\xc4\\\\xb0sta\\"), Or(\\"TANB\\", \\"tANB\\", \\"TaNB\\", \\"taNB\\", \\"TAnB\\", \\"tAnB\\", \\"TanB\\", \\"tanB\\", \\"TANb\\", \\"tANb\\", \\"TaNb\\", \\"taNb\\", \\"TAnb\\", \\"tAnb\\", \\"Tanb\\", \\"tanb\\"), Or(\\"NBUL\\", \\"nBUL\\", \\"NbUL\\", \\"nbUL\\", \\"NBuL\\", \\"nBuL\\", \\"NbuL\\", \\"nbuL\\", \\"NBUl\\", \\"nBUl\\", \\"NbUl\\", \\"nbUl\\", \\"NBul\\", \\"nBul\\", \\"Nbul\\", \\"nbul\\"))"; Verify: false}
   Table Filter:
-    Wildcard NGram {Field: msg(string); Pattern: (?si)\\Aistanbul.*\\z; Syntax: perl; Has Pos: false; Query: "And(Or(\\"\\\\xffISTA\\", \\"\\\\xffISTa\\", \\"\\\\xffIStA\\", \\"\\\\xffISta\\", \\"\\\\xffIsTA\\", \\"\\\\xffIsTa\\", \\"\\\\xffIstA\\", \\"\\\\xffIsta\\", \\"\\\\xffI\\\\xc5\\\\xbfTA\\", \\"\\\\xffI\\\\xc5\\\\xbfTa\\", \\"\\\\xffI\\\\xc5\\\\xbftA\\", \\"\\\\xffI\\\\xc5\\\\xbfta\\", \\"\\\\xffiSTA\\", \\"\\\\xffiSTa\\", \\"\\\\xffiStA\\", \\"\\\\xffiSta\\", \\"\\\\xffisTA\\", \\"\\\\xffisTa\\", \\"\\\\xffistA\\", \\"\\\\xffista\\", \\"\\\\xffi\\\\xc5\\\\xbfTA\\", \\"\\\\xffi\\\\xc5\\\\xbfTa\\", \\"\\\\xffi\\\\xc5\\\\xbftA\\", \\"\\\\xffi\\\\xc5\\\\xbfta\\"), Or(\\"TANB\\", \\"tANB\\", \\"TaNB\\", \\"taNB\\", \\"TAnB\\", \\"tAnB\\", \\"TanB\\", \\"tanB\\", \\"TANb\\", \\"tANb\\", \\"TaNb\\", \\"taNb\\", \\"TAnb\\", \\"tAnb\\", \\"Tanb\\", \\"tanb\\"), Or(\\"NBUL\\", \\"nBUL\\", \\"NbUL\\", \\"nbUL\\", \\"NBuL\\", \\"nBuL\\", \\"NbuL\\", \\"nbuL\\", \\"NBUl\\", \\"nBUl\\", \\"NbUl\\", \\"nbUl\\", \\"NBul\\", \\"nBul\\", \\"Nbul\\", \\"nbul\\"))"; Verify: table filter}
+    Wildcard NGram {Field: msg(string); Pattern: (?si)\\A(?-i:[iI\\xc4\\xb0])(?-i:[sS])tanbul.*\\z; Syntax: perl; Has Pos: false; Query: "And(Or(\\"\\\\xffISTA\\", \\"\\\\xffISTa\\", \\"\\\\xffIStA\\", \\"\\\\xffISta\\", \\"\\\\xffIsTA\\", \\"\\\\xffIsTa\\", \\"\\\\xffIstA\\", \\"\\\\xffIsta\\", \\"\\\\xffiSTA\\", \\"\\\\xffiSTa\\", \\"\\\\xffiStA\\", \\"\\\\xffiSta\\", \\"\\\\xffisTA\\", \\"\\\\xffisTa\\", \\"\\\\xffistA\\", \\"\\\\xffista\\", \\"\\\\xff\\\\xc4\\\\xb0STA\\", \\"\\\\xff\\\\xc4\\\\xb0STa\\", \\"\\\\xff\\\\xc4\\\\xb0StA\\", \\"\\\\xff\\\\xc4\\\\xb0Sta\\", \\"\\\\xff\\\\xc4\\\\xb0sTA\\", \\"\\\\xff\\\\xc4\\\\xb0sTa\\", \\"\\\\xff\\\\xc4\\\\xb0stA\\", \\"\\\\xff\\\\xc4\\\\xb0sta\\"), Or(\\"TANB\\", \\"tANB\\", \\"TaNB\\", \\"taNB\\", \\"TAnB\\", \\"tAnB\\", \\"TanB\\", \\"tanB\\", \\"TANb\\", \\"tANb\\", \\"TaNb\\", \\"taNb\\", \\"TAnb\\", \\"tAnb\\", \\"Tanb\\", \\"tanb\\"), Or(\\"NBUL\\", \\"nBUL\\", \\"NbUL\\", \\"nbUL\\", \\"NBuL\\", \\"nBuL\\", \\"NbuL\\", \\"nbuL\\", \\"NBUl\\", \\"nBUl\\", \\"NbUl\\", \\"nbUl\\", \\"NBul\\", \\"nBul\\", \\"Nbul\\", \\"nbul\\"))"; Verify: table filter}
 
 query
 SELECT id FROM wdm_c_idx WHERE msg NOT ILIKE '%data%' ORDER BY id
@@ -628,6 +629,7 @@ query
 SELECT id FROM wdm_c_kw_idx WHERE msg ILIKE 'istanbul%' ORDER BY id
 ----
 id
+3
 
 query
 EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE msg ILIKE 'istanbul%'
@@ -635,7 +637,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE msg ILIKE 'istanbul%'
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
   Index Filter:
-    Automaton {Field: msg(string); Pattern: (?si)\\Aistanbul.*\\z}
+    Automaton {Field: msg(string); Pattern: (?si)\\A(?-i:[iI\\xc4\\xb0])(?-i:[sS])tanbul.*\\z}
 
 query
 SELECT id FROM wdm_c_kw_idx WHERE msg NOT ILIKE '%data%' ORDER BY id

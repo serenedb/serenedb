@@ -22,12 +22,64 @@
 
 #include "wildcard_utils.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
+
+#include <span>
+#include <tuple>
 #include <utility>
 
 #include "iresearch/utils/regexp_utils.hpp"
+#include "iresearch/utils/utf8_character_utils.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
+#include "re2/regexp.h"
 
 namespace irs {
+namespace {
+
+constexpr auto kUppersByLower = [] {
+  auto table = utf8_utils::kSimpleLowerTable;
+  absl::c_sort(table, [](utf8_utils::CaseMap lhs, utf8_utils::CaseMap rhs) {
+    return std::tie(lhs.to, lhs.cp) < std::tie(rhs.to, rhs.cp);
+  });
+  return table;
+}();
+
+bool FoldsTo(std::span<const uint32_t> letters) {
+  const auto first = static_cast<re2::Rune>(letters.front());
+  size_t folded = 0;
+  auto rune = first;
+  do {
+    if (!absl::c_linear_search(letters, static_cast<uint32_t>(rune))) {
+      return false;
+    }
+    ++folded;
+    rune = re2::CycleFoldRune(rune);
+  } while (rune != first);
+  return folded == letters.size();
+}
+
+bool AppendLetters(uint32_t letter, std::string& regex) {
+  const auto lower = utf8_utils::CharToLowerSimple(letter);
+  absl::InlinedVector<uint32_t, 4> letters{lower};
+  const auto [begin, end] = absl::c_equal_range(
+    kUppersByLower, utf8_utils::CaseMap{.cp = 0, .to = lower},
+    [](utf8_utils::CaseMap lhs, utf8_utils::CaseMap rhs) {
+      return lhs.to < rhs.to;
+    });
+  for (const auto& mapping : std::span{begin, end}) {
+    letters.push_back(mapping.cp);
+  }
+  if (FoldsTo(letters)) {
+    return false;
+  }
+  regex += "(?-i:[";
+  utf8_utils::FromUTF32(letters, regex);
+  regex += "])";
+  return true;
+}
+
+}  // namespace
 
 WildcardType ComputeWildcardType(bytes_view pattern, bool bytes) noexcept {
   if (pattern.empty()) {
@@ -92,7 +144,12 @@ std::string LikeRegexp(std::string_view pattern, bool ignore_case) {
   regex.reserve(pattern.size() * 2 + 9);
   regex += ignore_case ? "(?si)\\A" : "(?s)\\A";
   bool escaped = false;
-  for (const auto c : pattern) {
+  const auto text = ViewCast<byte_type>(pattern);
+  const auto* it = text.data();
+  const auto* const end = it + text.size();
+  while (it != end) {
+    const auto* const begin = it;
+    const uint32_t c = ignore_case ? utf8_utils::ToChar32(it, end) : *it++;
     if (escaped) {
       escaped = false;
     } else if (c == WildcardMatch::kEscape) {
@@ -105,10 +162,13 @@ std::string LikeRegexp(std::string_view pattern, bool ignore_case) {
       regex += '.';
       continue;
     }
-    if (IsRegexpMeta(c)) {
+    if (ignore_case && AppendLetters(c, regex)) {
+      continue;
+    }
+    if (it - begin == 1 && IsRegexpMeta(*begin)) {
       regex += '\\';
     }
-    regex += c;
+    regex.append(begin, it);
   }
   regex += "\\z";
   return regex;

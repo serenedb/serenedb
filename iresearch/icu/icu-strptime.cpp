@@ -5,6 +5,8 @@
 
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/common/operator/multiply.hpp"
+#include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/time.hpp"
@@ -725,6 +727,12 @@ std::shared_ptr<const TimestampTzZone> TimestampTzZone::ForCalendar(const Calend
 	                                        std::shared_ptr<const Calendar>(calendar.Copy()));
 }
 
+std::shared_ptr<const TimestampTzZone> TimestampTzZone::WithoutTable(const Calendar &calendar) {
+	const bool gregorian = strcmp(calendar.GetType(), "gregorian") == 0;
+	return std::make_shared<TimestampTzZone>(nullptr, std::shared_ptr<const TimeZone>(calendar.GetTimeZone().Copy()),
+	                                        gregorian ? nullptr : std::shared_ptr<const Calendar>(calendar.Copy()));
+}
+
 std::shared_ptr<const TimestampTzZone> TimestampTzZone::ForContext(ClientContext &context) {
 	return ICUDateFunc::BindData(context).zone;
 }
@@ -750,6 +758,19 @@ int64_t TimestampTzZone::OffsetMicros(int64_t instant) const {
 	int32_t dst = 0;
 	time_zone->GetOffset(DateTrunc::FloorDiv(instant, Interval::MICROS_PER_MSEC), raw, dst);
 	return int64_t(raw + dst) * Interval::MICROS_PER_MSEC;
+}
+
+bool TimestampTzZone::TryResolveMidnight(int64_t local_day, int64_t &instant) const {
+	int32_t raw = 0;
+	int32_t dst = 0;
+	int64_t midnight = 0;
+	if (!TryMultiplyOperator::Operation(local_day, Interval::MICROS_PER_DAY, midnight)) {
+		return false;
+	}
+	time_zone->GetOffsetFromLocal(midnight / Interval::MICROS_PER_MSEC, LocalOption::FORMER, LocalOption::LATTER, raw,
+	                              dst);
+	return TrySubtractOperator::Operation(midnight, int64_t(raw + dst) * Interval::MICROS_PER_MSEC, instant) &&
+	       timestamp_tz_t(instant).IsFinite();
 }
 
 void RegisterICUStrptimeFunctions(BuiltinFunctions &loader) {

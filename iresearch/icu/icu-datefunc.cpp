@@ -76,6 +76,7 @@ const ICUDateFunc::CalendarCacheState::CacheEntry &ICUDateFunc::CalendarCacheSta
 		if (new_entry.tz) {
 			new_entry.calendar = base_calendar->Copy();
 			new_entry.calendar->SetTimeZone(new_entry.tz->Copy());
+			new_entry.zone = TimestampTzZone::WithoutTable(*new_entry.calendar);
 		}
 		entry = cache.emplace(std::move(tz_str), std::move(new_entry)).first;
 	}
@@ -89,6 +90,14 @@ Calendar *ICUDateFunc::CalendarCacheState::GetCalendar(const string_t &tz_id) {
 		throw NotImplementedException(entry.error);
 	}
 	return entry.calendar.get();
+}
+
+const TimestampTzZone *ICUDateFunc::CalendarCacheState::GetZone(const string_t &tz_id) {
+	auto &entry = GetEntry(tz_id);
+	if (!entry.zone) {
+		throw NotImplementedException(entry.error);
+	}
+	return entry.zone.get();
 }
 
 void ICUDateFunc::CalendarCacheState::SetTimeZone(Calendar *calendar, const string_t &tz_id, std::string *error_message) {

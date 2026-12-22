@@ -218,7 +218,7 @@ struct ICUTimeBucketFast {
 			}
 			const auto first =
 			    DateTrunc::FloorDiv(DateTrunc::MonthIndex(day) - month_origin, width) * width + month_origin;
-			return ICUOriginDay::TryBucketStart(lut, DateTrunc::MonthIndexStartDays(first), bucket);
+			return lut.TryDayStart(DateTrunc::MonthIndexStartDays(first), bucket);
 		});
 	}
 

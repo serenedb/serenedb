@@ -80,6 +80,8 @@ ZoneLUT::ZoneLUT(const TimeZone &tz) {
 		offset_max_input = limit - MaxValue<int64_t>(fixed_offset, 0);
 		resolve_min_wall = -limit + MaxValue<int64_t>(fixed_offset, 0);
 		resolve_max_wall = limit + MinValue<int64_t>(fixed_offset, 0);
+		fixed_min_day = -DateTrunc::FloorDiv(-resolve_min_wall, Interval::MICROS_PER_DAY);
+		fixed_max_day = DateTrunc::FloorDiv(resolve_max_wall, Interval::MICROS_PER_DAY);
 		hour_bucket_first_day = fixed_offset % Interval::MICROS_PER_HOUR == 0 ? 0 : DateTruncTable::DAY_COUNT;
 		minute_bucket_first_day = fixed_offset % Interval::MICROS_PER_MINUTE == 0 ? 0 : DateTruncTable::DAY_COUNT;
 		day_bucket_first_day = 0;

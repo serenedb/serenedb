@@ -128,6 +128,13 @@ struct DateTrunc {
 		}
 	}
 
+	static bool CoversMinutes(DatePartSpecifier part) {
+		DateTruncUnit unit;
+		return part == DatePartSpecifier::ISOYEAR ||
+		       (TryGetUnit(part, unit) &&
+		        (unit.unit != DateTruncUnit::Unit::MICROS || unit.width >= Interval::MICROS_PER_MINUTE));
+	}
+
 	template <class T>
 	static inline T FloorDiv(T value, T divisor) {
 		return value / divisor - (value % divisor < 0);
@@ -343,6 +350,10 @@ struct DateTrunc {
 	};
 
 	struct DayOperator {
+		static inline int64_t Days(int32_t days) {
+			return days;
+		}
+
 		template <class TA, class TR>
 		static inline TR Operation(TA input) {
 			return TruncFixed(input, Interval::MICROS_PER_DAY);

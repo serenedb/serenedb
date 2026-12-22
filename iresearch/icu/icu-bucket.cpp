@@ -41,7 +41,6 @@
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/icu/icu-constant-args.hpp"
 #include "iresearch/icu/icu-datefunc.hpp"
-#include "iresearch/icu/icu-datetrunc-lut.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
 #include "iresearch/icu/icu-origin-day.hpp"
 #include "iresearch/icu/icu-timebucket-fast.hpp"
@@ -125,17 +124,6 @@ struct ICUBucket : public ICUDateFunc {
 		                            "corrupt (PRAGMA disable_optimizer to disable optimizations that rely on them)");
 	}
 
-	[[gnu::always_inline]] static inline int64_t FixUpHour(const ZoneDay &entry, int64_t hour) {
-		if (entry.transition == ZoneLUT::NO_TRANSITION) {
-			return hour;
-		}
-		const int64_t duplicated = int64_t(entry.before - entry.after) * Interval::MICROS_PER_SEC;
-		if (duplicated > 0 && hour >= entry.transition - duplicated && hour < entry.transition) {
-			return hour + duplicated;
-		}
-		return hour;
-	}
-
 	[[gnu::always_inline]] static inline int64_t LocalMicros(const ZoneLUT &lut, int64_t micros) {
 		int64_t offset = 0;
 		if (!lut.TryOffset(micros, offset)) {
@@ -156,33 +144,13 @@ struct ICUBucket : public ICUDateFunc {
 		return day;
 	}
 
-	[[gnu::always_inline]] static inline int64_t HourWithTransitions(const ZoneLUT &lut, int64_t micros) {
-		const auto hour = DateTrunc::FloorDiv(micros, Interval::MICROS_PER_HOUR) * Interval::MICROS_PER_HOUR;
-		const auto day = DateTrunc::FloorDiv(micros, Interval::MICROS_PER_DAY) - DateTruncTable::FIRST_DAY;
-		if (day < 0 || day + 1 >= DateTruncTable::DAY_COUNT) {
-			ThrowBucketRange();
-		}
-		const auto value = FixUpHour(lut.InstantEntry(day), hour);
-		return value == hour ? FixUpHour(lut.InstantEntry(day + 1), hour) : value;
-	}
-
-	static bool HourNeedsTransitions(const ZoneLUT &lut, const BucketSpec &spec) {
-		return spec.kind == BucketSpec::Kind::INSTANT && spec.part == DatePartSpecifier::HOUR && !lut.HasFixedOffset();
-	}
-
 	template <class FUNC>
 	static void DispatchBucket(const ZoneLUT &lut, const BucketSpec &spec, FUNC &&func) {
 		const auto width = spec.width;
 		const auto anchor = spec.anchor;
 		switch (spec.kind) {
 		case BucketSpec::Kind::INSTANT:
-			if (HourNeedsTransitions(lut, spec)) {
-				func([&](int64_t micros) {
-					return DateTrunc::FloorDiv(HourWithTransitions(lut, micros) - anchor, width);
-				});
-			} else {
-				func([&](int64_t micros) { return DateTrunc::FloorDiv(micros - anchor, width); });
-			}
+			func([&](int64_t micros) { return DateTrunc::FloorDiv(micros - anchor, width); });
 			break;
 		case BucketSpec::Kind::LOCAL_TIME:
 			func([&](int64_t micros) { return DateTrunc::FloorDiv(LocalMicros(lut, micros) - anchor, width); });
@@ -224,9 +192,7 @@ struct ICUBucket : public ICUDateFunc {
 		return DateTrunc::FloorDiv(value - spec.anchor, spec.width);
 	}
 
-	static timestamp_tz_t UnbucketOf(const BindData &info, const BucketSpec &spec, int64_t bucket,
-	                                 CalendarPtr &calendar) {
-		const auto &lut = *info.lut;
+	static timestamp_tz_t UnbucketOf(const BindData &info, const BucketSpec &spec, int64_t bucket) {
 		int64_t value = 0;
 		if (!TryMultiplyOperator::Operation(bucket, spec.width, value) ||
 		    !TryAddOperator::Operation(value, spec.anchor, value)) {
@@ -248,15 +214,14 @@ struct ICUBucket : public ICUDateFunc {
 			day = DateTrunc::MonthIndexStartDays(value);
 			break;
 		}
-		int64_t representative = 0;
-		if (!lut.TryResolveDay(day - DateTruncTable::FIRST_DAY,
-		                       day * Interval::MICROS_PER_DAY + Interval::MICROS_PER_DAY / 2, representative)) {
+		timestamp_tz_t start;
+		if (!ZonedTimestamp::TryDayStart(day, info.zone.get(), start)) {
 			ThrowBucketRange();
 		}
 		if (spec.origin_days) {
-			return timestamp_tz_t(representative);
+			start.value += Interval::MICROS_PER_DAY / 2;
 		}
-		return ICUDateTruncLUT::Truncate(info, calendar, spec.part, timestamp_tz_t(representative));
+		return start;
 	}
 
 	static int64_t BucketFirstDay(const ZoneLUT &lut, const BucketSpec &spec) {
@@ -337,10 +302,8 @@ struct ICUBucket : public ICUDateFunc {
 	static void UnbucketFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 		const auto &info = GetBucketBindData(state);
 		const auto spec = GetBucketSpec(args);
-		CalendarPtr calendar;
-		UnaryExecutor::Execute<int64_t, timestamp_tz_t>(args.data[1], result, args.size(), [&](int64_t bucket) {
-			return UnbucketOf(info, spec, bucket, calendar);
-		});
+		UnaryExecutor::Execute<int64_t, timestamp_tz_t>(
+		    args.data[1], result, args.size(), [&](int64_t bucket) { return UnbucketOf(info, spec, bucket); });
 	}
 
 	static ScalarFunctionSet BucketFunctions(const char *name, const LogicalType &input, const LogicalType &output,
@@ -796,7 +759,7 @@ struct ICUBucket : public ICUDateFunc {
 		}
 		const bool origin_at_midnight = [&]() {
 			int64_t start = 0;
-			return ICUOriginDay::TryBucketStart(*zoned.lut, origin_day, start) && start == origin.value;
+			return zoned.lut->TryDayStart(origin_day, start) && start == origin.value;
 		}();
 		BucketSpec spec;
 		switch (ICUTimeBucketFast::Classify(width)) {

@@ -70,6 +70,11 @@ struct ZonedTimestamp : LocalTimestamp {
 		return instant.value - (past < 0 ? past + micros : past);
 	}
 
+	static bool TryDayStart(int64_t day, const TimestampTzZone *zone, timestamp_tz_t &result) {
+		return zone ? zone->TryDayStart(day, result.value)
+		            : TryMultiplyOperator::Operation(day, Interval::MICROS_PER_DAY, result.value);
+	}
+
 	static timestamp_tz_t Instant(timestamp_tz_t instant) {
 		return instant;
 	}

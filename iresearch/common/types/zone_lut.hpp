@@ -94,11 +94,6 @@ public:
 		return true;
 	}
 
-	[[gnu::always_inline]] inline bool TryShiftBack(int64_t wall, int64_t offset, int64_t &instant) const {
-		instant = wall - offset;
-		return !fixed || (wall >= resolve_min_wall && wall <= resolve_max_wall);
-	}
-
 	[[gnu::always_inline]] inline bool TryInstantDay(int64_t micros, int64_t &day, int64_t &offset) const {
 		if (fixed) {
 			offset = fixed_offset;
@@ -126,8 +121,20 @@ public:
 		return true;
 	}
 
-	static inline int64_t DayStart(int64_t day) {
-		return (day + DateTruncTable::FIRST_DAY) * Interval::MICROS_PER_DAY;
+	[[gnu::always_inline]] inline bool TryDayStart(int64_t day, int64_t &instant) const {
+		if (fixed) {
+			if (day < fixed_min_day || day > fixed_max_day) {
+				return false;
+			}
+			instant = day * Interval::MICROS_PER_DAY - fixed_offset;
+			return true;
+		}
+		const auto entry = Entry(walls, day - DateTruncTable::FIRST_DAY);
+		if (!entry) {
+			return false;
+		}
+		instant = Resolve(*entry, day * Interval::MICROS_PER_DAY);
+		return true;
 	}
 
 	bool TryFirstInstant(int64_t wall, int64_t &instant) const {
@@ -208,6 +215,8 @@ private:
 	int64_t offset_max_input = 0;
 	int64_t resolve_min_wall = 0;
 	int64_t resolve_max_wall = 0;
+	int64_t fixed_min_day = 0;
+	int64_t fixed_max_day = 0;
 	int64_t hour_bucket_first_day = DateTruncTable::DAY_COUNT;
 	int64_t minute_bucket_first_day = DateTruncTable::DAY_COUNT;
 	int64_t day_bucket_first_day = DateTruncTable::DAY_COUNT;

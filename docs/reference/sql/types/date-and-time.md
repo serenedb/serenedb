@@ -245,7 +245,7 @@ When daylight saving time ends, one hour occurs twice. In Berlin, the clocks wen
 
 <SqlLogicTest id="reference/sql/types/date-and-time/repeated_hour" />
 
-To count rows by hour, group by `time_bucket(INTERVAL '1 hour', moment)`. It gives each of the two hours a group of its own.
+To count rows by hour, group by `date_trunc('hour', moment)` or `time_bucket(INTERVAL '1 hour', moment)`. Both give each of the two hours a group of its own.
 
 ## Calendars {#calendar-support}
 

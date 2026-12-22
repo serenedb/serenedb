@@ -70,8 +70,8 @@ CpuFeatures DetectCpuFeatures() noexcept {
   return features;
 }
 
-[[gnu::init_priority(101)]] const CpuFeatures kCpuFeatures =
-  DetectCpuFeatures();
+[[gnu::init_priority(101), clang::no_sanitize("address")]]
+const CpuFeatures kCpuFeatures = DetectCpuFeatures();
 
 #if defined(__x86_64__)
 using enum CpuidRegister;

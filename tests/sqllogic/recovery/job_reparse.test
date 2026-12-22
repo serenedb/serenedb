@@ -19,7 +19,7 @@ DROP TABLE IF EXISTS jrp_kostya;
 
 
 statement ok
-SET SESSION debug_verify_statement = 'REPARSE_STATEMENT';
+SET sdb_faults = 'verify_statement_reparse';
 
 
 statement ok
@@ -88,7 +88,7 @@ n
 
 
 statement ok
-RESET SESSION debug_verify_statement;
+SET sdb_faults = '-verify_statement_reparse';
 
 
 statement ok

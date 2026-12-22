@@ -455,7 +455,7 @@ SELECT count(*) FROM (
 
 # a forced external join whose build side fits in memory publishes complete filters
 statement ok
-SET debug_force_external=true;
+SET sdb_faults = 'force_external';
 
 query
 EXPLAIN ANALYZE SELECT count(*) FROM probe p JOIN build b ON p.item = b.item AND p.sparse_ticket = b.sparse_ticket;
@@ -485,7 +485,7 @@ SELECT count(*) FROM (
 0
 
 statement ok
-RESET debug_force_external;
+SET sdb_faults = '-force_external';
 
 # the same results when finalize runs as several parallel tasks
 query

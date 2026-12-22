@@ -39,7 +39,7 @@ CREATE FUNCTION rtd_f(x integer) RETURNS integer LANGUAGE sql AS 'SELECT x';
 
 
 statement ok
-SET SESSION debug_verify_statement = 'REPARSE_STATEMENT';
+SET sdb_faults = 'verify_statement_reparse';
 
 
 statement ok
@@ -107,7 +107,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE rtd_group1, rtd_group2 IN SCHEMA rtd_s, public
 
 
 statement ok
-RESET debug_verify_statement;
+SET sdb_faults = '-verify_statement_reparse';
 
 
 query
@@ -166,7 +166,7 @@ DROP FUNCTION rtd_f(integer);
 
 
 statement ok
-SET SESSION debug_verify_statement = 'REPARSE_STATEMENT';
+SET sdb_faults = 'verify_statement_reparse';
 
 
 statement ok
@@ -178,4 +178,4 @@ DROP ROLE rtd_owner, rtd_reader, rtd_writer, rtd_group1, rtd_group2;
 
 
 statement ok
-RESET debug_verify_statement;
+SET sdb_faults = '-verify_statement_reparse';

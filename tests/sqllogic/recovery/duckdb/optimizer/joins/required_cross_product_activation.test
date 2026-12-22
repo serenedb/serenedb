@@ -62,9 +62,8 @@ EXPLAIN SELECT count(*) FROM d1, d2;
 ----
 physical_plan	<REGEX>:.*CROSS_PRODUCT.*
 
-# the error below needs this setting, which the import drops as a DuckDB test configuration
 statement ok
-SET debug_force_no_cross_product = true;
+SET sdb_faults = 'force_no_cross_product';
 
 # Connected queries continue to work when cross products are forbidden.
 query
@@ -80,7 +79,7 @@ statement error Query requires a cross-product, but 'force_no_cross_product'
 SELECT count(*) FROM d1, d2;
 
 statement ok
-SET debug_force_no_cross_product = false;
+SET sdb_faults = '-force_no_cross_product';
 
 endloop
 

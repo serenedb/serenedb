@@ -35,7 +35,7 @@ CREATE FUNCTION lsps_rows() RETURNS TABLE(x INT) LANGUAGE SQL BEGIN ATOMIC SELEC
 
 
 statement ok
-SET SESSION debug_verify_serializer = true;
+SET sdb_faults = 'verify_serializer';
 
 
 statement ok
@@ -59,7 +59,7 @@ ALTER TABLE lsps_t1 OWNER TO lsps_a;
 
 
 statement ok
-RESET SESSION debug_verify_serializer;
+SET sdb_faults = '-verify_serializer';
 
 
 query
@@ -115,7 +115,7 @@ lsps_a
 
 
 statement ok
-SET SESSION debug_verify_serializer = true;
+SET sdb_faults = 'verify_serializer';
 
 
 statement ok
@@ -127,7 +127,7 @@ DROP TABLE lsps_t1, lsps_t2;
 
 
 statement ok
-RESET SESSION debug_verify_serializer;
+SET sdb_faults = '-verify_serializer';
 
 
 query

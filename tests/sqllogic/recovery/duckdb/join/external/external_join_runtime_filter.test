@@ -22,7 +22,7 @@ SELECT count(*) FROM p WHERE k IN (SELECT k FROM b)
 1000000
 
 statement ok
-SET debug_force_external=true
+SET sdb_faults = 'force_external'
 
 query
 SELECT count(*) FROM p WHERE k IN (SELECT k FROM b)
@@ -30,7 +30,7 @@ SELECT count(*) FROM p WHERE k IN (SELECT k FROM b)
 1000000
 
 # An external join sizes its filter from the build estimate before any row arrives, so a misestimate in
-# either direction must stay safe. Both cases below keep debug_force_external on.
+# either direction must stay safe.
 
 # Underestimated: each predicate below passes every row, but the planner reads it as selective, and the
 # join multiplies the two underestimates. The build side then arrives with about 30 times more distinct
@@ -66,4 +66,4 @@ SELECT count(*) FROM fold_probe WHERE k IN (SELECT range FROM range(2000000) WHE
 1000000
 
 statement ok
-SET debug_force_external=false
+SET sdb_faults = '-force_external'

@@ -25,7 +25,7 @@ CREATE FUNCTION rdopt_f(x integer) RETURNS integer LANGUAGE sql AS 'SELECT x';
 
 
 statement ok
-SET SESSION debug_verify_statement = 'REPARSE_STATEMENT';
+SET sdb_faults = 'verify_statement_reparse';
 
 
 statement ok
@@ -64,7 +64,7 @@ db error: ERROR: unrecognized parameter "defer_binding"
 
 
 statement ok
-RESET debug_verify_statement;
+SET sdb_faults = '-verify_statement_reparse';
 
 
 query

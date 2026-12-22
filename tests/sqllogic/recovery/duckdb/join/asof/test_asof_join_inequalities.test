@@ -33,8 +33,9 @@ INSERT INTO probe0 VALUES
 # Check results against IEJoin
 foreach debug False True
 
+onlyif debug=True
 statement ok
-PRAGMA debug_asof_iejoin=${debug}
+SET sdb_faults = 'asof_iejoin'
 
 # Check NLJ results against both
 foreach threshold 0 32
@@ -233,5 +234,9 @@ NULL	-infinity	-1
 NULL	NULL	-10
 
 endloop
+
+onlyif debug=True
+statement ok
+SET sdb_faults = '-asof_iejoin'
 
 endloop

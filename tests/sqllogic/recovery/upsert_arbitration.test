@@ -106,7 +106,7 @@ MERGE_INTO
 
 
 statement ok
-SET debug_force_update_to_del_and_insert = true;
+SET sdb_faults = 'force_update_to_del_and_insert';
 
 
 query
@@ -122,7 +122,7 @@ INSERT OR REPLACE INTO ua_rep VALUES (1, 13, 'xz'), (6, 60, 'u');
 
 
 statement ok
-RESET debug_force_update_to_del_and_insert;
+SET sdb_faults = '-force_update_to_del_and_insert';
 
 
 query
@@ -365,7 +365,7 @@ k	a	b
 
 
 statement ok
-SET debug_force_update_to_del_and_insert = true;
+SET sdb_faults = 'force_update_to_del_and_insert';
 
 
 query
@@ -391,7 +391,7 @@ INSERT OR REPLACE INTO ua_part (k, a) VALUES (1, 11);
 
 
 statement ok
-RESET debug_force_update_to_del_and_insert;
+SET sdb_faults = '-force_update_to_del_and_insert';
 
 
 query
@@ -512,7 +512,7 @@ a	3
 
 
 statement ok
-SET debug_force_update_to_del_and_insert = true;
+SET sdb_faults = 'force_update_to_del_and_insert';
 
 
 query
@@ -537,7 +537,7 @@ INSERT OR REPLACE INTO ua_nocase VALUES ('B', 5);
 
 
 statement ok
-RESET debug_force_update_to_del_and_insert;
+SET sdb_faults = '-force_update_to_del_and_insert';
 
 
 query

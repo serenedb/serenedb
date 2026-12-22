@@ -10,7 +10,7 @@ SET disabled_optimizers = 'join_order,build_side_probe_side';
 
 
 statement ok
-SET debug_force_external = true;
+SET sdb_faults = 'force_external';
 
 
 statement ok

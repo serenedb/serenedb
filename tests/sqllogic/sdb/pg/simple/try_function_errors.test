@@ -1,0 +1,88 @@
+control substitution on
+
+statement ok
+CREATE TABLE try_values (id INT, s TEXT);
+
+statement ok
+INSERT INTO try_values VALUES (1, '2020'), (2, 'bogus');
+
+query
+SELECT id, TRY(s::INTEGER) AS v, TRY(to_date(s, 'YYYY')) AS d, TRY(to_number(s, '9999')) AS n FROM try_values ORDER BY id;
+----
+id	v	d	n
+1	2020	2020-01-01	2020
+2	NULL	NULL	NULL
+
+query
+SELECT id, TRY(regexp_match('x', CASE WHEN id = 1 THEN 'x' ELSE '(' END)) AS v FROM try_values ORDER BY id;
+----
+id	v
+1	{x}
+2	NULL
+
+query
+SELECT id, TRY(format(CASE WHEN id = 1 THEN '%s' ELSE '%z' END, s)) AS v FROM try_values ORDER BY id;
+----
+id	v
+1	2020
+2	NULL
+
+query
+SELECT s, TRY(s::int4range) AS r, TRY(s::point) AS p, TRY(s::money) AS m, TRY(s::xml) AS x
+FROM (VALUES ('[1,2)'), ('(1,2)'), ('12.34'), ('<a'), (NULL)) v(s) ORDER BY s;
+----
+s	r	p	m	x
+(1,2)	empty	(1,2)	-$12.00	(1,2)
+12.34	NULL	NULL	$12.34	12.34
+<a	NULL	NULL	NULL	NULL
+[1,2)	[1,2)	NULL	NULL	[1,2)
+NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT n, length(TRY(array_fill(1, ARRAY[n, n]))::TEXT) AS v FROM (VALUES (1), (100000)) v(n) ORDER BY n;
+----
+n	v
+1	5
+100000	NULL
+
+query
+SELECT n, TRY(n::regclass) AS c, TRY(has_table_privilege(n, 'select')) AS p FROM (VALUES ('try_values'), ('try_missing')) v(n) ORDER BY n;
+----
+n	c	p
+try_missing	NULL	NULL
+try_values	try_values	t
+
+query
+SELECT id, TRY(has_schema_privilege(n, 'usage')) AS s, TRY(has_database_privilege(n, 'connect')) AS d
+FROM (VALUES (1, 'public'), (2, current_database()), (3, 'try_missing')) v(id, n) ORDER BY id;
+----
+id	s	d
+1	t	NULL
+2	NULL	t
+3	NULL	NULL
+
+query
+SELECT n, TRY(current_setting(n)) AS v FROM (VALUES ('server_encoding'), ('try_missing')) v(n) ORDER BY n;
+----
+n	v
+server_encoding	UTF8
+try_missing	NULL
+
+statement ok
+CREATE ROLE try_reader_${__DATABASE__};
+
+statement ok
+SET ROLE try_reader_${__DATABASE__};
+
+statement error
+SELECT TRY(current_setting(n)) FROM (VALUES ('data_directory')) v(n);
+----
+db error: ERROR: permission denied to examine "data_directory"
+DETAIL: Only roles with privileges of the "pg_read_all_settings" role may examine this parameter.
+
+
+statement ok
+RESET ROLE;
+
+statement ok
+DROP ROLE try_reader_${__DATABASE__};

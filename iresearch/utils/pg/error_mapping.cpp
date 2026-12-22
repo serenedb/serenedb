@@ -353,6 +353,27 @@ SqlErrorData ToSqlError(const duckdb::ErrorData& error) {
   return DuckErrorToSqlData(error);
 }
 
+bool IsCausedByValue(const std::exception& exception) {
+  if (const auto* sql = dynamic_cast<const irs::SqlException*>(&exception)) {
+    const auto errcode = sql->error().errcode;
+    switch (ERRCODE_TO_CATEGORY(errcode)) {
+      case ERRCODE_DATA_EXCEPTION:
+      case ERRCODE_PROGRAM_LIMIT_EXCEEDED:
+      case ERRCODE_UNDEFINED_DATABASE:
+      case ERRCODE_UNDEFINED_SCHEMA:
+        return true;
+      case ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION:
+        return errcode != ERRCODE_INSUFFICIENT_PRIVILEGE;
+      default:
+        return false;
+    }
+  }
+  const auto type = duckdb::ErrorData{exception}.Type();
+  return type == duckdb::ExceptionType::OBJECT_SIZE ||
+         type == duckdb::ExceptionType::CATALOG ||
+         duckdb::Exception::IsExecutionError(type);
+}
+
 void ThrowWithContext(std::string_view context, const std::exception& exception,
                       std::source_location location) {
   auto error = ToSqlError(exception);

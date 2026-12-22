@@ -700,29 +700,55 @@ std::unique_ptr<FunctionData> BindDecimalRoundPrecision(BindScalarFunctionInput 
 	return std::make_unique<RoundPrecisionFunctionData>(round_value, width, check_overflow);
 }
 
-struct TruncOperatorPrecision {
-	template <class TA, class TB, class TR>
-	static inline TR Operation(TA input, TB precision) {
-		double trunc_value;
-		if (precision < 0) {
-			double modifier = std::pow(10, -TA(precision));
-			if (std::isinf(modifier) && std::isfinite(input)) {
-				return 0;
-			}
-			trunc_value = (std::trunc(input / modifier)) * modifier;
-			if (std::isinf(trunc_value) || std::isnan(trunc_value)) {
-				return input;
-			}
-		} else {
-			double modifier = std::pow(10, TA(precision));
-			trunc_value = (std::trunc(input * modifier)) / modifier;
-			if (std::isinf(trunc_value) || std::isnan(trunc_value)) {
-				return input;
-			}
-		}
-		return LossyNumericCast<TR>(trunc_value);
+struct RoundTowardZero {
+	static double Nearest(double value) {
+		return std::trunc(value);
 	}
 };
+
+template <class ROUND_POLICY>
+struct RoundOperatorPrecision {
+	template <class TA>
+	static inline double Modifier(int32_t precision) {
+		return precision < 0 ? std::pow(10, -TA(precision)) : std::pow(10, TA(precision));
+	}
+
+	template <class TA>
+	static inline TA Round(TA input, int32_t precision, double modifier) {
+		if (precision < 0 && std::isinf(modifier) && std::isfinite(input)) {
+			return std::copysign(TA(0), input);
+		}
+		const double scaled = precision < 0 ? input / modifier : input * modifier;
+		if (!(std::abs(scaled) < 0x1p53)) {
+			return input;
+		}
+		const double nearest = ROUND_POLICY::Nearest(scaled);
+		const double rounded_value = precision < 0 ? nearest * modifier : nearest / modifier;
+		if (std::isinf(rounded_value)) {
+			return input;
+		}
+		return LossyNumericCast<TA>(rounded_value);
+	}
+
+	template <class TA, class TB, class TR>
+	static inline TR Operation(TA input, TB precision) {
+		return Round<TA>(input, precision, Modifier<TA>(precision));
+	}
+};
+
+template <class T, class ROUND_POLICY>
+void RoundPrecisionFunction(DataChunk &input, ExpressionState &state, Vector &result) {
+	using OP = RoundOperatorPrecision<ROUND_POLICY>;
+	auto &precision_vector = input.data[1];
+	if (precision_vector.GetVectorType() != VectorType::CONSTANT_VECTOR || ConstantVector::IsNull(precision_vector)) {
+		BinaryExecutor::ExecuteStandard<T, int32_t, T, OP>(input.data[0], precision_vector, result);
+		return;
+	}
+	const auto precision = ConstantVector::GetData<int32_t>(precision_vector)[0];
+	const auto modifier = OP::template Modifier<T>(precision);
+	UnaryExecutor::Execute<T, T>(input.data[0], result,
+	                             [&](T value) { return OP::template Round<T>(value, precision, modifier); });
+}
 
 struct TruncOperator {
 	// Integer truncation is a NOP
@@ -815,11 +841,11 @@ ScalarFunctionSet TruncFun::GetFunctions() {
 		switch (type.id()) {
 		case LogicalTypeId::FLOAT:
 			trunc_func = ScalarFunction::UnaryFunction<float, float, TruncOperator>;
-			trunc_prec_func = ScalarFunction::BinaryFunction<float, int32_t, float, TruncOperatorPrecision>;
+			trunc_prec_func = RoundPrecisionFunction<float, RoundTowardZero>;
 			break;
 		case LogicalTypeId::DOUBLE:
 			trunc_func = ScalarFunction::UnaryFunction<double, double, TruncOperator>;
-			trunc_prec_func = ScalarFunction::BinaryFunction<double, int32_t, double, TruncOperatorPrecision>;
+			trunc_prec_func = RoundPrecisionFunction<double, RoundTowardZero>;
 			break;
 		case LogicalTypeId::DECIMAL:
 			bind_func = BindGenericRoundFunctionDecimal<TruncDecimalOperator>;
@@ -928,50 +954,6 @@ struct RoundHalfToEven {
 		return quotient % 2 != 0;
 	}
 };
-
-template <class ROUND_POLICY>
-struct RoundOperatorPrecision {
-	template <class TA>
-	static inline double Modifier(int32_t precision) {
-		return precision < 0 ? std::pow(10, -TA(precision)) : std::pow(10, TA(precision));
-	}
-
-	template <class TA>
-	static inline TA Round(TA input, int32_t precision, double modifier) {
-		double rounded_value;
-		if (precision < 0) {
-			rounded_value = ROUND_POLICY::Nearest(input / modifier) * modifier;
-			if (std::isinf(rounded_value) || std::isnan(rounded_value)) {
-				return 0;
-			}
-		} else {
-			rounded_value = ROUND_POLICY::Nearest(input * modifier) / modifier;
-			if (std::isinf(rounded_value) || std::isnan(rounded_value)) {
-				return input;
-			}
-		}
-		return LossyNumericCast<TA>(rounded_value);
-	}
-
-	template <class TA, class TB, class TR>
-	static inline TR Operation(TA input, TB precision) {
-		return Round<TA>(input, precision, Modifier<TA>(precision));
-	}
-};
-
-template <class T, class ROUND_POLICY>
-void RoundPrecisionFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-	using OP = RoundOperatorPrecision<ROUND_POLICY>;
-	auto &precision_vector = input.data[1];
-	if (precision_vector.GetVectorType() != VectorType::CONSTANT_VECTOR || ConstantVector::IsNull(precision_vector)) {
-		BinaryExecutor::ExecuteStandard<T, int32_t, T, OP>(input.data[0], precision_vector, result);
-		return;
-	}
-	const auto precision = ConstantVector::GetData<int32_t>(precision_vector)[0];
-	const auto modifier = OP::template Modifier<T>(precision);
-	UnaryExecutor::Execute<T, T>(input.data[0], result,
-	                             [&](T value) { return OP::template Round<T>(value, precision, modifier); });
-}
 
 struct RoundOperator {
 	template <class TA, class TR>

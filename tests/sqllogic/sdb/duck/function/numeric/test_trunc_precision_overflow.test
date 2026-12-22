@@ -3,7 +3,7 @@ SELECT trunc(42::DOUBLE, -308) AS d308, trunc(42::DOUBLE, -309) AS d309, trunc(-
        trunc(42::FLOAT, -400) AS f400, trunc(42::INTEGER, -1000) AS i1000, trunc(42.0, -1000) AS n1000;
 ----
 d308	d309	d1000	f400	i1000	n1000
-0	0	0	0	0	0
+0	0	-0	0	0	0
 
 query
 SELECT trunc('Infinity'::DOUBLE, -309) AS inf, trunc('-Infinity'::FLOAT, -309) AS neg_inf, trunc('NaN'::DOUBLE, -309) AS nan,
@@ -18,3 +18,29 @@ SELECT p, trunc(1.7976931348623157e308::DOUBLE, p) = 0 AS is_zero FROM (VALUES (
 p	is_zero
 -309	t
 -308	f
+
+query
+SELECT round('Infinity'::DOUBLE, p) AS inf, round('-Infinity'::FLOAT, p) AS neg_inf, round('NaN'::DOUBLE, p) AS nan,
+       round_even('NaN'::DOUBLE, p) AS even_nan, round(1.7e308::DOUBLE, p) AS huge, round(42::DOUBLE, p) AS small
+FROM (VALUES (-1), (-308), (-309)) v(p) ORDER BY p;
+----
+inf	neg_inf	nan	even_nan	huge	small
+Infinity	-Infinity	NaN	NaN	0	0
+Infinity	-Infinity	NaN	NaN	1.7e+308	0
+Infinity	-Infinity	NaN	NaN	1.7e+308	40
+
+query
+SELECT p, trunc(a, p) = a AS trunc_a, round(a, p) = a AS round_a, round_even(a, p) = a AS even_a
+FROM (VALUES (140627834184560.75::DOUBLE)) t(a), (VALUES (2), (8), (300)) v(p) ORDER BY p;
+----
+p	trunc_a	round_a	even_a
+2	t	t	t
+8	t	t	t
+300	t	t	t
+
+query
+SELECT trunc(b, -1) = b AS trunc_b, round(b, -1) = b AS round_b, round_even(b, -1) = b AS even_b
+FROM (VALUES (8.0447178342700508e+33::DOUBLE)) t(b);
+----
+trunc_b	round_b	even_b
+t	t	t

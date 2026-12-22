@@ -8,12 +8,11 @@
 
 #pragma once
 
+#include "iresearch/common/tree_delete.hpp"
 #include "iresearch/parser/base_expression.hpp"
 #include <vector>
 
 namespace duckdb {
-class ParsedExpression;
-class Expression;
 
 class ExpressionUtil {
 public:

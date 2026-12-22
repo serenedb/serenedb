@@ -1,5 +1,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 
+#include "iresearch/common/allocator.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/numeric_utils.hpp"

@@ -23,6 +23,7 @@ add_library_unity(
   string_heap.cpp
   string_type.cpp
   timestamp.cpp
+  timestamp_tz_text.cpp
   type_manager.cpp
   time.cpp
   validity_mask.cpp

@@ -14,8 +14,6 @@
 #include "iresearch/common/types/null_value.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/planner/expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
 #include <absl/strings/ascii.h>
@@ -23,12 +21,6 @@
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
-
-void CastParameters::InterruptCheck() const {
-	if (context) {
-		context->InterruptCheck();
-	}
-}
 
 BindCastInfo::~BindCastInfo() {
 }
@@ -59,7 +51,6 @@ BoundCastInfo::BoundCastInfo(cast_function_t function_p, std::unique_ptr<BoundCa
 BoundCastInfo BoundCastInfo::Copy() const {
 	auto result = BoundCastInfo(function, cast_data ? cast_data->Copy() : nullptr, init_local_state);
 	result.statistics = statistics;
-	result.bucket_rewrite = bucket_rewrite;
 	return result;
 }
 
@@ -81,28 +72,23 @@ bool DefaultCasts::NopCast(Vector &source, Vector &result, idx_t count, CastPara
 
 void HandleCastError::AssignError(std::string_view error_message, CastParameters &parameters,
                                   std::string_view error_subtype) {
-	AssignError(error_message, parameters.error_message, parameters.cast_source, parameters.query_location,
+	AssignError(error_message, parameters.error_message, parameters.source_column, parameters.query_location,
 	            error_subtype);
 }
 
 void HandleCastError::AssignError(std::string_view error_message, std::string *error_message_ptr,
-                                  optional_ptr<const Expression> cast_source, QueryLocation error_location,
+                                  std::string_view source_column, QueryLocation error_location,
                                   std::string_view error_subtype) {
-	std::string_view column_prefix;
-	std::string_view column;
-	if (cast_source && cast_source->HasAlias()) {
-		column_prefix = " when casting from source column ";
-		column = cast_source->GetAlias().GetIdentifierName();
-	}
+	const std::string_view column_prefix = source_column.empty() ? "" : " when casting from source column ";
 	if (!error_message_ptr) {
 		if (error_subtype.empty()) {
-			throw ConversionException(error_location, absl::StrCat(error_message, column_prefix, column));
+			throw ConversionException(error_location, absl::StrCat(error_message, column_prefix, source_column));
 		}
 		throw ConversionException(Exception::InitializeExtraInfo(error_subtype, error_location),
-		                          absl::StrCat(error_message, column_prefix, column));
+		                          absl::StrCat(error_message, column_prefix, source_column));
 	}
 	if (error_message_ptr->empty()) {
-		*error_message_ptr = absl::StrCat(error_message, column_prefix, column);
+		*error_message_ptr = absl::StrCat(error_message, column_prefix, source_column);
 	}
 }
 

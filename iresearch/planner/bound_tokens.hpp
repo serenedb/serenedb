@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "iresearch/common/tree_delete.hpp"
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -20,8 +22,6 @@ class BoundSetOperationNode;
 //===--------------------------------------------------------------------===//
 // Expressions
 //===--------------------------------------------------------------------===//
-class Expression;
-
 class BoundAggregateExpression;
 class BoundCaseExpression;
 class BoundColumnRefExpression;

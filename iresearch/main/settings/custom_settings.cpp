@@ -34,6 +34,7 @@
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parser/parser.hpp"
+#include "iresearch/parser/unbound_type.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"

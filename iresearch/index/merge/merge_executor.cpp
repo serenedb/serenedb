@@ -236,9 +236,6 @@ class LogicalMergeWork final : public duckdb::LogicalExtensionOperator {
 
 std::unique_ptr<duckdb::QueryResult> SubmitMerge(duckdb::ClientContext& context,
                                                  StatementRun& run) {
-  SDB_IF_FAILURE("irs::ExecuteMerge") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
-  }
   auto root = std::make_unique<LogicalMergeWork>(run);
   root->ResolveOperatorTypes();
   duckdb::QueryParameters parameters;

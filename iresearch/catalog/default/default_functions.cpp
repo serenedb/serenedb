@@ -5,6 +5,7 @@
 #include "iresearch/function/scalar_macro_function.hpp"
 #include "iresearch/parser/parsed_data/create_macro_info.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
+#include "iresearch/parser/unbound_type.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_macro_catalog_entry.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"

@@ -537,7 +537,7 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 		    temporary_directory.handle->GetTempFile().WriteTemporaryBuffer(context, block_id, buffer, used_size);
 		evicted_data_per_tag[uint8_t(tag)] += eviction_size;
 		temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
-		if (const auto io = context.GetIO()) {
+		if (auto io = context.GetIO()) {
 			io->UpdateBytesSpilled(eviction_size);
 		}
 		return;
@@ -572,7 +572,7 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 	}
 	evicted_data_per_tag[uint8_t(tag)] += buffer.AllocSize();
 	temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
-	if (const auto io = context.GetIO()) {
+	if (auto io = context.GetIO()) {
 		io->UpdateBytesSpilled(buffer.AllocSize() + header_size);
 	}
 }

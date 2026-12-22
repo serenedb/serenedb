@@ -29,6 +29,8 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
 #include "iresearch/function/scalar/operators.hpp"
+#include "iresearch/icu/icu-bucket.hpp"
+#include "iresearch/icu/icu-casts.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -67,11 +69,10 @@ std::unique_ptr<BucketRewrite> GetHookedBucketRewrite(ClientContext &context, co
 	}
 	auto &function = group.Cast<BoundFunctionExpression>();
 	if (BoundCastExpression::IsCast(function)) {
-		auto &bound_cast = BoundCastExpression::GetBoundCast(function);
-		if (!bound_cast.bucket_rewrite) {
+		if (!BoundCastExpression::GetBoundCast(function).UsesFunction(ICUMakeDate::CastToDate)) {
 			return nullptr;
 		}
-		return bound_cast.bucket_rewrite(context, function);
+		return ICUDateCastBucketRewrite(context, function);
 	}
 	if (!function.Function().HasBucketRewriteCallback()) {
 		return nullptr;

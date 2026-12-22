@@ -130,6 +130,31 @@ int64_t CastFunctionSet::ImplicitCastCost(DatabaseInstance &db, const LogicalTyp
 	return CastFunctionSet::Get(db).ImplicitCastCost(source, target);
 }
 
+GetCastFunctionInput::GetCastFunctionInput(ClientContext &context)
+    : GetCastFunctionInput(context, BufferAllocator::Get(context)) {
+}
+
+bool VectorOperations::TryCast(ClientContext &context, Vector &source, Vector &result, idx_t count,
+                               std::string *error_message, bool strict, const bool nullify_parent) {
+	GetCastFunctionInput input(context);
+	return TryCast(CastFunctionSet::Get(context), input, source, result, count, error_message, strict, nullify_parent);
+}
+
+void VectorOperations::Cast(ClientContext &context, Vector &source, Vector &result, idx_t count, bool strict) {
+	TryCast(context, source, result, count, nullptr, strict);
+}
+
+std::optional<Value> Value::TryCastAs(ClientContext &context, const LogicalType &target_type,
+                                      std::string *error_message, bool strict) const {
+	GetCastFunctionInput input(context);
+	return TryCastAs(CastFunctionSet::Get(context), input, target_type, error_message, strict);
+}
+
+Value Value::CastAs(ClientContext &context, const LogicalType &target_type, bool strict) const {
+	GetCastFunctionInput input(context);
+	return CastAs(CastFunctionSet::Get(context), input, target_type, strict);
+}
+
 bool LogicalType::TryGetMaxLogicalType(ClientContext &context, const LogicalType &left, const LogicalType &right,
                                        LogicalType &result) {
 	return TryGetMaxLogicalType(CastFunctionSet::Get(context), left, right, result);

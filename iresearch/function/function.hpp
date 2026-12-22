@@ -18,6 +18,8 @@
 #include "iresearch/common/optional_idx.hpp"
 #include <optional>
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/tree_delete.hpp"
+#include "iresearch/function/function_local_state.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -26,7 +28,6 @@ namespace duckdb {
 class CatalogEntry;
 class Catalog;
 class ClientContext;
-class Expression;
 class ExpressionExecutor;
 class Transaction;
 struct RoleAccess;
@@ -103,21 +104,6 @@ struct TableFunctionData : public FunctionData {
 
 	DUCKDB_API std::unique_ptr<FunctionData> Copy() const override;
 	DUCKDB_API bool Equals(const FunctionData &other) const override;
-};
-
-struct FunctionLocalState {
-	DUCKDB_API virtual ~FunctionLocalState();
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
 };
 
 struct FunctionParameters {

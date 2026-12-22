@@ -114,7 +114,7 @@ struct HandleCastError {
 	static void AssignError(std::string_view error_message, CastParameters &parameters,
 	                        std::string_view error_subtype = std::string_view());
 	static void AssignError(std::string_view error_message, std::string *error_message_ptr,
-	                        optional_ptr<const Expression> cast_source = nullptr,
+	                        std::string_view source_column = std::string_view(),
 	                        QueryLocation error_location = QueryLocation(),
 	                        std::string_view error_subtype = std::string_view());
 	static void AssignStringToDecimalError(string_t input, uint8_t width, uint8_t scale, char decimal_separator,

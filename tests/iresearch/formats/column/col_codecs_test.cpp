@@ -117,6 +117,14 @@ std::string_view Written(duckdb::CompressionType codec) {
   return duckdb::CompressionTypeToString(codec);
 }
 
+irs::codecs::CodecSet Codecs(std::span<const duckdb::CompressionType> types) {
+  irs::codecs::CodecSet codecs;
+  for (const auto type : types) {
+    codecs.set(std::to_underlying(type));
+  }
+  return codecs;
+}
+
 template<typename Read>
 void ExpectCorrupted(Read&& read, std::string_view message) {
   try {
@@ -146,8 +154,11 @@ class ColCodecsTest : public TestBase {
 
   void Write(const tests::IndexDir& dir, duckdb::CompressionType codec,
              irs::ColCodecParams params, uint64_t rows, uint32_t rg_size,
-             const Value& value) {
-    irs::ColWriter w{dir.Buffers(), dir.Tracker(kSeg), params.tier};
+             const Value& value, const irs::codecs::CodecSet& disabled = {}) {
+    irs::ColWriter w{dir.Buffers(),
+                     dir.Tracker(kSeg),
+                     params.tier,
+                     {.disabled = disabled}};
     auto& cw = w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
                             {.row_group_size = rg_size,
                              .compression = codec,
@@ -1541,14 +1552,6 @@ TEST_F(ColCodecsTest, AutoLeavesDisabledTextCodecsOut) {
   };
   const auto chunks = Chunks(4 * STANDARD_VECTOR_SIZE, urls);
   const auto write_chunks = WriteChunks(chunks);
-  const auto without =
-    [](std::initializer_list<duckdb::CompressionType> types) {
-      irs::codecs::CodecSet disabled;
-      for (const auto type : types) {
-        disabled.set(std::to_underlying(type));
-      }
-      return disabled;
-    };
   const auto seal = [&](irs::codecs::ColumnTuning& tuning,
                         const irs::codecs::CodecSet& disabled) {
     const auto types = SealAuto(Db(), write_chunks, {}, tuning, disabled);
@@ -1563,7 +1566,7 @@ TEST_F(ColCodecsTest, AutoLeavesDisabledTextCodecsOut) {
     << duckdb::CompressionTypeToString(first);
   const auto shape = irs::codecs::ShapeOf(first);
 
-  const auto second = seal(kept, without({first}));
+  const auto second = seal(kept, Codecs({first}));
   ASSERT_EQ(second.size(), 1u);
   EXPECT_NE(*second.begin(), first);
   EXPECT_TRUE(irs::codecs::IsText(*second.begin()));
@@ -1572,15 +1575,15 @@ TEST_F(ColCodecsTest, AutoLeavesDisabledTextCodecsOut) {
   const auto other = shape == Shape::Plain ? Shape::Dictionary : Shape::Plain;
   irs::codecs::ColumnTuning fresh;
   const auto shaped = seal(
-    fresh, without({irs::codecs::CodecOf(shape, irs::codecs::ByteCodec::Fsst),
-                    irs::codecs::CodecOf(shape, irs::codecs::ByteCodec::Lz4)}));
+    fresh, Codecs({irs::codecs::CodecOf(shape, irs::codecs::ByteCodec::Fsst),
+                   irs::codecs::CodecOf(shape, irs::codecs::ByteCodec::Lz4)}));
   ASSERT_EQ(shaped.size(), 1u);
   ASSERT_TRUE(irs::codecs::IsText(*shaped.begin()));
   EXPECT_EQ(irs::codecs::ShapeOf(*shaped.begin()), other);
 
   irs::codecs::ColumnTuning none;
-  EXPECT_EQ(seal(none, without({COMPRESSION_FSST, COMPRESSION_LZ4,
-                                COMPRESSION_DICT_FSST, COMPRESSION_DICT_LZ4})),
+  EXPECT_EQ(seal(none, Codecs({COMPRESSION_FSST, COMPRESSION_LZ4,
+                               COMPRESSION_DICT_FSST, COMPRESSION_DICT_LZ4})),
             std::set<duckdb::CompressionType>{COMPRESSION_UNCOMPRESSED});
 }
 
@@ -1593,13 +1596,11 @@ TEST_F(ColCodecsTest,
     }
     return absl::StrCat("tenant-", g % 40, "/region-with-a-long-suffix");
   };
-  duckdb::DBConfig::GetConfig(Db()).SetDisabledCompressionMethods(
-    {duckdb::CompressionType::COMPRESSION_DICT_FSST,
-     duckdb::CompressionType::COMPRESSION_DICT_LZ4});
+  const auto disabled = Codecs({COMPRESSION_DICT_FSST, COMPRESSION_DICT_LZ4});
   for (const auto tier : {irs::WriteTier::Flush, irs::WriteTier::Merge}) {
     SCOPED_TRACE(tier == irs::WriteTier::Merge ? "merge" : "flush");
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-    Write(dir, COMPRESSION_AUTO, {.tier = tier}, kRows, kRows, value);
+    Write(dir, COMPRESSION_AUTO, {.tier = tier}, kRows, kRows, value, disabled);
     {
       irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
@@ -2996,12 +2997,10 @@ TEST_F(ColCodecsTest, ADictionarySegmentEndsOnAVectorBoundary) {
 
 TEST_F(ColCodecsTest, AutoMeasuresTheSortedOrderOfAnLz4Dictionary) {
   constexpr uint64_t kRows = 30000;
-  duckdb::DBConfig::GetConfig(Db()).SetDisabledCompressionMethods(
-    {duckdb::CompressionType::COMPRESSION_FSST,
-     duckdb::CompressionType::COMPRESSION_DICT_FSST});
   const auto sorted = [&](const Value& value, irs::WriteTier tier) {
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-    Write(dir, COMPRESSION_AUTO, {.tier = tier}, kRows, kRows, value);
+    Write(dir, COMPRESSION_AUTO, {.tier = tier}, kRows, kRows, value,
+          Codecs({COMPRESSION_FSST, COMPRESSION_DICT_FSST}));
     {
       irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
@@ -6091,14 +6090,11 @@ TEST_F(ColCodecsTest, AutoCutsLz4FramesIntoSegmentsWhenItIsTheOnlyTextCodec) {
   const Value value = [&](uint64_t g) -> std::optional<std::string> {
     return absl::StrCat("row-", (g % 2000) * 7919, "-", suffix);
   };
-  duckdb::DBConfig::GetConfig(Db()).SetDisabledCompressionMethods(
-    {duckdb::CompressionType::COMPRESSION_DICT_FSST,
-     duckdb::CompressionType::COMPRESSION_DICT_LZ4,
-     duckdb::CompressionType::COMPRESSION_FSST});
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-  Write(dir, COMPRESSION_AUTO,
-        {.segment_target = 64, .tier = irs::WriteTier::Merge}, kRows, kRows,
-        value);
+  Write(
+    dir, COMPRESSION_AUTO, {.segment_target = 64, .tier = irs::WriteTier::Merge},
+    kRows, kRows, value,
+    Codecs({COMPRESSION_DICT_FSST, COMPRESSION_DICT_LZ4, COMPRESSION_FSST}));
   {
     irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);

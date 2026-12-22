@@ -10,18 +10,17 @@
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/storage_compatibility.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/winapi.hpp"
 
 namespace duckdb {
-struct DBConfig;
 class Allocator;
 class ClientContext;
 class ExecutionContext;
 class VectorCache;
 class Serializer;
 class Deserializer;
-enum class DebugVerificationMode : uint8_t;
 
 //!  A Data Chunk represents a set of vectors.
 /*!

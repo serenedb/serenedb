@@ -7,8 +7,8 @@
 #include "iresearch/common/sorting/sorted_run_merger.hpp"
 #include "iresearch/common/types/batched_data_collection.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
-#include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/scalar/sort_key_functions.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
@@ -54,7 +54,7 @@ Sort::Sort(ClientContext &client_context_p, const std::vector<BoundOrderByNode> 
 	auto sort_key_reference =
 	    std::make_unique<BoundReferenceExpression>(create_sort_key->GetReturnType(), static_cast<storage_t>(0));
 	decode_sort_key =
-	    DecodeSortKeyFun::Bind(std::move(sort_key_reference), std::move(decode_columns), std::move(decode_modifiers));
+	    BindDecodeSortKey(std::move(sort_key_reference), std::move(decode_columns), std::move(decode_modifiers));
 
 	// For convenience, we fill the projection map if it is empty
 	if (projection_map.empty()) {

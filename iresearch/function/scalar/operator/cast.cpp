@@ -95,8 +95,11 @@ void CastFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	if (state.HasContext()) {
 		parameters.context = &state.GetContext();
 	}
-	parameters.cast_source = &BoundCastExpression::Child(cast_expr);
-	parameters.cast_target = cast_expr;
+	auto &child = BoundCastExpression::Child(cast_expr);
+	parameters.source_column = child.GetAlias().GetIdentifierName();
+	parameters.source_location = child.GetQueryLocation();
+	parameters.source_type = child.GetReturnType();
+	parameters.target_type = cast_expr.GetReturnType();
 	cast_data.bound_cast.Cast(source, result, count, parameters);
 }
 
@@ -107,7 +110,9 @@ static std::unique_ptr<FunctionLocalState> CastInitLocalState(ExpressionState &s
 		return nullptr;
 	}
 	auto context_ptr = state.root.executor->HasContext() ? &state.root.executor->GetContext() : nullptr;
-	CastLocalStateParameters parameters(context_ptr, cast_data.bound_cast.GetCastData());
+	CastLocalStateParameters parameters(context_ptr,
+	                                    context_ptr ? BufferAllocator::Get(*context_ptr) : Allocator::DefaultAllocator(),
+	                                    cast_data.bound_cast.GetCastData());
 	parameters.bound_role = expr.BoundRole();
 	parameters.search_path = expr.BoundSearchPath().get();
 	return cast_data.bound_cast.InitLocalState(parameters);

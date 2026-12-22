@@ -5,6 +5,7 @@
 #include "iresearch/common/vector/shredded_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
+#include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/variant/variant_json_writer.hpp"
 #include "iresearch/common/types/variant.hpp"
@@ -25,14 +26,16 @@ namespace {
 
 struct FromVariantConversionData {
 public:
-	FromVariantConversionData(RecursiveUnifiedVectorFormat &variant_format, optional_ptr<ClientContext> client)
-	    : variant(variant_format), client(client), json_writer(client) {
+	FromVariantConversionData(RecursiveUnifiedVectorFormat &variant_format, optional_ptr<CastFunctionSet> casts,
+	                          optional_ptr<ClientContext> client)
+	    : variant(variant_format), casts(casts), client(client), json_writer(client) {
 	}
 
 	std::optional<Value> TryCastAs(const Value &value, const LogicalType &target_type, std::string *error_message = nullptr,
 	                          bool strict = false) {
-		if (client) {
-			return value.TryCastAs(*client, target_type, error_message, strict);
+		if (casts) {
+			GetCastFunctionInput input(client);
+			return value.TryCastAs(*casts, input, target_type, error_message, strict);
 		}
 		return value.DefaultTryCastAs(target_type, error_message, strict);
 	}
@@ -40,6 +43,7 @@ public:
 public:
 	//! The input Variant column
 	UnifiedVariantVectorData variant;
+	optional_ptr<CastFunctionSet> casts;
 	//! The optional client to use for casting
 	optional_ptr<ClientContext> client;
 	//! If unsuccessful - the error of the conversion
@@ -73,14 +77,16 @@ public:
 
 struct ToVariantCastData : public BoundCastData {
 public:
-	explicit ToVariantCastData(optional_ptr<ClientContext> client) : client(client) {
+	ToVariantCastData(optional_ptr<CastFunctionSet> casts, optional_ptr<ClientContext> client)
+	    : casts(casts), client(client) {
 	}
 
 	std::unique_ptr<BoundCastData> Copy() const override {
-		return std::make_unique<ToVariantCastData>(client);
+		return std::make_unique<ToVariantCastData>(casts, client);
 	}
 
 public:
+	optional_ptr<CastFunctionSet> casts;
 	optional_ptr<ClientContext> client;
 };
 
@@ -802,11 +808,14 @@ static bool CastFromVARIANT(Vector &variant_vec, Vector &result, idx_t count, Ca
 	D_ASSERT(variant_vec.GetType().id() == LogicalTypeId::VARIANT);
 	RecursiveUnifiedVectorFormat variant_format;
 	Vector::RecursiveToUnifiedFormat(variant_vec, variant_format);
+	optional_ptr<CastFunctionSet> casts;
 	optional_ptr<ClientContext> client;
 	if (parameters.cast_data) {
-		client = parameters.cast_data->Cast<ToVariantCastData>().client;
+		const auto &cast_data = parameters.cast_data->Cast<ToVariantCastData>();
+		casts = cast_data.casts;
+		client = cast_data.client;
 	}
-	FromVariantConversionData conversion_data(variant_format, client);
+	FromVariantConversionData conversion_data(variant_format, casts, client);
 
 	std::reference_wrapper<const SelectionVector> sel(*ConstantVector::ZeroSelectionVector());
 	SelectionVector zero_sel;
@@ -830,7 +839,8 @@ static bool CastFromVARIANT(Vector &variant_vec, Vector &result, idx_t count, Ca
 
 BoundCastInfo DefaultCasts::VariantCastSwitch(BindCastInput &input, const LogicalType &source,
                                               const LogicalType &target) {
-	auto cast_data = std::make_unique<ToVariantCastData>(input.context);
+	auto cast_data =
+	    std::make_unique<ToVariantCastData>(input.context ? &input.function_set : nullptr, input.context);
 	D_ASSERT(source.id() == LogicalTypeId::VARIANT);
 	switch (target.id()) {
 	case LogicalTypeId::BOOLEAN:

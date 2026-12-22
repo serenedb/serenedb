@@ -205,7 +205,7 @@ GroupRank::GroupRank(const RadixPartitionedHashTable &radix_ht, const GroupLimit
 		}
 		types.push_back(GroupRankType(radix_ht, column));
 	}
-	key_width = TupleDataLayout::GetSortKeyWidth(types);
+	key_width = SortKeyUtils::GetWidth(types);
 }
 
 std::unique_ptr<GroupRank> GroupRank::TryCreate(const RadixPartitionedHashTable &radix_ht) {

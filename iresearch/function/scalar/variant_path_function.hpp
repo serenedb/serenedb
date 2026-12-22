@@ -10,10 +10,45 @@
 
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/types/variant_iterator.hpp"
+#include "iresearch/function/function_set.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
 namespace duckdb {
+
+struct VariantPathBindData : public FunctionData {
+public:
+	explicit VariantPathBindData();
+	explicit VariantPathBindData(const std::string &input_path);
+	explicit VariantPathBindData(const std::vector<std::string> &input_paths);
+	VariantPathBindData(const VariantPathBindData &other) = default;
+
+public:
+	std::unique_ptr<FunctionData> Copy() const override;
+	bool Equals(const FunctionData &other) const override;
+
+public:
+	std::vector<std::vector<VariantPathComponent>> paths;
+};
+
+struct VariantExtractBindData : public FunctionData {
+public:
+	explicit VariantExtractBindData(const std::string &str);
+	explicit VariantExtractBindData(uint32_t index);
+	VariantExtractBindData(const VariantExtractBindData &other) = default;
+
+public:
+	std::unique_ptr<FunctionData> Copy() const override;
+	bool Equals(const FunctionData &other) const override;
+
+public:
+	VariantPathComponent component;
+};
+
+struct VariantBindUtils {
+	DUCKDB_API static std::unique_ptr<FunctionData> VariantPathBind(BindScalarFunctionInput &input);
+};
 
 struct VariantPathFunction {
 	//! Provides unified construction of path based processing functions.

@@ -30,8 +30,8 @@
 #include <cstdlib>
 #include <functional>
 #include <iresearch/common/sorting/row_sort.hpp>
+#include <iresearch/common/sorting/sort_key.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/row/tuple_data_layout.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/index/doc_removal.hpp>
@@ -563,8 +563,7 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
   const std::vector<irs::SortKey> spec{{{.column = kTypedColumn}}};
   const auto key_bytes =
     duckdb::RowSort::Bytes(
-      duckdb::TupleDataLayout::GetSortKeyWidth(duckdb::LogicalType::BIGINT), 1,
-      0) +
+      duckdb::SortKeyUtils::GetWidth(duckdb::LogicalType::BIGINT), 1, 0) +
     sizeof(uint32_t);
   for (const bool sorted : {false, true}) {
     SCOPED_TRACE(sorted);
@@ -603,8 +602,8 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_the_arena_of_wide_keys) {
   for (irs::field_id k = 0; k != kKeys; ++k) {
     spec.push_back({.column = kTypedColumn + k});
   }
-  const auto width = kKeys * duckdb::TupleDataLayout::GetSortKeyWidth(
-                               duckdb::LogicalType::BIGINT);
+  const auto width =
+    kKeys * duckdb::SortKeyUtils::GetWidth(duckdb::LogicalType::BIGINT);
   const auto row_bytes =
     kKeys * sizeof(int64_t) +
     sizeof(duckdb::SortKey<duckdb::SortKeyType::PAYLOAD_VARIABLE_32>) + width +

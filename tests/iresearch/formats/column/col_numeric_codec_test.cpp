@@ -285,8 +285,12 @@ class ColNumericCodecTest : public TestBase {
   void Write(const tests::IndexDir& dir, const duckdb::LogicalType& type,
              irs::ColCodecParams params, uint64_t rows, uint32_t rg_size,
              const Gen& gen,
-             duckdb::CompressionType compression = COMPRESSION_AUTO) {
-    irs::ColWriter w{dir.Buffers(), dir.Tracker(kSeg), params.tier};
+             duckdb::CompressionType compression = COMPRESSION_AUTO,
+             const irs::codecs::CodecSet& disabled = {}) {
+    irs::ColWriter w{dir.Buffers(),
+                     dir.Tracker(kSeg),
+                     params.tier,
+                     {.disabled = disabled}};
     auto& cw = w.OpenColumn(kField, type,
                             {.row_group_size = rg_size,
                              .compression = compression,
@@ -3014,11 +3018,11 @@ TEST_F(ColNumericCodecTest, AutoFollowsTheValuesWhenBitPackingIsDisabled) {
     }
     return static_cast<int64_t>(g % 1000) * 1'000'003;
   };
-  duckdb::DBConfig::GetConfig(Db()).SetDisabledCompressionMethods(
-    {duckdb::CompressionType::COMPRESSION_BITPACKING});
+  irs::codecs::CodecSet disabled;
+  disabled.set(std::to_underlying(COMPRESSION_BITPACKING));
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   Write(dir, duckdb::LogicalType::BIGINT, {.tier = irs::WriteTier::Merge},
-        kRows, kRowGroup, gen);
+        kRows, kRowGroup, gen, COMPRESSION_AUTO, disabled);
   Verify(dir, duckdb::LogicalType::BIGINT, kRows, gen);
 
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);

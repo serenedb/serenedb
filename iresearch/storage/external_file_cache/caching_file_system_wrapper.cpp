@@ -3,6 +3,7 @@
 #include "iresearch/common/compressed_file_system.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/formats/row_remote.hpp"
 #include "iresearch/main/client_context.hpp"

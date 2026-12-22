@@ -10,8 +10,8 @@
 
 #include "iresearch/common/number_text.hpp"
 #include "iresearch/common/text_form.hpp"
+#include "iresearch/common/types/timestamp_tz_text.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/types/zone_lut.hpp"
 #include "iresearch/formats/text_rows.hpp"
 
 #include <charconv>
@@ -20,45 +20,6 @@
 #include <string_view>
 
 namespace duckdb {
-
-class ClientContext;
-namespace datetime {
-class Calendar;
-class TimeZone;
-} // namespace datetime
-struct TimestampComponents;
-
-class TimestampTzZone {
-public:
-	TimestampTzZone(std::shared_ptr<const ZoneLUT> lut, std::shared_ptr<const datetime::TimeZone> time_zone,
-	                std::shared_ptr<const datetime::Calendar> calendar);
-	~TimestampTzZone();
-
-	static std::shared_ptr<const TimestampTzZone> ForContext(ClientContext &context);
-	static std::shared_ptr<const TimestampTzZone> ForCalendar(const datetime::Calendar &calendar);
-	static std::shared_ptr<const TimestampTzZone> ForTimeZone(const datetime::TimeZone &time_zone);
-
-	bool Gregorian() const {
-		return !calendar;
-	}
-	int32_t LocalFields(timestamp_tz_t instant, TimestampComponents &fields) const;
-
-	int64_t Offset(int64_t instant) const {
-		int64_t offset = 0;
-		if (lut && lut->TryOffset(instant, offset)) {
-			return offset;
-		}
-		return OffsetMicros(instant);
-	}
-
-private:
-	int64_t OffsetMicros(int64_t instant) const;
-
-	std::shared_ptr<const ZoneLUT> lut;
-	std::shared_ptr<const datetime::TimeZone> time_zone;
-	std::shared_ptr<const datetime::Calendar> calendar;
-	uint64_t id;
-};
 
 struct CsvQuoting;
 class ByteSet;
@@ -101,11 +62,6 @@ inline char *WritePostgresFloatDigits(T value, int digits, char *out) {
 
 char *WritePostgresDate(date_t date, char *out);
 char *WritePostgresTimestamp(timestamp_t timestamp, char *out);
-constexpr idx_t TIMESTAMP_TZ_TEXT_MAX = 64;
-char *WritePostgresTimestampTz(timestamp_tz_t instant, const TimestampTzZone *zone, char *out);
-char *WriteDuckDBTimestampTz(timestamp_tz_t instant, const TimestampTzZone *zone, char *out);
-char *WritePostgresTimestampTz(timestamp_tz_ns_t instant, const TimestampTzZone *zone, char *out);
-char *WriteDuckDBTimestampTz(timestamp_tz_ns_t instant, const TimestampTzZone *zone, char *out);
 
 enum class ValueTextSource : uint8_t { STRING, VALUE, CAST };
 

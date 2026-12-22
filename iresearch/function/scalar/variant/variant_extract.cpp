@@ -5,7 +5,7 @@
 #include "iresearch/common/vector/shredded_vector.hpp"
 #include "iresearch/common/vector/variant_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/function/scalar/variant_path_function.hpp"
 #include "iresearch/function/scalar/variant_functions.hpp"
 #include "iresearch/function/scalar/regexp.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"

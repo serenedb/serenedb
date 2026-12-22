@@ -17,6 +17,7 @@
 #include "iresearch/parser/query_node/set_operation_node.hpp"
 #include "iresearch/parser/statement/merge_into_statement.hpp"
 #include "iresearch/parser/constraints/foreign_key_constraint.hpp"
+#include "iresearch/parser/unbound_type.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -257,7 +258,7 @@ LogicalType PEGTransformerFactory::ApplyColumnCollation(const std::optional<Logi
 	}
 	std::vector<std::unique_ptr<ParsedExpression>> type_children;
 	type_children.push_back(std::move(collation));
-	return LogicalType::UNBOUND(std::make_unique<TypeExpression>(Identifier("VARCHAR"), std::move(type_children)));
+	return UnboundType::Create(std::make_unique<TypeExpression>(Identifier("VARCHAR"), std::move(type_children)));
 }
 
 } // namespace duckdb

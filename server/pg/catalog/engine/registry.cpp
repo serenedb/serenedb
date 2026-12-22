@@ -36,6 +36,7 @@
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/parser/statement/create_statement.hpp>
 #include <iresearch/parser/statement/select_statement.hpp>
+#include <iresearch/parser/unbound_type.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>

@@ -400,6 +400,9 @@ std::unique_ptr<MergeUnitItem> StartStageUnit(MergePlan& plan, StageUnit unit,
 
 MergeStages::MergeStages(const MergePlan& plan, size_t threads, bool shuffled)
   : _plan{plan}, _threads{threads}, _shuffled{shuffled || Shuffled()} {
+  SDB_IF_FAILURE("irs::ExecuteMerge") {
+    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+  }
   switch (plan.Stage()) {
     case MergeStage::Setup:
       _setup = true;

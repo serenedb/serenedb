@@ -25,7 +25,6 @@
 #include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/common/sorting/sort_key_range.hpp"
-#include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 
 namespace duckdb {
@@ -37,7 +36,7 @@ LogicalType RowSortKeyLogicalType(idx_t key_width) {
 }
 
 SortKeyType RowSortKeyType(idx_t key_width) {
-	return TupleDataLayout::GetSortKeyType(key_width, RowSortKeyLogicalType(key_width), true);
+	return SortKeyUtils::GetType(key_width, RowSortKeyLogicalType(key_width), true);
 }
 
 template <class OP>
@@ -141,7 +140,7 @@ idx_t RowSort::Bytes(idx_t key_width, idx_t rows, idx_t key_bytes) {
 }
 
 RowSort::RowSort(const std::vector<LogicalType> &types, std::vector<OrderModifiers> modifiers_p, idx_t capacity_p)
-    : modifiers(std::move(modifiers_p)), sort_width(TupleDataLayout::GetSortKeyWidth(types)),
+    : modifiers(std::move(modifiers_p)), sort_width(SortKeyUtils::GetWidth(types)),
       sort_key_type(RowSortKeyType(sort_width)), capacity(capacity_p), count(0),
       keys(Allocator::DefaultAllocator().Allocate(capacity * RowSortKeySize(sort_key_type))),
       heap(Allocator::DefaultAllocator()) {

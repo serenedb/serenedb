@@ -15,7 +15,6 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include <memory>
 #include "iresearch/common/helper.hpp"
-#include "iresearch/function/scalar_function.hpp"
 #include "iresearch/common/types/variant/variant_binary_decoder.hpp"
 
 namespace duckdb {

@@ -69,6 +69,7 @@
 #include "iresearch/function/table_macro_function.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
+#include "iresearch/parser/unbound_type.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/common/sql_identifier.hpp"

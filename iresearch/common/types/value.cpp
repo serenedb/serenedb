@@ -2062,12 +2062,6 @@ std::optional<Value> Value::TryCastAs(CastFunctionSet &set, GetCastFunctionInput
 	return result.GetValue(0);
 }
 
-std::optional<Value> Value::TryCastAs(ClientContext &context, const LogicalType &target_type, std::string *error_message,
-                                 bool strict) const {
-	GetCastFunctionInput get_input(context);
-	return TryCastAs(CastFunctionSet::Get(context), get_input, target_type, error_message, strict);
-}
-
 std::optional<Value> Value::DefaultTryCastAs(const LogicalType &target_type, std::string *error_message, bool strict) const {
 	CastFunctionSet set;
 	GetCastFunctionInput get_input;
@@ -2085,11 +2079,6 @@ Value Value::CastAs(CastFunctionSet &set, GetCastFunctionInput &get_input, const
 		throw InvalidInputException("Failed to cast value: %s", error_message);
 	}
 	return std::move(*new_value);
-}
-
-Value Value::CastAs(ClientContext &context, const LogicalType &target_type, bool strict) const {
-	GetCastFunctionInput get_input(context);
-	return CastAs(CastFunctionSet::Get(context), get_input, target_type, strict);
 }
 
 Value Value::DefaultCastAs(const LogicalType &target_type, bool strict) const {

@@ -3,6 +3,7 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/vector_size.hpp"
 #include "iresearch/parallel/concurrentqueue.hpp"
 #include "iresearch/common/bit_utils.hpp"
 

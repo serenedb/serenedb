@@ -2093,9 +2093,8 @@ static std::unique_ptr<ParsedExpression> FinalizePrefixOperators(PEGTransformer 
 		children.push_back(std::move(expr));
 		auto func_expr = std::make_unique<FunctionExpression>(Identifier(prefix), std::move(children));
 		func_expr->IsOperatorMutable() = true;
-		const auto operator_location = prefix_children[i - 1].get().GetLocation();
-		if (locate_operators && rule_location.IsValid() && operator_location.IsValid()) {
-			const auto start = operator_location.Start();
+		if (locate_operators) {
+			const auto start = prefix_children[i - 1].get().GetLocation().Start();
 			func_expr->SetQueryLocation(QueryLocation(start, rule_location.End() - start));
 		}
 		expr = std::move(func_expr);
@@ -2403,13 +2402,13 @@ std::vector<std::unique_ptr<ParsedExpression>> PEGTransformerFactory::TransformS
     std::optional<std::vector<std::unique_ptr<ParsedExpression>>> slice_upper_bound) {
 	std::vector<std::unique_ptr<ParsedExpression>> slice_bounds;
 	if (!slice_upper_bound) {
-		if (expression && *expression) {
+		if (expression) {
 			slice_bounds.push_back(std::move(*expression));
 		}
 		return slice_bounds;
 	}
 	slice_bounds.reserve(1 + slice_upper_bound->size());
-	if (expression && *expression) {
+	if (expression) {
 		slice_bounds.push_back(std::move(*expression));
 	} else {
 		slice_bounds.push_back(OperatorExpression::EmptySliceBound());
@@ -2435,7 +2434,7 @@ PEGTransformerFactory::TransformEndStepSliceBound(PEGTransformer &transformer,
                                                   std::optional<std::unique_ptr<ParsedExpression>> step_slice_bound) {
 	std::vector<std::unique_ptr<ParsedExpression>> slice_bounds;
 	slice_bounds.push_back(std::move(end_slice_bound));
-	if (step_slice_bound && *step_slice_bound) {
+	if (step_slice_bound) {
 		slice_bounds.push_back(std::move(*step_slice_bound));
 	}
 	return slice_bounds;
@@ -2446,7 +2445,7 @@ PEGTransformerFactory::TransformEndSliceBound(PEGTransformer &transformer,
                                               std::optional<std::unique_ptr<ParsedExpression>> expression) {
 	// If either the lower or upper bound is not specified, we use an empty constant LIST,
 	// which we handle in the execution.
-	if (expression && *expression) {
+	if (expression) {
 		return std::move(*expression);
 	}
 	return OperatorExpression::EmptySliceBound();
@@ -2455,7 +2454,7 @@ PEGTransformerFactory::TransformEndSliceBound(PEGTransformer &transformer,
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformStepSliceBound(PEGTransformer &transformer,
                                                std::optional<std::unique_ptr<ParsedExpression>> expression) {
-	if (expression && *expression) {
+	if (expression) {
 		return std::move(*expression);
 	}
 	return OperatorExpression::EmptySliceBound();

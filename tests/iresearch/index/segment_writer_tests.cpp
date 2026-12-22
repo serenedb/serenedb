@@ -819,3 +819,71 @@ TEST_F(SegmentWriterTests, column_writers_go_on_in_the_next_segment) {
     first += count;
   }
 }
+
+TEST_F(SegmentWriterTests, whole_segments_hand_over_their_nested_columns) {
+  constexpr uint64_t kBefore = 500;
+  constexpr uint64_t kBetween = 700;
+  constexpr uint64_t kWritten = 1'000'000;
+  const auto columns = StoredColumns();
+  const auto ids = Ids(columns);
+  const auto dir = MemoryDir();
+  auto from = ColumnsOnly(dir);
+  std::vector<irs::WrittenSegment> sources;
+  std::vector<uint64_t> starts{0};
+  for (const uint64_t count :
+       {uint64_t{kRowGroup} + 300, uint64_t{10}, uint64_t{2 * kRowGroup}}) {
+    WriteRows(from, columns, starts.back(), count);
+    sources.push_back(from.Flush(false).front());
+    from.Abort();
+    starts.push_back(starts.back() + count);
+  }
+
+  const tests::IndexOptions options{.fields =
+                                      tests::FieldOptions({}, kRowGroup)};
+  auto to = dir.Session(options);
+  std::vector<uint64_t> rows;
+  const auto write = [&](uint64_t first, uint64_t count) {
+    WriteRows(to, columns, first, count);
+    to.EndRowGroup();
+    for (uint64_t row = 0; row != count; ++row) {
+      rows.push_back(first + row);
+    }
+  };
+  const auto take_over = [&](size_t source) {
+    const uint64_t count = sources[source].segment->Docs();
+    for (uint64_t row = 0; row != count;) {
+      const auto take = std::min<uint64_t>(count - row, kRowGroup);
+      CopyRows(to, sources[source].View(), ids, row, take);
+      to.EndRowGroup();
+      row += take;
+    }
+    to.SettleCopies();
+    for (uint64_t row = 0; row != count; ++row) {
+      rows.push_back(starts[source] + row);
+    }
+  };
+  write(kWritten, kBefore);
+  take_over(0);
+  take_over(1);
+  write(kWritten + kBefore, kBetween);
+  take_over(2);
+  write(kWritten + kBefore + kBetween, kBefore);
+
+  const auto flushed = to.Flush(false);
+  ASSERT_EQ(1, flushed.size());
+  const auto written = flushed.front().View();
+  ExpectRows(written, columns, rows);
+
+  const auto copied = written.Base().Reader().Column(/*lists=*/3)->DataBlocks();
+  ASSERT_EQ(8, copied.size());
+  for (const auto [source, first] :
+       {std::pair{0, 1}, std::pair{1, 3}, std::pair{2, 5}}) {
+    const auto original =
+      sources[source].segment->Reader().Column(/*lists=*/3)->DataBlocks();
+    for (size_t block = 0; block != original.size(); ++block) {
+      EXPECT_EQ(original[block].tuple_count, copied[first + block].tuple_count);
+      EXPECT_EQ(original[block].byte_size, copied[first + block].byte_size);
+      EXPECT_EQ(original[block].codec, copied[first + block].codec);
+    }
+  }
+}

@@ -289,6 +289,9 @@ class SegmentWriter {
     return _valid;
   }
 
+  bool TakeColumn(ColumnWriter& writer, const CopiedRows& run,
+                  const ColumnReader& column, uint64_t row,
+                  ReadContext& context) const;
   void SetDeferral() noexcept;
   void ResetState() noexcept;
   std::shared_ptr<const DocumentMask> TakeRemoved(const DocOrder& order);

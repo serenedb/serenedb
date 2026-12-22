@@ -290,6 +290,25 @@ void SegmentWriter::EndRowGroup() {
                                      : _copied_columns);
 }
 
+bool SegmentWriter::TakeColumn(ColumnWriter& writer, const CopiedRows& run,
+                               const ColumnReader& column, uint64_t row,
+                               ReadContext& context) const {
+  const auto& type = column.Type();
+  const auto& reader = run.source.Base().Reader();
+  if ((!type.IsNested() && type.id() != duckdb::LogicalTypeId::VARIANT) ||
+      column.InMemory() || column.Patched() || run.first != 0 ||
+      run.count != run.source.Docs() || run.count != column.RowCount() ||
+      !_col_writer->KeepsRowGroups(row, run.count, reader.RowGroupStarts())) {
+    return false;
+  }
+  const auto metas = reader.ColumnMetas();
+  const auto meta = absl::c_find_if(metas, [&](const ColumnMeta& candidate) {
+    return candidate.id == column.Id();
+  });
+  SDB_ASSERT(meta != metas.end());
+  return writer.TakeColumn(row, *meta, run.count, context);
+}
+
 void SegmentWriter::SettleCopies() {
   if (_copied_rows.empty()) {
     return;
@@ -318,6 +337,7 @@ void SegmentWriter::SettleCopies() {
           from->Reset(*column, *context);
         }
         [[maybe_unused]] const bool copied =
+          TakeColumn(*writer, run, *column, row, *context) ||
           writer->CopyRows(row, *from, run.first,
                            std::min(run.count, column->RowCount() - run.first),
                            [] { return true; });

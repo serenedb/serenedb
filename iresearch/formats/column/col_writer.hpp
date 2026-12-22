@@ -97,6 +97,9 @@ class ColWriter final {
 
   uint64_t RowGroupRows(uint64_t row, uint64_t uniform) const noexcept;
 
+  bool KeepsRowGroups(uint64_t row, uint64_t rows,
+                      std::span<const uint64_t> starts) const noexcept;
+
   uint64_t Bytes() const { return _file.Size(); }
 
   std::vector<irs::StagedColumn> Snapshot(uint64_t rows) const;
@@ -148,6 +151,8 @@ class ColWriter final {
   void Close(ColumnEntry& entry);
 
   static ColumnMeta Assemble(Column& column);
+
+  uint64_t RowGroupSize() const noexcept;
 
   std::vector<uint64_t> EndedRowGroups(uint64_t rows) const;
 

@@ -38,48 +38,6 @@
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
-namespace {
-
-uint64_t BlockRows(const std::vector<ColumnBlockMeta>& blocks) {
-  uint64_t rows = 0;
-  for (const auto& block : blocks) {
-    rows += block.tuple_count;
-  }
-  return rows;
-}
-
-uint64_t MetaRows(const ColumnMeta& meta) {
-  return BlockRows(meta.data.empty() ? meta.validity : meta.data);
-}
-
-void AppendPart(ColumnMeta& meta, ColumnMeta& part) {
-  SDB_ASSERT(part.list_parts.empty() && part.variant_rgs.empty() &&
-             !part.distinct);
-  if (meta.type.id() == duckdb::LogicalTypeId::INVALID) {
-    meta.id = part.id;
-    meta.type = std::move(part.type);
-    meta.compression_level = part.compression_level;
-  }
-  if (meta.children.empty()) {
-    meta.children.resize(part.children.size());
-  }
-  SDB_ASSERT(meta.children.size() == part.children.size());
-  if (meta.type.InternalType() == duckdb::PhysicalType::LIST &&
-      !meta.data.empty()) {
-    meta.list_parts.push_back(ListPart{
-      .row = BlockRows(meta.data),
-      .code = MetaRows(meta.children[1]),
-      .elem = MetaRows(meta.children[0]),
-    });
-  }
-  absl::c_move(part.data, std::back_inserter(meta.data));
-  absl::c_move(part.validity, std::back_inserter(meta.validity));
-  for (size_t i = 0; i != part.children.size(); ++i) {
-    AppendPart(meta.children[i], part.children[i]);
-  }
-}
-
-}  // namespace
 
 ColWriter::ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
                      WriteTier tier)
@@ -213,7 +171,7 @@ ColumnMeta ColWriter::Assemble(Column& column) {
   }
   ColumnMeta meta;
   for (auto& part : column) {
-    AppendPart(meta, part.meta);
+    AppendPart(meta, std::move(part.meta));
   }
   return meta;
 }
@@ -291,9 +249,35 @@ uint64_t ColWriter::RowGroupRows(uint64_t row,
   return next == _row_group_ends.end() ? left : std::min(left, *next - row);
 }
 
+uint64_t ColWriter::RowGroupSize() const noexcept {
+  return _field_options ? _field_options->row_group_size
+                        : DEFAULT_ROW_GROUP_SIZE;
+}
+
+bool ColWriter::KeepsRowGroups(
+  uint64_t row, uint64_t rows,
+  std::span<const uint64_t> starts) const noexcept {
+  const auto uniform = RowGroupSize();
+  if (row != 0 && RowGroupRows(row - 1, uniform) != 1) {
+    return false;
+  }
+  for (uint64_t at = 0, group = 1; at < rows; ++group) {
+    const auto end = [&] {
+      if (starts.empty()) {
+        return std::min(rows, at + uniform);
+      }
+      return group < starts.size() ? starts[group] : rows;
+    }();
+    if (RowGroupRows(row + at, uniform) != end - at) {
+      return false;
+    }
+    at = end;
+  }
+  return true;
+}
+
 std::vector<uint64_t> ColWriter::EndedRowGroups(uint64_t rows) const {
-  const uint64_t uniform =
-    _field_options ? _field_options->row_group_size : DEFAULT_ROW_GROUP_SIZE;
+  const auto uniform = RowGroupSize();
   std::vector<uint64_t> starts;
   bool ended = false;
   for (uint64_t row = 0; row < rows; row += RowGroupRows(row, uniform)) {

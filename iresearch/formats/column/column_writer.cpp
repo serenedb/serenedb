@@ -37,6 +37,7 @@
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <span>
@@ -218,6 +219,47 @@ bool InCodec(duckdb::CompressionType forced,
          block.codec->type == COMPRESSION_CONSTANT;
 }
 
+bool TakesOver(const ColumnMeta& column) noexcept {
+  const auto takes_part = [](const std::unique_ptr<ColumnMeta>& part) {
+    return !part || TakesOver(*part);
+  };
+  return column.list_parts.empty() &&
+         absl::c_all_of(column.data, SelfContained) &&
+         absl::c_all_of(column.children, TakesOver) &&
+         absl::c_all_of(column.variant_rgs, [&](const VariantRgMeta& group) {
+           return takes_part(group.unshredded) && takes_part(group.shredded);
+         });
+}
+
+uint64_t BlockRows(std::span<const ColumnBlockMeta> blocks) noexcept {
+  return absl::c_accumulate(blocks, uint64_t{0},
+                            [](uint64_t rows, const ColumnBlockMeta& block) {
+                              return rows + block.tuple_count;
+                            });
+}
+
+uint64_t MetaRows(const ColumnMeta& meta) noexcept {
+  return BlockRows(meta.data.empty() ? meta.validity : meta.data);
+}
+
+void StartListPart(ColumnMeta& meta) {
+  if (meta.type.InternalType() == duckdb::PhysicalType::LIST &&
+      !meta.data.empty()) {
+    meta.list_parts.push_back(ListPart{
+      .row = BlockRows(meta.data),
+      .code = MetaRows(meta.children[1]),
+      .elem = MetaRows(meta.children[0]),
+    });
+  }
+}
+
+void StartListParts(ColumnMeta& meta) {
+  StartListPart(meta);
+  for (auto& child : meta.children) {
+    StartListParts(child);
+  }
+}
+
 void RestartLists(ColumnWriteState& state) noexcept {
   state.list_running = 0;
   state.list_distinct = 0;
@@ -245,6 +287,26 @@ void DropAllValidMask(WriteChunk& chunk) {
 }
 
 }  // namespace
+
+void AppendPart(ColumnMeta& meta, ColumnMeta&& part) {
+  SDB_ASSERT(part.list_parts.empty() && !part.distinct);
+  if (meta.type.id() == duckdb::LogicalTypeId::INVALID) {
+    meta.id = part.id;
+    meta.type = std::move(part.type);
+    meta.compression_level = part.compression_level;
+  }
+  if (meta.children.empty()) {
+    meta.children.resize(part.children.size());
+  }
+  SDB_ASSERT(meta.children.size() == part.children.size());
+  StartListPart(meta);
+  absl::c_move(part.data, std::back_inserter(meta.data));
+  absl::c_move(part.validity, std::back_inserter(meta.validity));
+  absl::c_move(part.variant_rgs, std::back_inserter(meta.variant_rgs));
+  for (size_t i = 0; i != part.children.size(); ++i) {
+    AppendPart(meta.children[i], std::move(part.children[i]));
+  }
+}
 
 WriteContext& ColumnWriter::WriteCtx() const noexcept {
   return _owner->WriteCtx();
@@ -618,6 +680,7 @@ void ColumnWriter::Restart(ColWriter& owner) {
   _owner = &owner;
   _row_start = 0;
   _shared_source = nullptr;
+  _taken = false;
   RestartLists(_state);
   for (auto& ingest : _ingest) {
     if (ingest) {
@@ -910,6 +973,72 @@ void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
   sink.push_back(std::move(m));
 }
 
+ColumnMeta ColumnWriter::CopyMeta(const ColumnMeta& column,
+                                  ReadContext& source) {
+  ColumnMeta copy{
+    .id = column.id,
+    .type = column.type,
+    .compression_level = column.compression_level,
+  };
+  for (const auto& block : column.data) {
+    CopyBlock(block, source, copy.data);
+  }
+  for (const auto& block : column.validity) {
+    CopyBlock(block, source, copy.validity);
+  }
+  copy.children.reserve(column.children.size());
+  for (const auto& child : column.children) {
+    copy.children.push_back(CopyMeta(child, source));
+  }
+  const auto copy_part = [&](const std::unique_ptr<ColumnMeta>& part) {
+    return part ? std::make_unique<ColumnMeta>(CopyMeta(*part, source))
+                : nullptr;
+  };
+  copy.variant_rgs.reserve(column.variant_rgs.size());
+  for (const auto& group : column.variant_rgs) {
+    copy.variant_rgs.push_back({
+      .row_count = group.row_count,
+      .unshredded = copy_part(group.unshredded),
+      .shredded = copy_part(group.shredded),
+    });
+  }
+  return copy;
+}
+
+bool ColumnWriter::TakeColumn(uint64_t start_row, const ColumnMeta& column,
+                              uint64_t rows, ReadContext& source) {
+  const auto forced =
+    _options.compression == COMPRESSION_AUTO
+      ? ForcedBySetting(duckdb::DBConfig::GetConfig(_owner->Database()))
+      : _options.compression;
+  if (_deferred || _options.skip_validity || forced != COMPRESSION_AUTO ||
+      _options.distinct != DistinctStats::None || column.type != _type ||
+      column.compression_level != _options.codec_params.compression_level ||
+      !TakesOver(column)) {
+    return false;
+  }
+  OpenRowGroup();
+  PadNullsTo(start_row);
+  SealRowGroup();
+  SDB_ASSERT(_row_start == start_row);
+  _shared_source = nullptr;
+  AppendPart(_meta, CopyMeta(column, source));
+  _row_start += rows;
+  OpenRowGroup();
+  _taken = true;
+  if (_type.id() == duckdb::LogicalTypeId::VARIANT) {
+    _state = {};
+  } else {
+    RestartLists(_state);
+  }
+  for (auto& ingest : _ingest) {
+    if (ingest) {
+      ingest->Restart();
+    }
+  }
+  return true;
+}
+
 void BlockReadAhead::At(size_t block) {
   if (_file == nullptr || block < _next || _end == _blocks.size()) {
     return;
@@ -1123,6 +1252,9 @@ bool ColumnWriter::CopyRows(uint64_t start_row, ColumnSource& from,
 }
 
 void ColumnWriter::SealStaged(const WriteRows& rows) {
+  if (std::exchange(_taken, false)) {
+    StartListParts(_meta);
+  }
   SealColumn(_type, rows, _options.skip_validity, _meta, _state, _ingest);
   _row_start += rows.count;
 }

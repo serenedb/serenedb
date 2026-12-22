@@ -213,20 +213,21 @@ n	misplaced	wrong
 
 # Batches of every size: one that outgrows the memory of a segment, whole row
 # groups, a third of a row group, and a hundred rows. Their columns hold short
-# and long strings, lists and structs.
+# and long strings, lists, structs and variants.
 
 statement ok
 COPY (SELECT i FROM range(500000) t(i)) TO '${__TEST_DIR__}/siw_large.parquet' (FORMAT parquet, ROW_GROUP_SIZE 500000);
 
 statement ok
-CREATE TABLE siw_kinds (id BIGINT, v TEXT, tags BIGINT[], pair STRUCT(a BIGINT, b TEXT[])) WITH (compaction_interval = 0, segment_memory_max = 1048576);
+CREATE TABLE siw_kinds (id BIGINT, v TEXT, tags BIGINT[], pair STRUCT(a BIGINT, b TEXT[]), doc VARIANT) WITH (compaction_interval = 0, segment_memory_max = 1048576);
 
 statement ok
 INSERT INTO siw_kinds
 SELECT i,
        CASE WHEN i % 50000 = 3 THEN repeat('long ', 2000) || i ELSE md5(i::TEXT) || md5((i + 1)::TEXT) END,
        [i, i % 7],
-       {'a': i, 'b': [i::TEXT, NULL]}
+       {'a': i, 'b': [i::TEXT, NULL]},
+       {'n': i, 's': i::TEXT}::VARIANT
 FROM (
   SELECT i FROM read_parquet('${__TEST_DIR__}/siw_large.parquet')
   UNION ALL
@@ -242,11 +243,12 @@ SELECT count(*) AS n,
        count(*) FILTER (WHERE prev >= id) AS misplaced,
        count(*) FILTER (WHERE v <> CASE WHEN id % 50000 = 3 THEN repeat('long ', 2000) || id ELSE md5(id::TEXT) || md5((id + 1)::TEXT) END) AS wrong_text,
        count(*) FILTER (WHERE tags <> [id, id % 7]) AS wrong_lists,
-       count(*) FILTER (WHERE pair.a <> id OR pair.b[1] <> id::TEXT OR pair.b[2] IS NOT NULL) AS wrong_structs
+       count(*) FILTER (WHERE pair.a <> id OR pair.b[1] <> id::TEXT OR pair.b[2] IS NOT NULL) AS wrong_structs,
+       count(*) FILTER (WHERE doc::TEXT <> ({'n': id, 's': id::TEXT}::VARIANT)::TEXT) AS wrong_variants
 FROM (SELECT *, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_kinds);
 ----
-n	misplaced	wrong_text	wrong_lists	wrong_structs
-1150500	0	0	0	0
+n	misplaced	wrong_text	wrong_lists	wrong_structs	wrong_variants
+1150500	0	0	0	0	0
 
 # The same rows in a table with a key and an index, which are built from them.
 

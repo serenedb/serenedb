@@ -56,6 +56,8 @@ void UpdateDistinct(duckdb::DistinctStatistics& distinct, DistinctStats mode,
                     const duckdb::Vector& values, duckdb::idx_t count,
                     duckdb::Vector& hashes);
 
+void AppendPart(ColumnMeta& meta, ColumnMeta&& part);
+
 struct StagedColumn {
   field_id id;
   duckdb::LogicalType type;
@@ -197,6 +199,9 @@ class ColumnWriter final {
                            const duckdb::LogicalType& type,
                            const ColumnWriterOptions& options);
 
+  [[nodiscard]] bool TakeColumn(uint64_t start_row, const ColumnMeta& column,
+                                uint64_t rows, ReadContext& source);
+
   std::vector<WriteChunk> Snapshot(uint64_t rows) const;
   size_t StagedBytes() const noexcept;
 
@@ -229,6 +234,7 @@ class ColumnWriter final {
                         uint64_t end) const noexcept;
   void CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
                  std::vector<ColumnBlockMeta>& sink);
+  ColumnMeta CopyMeta(const ColumnMeta& column, ReadContext& source);
   void CopyValidity(const ColumnReader& column, ReadContext& source,
                     uint64_t first, uint64_t end);
   bool DecodeRows(ColumnSource& source, uint64_t first, uint64_t count,
@@ -303,6 +309,7 @@ class ColumnWriter final {
   uint64_t _shared_to = 0;
   StagingBudget _budget;
   bool _deferred = false;
+  bool _taken = false;
   duckdb::Vector _distinct_hashes{duckdb::LogicalType::HASH, nullptr};
   int64_t _variant_min_shred_size = -1;
   duckdb::LogicalType _force_variant_shredding;

@@ -1,4 +1,4 @@
-#include "iresearch/iceberg/core/deletes/iceberg_positional_delete.hpp"
+#include "iresearch/iceberg/core/deletes/iceberg_delete_data.hpp"
 
 namespace duckdb {
 
@@ -12,11 +12,11 @@ struct RoaringIteratorFree {
 
 } // namespace
 
-std::unique_ptr<DeleteFilter> IcebergPositionalDeleteData::ToFilter() const {
-	return std::make_unique<IcebergPositionalDeleteFilter>(shared_from_this());
+std::unique_ptr<DeleteFilter> IcebergDeleteData::ToFilter() const {
+	return std::make_unique<IcebergDeleteFilter>(shared_from_this());
 }
 
-void IcebergPositionalDeleteData::ToSet(std::set<idx_t> &out) const {
+void IcebergDeleteData::ToSet(std::set<idx_t> &out) const {
 	roaring::api::roaring64_bitmap_iterate(
 	    invalid_rows.get(),
 	    [](uint64_t row, void *context) {
@@ -26,7 +26,7 @@ void IcebergPositionalDeleteData::ToSet(std::set<idx_t> &out) const {
 	    &out);
 }
 
-idx_t IcebergPositionalDeleteFilter::Filter(row_t start_row_index, idx_t count, SelectionVector &result_sel) {
+idx_t IcebergDeleteFilter::Filter(row_t start_row_index, idx_t count, SelectionVector &result_sel) {
 	if (count == 0) {
 		return 0;
 	}
@@ -39,7 +39,7 @@ idx_t IcebergPositionalDeleteFilter::Filter(row_t start_row_index, idx_t count, 
 	using namespace roaring::api;
 	std::unique_ptr<roaring64_iterator_t, RoaringIteratorFree> deleted(roaring64_iterator_create(data->invalid_rows.get()));
 	if (!deleted) {
-		throw OutOfMemoryException("Failed to allocate Iceberg positional delete iterator");
+		throw OutOfMemoryException("Failed to allocate Iceberg delete iterator");
 	}
 	roaring64_iterator_move_equalorlarger(deleted.get(), start);
 	constexpr idx_t BATCH_SIZE = 256;

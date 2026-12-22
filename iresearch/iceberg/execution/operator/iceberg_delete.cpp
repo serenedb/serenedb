@@ -195,8 +195,8 @@ void IcebergDelete::WriteDeletionVectorFile(ClientContext &context, IcebergDelet
 	// Serialize the deletion vector to a blob, then wrap it in a valid Puffin file
 	// container (Magic + Blob + Footer) so the output is a spec-compliant Puffin file
 	// rather than a bare blob. The blob is placed at offset 4, after the leading magic.
-	auto blob_data = IcebergDeletionVectorData::ToBlob(bitmaps);
-	auto puffin_file = IcebergDeletionVectorData::ToPuffinFile(blob_data, filename, sorted_deletes.size());
+	auto blob_data = IcebergDeletionVector::ToBlob(bitmaps);
+	auto puffin_file = IcebergDeletionVector::ToPuffinFile(blob_data, filename, sorted_deletes.size());
 
 	// Write the Puffin file
 	auto &fs = FileSystem::GetFileSystem(context);

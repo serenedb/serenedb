@@ -31,8 +31,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/serializer.hpp>
 
-#include "iresearch/iceberg/core/deletes/iceberg_deletion_vector.hpp"
-#include "iresearch/iceberg/core/deletes/iceberg_positional_delete.hpp"
+#include "iresearch/iceberg/core/deletes/iceberg_delete_data.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
 #include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
@@ -168,34 +167,17 @@ IcebergObserve::IcebergObserve(duckdb::IcebergMultiFileList& list,
 
 namespace {
 
-bool ExtractMaskRows(duckdb::IcebergMultiFileList& list,
+void ExtractMaskRows(duckdb::IcebergMultiFileList& list,
                      const duckdb::IcebergFileScanTask& task,
                      IcebergObserve::DeleteMask& mask) {
   list.ProcessDeletes(task);
   auto data = list.GetExistingPositionalDeleteData(task.original_file_path);
-  if (!data) {
-    return true;
+  if (data) {
+    // A DV replaces its predecessor wholesale, and the manifest keeps no
+    // copy of what was applied: remove the WHOLE current row set. Rows the
+    // index already dropped match nothing -- pure re-pay, never wrong.
+    mask.rows = {data, data->invalid_rows.get()};
   }
-  switch (data->type) {
-    case duckdb::IcebergDeleteType::POSITIONAL_DELETE: {
-      // Like the DV arm: remove the WHOLE current row set. Rows the index
-      // already dropped match nothing -- pure re-pay, never wrong.
-      mask.rows = {
-        data, static_cast<const duckdb::IcebergPositionalDeleteData&>(*data)
-                .invalid_rows.get()};
-      return true;
-    }
-    case duckdb::IcebergDeleteType::DELETION_VECTOR: {
-      // A DV replaces its predecessor wholesale, and the manifest keeps no
-      // copy of what was applied: remove the WHOLE current DV. Rows the
-      // index already dropped match nothing -- pure re-pay, never wrong.
-      mask.dv = {
-        data,
-        &static_cast<const duckdb::IcebergDeletionVectorData&>(*data).bitmaps};
-      return true;
-    }
-  }
-  return false;
 }
 
 }  // namespace
@@ -229,8 +211,8 @@ bool IcebergObserve::TryMask(size_t listing_idx,
     }
   }
   DeleteMask mask{.file_id = entry.file_id};
-  if (positional_new && !ExtractMaskRows(_list, *task, mask)) {
-    return false;
+  if (positional_new) {
+    ExtractMaskRows(_list, *task, mask);
   }
   if (equality_new) {
     eq_covered.push_back({live, entry.file_id, listing_idx});

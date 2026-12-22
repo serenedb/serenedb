@@ -137,6 +137,7 @@ add_library(
     formats/shapefile_test.cpp
     formats/sparse_bitmap_test.cpp
     formats/term_dict_test.cpp
+    iceberg/delete_data_tests.cpp
     index/assert_format.cpp
     index/compaction_policy_tests.cpp
     index/doc_generator.cpp

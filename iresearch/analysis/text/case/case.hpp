@@ -173,12 +173,8 @@ inline constexpr auto kTwoByteCase = [] {
 
 template<bool ToLower>
 inline constexpr auto kThreeByteUnchanged = [] {
-  std::array<uint64_t, 0x10000 / 64 / 64> blocks{};
-  for (uint32_t block = 0x800 / 64; block < 0x10000 / 64; ++block) {
-    if (block < 0xD800 / 64 || block >= 0xE000 / 64) {
-      blocks[block / 64] |= uint64_t{1} << (block % 64);
-    }
-  }
+  std::array<uint64_t, 0x10000 / 64 / 64> blocks;
+  blocks.fill(~uint64_t{0});
   const auto clear = [&](const auto& table) {
     for (const auto& m : table) {
       if (m.cp >= 0x800 && m.cp < 0x10000 && m.to != m.cp) {
@@ -501,7 +497,7 @@ IRS_FORCE_INLINE inline size_t ConvertAsciiLane(const byte_type* in,
                                                 byte_type* out) noexcept {
   const auto lane = simd::Load<simd::Vec<uint8_t, Bytes>>(in);
   simd::Store(out, CaseConvertAscii<ToLower>(lane));
-  if (!simd::AnyHighBit(lane)) {
+  if (!simd::AnyHighBit(lane)) [[likely]] {
     return Bytes;
   }
   return static_cast<size_t>(std::countr_zero(
@@ -549,6 +545,13 @@ size_t CaseConvertUtf8(std::string_view in, byte_type* dst) {
   const auto* end = it + in.size();
   const auto* one_to_one = it;
   const bool scripts = in.size() >= classify::kClassifyBlock;
+  const auto convert = [&](uint32_t cp, size_t size) {
+    it += size;
+    one_to_one = it;
+    out += utf8_utils::FromChar32(ToLower ? utf8_utils::CharToLowerSimple(cp)
+                                          : utf8_utils::CharToUpperSimple(cp),
+                                  out);
+  };
   while (it != end) {
     const auto lead = *it;
     if (lead < 0x80) {
@@ -600,6 +603,8 @@ size_t CaseConvertUtf8(std::string_view in, byte_type* dst) {
         out += 3;
         continue;
       }
+      convert((block << 6) | (it[2] & 0x3F), 3);
+      continue;
     }
     uint32_t cp;
     const auto size = utf8_utils::DecodeWellFormed(
@@ -609,14 +614,7 @@ size_t CaseConvertUtf8(std::string_view in, byte_type* dst) {
       one_to_one = it;
       continue;
     }
-    it += size;
-    one_to_one = it;
-    if constexpr (ToLower) {
-      cp = utf8_utils::CharToLowerSimple(cp);
-    } else {
-      cp = utf8_utils::CharToUpperSimple(cp);
-    }
-    out += utf8_utils::FromChar32(cp, out);
+    convert(cp, size);
   }
   return out - dst;
 }

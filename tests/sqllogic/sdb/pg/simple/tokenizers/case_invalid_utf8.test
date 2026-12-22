@@ -21,6 +21,15 @@ stray	overlong	cut_short	never_valid
 
 
 query
+SELECT list_transform(normalize_tokens('\x61e0818162'::BYTEA, "case" := 'upper'), lambda x: hex(x)) AS overlong_three,
+  list_transform(normalize_tokens('\x61eda08062'::BYTEA, "case" := 'upper'), lambda x: hex(x)) AS surrogate,
+  list_transform(normalize_tokens('\xe183906162e1'::BYTEA, "case" := 'upper'), lambda x: hex(x)) AS before_cut_short;
+----
+overlong_three	surrogate	before_cut_short
+{41E0818142}	{41EDA08042}	{E1B2904142E1}
+
+
+query
 SELECT normalize_tokens('straße ÀÉ ǅ ჟ 😀 я', "case" := 'upper') AS upper, normalize_tokens('ÀÉ Ⱥ Ჟ 😀 Я', "case" := 'lower') AS lower;
 ----
 upper	lower

@@ -32,6 +32,7 @@ namespace irs {
 
 enum class TextUnit : uint8_t {
   Byte,
+  ByteToLower,
   Character,
 };
 

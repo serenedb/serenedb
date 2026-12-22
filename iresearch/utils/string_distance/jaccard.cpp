@@ -42,7 +42,7 @@ namespace string_distance {
 namespace {
 
 template<TextUnit kUnit>
-using ByteSet = std::array<uint64_t, kUnit == TextUnit::Byte ? 4 : 2>;
+using ByteSet = std::array<uint64_t, kUnit == TextUnit::Character ? 2 : 4>;
 
 template<TextUnit kUnit>
 IRS_FORCE_INLINE ByteSet<kUnit> CollectBytes(std::string_view text) noexcept {
@@ -51,8 +51,9 @@ IRS_FORCE_INLINE ByteSet<kUnit> CollectBytes(std::string_view text) noexcept {
   ByteSet<kUnit> set;
   std::array<Lanes, set.size()> words{};
   const auto add = [&](uint64_t bytes) IRS_FORCE_INLINE {
-    const auto lanes =
-      __builtin_convertvector(std::bit_cast<simd::U8x8>(bytes), Lanes);
+    const auto units = std::bit_cast<simd::U8x8>(bytes);
+    const auto lanes = __builtin_convertvector(
+      kUnit == TextUnit::ByteToLower ? ToLower(units) : units, Lanes);
     const Lanes bits = (Lanes{} + 1) << (lanes & (kWordBits - 1));
     const Lanes index = lanes / kWordBits;
     for (size_t word = 0; word < words.size(); ++word) {

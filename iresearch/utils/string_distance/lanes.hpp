@@ -195,25 +195,34 @@ struct LaneStrings {
   std::array<size_t, kLanes> bytes;
 };
 
+IRS_FORCE_INLINE inline Bytes LowerLanes(const Bytes& units) noexcept {
+  const auto halves = simd::Halves(units);
+  return simd::Join(ToLower(halves[0]), ToLower(halves[1]));
+}
+
 IRS_FORCE_INLINE inline void LoadUnits(const LaneStrings& strings, size_t from,
-                                       size_t planes, Bytes* units) {
+                                       size_t planes, bool lower,
+                                       Bytes* units) {
   for (size_t part = 0; part < planes; ++part) {
     const size_t offset = from * planes + part * kBlock;
-    const auto rows = Transpose([&](size_t lane) IRS_FORCE_INLINE {
+    auto rows = Transpose([&](size_t lane) IRS_FORCE_INLINE {
       return LoadBlock(strings.data[lane], strings.bytes[lane], offset);
     });
+    if (lower) {
+      absl::c_transform(rows, rows.begin(), LowerLanes);
+    }
     units = absl::c_copy(rows, units);
   }
 }
 
 using ShortTexts = std::array<simd::U8x16, kLanes>;
 
-IRS_FORCE_INLINE inline void LoadShortTexts(const ShortTexts& texts,
+IRS_FORCE_INLINE inline void LoadShortTexts(const ShortTexts& texts, bool lower,
                                             Bytes* units, Bytes& seen) {
   const auto rows =
     Transpose([&](size_t lane) IRS_FORCE_INLINE { return texts[lane]; });
   for (const auto& row : rows) {
-    *units++ = row;
+    *units++ = lower ? LowerLanes(row) : row;
     seen |= row;
   }
 }
@@ -321,6 +330,7 @@ struct LaneGroup {
   size_t longest_pattern;
   size_t longest_text;
   size_t shortest_text;
+  bool lower;
   std::array<uint32_t, kLanes> pattern_size;
   std::array<uint32_t, kLanes> text_size;
   std::array<uint32_t, kLanes> at;
@@ -382,7 +392,7 @@ IRS_FORCE_INLINE void ForEachUnit(LaneGroup& group, size_t words,
                                   InterruptBudget& budget, Step&& step) {
   for (size_t at = 0; at < group.longest_text; at += kBlock) {
     if (at != 0) {
-      Compiled<kIsa, LoadUnits>::Run(group.texts, at, group.planes,
+      Compiled<kIsa, LoadUnits>::Run(group.texts, at, group.planes, group.lower,
                                      group.units.data());
     }
     budget.Spend(words * kBlock * kLanes);
@@ -484,6 +494,7 @@ class LaneRun {
  public:
   LaneRun(Kernel& kernel, const DistanceBatch& batch)
     : _kernel{kernel}, _batch{ConstantFirst(batch)}, _heads{batch.context} {
+    _group.lower = _batch.unit == TextUnit::ByteToLower;
     if (Kernel::kSharesPattern && _batch.a.constant) {
       PrepareConstant(_batch.a[0].AsView());
     }
@@ -525,6 +536,9 @@ class LaneRun {
                         DecodeCharacters(pattern, _folded.data()).size};
       _pattern_units.resize(pattern.size() + kDecodeMargin);
       _pattern = DecodeCharacters(pattern, _pattern_units.data());
+    } else if (_batch.unit == TextUnit::ByteToLower) {
+      _folded.resize(pattern.size() + kBlock);
+      _pattern_bytes = LowerInto(pattern, _folded.data());
     }
     _pattern.size = _pattern_bytes.size();
     if (_pattern.size != 0 && _pattern.size <= kMost) {
@@ -556,7 +570,7 @@ class LaneRun {
                     size_t b_size, uint32_t at) noexcept {
     if constexpr (Kernel::kFindsEqual) {
       const size_t different = (a_size ^ b_size) | simd::MoveMask(a != b);
-      if (different == 0 && (_batch.unit == TextUnit::Byte ||
+      if (different == 0 && (_batch.unit != TextUnit::Character ||
                              !utf8_utils::IsContinuation(a[0]))) {
         _kernel.BothEqual(at);
         return true;
@@ -670,7 +684,10 @@ class LaneRun {
   bool Settles(std::span<const Unit> pattern, std::span<const Unit> text,
                uint32_t at) {
     if constexpr (Kernel::kHasLimits) {
-      return _kernel.IsLimited() && _kernel.Settles(pattern, text, !_own, at);
+      return _kernel.IsLimited() &&
+             (_group.lower
+                ? _kernel.ExceedsLimit(pattern.size(), text.size(), at)
+                : _kernel.Settles(pattern, text, !_own, at));
     } else {
       return false;
     }
@@ -837,9 +854,9 @@ class LaneRun {
     Bytes seen{};
     Resolve<IsaAxis>(HasAvx512(), [&]<Isa kIsa> {
       using Load = Compiled<kIsa, LoadShortTexts>;
-      Load::Run(_short_texts, _group.units.data(), seen);
+      Load::Run(_short_texts, _group.lower, _group.units.data(), seen);
       if (_own) {
-        Load::Run(_short_patterns, _own->units.data(), seen);
+        Load::Run(_short_patterns, _group.lower, _own->units.data(), seen);
       }
     });
     const uint64_t wide =
@@ -899,14 +916,15 @@ class LaneRun {
 
   void LoadGroup() {
     const size_t planes = _group.planes;
+    const bool lower = _group.lower;
     if (_own) {
       _own->Prepare(planes, _group.longest_pattern);
     }
     Resolve<IsaAxis>(HasAvx512(), [&]<Isa kIsa> {
       using Load = Compiled<kIsa, LoadUnits>;
-      Load::Run(_group.texts, 0, planes, _group.units.data());
+      Load::Run(_group.texts, 0, planes, lower, _group.units.data());
       for (size_t at = 0; _own && at < _group.longest_pattern; at += kBlock) {
-        Load::Run(_group.patterns, at, planes,
+        Load::Run(_group.patterns, at, planes, lower,
                   _own->units.data() + at * planes);
       }
     });

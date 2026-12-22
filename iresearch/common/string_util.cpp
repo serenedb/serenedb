@@ -454,12 +454,11 @@ std::vector<std::string> StringUtil::TopNLevenshtein(const std::vector<std::stri
                                            idx_t threshold) {
 	std::vector<std::pair<std::string, idx_t>> scores;
 	scores.reserve(strings.size());
-	const std::string lower_target = absl::AsciiStrToLower(target);
 	idx_t best = std::numeric_limits<idx_t>::max();
 	for (const std::string_view str : strings) {
 		const idx_t limit = std::max(best, threshold);
-		const idx_t score = irs::EditDistance(irs::EditMetric::Indel, irs::TextUnit::Byte,
-		                                      absl::AsciiStrToLower(str.substr(0, target.size())), lower_target, limit);
+		const idx_t score = irs::EditDistance(irs::EditMetric::Indel, irs::TextUnit::ByteToLower,
+		                                      str.substr(0, target.size()), target, limit);
 		if (score <= limit) {
 			scores.emplace_back(str, score);
 			best = std::min(best, score);

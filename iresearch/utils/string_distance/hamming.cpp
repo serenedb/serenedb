@@ -38,20 +38,25 @@ struct Comparison {
   bool wide = false;
 };
 
-template<typename Unit>
+template<typename Unit, bool kLower = false>
 IRS_FORCE_INLINE Comparison Compare(const Unit* IRS_RESTRICT a,
                                     const Unit* IRS_RESTRICT b,
                                     size_t size) noexcept {
   using Lane = WordOf<sizeof(Unit)>;
   using Block = simd::Vec<Lane, kBlock / sizeof(Unit)>;
   constexpr size_t kRun = 128 / sizeof(Unit);
+  const auto unit_of = [](Unit unit) IRS_FORCE_INLINE {
+    return kLower && static_cast<Lane>(unit - 'A') <= 'Z' - 'A'
+             ? static_cast<Unit>(unit | 0x20)
+             : unit;
+  };
   Comparison result;
   size_t at = 0;
   for (; at + kRun <= size; at += kRun) {
     Lane different = 0;
     Lane seen = 0;
     for (size_t i = 0; i < kRun; ++i) {
-      different += a[at + i] != b[at + i];
+      different += unit_of(a[at + i]) != unit_of(b[at + i]);
       seen |= a[at + i] | b[at + i];
     }
     result.different += different;
@@ -63,7 +68,8 @@ IRS_FORCE_INLINE Comparison Compare(const Unit* IRS_RESTRICT a,
                            const simd::U8x16& y) IRS_FORCE_INLINE {
     seen |= x | y;
     return uint32_t{
-      simd::MoveMask(std::bit_cast<Block>(x) != std::bit_cast<Block>(y))};
+      simd::MoveMask(std::bit_cast<Block>(kLower ? ToLower(x) : x) !=
+                     std::bit_cast<Block>(kLower ? ToLower(y) : y))};
   };
   if (size < kStep) {
     const auto load = [&](const Unit* units) IRS_FORCE_INLINE {
@@ -118,8 +124,10 @@ class DecodedPairs {
   DecodedText<Unit> _constant{};
 };
 
-IRS_FORCE_INLINE inline void CompareRows(const DistanceBatch& batch,
-                                         int64_t* out) {
+template<TextUnit kUnit>
+IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, int64_t* out) {
+  constexpr bool kLower = kUnit == TextUnit::ByteToLower;
+  constexpr bool kBytes = kUnit != TextUnit::Character;
   const auto [unit, a, b, rows, count, context] = ConstantFirst(batch);
   DecodedPairs<char16_t> short_units{context};
   DecodedPairs<char32_t> long_units{context};
@@ -131,8 +139,10 @@ IRS_FORCE_INLINE inline void CompareRows(const DistanceBatch& batch,
     if (x.GetSize() == y.GetSize() && x.IsInlined()) {
       const auto x_bytes = std::bit_cast<simd::U8x16>(x);
       const auto y_bytes = std::bit_cast<simd::U8x16>(y);
-      if (unit == TextUnit::Byte || !simd::AnyHighBit(x_bytes | y_bytes)) {
-        out[at] = std::popcount(simd::MoveMask(x_bytes != y_bytes));
+      if (kBytes || !simd::AnyHighBit(x_bytes | y_bytes)) {
+        out[at] =
+          std::popcount(simd::MoveMask((kLower ? ToLower(x_bytes) : x_bytes) !=
+                                       (kLower ? ToLower(y_bytes) : y_bytes)));
         continue;
       }
     } else {
@@ -140,13 +150,14 @@ IRS_FORCE_INLINE inline void CompareRows(const DistanceBatch& batch,
       const uint8_t* x_data = AsBytes(x.AsView()).data();
       const uint8_t* y_data = AsBytes(y.AsView()).data();
       if (x.GetSize() != y.GetSize()) {
-        if (unit == TextUnit::Byte) {
+        if (kBytes) {
           out[at] = kDifferentLengths;
           continue;
         }
-      } else if (unit == TextUnit::Byte || *x_data < kNonAscii) {
-        const auto [different, wide] = Compare(x_data, y_data, x.GetSize());
-        if (unit == TextUnit::Byte || !wide) {
+      } else if (kBytes || *x_data < kNonAscii) {
+        const auto [different, wide] =
+          Compare<uint8_t, kLower>(x_data, y_data, x.GetSize());
+        if (kBytes || !wide) {
           out[at] = different;
           continue;
         }
@@ -167,8 +178,10 @@ IRS_FORCE_INLINE inline void CompareRows(const DistanceBatch& batch,
 void HammingDistances(const DistanceBatch& batch, int64_t* out) {
   Resolve<string_distance::IsaAxis>(
     HasAvx512(), [&]<string_distance::Isa kIsa> {
-      string_distance::Compiled<kIsa, string_distance::CompareRows>::Run(batch,
-                                                                         out);
+      Resolve(batch.unit, [&]<TextUnit kUnit> {
+        string_distance::Compiled<
+          kIsa, string_distance::CompareRows<kUnit>>::Run(batch, out);
+      });
     });
 }
 

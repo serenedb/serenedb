@@ -33,6 +33,7 @@
 #include <string_view>
 #include <type_traits>
 
+#include "iresearch/analysis/text/case/case.hpp"
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/bit_utils.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -89,7 +90,7 @@ IRS_FORCE_INLINE inline std::span<const uint8_t> AsBytes(
 }
 
 inline bool IsNarrow(TextUnit unit, std::string_view text) noexcept {
-  return unit == TextUnit::Byte ||
+  return unit != TextUnit::Character ||
          utf8_utils::IsAscii(text.data(), text.size());
 }
 
@@ -127,7 +128,7 @@ IRS_FORCE_INLINE inline simd::U8x16 LoadBlock(const uint8_t* data, size_t size,
 }
 
 inline size_t CountUnits(TextUnit unit, std::string_view text) noexcept {
-  if (unit == TextUnit::Byte || text.empty()) {
+  if (unit != TextUnit::Character || text.empty()) {
     return text.size();
   }
   if (text.size() > kBlock) {
@@ -324,6 +325,20 @@ DecodedText<Unit> DecodeInto(TrackedBuffer& buffer, std::string_view text) {
   return {.units = {units, decoded.size}, .exact = decoded.exact};
 }
 
+template<typename V>
+IRS_FORCE_INLINE V ToLower(const V& bytes) noexcept {
+  return analysis::casing::CaseConvertAscii<true>(bytes);
+}
+
+inline std::span<const uint8_t> LowerInto(std::string_view text,
+                                          uint8_t* out) noexcept {
+  const uint8_t* data = AsBytes(text).data();
+  for (size_t at = 0; at < text.size(); at += kBlock) {
+    simd::Store(out + at, ToLower(LoadBlock(data, text.size(), at)));
+  }
+  return {out, text.size()};
+}
+
 struct UnitBuffers {
   TrackedBuffer a;
   TrackedBuffer b;
@@ -335,6 +350,10 @@ struct UnitBuffers {
 template<typename F>
 decltype(auto) WithUnits(TextUnit unit, std::string_view a, std::string_view b,
                          UnitBuffers& buffers, F&& f) {
+  if (unit == TextUnit::ByteToLower) {
+    return f(LowerInto(a, buffers.a.Reserve<uint8_t>(a.size() + kBlock)),
+             LowerInto(b, buffers.b.Reserve<uint8_t>(b.size() + kBlock)));
+  }
   const bool a_narrow = IsNarrow(unit, a);
   const bool b_narrow = IsNarrow(unit, b);
   if (a_narrow || b_narrow) {

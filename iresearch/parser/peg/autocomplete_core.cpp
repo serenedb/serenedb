@@ -65,7 +65,6 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(std::vector<AutoCo
 	case_insensitive_map_t<idx_t> matches;
 	bool prefix_is_lower = StringUtil::IsLower(prefix);
 	bool prefix_is_upper = StringUtil::IsUpper(prefix);
-	auto lower_prefix = absl::AsciiStrToLower(prefix);
 	for (idx_t i = 0; i < available_suggestions.size(); i++) {
 		auto &suggestion = available_suggestions[i];
 		const int32_t BASE_SCORE = 10;
@@ -82,9 +81,8 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(std::vector<AutoCo
 
 		D_ASSERT(BASE_SCORE - bonus >= 0);
 		auto score = idx_t(BASE_SCORE - bonus);
-		const auto lower_str = absl::AsciiStrToLower(str);
-		idx_t match_score = irs::EditDistance(irs::EditMetric::Indel, irs::TextUnit::Byte,
-		                                      std::string_view {lower_str}.substr(0, prefix.size()), lower_prefix);
+		idx_t match_score = irs::EditDistance(irs::EditMetric::Indel, irs::TextUnit::ByteToLower,
+		                                      std::string_view {str}.substr(0, prefix.size()), prefix);
 		auto type = available_suggestions[i].suggestion_type;
 		if (str[0] == '.') {
 			if (type == SuggestionState::SUGGEST_DIRECTORY || type == SuggestionState::SUGGEST_FILE_NAME) {
@@ -93,7 +91,7 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(std::vector<AutoCo
 		} else if (type == SuggestionState::SUGGEST_DIRECTORY && score > 0) {
 			score--;
 		}
-		if (!absl::StrContains(lower_str, lower_prefix)) {
+		if (!absl::StrContainsIgnoreCase(str, prefix)) {
 			score += SUBSTRING_PENALTY;
 		} else if (PreferCaseMatching(type) && !absl::StrContains(str, prefix)) {
 			// for types for which we prefer case matching - add a small penalty if we are not matching case
@@ -118,7 +116,7 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(std::vector<AutoCo
 		}
 		if (results.size() > fuzzy_suggestion_count) {
 			// after we exceed the "fuzzy_suggestion_count" we only accept exact suggestion matches
-			if (!absl::StartsWith(absl::AsciiStrToLower(result), lower_prefix)) {
+			if (!absl::StartsWithIgnoreCase(result, prefix)) {
 				break;
 			}
 		}

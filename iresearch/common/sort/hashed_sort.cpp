@@ -629,6 +629,9 @@ void BuildDirectColumnData(ClientContext &client, const std::vector<LogicalType>
 	while (partition.Scan(hash_group.parallel_scan, local_scan, chunk)) {
 		local_column_data->Append(append_state, chunk);
 	}
+	if (local_column_data->Count() == 0) {
+		return;
+	}
 
 	absl::MutexLock direct_guard(hash_group.scan_lock);
 	if (hash_group.direct_column_data) {

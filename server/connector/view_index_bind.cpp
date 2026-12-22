@@ -21,6 +21,7 @@
 #include "connector/view_index_bind.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/strip.h>
 
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/multi_file/multi_file_reader.hpp>
@@ -201,6 +202,16 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
     if (!taken && !info->manifest && IsFilePkSpec(fp->pk_spec)) {
       info->manifest = std::make_shared<search::FileManifest>(CaptureManifest(
         context, leaf->bind_data->Cast<duckdb::MultiFileBindData>()));
+      if (!IsGlobPK(fp->pk_spec) && info->manifest->entries.size() > 1) {
+        const auto path = fp->args[0].GetValue<std::string>();
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("view \"", view.name.GetIdentifierName(),
+                  "\" reads several files through \"", path,
+                  "\", which is not a glob"),
+          ERR_HINT("Name the files in the view with a glob, such as \"",
+                   absl::StripSuffix(path, "/"), "/*\"."));
+      }
     }
     if (info->generated_pk_type.id() == duckdb::LogicalTypeId::INVALID) {
       info->generated_pk_type = fp->GeneratedPkType();

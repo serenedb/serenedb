@@ -121,6 +121,8 @@ Besides losing [materialization](#materializing-real-columns), a generic view's 
 
 Two constructs keep the fast path but turn every refresh that finds a change into a full rebuild: a `LIMIT` in the view body, and a reader's `union_by_name` option.
 
+A view that reads a directory of several files by the path of the directory can't be indexed: name the files with a glob, `read_markdown('docs/*.md')` instead of `read_markdown('docs')`.
+
 ### Referencing the source
 
 Names in a view body are resolved each time the view is used — first in the view's own schema, then along the `search_path` of the session running the query. Write a table that lives outside the view's schema in full: a short name makes the view resolve differently, or not at all, depending on who queries it.

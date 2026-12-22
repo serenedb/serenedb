@@ -1,6 +1,5 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "utf8proc.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -9,7 +8,7 @@ struct AsciiOperator {
 	static inline TR Operation(const TA &input) {
 		auto str = input.GetData();
 		int utf8_bytes = 4;
-		return Utf8Proc::UTF8ToCodepoint(str, utf8_bytes, input.GetSize());
+		return irs::utf8_utils::Utf8ToCodepoint(str, utf8_bytes, input.GetSize());
 	}
 };
 

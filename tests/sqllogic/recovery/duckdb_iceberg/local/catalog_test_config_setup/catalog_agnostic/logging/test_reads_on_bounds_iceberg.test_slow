@@ -49,16 +49,16 @@ select count(*) from my_datalake.default_${__DATABASE__}.test_filter_on_bounds w
 count
 50
 
-# The wire renders true as t. Check all five files and the four disjoint bounds separately.
+# verify there are 5 files
 query
-select count(*) = 5 AS five_files from (from iceberg_metadata('my_datalake.default_${__DATABASE__}.test_filter_on_bounds') select manifest_sequence_number, file_path group by all order by manifest_sequence_number);
+select count(*) = 5 from (from iceberg_metadata('my_datalake.default_${__DATABASE__}.test_filter_on_bounds') select manifest_sequence_number, file_path group by all order by manifest_sequence_number);
 ----
-five_files
+?column?
 t
 
 # verify 4 have been filtered out.
 query
-select count(*) = 4 AS four_pruned from sdb_logs() where type = 'Iceberg' and regexp_matches(message, '.*col1.*did not match filter.*');
+select count(*) = 4 from sdb_logs() where type = 'Iceberg' and regexp_matches(message, '.*col1.*did not match filter.*');
 ----
-four_pruned
+?column?
 t

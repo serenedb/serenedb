@@ -59,13 +59,15 @@
 namespace sdb::connector {
 namespace {
 
-// Count nesting depth of LIST types at bind time.
 int32_t CountListDepth(const duckdb::LogicalType& type) {
   int32_t depth = 0;
   auto* t = &type;
   while (t->id() == duckdb::LogicalTypeId::LIST) {
     ++depth;
     t = &duckdb::ListType::GetChildType(*t);
+    if (t->HasAlias()) {
+      break;
+    }
   }
   return depth;
 }

@@ -73,6 +73,8 @@ static HighlightElement highlight_elements[] = {
 };
 
 const HighlightElement &ShellHighlight::GetHighlightElement(HighlightElementType type) {
+	// colors are about to be used - detect the terminal colors if we have not yet
+	ShellState::Get().DetectDarkLightMode();
 	auto index = static_cast<uint32_t>(type);
 	auto max_index = static_cast<uint32_t>(HighlightElementType::NONE);
 	if (index > max_index) {
@@ -265,20 +267,17 @@ HighlightElementType ShellHighlight::TryGetHighlightElement(const char *element_
 
 void ShellHighlight::ToggleMode(HighlightMode mode) {
 	bool user_configured = false;
-	if (mode == HighlightMode::MIXED_MODE) {
-		SetColor(HighlightElementType::KEYWORD, PrintColor::GREEN, PrintIntensity::STANDARD, user_configured);
-		SetColor(HighlightElementType::STRING_CONSTANT, PrintColor::YELLOW, PrintIntensity::STANDARD, user_configured);
-		SetColor(HighlightElementType::NUMERIC_CONSTANT, PrintColor::YELLOW, PrintIntensity::STANDARD, user_configured);
-		SetColor(HighlightElementType::CONTINUATION_SELECTED, PrintColor::GREEN, PrintIntensity::STANDARD,
-		         user_configured);
-		SetColor(HighlightElementType::PROMPT, PrintColor::MEDIUMPURPLE2, PrintIntensity::BOLD, user_configured);
-		SetColor(HighlightElementType::PROMPT_CONNECT, PrintColor::MEDIUMPURPLE2, PrintIntensity::STANDARD,
-		         user_configured);
-		SetColor(HighlightElementType::DATABASE_NAME, PrintColor::MEDIUMORCHID, PrintIntensity::STANDARD,
-		         user_configured);
-		SetColor(HighlightElementType::SCHEMA_NAME, PrintColor::DEEPSKYBLUE1, PrintIntensity::STANDARD,
-		         user_configured);
-	}
+	SetColor(HighlightElementType::KEYWORD, PrintColor::GREEN, PrintIntensity::STANDARD, user_configured);
+	SetColor(HighlightElementType::STRING_CONSTANT, PrintColor::YELLOW, PrintIntensity::STANDARD, user_configured);
+	SetColor(HighlightElementType::NUMERIC_CONSTANT, PrintColor::YELLOW, PrintIntensity::STANDARD, user_configured);
+	SetColor(HighlightElementType::CONTINUATION_SELECTED, PrintColor::GREEN, PrintIntensity::STANDARD, user_configured);
+	SetColor(HighlightElementType::PROMPT, PrintColor::MEDIUMPURPLE2, PrintIntensity::BOLD, user_configured);
+	SetColor(HighlightElementType::PROMPT_CONNECT, PrintColor::MEDIUMPURPLE2, PrintIntensity::STANDARD, user_configured);
+	SetColor(HighlightElementType::DATABASE_NAME, PrintColor::MEDIUMORCHID, PrintIntensity::STANDARD, user_configured);
+	SetColor(HighlightElementType::SCHEMA_NAME, PrintColor::DEEPSKYBLUE1, PrintIntensity::STANDARD, user_configured);
+	SetColor(HighlightElementType::ERROR_TOKEN, PrintColor::RED, PrintIntensity::STANDARD, user_configured);
+	SetColor(HighlightElementType::ERROR_EMPHASIS, PrintColor::RED, PrintIntensity::BOLD, user_configured);
+	SetColor(HighlightElementType::ERROR_SUGGESTION, PrintColor::RED, PrintIntensity::BOLD, user_configured);
 
 	if (mode == HighlightMode::DARK_MODE) {
 		SetColor(HighlightElementType::KEYWORD, PrintColor::DODGERBLUE1, PrintIntensity::BOLD, user_configured);

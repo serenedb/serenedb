@@ -43,6 +43,7 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/posix.hpp>
 #include <string>
 #include <vector>
 
@@ -144,11 +145,7 @@ struct Tls {
   SSL_SESSION* FindSession(const std::string& peer) {
     absl::MutexLock lock{&mutex};
     auto it = sessions.find(peer);
-    if (it == sessions.end()) {
-      return nullptr;
-    }
-    SSL_SESSION_up_ref(it->second);
-    return it->second;
+    return it == sessions.end() ? nullptr : SSL_SESSION_dup(it->second);
   }
 
   void StoreSession(const std::string& peer, SSL_SESSION* session) {
@@ -195,8 +192,10 @@ struct TlsGlue {
     if (stream == nullptr) {
       return 0;
     }
-    Tls::Get().StoreSession(stream->_peer, session);
-    return 1;
+    if (auto* copy = SSL_SESSION_dup(session)) {
+      Tls::Get().StoreSession(stream->_peer, copy);
+    }
+    return 0;
   }
 
   static int OnCertificateRequest(SSL* ssl, void*) {
@@ -229,8 +228,9 @@ bool AppendFile(std::string& key, std::string_view path) {
   if (::stat(std::string{path}.c_str(), &info) != 0) {
     return false;
   }
+  const auto modified = ModificationTime(info);
   absl::StrAppend(&key, path, ":", info.st_ino, ":", info.st_size, ":",
-                  info.st_mtim.tv_sec, ".", info.st_mtim.tv_nsec);
+                  modified.tv_sec, ".", modified.tv_nsec);
   return true;
 }
 

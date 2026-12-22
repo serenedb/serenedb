@@ -6,7 +6,7 @@ namespace duckdb {
 
 struct URLEncodeOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
 		auto input_str = input.GetData();
 		auto input_size = input.GetSize();
 		idx_t result_length = StringUtil::URLEncodeSize(input_str, input_size);
@@ -29,7 +29,7 @@ ScalarFunction UrlEncodeFun::GetFunction() {
 
 struct URLDecodeOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
 		auto input_str = input.GetData();
 		auto input_size = input.GetSize();
 		idx_t result_length = StringUtil::URLDecodeSize(input_str, input_size);

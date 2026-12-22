@@ -9,8 +9,13 @@
 #pragma once
 
 #include "iresearch/common/exception.hpp"
+#include <memory>
 #include <string>
 #include <exception>
+
+namespace irs::pg {
+struct SqlErrorData;
+}
 
 namespace duckdb {
 class ParsedExpression;
@@ -51,6 +56,10 @@ public:
 		return extra_info;
 	}
 
+	const irs::pg::SqlErrorData *SqlError() const {
+		return sql_error.get();
+	}
+
 	DUCKDB_API void FinalizeError();
 	DUCKDB_API void AddErrorLocation(std::string_view query);
 	DUCKDB_API void ConvertErrorToJSON();
@@ -72,6 +81,7 @@ private:
 	irs::containers::NodeHashMap<std::string, std::string> extra_info;
 	//! Original exception
 	std::exception_ptr exception_ptr;
+	std::shared_ptr<const irs::pg::SqlErrorData> sql_error;
 
 private:
 	DUCKDB_API static std::string SanitizeErrorMessage(std::string error);

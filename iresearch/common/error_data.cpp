@@ -9,6 +9,7 @@
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/parser/tableref.hpp"
+#include "iresearch/utils/pg/sql_exception.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
@@ -33,6 +34,9 @@ ErrorData::ErrorData() : initialized(false), type(ExceptionType::INVALID) {
 
 ErrorData::ErrorData(const std::exception &ex, const std::exception_ptr &ptr) : ErrorData(ex.what()) {
 	this->exception_ptr = ptr;
+	if (const auto *sql = dynamic_cast<const irs::SqlException *>(&ex)) {
+		sql_error = std::make_shared<const irs::pg::SqlErrorData>(sql->error());
+	}
 }
 
 ErrorData::ErrorData(ExceptionType type, std::string message)

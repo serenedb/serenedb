@@ -363,21 +363,25 @@ QueryResultState ClientContext::ExecuteTaskInternal(ClientContextLock &lock, Bas
                                                     std::function<void()> on_reschedule_arg) {
 	D_ASSERT(active_query);
 	D_ASSERT(active_query->IsOpenResult(result));
+	auto &executor = *active_query->executor;
 	try {
 		// Surface a pending interrupt even when this thread runs no task that reaches InterruptCheck.
 		// IsInterrupted() rather than InterruptCheck(): we must not enforce query_deadline here.
-		// Skip when the executor already has an error: ExecuteTask rethrows that with its original type.
-		if (IsInterrupted() && !active_query->executor->HasError()) {
+		// Skip when the executor already has an error: ExecuteTask reports that one.
+		if (IsInterrupted() && !executor.HasError()) {
 			throw InterruptException();
 		}
-		auto state = active_query->executor->ExecuteTask(std::move(on_reschedule_arg));
-		UpdateProgressInternal(state);
-		return state;
+		auto state = executor.ExecuteTask(std::move(on_reschedule_arg));
+		if (state != QueryResultState::EXECUTION_ERROR) {
+			UpdateProgressInternal(state);
+			return state;
+		}
 	} catch (std::exception &ex) {
 		return FailQueryInternal(lock, result, ErrorData(ex));
 	} catch (...) { // LCOV_EXCL_START
 		return FailQueryInternal(lock, result, ErrorData("Unhandled exception in ExecuteTaskInternal"));
 	} // LCOV_EXCL_STOP
+	return FailQueryInternal(lock, result, executor.GetError());
 }
 
 void ClientContext::UpdateProgressInternal(QueryResultState state) {

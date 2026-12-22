@@ -191,9 +191,9 @@ private:
 	bool NextExecutor();
 	//! The state to report when this thread has no task to run
 	QueryResultState IdleState(std::function<void()> on_reschedule_arg = {});
-	//! Cancel all tasks and throw the recorded error
-	void FailExecution();
-	//! Advance to the next executor, or record and return FINISHED
+	//! Cancel all tasks and record EXECUTION_ERROR
+	QueryResultState FailExecution();
+	//! Advance to the next executor and record the final state
 	QueryResultState FinishExecution();
 
 	std::shared_ptr<Pipeline> CreateChildPipeline(Pipeline &current, PhysicalOperator &op);

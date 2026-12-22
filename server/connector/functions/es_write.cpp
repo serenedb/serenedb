@@ -227,11 +227,9 @@ void FailGroup(std::span<EsWriteItem*> items, const duckdb::ErrorData& error) {
 }
 
 duckdb::ErrorData AlreadyExists() {
-  const irs::SqlException error{
-    SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNIQUE_VIOLATION),
-                   ERR_MSG("document already exists")),
-    std::source_location::current()};
-  return {error, std::make_exception_ptr(error)};
+  return irs::SqlException{SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNIQUE_VIOLATION),
+                                          ERR_MSG("document already exists")),
+                           std::source_location::current()};
 }
 
 void MarkReturned(const EsBulkInput& input, duckdb::QueryResult& result) {
@@ -327,6 +325,9 @@ class SqlWriter final : public EsWriter {
       if (state != duckdb::QueryResultState::NOT_READY) {
         executor.WaitForTask();
       }
+    }
+    if (state == duckdb::QueryResultState::EXECUTION_ERROR) {
+      executor.ThrowException();
     }
     auto result = executor.GetResult();
     _context.OnStatementEnd();

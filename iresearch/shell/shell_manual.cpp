@@ -9,7 +9,7 @@
 
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_grapheme.hpp"
 
 #include <functional>
 #include <ranges>
@@ -17,7 +17,6 @@
 namespace duckdb_shell {
 
 using duckdb::StringUtil;
-using duckdb::Utf8Proc;
 
 namespace {
 
@@ -29,7 +28,7 @@ namespace {
 //! text measures by its rendered width rather than its byte content.
 idx_t RenderLength(std::string_view str) {
 	if (str.find('\033') == std::string_view::npos) {
-		return Utf8Proc::RenderWidth(str);
+		return irs::utf8_utils::RenderWidth(str);
 	}
 	std::string visible;
 	visible.reserve(str.size());
@@ -46,7 +45,7 @@ idx_t RenderLength(std::string_view str) {
 		}
 		visible += str[i++];
 	}
-	return Utf8Proc::RenderWidth(visible);
+	return irs::utf8_utils::RenderWidth(visible);
 }
 
 std::string TruncateText(std::string_view text, idx_t max_width) {
@@ -60,7 +59,7 @@ std::string TruncateText(std::string_view text, idx_t max_width) {
 	idx_t end = 0;
 	while (end < text.size()) {
 		idx_t next = end + 1;
-		while (next < text.size() && duckdb::Utf8Proc::IsContinuation(text[next])) {
+		while (next < text.size() && irs::utf8_utils::IsContinuation(text[next])) {
 			next++;
 		}
 		auto char_width = RenderLength(text.substr(end, next - end));

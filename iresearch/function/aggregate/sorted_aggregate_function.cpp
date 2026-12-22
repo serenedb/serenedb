@@ -1,11 +1,10 @@
-#include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/common/sorting/parallel_sort.hpp"
-#include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/types/list_segment.hpp"
+#include "iresearch/function/aggregate/aggregate_runs.hpp"
 #include "iresearch/function/aggregate/list_aggregate.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/function/aggregate_state_layout.hpp"
@@ -26,7 +25,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <array>
 #include <memory>
 #include <span>
 #include <utility>
@@ -283,10 +281,7 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
 	DataChunk key_chunk;
 	irs::ScratchVector<sel_t> order;
 	DataChunk arguments;
-	Vector row_states {LogicalType::POINTER};
-	std::array<sel_t, STANDARD_VECTOR_SIZE + 1> run_starts;
-	std::array<data_ptr_t, STANDARD_VECTOR_SIZE> run_states;
-	ClusteredAggrState clustering;
+	AggregateRuns runs;
 	std::vector<data_t> inner_states;
 	std::unique_ptr<FunctionLocalState> inner_local_state;
 };
@@ -335,14 +330,10 @@ struct SortedAggregateFunction {
 
 	static void Update(SortedAggregateFinalizeState &finalize_state, AggregateInputData &inner_input,
 	                   std::span<const LinkedList *const> groups, data_ptr_t states, const idx_t row_count) {
-		const auto &order_bind = finalize_state.order_bind;
-		const auto &callbacks = order_bind.function.GetCallbacks();
-		const auto cluster_update = callbacks.GetStateClusterUpdateCallback();
-		const auto update = callbacks.GetStateUpdateCallback();
 		auto &columns = finalize_state.Buffer(groups, row_count);
 		const auto *const order = finalize_state.Order(groups, columns, row_count);
 		auto &arguments = finalize_state.arguments;
-		auto &starts = finalize_state.run_starts;
+		auto &runs = finalize_state.runs;
 		idx_t group = 0;
 		idx_t group_end = groups[0]->total_capacity;
 		for (idx_t begin = 0; begin < row_count; begin += STANDARD_VECTOR_SIZE) {
@@ -351,37 +342,14 @@ struct SortedAggregateFunction {
 			for (idx_t column = 0; column < arguments.ColumnCount(); ++column) {
 				arguments.data[column].Slice(columns[column], rows, count);
 			}
-			idx_t runs = 0;
-			for (idx_t row = 0; row < count; ++runs) {
+			arguments.SetChildCardinality(count);
+			for (idx_t row = 0; row < count; row = MinValue(group_end - begin, count)) {
 				while (begin + row == group_end) {
 					group_end += groups[++group]->total_capacity;
 				}
-				starts[runs] = UnsafeNumericCast<sel_t>(row);
-				finalize_state.run_states[runs] = states + group * finalize_state.state_size;
-				row = MinValue(group_end - begin, count);
+				runs.Add(row, states + group * finalize_state.state_size);
 			}
-			starts[runs] = UnsafeNumericCast<sel_t>(count);
-			if (cluster_update) {
-				ClusteredAggr clustered;
-				finalize_state.clustering.BuildRuns(clustered, starts.data(), runs, finalize_state.run_states.data(), 0);
-				inner_input.clustered = &clustered;
-				cluster_update(arguments.data.data(), inner_input, arguments.ColumnCount(), clustered, count);
-				inner_input.clustered = nullptr;
-				continue;
-			}
-			auto &row_states = finalize_state.row_states;
-			if (runs == 1) {
-				row_states.SetVectorType(VectorType::CONSTANT_VECTOR);
-				*ConstantVector::GetData<data_ptr_t>(row_states) = finalize_state.run_states[0];
-			} else {
-				row_states.SetVectorType(VectorType::FLAT_VECTOR);
-				auto *const pointers = FlatVector::GetDataMutable<data_ptr_t>(row_states);
-				for (idx_t run = 0; run < runs; ++run) {
-					std::fill(pointers + starts[run], pointers + starts[run + 1], finalize_state.run_states[run]);
-				}
-			}
-			FlatVector::SetSize(row_states, count_t(count));
-			update(arguments.data.data(), inner_input, arguments.ColumnCount(), row_states, count);
+			runs.Update(finalize_state.order_bind.function, arguments, inner_input);
 		}
 	}
 
@@ -408,21 +376,6 @@ struct SortedAggregateFunction {
 				append(columns);
 			}
 		}
-	}
-
-	static void UpdateState(const BoundAggregateFunction &function, DataChunk &arguments, AggregateInputData &input,
-	                        const data_ptr_t state) {
-		const auto &callbacks = function.GetCallbacks();
-		if (const auto cluster_update = callbacks.GetStateClusterUpdateCallback()) {
-			ClusteredAggr clustered;
-			clustered.SetSingleRun(state, arguments.size());
-			input.clustered = &clustered;
-			cluster_update(arguments.data.data(), input, arguments.ColumnCount(), clustered, arguments.size());
-			return;
-		}
-		Vector states(Value::POINTER(CastPointerToValue(state)), count_t(arguments.size()));
-		callbacks.GetStateUpdateCallback()(arguments.data.data(), input, arguments.ColumnCount(), states,
-		                                   arguments.size());
 	}
 
 	static void UpdateInParts(SortedAggregateFinalizeState &finalize_state, AggregateInputData &inner_input,
@@ -478,7 +431,7 @@ struct SortedAggregateFunction {
 		sort.Read(ROWS_AT_ONCE, [&](const idx_t row, DataChunk &rows) {
 			const auto part = row / ROWS_AT_ONCE;
 			AggregateInputData part_input(inner, order_bind.bind_info.get(), *arenas[first_arena + part]);
-			UpdateState(inner, rows, part_input, source[part]);
+			AggregateRuns::Update(inner, rows, part_input, source[part]);
 		});
 		callbacks.GetStateCombineCallback()(sources, targets, combine_input, parts);
 	}

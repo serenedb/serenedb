@@ -31,8 +31,8 @@ struct WindowAggregateStates {
 	}
 	//! Initialise all the states
 	void Initialize(idx_t count);
-	//! Combine the states into the target
-	void Combine(WindowAggregateStates &target);
+	//! Combine the only state into the target
+	void Combine(data_ptr_t target);
 	//! Finalize the states into an output vector
 	void Finalize(Vector &result);
 	//! Destroy the states

@@ -1,0 +1,63 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE in_order AS
+SELECT
+  i,
+  CASE WHEN i < 70000 THEN 0 WHEN i < 100000 THEN i // 3 WHEN i < 140000 THEN 40000 + i // 2048 ELSE i END AS k,
+  CASE WHEN i % 11 <> 5 THEN i * 7919 % 100003 END AS v,
+  'a text that is not stored inline ' || i * 31 % 1009 AS s
+FROM range(200000) t(i);
+
+
+statement ok
+CREATE TABLE scrambled AS SELECT * FROM in_order ORDER BY i * 7919 % 200003;
+
+
+foreach threads 1 8
+
+
+statement ok
+SET threads = ${threads};
+
+
+foreach input in_order scrambled
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT w.k) AS partitions, count(*) FILTER (WHERE w IS DISTINCT FROM g) AS wrong
+FROM (SELECT k, sum(v) OVER p AS total, count(v) FILTER (WHERE v % 3 = 1) OVER p AS counted, min(s) OVER p AS least,
+             median(v) OVER p AS middle, list_sort(list(v) FILTER (WHERE i % 50 = 0) OVER p) AS some,
+             string_agg(i::VARCHAR, ',' ORDER BY i DESC) FILTER (WHERE i % 1000 = 7) OVER p AS places
+      FROM ${input} WINDOW p AS (PARTITION BY k)) w
+JOIN (SELECT k, sum(v) AS total, count(v) FILTER (WHERE v % 3 = 1) AS counted, min(s) AS least,
+             median(v) AS middle, list_sort(list(v) FILTER (WHERE i % 50 = 0)) AS some,
+             string_agg(i::VARCHAR, ',' ORDER BY i DESC) FILTER (WHERE i % 1000 = 7) AS places
+      FROM ${input} GROUP BY k) g ON w.k = g.k;
+----
+rows	partitions	wrong
+200000	70023	0
+
+
+query
+SELECT DISTINCT total = (SELECT sum(v) FROM in_order) AS total, middle = (SELECT median(v) FROM in_order) AS middle, few
+FROM (SELECT sum(v) OVER () AS total, median(v) OVER () AS middle, approx_top_k(k, 1) OVER () AS few FROM ${input}) q;
+----
+total	middle	few
+t	t	{0}
+
+
+endloop
+
+
+query
+SELECT count(*) FILTER (WHERE all_rows IS DISTINCT FROM expected) AS wrong
+FROM (SELECT i, list(i) OVER (PARTITION BY k) AS all_rows, list(i) OVER (PARTITION BY k ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS expected
+      FROM in_order WHERE i >= 70000) q;
+----
+wrong
+0
+
+
+endloop

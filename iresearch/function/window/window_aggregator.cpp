@@ -30,7 +30,7 @@ WindowAggregator::~WindowAggregator() {
 WindowAggregatorGlobalState::WindowAggregatorGlobalState(ClientContext &client, const WindowAggregator &aggregator_p,
                                                          idx_t group_count)
     : client(client), allocator(BufferAllocator::Get(client)), aggregator(aggregator_p), aggr(aggregator.wexpr),
-      locals(0), finalized(0) {
+      finalized(0) {
 	if (aggr.filter) {
 		// 	Start with all invalid and set the ones that pass
 		filter_mask.Initialize(group_count, false);

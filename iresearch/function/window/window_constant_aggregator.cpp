@@ -1,12 +1,23 @@
 #include "iresearch/function/window/window_constant_aggregator.hpp"
 
-#include "iresearch/common/clustered_aggregate.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/function/aggregate/aggregate_runs.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/window/window_aggregate_states.hpp"
+#include "iresearch/function/window/window_boundaries_state.hpp"
 #include "iresearch/function/window/window_shared_expressions.hpp"
+#include "iresearch/function/window/window_tree_states.hpp"
+#include "iresearch/parallel/shared_steps.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 
 #include <absl/algorithm/container.h>
+
+#include <algorithm>
+#include <bit>
+#include <memory>
+#include <utility>
+#include <vector>
 
 namespace duckdb {
 
@@ -16,33 +27,154 @@ namespace duckdb {
 
 class WindowConstantAggregatorGlobalState : public WindowAggregatorGlobalState {
 public:
-	WindowConstantAggregatorGlobalState(ClientContext &context, const WindowConstantAggregator &aggregator, idx_t count,
-	                                    const ValidityMask &partition_mask);
+	WindowConstantAggregatorGlobalState(ClientContext &client, const WindowConstantAggregator &aggregator,
+	                                    idx_t row_count, const ValidityMask &partition_mask);
 
-	void Finalize(const FrameStats &stats);
+	void Prepare();
+	void Finish();
 
-	~WindowConstantAggregatorGlobalState() override {
-		statef.Destroy();
+	WindowAggregateStates &AddHead(idx_t first_row);
+	data_ptr_t StateOf(const idx_t partition) {
+		return states.GetStatePtr(partition);
 	}
 
-	//! Reused result state container for the window functions
-	WindowAggregateStates statef;
-	//! Aggregate results
-	std::unique_ptr<Vector> results;
+	bool Starts(const idx_t row) const {
+		return partition_mask.RowIsValidUnsafe(row);
+	}
+	idx_t StartsBefore(const idx_t row) const {
+		const auto unit = row / UNIT_ROWS;
+		return starts_before[unit] + CountStarts(unit * UNIT_ROWS, row);
+	}
+	template <typename OP>
+	void VisitPartitions(const idx_t row_idx, const idx_t count, OP &&op) const {
+		for (idx_t begin = 0; begin < count;) {
+			idx_t n = 1;
+			const auto end = WindowBoundariesState::FindNextStart(partition_mask, row_idx + begin + 1, row_idx + count, n);
+			op(Starts(row_idx + begin), begin, end - row_idx);
+			begin = end - row_idx;
+		}
+	}
+
+	const Vector &ResultsOf(const idx_t partition) const {
+		return results[partition >> results_shift]->values;
+	}
+	idx_t ResultIndex(const idx_t partition) const {
+		return partition & ((idx_t(1) << results_shift) - 1);
+	}
+
+private:
+	enum Step : uint8_t { COUNT, ALLOCATE, INITIALIZE, COMBINE, FINISH, STEPS };
+
+	static constexpr idx_t UNIT_ROWS = idx_t(1) << 20;
+	static constexpr idx_t MIN_FINISHED_ROWS = idx_t(1) << 16;
+
+	struct Head {
+		Head(ClientContext &client, const AggregateObject &aggr, const idx_t first_row)
+		    : first_row(first_row), states(client, aggr) {
+			states.Initialize(1);
+		}
+
+		const idx_t first_row;
+		WindowAggregateStates states;
+	};
+
+	struct Results {
+		Results(ClientContext &client, const LogicalType &type, const idx_t count)
+		    : arena(BufferAllocator::Get(client)), values(type, count) {
+		}
+
+		ArenaAllocator arena;
+		Vector values;
+	};
+
+	idx_t CountStarts(idx_t begin, idx_t end) const;
+	void CombineHeads();
+	void FinishResults(idx_t unit);
+
+	const ValidityMask &partition_mask;
+	const idx_t row_count;
+	SharedSteps steps {STEPS};
+	std::vector<idx_t> starts_before;
+	idx_t partition_count = 0;
+	std::vector<std::unique_ptr<Head>> heads ABSL_GUARDED_BY(lock);
+	WindowTreeStates states;
+	idx_t results_shift = 0;
+	std::vector<std::unique_ptr<Results>> results;
 };
 
 WindowConstantAggregatorGlobalState::WindowConstantAggregatorGlobalState(ClientContext &client,
                                                                          const WindowConstantAggregator &aggregator,
-                                                                         idx_t group_count,
+                                                                         const idx_t row_count,
                                                                          const ValidityMask &partition_mask)
-    : WindowAggregatorGlobalState(client, aggregator, STANDARD_VECTOR_SIZE), statef(client, aggr) {
-	BuildPartitionOffsets(group_count, partition_mask);
+    : WindowAggregatorGlobalState(client, aggregator, STANDARD_VECTOR_SIZE), partition_mask(partition_mask),
+      row_count(row_count), starts_before((row_count + UNIT_ROWS - 1) / UNIT_ROWS), states(client, aggr) {
+}
 
-	//	Initialise the vector for caching the results
-	results = std::make_unique<Vector>(aggregator.result_type, partition_offsets.size() - 1);
+idx_t WindowConstantAggregatorGlobalState::CountStarts(const idx_t begin, const idx_t end) const {
+	D_ASSERT(begin % ValidityMask::BITS_PER_VALUE == 0);
+	idx_t starts = 0;
+	auto entry = begin / ValidityMask::BITS_PER_VALUE;
+	for (; entry < end / ValidityMask::BITS_PER_VALUE; ++entry) {
+		starts += std::popcount(partition_mask.GetValidityEntryUnsafe(entry));
+	}
+	if (const auto rest = end % ValidityMask::BITS_PER_VALUE) {
+		starts += std::popcount(partition_mask.GetValidityEntryUnsafe(entry) & ValidityMask::EntryWithValidBits(rest));
+	}
+	return starts;
+}
 
-	//	Initialise the final states
-	statef.Initialize(partition_offsets.size() - 1);
+void WindowConstantAggregatorGlobalState::Prepare() {
+	steps.Run(COUNT, starts_before.size(), [&](const idx_t unit) {
+		const auto begin = unit * UNIT_ROWS;
+		starts_before[unit] = CountStarts(begin, MinValue(begin + UNIT_ROWS, row_count));
+	});
+	steps.Run(ALLOCATE, 1, [&](idx_t) {
+		for (auto &starts : starts_before) {
+			starts = std::exchange(partition_count, partition_count + starts);
+		}
+		states.Allocate(partition_count);
+	});
+	states.Initialize(steps, INITIALIZE);
+}
+
+WindowAggregateStates &WindowConstantAggregatorGlobalState::AddHead(const idx_t first_row) {
+	auto head = std::make_unique<Head>(client, aggr, first_row);
+	absl::MutexLock guard(lock);
+	return heads.emplace_back(std::move(head))->states;
+}
+
+void WindowConstantAggregatorGlobalState::Finish() {
+	steps.Run(COMBINE, 1, [&](idx_t) { CombineHeads(); });
+	steps.Run(FINISH, results.size(), [&](const idx_t unit) { FinishResults(unit); });
+}
+
+void WindowConstantAggregatorGlobalState::CombineHeads() {
+	absl::MutexLock guard(lock);
+	absl::c_sort(heads, [](const auto &lhs, const auto &rhs) { return lhs->first_row < rhs->first_row; });
+	for (const auto &head : heads) {
+		if (!Starts(head->first_row)) {
+			head->states.Combine(StateOf(StartsBefore(head->first_row) - 1));
+		}
+	}
+
+	const auto units = MinValue<idx_t>(4 * TaskScheduler::QueryThreads(client), row_count / MIN_FINISHED_ROWS + 1);
+	results_shift = MinValue(std::bit_width(partition_count / units), std::countr_zero(idx_t(STANDARD_VECTOR_SIZE)));
+	results.resize(((partition_count - 1) >> results_shift) + 1);
+}
+
+void WindowConstantAggregatorGlobalState::FinishResults(const idx_t unit) {
+	const auto begin = unit << results_shift;
+	const auto count = MinValue(partition_count - begin, idx_t(1) << results_shift);
+	Vector pointers(LogicalType::POINTER, count);
+	const auto state_pointers = FlatVector::GetDataMutable<data_ptr_t>(pointers);
+	for (idx_t i = 0; i < count; ++i) {
+		state_pointers[i] = StateOf(begin + i);
+	}
+	FlatVector::SetSize(pointers, count_t(count));
+	auto finished = std::make_unique<Results>(client, aggregator.result_type, count);
+	AggregateFinalizeInputData input(aggr, finished->arena);
+	aggr.function.GetStateFinalizeCallback()(pointers, input, finished->values, count, 0);
+	results[unit] = std::move(finished);
 }
 
 //===--------------------------------------------------------------------===//
@@ -51,46 +183,100 @@ WindowConstantAggregatorGlobalState::WindowConstantAggregatorGlobalState(ClientC
 class WindowConstantAggregatorLocalState : public WindowAggregatorLocalState {
 public:
 	WindowConstantAggregatorLocalState(ExecutionContext &context, const WindowConstantAggregatorGlobalState &gstate);
-	~WindowConstantAggregatorLocalState() override {
-	}
 
-	void Sink(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk, idx_t input_idx,
+	void Sink(WindowConstantAggregatorGlobalState &gstate, const DataChunk &rows, idx_t row_idx,
 	          optional_ptr<SelectionVector> filter_sel, idx_t filtered);
-	void Combine(WindowConstantAggregatorGlobalState &gstate);
+	void Evaluate(const WindowConstantAggregatorGlobalState &gstate, idx_t row_idx, idx_t count, Vector &result);
 
-public:
-	//! The global state we are sharing
-	const WindowConstantAggregatorGlobalState &gstate;
-	//! Reusable chunk for sinking
-	DataChunk inputs;
-	//! Chunk for referencing the input columns
-	DataChunk payload_chunk;
-	//! A vector of pointers to "state", used for intermediate window segment aggregation
-	Vector statep;
-	//! Reused result state container for the window functions
-	WindowAggregateStates statef;
-	//! The current result partition being read
-	idx_t partition;
-	//! Shared SV for evaluation
-	SelectionVector matches;
+private:
+	optional_ptr<WindowAggregateStates> head;
+	data_ptr_t state = nullptr;
+	idx_t partition = DConstants::INVALID_INDEX;
+	idx_t next_row = DConstants::INVALID_INDEX;
+	DataChunk arguments;
+	AggregateRuns runs;
+	SelectionVector matches {STANDARD_VECTOR_SIZE};
 };
 
 WindowConstantAggregatorLocalState::WindowConstantAggregatorLocalState(
     ExecutionContext &context, const WindowConstantAggregatorGlobalState &gstate)
-    : WindowAggregatorLocalState(context), gstate(gstate), statep(Value::POINTER(0), count_t(1)),
-      statef(context.client, gstate.statef.aggr), partition(0) {
-	matches.Initialize();
+    : WindowAggregatorLocalState(context) {
+	arguments.InitializeEmpty(gstate.aggregator.arg_types);
+}
 
-	//	Start the aggregates
-	auto &partition_offsets = gstate.partition_offsets;
-	auto &aggregator = gstate.aggregator;
-	statef.Initialize(partition_offsets.size() - 1);
+void WindowConstantAggregatorLocalState::Sink(WindowConstantAggregatorGlobalState &gstate, const DataChunk &rows,
+                                              const idx_t row_idx, const optional_ptr<SelectionVector> filter_sel,
+                                              const idx_t filtered) {
+	if (!head) {
+		gstate.Prepare();
+		partition = gstate.StartsBefore(row_idx) - 1;
+		head = gstate.AddHead(row_idx);
+		state = head->GetStatePtr(0);
+	}
 
-	// Set up shared buffer
-	inputs.Initialize(context.client, aggregator.arg_types);
-	payload_chunk.InitializeEmpty(inputs.GetTypes());
+	const auto &child_idx = gstate.aggregator.child_idx;
+	for (idx_t c = 0; c < child_idx.size(); ++c) {
+		arguments.data[c].Reference(rows.data[child_idx[c]]);
+	}
+	if (filter_sel) {
+		arguments.Slice(*filter_sel, filtered);
+	} else {
+		arguments.SetChildCardinality(rows.size());
+	}
 
-	gstate.locals++;
+	idx_t kept = 0;
+	gstate.VisitPartitions(row_idx, rows.size(), [&](const bool starts, idx_t, const idx_t end) {
+		if (starts) {
+			state = gstate.StateOf(++partition);
+		}
+		const auto kept_begin = kept;
+		if (filter_sel) {
+			while (kept < filtered && filter_sel->get_index(kept) < end) {
+				++kept;
+			}
+		} else {
+			kept = end;
+		}
+		if (kept_begin < kept) {
+			runs.Add(kept_begin, state);
+		}
+	});
+	if (kept) {
+		AggregateInputData input(gstate.aggr, head->allocator);
+		runs.Update(gstate.aggr.function, arguments, input);
+	}
+}
+
+void WindowConstantAggregatorLocalState::Evaluate(const WindowConstantAggregatorGlobalState &gstate,
+                                                  const idx_t row_idx, const idx_t count, Vector &result) {
+	if (row_idx != next_row) {
+		partition = gstate.StartsBefore(row_idx) - 1;
+	}
+	next_row = row_idx + count;
+
+	idx_t copied = 0;
+	const auto copy = [&](const idx_t end) {
+		VectorOperations::Copy(gstate.ResultsOf(partition), result, matches, end, copied, copied);
+		copied = end;
+	};
+	bool is_constant = false;
+	gstate.VisitPartitions(row_idx, count, [&](const bool starts, const idx_t begin, const idx_t end) {
+		if (starts) {
+			if (copied < begin && gstate.ResultIndex(partition + 1) == 0) {
+				copy(begin);
+			}
+			++partition;
+		}
+		std::fill(matches.data() + begin, matches.data() + end, UnsafeNumericCast<sel_t>(gstate.ResultIndex(partition)));
+		is_constant = end - begin == count;
+	});
+	// Optimize constant result
+	if (is_constant) {
+		copy(1);
+		result.SetVectorType(VectorType::CONSTANT_VECTOR);
+	} else {
+		copy(count);
+	}
 }
 
 //===--------------------------------------------------------------------===//
@@ -188,113 +374,15 @@ std::unique_ptr<GlobalSinkState> WindowConstantAggregator::GetGlobalState(Client
 void WindowConstantAggregator::Sink(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk,
                                     idx_t input_idx, optional_ptr<SelectionVector> filter_sel, idx_t filtered,
                                     OperatorSinkInput &sink) {
+	auto &gastate = sink.global_state.Cast<WindowConstantAggregatorGlobalState>();
 	auto &lastate = sink.local_state.Cast<WindowConstantAggregatorLocalState>();
 
-	lastate.Sink(context, sink_chunk, coll_chunk, input_idx, filter_sel, filtered);
-}
-
-void WindowConstantAggregatorLocalState::Sink(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk,
-                                              idx_t row, optional_ptr<SelectionVector> filter_sel, idx_t filtered) {
-	auto &partition_offsets = gstate.partition_offsets;
-	const auto &aggr = gstate.aggr;
-	const auto chunk_begin = row;
-	const auto chunk_end = chunk_begin + sink_chunk.size();
-	idx_t partition = idx_t(absl::c_upper_bound(partition_offsets, row) - partition_offsets.begin()) - 1;
-
-	auto state_f_data = statef.GetData();
-	auto state_p_data = ConstantVector::GetData<data_ptr_t>(statep);
-
-	auto &child_idx = gstate.aggregator.child_idx;
-	for (column_t c = 0; c < child_idx.size(); ++c) {
-		payload_chunk.data[c].Reference(sink_chunk.data[child_idx[c]]);
-	}
-
-	AggregateInputData aggr_input_data(aggr, statef.allocator);
-	idx_t begin = 0;
-	idx_t filter_idx = 0;
-	auto partition_end = partition_offsets[partition + 1];
-	while (row < chunk_end) {
-		if (row == partition_end) {
-			++partition;
-			partition_end = partition_offsets[partition + 1];
-		}
-		partition_end = MinValue(partition_end, chunk_end);
-		auto end = partition_end - chunk_begin;
-
-		inputs.Reset();
-		if (filter_sel) {
-			// 	Slice to any filtered rows in [begin, end)
-			SelectionVector sel;
-
-			//	Find the first value in [begin, end)
-			for (; filter_idx < filtered; ++filter_idx) {
-				auto idx = filter_sel->get_index(filter_idx);
-				if (idx >= begin) {
-					break;
-				}
-			}
-
-			//	Find the first value in [end, filtered)
-			sel.Initialize(filter_sel->data() + filter_idx, filtered - filter_idx);
-			idx_t nsel = 0;
-			for (; filter_idx < filtered; ++filter_idx, ++nsel) {
-				auto idx = filter_sel->get_index(filter_idx);
-				if (idx >= end) {
-					break;
-				}
-			}
-
-			if (nsel != inputs.size()) {
-				inputs.Slice(payload_chunk, sel, nsel);
-			}
-		} else {
-			//	Slice to [begin, end)
-			if (begin == 0 && end == sink_chunk.size()) {
-				inputs.Reference(payload_chunk);
-			} else {
-				//	we cannot resize non-flat vectors (e.g. dictionary vectors), so we have to slice
-				for (idx_t c = 0; c < payload_chunk.ColumnCount(); ++c) {
-					inputs.data[c].Slice(payload_chunk.data[c], begin, end);
-				}
-			}
-			inputs.SetChildCardinality(end - begin);
-		}
-
-		//	Aggregate the filtered rows into a single state
-		const auto count = inputs.size();
-		auto state = state_f_data[partition];
-		auto cluster_update = aggr.function.GetStateClusterUpdateCallback();
-		if (cluster_update) {
-			ClusteredAggr clustered;
-			clustered.SetSingleRun(state, count);
-			aggr_input_data.clustered = &clustered;
-			cluster_update(inputs.data.data(), aggr_input_data, inputs.ColumnCount(), clustered, count);
-			aggr_input_data.clustered = nullptr;
-		} else {
-			state_p_data[0] = state_f_data[partition];
-			aggr.function.GetStateUpdateCallback()(inputs.data.data(), aggr_input_data, inputs.ColumnCount(), statep,
-			                                       count);
-		}
-
-		//	Skip filtered rows too!
-		row += end - begin;
-		begin = end;
-	}
+	lastate.Sink(gastate, sink_chunk, input_idx, filter_sel, filtered);
 }
 
 void WindowConstantAggregator::Finalize(ExecutionContext &context, CollectionPtr collection, const FrameStats &stats,
                                         OperatorSinkInput &sink) {
-	auto &gastate = sink.global_state.Cast<WindowConstantAggregatorGlobalState>();
-	auto &lastate = sink.local_state.Cast<WindowConstantAggregatorLocalState>();
-
-	//	Single-threaded combine
-	absl::MutexLock finalize_guard(gastate.lock);
-	lastate.statef.Combine(gastate.statef);
-	lastate.statef.Destroy();
-
-	if (!--gastate.locals) {
-		gastate.statef.Finalize(*gastate.results);
-	}
+	sink.global_state.Cast<WindowConstantAggregatorGlobalState>().Finish();
 }
 
 std::unique_ptr<LocalSinkState> WindowConstantAggregator::GetLocalState(ExecutionContext &context,
@@ -304,41 +392,10 @@ std::unique_ptr<LocalSinkState> WindowConstantAggregator::GetLocalState(Executio
 
 void WindowConstantAggregator::Evaluate(ExecutionContext &context, const DataChunk &bounds, Vector &result, idx_t count,
                                         idx_t row_idx, OperatorSinkInput &sink) const {
-	auto &gasink = sink.global_state.Cast<WindowConstantAggregatorGlobalState>();
-	const auto &partition_offsets = gasink.partition_offsets;
-	const auto &results = *gasink.results;
+	auto &gastate = sink.global_state.Cast<WindowConstantAggregatorGlobalState>();
+	auto &lastate = sink.local_state.Cast<WindowConstantAggregatorLocalState>();
 
-	auto begins = FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
-	//	Chunk up the constants and copy them one at a time
-	auto &lcstate = sink.local_state.Cast<WindowConstantAggregatorLocalState>();
-	idx_t matched = 0;
-	idx_t target_offset = 0;
-	for (idx_t i = 0; i < count; ++i) {
-		const auto begin = begins[i];
-		//	Find the partition containing [begin, end)
-		while (partition_offsets[lcstate.partition + 1] <= begin) {
-			//	Flush the previous partition's data
-			if (matched) {
-				VectorOperations::Copy(results, result, lcstate.matches, matched, 0, target_offset);
-				target_offset += matched;
-				matched = 0;
-			}
-			++lcstate.partition;
-		}
-
-		lcstate.matches.set_index(matched++, lcstate.partition);
-	}
-
-	//	Flush the last partition
-	if (matched) {
-		// Optimize constant result
-		if (target_offset == 0 && matched == count) {
-			VectorOperations::Copy(results, result, lcstate.matches, 1, 0, target_offset);
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		} else {
-			VectorOperations::Copy(results, result, lcstate.matches, matched, 0, target_offset);
-		}
-	}
+	lastate.Evaluate(gastate, row_idx, count, result);
 }
 
 } // namespace duckdb

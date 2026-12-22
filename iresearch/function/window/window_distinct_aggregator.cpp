@@ -333,8 +333,6 @@ WindowDistinctAggregatorLocalState::WindowDistinctAggregatorLocalState(
 	if (gdstate.previous) {
 		counted.Initialize(STANDARD_VECTOR_SIZE);
 	}
-
-	gdstate.locals++;
 }
 
 std::unique_ptr<GlobalSinkState> WindowDistinctAggregator::GetGlobalState(ClientContext &context, idx_t group_count,

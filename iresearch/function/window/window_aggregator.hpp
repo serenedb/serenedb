@@ -145,9 +145,6 @@ public:
 	//! Lock for single threading
 	mutable absl::Mutex lock;
 
-	//! Count of local tasks
-	mutable std::atomic<idx_t> locals;
-
 	//! Number of finalised states
 	std::atomic<idx_t> finalized;
 

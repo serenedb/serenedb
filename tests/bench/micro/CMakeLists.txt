@@ -98,6 +98,11 @@ add_bench(row_gather_density)
 add_bench(filter_prepare)
 add_bench(consecutive_run_length)
 add_bench(parse_query)
+set_property(
+    SOURCE parse_query.cpp
+    APPEND
+    PROPERTY COMPILE_DEFINITIONS "SDB_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
+)
 add_bench(literal_lookup)
 add_bench(ci_hash)
 add_bench(ci_compare)
@@ -116,6 +121,7 @@ add_bench(json_leaf_reader)
 add_bench(simd_utf8_validate)
 add_bench(virtual_column_map)
 add_bench(tokenizer_fill)
+add_bench(geo_wkb)
 add_bench(stemming)
 add_bench(string_distance)
 add_bench(unicode_kernels)

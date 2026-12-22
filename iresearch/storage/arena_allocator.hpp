@@ -33,6 +33,7 @@ public:
 
 public:
 	DUCKDB_API explicit ArenaAllocator(Allocator &allocator, idx_t initial_capacity = ARENA_ALLOCATOR_INITIAL_CAPACITY);
+	DUCKDB_API ArenaAllocator(ArenaAllocator &&other);
 	DUCKDB_API ~ArenaAllocator();
 
 	data_ptr_t Allocate(idx_t len) {

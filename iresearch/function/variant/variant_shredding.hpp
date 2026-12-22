@@ -71,6 +71,7 @@ public:
 	static LogicalType GetUnshreddedType() {
 		return LogicalType::STRUCT(StructType::GetChildTypes(LogicalType::VARIANT()));
 	}
+	static LogicalType ForcedShreddingType(const std::string &type_name);
 	static void ShredVariantData(const Vector &input, Vector &output, idx_t count);
 	//! Debug/verification helper: shred a (top-level) VARIANT vector in place, deriving the shredding
 	//! schema from the first value (so inconsistent values become partially shredded). No-op if the

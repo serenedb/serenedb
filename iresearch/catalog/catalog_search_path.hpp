@@ -84,6 +84,7 @@ public:
 	bool PostgresMode() const {
 		return postgres_mode;
 	}
+	DUCKDB_API bool NamesTemporary(const CatalogSearchEntry &path) const;
 	bool HidesTemporaryRoutines() const {
 		return postgres_mode && temporary_first;
 	}

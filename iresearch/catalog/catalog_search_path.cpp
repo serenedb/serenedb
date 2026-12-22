@@ -609,21 +609,29 @@ static bool PostgresDatabase(ClientContext &context, const Identifier &name) {
 	return database && database->GetCatalog().Compatibility() == SqlCompatibility::POSTGRES;
 }
 
+bool CatalogSearchPath::NamesTemporary(const CatalogSearchEntry &path) const {
+	if (!session_objects) {
+		return false;
+	}
+	if (path.GetCatalog() == TEMP_CATALOG) {
+		return true;
+	}
+	const auto temporary = TemporarySchema(context);
+	return temporary != DEFAULT_SCHEMA && path.GetSchema() == temporary;
+}
+
 void CatalogSearchPath::SetPathsInternal(std::vector<CatalogSearchEntry> new_paths) {
 	this->set_paths = std::move(new_paths);
 	paths.clear();
 	paths.reserve(set_paths.size() + 5);
 	const auto temporary = TemporarySchema(context);
-	const auto names_temporary = [&](const CatalogSearchEntry &path) {
-		return session_objects &&
-		       (path.GetCatalog() == TEMP_CATALOG || (temporary != DEFAULT_SCHEMA && path.GetSchema() == temporary));
-	};
-	temporary_first = session_objects && absl::c_none_of(set_paths, names_temporary);
+	temporary_first = session_objects &&
+	                  absl::c_none_of(set_paths, [&](const CatalogSearchEntry &path) { return NamesTemporary(path); });
 	if (temporary_first) {
 		paths.emplace_back(TEMP_CATALOG, temporary);
 	}
 	for (auto &path : set_paths) {
-		if (names_temporary(path)) {
+		if (NamesTemporary(path)) {
 			paths.emplace_back(TEMP_CATALOG, temporary);
 		} else {
 			paths.push_back(path);

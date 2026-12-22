@@ -219,9 +219,9 @@ TEST(SqlTokenizerTest, rebindAcrossPoolCycles) {
 TEST(SqlTokenizerTest, storedExpressionThatDoesNotReadNamesTheStage) {
   auto bound = tests::Bound(Sql("upper(input)"));
   auto& sql = std::get<SqlTokenizer::Options>(bound.config);
-  const auto bytes = sql.bound->Bytes();
+  const auto& bytes = sql.bound->bytes;
   sql.bound = std::make_shared<irs::analysis::BoundSqlExpression>(
-    std::string{bytes.substr(0, bytes.size() / 2)});
+    bytes.substr(0, bytes.size() / 2));
   auto a = irs::analysis::CreateTokenizer(bound, tests::Cache());
   try {
     a->Bind(tests::EngineContext());
@@ -263,12 +263,8 @@ TEST(SqlTokenizerTest, userMacroRejected) {
     tests::Bound(Sql("sql_tok_userdb.public.sql_tok_test_up(input)")),
     irs::SqlException);
 
-  irs::analysis::BindContext ctx{
-    .client = *conn.context,
-    .row_alone = tests::AnyExpression,
-  };
-  ASSERT_THROW(irs::analysis::BindConfig(Sql("sql_tok_test_up(input)"),
-                                         duckdb::LogicalType::VARCHAR, ctx),
+  ASSERT_THROW(tests::Bound(Sql("sql_tok_test_up(input)"),
+                            duckdb::LogicalType::VARCHAR, *conn.context),
                irs::SqlException);
 }
 

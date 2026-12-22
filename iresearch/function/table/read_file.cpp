@@ -7,7 +7,6 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/row_input.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/table/range.hpp"
@@ -175,7 +174,7 @@ LogicalType ColumnType(const ReadFileGlobalState &state, FileColumn column) {
 bool Passes(TableFilterState &filter, Vector &value) {
 	SelectionVector selection;
 	idx_t approved = 1;
-	irs::FilterSelection(selection, value, filter, 1, approved);
+	filter.FilterSelection(selection, value, 1, approved);
 	return approved == 1;
 }
 

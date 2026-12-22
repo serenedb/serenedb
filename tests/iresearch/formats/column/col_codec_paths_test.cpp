@@ -539,8 +539,8 @@ class ColCodecPathsTest : public TestBase {
           }
           duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
           const auto kept =
-            col.GatherFilter(state, anchor, span, sel, count, filter,
-                             *filter_state, form.null_check, out);
+            col.GatherFilter(state, anchor, span, sel, count, *filter_state,
+                             form.null_check, out);
           duckdb::idx_t next = 0;
           for (duckdb::idx_t i = 0; agrees && i < span; i += stride) {
             const bool got = next < kept && sel.get_index(next) == i;

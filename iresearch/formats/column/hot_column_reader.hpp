@@ -103,7 +103,6 @@ class HotColumnReader final : public ColumnReader {
   duckdb::idx_t GatherFilter(ScanState& s, uint64_t anchor, duckdb::idx_t span,
                              duckdb::SelectionVector& sel,
                              duckdb::idx_t sel_count,
-                             const duckdb::TableFilter& filter,
                              duckdb::TableFilterState& filter_state,
                              NullCheckKind null_check,
                              duckdb::Vector& scratch) const final;

@@ -704,7 +704,7 @@ TEST(PackedReaderTest, ReadsEveryWidth) {
 }
 
 TEST(ColTextKernelsTest, DictionaryFiltersKeepTheRowsOfAcceptedCodes) {
-  using irs::codecs::text::EntryRanges;
+  using irs::EntryRanges;
   using irs::codecs::text::FilterVerdicts;
   constexpr duckdb::sel_t kUntouched = 0xDEAD;
   enum class Kind : uint8_t {
@@ -2728,7 +2728,7 @@ TEST_F(ColCodecsTest, GatherFilterReleasesPassedSegments) {
       sel.set_index(i, i);
     }
     duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
-    kept += col->GatherFilter(state, anchor, span, sel, span, filter,
+    kept += col->GatherFilter(state, anchor, span, sel, span,
                               *filter_state, irs::NullCheckKind::None, out);
     EXPECT_LE(state.segments.size(), 2u) << "window at row " << anchor;
     EXPECT_LE(state.st.previous_states.size(), 1u)
@@ -3137,7 +3137,7 @@ TEST_F(ColCodecsTest, DictionaryFiltersMatchTheValues) {
             duckdb::Vector out{duckdb::LogicalType::VARCHAR,
                                STANDARD_VECTOR_SIZE};
             const auto kept =
-              col->GatherFilter(state, anchor, span, sel, span, filter,
+              col->GatherFilter(state, anchor, span, sel, span,
                                 *filter_state, irs::NullCheckKind::None, out);
             duckdb::idx_t next = 0;
             for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -3259,7 +3259,7 @@ TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
           duckdb::Vector out{duckdb::LogicalType::VARCHAR,
                              STANDARD_VECTOR_SIZE};
           const auto kept =
-            col->GatherFilter(state, anchor, span, sel, span, filter,
+            col->GatherFilter(state, anchor, span, sel, span,
                               *filter_state, irs::NullCheckKind::None, out);
           duckdb::idx_t next = 0;
           for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -3364,7 +3364,7 @@ TEST_F(ColCodecsTest, SortedLeafDictionariesFollowAMovingTopNBound) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, span, filter,
+          col->GatherFilter(state, anchor, span, sel, span,
                             *filter_state, irs::NullCheckKind::None, out);
         duckdb::idx_t next = 0;
         for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -3428,7 +3428,7 @@ TEST_F(ColCodecsTest, FiltersOnAConstantTextRowGroupMatchItsValue) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, offered, filter,
+          col->GatherFilter(state, anchor, span, sel, offered,
                             *filter_state, irs::NullCheckKind::None, out);
         ASSERT_EQ(kept, expected ? offered : 0)
           << key << " " << magic_enum::enum_name(cmp);
@@ -3485,7 +3485,7 @@ TEST_F(ColCodecsTest, SparseSelectionsFilterOnlyTheirEntries) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, offered, filter,
+          col->GatherFilter(state, anchor, span, sel, offered,
                             *filter_state, irs::NullCheckKind::None, out);
         duckdb::idx_t next = 0;
         for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -3600,7 +3600,7 @@ TEST_F(ColCodecsTest,
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, offered, filter,
+          col->GatherFilter(state, anchor, span, sel, offered,
                             *filter_state, irs::NullCheckKind::None, out);
         if (span == STANDARD_VECTOR_SIZE &&
             anchor + span <= *absl::c_upper_bound(segment_ends, anchor)) {
@@ -3660,7 +3660,7 @@ TEST_F(ColCodecsTest, DenseSelectionsAfterSparseOnesFilterOnTheDictionary) {
     duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     const auto kept =
       col->GatherFilter(state, anchor, STANDARD_VECTOR_SIZE, sel, offered,
-                        filter, *filter_state, irs::NullCheckKind::None, out);
+                        *filter_state, irs::NullCheckKind::None, out);
     if (stride == 1) {
       EXPECT_EQ(out.GetVectorType(), duckdb::VectorType::DICTIONARY_VECTOR)
         << "anchor " << anchor;
@@ -5061,7 +5061,7 @@ TEST_F(ColCodecsTest, NumericCodesFilterTheValues) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, span, filter,
+          col->GatherFilter(state, anchor, span, sel, span,
                             *filter_state, irs::NullCheckKind::None, out);
         duckdb::idx_t next = 0;
         for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -6157,7 +6157,7 @@ TEST_F(ColCodecsTest, SparseAndDenseSelectionsOfEveryTextCodecMatchTheValues) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, offered, filter,
+          col->GatherFilter(state, anchor, span, sel, offered,
                             *filter_state, irs::NullCheckKind::None, out);
         duckdb::idx_t next = 0;
         for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -6246,7 +6246,7 @@ TEST_F(ColCodecsTest, DictionaryInListsMatchTheValues) {
           duckdb::Vector out{duckdb::LogicalType::VARCHAR,
                              STANDARD_VECTOR_SIZE};
           const auto kept =
-            col->GatherFilter(state, anchor, span, sel, span, filter,
+            col->GatherFilter(state, anchor, span, sel, span,
                               *filter_state, irs::NullCheckKind::None, out);
           duckdb::idx_t next = 0;
           for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -6282,7 +6282,7 @@ TEST_F(ColCodecsTest, DictionaryInListsMatchTheValues) {
       }
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
       ASSERT_EQ(
-        col->GatherFilter(state, anchor, span, sel, span, over_a_constant,
+        col->GatherFilter(state, anchor, span, sel, span,
                           *filter_state, irs::NullCheckKind::None, out),
         span);
     }
@@ -6305,7 +6305,7 @@ TEST_F(ColCodecsTest, DictionaryInListsMatchTheValues) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, span, filter,
+          col->GatherFilter(state, anchor, span, sel, span,
                             *filter_state, irs::NullCheckKind::None, out);
         duckdb::idx_t next = 0;
         for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -6401,8 +6401,7 @@ bool Satisfies(duckdb::ExpressionType cmp, std::string_view v,
 
 void ExpectFilteredSpan(const irs::ColumnReader& col,
                         irs::ColumnReader::ScanState& state, uint64_t anchor,
-                        uint64_t span, const duckdb::TableFilter& filter,
-                        duckdb::TableFilterState& filter_state,
+                        uint64_t span, duckdb::TableFilterState& filter_state,
                         const Offered& offered, const Value& value,
                         const Passes& passes) {
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
@@ -6414,7 +6413,7 @@ void ExpectFilteredSpan(const irs::ColumnReader& col,
   }
   duckdb::Vector out{col.Type(), STANDARD_VECTOR_SIZE};
   const auto kept =
-    col.GatherFilter(state, anchor, span, sel, count, filter, filter_state,
+    col.GatherFilter(state, anchor, span, sel, count, filter_state,
                      irs::NullCheckKind::None, out);
   duckdb::idx_t next = 0;
   for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -6445,7 +6444,7 @@ void ExpectFilterKeeps(irs::SegmentReader& r, const irs::ColumnReader& col,
   for (uint64_t anchor = 0; anchor < rows; anchor += STANDARD_VECTOR_SIZE) {
     ExpectFilteredSpan(col, state, anchor,
                        std::min<uint64_t>(rows - anchor, STANDARD_VECTOR_SIZE),
-                       filter, *filter_state, offered, value, passes);
+                       *filter_state, offered, value, passes);
     if (::testing::Test::HasFatalFailure()) {
       return;
     }
@@ -6697,7 +6696,7 @@ TEST_F(ColCodecsTest, RangeFiltersAfterAPartialScanMatchTheValues) {
           for (uint64_t anchor = STANDARD_VECTOR_SIZE; anchor < kRows;
                anchor += STANDARD_VECTOR_SIZE) {
             ExpectFilteredSpan(*col, state, anchor, STANDARD_VECTOR_SIZE,
-                               filter, *filter_state, EveryRow, value,
+                               *filter_state, EveryRow, value,
                                [&](const std::optional<std::string>& v) {
                                  return v && Satisfies(cmp, *v, key);
                                });

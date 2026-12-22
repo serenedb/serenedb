@@ -680,7 +680,7 @@ TEST_F(ColCompressionFunctionTest,
   }
   duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
   const auto kept =
-    col->GatherFilter(state, 0, kCount, sel, kCount, filter, *filter_state,
+    col->GatherFilter(state, 0, kCount, sel, kCount, *filter_state,
                       irs::NullCheckKind::None, out);
   std::vector<duckdb::idx_t> want;
   for (uint32_t i = 0; i < kCount; ++i) {

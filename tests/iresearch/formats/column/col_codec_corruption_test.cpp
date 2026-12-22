@@ -237,7 +237,7 @@ class ColCodecCorruptionTest : public TestBase {
           sel.set_index(i, i);
         }
         duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
-        col->GatherFilter(state, anchor, span, sel, span, filter, *filter_state,
+        col->GatherFilter(state, anchor, span, sel, span, *filter_state,
                           irs::NullCheckKind::None, out);
       }
     });

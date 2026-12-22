@@ -18,6 +18,7 @@ target_sources(
         string.cpp
         minhash.cpp
         search.cpp
+        sql_expression.cpp
         stack_trace.cpp
         tokenizer_functions.cpp
         ts_anyall.cpp

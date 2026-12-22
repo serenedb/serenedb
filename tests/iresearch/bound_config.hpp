@@ -22,21 +22,16 @@
 
 #include <iresearch/analysis/tokenizer_config.hpp>
 
+#include "connector/functions/tokenizer_functions.h"
 #include "test_resources.hpp"
 
 namespace tests {
-
-inline bool AnyExpression(const duckdb::Expression& /*expr*/) { return true; }
 
 inline irs::analysis::BoundTokenizerOptions Bound(
   const irs::analysis::TokenizerOptions& cfg,
   const duckdb::LogicalType& input = duckdb::LogicalType::VARCHAR,
   duckdb::ClientContext& client = EngineContext()) {
-  irs::analysis::BindContext ctx{
-    .client = client,
-    .row_alone = AnyExpression,
-  };
-  return irs::analysis::BindConfig(irs::analysis::Clone(cfg), input, ctx);
+  return sdb::connector::BindOptions(client, irs::analysis::Clone(cfg), input);
 }
 
 inline irs::analysis::Tokenizer::ptr MakeBound(

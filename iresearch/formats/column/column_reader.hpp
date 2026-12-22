@@ -287,8 +287,8 @@ class ColumnReader {
   virtual duckdb::idx_t GatherFilter(
     ScanState& s, uint64_t anchor, duckdb::idx_t span,
     duckdb::SelectionVector& sel, duckdb::idx_t sel_count,
-    const duckdb::TableFilter& filter, duckdb::TableFilterState& filter_state,
-    NullCheckKind null_check, duckdb::Vector& result) const;
+    duckdb::TableFilterState& filter_state, NullCheckKind null_check,
+    duckdb::Vector& result) const;
 
   class PointReader;
 
@@ -473,14 +473,12 @@ class ColumnReader {
   duckdb::idx_t FilterBlock(ScanState& s, uint64_t anchor, duckdb::idx_t span,
                             duckdb::SelectionVector& sel,
                             duckdb::idx_t sel_count,
-                            const duckdb::TableFilter& filter,
                             duckdb::TableFilterState& filter_state,
                             NullCheckKind null_check,
                             duckdb::Vector& result) const;
   duckdb::idx_t FilterBlocks(ScanState& s, uint64_t anchor, duckdb::idx_t span,
                              duckdb::SelectionVector& sel,
                              duckdb::idx_t sel_count,
-                             const duckdb::TableFilter& filter,
                              duckdb::TableFilterState& filter_state,
                              NullCheckKind null_check,
                              duckdb::Vector& result) const;

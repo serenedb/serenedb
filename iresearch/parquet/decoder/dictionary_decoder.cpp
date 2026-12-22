@@ -136,10 +136,11 @@ void DictionaryDecoder::Skip(uint8_t *defines, idx_t skip_count) {
 }
 
 bool DictionaryDecoder::CanFilter(const TableFilterState &filter_state) {
-	return dictionary_size > 0 && filter_state.can_cache;
+	return dictionary_size > 0 && filter_state.Cast<ExpressionFilterState>().can_cache;
 }
 
-void DictionaryDecoder::CreateFilterCache(TableFilterState &state) {
+void DictionaryDecoder::CreateFilterCache(TableFilterState &filter_state) {
+	auto &state = filter_state.Cast<ExpressionFilterState>();
 	filter_cache = state.CreateCache(dictionary->data, dictionary_size + can_have_nulls);
 	filter_rejects_null = false;
 	if (filter_cache->CanSkipAll()) {
@@ -151,7 +152,7 @@ void DictionaryDecoder::CreateFilterCache(TableFilterState &state) {
 }
 
 void DictionaryDecoder::ResetFilter(const TableFilterState &state) {
-	if (filter_cache && !filter_cache->IsValidFor(state)) {
+	if (filter_cache && !filter_cache->IsValidFor(state.Cast<ExpressionFilterState>())) {
 		filter_cache.reset();
 		filter_rejects_null = false;
 	}

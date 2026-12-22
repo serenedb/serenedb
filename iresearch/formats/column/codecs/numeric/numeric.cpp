@@ -36,8 +36,6 @@
 #include <iresearch/common/vector/dictionary_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/planner/filter/zonemap_checker.hpp>
-#include <iresearch/planner/table_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <limits>
@@ -1028,8 +1026,8 @@ bool FilterRuns(ScanState<R>& scan, uint64_t start, idx_t count,
   }
   duckdb::SelectionVector accepted;
   idx_t accepted_count = runs.count;
-  FilterSelection(accepted, batch.vector, filter_state, runs.count,
-                  accepted_count);
+  filter_state.FilterSelection(accepted, batch.vector, runs.count,
+                               accepted_count);
   auto* out = duckdb::FlatVector::GetDataMutable<T>(result);
   auto* picked = sel.data();
   SDB_ASSERT(picked != accepted.data());
@@ -1089,8 +1087,8 @@ IRS_NO_INLINE void CountMatchingEntries(
     scan.frames.Entries(first, batch_count, batch.values);
     duckdb::SelectionVector accepted;
     idx_t accepted_count = batch_count;
-    FilterSelection(accepted, batch.vector, filter_state, batch_count,
-                    accepted_count);
+    filter_state.FilterSelection(accepted, batch.vector, batch_count,
+                                 accepted_count);
     matches.count += static_cast<uint32_t>(accepted_count);
     if (matches.count != 0 && matches.count != first + batch_count) {
       break;
@@ -1140,7 +1138,6 @@ template<typename R>
 void Filter(const ColumnSegment& segment, ColumnScanState& state,
             idx_t vector_count, duckdb::Vector& result,
             duckdb::SelectionVector& sel, idx_t& sel_count,
-            const duckdb::TableFilter& /*filter*/,
             duckdb::TableFilterState& filter_state) {
   auto& scan = state.scan_state->Cast<ScanState<R>>();
   if (state.dynamic_filter) {
@@ -1150,8 +1147,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   const uint64_t start = state.GetPositionInSegment();
   auto verdict = duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
   if constexpr (std::is_integral_v<typename R::Value>) {
-    const auto& checker =
-      *filter_state.Cast<duckdb::ExpressionFilterState>().zonemap_checker;
+    const auto& checker = *filter_state.zonemap_checker;
     if (checker.IsFullyCompiled()) {
       verdict = FramesVerdict(scan, segment.stats.GetType(), start,
                               start + vector_count, checker);
@@ -1716,8 +1712,9 @@ class WideDictionaryReader {
       _verdicts.assign(_count, 0);
       duckdb::SelectionVector accepted;
       idx_t accepted_count = _count;
-      FilterSelection(accepted, Dictionary(result.GetType())->data,
-                      filter_state, _count, accepted_count);
+      filter_state.FilterSelection(accepted,
+                                   Dictionary(result.GetType())->data, _count,
+                                   accepted_count);
       for (idx_t i = 0; i < accepted_count; ++i) {
         _verdicts[accepted.get_index(i)] = 1;
       }

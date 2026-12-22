@@ -2111,7 +2111,7 @@ TEST_F(ColumnReaderTest, GatherFilterReleasesPassedBlocks) {
       sel.set_index(i, i);
     }
     const auto approved =
-      col->GatherFilter(state, anchor, span, sel, span, filter, *filter_state,
+      col->GatherFilter(state, anchor, span, sel, span, *filter_state,
                         irs::NullCheckKind::None, scratch);
     std::vector<uint64_t> want;
     for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -2160,7 +2160,7 @@ void CheckPatchedFilter(duckdb::ClientContext& context,
       }
     }
     const auto approved =
-      col.GatherFilter(state, anchor, span, sel, count, filter, *filter_state,
+      col.GatherFilter(state, anchor, span, sel, count, *filter_state,
                        null_check, scratch);
     std::vector<uint64_t> want;
     for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -8082,7 +8082,7 @@ TEST_F(ColumnReaderTest, FilterGathersSkipBlocksWithoutOfferedRows) {
       }
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
       const auto kept =
-        col->GatherFilter(state, anchor, span, sel, offered, filter,
+        col->GatherFilter(state, anchor, span, sel, offered,
                           *filter_state, irs::NullCheckKind::None, out);
       std::vector<uint64_t> want;
       for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -8186,7 +8186,7 @@ TEST_F(ColumnReaderTest, DictionaryConjunctionsIntersectTheirRanges) {
       }
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
       const auto kept =
-        col->GatherFilter(state, anchor, span, sel, span, filter, *filter_state,
+        col->GatherFilter(state, anchor, span, sel, span, *filter_state,
                           irs::NullCheckKind::None, out);
       std::vector<uint64_t> want;
       for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -8237,7 +8237,7 @@ TEST_F(ColumnReaderTest, DictionaryFiltersOnBlobsMatchTheValues) {
     }
     duckdb::Vector out{duckdb::LogicalType::BLOB, STANDARD_VECTOR_SIZE};
     const auto kept =
-      col->GatherFilter(state, anchor, span, sel, span, filter, *filter_state,
+      col->GatherFilter(state, anchor, span, sel, span, *filter_state,
                         irs::NullCheckKind::None, out);
     std::vector<uint64_t> want;
     for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -8529,7 +8529,7 @@ TEST_F(ColumnReaderTest, FilterWindowsThatPassTheColumnEndFilterItsRows) {
     }
     duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
     const auto kept =
-      col->GatherFilter(state, anchor, span, sel, offered, filter,
+      col->GatherFilter(state, anchor, span, sel, offered,
                         *filter_state, irs::NullCheckKind::None, out);
     std::vector<uint64_t> want;
     for (duckdb::idx_t i = 0; i < span && anchor + i < kRows; i += 2) {
@@ -9622,7 +9622,7 @@ TEST_F(ColumnReaderTest, RangeFiltersOnSortedLz4DictionariesMatchTheValues) {
       }
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
       const auto kept =
-        col->GatherFilter(state, anchor, span, sel, span, filter, *filter_state,
+        col->GatherFilter(state, anchor, span, sel, span, *filter_state,
                           irs::NullCheckKind::None, out);
       std::vector<uint64_t> want;
       for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -9713,7 +9713,7 @@ TEST_F(ColumnReaderTest,
     }
     duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     const auto kept =
-      col->GatherFilter(state, kAnchor, kSpan, sel, kSpan, filter,
+      col->GatherFilter(state, kAnchor, kSpan, sel, kSpan,
                         *filter_state, irs::NullCheckKind::None, out);
     std::vector<uint64_t> want;
     for (duckdb::idx_t i = 0; i < kSpan; ++i) {
@@ -10026,7 +10026,7 @@ TEST_F(ColumnReaderTest, FiltersAcrossTheEndOfAValidityBlockReadTheirRows) {
     }
     duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
     const auto kept =
-      col->GatherFilter(state, anchor, kRg, sel, kRg, filter, *filter_state,
+      col->GatherFilter(state, anchor, kRg, sel, kRg, *filter_state,
                         irs::NullCheckKind::None, out);
     std::vector<uint64_t> want;
     for (uint64_t g = anchor; g < anchor + kRg; ++g) {

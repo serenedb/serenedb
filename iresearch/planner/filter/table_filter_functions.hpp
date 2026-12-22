@@ -26,7 +26,7 @@ class Expression;
 class PrefixRangeFilter;
 struct DynamicFilterData;
 
-struct SelectivityOptionalFilterState final : public TableFilterState {
+struct SelectivityOptionalFilterState {
 	enum class FilterStatus { ACTIVE, PAUSED_DUE_TO_HIGH_SELECTIVITY };
 
 	struct SelectivityStats {
@@ -51,14 +51,6 @@ struct SelectivityOptionalFilterState final : public TableFilterState {
 		//! For increasing pause if filter is not selective enough
 		idx_t pause_multiplier;
 	};
-
-	std::unique_ptr<TableFilterState> child_state;
-	SelectivityStats stats;
-
-	explicit SelectivityOptionalFilterState(std::unique_ptr<TableFilterState> child_state, const idx_t n_vectors_to_check,
-	                                        const float selectivity_threshold)
-	    : child_state(std::move(child_state)), stats(n_vectors_to_check, selectivity_threshold) {
-	}
 };
 
 enum class SelectivityOptionalFilterType : uint8_t { MIN_MAX = 0, BF = 1, PRF = 3, IN_FILTER = 4 };

@@ -29,8 +29,6 @@
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
-#include <iresearch/planner/table_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/storage/storage_info.hpp>
@@ -44,6 +42,7 @@
 
 #include "iresearch/formats/column/codecs/codec_type.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/internal/write_chunk.hpp"
 #include "iresearch/formats/column/internal/write_context.hpp"
 #include "iresearch/formats/column/read_context.hpp"
@@ -277,7 +276,6 @@ struct DecompressionFunction {
   void (*filter)(const ColumnSegment& segment, ColumnScanState& state,
                  duckdb::idx_t vector_count, duckdb::Vector& result,
                  duckdb::SelectionVector& sel, duckdb::idx_t& sel_count,
-                 const duckdb::TableFilter& filter,
                  duckdb::TableFilterState& filter_state) = nullptr;
   void (*fetch_rows)(const ColumnSegment& segment, ColumnFetchState& state,
                      const duckdb::idx_t* rows, duckdb::idx_t count,

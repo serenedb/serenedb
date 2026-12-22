@@ -22,12 +22,9 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/common/optional_ptr.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/planner/expression.hpp>
 #include <iresearch/storage/shared_object_cache.hpp>
 #include <memory>
 #include <string_view>
@@ -140,10 +137,15 @@ IRS_FORCE_INLINE bool ForEachValidRun(const duckdb::UnifiedVectorFormat& fmt,
   return true;
 }
 
+struct BoundSql;
+
 struct BindContext {
-  duckdb::ClientContext& client;
-  absl::FunctionRef<bool(const duckdb::Expression&)> row_alone;
-  duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema;
+  absl::FunctionRef<BoundSql(
+    std::string_view owner, std::string_view text,
+    const duckdb::LogicalType& input,
+    absl::FunctionRef<duckdb::LogicalType(const duckdb::LogicalType&)>
+      result_type)>
+    bind_sql;
 };
 
 struct MakeContext {

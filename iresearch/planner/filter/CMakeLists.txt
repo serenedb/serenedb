@@ -4,6 +4,7 @@ add_library_unity(
   expression_filter.cpp
   table_filter_bloom_function.cpp
   table_filter_dynamic_function.cpp
+  table_filter_entries.cpp
   table_filter_functions.cpp
   table_filter_optional_function.cpp
   table_filter_prefix_range_function.cpp

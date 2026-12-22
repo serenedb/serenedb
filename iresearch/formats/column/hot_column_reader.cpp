@@ -530,8 +530,8 @@ duckdb::idx_t HotColumnReader::ScanCount(ScanState& s, duckdb::Vector& result,
 duckdb::idx_t HotColumnReader::GatherFilter(
   ScanState& s, uint64_t anchor, duckdb::idx_t span,
   duckdb::SelectionVector& sel, duckdb::idx_t sel_count,
-  const duckdb::TableFilter&, duckdb::TableFilterState& filter_state,
-  NullCheckKind, duckdb::Vector& scratch) const {
+  duckdb::TableFilterState& filter_state, NullCheckKind,
+  duckdb::Vector& scratch) const {
   SDB_ASSERT(anchor >= s.st.offset_in_column,
              "GatherFilter requires ascending rows");
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE, "GatherFilter decodes one vector");

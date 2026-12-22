@@ -15,7 +15,6 @@
 #include <memory>
 #include <vector>
 #include "iresearch/planner/table_filter_state.hpp"
-#include "iresearch/formats/column/filter_selection.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -109,14 +108,14 @@ private:
 			const auto column = columns[filter];
 			decode(column, sel.IsSet() ? &sel : nullptr, approved);
 			if constexpr (LAYOUT == Layout::SOURCE) {
-				irs::FilterSelection(sel, chunk.data[column], *states[filter], count, approved);
+				states[filter]->FilterSelection(sel, chunk.data[column], count, approved);
 				if (approved == count) {
 					sel.Initialize(nullptr);
 				}
 			} else {
 				passed.Initialize(nullptr);
 				idx_t kept = approved;
-				irs::FilterSelection(passed, chunk.data[column], *states[filter], approved, kept);
+				states[filter]->FilterSelection(passed, chunk.data[column], approved, kept);
 				decoded.push_back(column);
 				if (kept == approved) {
 					levels.emplace_back();

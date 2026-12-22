@@ -2153,7 +2153,7 @@ TEST_F(ColNumericCodecTest, FiltersOnWholeWideValueDictionariesMatchTheValues) {
         }
         duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, span, filter,
+          col->GatherFilter(state, anchor, span, sel, span,
                             *filter_state, irs::NullCheckKind::None, out);
         duckdb::idx_t next = 0;
         for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -3216,7 +3216,7 @@ TEST_F(ColNumericCodecTest, FullWidthIntegersUnderBitpackingStoreOneRawFrame) {
           }
           duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
           const auto kept =
-            col->GatherFilter(state, anchor, span, sel, span, filter,
+            col->GatherFilter(state, anchor, span, sel, span,
                               *filter_state, irs::NullCheckKind::None, out);
           duckdb::idx_t next = 0;
           for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -3624,7 +3624,7 @@ TEST_F(ColNumericCodecTest, FiltersMatchTheValues) {
           }
           duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
           const auto kept =
-            col->GatherFilter(state, anchor, span, sel, span, filter,
+            col->GatherFilter(state, anchor, span, sel, span,
                               *filter_state, irs::NullCheckKind::None, out);
           duckdb::idx_t next = 0;
           for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -3722,7 +3722,7 @@ TEST_F(ColNumericCodecTest, ConstantBlocksAnswerFiltersAsAWhole) {
             }
             duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
             const auto kept =
-              col->GatherFilter(state, anchor, span, sel, span, filter,
+              col->GatherFilter(state, anchor, span, sel, span,
                                 *filter_state, irs::NullCheckKind::None, out);
             duckdb::idx_t next = 0;
             for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -3859,7 +3859,7 @@ TEST_F(ColNumericCodecTest, FiltersDecidedByBlockBoundsMatchTheValues) {
             }
             duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
             const auto kept =
-              col->GatherFilter(state, anchor, span, sel, span, filter,
+              col->GatherFilter(state, anchor, span, sel, span,
                                 *filter_state, irs::NullCheckKind::None, out);
             duckdb::idx_t next = 0;
             for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -3951,7 +3951,7 @@ TEST_F(ColNumericCodecTest, RunAndDictionaryFiltersMatchTheValues) {
               }
               duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
               const auto kept =
-                col->GatherFilter(state, anchor, span, sel, offered, filter,
+                col->GatherFilter(state, anchor, span, sel, offered,
                                   *filter_state, irs::NullCheckKind::None, out);
               duckdb::idx_t next = 0;
               for (duckdb::idx_t i = 0; i < span; i += stride) {
@@ -5474,7 +5474,7 @@ TEST_F(ColNumericCodecTest, FiltersIntoAVectorThatHeldNullsLeaveNoStaleNulls) {
         sel.set_index(i, i);
       }
       const auto kept = col->GatherFilter(state, anchor, STANDARD_VECTOR_SIZE,
-                                          sel, STANDARD_VECTOR_SIZE, filter,
+                                          sel, STANDARD_VECTOR_SIZE,
                                           *filter_state, check, out);
       duckdb::idx_t next = 0;
       for (duckdb::idx_t i = 0; i < STANDARD_VECTOR_SIZE; ++i) {
@@ -6068,7 +6068,7 @@ TEST_F(ColNumericCodecTest, RunFiltersOverShortVectorTailsMatchTheValues) {
             }
             duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
             const auto kept =
-              col->GatherFilter(state, anchor, span, sel, span, filter,
+              col->GatherFilter(state, anchor, span, sel, span,
                                 *filter_state, irs::NullCheckKind::None, out);
             duckdb::idx_t next = 0;
             for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -6136,7 +6136,7 @@ TEST_F(ColNumericCodecTest,
           duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
           const auto kept = col->GatherFilter(
             state, anchor, STANDARD_VECTOR_SIZE, sel, STANDARD_VECTOR_SIZE,
-            filter, *filter_state, irs::NullCheckKind::None, out);
+            *filter_state, irs::NullCheckKind::None, out);
           duckdb::idx_t next = 0;
           for (duckdb::idx_t i = 0; i < STANDARD_VECTOR_SIZE; ++i) {
             const auto v = *constant_then_saw(anchor + i);
@@ -6282,7 +6282,7 @@ TEST_F(ColNumericCodecTest, ATopNBoundFiltersAWholeWideValueDictionary) {
       }
       duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
       const auto kept =
-        col->GatherFilter(state, anchor, span, sel, span, filter, *filter_state,
+        col->GatherFilter(state, anchor, span, sel, span, *filter_state,
                           irs::NullCheckKind::None, out);
       duckdb::idx_t next = 0;
       for (duckdb::idx_t i = 0; i < span; ++i) {

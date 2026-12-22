@@ -1,6 +1,5 @@
 #include "iresearch/formats/value_text.hpp"
 
-#include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
@@ -99,6 +98,18 @@ char *WriteTimestampFields(TimestampComponents fields, char *out) {
 	return out + time_length;
 }
 
+template <int64_t UNITS_PER_DAY>
+char *WriteLocalTimestamp(int64_t instant, int64_t offset, char *out) {
+	int64_t days = 0;
+	int64_t time = 0;
+	SplitCivilDays<UNITS_PER_DAY>(instant, offset, days, time);
+	constexpr uint32_t FRACTION_DIGITS = UNITS_PER_DAY == CIVIL_NANOS_PER_DAY ? 9 : 6;
+	if (const auto size = FormatCivilTimestamp<FRACTION_DIGITS>(out, days, static_cast<uint64_t>(time))) {
+		return out + size;
+	}
+	return WriteTimestampFields(CivilFields(instant, offset, UNITS_PER_DAY), out);
+}
+
 } // namespace
 
 char *WritePostgresTimestampTz(timestamp_tz_t instant, const TimestampTzZone *zone, char *out) {
@@ -113,17 +124,9 @@ char *WritePostgresTimestampTz(timestamp_tz_t instant, const TimestampTzZone *zo
 		out = WriteTimestampFields(fields, out);
 		return out + Time::WriteUTCOffset(offset_secs, true, out);
 	}
-	const auto offset_secs = static_cast<int32_t>(zone->Offset(instant.value) / Interval::MICROS_PER_SEC);
-	int64_t days = 0;
-	int64_t time = 0;
-	SplitCivilDays<CIVIL_MICROS_PER_DAY>(instant.value, int64_t(offset_secs) * Interval::MICROS_PER_SEC, days, time);
-	if (const auto size = FormatCivilTimestamp<6>(out, days, static_cast<uint64_t>(time))) {
-		out += size;
-	} else {
-		out = WriteTimestampFields(
-		    CivilFields(instant.value, int64_t(offset_secs) * Interval::MICROS_PER_SEC, CIVIL_MICROS_PER_DAY), out);
-	}
-	return out + Time::WriteUTCOffset(offset_secs, true, out);
+	const auto offset = zone->Offset(instant.value);
+	out = WriteLocalTimestamp<CIVIL_MICROS_PER_DAY>(instant.value, offset, out);
+	return out + Time::WriteUTCOffset(static_cast<int32_t>(offset / Interval::MICROS_PER_SEC), true, out);
 }
 
 char *WriteDuckDBTimestampTz(timestamp_tz_t instant, const TimestampTzZone *zone, char *out) {
@@ -141,12 +144,7 @@ char *WriteDuckDBTimestampTz(timestamp_tz_t instant, const TimestampTzZone *zone
 		return out + Time::WriteUTCOffset(offset_secs, false, out);
 	}
 	const auto offset = zone->Offset(instant.value);
-	int64_t local = 0;
-	if (TryAddOperator::Operation(instant.value, offset, local)) {
-		out += TimestampToStringCast::Write(timestamp_t(local), out);
-	} else {
-		out = WriteTimestampFields(CivilFields(instant.value, offset, CIVIL_MICROS_PER_DAY), out);
-	}
+	out = WriteLocalTimestamp<CIVIL_MICROS_PER_DAY>(instant.value, offset, out);
 	return out + Time::WriteUTCOffset(static_cast<int32_t>(offset / Interval::MICROS_PER_SEC), false, out);
 }
 
@@ -162,14 +160,7 @@ char *WriteZonedNanos(timestamp_tz_ns_t instant, const TimestampTzZone &zone, in
 	}
 	const auto offset = zone.Offset(split.micros);
 	offset_secs = static_cast<int32_t>(offset / Interval::MICROS_PER_SEC);
-	int64_t days = 0;
-	int64_t time = 0;
-	SplitCivilDays<CIVIL_NANOS_PER_DAY>(instant.value, offset * Interval::NANOS_PER_MICRO, days, time);
-	if (const auto size = FormatCivilTimestamp<9>(out, days, static_cast<uint64_t>(time))) {
-		return out + size;
-	}
-	return WriteTimestampFields(CivilFields(instant.value, offset * Interval::NANOS_PER_MICRO, CIVIL_NANOS_PER_DAY),
-	                            out);
+	return WriteLocalTimestamp<CIVIL_NANOS_PER_DAY>(instant.value, offset * Interval::NANOS_PER_MICRO, out);
 }
 
 } // namespace

@@ -23,6 +23,7 @@
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/date_trunc_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
+#include "iresearch/common/types/civil_date.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/time.hpp"
@@ -70,11 +71,9 @@ struct ICUScalarFast {
 		if (!TryLocal(lut, micros, offset, local)) {
 			return false;
 		}
-		date_t date;
-		dtime_t time_of_day;
-		Timestamp::Convert(timestamp_t(local), date, time_of_day);
-		Date::Convert(date, year, month, day);
-		time = time_of_day.value;
+		int64_t days = 0;
+		SplitCivilDays<CIVIL_MICROS_PER_DAY>(local, days, time);
+		Date::Convert(date_t(static_cast<int32_t>(days)), year, month, day);
 		return true;
 	}
 
@@ -270,35 +269,21 @@ struct ICUScalarFast {
 		out.Finalize();
 	}
 
-	static inline bool FormatRow(const ZoneLUT &lut, timestamp_tz_t input, StrfTimeFormat &format, const char *tz_name,
+	template <class T>
+	static inline bool FormatRow(const ZoneLUT &lut, T input, StrfTimeFormat &format, const char *tz_name,
 	                             Vector &result, string_t &out) {
+		constexpr int64_t PER_MICRO = std::is_same_v<T, timestamp_tz_ns_t> ? Interval::NANOS_PER_MICRO : 1;
 		int64_t offset = 0;
-		if (!lut.TryOffset(input.value, offset)) {
+		if (!lut.TryOffset(DateTrunc::FloorDiv(input.value, PER_MICRO), offset)) {
 			return false;
 		}
-		date_t date;
-		dtime_t time;
-		Timestamp::Convert(timestamp_t(input.value + offset), date, time);
+		int64_t days = 0;
+		int64_t time = 0;
+		SplitCivilDays<CIVIL_MICROS_PER_DAY * PER_MICRO>(input.value, offset * PER_MICRO, days, time);
+		const date_t date(static_cast<int32_t>(days));
 		int32_t data[8];
-		Components(date, time, offset, data);
-		Emit(result, format.GetLength(date, time, data[7], tz_name), out,
-		     [&](char *target) { format.FormatString(date, data, tz_name, target); });
-		return true;
-	}
-
-	static inline bool FormatRow(const ZoneLUT &lut, timestamp_tz_ns_t input, StrfTimeFormat &format,
-	                             const char *tz_name, Vector &result, string_t &out) {
-		int64_t offset = 0;
-		if (!lut.TryOffset(DateTrunc::FloorDiv(input.value, Interval::NANOS_PER_MICRO), offset)) {
-			return false;
-		}
-		date_t date;
-		dtime_t time;
-		int32_t nanos = 0;
-		Timestamp::Convert(timestamp_ns_t(input.value + offset * Interval::NANOS_PER_MICRO), date, time, nanos);
-		int32_t data[8];
-		Components(date, time, offset, data);
-		data[6] = UnsafeNumericCast<int32_t>(int64_t(data[6]) * Interval::NANOS_PER_MICRO + nanos);
+		Components(date, dtime_t(time / PER_MICRO), offset, data);
+		data[6] = data[6] * int32_t(Interval::NANOS_PER_MICRO) + int32_t(time % PER_MICRO);
 		Emit(result, format.GetLength(date, data, tz_name), out,
 		     [&](char *target) { format.FormatStringNS(date, data, tz_name, target); });
 		return true;

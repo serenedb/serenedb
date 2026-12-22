@@ -1,0 +1,153 @@
+# The local time of the first and the last TIMESTAMPTZ lies outside the range in some zones.
+
+statement ok
+CREATE TABLE range_first AS SELECT TIMESTAMPTZ '290309-12-22 (BC) 00:00:00+00' AS ts;
+
+statement ok
+CREATE TABLE range_last AS SELECT TIMESTAMPTZ '294247-01-10 04:00:54.775806+00' AS ts;
+
+statement ok
+SET TimeZone = 'Etc/GMT-14';
+
+query
+SELECT date_part('hour', ts) AS h, date_part('day', ts) AS d, date_trunc('minute', ts) AS minute, date_trunc('hour', ts) AS hour, date_trunc('day', ts) AS day, last_day(ts) AS month_end FROM range_last;
+----
+h	d	minute	hour	day	month_end
+18	10	294247-01-10 18:00:00+14	294247-01-10 18:00:00+14	294247-01-10 00:00:00+14	294247-01-31
+
+query
+SELECT date_diff('day', TIMESTAMPTZ '2000-01-01 00:00:00+14', ts) AS days, date_diff('hour', TIMESTAMPTZ '2000-01-01 00:00:00+14', ts) AS hours FROM range_last;
+----
+days	hours
+106741034	2561784834
+
+query
+SELECT count(*) AS c FROM range_last WHERE date_trunc('hour', ts) = TIMESTAMPTZ '294247-01-10 04:00:00+00' AND date_trunc('day', ts) = TIMESTAMPTZ '294247-01-09 10:00:00+00';
+----
+c
+1
+
+statement ok
+SET TimeZone = 'Etc/GMT+12';
+
+# read as text with strftime: the extended protocol can't carry a value this far before 2000
+query
+SELECT date_part('hour', ts) AS h, date_part('day', ts) AS d, strftime(date_trunc('minute', ts), '%Y-%m-%d %H:%M:%S%z') AS minute, strftime(date_trunc('hour', ts), '%Y-%m-%d %H:%M:%S%z') AS hour FROM range_first;
+----
+h	d	minute	hour
+12	21	-290308-12-21 12:00:00-12	-290308-12-21 12:00:00-12
+
+query
+SELECT count(*) AS c FROM range_first WHERE date_trunc('hour', ts) = ts;
+----
+c
+1
+
+statement error
+SELECT date_trunc('day', ts) FROM range_first;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+# The local time still fits into the range, the start of its day doesn't.
+
+statement ok
+SET TimeZone = 'Etc/GMT+3';
+
+query
+SELECT date_part('hour', ts) AS h, date_part('day', ts) AS d, strftime(date_trunc('minute', ts), '%Y-%m-%d %H:%M:%S%z') AS minute, strftime(date_trunc('hour', ts), '%Y-%m-%d %H:%M:%S%z') AS hour FROM range_first;
+----
+h	d	minute	hour
+21	21	-290308-12-21 21:00:00-03	-290308-12-21 21:00:00-03
+
+query
+SELECT strftime(date_trunc('hour', ts), '%Y-%m-%d %H:%M:%S%z') AS hour, count(*) AS c FROM range_first GROUP BY 1;
+----
+hour	c
+-290308-12-21 21:00:00-03	1
+
+query
+SELECT ts::VARCHAR AS text, strftime(ts + INTERVAL '1 month', '%Y-%m-%d %H:%M:%S%z') AS next_month FROM range_first;
+----
+text	next_month
+290309-12-21 (BC) 21:00:00-03	-290307-01-21 21:00:00-03
+
+statement error
+SELECT date_trunc('day', ts) FROM range_first;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement ok
+SET TimeZone = 'America/Manaus';
+
+query
+SELECT date_part('hour', ts) AS h, date_part('minute', ts) AS mi, date_part('day', ts) AS d, strftime(ts, '%Y-%m-%d %H:%M:%S%z') AS local, ts::VARCHAR AS text FROM range_first;
+----
+h	mi	d	local	text
+19	59	21	-290308-12-21 19:59:56-04:00:04	290309-12-21 (BC) 19:59:56-04
+
+query
+SELECT strftime(date_trunc('minute', ts + INTERVAL '1 hour'), '%Y-%m-%d %H:%M:%S%z') AS minute, count(*) AS c FROM range_first GROUP BY 1;
+----
+minute	c
+-290308-12-21 20:59:00-04:00:04	1
+
+statement error
+SELECT date_trunc('day', ts) FROM range_first;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+query
+SELECT strftime(date_trunc('hour', ts), '%Y-%m-%d %H:%M:%S%z') AS hour, count(*) AS c FROM range_first GROUP BY 1;
+----
+hour	c
+-290308-12-22 00:00:00+00:53:28	1
+
+query
+SELECT date_trunc('hour', ts) AS hour, date_trunc('week', ts) AS week, count(*) AS c FROM range_last GROUP BY 1, 2;
+----
+hour	week	c
+294247-01-10 05:00:00+01	294247-01-04 00:00:00+01	1
+
+statement error
+SELECT date_trunc('month', ts) FROM range_first;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT __internal_icu_date_trunc_unbucket('local_hour', 10000000);
+----
+db error: ERROR: Time zone bucket outside the supported range: the statistics of the input may be corrupt (PRAGMA disable_optimizer to disable optimizations that rely on them)
+
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement error
+SELECT date_trunc('month', ts) FROM range_first;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+query
+SELECT date_trunc('hour', ts) + INTERVAL '106751991 days' AS hour, count(*) AS c FROM range_first GROUP BY 1;
+----
+hour	c
+1970-01-01 00:00:00+00	1
+
+# An interval that leaves no room for the offset of the zone.
+
+statement ok
+SET TimeZone = 'Etc/GMT-14';
+
+query
+SELECT (time_bucket(INTERVAL '106751991 days', ts) - INTERVAL '1 hour')::DATE AS d, count(*) AS c FROM (SELECT TIMESTAMPTZ '2025-01-01 00:00:00+00' + INTERVAL (i) DAY AS ts FROM range(5) t(i)) GROUP BY 1;
+----
+d	c
+2000-01-03	5

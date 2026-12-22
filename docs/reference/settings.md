@@ -274,6 +274,8 @@ Where `NULL` values sort can also depend on the direction. With `nulls_last_on_a
 
 <SqlLogicTest id="reference/settings/write_log" />
 
+With logging enabled, `warnings_as_errors` makes a `WARNING` from `write_log` fail the statement with the supplied message.
+
 At the `DEBUG` level, the logger keeps the text of each query as a message of the type `QueryLog`:
 
 <SqlLogicTest id="reference/settings/logging_query_log" />

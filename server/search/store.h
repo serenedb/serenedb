@@ -162,9 +162,6 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool HasVersions() const noexcept { return static_cast<bool>(_versions); }
 
   std::shared_ptr<const StoreVersion> State() const;
-  bool InsertionOrder() const {
-    return HasVersions() && State()->insertion_order;
-  }
   const search::Version<StoreVersion>& VersionAt(
     Tick snapshot, catalog::WalkCounters& walks) const {
     return _versions->At(snapshot, walks);
@@ -186,7 +183,6 @@ class Store final : public std::enable_shared_from_this<Store>,
 
   struct Memory {
     std::vector<std::shared_ptr<const StoreEntry>> pieces;
-    size_t neighbours = 0;
     uint64_t end = 0;
   };
   Memory InMemory() const;
@@ -277,9 +273,6 @@ class Store final : public std::enable_shared_from_this<Store>,
   void RewriteDirtiest();
 
   irs::SegmentSession Session() const;
-  irs::SegmentSession WaitingSession() const;
-  std::vector<irs::WrittenSegment> TakeWaiting(
-    irs::SegmentSession& session) const;
   irs::SegmentLimits Limits() const noexcept;
   irs::SegmentWriterOptions MergeOptions(const irs::IndexFieldOptions* options,
                                          bool to_disk) const;

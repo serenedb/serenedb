@@ -20,12 +20,9 @@
 
 #pragma once
 
-#include <cstdint>
 #include <iresearch/common/types.hpp>
-#include <iresearch/index/segment_view.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <memory>
-#include <span>
 #include <vector>
 
 #include "connector/column_id.h"
@@ -47,9 +44,6 @@ class Store;
 
 }  // namespace sdb::search
 namespace sdb::connector {
-
-struct SearchSinkTable;
-struct SearchSinkWriter;
 
 // What a search-table rewrite needs: CREATE INDEX rewrites the rows that were
 // published before the index's config was, ALTER TABLE rewrites every row with
@@ -81,15 +75,6 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
 
 void RewriteOwnRows(duckdb::ClientContext& context,
                     const SearchBackfillTarget& target);
-
-struct SegmentRows {
-  irs::SegmentView segment;
-  uint64_t begin = 0;
-  uint64_t end = 0;
-};
-
-void TakeOverRows(duckdb::ClientContext& context, const SearchSinkTable& table,
-                  SearchSinkWriter& writer, std::span<const SegmentRows> rows);
 
 uint64_t SearchBackfillGroupBytes(duckdb::ClientContext& context);
 

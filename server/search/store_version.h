@@ -54,6 +54,15 @@ struct PatchedRows {
   std::shared_ptr<const irs::DocumentMask> rows;
 };
 
+struct RowRun {
+  uint64_t row = 0;
+  uint64_t place = 0;
+};
+
+using RowRuns = std::vector<RowRun>;
+
+std::shared_ptr<const RowRuns> OneRun(uint64_t place);
+
 struct StoreEntry {
   irs::SegmentView View() const noexcept {
     return {*segment, deleted.get(), patches.get(), first};
@@ -66,15 +75,11 @@ struct StoreEntry {
   std::shared_ptr<const irs::DocumentMask> deleted;
   std::shared_ptr<const irs::SegmentPatches> patches;
   std::vector<PatchedRows> patched;
+  std::shared_ptr<const RowRuns> runs;
   uint64_t first = 0;
   uint64_t deleted_bytes = 0;
   bool piece = false;
   irs::SortFootprint sort_footprint;
-};
-
-inline constexpr auto kByFirstRow = [](const auto& lhs,
-                                       const auto& rhs) noexcept {
-  return lhs->first < rhs->first;
 };
 
 struct MovedSegment {
@@ -114,7 +119,6 @@ class StoreVersion {
   const FieldTermRange* TermRange(irs::field_id field, irs::DictRef dict) const;
 
   std::vector<std::shared_ptr<const StoreEntry>> entries;
-  std::vector<size_t> gaps;
   std::shared_ptr<const MovedSegments> moved;
   std::shared_ptr<const catalog::InvertedIndexConfig> config;
   std::shared_ptr<const FileManifest> manifest;
@@ -174,6 +178,27 @@ class StoreVersion {
   uint64_t _patched = 0;
   irs::Lazy<Columns> _columns;
   irs::Lazy<Terms> _terms;
+};
+
+class RowPlaces {
+ public:
+  explicit RowPlaces(const StoreVersion& version) noexcept
+    : _version{version} {}
+
+  uint64_t Of(uint64_t address) noexcept {
+    if (address < _begin || _end <= address) {
+      Find(address);
+    }
+    return address + _shift;
+  }
+
+ private:
+  void Find(uint64_t address) noexcept;
+
+  const StoreVersion& _version;
+  uint64_t _begin = 0;
+  uint64_t _end = 0;
+  uint64_t _shift = 0;
 };
 
 }  // namespace sdb::search

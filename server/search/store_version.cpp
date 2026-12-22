@@ -32,7 +32,11 @@
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/storage/statistics/string_stats.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/parallel_for.hpp>
+#include <iterator>
+
+#include "connector/row_position.h"
 
 namespace sdb::search {
 namespace {
@@ -199,9 +203,12 @@ std::shared_ptr<const irs::DocumentMask> PatchedRows::Rows() const {
     std::move(built).Finish(irs::DocumentMaskBuilder::kCanonical));
 }
 
+std::shared_ptr<const RowRuns> OneRun(uint64_t place) {
+  return std::make_shared<const RowRuns>(1, RowRun{.place = place});
+}
+
 StoreVersion::StoreVersion(const StoreVersion& other)
   : entries{other.entries},
-    gaps{other.gaps},
     moved{other.moved},
     config{other.config},
     manifest{other.manifest},
@@ -577,6 +584,21 @@ const FieldTermRange* StoreVersion::TermRange(irs::field_id field,
   const auto& terms = LoadedTerms();
   const auto it = terms.find(std::pair{field, dict});
   return it == terms.end() ? nullptr : &it->second.range;
+}
+
+void RowPlaces::Find(uint64_t address) noexcept {
+  const auto index = connector::RowPositionIndex(address);
+  const auto& runs = *_version.entries[index]->runs;
+  const auto next = absl::c_upper_bound(
+    runs, connector::RowPositionDoc(address),
+    [](uint64_t row, const RowRun& run) { return row < run.row; });
+  SDB_ASSERT(next != runs.begin());
+  const auto& run = *std::prev(next);
+  _begin = connector::MakeRowPosition(index, static_cast<uint32_t>(run.row));
+  _end = next != runs.end()
+           ? connector::MakeRowPosition(index, static_cast<uint32_t>(next->row))
+           : connector::MakeRowPosition(index + 1, 0);
+  _shift = run.place - _begin;
 }
 
 }  // namespace sdb::search

@@ -90,17 +90,18 @@ constexpr bool EmitsUnits(ScanShape shape) noexcept {
   return shape == ScanShape::ColScan || shape == ScanShape::Stream;
 }
 
+struct UnitRows {
+  uint64_t begin = 0;
+  uint64_t end = 0;
+};
+
 struct ScanUnit {
   uint32_t seg = 0;
   uint32_t rg_begin = 0;
   uint32_t rg_end = 0;
   uint32_t live = 0;
   bool whole = true;
-};
-
-struct UnitRows {
-  uint64_t begin = 0;
-  uint64_t end = 0;
+  UnitRows rows;
 };
 
 class ScanUnits {
@@ -121,22 +122,9 @@ class ScanUnits {
     };
   }
 
-  void Reserve(size_t segments) { _runs.reserve(segments); }
-  void AddSegment(uint32_t seg, const SegmentRowGroups& groups,
-                  std::span<const uint32_t> live, bool whole) {
-    const auto count = whole          ? 1U
-                       : live.empty() ? groups.Count()
-                                      : static_cast<uint32_t>(live.size());
-    _runs.push_back({
-      .seg = seg,
-      .first = _size,
-      .count = count,
-      .whole = whole,
-      .live = whole || live.empty() ? nullptr : live.data(),
-      .groups = &groups,
-    });
-    _size += count;
-  }
+  void Reserve(size_t runs) { _runs.reserve(runs); }
+  bool Add(uint32_t seg, const SegmentRowGroups& groups, UnitRows rows,
+           std::span<const uint32_t> live, bool whole, uint64_t rows_before);
   void KeepLive(std::vector<uint32_t> live) noexcept {
     _live = std::move(live);
   }
@@ -157,6 +145,12 @@ class ScanUnits {
   }
   uint32_t RunEnd(uint32_t run) const noexcept {
     return _runs[run].first + _runs[run].count;
+  }
+  uint64_t FirstRow(uint32_t run) const noexcept {
+    return _runs[run].rows.begin;
+  }
+  uint64_t RowsBefore(uint32_t run) const noexcept {
+    return _runs[run].rows_before;
   }
   uint64_t GroupsBefore(uint32_t i) const noexcept {
     if (i == _size) {
@@ -276,9 +270,12 @@ class ScanUnits {
     uint32_t seg = 0;
     uint32_t first = 0;
     uint32_t count = 0;
+    uint32_t first_rg = 0;
     bool whole = false;
     const uint32_t* live = nullptr;
     const SegmentRowGroups* groups = nullptr;
+    UnitRows rows;
+    uint64_t rows_before = 0;
   };
   struct RunOrder {
     std::vector<uint32_t> offsets;
@@ -301,15 +298,19 @@ class ScanUnits {
         .rg_end = count,
         .live = count,
         .whole = true,
+        .rows = run.rows,
       };
     }
-    const auto rg = run.live ? run.live[offset] : offset;
+    const auto rg = run.live ? run.live[offset] : run.first_rg + offset;
+    const auto first = run.groups->Begin(rg);
     return {
       .seg = run.seg,
       .rg_begin = rg,
       .rg_end = rg + 1,
-      .live = 1,
+      .live = run.rows.begin <= first ? 1U : 0U,
       .whole = false,
+      .rows = {.begin = std::max(run.rows.begin, first),
+               .end = std::min(run.rows.end, run.groups->End(rg))},
     };
   }
   bool Steal(Slot& own, uint32_t& run) noexcept;
@@ -368,7 +369,6 @@ enum class FetchedCopy : uint8_t {
 
 struct ScanSegment {
   SegmentRowGroups groups;
-  uint64_t first_row = 0;
   irs::BlockingOnce prepare;
   bool skips = false;
   bool split = false;
@@ -445,6 +445,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   int64_t tableoid_value = 0;
   duckdb::idx_t generated_pk_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t doc_address_output_idx = duckdb::DConstants::INVALID_INDEX;
+  duckdb::idx_t place_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t file_index_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t row_number_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t numbering_output_idx = duckdb::DConstants::INVALID_INDEX;
@@ -532,14 +533,13 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::unique_ptr<ScanSegment[]> segments;
   ScanUnits units;
   bool ordered = false;
-  bool batched = false;
+  bool in_order = false;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t ahead_unit{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t counted{0};
   duckdb::LogicalType order_type;
   bool order_strict = false;
 
   bool Ordered() const noexcept { return ordered; }
-  bool ClaimsSingleUnits() const noexcept { return ordered || batched; }
 
   struct TsDictCounts {
     std::unique_ptr<std::atomic_uint64_t[]> slots;
@@ -609,7 +609,6 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     return scan->plan_cache.deferred ? owned_index_only
                                      : scan->search.index_only;
   }
-  UnitRows RowsOf(const ScanUnit& unit) const noexcept;
   irs::DocRange RangeOf(const ScanUnit& unit) const noexcept;
   irs::doc_id_t UnitSpan(const ScanUnit& unit) const noexcept;
 };
@@ -708,10 +707,10 @@ struct ColScanLocalState final : public ScanLocalState {
   uint64_t doc_end = 0;
   uint64_t counted_end = 0;
   uint64_t counted_rows = 0;
-  FullScanner* scanner = nullptr;
+  std::optional<FullScanner> scanner;
+  uint32_t scanner_seg = std::numeric_limits<uint32_t>::max();
   irs::GenericDocsMask mask = irs::MakeGenericDocsMask(nullptr);
   bool has_mask = false;
-  std::vector<std::unique_ptr<FullScanner>> full_scanners;
   duckdb::buffer_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
 };

@@ -22,22 +22,13 @@
 
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/types/vector_buffer.hpp>
-#include <memory>
-#include <utility>
 
 namespace irs {
 
 struct ImmutablePayloads final : duckdb::AuxiliaryDataHolder {
-  explicit ImmutablePayloads(
-    std::shared_ptr<const void> owner = nullptr) noexcept
-    : owner{std::move(owner)} {}
-
   bool CertifiesImmutablePayloads() const final { return true; }
-
-  std::shared_ptr<const void> owner;
 };
 
-void CertifyPayloads(duckdb::Vector& vector,
-                     const std::shared_ptr<const void>& owner = nullptr);
+void CertifyPayloads(duckdb::Vector& vector);
 
 }  // namespace irs

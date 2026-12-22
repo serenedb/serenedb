@@ -38,6 +38,48 @@
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
+namespace {
+
+uint64_t BlockRows(const std::vector<ColumnBlockMeta>& blocks) {
+  uint64_t rows = 0;
+  for (const auto& block : blocks) {
+    rows += block.tuple_count;
+  }
+  return rows;
+}
+
+uint64_t MetaRows(const ColumnMeta& meta) {
+  return BlockRows(meta.data.empty() ? meta.validity : meta.data);
+}
+
+void AppendPart(ColumnMeta& meta, ColumnMeta& part) {
+  SDB_ASSERT(part.list_parts.empty() && part.variant_rgs.empty() &&
+             !part.distinct);
+  if (meta.type.id() == duckdb::LogicalTypeId::INVALID) {
+    meta.id = part.id;
+    meta.type = std::move(part.type);
+    meta.compression_level = part.compression_level;
+  }
+  if (meta.children.empty()) {
+    meta.children.resize(part.children.size());
+  }
+  SDB_ASSERT(meta.children.size() == part.children.size());
+  if (meta.type.InternalType() == duckdb::PhysicalType::LIST &&
+      !meta.data.empty()) {
+    meta.list_parts.push_back(ListPart{
+      .row = BlockRows(meta.data),
+      .code = MetaRows(meta.children[1]),
+      .elem = MetaRows(meta.children[0]),
+    });
+  }
+  absl::c_move(part.data, std::back_inserter(meta.data));
+  absl::c_move(part.validity, std::back_inserter(meta.validity));
+  for (size_t i = 0; i != part.children.size(); ++i) {
+    AppendPart(meta.children[i], part.children[i]);
+  }
+}
+
+}  // namespace
 
 ColWriter::ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
                      WriteTier tier)
@@ -76,17 +118,8 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
     SDB_ASSERT(existing.Type() == type && existing.Options() == options);
     return existing;
   }
-  auto writer = [&] -> std::unique_ptr<ColumnWriter> {
-    if (_idle && !_deferred) {
-      if (auto& idle = (*_idle)[id];
-          idle && idle->Type() == type && idle->Options() == options) {
-        idle->Restart(*this);
-        return std::move(idle);
-      }
-    }
-    return std::make_unique<ColumnWriter>(*this, id, std::move(type), options,
-                                          _deferred, 0);
-  }();
+  auto writer = std::make_unique<ColumnWriter>(*this, id, std::move(type),
+                                               options, _deferred, 0);
   AddColumn(id, 1);
   auto& added = _columns.back().front().writer;
   added = std::move(writer);
@@ -136,9 +169,6 @@ void ColWriter::Close(ColumnEntry& entry) {
   SDB_ASSERT(entry.writer);
   entry.writer->Finish();
   entry.meta = entry.writer->TakeMeta();
-  if (_idle && !_deferred) {
-    (*_idle)[entry.meta.id] = std::move(entry.writer);
-  }
   entry.writer.reset();
 }
 
@@ -171,7 +201,7 @@ ColumnMeta ColWriter::Assemble(Column& column) {
   }
   ColumnMeta meta;
   for (auto& part : column) {
-    AppendPart(meta, std::move(part.meta));
+    AppendPart(meta, part.meta);
   }
   return meta;
 }
@@ -222,72 +252,11 @@ bool ColWriter::Commit(uint64_t target_row, std::span<const uint32_t> new2old) {
   return Commit(target_row, kNoCancel, new2old);
 }
 
-void ColWriter::EndRowGroup(uint64_t row, std::span<const field_id> behind) {
-  SDB_ASSERT(!_deferred && _row_group_starts.empty());
-  if (row == (_row_group_ends.empty() ? 0 : _row_group_ends.back())) {
-    return;
-  }
-  _row_group_ends.push_back(row);
-  for (auto& column : _columns) {
-    auto& writer = column.front().writer;
-    if (writer && !absl::c_linear_search(behind, writer->Id())) {
-      writer->EndRowGroup(row);
-    }
-  }
-}
-
 uint64_t ColWriter::RowGroupRows(uint64_t row,
                                  uint64_t uniform) const noexcept {
-  if (!_row_group_starts.empty()) {
-    const auto next = absl::c_upper_bound(_row_group_starts, row);
-    return next == _row_group_starts.end() ? uniform - row % uniform
-                                           : *next - row;
-  }
-  const auto next = absl::c_upper_bound(_row_group_ends, row);
-  const auto begin = next == _row_group_ends.begin() ? 0 : *std::prev(next);
-  const auto left = uniform - (row - begin) % uniform;
-  return next == _row_group_ends.end() ? left : std::min(left, *next - row);
-}
-
-uint64_t ColWriter::RowGroupSize() const noexcept {
-  return _field_options ? _field_options->row_group_size
-                        : DEFAULT_ROW_GROUP_SIZE;
-}
-
-bool ColWriter::KeepsRowGroups(
-  uint64_t row, uint64_t rows,
-  std::span<const uint64_t> starts) const noexcept {
-  const auto uniform = RowGroupSize();
-  if (row != 0 && RowGroupRows(row - 1, uniform) != 1) {
-    return false;
-  }
-  for (uint64_t at = 0, group = 1; at < rows; ++group) {
-    const auto end = [&] {
-      if (starts.empty()) {
-        return std::min(rows, at + uniform);
-      }
-      return group < starts.size() ? starts[group] : rows;
-    }();
-    if (RowGroupRows(row + at, uniform) != end - at) {
-      return false;
-    }
-    at = end;
-  }
-  return true;
-}
-
-std::vector<uint64_t> ColWriter::EndedRowGroups(uint64_t rows) const {
-  const auto uniform = RowGroupSize();
-  std::vector<uint64_t> starts;
-  bool ended = false;
-  for (uint64_t row = 0; row < rows; row += RowGroupRows(row, uniform)) {
-    ended = ended || row != starts.size() * uniform;
-    starts.push_back(row);
-  }
-  if (!ended) {
-    starts.clear();
-  }
-  return starts;
+  const auto next = absl::c_upper_bound(_row_group_starts, row);
+  return next == _row_group_starts.end() ? uniform - row % uniform
+                                         : *next - row;
 }
 
 bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
@@ -316,15 +285,11 @@ bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
     SDB_ASSERT(column.size() == 1);
     Close(entry);
   }
-  if (!_row_group_starts.empty()) {
-    _row_group_starts.pop_back();
-    meta.row_group_starts = std::move(_row_group_starts);
-  } else if (!_row_group_ends.empty()) {
-    meta.row_group_starts = EndedRowGroups(target_row);
-  }
-  SDB_IF_FAILURE("irs::ColWriterOmitsRowGroupStarts") {
-    meta.row_group_starts.clear();
-  }
+  auto row_groups =
+    _row_group_starts.empty() ? size_t{0} : _row_group_starts.size() - 1;
+  SDB_IF_FAILURE("irs::ColWriterOmitsRowGroupStarts") { row_groups = 0; }
+  meta.row_group_starts.assign(_row_group_starts.begin(),
+                               _row_group_starts.begin() + row_groups);
   meta.columns.reserve(_columns.size());
   for (auto& column : _columns) {
     meta.columns.push_back(Assemble(column));

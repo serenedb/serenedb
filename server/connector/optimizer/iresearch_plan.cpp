@@ -1493,9 +1493,21 @@ void GiveOffsetsTheirFilter(duckdb::LogicalOperator& op, PlanIndex& index) {
     });
 }
 
+void DropRowOrder(duckdb::LogicalOperator& op) {
+  if (const auto* bind = SearchBindOf(op);
+      bind && (bind->ts_dict.Active() || bind->score.vector)) {
+    op.Cast<duckdb::LogicalGet>().function.order_preservation_type =
+      duckdb::OrderPreservationType::NO_ORDER;
+  }
+  for (auto& child : op.children) {
+    DropRowOrder(*child);
+  }
+}
+
 void FinishSearchScans(duckdb::OptimizerPassInput&,
                        std::unique_ptr<duckdb::LogicalOperator>& plan) {
   LimitTsDictEnumerations(*plan);
+  DropRowOrder(*plan);
   if (HasRowOffsets(*plan)) {
     PlanIndex index{*plan};
     GiveOffsetsTheirFilter(*plan, index);

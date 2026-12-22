@@ -55,6 +55,7 @@ struct SearchTableDeleteState final : duckdb::GlobalSinkState {
   duckdb::idx_t delete_count = 0;
   // RETURNING only: the rows this statement removed.
   std::optional<duckdb::ColumnDataCollection> returned;
+  const search::StoreVersion* version = nullptr;
 };
 
 struct SearchDeleteLocalState final : duckdb::LocalSinkState {
@@ -66,6 +67,20 @@ struct SearchDeleteLocalState final : duckdb::LocalSinkState {
 struct SearchDeleteSourceState final : duckdb::GlobalSourceState {
   duckdb::ColumnDataScanState scan;
 };
+
+duckdb::Vector PlacesOf(const search::StoreVersion& version,
+                        const duckdb::Vector& addresses) {
+  const auto rows = addresses.Values<int64_t>();
+  duckdb::Vector places{duckdb::LogicalType::ROW_TYPE, rows.size()};
+  duckdb::FlatVector::SetSize(places, rows.size());
+  auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(places);
+  search::RowPlaces place{version};
+  for (duckdb::idx_t i = 0; i != rows.size(); ++i) {
+    const auto address = static_cast<uint64_t>(rows.GetValueUnsafe(i));
+    out[i] = static_cast<int64_t>(place.Of(address));
+  }
+  return places;
+}
 
 }  // namespace
 
@@ -97,6 +112,11 @@ SereneDBSearchDelete::SereneDBSearchDelete(
                _return_columns.end());
   for (const auto column_id : returning_virtual_columns) {
     if (column_id == kColumnIdentifierDocAddress) {
+      _return_columns.emplace_back(_rowid.input_col_idx);
+      continue;
+    }
+    if (column_id == kColumnIdentifierPlace) {
+      _place_column = _return_columns.size();
       _return_columns.emplace_back(_rowid.input_col_idx);
       continue;
     }
@@ -132,6 +152,8 @@ SereneDBSearchDelete::GetGlobalSinkState(duckdb::ClientContext& context) const {
   state->sdb_txn = &transaction;
   if (_return_chunk) {
     state->returned.emplace(context, GetTypes());
+    state->version =
+      &transaction.SearchTxn().PinnedVersion(context, *state->search_table);
   }
   return state;
 }
@@ -167,13 +189,15 @@ duckdb::SinkResultType SereneDBSearchDelete::Sink(
     duckdb::DataChunk row;
     row.InitializeEmpty(GetTypes());
     for (duckdb::idx_t i = 0; i < row.ColumnCount(); ++i) {
-      if (const auto from = _return_columns[i];
-          from != duckdb::DConstants::INVALID_INDEX) {
-        row.data[i].Reference(chunk.data[from]);
-      } else {
+      const auto from = _return_columns[i];
+      if (from == duckdb::DConstants::INVALID_INDEX) {
         row.data[i].Reference(
           duckdb::Value::BIGINT(static_cast<int64_t>(_table->oid)),
           duckdb::count_t(num_rows));
+      } else if (i == _place_column && gstate.version->insertion_order) {
+        row.data[i].Reference(PlacesOf(*gstate.version, chunk.data[from]));
+      } else {
+        row.data[i].Reference(chunk.data[from]);
       }
     }
     row.SetCardinalityUnsafe(num_rows);

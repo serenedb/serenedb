@@ -45,7 +45,7 @@ class StoreReplay {
  public:
   struct Segment {
     irs::SegmentEntry logged;
-    uint64_t first = 0;
+    RowRuns runs;
     irs::DocumentMaskBuilder deleted;
     std::vector<irs::FieldPatch> patches;
     irs::WrittenSegment opened;
@@ -64,9 +64,9 @@ class StoreReplay {
     irs::WrittenSegment written;
   };
 
-  void KeepInsertionOrder(uint64_t first);
+  void KeepInsertionOrder(uint64_t place);
   void Drop(std::span<const uint64_t> segments, uint64_t memory_below);
-  void Add(const irs::SegmentEntry& segment, uint64_t first);
+  void Add(const irs::SegmentEntry& segment, RowRuns runs);
   void Append(duckdb::Catalog& catalog, uint64_t first,
               std::shared_ptr<const std::vector<connector::ColumnId>> columns,
               std::unique_ptr<duckdb::DataChunk> rows);

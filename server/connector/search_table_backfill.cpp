@@ -33,7 +33,6 @@
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/formats/column/merge.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/document_mask.hpp>
@@ -687,26 +686,19 @@ struct FeedSliceTask final : duckdb::BaseExecutorTask {
   FeedSliceTask(duckdb::TaskExecutor& executor_in,
                 duckdb::ClientContext& context_in,
                 const SearchBackfillTarget& target_in, Slice& slice_in,
-                irs::SegmentPart kept_in, bool insertion_order_in,
-                pg::ProgressMetrics* progress_in)
+                irs::SegmentPart kept_in, pg::ProgressMetrics* progress_in)
     : BaseExecutorTask{executor_in},
       context{context_in},
       target{target_in},
       slice{slice_in},
       kept{kept_in},
-      insertion_order{insertion_order_in},
       progress{progress_in} {}
 
   duckdb::TaskExecutionResult ExecuteTaskStep() final {
     const auto& work = slice.work;
     uint64_t fed = 0;
     if (next < work.pieces.size()) {
-      const auto& piece = work.pieces[next];
-      if (insertion_order && next != 0 &&
-          piece.segment > work.pieces[next - 1].segment + 1) {
-        slice.trx.Flush(false);
-      }
-      ++next;
+      const auto& piece = work.pieces[next++];
       fed = FeedSegment(context, *piece.segment, piece.begin, piece.end,
                         slice.source, *slice.sink, target, &slice.trx, true,
                         piece.hidden);
@@ -754,7 +746,6 @@ struct FeedSliceTask final : duckdb::BaseExecutorTask {
   const SearchBackfillTarget& target;
   Slice& slice;
   irs::SegmentPart kept;
-  bool insertion_order;
   pg::ProgressMetrics* progress;
   size_t next = 0;
 };
@@ -842,14 +833,12 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
       scheduler, parallel_unsafe
                    ? scheduler.CreateAccount(duckdb::SchedulerClass::DRIVER)
                    : context.GetSchedulerAccount()};
-    const bool insertion_order = shard.InsertionOrder();
     for (auto& slice : slices) {
       if (slice->work.pieces.empty() && slice->work.kept.empty()) {
         continue;
       }
-      executor.ScheduleTask(
-        std::make_unique<FeedSliceTask>(executor, context, target, *slice,
-                                        keep.part, insertion_order, progress));
+      executor.ScheduleTask(std::make_unique<FeedSliceTask>(
+        executor, context, target, *slice, keep.part, progress));
     }
     executor.WorkOnTasks();
   }
@@ -1022,7 +1011,6 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
       reader->Open();
     }
     std::vector<Member> group;
-    bool full = false;
     uint64_t live = 0;
     uint64_t bytes = 0;
     const auto segments = reader->Segments();
@@ -1032,11 +1020,7 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
         continue;
       }
       live += sub.LiveDocs();
-      const bool apart = reader->insertion_order && !group.empty() &&
-                         (group.back().segment + 1 != &sub ||
-                          absl::c_binary_search(reader->gaps, i));
-      full = full || apart || (!unlimited && bytes >= target.group_bytes);
-      if (!full) {
+      if (unlimited || bytes < target.group_bytes) {
         const auto masked = hidden.find(sub.Id());
         group.push_back({
           .segment = &sub,
@@ -1071,50 +1055,15 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
   }
 }
 
-void TakeOverRows(duckdb::ClientContext& context, const SearchSinkTable& table,
-                  SearchSinkWriter& writer, std::span<const SegmentRows> rows) {
-  const SearchBackfillTarget target{
-    .shard = table.store,
-    .catalog = table.catalog,
-    .table_id = table.table_id,
-    .column_ids = table.column_ids,
-    .column_types = table.types,
-  };
-  const auto plan =
-    PlanColumns(*writer.sink, *writer.config, target, std::nullopt);
-  RowSource source;
-  InitRowSource(context, target, source, &plan);
-  auto& trx = *writer.trx;
-  trx.EndRowGroup();
-  for (const auto& [segment, begin, end] : rows) {
-    const auto starts = irs::SourceRowGroupStarts(
-      {
-        .reader = &segment,
-        .col_reader = &segment.Base().Reader(),
-        .alive_count = segment.Docs(),
-      },
-      table.store->RowGroupSize());
-    auto next = absl::c_upper_bound(starts, begin);
-    for (auto row = begin; row < end;) {
-      context.InterruptCheck();
-      const auto stop = next == starts.end() ? end : std::min(end, *next++);
-      FeedSegment(context, segment, row, stop, source, *writer.sink, target,
-                  &trx);
-      trx.EndRowGroup();
-      row = stop;
-    }
-    trx.SettleCopies();
-  }
-}
-
 void RewriteOwnRows(duckdb::ClientContext& context,
                     const SearchBackfillTarget& target) {
   RowSource source;
   InitRowSource(context, target, source);
   ConnectionContext::Get(context).Transaction().SearchTxn().RewriteOwn(
     context, target.shard, *target.catalog,
-    [&](const irs::SegmentView& sub, SearchSinkInsertBaseImpl& sink) {
-      FeedSegment(context, sub, 0, sub.Docs(), source, sink, target);
+    [&](const irs::SegmentView& sub, uint64_t begin, uint64_t end,
+        SearchSinkInsertBaseImpl& sink) {
+      FeedSegment(context, sub, begin, end, source, sink, target);
     });
 }
 

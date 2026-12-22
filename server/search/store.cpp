@@ -201,52 +201,6 @@ std::vector<std::span<const irs::FieldPatch>> Folded(
   return folded;
 }
 
-irs::CompactionPolicy AmongNeighbours(const irs::CompactionPolicy& policy,
-                                      const StoreVersion& cold) {
-  return
-    [&](irs::Compaction& candidates, std::span<const irs::SegmentView> segments,
-        const irs::CompactingSegments& busy) {
-      SDB_ASSERT(segments.size() == cold.entries.size());
-      size_t begin = 0;
-      for (size_t g = 0; g <= cold.gaps.size() && candidates.empty(); ++g) {
-        const auto end = g < cold.gaps.size() ? cold.gaps[g] : segments.size();
-        if (begin == end) {
-          continue;
-        }
-        policy(candidates, segments.subspan(begin, end - begin), busy);
-        const auto apart = absl::c_adjacent_find(
-          candidates,
-          [](const auto* lhs, const auto* rhs) { return lhs + 1 != rhs; });
-        if (apart != candidates.end()) {
-          candidates.erase(apart + 1, candidates.end());
-        }
-        begin = end;
-      }
-    };
-}
-
-std::vector<std::vector<uint64_t>> MergeBuckets(const StoreVersion& state,
-                                                size_t target) {
-  const auto segments = state.Segments();
-  const auto total = state.LiveDocs();
-  std::vector<std::vector<uint64_t>> buckets(target);
-  uint64_t live = 0;
-  size_t bucket = 0;
-  for (size_t i = 0; i != segments.size(); ++i) {
-    SDB_ASSERT(live < total);
-    if (!state.insertion_order) {
-      bucket = i % target;
-    } else if (i != 0) {
-      const auto left = std::min(target, segments.size() - i);
-      bucket =
-        std::min(bucket + 1, std::max(live * target / total, target - left));
-    }
-    live += segments[i].LiveDocs();
-    buckets[bucket].push_back(segments[i].Id());
-  }
-  return buckets;
-}
-
 size_t SortedMergeInputsMax() {
   SDB_IF_FAILURE("sorted_merge_4_inputs_max") { return 4; }
   return irs::kSortedMergeInputsMax;
@@ -486,26 +440,6 @@ irs::SegmentSession Store::Session() const {
           Limits()};
 }
 
-irs::SegmentSession Store::WaitingSession() const {
-  SDB_ASSERT(_pieces);
-  return {_pieces,
-          {.workers = &BuildWorkers(), .columns_only = true},
-          *catalog::SegmentIds(),
-          {}};
-}
-
-std::vector<irs::WrittenSegment> Store::TakeWaiting(
-  irs::SegmentSession& session) const {
-  const auto flushed = session.Flush(/*sync=*/false);
-  std::vector<irs::WrittenSegment> segments{flushed.begin(), flushed.end()};
-  session.Abort();
-  for (const auto& written : segments) {
-    irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
-                          irs::SegmentFileNames(written.segment->Files()));
-  }
-  return segments;
-}
-
 Store::Piece Store::StartPiece() {
   SDB_ASSERT(_pieces);
   Piece piece{
@@ -731,7 +665,7 @@ bool Store::WriteOutLocked() {
   uint64_t docs = 0;
   for (size_t i = 0; i < pieces.size(); ++i) {
     docs += pieces[i]->Docs();
-    if (docs > irs::doc_limits::kMaxDocs || i == memory.neighbours ||
+    if (docs > irs::doc_limits::kMaxDocs ||
         (!_sort.empty() && i == irs::kSortedMergeInputsMax)) {
       SDB_ASSERT(i != 0);
       memory.end = pieces[i]->first;
@@ -788,7 +722,7 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
     if (!entry->piece) {
       delta.add.push_back(entry->segment->Entry());
       if (state.insertion_order) {
-        delta.positions.push_back(entry->first);
+        delta.runs.push_back(entry->runs);
       }
       if (deleted || entry->patches) {
         auto& changes = delta.segments.emplace_back(
@@ -961,23 +895,30 @@ Store::Merge::Merge(std::shared_ptr<Store> owner,
   }
   try {
     _cold = store.ColdView();
-    const auto select = [&](const irs::CompactionPolicy& chosen) {
-      return store._claims.Select(chosen, _cold->Segments(),
+    _claim = store._claims.Select(policy, _cold->Segments(),
                                   store._sort.empty()
                                     ? std::numeric_limits<size_t>::max()
                                     : SortedMergeInputsMax());
-    };
-    _claim = _cold->insertion_order ? select(AmongNeighbours(policy, *_cold))
-                                    : select(policy);
     if (_claim.Empty()) {
       return;
     }
     SDB_PARK_ONCE_ON_FAILURE("pause_irs_compaction_registered");
-    _views.reserve(_claim.Segments().size());
-    _entries.reserve(_claim.Segments().size());
-    for (const auto* segment : _claim.Segments()) {
+    const auto entry_of = [&](const irs::SegmentView* segment) -> const auto& {
+      return _cold->entries[segment - _cold->Segments().data()];
+    };
+    std::vector<const irs::SegmentView*> segments{_claim.Segments().begin(),
+                                                  _claim.Segments().end()};
+    if (_cold->insertion_order) {
+      absl::c_sort(segments, [&](const auto* lhs, const auto* rhs) {
+        return entry_of(lhs)->runs->front().place <
+               entry_of(rhs)->runs->front().place;
+      });
+    }
+    _views.reserve(segments.size());
+    _entries.reserve(segments.size());
+    for (const auto* segment : segments) {
       _views.push_back(*segment);
-      _entries.push_back(_cold->entries[segment - _cold->Segments().data()]);
+      _entries.push_back(entry_of(segment));
     }
     _id = irs::NextSegmentId(*catalog::SegmentIds());
     _merger.Reset(_views);
@@ -1109,7 +1050,11 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
       if (segments.size() <= target) {
         break;
       }
-      for (auto& bucket : MergeBuckets(*snapshot, target)) {
+      std::vector<std::vector<uint64_t>> buckets(target);
+      for (size_t i = 0; i < segments.size(); ++i) {
+        buckets[i % target].push_back(segments[i].Id());
+      }
+      for (auto& bucket : buckets) {
         const auto parts = 1 + (bucket.size() - 1) / inputs_max;
         if (parts == 1) {
           groups.push_back(std::move(bucket));

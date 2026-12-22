@@ -56,8 +56,6 @@ void UpdateDistinct(duckdb::DistinctStatistics& distinct, DistinctStats mode,
                     const duckdb::Vector& values, duckdb::idx_t count,
                     duckdb::Vector& hashes);
 
-void AppendPart(ColumnMeta& meta, ColumnMeta&& part);
-
 struct StagedColumn {
   field_id id;
   duckdb::LogicalType type;
@@ -157,8 +155,6 @@ class ColumnWriter final {
   void Append(uint64_t start_row, const duckdb::Vector& vec,
               duckdb::idx_t count);
 
-  void Restart(ColWriter& owner);
-
   template<typename Fill>
   void PushInStaging(uint64_t row, Fill&& fill) {
     SDB_ASSERT(_ingest.empty());
@@ -178,11 +174,6 @@ class ColumnWriter final {
 
   void PadNullsTo(uint64_t target_row);
 
-  void EndRowGroup(uint64_t row) {
-    PadNullsTo(row);
-    SealRowGroup();
-  }
-
   uint64_t NextRow() const noexcept { return _row_start + _staged_rows; }
 
   std::span<const WriteChunk> Staged() const noexcept {
@@ -198,9 +189,6 @@ class ColumnWriter final {
   static bool CopiesBlocks(const ColumnReader& column,
                            const duckdb::LogicalType& type,
                            const ColumnWriterOptions& options);
-
-  [[nodiscard]] bool TakeColumn(uint64_t start_row, const ColumnMeta& column,
-                                uint64_t rows, ReadContext& source);
 
   std::vector<WriteChunk> Snapshot(uint64_t rows) const;
   size_t StagedBytes() const noexcept;
@@ -234,13 +222,11 @@ class ColumnWriter final {
                         uint64_t end) const noexcept;
   void CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
                  std::vector<ColumnBlockMeta>& sink);
-  ColumnMeta CopyMeta(const ColumnMeta& column, ReadContext& source);
   void CopyValidity(const ColumnReader& column, ReadContext& source,
                     uint64_t first, uint64_t end);
   bool DecodeRows(ColumnSource& source, uint64_t first, uint64_t count,
                   absl::FunctionRef<bool()> progress);
 
-  void OpenMeta();
   void SealRowGroup();
   void SealStaged(const WriteRows& rows);
   void OpenRowGroup() noexcept;
@@ -309,7 +295,6 @@ class ColumnWriter final {
   uint64_t _shared_to = 0;
   StagingBudget _budget;
   bool _deferred = false;
-  bool _taken = false;
   duckdb::Vector _distinct_hashes{duckdb::LogicalType::HASH, nullptr};
   int64_t _variant_min_shred_size = -1;
   duckdb::LogicalType _force_variant_shredding;

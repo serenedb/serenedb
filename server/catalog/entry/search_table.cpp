@@ -598,12 +598,15 @@ bool SearchTableEntry::ScanColumnSegmentInfo(
 
 duckdb::virtual_column_map_t SearchTableEntry::GetVirtualColumns() const {
   duckdb::virtual_column_map_t result;
-  result.reserve(7);
+  result.reserve(8);
   result.insert({connector::kColumnIdentifierTableOid,
                  duckdb::TableColumn{duckdb::Identifier{"tableoid"},
                                      duckdb::LogicalType::BIGINT}});
-  result.insert({connector::kColumnIdentifierDocAddress,
+  result.insert({connector::kColumnIdentifierPlace,
                  duckdb::TableColumn{duckdb::Identifier{"rowid"},
+                                     duckdb::LogicalType::ROW_TYPE}});
+  result.insert({connector::kColumnIdentifierDocAddress,
+                 duckdb::TableColumn{duckdb::Identifier{"iresearch_pk"},
                                      duckdb::LogicalType::ROW_TYPE}});
   AddPostgresSystemColumns(result);
   return result;

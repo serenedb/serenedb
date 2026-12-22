@@ -69,6 +69,8 @@ struct StoreWrites {
   std::vector<std::unique_ptr<irs::SegmentSession>> transactions;
   LocalTableChangesEntry changes;
   std::vector<irs::WrittenSegment> own_segments;
+  std::vector<RowRuns> own_runs;
+  uint64_t own_segment_rows = 0;
   std::optional<uint64_t> version;
   std::vector<irs::DocMap> own_maps;
   uint64_t rows_generation = 0;
@@ -242,6 +244,12 @@ struct LogSection {
   StoreDelta delta;
 };
 
+struct PlacedRows {
+  uint64_t segment = 0;
+  uint64_t row = 0;
+  uint64_t rows = 0;
+};
+
 class Writes {
  public:
   Writes(duckdb::transaction_t session, const std::atomic<Tick>& snapshot,
@@ -258,11 +266,12 @@ class Writes {
   void AdoptTable(const std::shared_ptr<Store>& store,
                   const catalog::SearchTableEntry& table);
 
-  void RewriteOwn(duckdb::ClientContext& context,
-                  const std::shared_ptr<Store>& store, duckdb::Catalog& catalog,
-                  absl::FunctionRef<void(const irs::SegmentView&,
-                                         connector::SearchSinkInsertBaseImpl&)>
-                    feed);
+  void RewriteOwn(
+    duckdb::ClientContext& context, const std::shared_ptr<Store>& store,
+    duckdb::Catalog& catalog,
+    absl::FunctionRef<void(const irs::SegmentView&, uint64_t begin,
+                           uint64_t end, connector::SearchSinkInsertBaseImpl&)>
+      feed);
   void TakePatches(duckdb::ClientContext& context, Store& store,
                    absl::FunctionRef<bool(const SegmentPatch&)> take,
                    absl::FunctionRef<void(const StoreVersion&, size_t,
@@ -277,7 +286,9 @@ class Writes {
                       const std::shared_ptr<Store>& store,
                       std::unique_ptr<irs::SegmentSession> trx,
                       std::span<const irs::WrittenSegment> flushed,
-                      uint64_t version);
+                      uint64_t version, bool placed_later);
+  void PlaceRows(const std::shared_ptr<Store>& store,
+                 std::span<const PlacedRows> rows);
 
   void AddInlineRows(duckdb::ClientContext& context,
                      const std::shared_ptr<Store>& store,

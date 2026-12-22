@@ -85,12 +85,11 @@ bool ShouldStop() noexcept {
 // Background compaction policy (the TieredMergePolicy analog), built per
 // target from its WITH-configured settings.
 irs::CompactionPolicy MakeTierPolicy(const TasksSettings& settings,
-                                     uint32_t quiet_claims, bool neighbours) {
+                                     uint32_t quiet_claims) {
   irs::index_utils::CompactionTier unbounded;
   unbounded.max_segments = settings.compaction_max_segments;
   unbounded.max_segments_bytes = settings.compaction_max_segments_bytes;
   unbounded.floor_segment_bytes = settings.compaction_floor_segment_bytes;
-  unbounded.neighbours = neighbours;
   if (BuildWorkers().scheduler.NumberOfThreads() < kLargeMachineThreads) {
     unbounded.large_segment_share = kSmallMachineLargeSegmentShare;
   }
@@ -273,9 +272,8 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   auto& engine = GetSearchEngine();
   const auto workers = engine.BackgroundMerges();
   auto merge = store->Claim(
-    MakeTierPolicy(settings, quiet_claims, store->InsertionOrder()),
-    [] { return true; }, std::move(options),
-    engine.BackgroundWorkers(workers.threads));
+    MakeTierPolicy(settings, quiet_claims), [] { return true; },
+    std::move(options), engine.BackgroundWorkers(workers.threads));
   {
     absl::MutexLock lock{&GetTargets().mutex};
     if (merge->Empty()) {

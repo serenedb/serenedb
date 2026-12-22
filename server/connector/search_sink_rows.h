@@ -24,9 +24,9 @@
 
 #include <cstdint>
 #include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/optional_idx.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/vector_size.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <memory>
@@ -41,23 +41,23 @@
 namespace sdb::connector {
 
 struct SearchSinkWriter {
-  std::span<const irs::WrittenSegment> Seal() {
-    sink.reset();
-    return trx->Flush(true);
-  }
-
   std::unique_ptr<irs::SegmentSession> trx;
   std::unique_ptr<SearchSinkInsertBaseImpl> sink;
-  std::shared_ptr<const catalog::InvertedIndexConfig> config;
   uint64_t version = 0;
-  bool waits = false;
+};
+
+struct BatchStart {
+  duckdb::idx_t batch = 0;
+  uint64_t row = 0;
+};
+
+struct BatchRows {
+  duckdb::idx_t batch = 0;
+  uint64_t offset = 0;
+  search::PlacedRows rows;
 };
 
 struct SearchSinkTable {
-  bool Inlines(duckdb::idx_t rows, uint64_t bytes) const noexcept {
-    return rows <= STANDARD_VECTOR_SIZE && bytes <= buffer_bytes;
-  }
-
   std::shared_ptr<search::Store> store;
   duckdb::Catalog* catalog = nullptr;
   duckdb::idx_t table_id = 0;
@@ -68,27 +68,22 @@ struct SearchSinkTable {
   std::unique_ptr<duckdb::ColumnDataCollection> pool
     ABSL_GUARDED_BY(pool_mutex);
   uint64_t pool_bytes ABSL_GUARDED_BY(pool_mutex) = 0;
+  std::vector<BatchStart> pool_batches ABSL_GUARDED_BY(pool_mutex);
+  std::vector<BatchRows> batches ABSL_GUARDED_BY(pool_mutex);
 };
-
-SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
-                            const SearchSinkTable& table, bool waits = false);
-void WriteChunk(duckdb::ClientContext& context, const SearchSinkTable& table,
-                SearchSinkWriter& writer, duckdb::DataChunk& rows);
-void WriteRows(duckdb::ClientContext& context, const SearchSinkTable& table,
-               SearchSinkWriter& writer,
-               const duckdb::ColumnDataCollection& rows, duckdb::idx_t begin,
-               duckdb::idx_t end, const std::shared_ptr<const void>& owner);
 
 class SearchSinkRows {
  public:
   void Append(duckdb::ClientContext& context, SearchSinkTable& table,
-              duckdb::DataChunk& rows);
+              duckdb::DataChunk& rows, duckdb::optional_idx batch = {});
   void Seal();
   void Combine(duckdb::ClientContext& context, SearchSinkTable& table,
                search::Writes& writes);
 
  private:
   uint64_t _bytes = 0;
+  uint64_t _count = 0;
+  std::vector<BatchStart> _batches;
   std::unique_ptr<duckdb::ColumnDataCollection> _rows;
   SearchSinkWriter _writer;
   std::span<const irs::WrittenSegment> _flushed;

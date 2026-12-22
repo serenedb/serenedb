@@ -271,6 +271,9 @@ std::string ProjectionDisplayName(const ScanBindData& bind,
   if (col_id == kColumnIdentifierPkRowNumber) {
     return "row_number";
   }
+  if (col_id == kColumnIdentifierPlace) {
+    return "rowid";
+  }
   if (col_id == kColumnIdentifierDocAddress) {
     return bind.relation.IsSearchTable() ? "rowid" : "iresearch_pk";
   }

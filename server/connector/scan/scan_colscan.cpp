@@ -30,23 +30,16 @@ namespace sdb::connector {
 namespace {
 
 void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
-  const auto& reader = g.reader;
-  if (l.full_scanners.size() < reader.size()) {
-    l.full_scanners.resize(reader.size());
+  if (l.scanner && l.scanner_seg == l.unit.seg &&
+      l.doc_cursor >= l.scanner->ScannedEnd()) {
+    return;
   }
-  auto& slot = l.full_scanners[l.unit.seg];
-  if (slot && l.doc_cursor < slot->ScannedEnd()) {
-    slot.reset();
-  }
-  if (!slot) {
-    const auto& segment = reader[l.unit.seg];
-    std::vector<MultiColumnCheck> multi;
-    BuildMultiColumnChecks(g, segment, multi);
-    slot = std::make_unique<FullScanner>(
-      segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
-      l.filter_states, g.Bind().share_payloads);
-  }
-  l.scanner = slot.get();
+  const auto& segment = g.reader[l.unit.seg];
+  std::vector<MultiColumnCheck> multi;
+  BuildMultiColumnChecks(g, segment, multi);
+  l.scanner.emplace(segment, g.cs_projections, l.seg_cls.active, multi,
+                    g.client_context, l.filter_states, g.Bind().share_payloads);
+  l.scanner_seg = l.unit.seg;
 }
 
 uint64_t RowsBeforeCursor(const ScanGlobalState& g, ColScanLocalState& l) {
@@ -160,11 +153,10 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
       break;
     }
     const auto& sub = g.reader[l.unit.seg];
-    const auto rows = g.RowsOf(l.unit);
-    l.doc_cursor = rows.begin;
-    l.doc_end = rows.end;
-    l.counted_end = 0;
-    l.counted_rows = g.segments[l.unit.seg].first_row;
+    l.doc_cursor = l.unit.rows.begin;
+    l.doc_end = l.unit.rows.end;
+    l.counted_end = g.units.FirstRow(l.claimed_run);
+    l.counted_rows = g.units.RowsBefore(l.claimed_run);
     l.has_mask = static_cast<bool>(sub.Deleted());
     l.mask = irs::MakeGenericDocsMask(sub);
     OpenScanner(g, l);

@@ -54,7 +54,6 @@ struct SegmentWriterOptions {
   const IndexFieldOptions* field_options = nullptr;
   const Workers* workers = nullptr;
   const std::vector<SortKey>* sort = nullptr;
-  bool columns_only = false;
 };
 
 struct SegmentLimits {
@@ -167,8 +166,6 @@ class SegmentWriter {
 
   void CopyRows(const SegmentView& source, std::span<const field_id> columns,
                 uint64_t first, uint64_t count);
-  void SettleCopies();
-  void EndRowGroup();
   bool Remove(doc_id_t doc) noexcept;
 
   bool Valid() const noexcept { return _valid; }
@@ -178,9 +175,6 @@ class SegmentWriter {
   size_t MemoryActive() const noexcept;
   size_t StagedColumnBytes() const noexcept {
     return _col_writer ? _col_writer->StagedBytes() : 0;
-  }
-  uint64_t WrittenColumnBytes() const {
-    return _col_writer ? _col_writer->Bytes() : 0;
   }
   void SetDeferredColumns(bool deferred) noexcept { _deferred = deferred; }
   void SetFieldOptions(
@@ -289,9 +283,7 @@ class SegmentWriter {
     return _valid;
   }
 
-  bool TakeColumn(ColumnWriter& writer, const CopiedRows& run,
-                  const ColumnReader& column, uint64_t row,
-                  ReadContext& context) const;
+  void CopyColumns();
   void SetDeferral() noexcept;
   void ResetState() noexcept;
   std::shared_ptr<const DocumentMask> TakeRemoved(const DocOrder& order);
@@ -300,7 +292,6 @@ class SegmentWriter {
   SegmentWriterOptions _options;
   std::shared_ptr<const IndexFieldOptions> _field_options;
   std::optional<FileTracker> _tracker;
-  ColWriter::Idle _idle_columns;
   std::unique_ptr<ColWriter> _col_writer;
   std::optional<SegmentNormsWriter> _norms_writer;
   std::unique_ptr<term_dict::FieldWriter> _field_writer;
@@ -309,7 +300,6 @@ class SegmentWriter {
   DocumentMaskBuilder _removed;
   std::vector<field_id> _copied_columns;
   std::vector<CopiedRows> _copied_rows;
-  uint64_t _copied_begin = 0;
   KeptPart _kept;
   std::string _error;
   uint64_t _id = 0;

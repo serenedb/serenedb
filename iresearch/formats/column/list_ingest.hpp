@@ -158,8 +158,6 @@ class ListIngest {
 
   ListParts Take();
 
-  void Restart() { Reset(0, 0); }
-
   uint64_t Bytes() const noexcept;
 
  private:

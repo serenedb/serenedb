@@ -456,13 +456,13 @@ std::unique_ptr<ScanBindData> BindSearchTable(
   return data;
 }
 
-void KeepInsertionOrder(duckdb::ClientContext& context, ScanBindData& data,
-                        duckdb::OrderPreservationType& order) {
-  if (data.relation.IsSearchTable() &&
-      duckdb::Settings::Get<duckdb::PreserveInsertionOrderSetting>(context)) {
-    data.insertion_order = true;
-    order = duckdb::OrderPreservationType::INSERTION_ORDER;
-  }
+duckdb::OrderPreservationType RowOrder(duckdb::ClientContext& context,
+                                       const ScanBindData& data) {
+  return data.relation.IsSearchTable() &&
+             duckdb::Settings::Get<duckdb::PreserveInsertionOrderSetting>(
+               context)
+           ? duckdb::OrderPreservationType::INSERTION_ORDER
+           : duckdb::OrderPreservationType::NO_ORDER;
 }
 
 }  // namespace
@@ -713,8 +713,7 @@ std::unique_ptr<duckdb::FunctionData> ScanBind(
   }
   auto data = BindIndexScan(
     context, irs::utils::downCast<catalog::InvertedIndexEntry>(index));
-  KeepInsertionOrder(context, *data,
-                     input.table_function.order_preservation_type);
+  input.table_function.order_preservation_type = RowOrder(context, *data);
   data->IterateColumns([&](ColumnId id, const duckdb::LogicalType& type) {
     return_types.emplace_back(type);
     names.emplace_back(data->ColumnNameById(id));
@@ -748,7 +747,7 @@ duckdb::TableFunction BindSearchTableScan(
   }
   auto data = BindSearchTable(context, entry);
   auto function = CreateIResearchScanFunction();
-  KeepInsertionOrder(context, *data, function.order_preservation_type);
+  function.order_preservation_type = RowOrder(context, *data);
   bind_data = std::move(data);
   return function;
 }

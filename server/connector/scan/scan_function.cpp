@@ -320,9 +320,8 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
 
   ClassifyColumnstoreProjections(*state, bind_data);
   state->shape = DecideShape(*state, ss);
-  state->batched = EmitsUnits(state->shape) && input.partition_info &&
-                   input.partition_info->RequiresBatchIndex() &&
-                   !input.partition_info->any_batch_order;
+  state->in_order = EmitsUnits(state->shape) && input.partition_info &&
+                    input.partition_info->RequiresOrder();
 
   if (state->shape == ScanShape::TsDict) {
     const auto& out = state->output_projection_ids;
@@ -528,7 +527,9 @@ std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
       break;
     }
   }
-  result->Cast<ScanLocalState>().worker = worker;
+  auto& local = result->Cast<ScanLocalState>();
+  local.worker = worker;
+  local.batch = uint64_t{g.units.Size()} + worker;
   return result;
 }
 
@@ -610,12 +611,8 @@ void IResearchScanGetMetrics(duckdb::TableFunctionGetMetricsInput& input) {
 
 duckdb::OperatorPartitionData IResearchGetPartitionData(
   duckdb::ClientContext&, duckdb::TableFunctionGetPartitionInput& input) {
-  const auto& g = input.global_state->Cast<ScanGlobalState>();
-  const auto& l = input.local_state->Cast<ScanLocalState>();
-  return duckdb::OperatorPartitionData{EmitsUnits(g.shape) ||
-                                           input.partition_info.any_batch_order
-                                         ? l.batch
-                                         : uint64_t{g.units.Size()} + l.worker};
+  return duckdb::OperatorPartitionData{
+    input.local_state->Cast<ScanLocalState>().batch};
 }
 
 double IResearchScanProgress(duckdb::ClientContext&,
@@ -782,9 +779,12 @@ duckdb::virtual_column_map_t ScanGetVirtualColumns(
     result.insert({kColumnIdentifierGeneratedPk,
                    duckdb::TableColumn("pk", *GeneratedPkTypeOf(bind))});
   }
-  result.insert(
-    {kColumnIdentifierDocAddress,
-     duckdb::TableColumn("iresearch_pk", duckdb::LogicalType::BIGINT)});
+  result.insert_or_assign(
+    kColumnIdentifierDocAddress,
+    duckdb::TableColumn(bind.relation.kind == ScanEntryKind::SearchTable
+                          ? "rowid"
+                          : "iresearch_pk",
+                        duckdb::LogicalType::BIGINT));
   result.insert({kColumnIdentifierTableOid,
                  duckdb::TableColumn("tableoid", duckdb::LogicalType::BIGINT)});
   if (bind.relation.kind == ScanEntryKind::SearchTable &&

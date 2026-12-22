@@ -34,6 +34,7 @@
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/storage/table/row_group_reorderer.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <numeric>
 #include <optional>
@@ -57,30 +58,60 @@ uint64_t DeletedRows(const irs::SegmentView& segment, uint64_t begin,
   return mask ? mask->CountInRange(begin, end) : 0;
 }
 
-UnitRows ScanGlobalState::RowsOf(const ScanUnit& unit) const noexcept {
-  const auto& groups = segments[unit.seg].groups;
-  return {.begin = groups.Begin(unit.rg_begin),
-          .end = unit.rg_end < groups.Count() ? groups.Begin(unit.rg_end)
-                                              : groups.docs};
-}
-
 irs::DocRange ScanGlobalState::RangeOf(const ScanUnit& unit) const noexcept {
-  const auto rows = RowsOf(unit);
-  const irs::doc_id_t begin = rows.begin;
-  const irs::doc_id_t end = rows.end;
+  const irs::doc_id_t begin = unit.rows.begin;
+  const irs::doc_id_t end = unit.rows.end;
   return {
     .begin = begin,
-    .end = rows.end == reader[unit.seg].Docs() ? irs::doc_limits::kEOF : end,
+    .end =
+      unit.rows.end == reader[unit.seg].Docs() ? irs::doc_limits::kEOF : end,
   };
 }
 
 irs::doc_id_t ScanGlobalState::UnitSpan(const ScanUnit& unit) const noexcept {
   const auto& segment = segments[unit.seg];
-  if (unit.whole || (unit.rg_begin == 0 && !ClaimsSingleUnits() &&
+  if (unit.whole || (unit.rg_begin == 0 && !ordered && !in_order &&
                      !segment.skips && segment.groups.Count() <= fold_rgs)) {
     return 0;
   }
-  return static_cast<irs::doc_id_t>(rg_size);
+  return static_cast<irs::doc_id_t>(in_order ? unit.rows.end - unit.rows.begin
+                                             : rg_size);
+}
+
+bool ScanUnits::Add(uint32_t seg, const SegmentRowGroups& groups, UnitRows rows,
+                    std::span<const uint32_t> live, bool whole,
+                    uint64_t rows_before) {
+  if (whole && rows.begin != 0) {
+    return false;
+  }
+  Run run{
+    .seg = seg,
+    .first = _size,
+    .count = 1,
+    .whole = whole,
+    .groups = &groups,
+    .rows = rows,
+    .rows_before = rows_before,
+  };
+  if (whole) {
+    run.rows.end = groups.docs;
+  } else {
+    run.first_rg = groups.Of(rows.begin);
+    const auto end_rg = groups.Of(rows.end - 1) + 1;
+    run.count = end_rg - run.first_rg;
+    if (!live.empty()) {
+      const auto from = absl::c_lower_bound(live, run.first_rg);
+      run.live = std::to_address(from);
+      run.count = static_cast<uint32_t>(
+        std::lower_bound(from, live.end(), end_rg) - from);
+      if (run.count == 0) {
+        return false;
+      }
+    }
+  }
+  _runs.push_back(run);
+  _size += run.count;
+  return true;
 }
 
 void ScanUnits::Seal(size_t segments, uint32_t workers) {
@@ -89,7 +120,7 @@ void ScanUnits::Seal(size_t segments, uint32_t workers) {
   _run_groups.reserve(_runs.size() + 1);
   _run_groups.push_back(0);
   for (const auto& run : _runs) {
-    _left[run.seg].store(run.count, std::memory_order_relaxed);
+    _left[run.seg].fetch_add(run.count, std::memory_order_relaxed);
     _run_groups.push_back(_run_groups.back() +
                           (run.whole ? run.groups->Count() : run.count));
   }
@@ -359,15 +390,13 @@ void RunKeys(const ScanGlobalState& g,
              const duckdb::RowGroupOrderKey& segment_key,
              std::span<const ScanUnit> run,
              std::span<duckdb::RowGroupOrderKey> keys) {
-  const auto seg = run.front().seg;
-  const auto* column = run.front().whole ? nullptr : OrderColumn(g, seg);
-  const auto& groups = g.segments[seg].groups;
+  const auto* column =
+    run.front().whole ? nullptr : OrderColumn(g, run.front().seg);
   irs::BlockWindow window;
   for (size_t i = 0; i != run.size(); ++i) {
-    const auto rg = run[i].rg_begin;
-    keys[i] =
-      column ? RowGroupKey(g, *column, groups.Begin(rg), groups.End(rg), window)
-             : segment_key;
+    keys[i] = column ? RowGroupKey(g, *column, run[i].rows.begin,
+                                   run[i].rows.end, window)
+                     : segment_key;
   }
 }
 
@@ -422,6 +451,26 @@ std::optional<uint64_t> UniqueBound(const ScanGlobalState& g,
   return bound;
 }
 
+struct PlannedRun {
+  uint32_t seg = 0;
+  UnitRows rows;
+  uint64_t place = 0;
+};
+
+void AddRuns(uint32_t seg, const search::StoreEntry& entry,
+             std::vector<PlannedRun>& out) {
+  const std::span runs{*entry.runs};
+  irs::containers::ReserveMore(out, runs.size());
+  for (size_t i = 0; i != runs.size(); ++i) {
+    out.push_back({
+      .seg = seg,
+      .rows = {.begin = runs[i].row,
+               .end = i + 1 != runs.size() ? runs[i + 1].row : entry.Docs()},
+      .place = runs[i].place,
+    });
+  }
+}
+
 bool EveryRowQualifies(const ScanGlobalState& g) {
   if (!g.Bind().ReadsEveryRow()) {
     return false;
@@ -444,9 +493,8 @@ bool EveryRowQualifies(const ScanGlobalState& g) {
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   const auto& bind = g.Bind();
-  const bool keyed = bind.scan_order && EmitsUnits(g.shape);
-  const bool ordered = keyed && !g.batched;
-  if (keyed) {
+  const bool ordered = bind.scan_order && EmitsUnits(g.shape) && !g.in_order;
+  if (ordered) {
     g.order_type = bind.ColumnTypeById(bind.scan_order->column);
   }
 
@@ -463,8 +511,9 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     row_groups += segment.groups.Count();
   }
   const bool limit_prunes =
-    keyed && bind.scan_order->row_limit.IsValid() && EveryRowQualifies(g);
-  const bool order_prunes = keyed && (bind.scan_order->Skips() || limit_prunes);
+    ordered && bind.scan_order->row_limit.IsValid() && EveryRowQualifies(g);
+  const bool order_prunes =
+    ordered && (bind.scan_order->Skips() || limit_prunes);
   std::vector<uint32_t> live;
   std::vector<std::span<const uint32_t>> live_rgs;
   if (order_prunes || bind.partitions_to_scan) {
@@ -507,7 +556,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   std::erase_if(g.segment_order,
                 [&](uint32_t seg) { return live_count(seg) == 0; });
 
-  if (!ordered && !bind.insertion_order) {
+  if (!ordered && !g.in_order) {
     const auto& reader = g.reader;
     absl::c_sort(g.segment_order, [&](uint32_t l, uint32_t r) {
       return reader[l].LiveDocs() > reader[r].LiveDocs();
@@ -520,27 +569,26 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
                               ConstantCount(*where);
   const auto unique = UniqueBound(g, where.get());
   const bool single = unique && *unique <= STANDARD_VECTOR_SIZE;
+  if (unique && *unique <= 1) {
+    g.in_order = false;
+  }
   irs::ColFilterStateCache states;
   irs::ColFilterClassification cls;
-  std::vector<duckdb::RowGroupOrderKey> keys;
-  if (ordered) {
-    keys.reserve(g.segment_order.size());
-  }
-  g.units.Reserve(g.segment_order.size());
+  const auto& entries = g.view.version->entries;
+  const bool by_place =
+    g.view.version->insertion_order && (g.in_order || g.NumbersRows());
+  std::vector<bool> planned(g.total_segments);
   uint64_t parallel = 0;
   uint64_t rgs = 0;
   uint64_t whole = 0;
   uint64_t whole_docs = 0;
-  uint64_t rows = 0;
   for (const auto seg : g.segment_order) {
     auto& segment = g.segments[seg];
     const auto& sub = g.reader[seg];
-    segment.first_row = rows;
-    rows += sub.LiveDocs();
-    const auto& groups = segment.groups;
-    const auto count = groups.Count();
+    const auto count = segment.groups.Count();
     const bool split =
-      g.splittable && count > 1 &&
+      g.splittable &&
+      (count > 1 || (by_place && entries[seg]->runs->size() > 1)) &&
       !(constant_count && !segment.skips && sub.LiveDocs() == sub.Docs());
     SDB_ASSERT(split || !segment.skips || !bind.partitions_to_scan);
     if (split && !ordered && !g.col_filters.empty() && threads > 1) {
@@ -549,21 +597,50 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
         continue;
       }
     }
+    planned[seg] = true;
     rgs += count;
     segment.split = split;
-    if (ordered) {
-      keys.push_back(SegmentKey(g, seg));
-    }
-    if (split) {
+    if (count > 1 && split) {
       parallel += live_count(seg);
-      g.units.AddSegment(
-        seg, groups,
-        segment.skips ? live_rgs[seg] : std::span<const uint32_t>{}, false);
     } else {
       ++whole;
       whole_docs += sub.Docs();
-      g.units.AddSegment(seg, groups, {}, true);
     }
+  }
+  std::vector<PlannedRun> runs;
+  if (by_place) {
+    for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
+      if (planned[seg] || g.NumbersRows()) {
+        AddRuns(seg, *entries[seg], runs);
+      }
+    }
+    absl::c_sort(runs, [](const PlannedRun& l, const PlannedRun& r) {
+      return l.place < r.place;
+    });
+  } else {
+    runs.reserve(g.segment_order.size());
+    for (const auto seg : g.segment_order) {
+      runs.push_back({.seg = seg, .rows = {.end = g.reader[seg].Docs()}});
+    }
+  }
+  std::vector<duckdb::RowGroupOrderKey> keys;
+  if (ordered) {
+    keys.reserve(runs.size());
+  }
+  g.units.Reserve(runs.size());
+  uint64_t rows = 0;
+  for (const auto& run : runs) {
+    const auto& segment = g.segments[run.seg];
+    if (planned[run.seg] &&
+        g.units.Add(
+          run.seg, segment.groups, run.rows,
+          segment.skips ? live_rgs[run.seg] : std::span<const uint32_t>{},
+          !segment.split, rows) &&
+        ordered) {
+      keys.push_back(SegmentKey(g, run.seg));
+    }
+    rows += run.rows.end - run.rows.begin -
+            DeletedRows(g.reader[run.seg], run.rows.begin, run.rows.end);
   }
   g.units.KeepLive(std::move(live));
   parallel += std::min(whole, (whole_docs + g.rg_size - 1) / g.rg_size);
@@ -582,7 +659,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   g.units.Seal(g.total_segments, g.workers);
   if (ordered) {
     OrderUnits(g, std::move(keys));
-  } else if (!g.batched) {
+  } else if (!g.in_order) {
     g.units.Slice();
   }
   constexpr uint64_t kFoldSharers = 4;
@@ -617,7 +694,7 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
         [&](const duckdb::RowGroupOrderKey& key) {
           return OrderPruned(g, bound, key);
         });
-    } else if (g.batched) {
+    } else if (g.in_order) {
       g.units.Finished(std::exchange(l.finished, 0));
       more = g.units.ClaimNext(claimed, l.claimed_run);
     } else {
@@ -698,12 +775,11 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
     return true;
   }
   SDB_ASSERT(unit.rg_end == unit.rg_begin + 1);
-  const auto& groups = g.segments[unit.seg].groups;
-  if (RowGroupLive(*g.client_context, l.rg_checks, groups.Begin(unit.rg_begin),
-                   groups.End(unit.rg_begin))) {
+  if (RowGroupLive(*g.client_context, l.rg_checks, unit.rows.begin,
+                   unit.rows.end)) {
     return true;
   }
-  --l.rg_units;
+  l.rg_units -= unit.live;
   return false;
 }
 

@@ -27,23 +27,22 @@
 
 namespace irs {
 
-void CertifyPayloads(duckdb::Vector& vector,
-                     const std::shared_ptr<const void>& owner) {
+void CertifyPayloads(duckdb::Vector& vector) {
   switch (vector.GetType().InternalType()) {
     case duckdb::PhysicalType::VARCHAR:
       if (const auto& buffer = vector.GetBufferRef();
-          owner || (buffer && buffer->GetAuxiliaryData())) {
+          buffer && buffer->GetAuxiliaryData()) {
         duckdb::StringVector::AddAuxiliaryData(
-          vector, std::make_unique<ImmutablePayloads>(owner));
+          vector, std::make_unique<ImmutablePayloads>());
       }
       return;
     case duckdb::PhysicalType::STRUCT:
       for (auto& child : duckdb::StructVector::GetEntries(vector)) {
-        CertifyPayloads(child, owner);
+        CertifyPayloads(child);
       }
       return;
     case duckdb::PhysicalType::LIST:
-      CertifyPayloads(duckdb::ListVector::GetChildMutable(vector), owner);
+      CertifyPayloads(duckdb::ListVector::GetChildMutable(vector));
       return;
     default:
       return;

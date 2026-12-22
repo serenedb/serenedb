@@ -34,20 +34,17 @@ namespace sdb::connector {
 namespace {
 
 template<bool Scored>
-bool Resumes(const ScanGlobalState& g,
-             const StreamLocalState<Scored>& l) noexcept {
-  return l.hit_batcher->Bound(l.unit.seg) &&
-         g.RowsOf(l.unit).begin >= l.stop_row;
+bool Resumes(const StreamLocalState<Scored>& l) noexcept {
+  return l.hit_batcher->Bound(l.unit.seg) && l.unit.rows.begin >= l.stop_row;
 }
 
 template<bool Scored>
 void StartUnit(ScanGlobalState& g, StreamLocalState<Scored>& l) {
   const auto seg_idx = l.unit.seg;
   const auto& seg = g.reader[seg_idx];
-  const bool resume = Resumes(g, l);
-  const auto rows = g.RowsOf(l.unit);
-  l.next_row = rows.begin;
-  l.stop_row = rows.end;
+  const bool resume = Resumes(l);
+  l.next_row = l.unit.rows.begin;
+  l.stop_row = l.unit.rows.end;
   l.unit_done = false;
   l.started = true;
   if (!resume) {
@@ -109,8 +106,8 @@ duckdb::idx_t KeepSampledHits(const ScanGlobalState& g,
   auto* docs = batcher.WindowHead();
   duckdb::idx_t kept = 0;
   const auto& segment = g.reader[l.unit.seg];
-  uint64_t row = 0;
-  auto position = g.segments[l.unit.seg].first_row;
+  auto row = g.units.FirstRow(l.claimed_run);
+  auto position = g.units.RowsBefore(l.claimed_run);
   for (duckdb::idx_t i = 0; i != n; ++i) {
     const uint64_t next = docs[i];
     position += next - row - DeletedRows(segment, row, next);
@@ -241,7 +238,7 @@ void RunStreamScan(duckdb::ClientContext& ctx,
   for (;;) {
     if (l.has_unit) {
       if (!l.started) {
-        if (!Resumes(g, l)) {
+        if (!Resumes(l)) {
           if (const auto added = EmitChunk(ctx, g, l, output, true);
               added != 0) {
             if (Deliver(ctx, g, l, output, added)) {
@@ -252,7 +249,7 @@ void RunStreamScan(duckdb::ClientContext& ctx,
         }
         StartUnit(g, l);
       }
-      if (const auto added = EmitChunk(ctx, g, l, output, g.batched);
+      if (const auto added = EmitChunk(ctx, g, l, output, g.in_order);
           added != 0) {
         if (Deliver(ctx, g, l, output, added)) {
           return;

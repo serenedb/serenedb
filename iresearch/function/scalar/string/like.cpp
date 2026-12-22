@@ -22,13 +22,23 @@
 
 namespace duckdb {
 
-static uint32_t GlobCharacter(const char *data, idx_t size, idx_t &pos) {
-	const idx_t end = MinValue<idx_t>(size, pos + 4);
-	uint32_t character = static_cast<uint8_t>(data[pos++]);
-	while (pos < end && Utf8Proc::IsContinuation(data[pos])) {
-		character = character << 8 | static_cast<uint8_t>(data[pos++]);
+namespace {
+struct StandardCharacterReader {
+	static void NextCharacter(const char *sdata, idx_t slen, idx_t &sidx) {
+		sidx++;
+		while (sidx < slen && irs::utf8_utils::IsContinuation(sdata[sidx])) {
+			sidx++;
+		}
 	}
-	return character;
+
+	static char Operation(const char *data, idx_t pos) {
+		return data[pos];
+	}
+};
+} // namespace
+
+static uint32_t GlobCharacter(const char *data, idx_t size, idx_t &pos) {
+	return irs::utf8_utils::DecodeReplacing(reinterpret_cast<const irs::byte_type *>(data), size, pos);
 }
 
 static bool GlobMatchesBracket(uint32_t s, const char *pattern, idx_t plen, idx_t &pidx, bool &valid_pattern) {
@@ -99,7 +109,6 @@ bool Glob(const char *string, idx_t slen, const char *pattern, idx_t plen, bool 
 	// main matching loop
 	while (sidx < slen) {
 		bool matched = false;
-		idx_t next_sidx = sidx + 1;
 		idx_t next_pidx = pidx;
 		if (pidx < plen) {
 			auto p = pattern[pidx];
@@ -124,21 +133,25 @@ bool Glob(const char *string, idx_t slen, const char *pattern, idx_t plen, bool 
 			case '?':
 				// when enabled: matches anything but null
 				if (allow_question_mark) {
-					next_sidx = sidx;
-					GlobCharacter(string, slen, next_sidx);
-					matched = true;
-				} else {
-					matched = string[sidx] == p;
+					StandardCharacterReader::NextCharacter(string, slen, sidx);
+					pidx++;
+					continue;
 				}
+				matched = string[sidx] == p;
 				next_pidx = pidx + 1;
 				break;
 			case '[': {
 				next_pidx = pidx + 1;
 				bool valid_pattern;
-				next_sidx = sidx;
+				idx_t next_sidx = sidx;
 				matched = GlobMatchesBracket(GlobCharacter(string, slen, next_sidx), pattern, plen, next_pidx, valid_pattern);
 				if (!valid_pattern) {
 					return false;
+				}
+				if (matched) {
+					sidx = next_sidx;
+					pidx = next_pidx;
+					continue;
 				}
 				break;
 			}
@@ -160,7 +173,7 @@ bool Glob(const char *string, idx_t slen, const char *pattern, idx_t plen, bool 
 			}
 		}
 		if (matched) {
-			sidx = next_sidx;
+			sidx++;
 			pidx = next_pidx;
 			continue;
 		}
@@ -168,7 +181,7 @@ bool Glob(const char *string, idx_t slen, const char *pattern, idx_t plen, bool 
 			return false;
 		}
 		// backtrack: the last '*' consumes one more character and we retry from there
-		GlobCharacter(string, slen, star_sidx);
+		StandardCharacterReader::NextCharacter(string, slen, star_sidx);
 		sidx = star_sidx;
 		pidx = star_pidx;
 	}
@@ -180,19 +193,6 @@ bool Glob(const char *string, idx_t slen, const char *pattern, idx_t plen, bool 
 }
 
 namespace {
-struct StandardCharacterReader {
-	static void NextCharacter(const char *sdata, idx_t slen, idx_t &sidx) {
-		sidx++;
-		while (sidx < slen && irs::utf8_utils::IsContinuation(sdata[sidx])) {
-			sidx++;
-		}
-	}
-
-	static char Operation(const char *data, idx_t pos) {
-		return data[pos];
-	}
-};
-
 struct ASCIILCaseReader {
 	static void NextCharacter(const char *sdata, idx_t slen, idx_t &sidx) {
 		StandardCharacterReader::NextCharacter(sdata, slen, sidx);

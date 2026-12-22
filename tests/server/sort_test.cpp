@@ -28,6 +28,7 @@
 #include <atomic>
 #include <cstdint>
 #include <fstream>
+#include <functional>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/optional_idx.hpp>
 #include <iresearch/common/sorting/keyed_rows.hpp>
@@ -727,18 +728,13 @@ TEST_F(SortTest, ADamagedTemporaryFileIsNotRead) {
   for (size_t i = 0; i != page.size(); ++i) {
     page[i] = static_cast<duckdb::data_t>(i / 1000);
   }
-  duckdb::idx_t written = 0;
-  auto range = file->Append(context, page.data(), page.size());
-  for (written += range.stored_size; !range.IsCompressed();
-       written += range.stored_size) {
-    range = file->Append(context, page.data(), page.size());
-  }
+  const auto range = file->Append(context, page.data(), page.size());
   const auto listed = manager.GetTemporaryFiles();
   const auto path = file->GetTemporaryFile().path;
   const auto found = absl::c_find_if(
     listed, [&](const auto& each) { return each.path == path; });
   ASSERT_NE(listed.end(), found);
-  ASSERT_EQ(written, found->size);
+  ASSERT_EQ(range.stored_size, found->size);
 
   std::vector<duckdb::data_t> read(page.size() + 1);
   duckdb::AllocatedData compressed;
@@ -755,6 +751,32 @@ TEST_F(SortTest, ADamagedTemporaryFileIsNotRead) {
   }
   EXPECT_THROW(file->Read(context, range, read.data(), compressed),
                duckdb::IOException);
+}
+
+TEST_F(SortTest, OnlyPagesThatDontShrinkAreStoredAsTheyAre) {
+  auto& context = *_connection.context;
+  auto& manager = duckdb::BufferManager::GetBufferManager(context);
+  const auto file = manager.CreateTemporaryRunFile(duckdb::MemoryTag::ORDER_BY);
+  std::mt19937_64 rng{13};
+  std::vector<uint64_t> shrinks(4096);
+  std::vector<uint64_t> stays(4096);
+  absl::c_iota(shrinks, uint64_t{1} << 40);
+  absl::c_generate(stays, std::ref(rng));
+  for (size_t round = 0; round != 200; ++round) {
+    SCOPED_TRACE(round);
+    for (auto* const page : {&shrinks, &stays}) {
+      const size_t bytes = page->size() * sizeof(uint64_t);
+      const auto range = file->Append(
+        context, reinterpret_cast<duckdb::data_ptr_t>(page->data()), bytes);
+      ASSERT_EQ(page == &shrinks, range.IsCompressed());
+      ASSERT_LE(range.stored_size, bytes);
+      std::vector<uint64_t> read(page->size());
+      duckdb::AllocatedData compressed;
+      file->Read(context, range,
+                 reinterpret_cast<duckdb::data_ptr_t>(read.data()), compressed);
+      ASSERT_EQ(*page, read);
+    }
+  }
 }
 
 TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {

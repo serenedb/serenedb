@@ -2,6 +2,7 @@
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <lz4.h>
 
 #include "iresearch/common/exception.hpp"
 
@@ -726,20 +727,15 @@ TemporaryRunFile::~TemporaryRunFile() {
 }
 
 TemporaryRunFile::Range TemporaryRunFile::Append(QueryContext context, data_ptr_t bytes, idx_t bytes_size) {
-	auto &adaptivity = manager.GetCompressionAdaptivity();
-	const auto level = adaptivity.GetCompressionLevel();
-	const auto time_before = TimePoint::Tick();
 	Range range {size.load(std::memory_order_relaxed), bytes_size, bytes_size};
-	if (level != TemporaryCompressionLevel::UNCOMPRESSED) {
-		const auto bound = duckdb_zstd::ZSTD_compressBound(bytes_size);
-		if (compressed.GetSize() < bound) {
-			compressed = Allocator::Get(db).Allocate(bound);
+	if (bytes_size <= LZ4_MAX_INPUT_SIZE) {
+		const auto room = bytes_size - bytes_size / LEAST_SAVED;
+		if (compressed.GetSize() < room) {
+			compressed = Allocator::Get(db).Allocate(room);
 		}
-		const auto compressed_size = duckdb_zstd::ZSTD_compress(compressed.get(), bound, bytes, bytes_size,
-		                                                        static_cast<int>(level));
-		D_ASSERT(!duckdb_zstd::ZSTD_isError(compressed_size));
-		if (compressed_size < bytes_size) {
-			range.stored_size = compressed_size;
+		if (const auto stored = LZ4_compress_default(const_char_ptr_cast(bytes), char_ptr_cast(compressed.get()),
+		                                             static_cast<int>(bytes_size), static_cast<int>(room))) {
+			range.stored_size = static_cast<idx_t>(stored);
 			bytes = compressed.get();
 		}
 	}
@@ -747,7 +743,6 @@ TemporaryRunFile::Range TemporaryRunFile::Append(QueryContext context, data_ptr_
 	size.fetch_add(range.stored_size, std::memory_order_relaxed);
 	evicted_data += range.stored_size;
 	handle->Write(context, bytes, range.stored_size, range.offset);
-	adaptivity.Update(level, time_before);
 	return range;
 }
 
@@ -761,8 +756,9 @@ void TemporaryRunFile::Read(QueryContext context, const Range &range, data_ptr_t
 		read_compressed = Allocator::Get(db).Allocate(range.stored_size);
 	}
 	handle->Read(context, read_compressed.get(), range.stored_size, range.offset);
-	const auto read = duckdb_zstd::ZSTD_decompress(to, range.size, read_compressed.get(), range.stored_size);
-	if (duckdb_zstd::ZSTD_isError(read) || read != range.size) {
+	const auto read = LZ4_decompress_safe(const_char_ptr_cast(read_compressed.get()), char_ptr_cast(to),
+	                                      static_cast<int>(range.stored_size), static_cast<int>(range.size));
+	if (read < 0 || static_cast<idx_t>(read) != range.size) {
 		throw IOException("Could not read temporary file \"%s\": it was changed or damaged", handle->GetPath());
 	}
 }

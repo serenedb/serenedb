@@ -408,6 +408,8 @@ public:
 	TemporaryFileInformation GetTemporaryFile() const;
 
 private:
+	static constexpr idx_t LEAST_SAVED = 8;
+
 	DatabaseInstance &db;
 	TemporaryFileManager &manager;
 	const std::unique_ptr<FileHandle> handle;

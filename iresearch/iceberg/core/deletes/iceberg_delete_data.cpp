@@ -19,29 +19,27 @@ idx_t IcebergDeleteFilter::Filter(row_t start_row_index, idx_t count, SelectionV
 	if (count == 0) {
 		return 0;
 	}
+	D_ASSERT(count <= STANDARD_VECTOR_SIZE);
 	result_sel.Initialize(count);
-	idx_t selection_idx = 0;
-	idx_t offset = 0;
 	const auto start = static_cast<uint64_t>(start_row_index);
 	// Seek independently for each range: filters can be consumed out of order or
 	// concurrently, while the shared bitmap remains immutable.
 	using namespace roaring::api;
 	auto deleted = data->CreateIterator();
 	roaring64_iterator_move_equalorlarger(deleted.get(), start);
+	bool is_deleted[STANDARD_VECTOR_SIZE] = {false};
 	constexpr idx_t BATCH_SIZE = 256;
 	uint64_t positions[BATCH_SIZE];
 	while (roaring64_iterator_has_value(deleted.get()) && roaring64_iterator_value(deleted.get()) - start < count) {
 		const auto read = roaring64_iterator_read(deleted.get(), positions, BATCH_SIZE);
 		for (idx_t i = 0; i < read && positions[i] - start < count; ++i) {
-			const auto deleted_offset = positions[i] - start;
-			while (offset < deleted_offset) {
-				result_sel.set_index(selection_idx++, offset++);
-			}
-			offset = deleted_offset + 1;
+			is_deleted[positions[i] - start] = true;
 		}
 	}
-	while (offset < count) {
-		result_sel.set_index(selection_idx++, offset++);
+	idx_t selection_idx = 0;
+	for (idx_t i = 0; i < count; ++i) {
+		result_sel.set_index(selection_idx, i);
+		selection_idx += !is_deleted[i];
 	}
 	return selection_idx;
 }

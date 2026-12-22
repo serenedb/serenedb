@@ -498,11 +498,12 @@ struct DictionaryScan final : SegmentScanState {
       ascii{IsAscii(segment.stats)},
       cache_slot{segment.cache_slot},
       room{HasRoom(segment.cache_slot, DictionaryBytes(entries.header))},
-      code_frames{entries.base, entries.header} {
-    AdoptCached();
-  }
+      code_frames{entries.base, entries.header} {}
+
+  bool Full() { return full || (!looked_up && AdoptCached()); }
 
   bool AdoptCached() {
+    looked_up = true;
     if (const auto cached = CachedDictionary(cache_slot)) {
       AdoptDictionary(*cached);
     }
@@ -593,7 +594,7 @@ struct DictionaryScan final : SegmentScanState {
 
   template<typename Entry>
   void EnsureEntries(idx_t count, idx_t span, Entry entry_at) {
-    if (!full) {
+    if (!Full()) {
       Allocate();
     }
     if (full) {
@@ -639,9 +640,9 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   template<ColumnOutput O>
-  bool Ready() const noexcept {
+  bool Ready() {
     if constexpr (O == ColumnOutput::Values) {
-      return full;
+      return Full();
     } else {
       return derived || FromPrefix(O, Leaf::kStoredSizes);
     }
@@ -668,7 +669,7 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   bool ReadsEncoded() {
-    return !Leaf::kStoredSizes && !full && !(room && SecondRead());
+    return !Leaf::kStoredSizes && !Full() && !(room && SecondRead());
   }
 
   template<ColumnOutput O>
@@ -702,10 +703,15 @@ struct DictionaryScan final : SegmentScanState {
     if (!DeriveEncoded<O>(data, out)) {
       EnsureDictionary();
       if constexpr (kStrings<O>) {
-        duckdb::StringVector::AddHeapReference(data, entries.dictionary->data);
-      }
-      for (uint32_t e = kFirstEntry; e < n; ++e) {
-        out[e] = OutputOf<O>(entries.values[e], args, ascii);
+        auto& strings = duckdb::StringVector::GetStringHeap(data);
+        for (uint32_t e = kFirstEntry; e < n; ++e) {
+          const auto slice = OutputOf<O>(entries.values[e], args, ascii);
+          out[e] = slice == out[e - 1] ? out[e - 1] : strings.AddBlob(slice);
+        }
+      } else {
+        for (uint32_t e = kFirstEntry; e < n; ++e) {
+          out[e] = OutputOf<O>(entries.values[e], args, ascii);
+        }
       }
     }
     if (nullable) {
@@ -719,7 +725,7 @@ struct DictionaryScan final : SegmentScanState {
   template<typename Before>
   uint32_t Bound(Before before) {
     if constexpr (requires { entries.leaf->Bound(entries, before); }) {
-      if (!full && entries.header.entry_count > kFirstEntry) {
+      if (!Full() && entries.header.entry_count > kFirstEntry) {
         entries.Open();
         return entries.leaf->Bound(entries, before);
       }
@@ -1260,6 +1266,7 @@ struct DictionaryScan final : SegmentScanState {
   uint32_t next_frame = 0;
   bool room;
   bool full = false;
+  bool looked_up = false;
   std::optional<bool> second_read;
   duckdb::buffer_ptr<duckdb::DictionaryEntry> derived;
   HeapReference derived_reference;

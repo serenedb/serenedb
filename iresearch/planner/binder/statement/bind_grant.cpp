@@ -59,7 +59,7 @@ struct RelationColumn {
 	std::span<const AclItem> acl;
 };
 
-static void RequireGrantable(Binder &binder, const AlterPermissionsInfo &info, const ObjectReference &object,
+static void RequireGrantable(Binder &binder, AlterPermissionsInfo &info, const ObjectReference &object,
                              const RoleAccess &role, CatalogEntry &entry) {
 	auto &context = binder.context;
 	auto &permissions = TargetPermissions(object.overload_oid, entry);
@@ -101,12 +101,15 @@ static void RequireGrantable(Binder &binder, const AlterPermissionsInfo &info, c
 			columns.push_back({column, FindColumnAcl(view.column_acls, column)});
 		}
 	}
+	const IdentifierEquality same_name {entry.ParentCatalog().IsCaseSensitive()};
 	for (auto &privilege : info.column_privileges) {
-		if (absl::c_none_of(columns,
-		                    [&](const RelationColumn &column) { return column.name.get() == privilege.column; })) {
+		const auto column = absl::c_find_if(
+		    columns, [&](const RelationColumn &column) { return same_name(column.name.get(), privilege.column); });
+		if (column == columns.end()) {
 			throw CatalogException("column \"%s\" of relation \"%s\" does not exist",
 			                       privilege.column.GetIdentifierName(), name);
 		}
+		privilege.column = column->name;
 	}
 	if (!checked) {
 		return;
@@ -115,7 +118,7 @@ static void RequireGrantable(Binder &binder, const AlterPermissionsInfo &info, c
 		auto &column = columns[i];
 		auto requested = implied;
 		for (auto &privilege : info.column_privileges) {
-			if (privilege.column == column.name.get()) {
+			if (same_name(privilege.column, column.name.get())) {
 				requested |= privilege.privileges & ACL_COLUMN_PRIVILEGES;
 			}
 		}

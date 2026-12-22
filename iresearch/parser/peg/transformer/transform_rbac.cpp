@@ -583,8 +583,9 @@ static void TransformPrivilegeList(PEGTransformer &transformer, ParseResult &pri
 		auto &inner = PEGTransformerFactory::ExtractResultFromParens(columns->Cast<ListParseResult>().GetChild(0));
 		for (auto &col_ref : PEGTransformerFactory::ExtractParseResultsFromList(inner)) {
 			Identifier column(transformer.Transform<std::string>(col_ref.get()));
-			auto existing = absl::c_find_if(info.column_privileges,
-			                                [&](const ColumnPrivilege &entry) { return entry.column == column; });
+			auto existing = absl::c_find_if(info.column_privileges, [&](const ColumnPrivilege &entry) {
+				return IdentifierEquality(true)(entry.column, column);
+			});
 			if (existing == info.column_privileges.end()) {
 				info.column_privileges.push_back(ColumnPrivilege {std::move(column), mode});
 			} else {

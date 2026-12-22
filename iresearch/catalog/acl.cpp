@@ -233,7 +233,8 @@ static void Apply(std::vector<AclItem> &acl, idx_t grantor, AclMode grantable, A
 }
 
 static std::vector<AclItem> &ColumnRow(std::vector<ColumnAcl> &columns, const Identifier &column) {
-	auto row = absl::c_find_if(columns, [&](const ColumnAcl &entry) { return entry.column == column; });
+	const IdentifierEquality same_name {true};
+	auto row = absl::c_find_if(columns, [&](const ColumnAcl &entry) { return same_name(entry.column, column); });
 	if (row != columns.end()) {
 		return row->acl;
 	}
@@ -272,11 +273,12 @@ static void ApplyGrant(const AlterPermissionsInfo &info, Permissions &permission
 		for (auto &column_privilege : info.column_privileges) {
 			ColumnRow(*columns, column_privilege.column);
 		}
+		const IdentifierEquality same_name {true};
 		const auto implied = info.revoke ? info.privileges & ACL_COLUMN_PRIVILEGES : AclMode::NoRights;
 		for (auto &column : *columns) {
 			auto privileges = implied;
 			for (auto &column_privilege : info.column_privileges) {
-				if (column_privilege.column == column.column) {
+				if (same_name(column_privilege.column, column.column)) {
 					privileges |= column_privilege.privileges & ACL_COLUMN_PRIVILEGES;
 				}
 			}
@@ -405,7 +407,8 @@ void Permissions::AssignOwner(idx_t new_owner, CatalogType objtype, std::span<co
 }
 
 std::span<const AclItem> FindColumnAcl(const std::vector<ColumnAcl> &columns, const Identifier &column) {
-	auto row = absl::c_find_if(columns, [&](const ColumnAcl &entry) { return entry.column == column; });
+	const IdentifierEquality same_name {true};
+	auto row = absl::c_find_if(columns, [&](const ColumnAcl &entry) { return same_name(entry.column, column); });
 	return row == columns.end() ? std::span<const AclItem> {} : std::span<const AclItem>(row->acl);
 }
 

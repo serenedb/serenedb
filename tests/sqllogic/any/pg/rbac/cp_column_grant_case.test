@@ -1,0 +1,89 @@
+statement ok
+CREATE ROLE cp_case_reader;
+
+
+statement ok
+CREATE TABLE cp_case ("A" INT, a INT);
+
+
+statement count 1
+INSERT INTO cp_case VALUES (1, 2);
+
+
+statement ok
+GRANT SELECT (a), UPDATE ("A") ON cp_case TO cp_case_reader;
+
+
+statement ok
+SET ROLE cp_case_reader;
+
+
+query
+SELECT a FROM cp_case;
+----
+a
+2
+
+
+statement error
+SELECT "A" FROM cp_case;
+----
+db error: ERROR: permission denied for <slt:ignore>
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT attnum, has_column_privilege('cp_case_reader', attrelid, attnum, 'SELECT') AS can_read, has_column_privilege('cp_case_reader', attrelid, attnum, 'UPDATE') AS can_update
+FROM pg_attribute WHERE attrelid = 'cp_case'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attnum	can_read	can_update
+1	f	t
+2	t	f
+
+
+statement ok
+REVOKE SELECT ("A") ON cp_case FROM cp_case_reader;
+
+
+query
+SELECT attnum, has_column_privilege('cp_case_reader', attrelid, attnum, 'SELECT') AS can_read
+FROM pg_attribute WHERE attrelid = 'cp_case'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attnum	can_read
+1	f
+2	t
+
+
+statement ok
+CREATE TABLE cp_case_one ("Total" INT);
+
+
+statement error
+GRANT SELECT (total) ON cp_case_one TO cp_case_reader;
+----
+db error: ERROR: column "total" of relation "cp_case_one" does not exist
+
+
+statement ok
+CREATE VIEW cp_case_view AS SELECT 1 AS "Total";
+
+
+statement error
+GRANT SELECT (total) ON cp_case_view TO cp_case_reader;
+----
+db error: ERROR: column "total" of relation "cp_case_view" does not exist
+
+
+statement ok
+DROP VIEW cp_case_view;
+
+
+statement ok
+DROP TABLE cp_case, cp_case_one;
+
+
+statement ok
+DROP ROLE cp_case_reader;

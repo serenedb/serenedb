@@ -774,7 +774,7 @@ auto PgWireSession::FunnelError(const std::exception& exception, char type)
   auto error = irs::pg::ToSqlError(exception);
   if (error.cursorpos > 0) {
     const auto text =
-      _command_statement ? _command_statement->Text() : _command_text;
+      _command_statement ? _command_statement->ErrorText() : _command_text;
     const auto before = static_cast<size_t>(error.cursorpos) - 1;
     if (before <= text.size()) {
       error.cursorpos =
@@ -1779,6 +1779,9 @@ void PgWireSession::HandleParse(std::string_view payload) {
   Statement& statement = **slot;
   statement.SetTag(
     sdb::pg::ExpandedCommandTag(tag, extracted, *_conn->context));
+  if (!simdutf::validate_ascii(query.data(), query.size())) {
+    statement.SetErrorText(query);
+  }
   if (extracted.empty()) {
     RegisterUnprepared(statement, statement_name, query, extracted);
     if (tag.tag.empty()) {

@@ -96,6 +96,37 @@ string_to_array
 {xx,yy,zz}
 
 
+query
+SELECT s, d, n, string_to_array(s, d, n)
+FROM (VALUES ('a,b,,b', ',', 'b'), ('a,b,,b', ',', ''), ('a,b', ',', NULL), ('hello', NULL, 'l'), ('héé', NULL, 'é'), ('hello', '', 'l'), ('hello', '', 'hello'),
+             ('', ',', 'x'), ('', ',', ''), ('', '', 'x'), ('', NULL, 'x'), (NULL, ',', 'x'), (',', ',', ''), ('one--NULL--three', '--', 'NULL'),
+             ('a part longer than twelve bytes|b|a part longer than twelve bytes', '|', 'a part longer than twelve bytes')) t(s, d, n);
+----
+s	d	n	string_to_array
+a,b,,b	,	b	{a,NULL,"",NULL}
+a,b,,b	,	(empty)	{a,b,NULL,b}
+a,b	,	NULL	{a,b}
+hello	NULL	l	{h,e,NULL,NULL,o}
+héé	NULL	é	{h,NULL,NULL}
+hello	(empty)	l	{hello}
+hello	(empty)	hello	{NULL}
+(empty)	,	x	{}
+(empty)	,	(empty)	{}
+(empty)	(empty)	x	{}
+(empty)	NULL	x	{}
+NULL	,	x	NULL
+,	,	(empty)	{NULL,NULL}
+one--NULL--three	--	NULL	{one,NULL,three}
+a part longer than twelve bytes|b|a part longer than twelve bytes	|	a part longer than twelve bytes	{NULL,b,NULL}
+
+
+query
+SELECT count(*), sum(cardinality(a)), count(*) FILTER (WHERE a[2] IS NULL) FROM (SELECT string_to_array(concat(i, ',', i % 3, ',a part longer than twelve bytes'), ',', '0') AS a FROM generate_series(1, 5000) t(i)) s;
+----
+count	sum	count
+5000	15000	1666
+
+
 # array_positions
 
 query

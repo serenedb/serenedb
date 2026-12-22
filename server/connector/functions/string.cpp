@@ -403,65 +403,6 @@ void OctetLengthFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-// string_to_array(text, delimiter, null_string) -> text[]
-// 3-arg form: splits then replaces null_string matches with NULL.
-// When null_string is NULL, behaves like 2-arg form (no NULL replacement).
-void StringToArray3Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                            duckdb::Vector& result) {
-  const auto count = args.size();
-  auto strings = args.data[0].Values<duckdb::string_t>();
-  auto delims = args.data[1].Values<duckdb::string_t>();
-  auto null_strs = args.data[2].Values<duckdb::string_t>();
-  auto rows =
-    duckdb::FlatVector::Writer<duckdb::VectorListType<duckdb::string_t>>(result,
-                                                                         count);
-
-  std::vector<std::string_view> parts;
-  for (duckdb::idx_t i = 0; i < count; i++) {
-    auto str = strings[i];
-    auto delim = delims[i];
-    if (!str.IsValid() || !delim.IsValid()) {
-      rows.WriteNull();
-      continue;
-    }
-    auto null_str = null_strs[i];
-    const bool has_null_str = null_str.IsValid();
-    std::string_view ns;
-    if (has_null_str) {
-      ns = null_str.GetValue().AsView();
-    }
-    const auto s = str.GetValue().AsView();
-    const auto d = delim.GetValue().AsView();
-
-    parts.clear();
-    if (d.empty()) {
-      parts.push_back(s);
-    } else {
-      size_t pos = 0;
-      while (pos <= s.size()) {
-        auto found = s.find(d, pos);
-        if (found == std::string_view::npos) {
-          parts.push_back(s.substr(pos));
-          break;
-        }
-        parts.push_back(s.substr(pos, found - pos));
-        pos = found + d.size();
-      }
-    }
-
-    size_t j = 0;
-    for (auto& child : rows.WriteList(parts.size())) {
-      if (has_null_str && parts[j] == ns) {
-        child.WriteNull();
-      } else {
-        child.WriteValue(duckdb::string_t{
-          parts[j].data(), static_cast<uint32_t>(parts[j].size())});
-      }
-      ++j;
-    }
-  }
-}
-
 std::unique_ptr<duckdb::FunctionData> EncodeBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto format = input.TryGetConstant(1);
@@ -1640,18 +1581,6 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
     InitcapFunction,
   };
   loader.AddFunction(initcap);
-
-  // string_to_array(text, delim, null_string) -> text[]
-  {
-    duckdb::ScalarFunction func{
-      "string_to_array",
-      {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR,
-       duckdb::LogicalType::VARCHAR},
-      duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR),
-      StringToArray3Function};
-    func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-    loader.AddFunction(func);
-  }
 
   // format(text, ...) -> text
   {

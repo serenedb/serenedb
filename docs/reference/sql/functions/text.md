@@ -598,7 +598,7 @@ Splits the `string` along the `regex`. A set of optional [regex `options`](./pat
 
 #### `string_to_array(string, separator, null_string)`
 
-Splits the `string` along the `separator` and returns `NULL` for each part that equals `null_string`: `string_to_array('a,,c', ',', '')` is `{a,NULL,c}`.
+Splits the `string` along the `separator` and returns `NULL` for each part that equals `null_string`: `string_to_array('a,,c', ',', '')` is `{a,NULL,c}`. As without `null_string`, a `NULL` separator splits the `string` into its characters, and an empty `string` gives an empty array.
 
 #### `strip_accents(string)`
 

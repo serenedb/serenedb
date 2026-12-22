@@ -424,9 +424,7 @@ void ConnectionContext::EndTransaction() noexcept {
 
 void ConnectionContext::OnSet(std::string_view name, bool is_local,
                               duckdb::Value old_value) {
-  auto canonical = GetOriginalName(name);
-  std::string_view key_view = canonical.data() ? canonical : name;
-  auto [it, inserted] = _variables.try_emplace(key_view);
+  auto [it, inserted] = _variables.try_emplace(duckdb::Identifier{name});
   if (inserted) {
     it->second.rollback_restore = old_value;
     if (is_local) {
@@ -443,10 +441,10 @@ void ConnectionContext::OnSet(std::string_view name, bool is_local,
   }
 }
 
-void ConnectionContext::RestoreValue(std::string_view key,
+void ConnectionContext::RestoreValue(const duckdb::Identifier& setting,
                                      duckdb::Value value) noexcept {
   auto& db_config = duckdb::DBConfig::GetConfig(*db);
-  const duckdb::Identifier setting{key};
+  const std::string_view key = setting.GetIdentifierName();
   const bool is_reset = value.IsNull();
   try {
     duckdb::optional_ptr<const duckdb::ConfigurationOption> option;

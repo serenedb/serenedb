@@ -304,7 +304,8 @@ class ConnectionContext final : public duckdb::ClientContext {
   void ReleaseSnapshot() noexcept;
 
   void OnSet(std::string_view name, bool is_local, duckdb::Value old_value);
-  void RestoreValue(std::string_view key, duckdb::Value value) noexcept;
+  void RestoreValue(const duckdb::Identifier& setting,
+                    duckdb::Value value) noexcept;
   void RollbackVariables() noexcept;
   void CommitVariables() noexcept;
 
@@ -324,7 +325,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   std::shared_ptr<pg::ProgressSource> _progress;
   uint64_t _catalog_epoch = 0;
   uint64_t _settings_version = 0;
-  irs::containers::NodeHashMap<std::string, TxnVariable> _variables;
+  duckdb::identifier_map_t<TxnVariable> _variables;
   catalog::SessionSlot& _slot;
   absl::Mutex _transaction_mutex;
   std::shared_ptr<catalog::SessionTransaction> _transaction;

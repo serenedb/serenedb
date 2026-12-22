@@ -174,7 +174,9 @@ void ValidateHits(std::string_view doc, const HitsView& view) {
   bool has_prev = false;
   for (size_t i = 0; i < view.size(); ++i) {
     const auto h = view.at(i);
-    if (h.first > h.second) {
+    const bool negative_end =
+      h.second > doc_size && static_cast<int32_t>(h.second) < 0;
+    if (h.first > h.second || negative_end) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ts_highlight: malformed offset pair (start=", h.first,
@@ -408,8 +410,8 @@ duckdb::string_t RenderPassages(duckdb::Vector& result, std::string_view doc,
   const size_t wrap_size = opts.start_sel.size() + opts.stop_sel.size();
   size_t upper = (passages.size() - 1) * opts.fragment_delim.size();
   for (const auto& passage : passages) {
-    upper += (passage.range.byte_end - passage.range.byte_start) +
-             opts.max_words * wrap_size;
+    const size_t bytes = passage.range.byte_end - passage.range.byte_start;
+    upper += bytes + std::min<size_t>(opts.max_words, bytes) * wrap_size;
   }
 
   auto target = duckdb::StringVector::EmptyString(result, upper);

@@ -92,7 +92,7 @@ struct EntryFrames {
     if (!streams) {
       heap = duckdb::char_ptr_cast(
         duckdb::StringVector::GetStringAllocator(dict_data).Allocate(
-          header.raw_bytes));
+          header.raw_bytes + frames.size() * kFrameSlack));
     }
     duckdb::StringVector::AddAuxiliaryData(
       dict_data, std::make_unique<ImmutablePayloads>());
@@ -114,7 +114,7 @@ struct EntryFrames {
         ThrowCorrupted("text", "frame table is inconsistent");
       }
       frames[i] = f;
-      frame_off[i] = raw;
+      frame_off[i] = raw + i * kFrameSlack;
       raw += f.raw_len;
     }
     if (!(raw == header.raw_bytes &&

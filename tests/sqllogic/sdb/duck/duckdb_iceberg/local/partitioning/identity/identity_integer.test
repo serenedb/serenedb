@@ -1,18 +1,16 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
 
-# Order by numeric value so 42 sorts before 1337.
-query
-select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_integer', allow_moved_paths = true) order by all;
+query rowsort
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_integer', allow_moved_paths = true);
 ----
-42	12345	click
+partition_col	user_id	event_type
 1337	67890	purchase
+42	12345	click
 
 query
 select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_integer', allow_moved_paths = true) WHERE partition_col = 42;
 ----
+user_id
 12345

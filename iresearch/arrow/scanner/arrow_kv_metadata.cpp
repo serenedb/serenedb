@@ -9,7 +9,7 @@
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/arrow/ipc/stream_factory.hpp"
 #include "iresearch/arrow/ipc/stream_reader/ipc_file_stream_reader.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
@@ -60,7 +60,7 @@ void CollectMetadata(const ArrowSchema *schema, std::vector<Value> &path, std::v
 	for (int64_t i = 0; i < schema->n_children; i++) {
 		auto child = schema->children[i];
 		std::string name = child->name ? child->name : "";
-		name.resize(Utf8Proc::MakeValid(&name[0], name.size()));
+		name.resize(irs::utf8_utils::MakeValid(&name[0], name.size()));
 		path.emplace_back(name);
 		CollectMetadata(child, path, rows);
 		path.pop_back();

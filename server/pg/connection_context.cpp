@@ -97,7 +97,8 @@ LoginCheck RequireLoginRole(std::string_view user, std::string_view dbname) {
               ERR_MSG("role \"", user, "\" is not permitted to log in"))};
   }
   const auto roles = catalog::RolesOf(nullptr);
-  const auto principal = roles->Access(role.oid);
+  const auto in_database = roles->InDatabase(dbname);
+  const auto principal = in_database ? in_database->Access(role.oid) : nullptr;
   struct {
     duckdb::idx_t oid = 0;
     bool connect = false;

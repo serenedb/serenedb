@@ -1,0 +1,114 @@
+# FLUSH_SCHEMA and COMPACT_SCHEMA take a nested schema by its path, as GRANT and ALTER SCHEMA do.
+
+control substitution on
+
+
+statement ok
+CREATE SCHEMA vacuum_outer;
+
+
+statement ok
+CREATE SCHEMA vacuum_outer.inner_one;
+
+
+statement ok
+CREATE TABLE vacuum_outer.vacuum_outer_t (id INTEGER) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE TABLE vacuum_outer.inner_one.vacuum_inner_t (id INTEGER) WITH (compaction_interval = 0);
+
+
+statement count 1
+INSERT INTO vacuum_outer.vacuum_outer_t VALUES (1);
+
+
+statement count 1
+INSERT INTO vacuum_outer.inner_one.vacuum_inner_t VALUES (1);
+
+
+statement ok
+CREATE VIEW vacuum_segments AS
+SELECT CASE c.relname WHEN 'vacuum_outer_t' THEN 'outer' ELSE 'inner' END AS place, m.metric, m.value
+FROM sdb_metrics m JOIN pg_class c ON m.relation_id = c.oid
+WHERE c.relname IN ('vacuum_outer_t', 'vacuum_inner_t');
+
+
+statement ok
+VACUUM (FLUSH_SCHEMA) vacuum_outer.inner_one;
+
+
+query
+SELECT place, value FROM vacuum_segments WHERE metric = 'num_buffered_docs' ORDER BY place;
+----
+place	value
+inner	0
+outer	1
+
+
+statement ok
+VACUUM (FLUSH_SCHEMA) vacuum_outer;
+
+
+query
+SELECT place, value FROM vacuum_segments WHERE metric = 'num_buffered_docs' ORDER BY place;
+----
+place	value
+inner	0
+outer	0
+
+
+statement count 1
+INSERT INTO vacuum_outer.inner_one.vacuum_inner_t VALUES (2);
+
+
+statement ok
+VACUUM (FLUSH_SCHEMA) ${__DATABASE__}.vacuum_outer.inner_one;
+
+
+query
+SELECT place, value FROM vacuum_segments WHERE metric = 'num_segments' ORDER BY place;
+----
+place	value
+inner	2
+outer	1
+
+
+statement ok
+VACUUM (COMPACT_SCHEMA) vacuum_outer.inner_one;
+
+
+query
+SELECT place, value FROM vacuum_segments WHERE metric = 'num_segments' ORDER BY place;
+----
+place	value
+inner	1
+outer	1
+
+
+query
+SELECT id FROM vacuum_outer.inner_one.vacuum_inner_t ORDER BY id;
+----
+id
+1
+2
+
+
+statement error
+VACUUM (FLUSH_SCHEMA) vacuum_outer.missing;
+----
+db error: ERROR: schema "vacuum_outer.missing" does not exist
+
+
+statement error
+VACUUM (FLUSH_SCHEMA) missing.inner_one;
+----
+db error: ERROR: schema "missing.inner_one" does not exist
+
+
+statement ok
+DROP VIEW vacuum_segments;
+
+
+statement ok
+DROP SCHEMA vacuum_outer CASCADE;

@@ -82,11 +82,11 @@ Each option applies at the scope named by its suffix and takes the matching obje
 |---|---|---|---|
 | Index | `FLUSH_INDEX` | `COMPACT_INDEX` | index name |
 | Table | `FLUSH_TABLE` | `COMPACT_TABLE` | table name |
-| Schema | `FLUSH_SCHEMA` | `COMPACT_SCHEMA` | `[database.]schema` |
+| Schema | `FLUSH_SCHEMA` | `COMPACT_SCHEMA` | `[database.]schema`; a nested schema by its path, `outer.inner` |
 | Database | `FLUSH_DATABASE` | `COMPACT_DATABASE` | database name |
 | Everything | `FLUSH_ALL` | `COMPACT_ALL` | *(none)* |
 
-Object names may be qualified, for example `VACUUM (FLUSH_TABLE) mydb.public.articles`. The `*_ALL` scopes take no argument and cover every database of the server but not attached databases.
+Object names may be qualified, for example `VACUUM (FLUSH_TABLE) mydb.public.articles`. The schema scope covers the tables of the schema itself, not those of the schemas nested in it. The `*_ALL` scopes take no argument and cover every database of the server but not attached databases.
 
 The statistics of a table and its indexes follow its segments as they are written and compacted, so there is no option to recompute them.
 

@@ -17,6 +17,7 @@
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -121,19 +122,17 @@ BoundStatement Binder::BindVacuumMaintenance(VacuumStatement &stmt) {
 			catalog = VacuumDatabase(context, entry_retriever, path[0]);
 			break;
 		case VacuumScope::SCHEMA: {
-			if (path.size() > 2) {
-				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-				                ERR_MSG("VACUUM (", absl::AsciiStrToUpper(option), ") expects [<database>.]<schema>"));
-			}
-			const auto database = path.size() == 2 ? path[0] : DatabaseManager::GetDefaultDatabase(context);
-			catalog = VacuumDatabase(context, entry_retriever, database);
-			auto schema = entry_retriever.GetSchema(
-			    AclMode::NoRights,
-			    EntryLookupInfo(CatalogType::SCHEMA_ENTRY, QualifiedName(catalog->GetName(), Identifier(), name.Name())),
-			    OnEntryNotFound::RETURN_NULL);
+			const auto resolved = ResolveSchemaName(entry_retriever, QualifiedName(path, Identifier()));
+			const std::vector<Identifier> schema_path(resolved.Path().begin() + 1, resolved.Path().end() - 1);
+			catalog = VacuumDatabase(context, entry_retriever, resolved.Path().front());
+			auto schema = entry_retriever
+			                  .FindSchema(AclMode::NoRights, resolved.Path().front(), schema_path,
+			                              OnEntryNotFound::RETURN_NULL)
+			                  .schema;
 			if (!schema) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
-				                ERR_MSG("schema \"", name.Name().GetIdentifierName(), "\" does not exist"));
+				                ERR_MSG("schema \"", absl::StrJoin(schema_path, ".", IdentifierNameFormatter()),
+				                        "\" does not exist"));
 			}
 			target = schema.get();
 			break;

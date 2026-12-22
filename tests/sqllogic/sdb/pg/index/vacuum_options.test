@@ -355,7 +355,7 @@ db error: ERROR: VACUUM (COMPACT_DATABASE) expects a single database name
 statement error
 VACUUM (COMPACT_SCHEMA) ${__DATABASE__}.public.docs;
 ----
-db error: ERROR: VACUUM (COMPACT_SCHEMA) expects [<database>.]<schema>
+db error: ERROR: schema "public.docs" does not exist
 
 
 statement error

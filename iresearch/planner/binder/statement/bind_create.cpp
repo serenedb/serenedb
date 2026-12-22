@@ -471,13 +471,15 @@ private:
 		if (!name.Catalog().empty() || !name.Schema().empty()) {
 			return false;
 		}
+		const IdentifierEquality same {true};
 		optional_ptr<const NameBinding> target;
 		for (auto &binding : resolved) {
-			if (KindOf(binding.type) != kind || binding.name != name.Name() ||
+			if (KindOf(binding.type) != kind || !same(binding.name, name.Name()) ||
 			    (location.IsValid() && (!binding.location.IsValid() || binding.location.Start() != location.Start()))) {
 				continue;
 			}
-			if (target && (target->catalog != binding.catalog || target->schema_path != binding.schema_path)) {
+			if (target && (!same(target->catalog, binding.catalog) ||
+			               !absl::c_equal(target->schema_path, binding.schema_path, same))) {
 				return false;
 			}
 			target = &binding;

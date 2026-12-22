@@ -13,7 +13,7 @@
 #include <absl/synchronization/mutex.h>
 #include <utility>
 #include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/thread.hpp"
+#include <thread>
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/execution/task_error_manager.hpp"
 #include "iresearch/execution/progress_data.hpp"

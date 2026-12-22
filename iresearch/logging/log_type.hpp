@@ -17,40 +17,8 @@
 
 namespace duckdb {
 
-struct FileHandle;
 class PhysicalOperator;
 enum class PhysicalOperatorType : uint8_t;
-//! Log types provide some structure to the formats that the different log messages can have
-//! For now, this holds a type that the VARCHAR value will be auto-cast into.
-class LogType {
-public:
-	//! Construct an unstructured type
-	LogType(std::string_view name_p, const LogLevel &level_p)
-	    : name(name_p), level(level_p), is_structured(false), type(LogicalType::VARCHAR) {
-	}
-	//! Construct a structured type
-	LogType(std::string_view name_p, const LogLevel &level_p, LogicalType structured_type)
-	    : name(name_p), level(level_p), is_structured(true), type(std::move(structured_type)) {
-		if (!type.IsNested()) {
-			throw InternalException("LogType must be nested if the type is explicitly set");
-		}
-	}
-
-	std::string name;
-	LogLevel level;
-
-	bool is_structured;
-	LogicalType type;
-};
-
-class DefaultLogType : public LogType {
-public:
-	static constexpr const char *NAME = "";
-	static constexpr LogLevel LEVEL = LogLevel::LOG_INFO;
-
-	DefaultLogType() : LogType(NAME, LEVEL) {
-	}
-};
 
 class QueryLogType : public LogType {
 public:
@@ -60,20 +28,6 @@ public:
 	QueryLogType() : LogType(NAME, LEVEL) {};
 
 	static std::string ConstructLogMessage(std::string_view str);
-};
-
-class FileSystemLogType : public LogType {
-public:
-	static constexpr const char *NAME = "FileSystem";
-	static constexpr LogLevel LEVEL = LogLevel::LOG_TRACE;
-
-	//! Construct the log type
-	FileSystemLogType();
-
-	static LogicalType GetLogType();
-
-	static std::string ConstructLogMessage(const FileHandle &handle, std::string_view op, int64_t bytes, idx_t pos);
-	static std::string ConstructLogMessage(const FileHandle &handle, std::string_view op);
 };
 
 class HTTPFSInfoLogType : public LogType {

@@ -40,6 +40,7 @@
 #include <iresearch/common/types/bit.hpp>
 #include <iresearch/common/types/cast_helpers.hpp>
 #include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/common/types/type_manager.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector_operations/binary_executor.hpp>
@@ -1399,7 +1400,7 @@ void ColumnSizeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 duckdb::LogicalType InputType(duckdb::ClientContext& context,
                               std::string_view name) {
   RegIn(MakeSession(&context), RegKind::Type, name, nullptr);
-  return duckdb::TransformStringToLogicalType(name, context);
+  return duckdb::TypeManager::ParseLogicalType(name, context);
 }
 
 class InputCheck final : public duckdb::FunctionLocalState {

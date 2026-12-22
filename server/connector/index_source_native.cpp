@@ -104,7 +104,7 @@ void NativeIndexSource::BindTable(
     context, table,
     duckdb::EntryLookupInfo{duckdb::CatalogType::TABLE_ENTRY,
                             duckdb::QualifiedName(table.name), nullptr,
-                            duckdb::QueryErrorContext{}});
+                            duckdb::QueryLocation{}});
   const auto& columns = table.GetColumns();
   auto& column_ids = _source->GetMutableColumnIds();
   const auto add_column = [&](duckdb::LogicalIndex index) {

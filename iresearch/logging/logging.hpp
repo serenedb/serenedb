@@ -8,8 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/atomic.hpp"
-#include <absl/synchronization/mutex.h>
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include <memory>
 #include "iresearch/common/types.hpp"
@@ -17,6 +16,8 @@
 #include "iresearch/common/typedefs.hpp"
 
 #include <magic_enum/magic_enum.hpp>
+#include <string>
+#include <string_view>
 
 namespace duckdb {
 
@@ -77,6 +78,38 @@ struct RegisteredLoggingContext {
 struct CachedLogConfig {
 	idx_t version = 0;
 	std::shared_ptr<const LogConfig> config;
+};
+
+//! Log types provide some structure to the formats that the different log messages can have
+//! For now, this holds a type that the VARCHAR value will be auto-cast into.
+class LogType {
+public:
+	//! Construct an unstructured type
+	LogType(std::string_view name_p, const LogLevel &level_p)
+	    : name(name_p), level(level_p), is_structured(false), type(LogicalType::VARCHAR) {
+	}
+	//! Construct a structured type
+	LogType(std::string_view name_p, const LogLevel &level_p, LogicalType structured_type)
+	    : name(name_p), level(level_p), is_structured(true), type(std::move(structured_type)) {
+		if (!type.IsNested()) {
+			throw InternalException("LogType must be nested if the type is explicitly set");
+		}
+	}
+
+	std::string name;
+	LogLevel level;
+
+	bool is_structured;
+	LogicalType type;
+};
+
+class DefaultLogType : public LogType {
+public:
+	static constexpr const char *NAME = "";
+	static constexpr LogLevel LEVEL = LogLevel::LOG_INFO;
+
+	DefaultLogType() : LogType(NAME, LEVEL) {
+	}
 };
 
 } // namespace duckdb

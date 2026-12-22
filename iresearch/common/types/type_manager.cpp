@@ -85,7 +85,7 @@ static LogicalType TransformStringToUnboundType(std::string_view str, ClientCont
 	return column_list.GetColumn(LogicalIndex(0)).Type();
 }
 
-LogicalType TypeManager::ParseLogicalType(std::string_view type_str, ClientContext &context) const {
+LogicalType TypeManager::ParseLogicalType(std::string_view type_str, ClientContext &context) {
 	auto type = TransformStringToUnboundType(type_str, context);
 	if (type.IsUnbound()) {
 		if (!context.transaction.HasActiveTransaction()) {
@@ -107,6 +107,46 @@ TypeManager::TypeManager() {
 }
 
 TypeManager::~TypeManager() {
+}
+
+CastFunctionSet &CastFunctionSet::Get(ClientContext &context) {
+	return DBConfig::GetConfig(context).GetCastFunctions();
+}
+
+const CastFunctionSet &CastFunctionSet::Get(const ClientContext &context) {
+	return DBConfig::GetConfig(context).GetCastFunctions();
+}
+
+CastFunctionSet &CastFunctionSet::Get(DatabaseInstance &db) {
+	return DBConfig::GetConfig(db).GetCastFunctions();
+}
+
+int64_t CastFunctionSet::ImplicitCastCost(ClientContext &context, const LogicalType &source,
+                                          const LogicalType &target) {
+	return CastFunctionSet::Get(context).ImplicitCastCost(source, target);
+}
+
+int64_t CastFunctionSet::ImplicitCastCost(DatabaseInstance &db, const LogicalType &source, const LogicalType &target) {
+	return CastFunctionSet::Get(db).ImplicitCastCost(source, target);
+}
+
+bool LogicalType::TryGetMaxLogicalType(ClientContext &context, const LogicalType &left, const LogicalType &right,
+                                       LogicalType &result) {
+	return TryGetMaxLogicalType(CastFunctionSet::Get(context), left, right, result);
+}
+
+LogicalType LogicalType::ForceMaxLogicalType(ClientContext &context, const LogicalType &left,
+                                             const LogicalType &right) {
+	return ForceMaxLogicalType(CastFunctionSet::Get(context), left, right);
+}
+
+LogicalType LogicalType::MaxLogicalType(ClientContext &context, const LogicalType &left, const LogicalType &right) {
+	LogicalType result;
+	if (!TryGetMaxLogicalType(context, left, right, result)) {
+		throw NotImplementedException("Cannot combine types %s and %s - an explicit cast is required", left.ToString(),
+		                              right.ToString());
+	}
+	return result;
 }
 
 } // namespace duckdb

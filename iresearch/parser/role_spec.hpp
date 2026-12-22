@@ -23,6 +23,9 @@ struct RoleSpec {
 	bool IsPublic() const {
 		return type == RoleSpecType::NAME && name.GetIdentifierName() == "public";
 	}
+	Identifier SerializedValue() const {
+		return type == RoleSpecType::NAME ? name : Identifier(ToString());
+	}
 	std::string ToString() const;
 	static std::string ToString(const std::vector<RoleSpec> &roles);
 };

@@ -612,8 +612,7 @@ std::unique_ptr<GlobalSinkState> PhysicalSpatialJoin::GetGlobalSinkState(ClientC
 	}
 
 	auto gstate = std::make_unique<SpatialJoinGlobalState>();
-	gstate->collection =
-	    std::make_unique<TupleDataCollection>(BufferManager::GetBufferManager(context), layout, MemoryTag::EXTENSION);
+	gstate->collection = std::make_unique<TupleDataCollection>(context, layout, MemoryTag::EXTENSION);
 
 	return std::move(gstate);
 }
@@ -624,8 +623,7 @@ public:
 	                      const std::shared_ptr<TupleDataLayout> &layout)
 	    : build_side_key_executor(context), build_side_filter_executor(context) {
 		// Dont keep the tuples in memory after appending.
-		collection =
-		    std::make_unique<TupleDataCollection>(BufferManager::GetBufferManager(context), layout, MemoryTag::EXTENSION);
+		collection = std::make_unique<TupleDataCollection>(context, layout, MemoryTag::EXTENSION);
 		collection->InitializeAppend(append_state, TupleDataPinProperties::UNPIN_AFTER_DONE);
 
 		// TODO: Add other join condition expressions here

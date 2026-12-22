@@ -1,6 +1,7 @@
 #include "iresearch/execution/operator/set/physical_recursive_cte_state.hpp"
 
 #include "iresearch/common/bit_utils.hpp"
+#include "iresearch/logging/log_type.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/pipeline.hpp"

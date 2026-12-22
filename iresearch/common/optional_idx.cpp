@@ -1,5 +1,7 @@
 #include "iresearch/common/optional_idx.hpp"
 
+#include "iresearch/common/exception.hpp"
+
 namespace duckdb {
 
 void optional_idx::ThrowInvalidInitialization() {

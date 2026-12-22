@@ -3,6 +3,7 @@
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/types/list_segment.hpp"
+#include "iresearch/common/types/type_manager.hpp"
 #include "iresearch/function/aggregate_state_serialization.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
@@ -622,7 +623,7 @@ LogicalType ParseSignatureType(ClientContext &context, const Value &arg) {
 		return TypeValue::GetType(arg);
 	}
 	if (arg.type().id() == LogicalTypeId::VARCHAR) {
-		return TransformStringToLogicalType(StringValue::Get(arg), context);
+		return TypeManager::ParseLogicalType(StringValue::Get(arg), context);
 	}
 	throw BinderException("to_aggregate_state: the signature must be a list of types");
 }

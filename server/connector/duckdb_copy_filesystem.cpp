@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iresearch/common/file_opener.hpp>
+#include <iresearch/common/multi_file/multi_file_list.hpp>
 #include <iresearch/formats/row_stream.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/pg/copy_in_batches.hpp>
@@ -190,15 +191,13 @@ duckdb::FileExistence SereneDBCopyFileSystem::TryFileExists(
            : duckdb::FileExistence::MISSING;
 }
 
-std::vector<duckdb::OpenFileInfo> SereneDBCopyFileSystem::Glob(
-  const std::string& path, duckdb::FileOpener* opener) {
-  if (path == kDevStdin) {
-    return {{std::string{kDevStdin}}};
+std::unique_ptr<duckdb::MultiFileList> SereneDBCopyFileSystem::Glob(
+  const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener) {
+  std::vector<duckdb::OpenFileInfo> files;
+  if (path == kDevStdin || path == kDevStdout) {
+    files.emplace_back(path);
   }
-  if (path == kDevStdout) {
-    return {{std::string{kDevStdout}}};
-  }
-  return {};
+  return std::make_unique<duckdb::SimpleMultiFileList>(std::move(files));
 }
 
 int64_t SereneDBCopyFileSystem::GetFileSize(duckdb::FileHandle& handle) {

@@ -49,6 +49,7 @@ add_library_unity(
   pipe_file_system.cpp
   process_util.cpp
   local_file_system.cpp
+  local_glob.cpp
   memory_file_system.cpp
   memory_mapped_file.cpp
   enum_util.cpp
@@ -58,8 +59,10 @@ add_library_unity(
   optional_idx.cpp
   page_residency.cpp
   printer.cpp
+  query_location.cpp
   radix_partitioning.cpp
   random_engine.cpp
+  sql_identifier.cpp
   stack_depth.cpp
   stacktrace.cpp
   string_format.cpp
@@ -67,7 +70,6 @@ add_library_unity(
   string_util.cpp
   storage_compatibility.cpp
   render_tree.cpp
-  thread_util.cpp
   time_point.cpp
   tree_delete.cpp
   tree_renderer.cpp

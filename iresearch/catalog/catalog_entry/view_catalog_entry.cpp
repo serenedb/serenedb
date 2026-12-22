@@ -198,7 +198,7 @@ Identifier ViewCatalogEntry::ResolveColumnName(const Identifier &column_name) co
 }
 
 void ViewCatalogEntry::BindView(ClientContext &context) {
-	if (bind_state == ViewBindState::BINDING && bind_thread == ThreadUtil::GetThreadId()) {
+	if (bind_state == ViewBindState::BINDING && bind_thread == std::this_thread::get_id()) {
 		throw InvalidInputException("View %s was requested to be bound but this thread is already binding that "
 		                            "view - this likely means the view was attempted to be bound recursively",
 		                            name);
@@ -210,7 +210,7 @@ void ViewCatalogEntry::BindView(ClientContext &context) {
 	}
 	auto prev_bind_state = bind_state.load();
 	bind_state = ViewBindState::BINDING;
-	bind_thread = ThreadUtil::GetThreadId();
+	bind_thread = std::this_thread::get_id();
 	try {
 		auto columns = std::make_shared<ViewColumnInfo>();
 		const bool as_owner = BindsAsOwner();

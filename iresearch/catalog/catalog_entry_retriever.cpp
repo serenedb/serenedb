@@ -1,7 +1,6 @@
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry.hpp"
-#include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/common/enums/on_entry_not_found.hpp"
 #include "iresearch/common/enums/catalog_type.hpp"
@@ -23,7 +22,7 @@ void CatalogEntryRetriever::RecordBinding(const EntryLookupInfo &lookup_info, Ca
 		return;
 	}
 	recorded_bindings->push_back(NameBinding {
-	    lookup_info.GetCatalogType(), lookup_info.GetEntryIdentifier(), lookup_info.GetErrorContext().query_location,
+	    lookup_info.GetCatalogType(), lookup_info.GetEntryIdentifier(), lookup_info.GetQueryLocation(),
 	    catalog.GetName() == default_catalog ? Identifier() : catalog.GetName(),
 	    GetSchemaPath(catalog.GetCatalogTransaction(context), entry)});
 }

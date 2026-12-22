@@ -5,6 +5,7 @@
 #include "iresearch/common/hive_partitioning.hpp"
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/common/types.hpp"
+#include "iresearch/common/types/type_manager.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/table_function.hpp"
@@ -308,7 +309,7 @@ static MultiFileColumnDefinition ParseSchemaDefinition(ClientContext &context, c
 	VerifySchemaDefinitionType(column_def.type(), false);
 
 	const auto &children = StructValue::GetChildren(column_def);
-	auto type = TransformStringToLogicalType(StringValue::Get(children[1]), context);
+	auto type = TypeManager::ParseLogicalType(StringValue::Get(children[1]), context);
 	MultiFileColumnDefinition result(StringValue::Get(children[0]), type);
 	result.identifier = map_entry[0];
 	std::string error_message;
@@ -435,7 +436,7 @@ bool MultiFileReader::ParseOption(const Identifier &key, const Value &val, Multi
 				                            StructType::GetChildName(val.type(), i), child.type().ToString());
 			}
 			// for every child of the struct, get the logical type
-			LogicalType transformed_type = TransformStringToLogicalType(child.ToString(), context);
+			LogicalType transformed_type = TypeManager::ParseLogicalType(child.ToString(), context);
 			const std::string &name = StructType::GetChildName(val.type(), i).GetIdentifierName();
 			options.hive_types_schema[name] = transformed_type;
 		}

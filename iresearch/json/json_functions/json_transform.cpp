@@ -6,6 +6,7 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/types.hpp"
+#include "iresearch/common/types/type_manager.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
@@ -92,7 +93,7 @@ static LogicalType StructureStringToType(const JSONNode &val, ClientContext &con
 	case JSONValueType::OBJECT:
 		return StructureToTypeObject(val, context);
 	case JSONValueType::STRING:
-		return TransformStringToLogicalType(val.GetString(), context);
+		return TypeManager::ParseLogicalType(val.GetString(), context);
 	default:
 		throw BinderException("invalid JSON structure");
 	}

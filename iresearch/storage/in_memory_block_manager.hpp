@@ -25,9 +25,6 @@ public:
 	void Read(QueryContext context, Block &block) override {
 		throw InternalException("Cannot perform IO in in-memory database - Read!");
 	}
-	void ReadBlocks(QueryContext context, FileBuffer &buffer, block_id_t start_block, idx_t block_count) override {
-		throw InternalException("Cannot perform IO in in-memory database - ReadBlocks!");
-	}
 	// LCOV_EXCL_STOP
 };
 } // namespace duckdb

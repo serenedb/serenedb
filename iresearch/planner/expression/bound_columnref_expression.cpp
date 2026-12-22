@@ -26,8 +26,8 @@ std::unique_ptr<Expression> BoundColumnRefExpression::Copy() const {
 
 hash_t BoundColumnRefExpression::NodeHash() const {
 	auto result = Expression::NodeHash();
-	result = CombineHash(result, duckdb::Hash<ProjectionIndex>(binding.column_index));
-	result = CombineHash(result, duckdb::Hash<TableIndex>(binding.table_index));
+	result = CombineHash(result, duckdb::Hash<uint64_t>(binding.column_index.GetIndexUnsafe()));
+	result = CombineHash(result, duckdb::Hash<uint64_t>(binding.table_index.index));
 	return CombineHash(result, duckdb::Hash<uint64_t>(depth));
 }
 

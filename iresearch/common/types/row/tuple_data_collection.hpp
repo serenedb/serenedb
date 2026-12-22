@@ -294,8 +294,8 @@ private:
 	void Verify() const;
 
 private:
-	//! Task scheduler for parallel destruction
-	TaskScheduler &scheduler;
+	//! Task scheduler for parallel destruction, when the collection belongs to a query
+	optional_ptr<TaskScheduler> scheduler;
 	//! Shared allocator for STL allocations
 	std::shared_ptr<ArenaAllocator> stl_allocator;
 	//! The layout of the TupleDataCollection

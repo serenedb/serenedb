@@ -48,7 +48,7 @@ std::string MinimumUniqueAlias(const BindingAlias &alias, const BindingAlias &ot
 	return alias.ToString();
 }
 
-optional_ptr<Binding> BindContext::GetMatchingBinding(const Identifier &column_name, QueryErrorContext context) {
+optional_ptr<Binding> BindContext::GetMatchingBinding(const Identifier &column_name, QueryLocation error_location) {
 	optional_ptr<Binding> result;
 	for (auto &binding_ptr : bindings_list) {
 		auto &binding = *binding_ptr;
@@ -58,10 +58,10 @@ optional_ptr<Binding> BindContext::GetMatchingBinding(const Identifier &column_n
 		}
 		if (binding.HasMatchingBinding(column_name)) {
 			if (result && (!result->GetBindingAlias().IsSet() || !binding.GetBindingAlias().IsSet())) {
-				throw BinderException(context, "Ambiguous reference to column name %s", column_name);
+				throw BinderException(error_location, "Ambiguous reference to column name %s", column_name);
 			}
 			if (result) {
-				throw BinderException(context,
+				throw BinderException(error_location,
 				                      "Ambiguous reference to column name %s (use: '%s.%s' "
 				                      "or '%s.%s')",
 				                      column_name,

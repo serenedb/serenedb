@@ -12,7 +12,8 @@
 #include <vector>
 #include <string>
 #include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/parser/query_error_context.hpp"
+#include "iresearch/common/identifier.hpp"
+#include "iresearch/common/query_location.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
@@ -30,19 +31,16 @@ public:
 	}
 
 	template <typename... ARGS>
-	explicit CatalogException(QueryErrorContext error_context, const std::string &msg, ARGS &&...params)
-	    : CatalogException(Exception::InitializeExtraInfo(error_context),
+	explicit CatalogException(QueryLocation error_location, const std::string &msg, ARGS &&...params)
+	    : CatalogException(Exception::InitializeExtraInfo(error_location),
 	                       ConstructMessage(msg, std::forward<ARGS>(params)...)) {
 	}
 
 	static CatalogException MissingEntry(const EntryLookupInfo &lookup_info, std::string_view suggestion);
-	static CatalogException MissingEntry(CatalogType type, const Identifier &name, std::string_view suggestion,
-	                                     QueryErrorContext context = QueryErrorContext());
+	static CatalogException MissingEntry(CatalogType type, const Identifier &name, std::string_view suggestion);
 	static CatalogException MissingEntry(std::string_view type, const Identifier &name,
-	                                     const std::vector<Identifier> &suggestions,
-	                                     QueryErrorContext context = QueryErrorContext());
-	static CatalogException EntryAlreadyExists(CatalogType type, const Identifier &name,
-	                                           QueryErrorContext context = QueryErrorContext());
+	                                     const std::vector<Identifier> &suggestions);
+	static CatalogException EntryAlreadyExists(CatalogType type, const Identifier &name);
 	static CatalogException MissingObject(CatalogType type, const Identifier &name);
 	static CatalogException MissingPreparedStatement(const Identifier &name);
 	static CatalogException DuplicatePreparedStatement(const Identifier &name);

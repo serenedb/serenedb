@@ -39,7 +39,7 @@ optional_ptr<CatalogEntry> PostgresCatalogSet::GetEntry(ClientContext &context, 
 	}
 	// entry not found
 	if (SupportReload()) {
-		if (loading_thread == ThreadUtil::GetThreadId()) {
+		if (loading_thread == std::this_thread::get_id()) {
 			return nullptr;
 		}
 		absl::MutexLock lock(load_lock);
@@ -102,7 +102,7 @@ void PostgresCatalogSet::PromoteStalenessSignature(std::string signature) {
 }
 
 void PostgresCatalogSet::LoadEntriesLocked(ClientContext &context, PostgresTransaction &transaction) {
-	loading_thread = ThreadUtil::GetThreadId();
+	loading_thread = std::this_thread::get_id();
 	absl::Cleanup reset_loader = [this] noexcept {
 		loading_thread = std::thread::id();
 	};
@@ -120,14 +120,14 @@ std::unique_lock<absl::Mutex> PostgresCatalogSet::LoadEntriesForRead(ClientConte
 		TryLoadEntries(context, transaction);
 		std::unique_lock<absl::Mutex> l(entry_lock);
 		// the loading thread may read partially loaded entries
-		if (is_loaded || loading_thread == ThreadUtil::GetThreadId()) {
+		if (is_loaded || loading_thread == std::this_thread::get_id()) {
 			return l;
 		}
 	}
 }
 
 void PostgresCatalogSet::TryLoadEntries(ClientContext &context, PostgresTransaction &transaction) {
-	if (loading_thread == ThreadUtil::GetThreadId()) {
+	if (loading_thread == std::this_thread::get_id()) {
 		return;
 	}
 	if (is_loaded) {

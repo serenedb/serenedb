@@ -30,8 +30,8 @@
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_meta.hpp>
-#include <iresearch/main/database_file_opener.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 
 namespace tests {
@@ -41,8 +41,8 @@ StorageKind KindOf(std::string_view root) {
   if (root.starts_with(duckdb::MemoryFileSystem::PREFIX)) {
     return StorageKind::Memory;
   }
-  return duckdb::DatabaseFileSystem::IsRemote(root) ? StorageKind::Remote
-                                                    : StorageKind::Local;
+  return duckdb::ExternalFileCache::IsRemote(root) ? StorageKind::Remote
+                                                   : StorageKind::Local;
 }
 
 }  // namespace

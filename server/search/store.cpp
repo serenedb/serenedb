@@ -44,12 +44,12 @@
 #include <iresearch/index/merge/merge_order.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/main/config.hpp>
-#include <iresearch/main/database_file_opener.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/block_manager.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -356,7 +356,7 @@ void Store::Open() {
   _on_disk = !_in_memory;
   const auto memory = MemoryRoot(_db_id, _id);
   _root = _on_disk ? _path : fs.JoinPath(memory, "segments");
-  _remote = duckdb::DatabaseFileSystem::IsRemote(_root);
+  _remote = duckdb::ExternalFileCache::IsRemote(_root);
   if (OwnsFiles()) {
     catalog::BeginStorageWork();
   }

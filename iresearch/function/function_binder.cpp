@@ -376,8 +376,9 @@ std::vector<idx_t> FunctionOverloads::Candidates(optional_ptr<ClientContext> con
 				candidates.push_back(f->ToString());
 			}
 		}
-		error = ErrorData(BinderException::NoMatchingFunction(catalog_name, schema_name, name, arguments,
-		                                                      named_arguments, candidates));
+		error = ErrorData(BinderException::NoMatchingFunction(
+		    catalog_name, schema_name, name,
+		    Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments), candidates));
 		const auto hint = UnknownNamedArgumentHint(functions, named_arguments);
 		if (!hint.empty()) {
 			error = ErrorData(error.Type(), error.RawMessage() + hint);

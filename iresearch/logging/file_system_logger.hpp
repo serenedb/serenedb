@@ -8,7 +8,25 @@
 
 #pragma once
 
+#include "iresearch/logging/logger.hpp"
+
 namespace duckdb {
+
+struct FileHandle;
+
+class FileSystemLogType : public LogType {
+public:
+	static constexpr const char *NAME = "FileSystem";
+	static constexpr LogLevel LEVEL = LogLevel::LOG_TRACE;
+
+	//! Construct the log type
+	FileSystemLogType();
+
+	static LogicalType GetLogType();
+
+	static std::string ConstructLogMessage(const FileHandle &handle, std::string_view op, int64_t bytes, idx_t pos);
+	static std::string ConstructLogMessage(const FileHandle &handle, std::string_view op);
+};
 
 #define DUCKDB_LOG_FILE_SYSTEM_BYTES(HANDLE, OP, BYTES, POS)                                                           \
 	{                                                                                                                  \

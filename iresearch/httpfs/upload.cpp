@@ -25,6 +25,7 @@
 
 #include <cstring>
 #include <iresearch/common/exception.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/storage_info.hpp>
@@ -189,10 +190,11 @@ void Upload::Claim::Finish() {
 }
 
 Upload::Upload(std::shared_ptr<Store> store, std::string key,
-               duckdb::BufferManager& buffers, UploadConfig config)
+               duckdb::DatabaseInstance& db, UploadConfig config)
   : _store{std::move(store)},
     _key{std::move(key)},
-    _buffers{buffers},
+    _buffers{db.GetBufferManager()},
+    _scheduler{db.GetScheduler()},
     _config{config} {}
 
 Upload::~Upload() = default;
@@ -665,8 +667,7 @@ bool Upload::InBackground() const {
   if (_config.parts_in_flight <= 1) {
     return false;
   }
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(_buffers.GetDatabase());
-  return scheduler.HasWorkers() && scheduler.NumberOfAsyncThreads() != 0;
+  return _scheduler.HasWorkers() && _scheduler.NumberOfAsyncThreads() != 0;
 }
 
 void Upload::Schedule(Part part) {
@@ -679,8 +680,7 @@ void Upload::Schedule(Part part) {
     } else {
       if (!_executor) {
         _executor = std::make_unique<duckdb::TaskExecutor>(
-          duckdb::TaskScheduler::GetScheduler(_buffers.GetDatabase()),
-          duckdb::TaskScheduler::CurrentAccount(),
+          _scheduler, duckdb::TaskScheduler::CurrentAccount(),
           duckdb::TaskSchedulerType::ASYNC);
       }
       executor = _executor.get();

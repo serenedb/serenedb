@@ -342,10 +342,8 @@ static AggregateFunction GetMinMaxOperator(const LogicalType &type) {
 std::shared_ptr<const AggregateFunction> GetCollatedMinMaxFunction(ClientContext &context, const Identifier &name,
                                                               const std::vector<LogicalType> &types) {
 	const auto function_name = name == "min" ? "arg_min" : "arg_max";
-	QueryErrorContext error_context;
 	auto func = Catalog::GetEntry<AggregateFunctionCatalogEntry>(
-	    context, QualifiedName(Identifier(), Identifier(), Identifier(function_name)), OnEntryNotFound::RETURN_NULL,
-	    error_context);
+	    context, QualifiedName(Identifier(), Identifier(), Identifier(function_name)), OnEntryNotFound::RETURN_NULL);
 	if (!func) {
 		throw NotImplementedException(
 		    "Failure while binding function %s using collations - arg_min/arg_max do not exist in the "

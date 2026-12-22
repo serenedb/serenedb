@@ -23,8 +23,8 @@ public:
 	explicit DatabaseFileOpener(DatabaseInstance &db_p) : db(db_p) {
 	}
 
-	Logger &GetLogger() const override {
-		return Logger::Get(db);
+	std::shared_ptr<Logger> GetLogger(std::string_view log_type, LogLevel level) const override {
+		return db.GetLogManager().GlobalLoggerFor(log_type, level);
 	}
 
 	SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result) override {
@@ -72,9 +72,6 @@ public:
 		return checks_access;
 	}
 
-	//! A file on an object store or a web server, which is read through the external file cache
-	static bool IsRemote(std::string_view path);
-
 	//! A remote file opens in the external file cache, without asking the store for its metadata when the cache knows
 	//! a fresh version of it or [written] names its version
 	std::shared_ptr<InputFile> OpenBlockFile(const std::string &path,
@@ -113,11 +110,15 @@ public:
 	optional_ptr<FileOpener> GetOpener() const override {
 		return &database_opener;
 	}
+	//! The file system itself, without the opener and the access checks
+	LocalFileSystem &Unwrap() const {
+		return local_fs;
+	}
 
 private:
 	DatabaseInstance &db;
-	std::unique_ptr<FileSystem> owned_file_system;
-	FileSystem &local_fs;
+	std::unique_ptr<LocalFileSystem> owned_file_system;
+	LocalFileSystem &local_fs;
 	mutable DatabaseFileOpener database_opener;
 };
 

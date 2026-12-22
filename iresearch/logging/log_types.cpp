@@ -1,9 +1,7 @@
 #include "iresearch/logging/log_type.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/file_opener.hpp"
 #include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/logging/file_system_logger.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
@@ -14,47 +12,11 @@
 
 namespace duckdb {
 
-constexpr LogLevel DefaultLogType::LEVEL;
-constexpr LogLevel FileSystemLogType::LEVEL;
-constexpr LogLevel QueryLogType::LEVEL;
-constexpr LogLevel HTTPLogType::LEVEL;
-constexpr LogLevel PhysicalOperatorLogType::LEVEL;
-constexpr LogLevel MetricsLogType::LEVEL;
-constexpr LogLevel AdaptiveFilterLogType::LEVEL;
-constexpr LogLevel ParquetPrefetchLogType::LEVEL;
-constexpr LogLevel AsyncTaskScheduleLogType::LEVEL;
-constexpr LogLevel ProgressVerificationLogType::LEVEL;
-
 //===--------------------------------------------------------------------===//
 // QueryLogType
 //===--------------------------------------------------------------------===//
 std::string QueryLogType::ConstructLogMessage(std::string_view str) {
 	return std::string(str);
-}
-
-//===--------------------------------------------------------------------===//
-// FileSystemLogType
-//===--------------------------------------------------------------------===//
-FileSystemLogType::FileSystemLogType() : LogType(NAME, LEVEL, GetLogType()) {
-}
-
-// FIXME: Manual JSON strings are not winning any style points
-std::string FileSystemLogType::ConstructLogMessage(const FileHandle &handle, std::string_view op, int64_t bytes, idx_t pos) {
-	return absl::StrCat("{\"fs\":\"", handle.file_system.GetName(), "\",\"path\":\"", handle.path, "\",\"op\":\"", op,
-	                    "\",\"bytes\":\"", bytes, "\",\"pos\":\"", pos, "\"}");
-}
-std::string FileSystemLogType::ConstructLogMessage(const FileHandle &handle, std::string_view op) {
-	return absl::StrCat("{\"fs\":\"", handle.file_system.GetName(), "\",\"path\":\"", handle.path, "\",\"op\":\"", op,
-	                    "\"}");
-}
-
-LogicalType FileSystemLogType::GetLogType() {
-	LogicalType result;
-	child_list_t<LogicalType> child_list = {
-	    {"fs", LogicalType::VARCHAR},   {"path", LogicalType::VARCHAR}, {"op", LogicalType::VARCHAR},
-	    {"bytes", LogicalType::BIGINT}, {"pos", LogicalType::BIGINT},
-	};
-	return LogicalType::STRUCT(child_list);
 }
 
 //===--------------------------------------------------------------------===//

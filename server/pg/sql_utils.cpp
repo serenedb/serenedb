@@ -25,6 +25,7 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/strip.h>
 
+#include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/function/scalar_macro_function.hpp>
 #include <iresearch/function/table_macro_function.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
@@ -63,7 +64,7 @@ std::string QuoteIdentifier(std::string_view ident) {
   if (!RequiresQuotes(ident)) {
     return std::string{ident};
   }
-  return duckdb::KeywordHelper::WriteQuotedAndEscaped(ident, '"');
+  return duckdb::SQLQuotedIdentifier::ToString(ident);
 }
 
 std::string QuoteLiteral(std::string_view value) {

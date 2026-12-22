@@ -12,7 +12,7 @@
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/common/types.hpp"
 #include <vector>
-#include "iresearch/common/thread.hpp"
+#include <thread>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/enums/view_security_type.hpp"
 

@@ -170,6 +170,8 @@ public:
 	DUCKDB_API void Verify(std::shared_ptr<DatabaseInstance> &db);
 	DUCKDB_API void Verify(ClientContext &context);
 	DUCKDB_API void Verify(optional_ptr<ClientContext> context);
+	//! Serializes the chunk for [compatibility] when serialization is verified
+	void Verify(const StorageCompatibility &compatibility);
 	DUCKDB_API void Verify();
 
 private:
@@ -180,7 +182,6 @@ private:
 	std::vector<VectorCache> vector_caches;
 
 private:
-	void VerifyInternal(DebugVerificationMode mode, optional_ptr<DatabaseInstance> db);
 	//! Derives the cardinality from the child vectors when no explicit count is set.
 	//! Kept out-of-line so that ::size() inlines down to a load and a branch.
 	DUCKDB_API idx_t DeriveSize() const;

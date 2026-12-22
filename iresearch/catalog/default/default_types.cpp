@@ -556,6 +556,21 @@ LogicalType DefaultTypeGenerator::GetDefaultType(const Identifier &name) {
 	return LogicalType::INVALID;
 }
 
+LogicalTypeId DefaultTypeGenerator::GetDefaultTypeId(const Identifier &name) {
+	auto type = GetDefaultType(name);
+	if (type.id() == LogicalTypeId::INVALID) {
+		// This is a User Type, at this point we don't know if its one of the User Defined Types or an error
+		// It is checked in the binder
+		return LogicalTypeId::UNBOUND;
+	}
+	// Aliased types (e.g. regclass) must stay UNBOUND so the binder resolves
+	// them via TypeCatalogEntry, preserving the alias for cast dispatch.
+	if (type.HasAlias()) {
+		return LogicalTypeId::UNBOUND;
+	}
+	return type.id();
+}
+
 LogicalType DefaultTypeGenerator::TryDefaultBind(const std::string &name, const std::vector<std::pair<std::string, Value>> &params,
                                                  optional_ptr<ClientContext> context) {
 	auto entry = TryGetDefaultTypeEntry(Identifier(name));

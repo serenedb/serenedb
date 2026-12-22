@@ -2,13 +2,13 @@
 
 #include "iresearch/common/compressed_file_system.hpp"
 #include "iresearch/common/file_opener.hpp"
+#include "iresearch/common/local_glob.hpp"
 #include "iresearch/common/memory_mapped_file.hpp"
 #include "iresearch/common/gzip_file_system.hpp"
 #include "iresearch/common/pipe_file_system.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
-#include "iresearch/common/multi_file/multi_file_list.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/main/database.hpp"
 
@@ -25,7 +25,7 @@ VirtualFileSystem::VirtualFileSystem(std::unique_ptr<FileSystem> &&inner) {
 	default_file_system.name = inner->GetName();
 	default_file_system.file_system = inner.get();
 	default_file_system.owner = std::move(inner);
-	VirtualFileSystem::RegisterCompressionFilesystem(std::make_unique<GZipFileSystem>());
+	RegisterCompressionFilesystem(std::make_unique<GZipFileSystem>());
 }
 
 VirtualFileSystem::~VirtualFileSystem() {
@@ -311,9 +311,9 @@ std::string VirtualFileSystem::CanonicalizePath(const std::string &path_p, optio
 	return FindFileSystem(path_p).CanonicalizePath(path_p, opener);
 }
 
-std::unique_ptr<MultiFileList> VirtualFileSystem::GlobFilesExtended(const std::string &path, const FileGlobInput &input,
-                                                               optional_ptr<FileOpener> opener) {
-	return FindFileSystem(path).Glob(path, input, opener);
+std::unique_ptr<MultiFileList> VirtualFileSystem::Glob(const std::string &path, optional_ptr<FileOpener> opener) {
+	auto &fs = FindFileSystem(path);
+	return fs.IsLocalFileSystem() ? GlobLocalFiles(fs.Cast<LocalFileSystem>(), path, opener) : fs.Glob(path, opener);
 }
 
 void VirtualFileSystem::RegisterSubSystem(std::unique_ptr<FileSystem> fs) {

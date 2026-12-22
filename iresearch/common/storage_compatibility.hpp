@@ -28,8 +28,6 @@ public:
 	std::string version_name;
 	//! The max storage version that should be serialized
 	StorageVersion storage_version;
-	//! Whether this was set by a manual SET/PRAGMA or default
-	bool manually_set;
 
 protected:
 	StorageCompatibility() = default;

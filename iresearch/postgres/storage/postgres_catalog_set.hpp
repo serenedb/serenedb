@@ -15,7 +15,7 @@
 #include <absl/synchronization/mutex.h>
 #include <mutex>
 #include <memory>
-#include "iresearch/common/thread.hpp"
+#include <thread>
 
 namespace duckdb {
 struct DropInfo;

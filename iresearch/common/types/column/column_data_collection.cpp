@@ -69,10 +69,9 @@ ColumnDataCollection::ColumnDataCollection(Allocator &allocator_p, std::vector<L
 	allocator = std::make_shared<ColumnDataAllocator>(allocator_p);
 }
 
-ColumnDataCollection::ColumnDataCollection(BufferManager &buffer_manager, std::vector<LogicalType> types_p,
-                                           ColumnDataCollectionLifetime lifetime) {
+ColumnDataCollection::ColumnDataCollection(BufferManager &buffer_manager, std::vector<LogicalType> types_p) {
 	Initialize(std::move(types_p));
-	allocator = std::make_shared<ColumnDataAllocator>(buffer_manager, lifetime);
+	allocator = std::make_shared<ColumnDataAllocator>(buffer_manager);
 }
 
 ColumnDataCollection::ColumnDataCollection(std::shared_ptr<ColumnDataAllocator> allocator_p, std::vector<LogicalType> types_p) {

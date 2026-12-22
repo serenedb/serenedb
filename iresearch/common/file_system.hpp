@@ -10,7 +10,6 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/file_compression_type.hpp"
-#include "iresearch/common/enums/file_glob_options.hpp"
 #include "iresearch/common/enums/file_write_mode.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/error_data.hpp"
@@ -519,19 +518,11 @@ public:
 
 	//! Whether there is a glob in the string
 	DUCKDB_API static bool HasGlob(const std::string &str);
-	//! Runs a glob on the file system, returning a list of matching files
-	DUCKDB_API virtual std::vector<OpenFileInfo> Glob(const std::string &path, FileOpener *opener = nullptr);
-	DUCKDB_API std::unique_ptr<MultiFileList> Glob(const std::string &path, const FileGlobInput &input,
-	                                          optional_ptr<FileOpener> opener);
-	DUCKDB_API std::unique_ptr<MultiFileList> GlobFileList(const std::string &path,
-	                                                  const FileGlobInput &input = FileGlobOptions::DISALLOW_EMPTY);
-	DUCKDB_API std::vector<OpenFileInfo> GlobFiles(const std::string &pattern,
-	                                          const FileGlobInput &input = FileGlobOptions::DISALLOW_EMPTY);
+	//! Runs a glob on the file system, returning a list of matching files, which may be found only as it is read
+	DUCKDB_API virtual std::unique_ptr<MultiFileList> Glob(const std::string &path, optional_ptr<FileOpener> opener);
 
 	//! registers a sub-file system to handle certain file name prefixes, e.g. http:// etc.
 	DUCKDB_API virtual void RegisterSubSystem(std::unique_ptr<FileSystem> sub_fs);
-	//! Register a compression filesystem (both built-in and provided by extensions), keyed by its compression type
-	DUCKDB_API virtual void RegisterCompressionFilesystem(std::unique_ptr<CompressedFileSystem> fs);
 
 	//! Unregister a sub-filesystem by name
 	DUCKDB_API virtual void UnregisterSubSystem(const std::string &name);
@@ -566,8 +557,6 @@ public:
 	//! Used for file systems
 	DUCKDB_API virtual bool TryGetNetworkThroughput(FileHandle &handle, NetworkThroughputEstimate &result);
 
-	DUCKDB_API virtual std::unique_ptr<FileHandle> OpenCompressedFile(QueryContext context, std::unique_ptr<FileHandle> handle,
-	                                                             bool write);
 	DUCKDB_API virtual optional_ptr<CompressedFileSystem>
 	GetCompressedFileSystem(const FileCompressionType &compression, const std::string &path);
 
@@ -604,10 +593,6 @@ protected:
 	DUCKDB_API virtual bool SupportsListFilesExtended() const;
 	DUCKDB_API bool WalkFiles(const std::string &directory, const std::function<void(OpenFileInfo &info)> &callback,
 	                          optional_ptr<FileOpener> opener, const ListFilesOptions &options);
-
-	DUCKDB_API virtual std::unique_ptr<MultiFileList> GlobFilesExtended(const std::string &path, const FileGlobInput &input,
-	                                                               optional_ptr<FileOpener> opener = nullptr);
-	DUCKDB_API virtual bool SupportsGlobExtended() const;
 
 public:
 	template <class TARGET>

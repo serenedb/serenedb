@@ -157,8 +157,8 @@ void ClaimTemp(LockedOwner& owner, const ServerDirectory& layout,
              "directory '",
              layout.temp, "'");
   }
-  duckdb::TemporaryDirectoryHandle::RemoveLeftovers(irs::Runtime::Get().Db(),
-                                                    layout.temp, own);
+  duckdb::TemporaryDirectoryHandle::RemoveLeftovers(
+    irs::Runtime::Get().Db().GetFileSystem(), layout.temp, own);
   if (!own) {
     WriteOwner(owner, self);
   }

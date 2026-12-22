@@ -26,7 +26,6 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/parser/column_definition.hpp"
-#include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/catalog/entry_lookup_info.hpp"
 #include "iresearch/common/types/string.hpp"
@@ -386,7 +385,7 @@ public:
 	DUCKDB_API optional_ptr<CatalogEntry> GetEntry(NoCheckTag, ClientContext &context, CatalogType catalog_type,
 	                                               const Identifier &schema, const Identifier &name,
 	                                               OnEntryNotFound if_not_found,
-	                                               QueryErrorContext error_context = QueryErrorContext());
+	                                               QueryLocation error_location = QueryLocation());
 	[[deprecated("Pass NoCheck, or look the name up through a CatalogEntryRetriever")]] optional_ptr<CatalogEntry>
 	GetEntry(ClientContext &context, CatalogType catalog_type, const Identifier &schema, const Identifier &name,
 	         OnEntryNotFound if_not_found) {
@@ -395,54 +394,54 @@ public:
 
 	template <class T>
 	optional_ptr<T> GetEntry(NoCheckTag, ClientContext &context, const Identifier &schema_name, const Identifier &name,
-	                         OnEntryNotFound if_not_found, QueryErrorContext error_context = QueryErrorContext()) {
-		auto entry = GetEntry(NoCheck, context, T::Type, schema_name, name, if_not_found, error_context);
+	                         OnEntryNotFound if_not_found, QueryLocation error_location = QueryLocation()) {
+		auto entry = GetEntry(NoCheck, context, T::Type, schema_name, name, if_not_found, error_location);
 		if (!entry) {
 			return nullptr;
 		}
 		if (entry->type != T::Type) {
-			throw CatalogException(error_context, "%s is not an %s", name.GetIdentifierName(), T::Name);
+			throw CatalogException(error_location, "%s is not an %s", name.GetIdentifierName(), T::Name);
 		}
 		return &entry->template Cast<T>();
 	}
 	template <class T>
 	[[deprecated("Pass NoCheck, or look the name up through a CatalogEntryRetriever")]] optional_ptr<T>
 	GetEntry(ClientContext &context, const Identifier &schema_name, const Identifier &name,
-	         OnEntryNotFound if_not_found, QueryErrorContext error_context = QueryErrorContext()) {
-		return GetEntry<T>(NoCheck, context, schema_name, name, if_not_found, error_context);
+	         OnEntryNotFound if_not_found, QueryLocation error_location = QueryLocation()) {
+		return GetEntry<T>(NoCheck, context, schema_name, name, if_not_found, error_location);
 	}
 
 	template <class T>
 	T &GetEntry(NoCheckTag, ClientContext &context, const Identifier &schema_name, const Identifier &name,
-	            QueryErrorContext error_context = QueryErrorContext()) {
-		return *GetEntry<T>(NoCheck, context, schema_name, name, OnEntryNotFound::THROW_EXCEPTION, error_context);
+	            QueryLocation error_location = QueryLocation()) {
+		return *GetEntry<T>(NoCheck, context, schema_name, name, OnEntryNotFound::THROW_EXCEPTION, error_location);
 	}
 	template <class T>
 	[[deprecated("Pass NoCheck, or look the name up through a CatalogEntryRetriever")]] T &
 	GetEntry(ClientContext &context, const Identifier &schema_name, const Identifier &name,
-	         QueryErrorContext error_context = QueryErrorContext()) {
-		return GetEntry<T>(NoCheck, context, schema_name, name, error_context);
+	         QueryLocation error_location = QueryLocation()) {
+		return GetEntry<T>(NoCheck, context, schema_name, name, error_location);
 	}
 
 	DUCKDB_API static optional_ptr<CatalogEntry> GetBuiltinEntry(ClientContext &context, CatalogType type,
 	                                                             const Identifier &name, OnEntryNotFound if_not_found,
-	                                                             QueryErrorContext error_context = QueryErrorContext());
+	                                                             QueryLocation error_location = QueryLocation());
 	template <class T>
 	static optional_ptr<T> GetBuiltinEntry(ClientContext &context, const Identifier &name, OnEntryNotFound if_not_found,
-	                                       QueryErrorContext error_context = QueryErrorContext()) {
-		auto entry = GetBuiltinEntry(context, T::Type, name, if_not_found, error_context);
+	                                       QueryLocation error_location = QueryLocation()) {
+		auto entry = GetBuiltinEntry(context, T::Type, name, if_not_found, error_location);
 		if (!entry) {
 			return nullptr;
 		}
 		if (entry->type != T::Type) {
-			throw CatalogException(error_context, "%s is not an %s", name.GetIdentifierName(), T::Name);
+			throw CatalogException(error_location, "%s is not an %s", name.GetIdentifierName(), T::Name);
 		}
 		return &entry->template Cast<T>();
 	}
 	template <class T>
 	static T &GetBuiltinEntry(ClientContext &context, const Identifier &name,
-	                          QueryErrorContext error_context = QueryErrorContext()) {
-		return *GetBuiltinEntry<T>(context, name, OnEntryNotFound::THROW_EXCEPTION, error_context);
+	                          QueryLocation error_location = QueryLocation()) {
+		return *GetBuiltinEntry<T>(context, name, OnEntryNotFound::THROW_EXCEPTION, error_location);
 	}
 	DUCKDB_API static optional_ptr<CatalogEntry> GetBuiltinEntry(DatabaseInstance &db, CatalogType type,
 	                                                             const Identifier &name);
@@ -570,33 +569,33 @@ public:
 	template <class T>
 	static optional_ptr<T> GetEntry(NoCheckTag, ClientContext &context, const QualifiedName &name,
 	                                OnEntryNotFound if_not_found,
-	                                QueryErrorContext error_context = QueryErrorContext()) {
-		EntryLookupInfo lookup_info(T::Type, name, error_context);
+	                                QueryLocation error_location = QueryLocation()) {
+		EntryLookupInfo lookup_info(T::Type, name, error_location);
 		auto entry = GetEntry(NoCheck, context, lookup_info, if_not_found);
 		if (!entry) {
 			return nullptr;
 		}
 		if (entry->type != T::Type) {
-			throw CatalogException(error_context, "%s is not an %s", name.Name().GetIdentifierName(), T::Name);
+			throw CatalogException(error_location, "%s is not an %s", name.Name().GetIdentifierName(), T::Name);
 		}
 		return &entry->template Cast<T>();
 	}
 	template <class T>
 	[[deprecated("Pass NoCheck, or look the name up through a CatalogEntryRetriever")]] static optional_ptr<T>
 	GetEntry(ClientContext &context, const QualifiedName &name, OnEntryNotFound if_not_found,
-	         QueryErrorContext error_context = QueryErrorContext()) {
-		return GetEntry<T>(NoCheck, context, name, if_not_found, error_context);
+	         QueryLocation error_location = QueryLocation()) {
+		return GetEntry<T>(NoCheck, context, name, if_not_found, error_location);
 	}
 	template <class T>
 	static T &GetEntry(NoCheckTag, ClientContext &context, const QualifiedName &name,
-	                   QueryErrorContext error_context = QueryErrorContext()) {
-		auto entry = GetEntry<T>(NoCheck, context, name, OnEntryNotFound::THROW_EXCEPTION, error_context);
+	                   QueryLocation error_location = QueryLocation()) {
+		auto entry = GetEntry<T>(NoCheck, context, name, OnEntryNotFound::THROW_EXCEPTION, error_location);
 		return *entry;
 	}
 	template <class T>
 	[[deprecated("Pass NoCheck, or look the name up through a CatalogEntryRetriever")]] static T &
-	GetEntry(ClientContext &context, const QualifiedName &name, QueryErrorContext error_context = QueryErrorContext()) {
-		return GetEntry<T>(NoCheck, context, name, error_context);
+	GetEntry(ClientContext &context, const QualifiedName &name, QueryLocation error_location = QueryLocation()) {
+		return GetEntry<T>(NoCheck, context, name, error_location);
 	}
 
 	DUCKDB_API std::vector<std::reference_wrapper<SchemaCatalogEntry>> GetSchemas(ClientContext &context);

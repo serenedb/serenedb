@@ -25,7 +25,6 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/main/error_manager.hpp"
 #include "iresearch/common/types/bignum.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
@@ -174,14 +173,14 @@ Value::Value(string_t val) : Value(val.AsView()) {
 
 Value::Value(std::string val) : type_(LogicalType::VARCHAR), is_null(false) {
 	if (!Value::StringIsValid(val.c_str(), val.size())) {
-		throw ErrorManager::InvalidUnicodeError(val, "value construction");
+		throw InvalidInputException::InvalidUnicode(val, "value construction");
 	}
 	value_info_ = std::make_shared<StringValueInfo>(std::move(val));
 }
 
 Value::Value(std::string_view val) : type_(LogicalType::VARCHAR), is_null(false) {
 	if (!Value::StringIsValid(val.data(), val.size())) {
-		throw ErrorManager::InvalidUnicodeError(val, "value construction");
+		throw InvalidInputException::InvalidUnicode(val, "value construction");
 	}
 	value_info_ = std::make_shared<StringValueInfo>(std::string(val));
 }

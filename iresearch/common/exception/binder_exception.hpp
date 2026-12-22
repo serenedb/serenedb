@@ -9,10 +9,9 @@
 #pragma once
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/identifier.hpp"
 #include "iresearch/common/query_location.hpp"
 #include <vector>
-#include <utility>
-#include "iresearch/parser/query_error_context.hpp"
 
 namespace duckdb {
 
@@ -28,38 +27,17 @@ public:
 	}
 
 	template <typename... ARGS>
-	explicit BinderException(const TableRef &ref, const std::string &msg, ARGS &&...params)
-	    : BinderException(Exception::InitializeExtraInfo(ref), ConstructMessage(msg, std::forward<ARGS>(params)...)) {
-	}
-	template <typename... ARGS>
-	explicit BinderException(const ParsedExpression &expr, const std::string &msg, ARGS &&...params)
-	    : BinderException(Exception::InitializeExtraInfo(expr), ConstructMessage(msg, std::forward<ARGS>(params)...)) {
-	}
-
-	template <typename... ARGS>
-	explicit BinderException(const Expression &expr, const std::string &msg, ARGS &&...params)
-	    : BinderException(Exception::InitializeExtraInfo(expr), ConstructMessage(msg, std::forward<ARGS>(params)...)) {
-	}
-
-	template <typename... ARGS>
-	explicit BinderException(QueryErrorContext error_context, const std::string &msg, ARGS &&...params)
-	    : BinderException(Exception::InitializeExtraInfo(error_context),
-	                      ConstructMessage(msg, std::forward<ARGS>(params)...)) {
-	}
-
-	template <typename... ARGS>
 	explicit BinderException(QueryLocation error_location, const std::string &msg, ARGS &&...params)
 	    : BinderException(Exception::InitializeExtraInfo(error_location),
 	                      ConstructMessage(msg, std::forward<ARGS>(params)...)) {
 	}
 
 	static BinderException ColumnNotFound(const Identifier &name, const std::vector<Identifier> &similar_bindings,
-	                                      QueryErrorContext context = QueryErrorContext());
+	                                      QueryLocation error_location = QueryLocation());
 	static BinderException NoMatchingFunction(const Identifier &catalog_name, const Identifier &schema_name,
-	                                          const Identifier &name, const std::vector<LogicalType> &arguments,
-	                                          const std::vector<std::pair<Identifier, LogicalType>> &named_arguments,
+	                                          const Identifier &name, const std::string &call,
 	                                          const std::vector<std::string> &candidates);
-	static BinderException Unsupported(ParsedExpression &expr, const std::string &message);
+	static BinderException Unsupported(QueryLocation error_location, const std::string &message);
 	static BinderException MissingPreparedStatement(const Identifier &name);
 };
 

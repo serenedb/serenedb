@@ -2,7 +2,6 @@
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 

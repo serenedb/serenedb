@@ -1,29 +1,20 @@
-#include "iresearch/parser/query_error_context.hpp"
+#include "iresearch/common/query_location.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/utils/utf8_grapheme.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
-QueryErrorContext::QueryErrorContext(const ParsedExpression &expr) : query_location(expr.GetQueryLocation()) {
-}
-
-std::string QueryErrorContext::Format(std::string_view query, std::string_view error_message, optional_idx error_loc,
-                                 idx_t error_length, bool add_line_indicator) {
+std::string QueryLocation::Format(std::string_view query, std::string_view message, bool add_line_indicator) const {
 	static constexpr idx_t MAX_LINE_RENDER_WIDTH = 120;
-	if (!error_loc.IsValid()) {
-		// no location in query provided
-		return std::string(error_message);
+	if (!IsValid() || offset >= query.size()) {
+		return std::string(message);
 	}
-	idx_t error_location = error_loc.GetIndex();
-	if (error_location >= query.size()) {
-		// out of bounds
-		return std::string(error_message);
-	}
+	const idx_t error_location = offset;
 	// count the line numbers until the error location
 	// and set the start position as the first character of that line
 	idx_t start_pos = 0;
@@ -159,7 +150,7 @@ std::string QueryErrorContext::Format(std::string_view query, std::string_view e
 
 	// get the render width of the caret indicator, covering the full location length (clamped to the visible line)
 	idx_t caret_width = 0;
-	idx_t error_end_in_line = (error_location - error_line_start) + error_length;
+	idx_t error_end_in_line = (error_location - error_line_start) + length;
 	idx_t display_end_in_line = end_pos - error_line_start;
 	for (idx_t i = epos; i < positions.size(); i++) {
 		if (positions[i] >= error_end_in_line || positions[i] >= display_end_in_line) {
@@ -174,7 +165,7 @@ std::string QueryErrorContext::Format(std::string_view query, std::string_view e
 
 	// now first print the error message plus the current line (or a subset of the line)
 	// print arrows pointing at the error location
-	return absl::StrCat(error_message, "\n\n", line_indicator, begin_trunc, query.substr(start_pos, end_pos - start_pos),
+	return absl::StrCat(message, "\n\n", line_indicator, begin_trunc, query.substr(start_pos, end_pos - start_pos),
 	                    end_trunc, "\n", std::string(error_render_width, ' '), std::string(caret_width, '^'));
 }
 

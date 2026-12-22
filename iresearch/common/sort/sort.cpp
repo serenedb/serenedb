@@ -150,7 +150,7 @@ public:
 		lstate.external = external;
 	}
 
-	void TryIncreaseReservation(ClientContext &context, SortLocalSinkState &lstate, bool is_index_sort,
+	void TryIncreaseReservation(SortLocalSinkState &lstate, bool is_index_sort,
 	                            const std::unique_lock<absl::Mutex> &guard) {
 		D_ASSERT(!external);
 
@@ -173,7 +173,7 @@ public:
 		}
 
 		// Send the request
-		temporary_memory_state->SetRemainingSizeAndUpdateReservation(context, request);
+		temporary_memory_state->SetRemainingSizeAndUpdateReservation(request);
 
 		// If we got less than we required, we have to go external
 		if (temporary_memory_state->GetReservation() < required) {
@@ -280,7 +280,7 @@ SinkResultType Sort::Sink(ExecutionContext &context, DataChunk &chunk, OperatorS
 	}
 
 	// Still no, this thread must try to increase the limit
-	gstate.TryIncreaseReservation(context.client, lstate, is_index_sort, guard);
+	gstate.TryIncreaseReservation(lstate, is_index_sort, guard);
 	gstate.UpdateLocalState(lstate);
 	guard.unlock(); // Can unlock now, local state is definitely up-to-date
 

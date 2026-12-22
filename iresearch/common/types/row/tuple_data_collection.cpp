@@ -29,7 +29,7 @@ using ValidityBytes = TupleDataLayout::ValidityBytes;
 TupleDataCollection::TupleDataCollection(BufferManager &buffer_manager, std::shared_ptr<TupleDataLayout> layout_ptr_p,
                                          MemoryTag tag_p, std::shared_ptr<ArenaAllocator> stl_allocator_p,
                                          QueryContext context)
-    : scheduler(TaskScheduler::GetScheduler(buffer_manager.GetDatabase())),
+    : scheduler(context.Valid() ? &TaskScheduler::GetScheduler(*context.GetClientContext()) : nullptr),
       stl_allocator(stl_allocator_p ? std::move(stl_allocator_p)
                                     : std::make_shared<ArenaAllocator>(buffer_manager.GetBufferAllocator())),
       layout_ptr(std::move(layout_ptr_p)), layout(*layout_ptr), tag(tag_p),
@@ -46,8 +46,8 @@ TupleDataCollection::TupleDataCollection(ClientContext &context, std::shared_ptr
 
 TupleDataCollection::~TupleDataCollection() {
 	static constexpr idx_t PARALLEL_DESTROY_THRESHOLD = 1048576;
-	if (count > PARALLEL_DESTROY_THRESHOLD) {
-		ParallelDestroyTask<decltype(segments)>::Schedule(scheduler, segments);
+	if (scheduler && count > PARALLEL_DESTROY_THRESHOLD) {
+		ParallelDestroyTask<decltype(segments)>::Schedule(*scheduler, segments);
 	}
 }
 

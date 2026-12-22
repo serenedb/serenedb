@@ -5,6 +5,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/types/type_manager.hpp"
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -217,7 +218,7 @@ bool IcebergVariantBounds::Finalize(ClientContext &context, std::optional<std::s
 
 	LogicalType shredding_type;
 	try {
-		shredding_type = TransformStringToLogicalType(*variant_type_str, context);
+		shredding_type = TypeManager::ParseLogicalType(*variant_type_str, context);
 	} catch (...) {
 		return false;
 	}

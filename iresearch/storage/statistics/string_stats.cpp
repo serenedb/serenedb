@@ -6,7 +6,6 @@
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/main/error_manager.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/types/blob.hpp"

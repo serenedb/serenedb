@@ -1,6 +1,7 @@
 add_library_unity(
   duckdb_logging
   OBJECT
+  file_system_logger.cpp
   log_manager.cpp
   log_storage.cpp
   log_types.cpp

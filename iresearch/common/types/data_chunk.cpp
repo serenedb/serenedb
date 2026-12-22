@@ -12,14 +12,10 @@
 #include <vector>
 #include "iresearch/common/enums/debug_verification_mode.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/execution_context.hpp"
 
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/serializer/binary_serializer.hpp"
 #include "iresearch/common/serializer/binary_deserializer.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/common/enums/debug_verification_mode.hpp"
-#include "iresearch/main/config.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -39,18 +35,9 @@ void DataChunk::InitializeEmpty(std::span<const LogicalType> types) {
 	}
 }
 
-void DataChunk::Initialize(ClientContext &context, std::span<const LogicalType> types, idx_t capacity_p) {
-	Initialize(Allocator::Get(context), types, capacity_p);
-}
-
 void DataChunk::Initialize(Allocator &allocator, std::span<const LogicalType> types, idx_t capacity_p) {
 	auto initialize = std::vector<bool>(types.size(), true);
 	Initialize(allocator, types, initialize, capacity_p);
-}
-
-void DataChunk::Initialize(ClientContext &context, std::span<const LogicalType> types, const std::vector<bool> &initialize,
-                           idx_t capacity_p) {
-	Initialize(Allocator::Get(context), types, initialize, capacity_p);
 }
 
 void DataChunk::Initialize(Allocator &allocator, std::span<const LogicalType> types, const std::vector<bool> &initialize,
@@ -428,44 +415,14 @@ void DataChunk::Hash(Vector &result) {
 	}
 }
 
-void DataChunk::Verify(ClientContext &context) {
-	Verify(DatabaseInstance::GetDatabase(context));
-}
-
-void DataChunk::Verify(std::shared_ptr<DatabaseInstance> &db) {
-	if (db) {
-		Verify(*db);
-	} else {
-		Verify();
-	}
-}
-
-void DataChunk::Verify(optional_ptr<ClientContext> context) {
-	if (context) {
-		Verify(*context);
-	} else {
-		Verify();
-	}
-}
-
-void DataChunk::Verify(DatabaseInstance &database_instance) {
-	VerifyInternal(DebugVerificationMode::DEFAULT, database_instance);
-}
-
 void DataChunk::Verify() {
-	VerifyInternal(DebugVerificationMode::DEFAULT, nullptr);
+	Verify(StorageCompatibility::SereneDBLatest());
 }
 
-void DataChunk::VerifyInternal(DebugVerificationMode mode, optional_ptr<DatabaseInstance> db) {
+void DataChunk::Verify(const StorageCompatibility &compatibility) {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();
-	if (mode == DebugVerificationMode::DEFAULT) {
-		mode = DBConfigOptions::global_verification_mode;
-	}
-	if (mode == DebugVerificationMode::NONE) {
-		return;
-	}
-	if (mode == DebugVerificationMode::VERIFY_VECTORS) {
+	if (Verifies(DebugVerificationMode::VERIFY_VECTORS)) {
 		// verify all vectors have the same size as the chunk
 		for (idx_t i = 0; i < ColumnCount(); i++) {
 			if (data[i].size() != size()) {
@@ -479,7 +436,7 @@ void DataChunk::VerifyInternal(DebugVerificationMode mode, optional_ptr<Database
 			data[i].Verify();
 		}
 	}
-	if (mode == DebugVerificationMode::VERIFY_SERIALIZATION) {
+	if (Verifies(DebugVerificationMode::VERIFY_SERIALIZATION)) {
 		if (!ColumnCount()) {
 			// don't try to round-trip dummy data chunks with no data
 			// e.g., these exist in queries like 'SELECT distinct(col0, col1) FROM tbl', where we have groups, but no
@@ -498,14 +455,7 @@ void DataChunk::VerifyInternal(DebugVerificationMode mode, optional_ptr<Database
 		// ensure that all valid in-memory states can be verified.
 
 		SerializationOptions options;
-		options.storage_compatibility = StorageCompatibility::SereneDBLatest();
-
-		if (db) {
-			DBConfig &config = DBConfig::GetConfig(*db);
-			if (config.options.storage_compatibility.manually_set) {
-				options.storage_compatibility = config.options.storage_compatibility;
-			}
-		}
+		options.storage_compatibility = compatibility;
 
 		BinarySerializer serializer(mem_stream, options);
 

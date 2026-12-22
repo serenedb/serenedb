@@ -365,7 +365,7 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(ClientContext &context_p, const R
 
 	minimum_reservation = MinimumReservation();
 	temporary_memory_state->SetMinimumReservation(minimum_reservation);
-	temporary_memory_state->SetRemainingSizeAndUpdateReservation(context, minimum_reservation);
+	temporary_memory_state->SetRemainingSizeAndUpdateReservation(minimum_reservation);
 }
 
 idx_t RadixHTGlobalSinkState::MinimumReservation() const {
@@ -676,7 +676,7 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext &context, Glo
 	gstate.config.Reset();
 	gstate.minimum_reservation = gstate.MinimumReservation();
 	gstate.temporary_memory_state->SetMinimumReservation(gstate.minimum_reservation);
-	gstate.temporary_memory_state->SetRemainingSizeAndUpdateReservation(context, gstate.minimum_reservation);
+	gstate.temporary_memory_state->SetRemainingSizeAndUpdateReservation(gstate.minimum_reservation);
 	gstate.finalized = false;
 	gstate.external = false;
 	gstate.active_threads = 0;
@@ -987,14 +987,14 @@ bool ShouldExportStates(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &l
 	return arena_size >= gstate.GetThreadLimit() / RadixHTConfig::AGGREGATE_STATE_SPILL_DIVISOR;
 }
 
-void GrowReservation(ClientContext &context, RadixHTGlobalSinkState &gstate, const idx_t aggregate_allocator_size,
-                     const idx_t thread_size) ABSL_EXCLUSIVE_LOCKS_REQUIRED(gstate.lock) {
+void GrowReservation(RadixHTGlobalSinkState &gstate, const idx_t aggregate_allocator_size, const idx_t thread_size)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(gstate.lock) {
 	auto &temporary_memory_state = *gstate.temporary_memory_state;
 	temporary_memory_state.SetMinimumReservation(aggregate_allocator_size * gstate.number_of_threads +
 	                                             gstate.minimum_reservation);
 	auto remaining_size =
 	    MaxValue<idx_t>(gstate.number_of_threads * thread_size, temporary_memory_state.GetRemainingSize());
-	temporary_memory_state.SetRemainingSizeAndUpdateReservation(context, 2 * remaining_size);
+	temporary_memory_state.SetRemainingSizeAndUpdateReservation(2 * remaining_size);
 }
 
 static void FoldGenerations(ClientContext &context, RadixHTLocalSinkState &lstate, PartitionedTupleData &target) {
@@ -1025,7 +1025,7 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 			const absl::MutexLock guard {gstate.lock};
 			if (total_size > gstate.GetThreadLimit()) {
 				// Out-of-core would be triggered below, update minimum reservation and try to increase the reservation
-				GrowReservation(context, gstate, aggregate_allocator_size, total_size);
+				GrowReservation(gstate, aggregate_allocator_size, total_size);
 			}
 		}
 	}
@@ -1150,7 +1150,7 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 		const absl::MutexLock guard {gstate.lock};
 		if (StatePressureExceeded(gstate, ht)) {
 			const auto aggregate_allocator_size = ht.GetAggregateAllocator()->AllocationSize();
-			GrowReservation(context.client, gstate, aggregate_allocator_size,
+			GrowReservation(gstate, aggregate_allocator_size,
 			                RadixHTConfig::AGGREGATE_STATE_PRESSURE_DIVISOR * aggregate_allocator_size);
 		}
 	}
@@ -1420,8 +1420,8 @@ idx_t RadixPartitionedHashTable::MaxThreads(GlobalSinkState &sink_p) const {
 	}
 	const auto max_threads =
 	    filled <= 1 ? idx_t(1) : MinValue<idx_t>(TaskScheduler::QueryThreads(sink.context), sink.partitions.size());
-	sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(
-	    sink.context, sink.stored_allocators_size + max_threads * sink.max_partition_size);
+	sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(sink.stored_allocators_size +
+	                                                                  max_threads * sink.max_partition_size);
 
 	// we cannot spill aggregate state memory
 	const auto usable_memory = sink.temporary_memory_state->GetReservation() > sink.stored_allocators_size

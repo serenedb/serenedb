@@ -28,7 +28,7 @@
 #include <iresearch/common/open_file_info.hpp>
 #include <iresearch/common/path.hpp>
 #include <iresearch/common/types/value.hpp>
-#include <iresearch/main/database_file_opener.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iterator>
 #include <utility>
 #include <vector>
@@ -146,7 +146,7 @@ std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
                                               const std::string& path,
                                               bool missing_ok) {
   duckdb::OpenFileInfo file{path};
-  if (duckdb::DatabaseFileSystem::IsRemote(path)) {
+  if (duckdb::ExternalFileCache::IsRemote(path)) {
     file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
     file.extended_info->options.emplace("force_full_download",
                                         duckdb::Value::BOOLEAN(true));

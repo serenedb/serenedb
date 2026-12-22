@@ -352,8 +352,6 @@ BindResult ExpressionBinder::TryBindLambdaOrJson(FunctionExpression &function, i
 }
 
 CatalogEntryLookup ExpressionBinder::BindFunction(FunctionExpression &function) {
-	QueryErrorContext error_context(function.GetQueryLocation());
-
 	ColumnQualifier qualifier(binder);
 	auto found = qualifier.QualifyFunction(function);
 	if (found.entry) {
@@ -362,12 +360,11 @@ CatalogEntryLookup ExpressionBinder::BindFunction(FunctionExpression &function) 
 	// scalar lookup missed - fall back to table function / table macro so the
 	// outer switch can route to the unnest rewrite (PG-compat SRF in SELECT)
 	// or surface the canonical procedure error.
-	EntryLookupInfo table_function_lookup(CatalogType::TABLE_FUNCTION_ENTRY, function.GetQualifiedName(),
-	                                      error_context);
+	EntryLookupInfo table_function_lookup(CatalogType::TABLE_FUNCTION_ENTRY, function.GetQualifiedName(), function);
 	found.entry = GetCatalogEntry(AclMode::NoRights, table_function_lookup, OnEntryNotFound::RETURN_NULL);
 	if (!found.entry) {
 		// not a table function - rebind to throw a real catalog-missing error
-		EntryLookupInfo function_lookup(CatalogType::SCALAR_FUNCTION_ENTRY, function.GetQualifiedName(), error_context);
+		EntryLookupInfo function_lookup(CatalogType::SCALAR_FUNCTION_ENTRY, function.GetQualifiedName(), function);
 		found.entry = GetCatalogEntry(AclMode::NoRights, function_lookup, OnEntryNotFound::THROW_EXCEPTION);
 	}
 	return found;
@@ -450,8 +447,7 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 	std::reference_wrapper<CatalogEntry> func = *found.entry;
 	if (found.shadowed &&
 	    PrefersShadowedRoutine(function,
-	                           EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, function.GetQualifiedName(),
-	                                           QueryErrorContext(function.GetQueryLocation())),
+	                           EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, function.GetQualifiedName(), function),
 	                           func.get(), *found.shadowed, depth)) {
 		func = *found.shadowed;
 	}
@@ -469,8 +465,7 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 	if (func.get().type == CatalogType::SCALAR_FUNCTION_ENTRY && depth == 0 && select_binder &&
 	    select_binder->unnest_level == 0 && select_binder->function_arg_level == 0 &&
 	    IsSelectListSetReturningFunction(function.FunctionName())) {
-		QueryErrorContext error_context(function.GetQueryLocation());
-		EntryLookupInfo tbl_lookup(CatalogType::TABLE_FUNCTION_ENTRY, function.GetQualifiedName(), error_context);
+		EntryLookupInfo tbl_lookup(CatalogType::TABLE_FUNCTION_ENTRY, function.GetQualifiedName(), function);
 		auto tbl_func = GetCatalogEntry(AclMode::NoRights, tbl_lookup, OnEntryNotFound::RETURN_NULL);
 		if (tbl_func && tbl_func->type == CatalogType::TABLE_FUNCTION_ENTRY) {
 			func = *tbl_func;

@@ -19,10 +19,9 @@
 namespace duckdb {
 class BlockMemory;
 class Allocator;
-class AsyncTask;
 class BufferPool;
+class ClientContext;
 class TemporaryMemoryManager;
-class AttachedDatabase;
 class BlockManager;
 class DatabaseInstance;
 
@@ -69,12 +68,6 @@ public:
 	//! Pin a block handle.
 	virtual BufferHandle Pin(std::shared_ptr<BlockHandle> &handle) = 0;
 	virtual BufferHandle Pin(const QueryContext &context, std::shared_ptr<BlockHandle> &handle) = 0;
-	//! Pre-fetch a series of blocks.
-	//! Using this function is a performance suggestion.
-	virtual void Prefetch(QueryContext context, std::vector<std::shared_ptr<BlockHandle>> &handles) = 0;
-	//! Creates one async task per contiguous run of blocks needing load
-	virtual std::vector<std::unique_ptr<AsyncTask>> CreatePrefetchTasks(QueryContext context,
-	                                                          std::vector<std::shared_ptr<BlockHandle>> &handles);
 	//! Unpin a pin of block memory.
 	virtual void Unpin(BlockMemory &memory) = 0;
 	//! Registers an unloaded external file cache block of [block_size] bytes, without a header. A block that keeps a
@@ -124,6 +117,10 @@ public:
 	virtual void SetMemoryLimit(idx_t limit = (idx_t)-1);
 	//! Set a new swap limit.
 	virtual void SetSwapLimit(optional_idx limit = optional_idx());
+	//! Set whether evicted blocks of remote files keep a copy in the temporary directory.
+	virtual void SetKeepsCopies(bool keeps) = 0;
+	//! Set the bytes these copies may take: by default (INVALID_INDEX) all of the temporary directory.
+	virtual void SetCopyLimit(idx_t limit) = 0;
 
 	//! Get the block manager used for in-memory data
 	virtual BlockManager &GetTemporaryBlockManager() = 0;
@@ -142,10 +139,6 @@ public:
 	                                                      FileBufferType type = FileBufferType::MANAGED_BUFFER);
 	//! Get the buffer pool.
 	virtual BufferPool &GetBufferPool() const;
-	//! Get the const database.
-	virtual const DatabaseInstance &GetDatabase() const = 0;
-	//! Get the database.
-	virtual DatabaseInstance &GetDatabase() = 0;
 	//! Get the manager assigning reservations for temporary memory, e.g., for query intermediates.
 	virtual TemporaryMemoryManager &GetTemporaryMemoryManager();
 

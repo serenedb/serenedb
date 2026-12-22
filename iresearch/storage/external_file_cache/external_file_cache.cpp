@@ -3,6 +3,8 @@
 #include "iresearch/common/enums/destroy_buffer_upon.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
+#include "iresearch/common/memory_file_system.hpp"
+#include "iresearch/common/path.hpp"
 #include "iresearch/parallel/task.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
@@ -619,6 +621,10 @@ ExternalFileCache::ExternalFileCache(BufferManager &buffer_manager_p, TaskSchedu
 
 ExternalFileCache::~ExternalFileCache() {
 	StopFetching();
+}
+
+bool ExternalFileCache::IsRemote(std::string_view path) {
+	return !path.starts_with(MemoryFileSystem::PREFIX) && Path::IsRemote(path);
 }
 
 FilePin ExternalFileCache::AllocateUncached(BufferManager &buffer_manager, idx_t size) {

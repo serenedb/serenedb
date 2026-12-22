@@ -675,7 +675,7 @@ TEST(MergeMemoryTest, GrowthAsksTheStatementForMore) {
   const auto state =
     duckdb::TemporaryMemoryManager::Get(context).Register(context);
   irs::MergeMemory memory;
-  memory.Attach(context, *state);
+  memory.Attach(*state);
   memory.Request(100);
   EXPECT_EQ(100, state->GetRemainingSize());
   EXPECT_TRUE(memory.Within(100));

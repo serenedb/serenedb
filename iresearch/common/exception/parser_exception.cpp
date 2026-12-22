@@ -1,7 +1,6 @@
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/query_location.hpp"
 #include <string>
-#include "iresearch/parser/query_error_context.hpp"
 
 namespace duckdb {
 

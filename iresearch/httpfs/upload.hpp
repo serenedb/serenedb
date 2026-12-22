@@ -35,6 +35,7 @@
 namespace duckdb {
 
 class BufferManager;
+class DatabaseInstance;
 
 }  // namespace duckdb
 namespace irs::httpfs {
@@ -76,7 +77,7 @@ class Upload {
   };
 
   Upload(std::shared_ptr<Store> store, std::string key,
-         duckdb::BufferManager& buffers, UploadConfig config);
+         duckdb::DatabaseInstance& db, UploadConfig config);
   ~Upload();
 
   Claim Write(duckdb::const_data_ptr_t data, uint64_t size, uint64_t location,
@@ -172,6 +173,7 @@ class Upload {
   std::shared_ptr<Store> _store;
   const std::string _key;
   duckdb::BufferManager& _buffers;
+  duckdb::TaskScheduler& _scheduler;
   const UploadConfig _config;
 
   absl::Mutex _mutex;

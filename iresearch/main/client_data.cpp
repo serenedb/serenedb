@@ -11,12 +11,16 @@
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_context_file_opener.hpp"
+#include "iresearch/main/connection_manager.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
+#include "iresearch/storage/temporary_memory_manager.hpp"
 
 namespace duckdb {
 
@@ -100,9 +104,6 @@ public:
 	BufferHandle Pin(const QueryContext &context, std::shared_ptr<BlockHandle> &handle) override {
 		return buffer_manager.Pin(context, handle);
 	}
-	void Prefetch(QueryContext context, std::vector<std::shared_ptr<BlockHandle>> &handles) override {
-		return buffer_manager.Prefetch(context, handles);
-	}
 	void Unpin(BlockMemory &memory) override {
 		return buffer_manager.Unpin(memory);
 	}
@@ -168,6 +169,12 @@ public:
 	void SetSwapLimit(optional_idx limit = optional_idx()) override {
 		return buffer_manager.SetSwapLimit(limit);
 	}
+	void SetKeepsCopies(bool keeps) override {
+		return buffer_manager.SetKeepsCopies(keeps);
+	}
+	void SetCopyLimit(idx_t limit) override {
+		return buffer_manager.SetCopyLimit(limit);
+	}
 
 	BlockManager &GetTemporaryBlockManager() override {
 		return buffer_manager.GetTemporaryBlockManager();
@@ -191,12 +198,6 @@ public:
 	}
 	BufferPool &GetBufferPool() const override {
 		return buffer_manager.GetBufferPool();
-	}
-	const DatabaseInstance &GetDatabase() const override {
-		return buffer_manager.GetDatabase();
-	}
-	DatabaseInstance &GetDatabase() override {
-		return buffer_manager.GetDatabase();
 	}
 	TemporaryMemoryManager &GetTemporaryMemoryManager() override {
 		return buffer_manager.GetTemporaryMemoryManager();
@@ -283,8 +284,61 @@ const ClientData &ClientData::Get(const ClientContext &context) {
 	return *context.client_data;
 }
 
+QueryContext::QueryContext(ClientContext &context) : context(&context) {
+	if (context.client_data) {
+		io = &context.client_data->profiler->GetQueryMetrics();
+	}
+}
+
 RandomEngine &RandomEngine::Get(ClientContext &context) {
 	return *ClientData::Get(context).random_engine;
+}
+
+FileSystem &FileSystem::GetFileSystem(ClientContext &context) {
+	return *ClientData::Get(context).client_file_system;
+}
+
+BufferManager &BufferManager::GetBufferManager(ClientContext &context) {
+	return *ClientData::Get(context).client_buffer_manager;
+}
+
+const BufferManager &BufferManager::GetBufferManager(const ClientContext &context) {
+	return *ClientData::Get(context).client_buffer_manager;
+}
+
+Allocator &BufferAllocator::Get(ClientContext &context) {
+	return BufferManager::GetBufferManager(context).GetBufferAllocator();
+}
+
+TemporaryMemoryManager &TemporaryMemoryManager::Get(ClientContext &context) {
+	return BufferManager::GetBufferManager(context).GetTemporaryMemoryManager();
+}
+
+std::unique_ptr<TemporaryMemoryState> TemporaryMemoryManager::Register(ClientContext &context) {
+	return Register(BufferManager::GetBufferManager(context), TaskScheduler::QueryThreads(context),
+	                ConnectionManager::Get(context).GetConnectionCount(),
+	                Settings::Get<DebugForceExternalSetting>(context));
+}
+
+TaskExecutor::TaskExecutor(ClientContext &context, TaskSchedulerType type)
+    : scheduler(TaskScheduler::GetScheduler(context)),
+      type(type == TaskSchedulerType::ASYNC ? TaskScheduler::QueryAsyncPool(context) : type),
+      token(scheduler.CreateProducer(context.GetSchedulerAccount())), context(context) {
+}
+
+idx_t TaskScheduler::QueryThreads(ClientContext &context) {
+	const auto pool = GetScheduler(context).NumberOfThreads();
+	const auto &cap = ClientConfig::GetConfig(context).threads;
+	return cap.IsValid() ? MinValue<idx_t>(pool, cap.GetIndex()) : pool;
+}
+
+idx_t TaskScheduler::QueryAsyncThreads(ClientContext &context) {
+	const auto async_threads = Settings::Get<AsyncThreadsSetting>(context);
+	return async_threads < 0 ? GetScheduler(context).NumberOfAsyncThreads() : NumericCast<idx_t>(async_threads);
+}
+
+TaskSchedulerType TaskScheduler::QueryAsyncPool(ClientContext &context) {
+	return QueryAsyncThreads(context) == 0 ? TaskSchedulerType::REGULAR : TaskSchedulerType::ASYNC;
 }
 
 } // namespace duckdb

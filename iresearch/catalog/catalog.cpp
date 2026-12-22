@@ -1262,7 +1262,7 @@ CatalogEntryLookup Catalog::TryLookupEntry(CatalogEntryRetriever &retriever, con
 		if (!schema_name.empty()) {
 			auto relation_name = absl::StrCat(schema_name, ".", lookup_info.GetEntryName());
 			auto except =
-			    CatalogException(lookup_info.GetErrorContext(),
+			    CatalogException(lookup_info,
 			                     "%s with name \"%s\" does not exist because schema \"%s\" does not exist.",
 			                     CatalogTypeToString(lookup_info.GetCatalogType()), relation_name, schema_name);
 			return {nullptr, nullptr, ErrorData(except)};
@@ -1287,7 +1287,6 @@ CatalogEntryLookup Catalog::TryLookupDefaultTable(CatalogEntryRetriever &retriev
 
 	if (catalog_by_name && catalog_by_name->HasDefaultTable()) {
 		auto transaction = catalog_by_name->GetCatalogTransaction(retriever.GetContext());
-		QueryErrorContext context;
 
 		auto table_schema = catalog_by_name->GetDefaultTableSchema();
 		auto table_name = catalog_by_name->GetDefaultTable();
@@ -1300,7 +1299,8 @@ CatalogEntryLookup Catalog::TryLookupDefaultTable(CatalogEntryRetriever &retriev
 		}
 
 		EntryLookupInfo info(CatalogType::TABLE_ENTRY,
-		                     QualifiedName(catalog_by_name->GetName(), table_schema, table_name), at_clause, context);
+		                     QualifiedName(catalog_by_name->GetName(), table_schema, table_name), at_clause,
+		                     QueryLocation());
 		auto result = catalog_by_name->TryLookupEntryInternal(transaction, info);
 		if (RestrictToRole(retriever, result) != SchemaAccess::USABLE) {
 			return {nullptr, nullptr, ErrorData(), result.hidden};
@@ -1388,10 +1388,10 @@ CatalogEntry &Catalog::GetEntry(NoCheckTag, ClientContext &context, CatalogType 
 
 optional_ptr<CatalogEntry> Catalog::GetEntry(NoCheckTag, ClientContext &context, CatalogType catalog_type,
                                              const Identifier &schema, const Identifier &name,
-                                             OnEntryNotFound if_not_found, QueryErrorContext error_context) {
+                                             OnEntryNotFound if_not_found, QueryLocation error_location) {
 	CatalogEntryRetriever retriever(NoCheck, context);
 	return GetEntryInCatalog(
-	    retriever, EntryLookupInfo(catalog_type, QualifiedName(GetName(), schema, name), error_context), if_not_found);
+	    retriever, EntryLookupInfo(catalog_type, QualifiedName(GetName(), schema, name), error_location), if_not_found);
 }
 
 CatalogEntry &Catalog::GetEntry(NoCheckTag, ClientContext &context, CatalogType catalog_type,
@@ -1400,12 +1400,12 @@ CatalogEntry &Catalog::GetEntry(NoCheckTag, ClientContext &context, CatalogType 
 }
 
 optional_ptr<CatalogEntry> Catalog::GetBuiltinEntry(ClientContext &context, CatalogType type, const Identifier &name,
-                                                    OnEntryNotFound if_not_found, QueryErrorContext error_context) {
+                                                    OnEntryNotFound if_not_found, QueryLocation error_location) {
 	auto &system = GetSystemCatalog(context);
 	CatalogEntryRetriever retriever(context);
 	return system.GetEntryInCatalog(
 	    retriever,
-	    EntryLookupInfo(type, QualifiedName(system.GetName(), *system.GetDefaultSchema(), name), error_context),
+	    EntryLookupInfo(type, QualifiedName(system.GetName(), *system.GetDefaultSchema(), name), error_location),
 	    if_not_found);
 }
 
@@ -1453,7 +1453,7 @@ CatalogEntryLookup Catalog::FindSchema(CatalogEntryRetriever &retriever, const E
 	}
 	// Catalog has not been found.
 	if (if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-		throw CatalogException(schema_lookup.GetErrorContext(), "Catalog with name %s does not exist!",
+		throw CatalogException(schema_lookup, "Catalog with name %s does not exist!",
 		                       catalog_name.GetIdentifierName());
 	}
 	return {nullptr, nullptr, ErrorData(), hidden};

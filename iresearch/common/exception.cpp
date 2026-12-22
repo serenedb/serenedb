@@ -5,10 +5,8 @@
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/exception/list.hpp"
-#include "iresearch/parser/tableref.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/planner/expression.hpp"
+#include "iresearch/common/exception/transaction_exception.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #ifdef DUCKDB_CRASH_ON_ASSERT
 #include "iresearch/common/printer.hpp"
@@ -173,22 +171,6 @@ ExceptionType Exception::StringToExceptionType(std::string_view type) {
 		}
 	}
 	return ExceptionType::INVALID;
-}
-
-irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(const Expression &expr) {
-	return InitializeExtraInfo(expr.GetQueryLocation());
-}
-
-irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(const ParsedExpression &expr) {
-	return InitializeExtraInfo(expr.GetQueryLocation());
-}
-
-irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(const QueryErrorContext &error_context) {
-	return InitializeExtraInfo(error_context.query_location);
-}
-
-irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(const TableRef &ref) {
-	return InitializeExtraInfo(ref.query_location);
 }
 
 irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(QueryLocation error_location) {
@@ -356,6 +338,27 @@ InvalidInputException::InvalidInputException(std::string_view msg) : Exception(E
 
 InvalidInputException::InvalidInputException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
     : Exception(extra_info, ExceptionType::INVALID_INPUT, msg) {
+}
+
+InvalidInputException InvalidInputException::InvalidUnicode(std::string_view input, std::string_view context) {
+	irs::utf8_utils::UnicodeInvalidReason reason;
+	size_t pos;
+	auto unicode = irs::utf8_utils::Analyze(input.data(), input.size(), &reason, &pos);
+	if (unicode != irs::utf8_utils::UnicodeType::Invalid) {
+		return InvalidInputException(
+		    absl::StrCat("Invalid unicode error thrown but no invalid unicode detected in ", context));
+	}
+	const auto base_message = [&]() -> std::string_view {
+		switch (reason) {
+		case irs::utf8_utils::UnicodeInvalidReason::ByteMismatch:
+			return "Invalid unicode (byte sequence mismatch)";
+		case irs::utf8_utils::UnicodeInvalidReason::InvalidUnicode:
+			return "Invalid unicode";
+		default:
+			return {};
+		}
+	}();
+	return InvalidInputException(absl::StrCat(base_message, " detected in ", context));
 }
 
 InvalidConfigurationException::InvalidConfigurationException(std::string_view msg)

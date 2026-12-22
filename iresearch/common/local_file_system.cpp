@@ -1,7 +1,6 @@
 #include "iresearch/common/local_file_system.hpp"
 
 #include "iresearch/common/checksum.hpp"
-#include "iresearch/common/enums/file_sync_mode.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/helper.hpp"
@@ -10,31 +9,24 @@
 #include "iresearch/common/path.hpp"
 #include "iresearch/common/process_util.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/thread.hpp"
 #include "iresearch/common/windows.hpp"
-#include "iresearch/function/scalar/string_common.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/logging/file_system_logger.hpp"
-#include "iresearch/logging/log_manager.hpp"
-#include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/utils/posix.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_split.h>
-#include <absl/strings/strip.h>
 
 #include <algorithm>
+#include <chrono>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <span>
 #include <sys/stat.h>
+#include <thread>
 #include <type_traits>
 
 #ifndef _WIN32
@@ -228,39 +220,23 @@ bool LocalFileSystem::IsPipe(const std::string &filename, optional_ptr<FileOpene
 #define O_DIRECT 0
 #endif
 
-static idx_t GetLocalFileSystemDelay(optional_ptr<DatabaseInstance> db) {
-	if (!db) {
-		return 0;
-	}
-	return Settings::Get<DebugLocalFileSystemDelayMsSetting>(*db);
-}
-
-static void ApplyLocalFileSystemDelay(optional_ptr<DatabaseInstance> db) {
-	auto delay_ms = GetLocalFileSystemDelay(db);
+void LocalFileSystem::ApplyDebugDelay() const {
+	const auto delay_ms = debug_delay_ms.load(std::memory_order_relaxed);
 	if (delay_ms > 0) {
-		ThreadUtil::SleepMs(delay_ms);
+		std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
 	}
-}
-
-static void ApplyLocalFileSystemDelay(optional_ptr<FileOpener> opener) {
-	ApplyLocalFileSystemDelay(FileOpener::TryGetDatabase(opener));
-}
-
-static FileSyncMode SyncMode(optional_ptr<DatabaseInstance> db) {
-	return db ? Settings::Get<FsyncModeSetting>(*db) : FileSyncMode::STANDARD;
 }
 
 struct UnixFileHandle : public FileHandle {
 public:
-	UnixFileHandle(FileSystem &file_system, std::string path, int fd, FileOpenFlags flags, optional_ptr<DatabaseInstance> db)
-	    : FileHandle(file_system, std::move(path), std::move(flags)), fd(fd), db(db) {
+	UnixFileHandle(FileSystem &file_system, std::string path, int fd, FileOpenFlags flags)
+	    : FileHandle(file_system, std::move(path), std::move(flags)), fd(fd) {
 	}
 	~UnixFileHandle() override {
 		UnixFileHandle::Close();
 	}
 
 	int fd;
-	optional_ptr<DatabaseInstance> db;
 
 	// Kept for logging purposes
 	idx_t current_pos = 0;
@@ -490,7 +466,7 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(const std::string &path_p,
 	}
 
 	// Open the file
-	ApplyLocalFileSystemDelay(opener);
+	ApplyDebugDelay();
 	int fd = open(path.c_str(), open_flags, filesec);
 
 	if (fd == -1) {
@@ -519,7 +495,7 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(const std::string &path_p,
 
 	TryAcquireFileLock(*this, fd, path, flags);
 
-	auto file_handle = std::make_unique<UnixFileHandle>(*this, path, fd, flags, FileOpener::TryGetDatabase(opener));
+	auto file_handle = std::make_unique<UnixFileHandle>(*this, path, fd, flags);
 	if (flags.OverwriteExistingFile() && StatsInternal(fd, path).file_type == FileType::FILE_TYPE_REGULAR) {
 		Truncate(*file_handle, 0);
 	}
@@ -552,7 +528,7 @@ idx_t LocalFileSystem::GetFilePointer(FileHandle &handle) {
 bool LocalFileSystem::TryReadWithoutWaiting(FileHandle &handle, void *buffer, idx_t nr_bytes, idx_t location) {
 #if defined(__linux__) && defined(RWF_NOWAIT)
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	if (GetLocalFileSystemDelay(unix_handle.db) > 0) {
+	if (debug_delay_ms.load(std::memory_order_relaxed) > 0) {
 		return false;
 	}
 	const auto bytes_to_read = nr_bytes;
@@ -578,7 +554,7 @@ bool LocalFileSystem::TryReadWithoutWaiting(FileHandle &handle, void *buffer, id
 void LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
 	auto bytes_to_read = nr_bytes;
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay(unix_handle.db);
+	ApplyDebugDelay();
 	int fd = unix_handle.fd;
 	auto read_buffer = char_ptr_cast(buffer);
 	while (nr_bytes > 0) {
@@ -603,7 +579,7 @@ void LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, i
 
 void LocalFileSystem::ReadScattered(FileHandle &handle, std::span<const FileReadTarget> targets, idx_t location) {
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay(unix_handle.db);
+	ApplyDebugDelay();
 	iovec vectors[IOV_MAX];
 	for (idx_t next = 0; next < targets.size();) {
 		if (!targets[next].data || targets[next].size == 0) {
@@ -644,7 +620,7 @@ void LocalFileSystem::ReadScattered(FileHandle &handle, std::span<const FileRead
 
 int64_t LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes) {
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay(unix_handle.db);
+	ApplyDebugDelay();
 	int fd = unix_handle.fd;
 	int64_t bytes_read = read(fd, buffer, UnsafeNumericCast<size_t>(nr_bytes));
 	if (bytes_read == -1) {
@@ -660,7 +636,7 @@ int64_t LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes
 
 void LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay(unix_handle.db);
+	ApplyDebugDelay();
 	int fd = unix_handle.fd;
 	auto write_buffer = char_ptr_cast(buffer);
 
@@ -689,7 +665,7 @@ void LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes, 
 
 int64_t LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes) {
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay(unix_handle.db);
+	ApplyDebugDelay();
 	int fd = unix_handle.fd;
 
 	auto bytes_to_write = nr_bytes;
@@ -791,7 +767,7 @@ void LocalFileSystem::Truncate(FileHandle &handle, int64_t new_size) {
 
 FileExistence LocalFileSystem::TryDirectoryExists(const std::string &directory, optional_ptr<FileOpener> opener,
                                                   optional_ptr<ErrorData> error) {
-	ApplyLocalFileSystemDelay(opener);
+	ApplyDebugDelay();
 
 	if (directory.empty()) {
 		return FileExistence::MISSING;
@@ -820,7 +796,7 @@ bool LocalFileSystem::CreateDirectoryExtended(const std::string &directory, cons
 	if (options.mode != CreateDirectoryMode::SINGLE) {
 		throw InternalException("Unknown CreateDirectoryMode");
 	}
-	ApplyLocalFileSystemDelay(opener);
+	ApplyDebugDelay();
 	auto normalized_dir = ExpandPath(directory, opener);
 	if (mkdir(normalized_dir.c_str(), options.owner_only ? 0700 : 0755) == 0) {
 		if (options.sync) {
@@ -1001,12 +977,11 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 }
 
 void LocalFileSystem::FileSync(FileHandle &handle) {
-	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	auto fsync_mode = SyncMode(unix_handle.db);
+	const auto fsync_mode = sync_mode.load(std::memory_order_relaxed);
 	if (fsync_mode == FileSyncMode::NONE) {
 		return;
 	}
-	int fd = unix_handle.fd;
+	int fd = handle.Cast<UnixFileHandle>().fd;
 
 #ifdef F_FULLFSYNC
 	// On macOS and iOS, fsync() doesn't guarantee durability past power failures. fcntl(F_FULLFSYNC) is required for
@@ -1031,17 +1006,16 @@ void LocalFileSystem::FileSync(FileHandle &handle) {
 
 void LocalFileSystem::HintWriteback(FileHandle &handle, idx_t location, idx_t nr_bytes) {
 #ifdef __linux__
-	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	if (SyncMode(unix_handle.db) == FileSyncMode::NONE) {
+	if (sync_mode.load(std::memory_order_relaxed) == FileSyncMode::NONE) {
 		return;
 	}
-	::sync_file_range(unix_handle.fd, NumericCast<off64_t>(location), NumericCast<off64_t>(nr_bytes),
+	::sync_file_range(handle.Cast<UnixFileHandle>().fd, NumericCast<off64_t>(location), NumericCast<off64_t>(nr_bytes),
 	                  SYNC_FILE_RANGE_WRITE);
 #endif
 }
 
 void LocalFileSystem::SyncDirectory(const std::string &directory, optional_ptr<FileOpener> opener) {
-	if (SyncMode(FileOpener::TryGetDatabase(opener)) == FileSyncMode::NONE) {
+	if (sync_mode.load(std::memory_order_relaxed) == FileSyncMode::NONE) {
 		return;
 	}
 	auto path = ExpandPath(directory, opener);
@@ -1525,9 +1499,8 @@ static FileMetadata StatsFromDirInfo(const FILE_ID_BOTH_DIR_INFO &entry) {
 
 struct WindowsFileHandle : public FileHandle {
 public:
-	WindowsFileHandle(FileSystem &file_system, std::string path, HANDLE fd, FileOpenFlags flags,
-	                  optional_ptr<DatabaseInstance> db)
-	    : FileHandle(file_system, path, flags), position(0), fd(fd), db(db) {
+	WindowsFileHandle(FileSystem &file_system, std::string path, HANDLE fd, FileOpenFlags flags)
+	    : FileHandle(file_system, path, flags), position(0), fd(fd) {
 	}
 	~WindowsFileHandle() override {
 		Close();
@@ -1535,7 +1508,6 @@ public:
 
 	idx_t position;
 	HANDLE fd;
-	optional_ptr<DatabaseInstance> db;
 
 public:
 	void Close() override {
@@ -1686,7 +1658,7 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(const std::string &path_p,
 		auto abs_path = WindowsUtil::UnicodeToUTF8(unicode_path.c_str());
 		throw IOException("Cannot open file \"%s\": %s%s", abs_path, error, extended_error);
 	}
-	auto handle = std::make_unique<WindowsFileHandle>(*this, path.c_str(), hFile, flags, FileOpener::TryGetDatabase(opener));
+	auto handle = std::make_unique<WindowsFileHandle>(*this, path.c_str(), hFile, flags);
 	if (flags.OpenForAppending()) {
 		auto file_size = GetFileSize(*handle);
 		SetFilePointer(*handle, file_size);
@@ -2035,12 +2007,10 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 }
 
 void LocalFileSystem::FileSync(FileHandle &handle) {
-	auto &windows_handle = handle.Cast<WindowsFileHandle>();
-	auto fsync_mode = windows_handle.db ? Settings::Get<FsyncModeSetting>(*windows_handle.db) : FileSyncMode::STANDARD;
-	if (fsync_mode == FileSyncMode::NONE) {
+	if (sync_mode.load(std::memory_order_relaxed) == FileSyncMode::NONE) {
 		return;
 	}
-	HANDLE hFile = windows_handle.fd;
+	HANDLE hFile = handle.Cast<WindowsFileHandle>().fd;
 	if (FlushFileBuffers(hFile) == 0) {
 		throw IOException("Could not flush file handle to disk!");
 	}
@@ -2549,12 +2519,7 @@ idx_t LocalFileSystem::SeekPosition(FileHandle &handle) {
 	return GetFilePointer(handle);
 }
 
-static bool IsCrawl(const std::string &glob) {
-	// glob must match exactly
-	return glob == "**";
-}
-
-static bool IsSymbolicLink(const std::string &path) {
+bool LocalFileSystem::IsSymbolicLink(const std::string &path) {
 #ifndef _WIN32
 	struct stat status;
 	return (lstat(path.c_str(), &status) != -1 && S_ISLNK(status.st_mode));
@@ -2580,271 +2545,6 @@ std::optional<FileType> LocalFileSystem::DescribeFile(OpenFileInfo &file, option
 		FillFileOptions(*file_metadata, *file.extended_info);
 	}
 	return file_metadata->file_type;
-}
-
-std::vector<OpenFileInfo> LocalFileSystem::FetchFileWithoutGlob(const std::string &path, optional_ptr<FileOpener> opener,
-                                                           bool absolute_path) {
-	std::vector<OpenFileInfo> result;
-	const auto add = [&](std::string candidate) {
-		OpenFileInfo file(std::move(candidate));
-		const auto type = DescribeFile(file, opener);
-		if (type != FileType::FILE_TYPE_REGULAR && type != FileType::FILE_TYPE_FIFO &&
-		    type != FileType::FILE_TYPE_CHARDEV) {
-			return false;
-		}
-		result.push_back(std::move(file));
-		return true;
-	};
-	if (!add(path) && !absolute_path) {
-		Value value;
-		if (opener && opener->TryGetCurrentSetting("file_search_path", value)) {
-			auto search_paths_str = value.ToString();
-			std::vector<std::string_view> search_paths = absl::StrSplit(search_paths_str, ',');
-			if (search_paths.back().empty()) {
-				search_paths.pop_back();
-			}
-			for (auto search_path : search_paths) {
-				add(JoinPath(search_path, path));
-			}
-		}
-	}
-	return result;
-}
-
-struct PathSplit {
-	PathSplit(LocalFileSystem &fs, std::string path_p) : path(std::move(path_p)), has_glob(fs.HasGlob(path)) {
-	}
-
-	std::string path;
-	bool has_glob;
-};
-
-static bool HasMultipleCrawl(const std::vector<PathSplit> &splits) {
-	idx_t crawl_count = 0;
-	for (auto &split : splits) {
-		if (split.path == "**") {
-			crawl_count++;
-		}
-	}
-	return crawl_count > 1;
-}
-
-struct ExpandDirectory {
-	ExpandDirectory(std::string path_p, idx_t split_index, bool is_empty = false)
-	    : path(std::move(path_p)), split_index(split_index), is_empty(is_empty) {
-	}
-
-	std::string path;
-	idx_t split_index;
-	bool is_empty = false;
-
-	bool operator<(const ExpandDirectory &other) const {
-		return path > other.path;
-	}
-};
-
-static void CrawlDirectoryLevel(FileSystem &fs, const std::string &path, optional_ptr<std::vector<OpenFileInfo>> files,
-                                std::priority_queue<ExpandDirectory> &directories, idx_t split_index) {
-	fs.ListFiles(path, [&](OpenFileInfo &info) {
-		info.path = fs.JoinPath(path, info.path);
-		if (IsSymbolicLink(info.path)) {
-			return;
-		}
-		bool is_directory = FileSystem::IsDirectory(info);
-		if (is_directory) {
-			directories.emplace(std::move(info.path), split_index);
-		} else if (files) {
-			files->push_back(std::move(info));
-		}
-	});
-}
-
-static void GlobFilesInternal(FileSystem &fs, const std::string &path, const std::string &glob, bool match_directory,
-                              std::vector<OpenFileInfo> &result) {
-	fs.ListFiles(path, [&](OpenFileInfo &info) {
-		bool is_directory = FileSystem::IsDirectory(info);
-		if (is_directory != match_directory) {
-			return;
-		}
-		if (Glob(info.path.c_str(), info.path.size(), glob.c_str(), glob.size())) {
-			info.path = fs.JoinPath(path, info.path);
-			result.push_back(std::move(info));
-		}
-	});
-}
-
-struct LocalGlobResult : public LazyMultiFileList {
-public:
-	LocalGlobResult(LocalFileSystem &fs, const std::string &path, FileGlobOptions options, optional_ptr<FileOpener> opener);
-
-protected:
-	bool ExpandNextPath() const override;
-
-private:
-	LocalFileSystem &fs;
-	std::string path;
-	optional_ptr<FileOpener> opener;
-	std::vector<PathSplit> splits;
-	bool absolute_path = false;
-	mutable std::priority_queue<ExpandDirectory> expand_directories;
-	mutable bool finished = false;
-};
-
-LocalGlobResult::LocalGlobResult(LocalFileSystem &fs, const std::string &path_p, FileGlobOptions options_p,
-                                 optional_ptr<FileOpener> opener)
-    : LazyMultiFileList(FileOpener::TryGetClientContext(opener)), fs(fs), path(fs.ExpandPath(path_p, opener)),
-      opener(opener) {
-	if (path.empty()) {
-		finished = true;
-		return;
-	}
-	// Split path into base (= scheme+authority+anchor) + individual segments.
-	auto parsed = Path::FromString(path);
-	std::string base = parsed.GetBase();
-	if (!base.empty()) {
-		splits.emplace_back(fs, base);
-	}
-	for (auto &seg : parsed.GetPathSegments()) {
-		splits.emplace_back(fs, seg);
-	}
-	absolute_path = parsed.IsAbsolute();
-	// Preserve trailing separator semantics: glob("dir/*/") matches directories,
-	// not files. Add empty trailing split to enforce this and make preceding splits
-	// non-final.
-	if (parsed.HasTrailingSeparator()) {
-		splits.emplace_back(fs, std::string());
-	}
-	if (!splits.empty() && splits[0].path == "~") {
-		// starts with home directory
-		auto home_directory = fs.GetHomeDirectory(opener);
-		if (!home_directory.empty()) {
-			absolute_path = true;
-			splits[0].path = home_directory;
-			D_ASSERT(path[0] == '~');
-			if (!fs.HasGlob(path)) {
-				expanded_files = fs.FetchFileWithoutGlob(absl::StrCat(home_directory, std::string_view(path).substr(1)),
-				                                         opener, absolute_path);
-				finished = true;
-				return;
-			}
-		}
-	}
-	// Check if the path has a glob at all
-	if (!fs.HasGlob(path)) {
-		// no glob: return only the file (if it exists or is a pipe)
-		expanded_files = fs.FetchFileWithoutGlob(path, opener, absolute_path);
-		finished = true;
-		return;
-	}
-	if (absolute_path) {
-		// for absolute paths, we don't start by scanning the current directory
-		// FIXME: we don't support /[GLOB]/.. - i.e. globs in the first level of an absolute path
-		if (splits.size() > 1) {
-			expand_directories.emplace(splits[0].path, 1);
-		}
-	} else {
-		// If file_search_path is set, use those paths as the first glob elements
-		Value value;
-		if (opener && opener->TryGetCurrentSetting("file_search_path", value)) {
-			const auto search_paths = value.ToString();
-			if (!search_paths.empty()) {
-				for (const auto search_path : absl::StrSplit(absl::StripSuffix(search_paths, ","), ',')) {
-					expand_directories.emplace(std::string {search_path}, 0);
-				}
-			}
-		}
-		if (expand_directories.empty()) {
-			expand_directories.emplace(".", 0, true);
-		}
-	}
-
-	if (HasMultipleCrawl(splits)) {
-		throw IOException("Cannot use multiple \'**\' in one path");
-	}
-}
-
-bool LocalGlobResult::ExpandNextPath() const {
-	if (finished) {
-		return false;
-	}
-	if (expand_directories.empty()) {
-		if (expanded_files.empty()) {
-			// no result found that matches the glob
-			// last ditch effort: search the path as a string literal
-			expanded_files = fs.FetchFileWithoutGlob(path, opener, absolute_path);
-		}
-		finished = true;
-		return false;
-	}
-
-	auto next_dir = expand_directories.top();
-	auto is_empty = next_dir.is_empty;
-	auto split_index = next_dir.split_index;
-	auto &current_path = next_dir.path;
-	expand_directories.pop();
-
-	auto &next_split = splits[split_index];
-	bool is_last_component = split_index + 1 == splits.size();
-	auto &next_component = next_split.path;
-	bool has_glob = next_split.has_glob;
-	// if it's the last chunk we need to find files, otherwise we find directories
-	// not the last chunk: gather a list of all directories that match the glob pattern
-	if (!has_glob) {
-		// no glob, just append as-is
-		if (is_empty) {
-			if (is_last_component) {
-				throw InternalException("No glob in only component - but entire split has globs?");
-			}
-			// no path yet - just append
-			expand_directories.emplace(next_component, split_index + 1);
-		} else {
-			if (is_last_component) {
-				// last component - we are emitting a result here
-				OpenFileInfo file(fs.JoinPath(current_path, next_component));
-				const auto type = fs.DescribeFile(file, opener);
-				if (type == FileType::FILE_TYPE_REGULAR || type == FileType::FILE_TYPE_DIR) {
-					expanded_files.push_back(std::move(file));
-				}
-			} else {
-				// not the last component - add the next directory as "to-be-expanded"
-				expand_directories.emplace(fs.JoinPath(current_path, next_component), split_index + 1);
-			}
-		}
-	} else {
-		// glob - need to resolve the glob
-		if (IsCrawl(next_component)) {
-			if (is_last_component) {
-				// the crawl is the last component - we are looking for files in this directory
-				// any directories we encounter are added to the expand directories
-				CrawlDirectoryLevel(fs, current_path, expanded_files, expand_directories, split_index);
-			} else {
-				// not the last crawl
-				// ** also matches the current directory (i.e. dir/**/file.parquet also matches dir/file.parquet)
-				expand_directories.emplace(current_path, split_index + 1);
-				// now crawl the contents of this directory - but don't add any files we find
-				CrawlDirectoryLevel(fs, current_path, nullptr, expand_directories, split_index);
-			}
-		} else {
-			// glob this directory according to the next component
-			if (is_last_component) {
-				// last component - match files and place them in the result
-				GlobFilesInternal(fs, current_path, next_component, false, expanded_files);
-			} else {
-				// not the last component - match directories and add to expansion list
-				std::vector<OpenFileInfo> child_directories;
-				GlobFilesInternal(fs, current_path, next_component, true, child_directories);
-				for (auto &file : child_directories) {
-					expand_directories.emplace(std::move(file.path), split_index + 1);
-				}
-			}
-		}
-	}
-	return true;
-}
-
-std::unique_ptr<MultiFileList> LocalFileSystem::GlobFilesExtended(const std::string &path, const FileGlobInput &input,
-                                                             optional_ptr<FileOpener> opener) {
-	return std::make_unique<LocalGlobResult>(*this, path, FileGlobOptions::ALLOW_EMPTY, opener);
 }
 
 std::unique_ptr<FileSystem> FileSystem::CreateLocal() {

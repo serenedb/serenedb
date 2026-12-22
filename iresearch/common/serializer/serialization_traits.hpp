@@ -4,7 +4,6 @@
 #include <atomic>
 
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/role_spec.hpp"
 #include <vector>
 #include <map>
 #include "iresearch/utils/containers/node_hash_map.hpp"
@@ -17,8 +16,6 @@
 #include "iresearch/common/optional_idx.hpp"
 #include <optional>
 #include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/common/projection_index.hpp"
-#include "iresearch/common/table_index.hpp"
 
 namespace duckdb {
 
@@ -64,6 +61,12 @@ template <typename T>
 struct has_deserialize<
     T, typename std::enable_if<std::is_same<decltype(T::Deserialize), T(Deserializer &)>::value, T>::type>
     : std::true_type {};
+
+template <typename T>
+concept has_serialized_value = requires(const T &value) { T(value.SerializedValue()); };
+
+template <has_serialized_value T>
+using serialized_value_t = decltype(std::declval<const T &>().SerializedValue());
 
 // Check if T is a vector, and provide access to the inner type
 template <typename T>
@@ -324,14 +327,14 @@ struct SerializationDefaultValue {
 		return value.empty();
 	}
 
-	template <typename T = void>
-	static inline typename std::enable_if<std::is_same<T, RoleSpec>::value, T>::type GetDefault() {
-		return T();
+	template <has_serialized_value T>
+	static inline T GetDefault() {
+		return T(GetDefault<serialized_value_t<T>>());
 	}
 
-	template <typename T = void>
-	static inline bool IsDefault(const typename std::enable_if<std::is_same<T, RoleSpec>::value, T>::type &value) {
-		return value.empty();
+	template <has_serialized_value T>
+	static inline bool IsDefault(const T &value) {
+		return IsDefault<serialized_value_t<T>>(value.SerializedValue());
 	}
 
 	template <typename T = void>
@@ -352,27 +355,6 @@ struct SerializationDefaultValue {
 	template <typename T = void>
 	static inline bool IsDefault(const typename std::enable_if<is_duckdb_optional<T>::value, T>::type &value) {
 		return !value;
-	}
-
-	template <typename T = void>
-	static inline typename std::enable_if<std::is_same<T, TableIndex>::value, T>::type GetDefault() {
-		return TableIndex(0);
-	}
-
-	template <typename T = void>
-	static inline bool IsDefault(const typename std::enable_if<std::is_same<T, TableIndex>::value, T>::type &value) {
-		return value.index == 0;
-	}
-
-	template <typename T = void>
-	static inline typename std::enable_if<std::is_same<T, ProjectionIndex>::value, T>::type GetDefault() {
-		return ProjectionIndex(0);
-	}
-
-	template <typename T = void>
-	static inline bool
-	IsDefault(const typename std::enable_if<std::is_same<T, ProjectionIndex>::value, T>::type &value) {
-		return value.GetIndexUnsafe() == 0;
 	}
 };
 

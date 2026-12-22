@@ -147,7 +147,7 @@ optional_ptr<SchemaCatalogEntry> IcebergCatalog::LookupSchema(CatalogTransaction
 	auto &schema_name = schema_lookup.GetEntryName();
 	auto entry = schemas.GetEntry(transaction.GetContext(), schema_name, if_not_found);
 	if (!entry && if_not_found != OnEntryNotFound::RETURN_NULL) {
-		throw CatalogException(schema_lookup.GetErrorContext(), "Schema with name \"%s\" not found", schema_name);
+		throw CatalogException(schema_lookup, "Schema with name \"%s\" not found", schema_name);
 	}
 
 	return reinterpret_cast<SchemaCatalogEntry *>(entry.get());

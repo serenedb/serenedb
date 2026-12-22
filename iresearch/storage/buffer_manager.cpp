@@ -1,32 +1,8 @@
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parallel/async_result.hpp"
 
 namespace duckdb {
-
-// Forward declaration.
-class BlockManager;
-
-// Static functions.
-
-BufferManager &BufferManager::GetBufferManager(DatabaseInstance &db) {
-	return db.GetBufferManager();
-}
-
-BufferManager &BufferManager::GetBufferManager(ClientContext &context) {
-	auto &client_data = ClientData::Get(context);
-	return *client_data.client_buffer_manager;
-}
-
-const BufferManager &BufferManager::GetBufferManager(const ClientContext &context) {
-	auto &client_data = ClientData::Get(context);
-	return *client_data.client_buffer_manager;
-}
 
 idx_t BufferManager::GetAllocSize(const idx_t alloc_size) {
 	return AlignValue<idx_t, Storage::SECTOR_SIZE>(alloc_size);
@@ -102,12 +78,6 @@ BufferHandle BufferManager::Allocate(QueryContext context, MemoryTag tag, idx_t 
 BufferHandle BufferManager::Allocate(QueryContext context, MemoryTag tag, BlockManager *block_manager,
                                      bool can_destroy) {
 	return Allocate(tag, block_manager, can_destroy);
-}
-
-std::vector<std::unique_ptr<AsyncTask>> BufferManager::CreatePrefetchTasks(QueryContext context,
-                                                                 std::vector<std::shared_ptr<BlockHandle>> &handles) {
-	Prefetch(context, handles);
-	return std::vector<std::unique_ptr<AsyncTask>>();
 }
 
 void BufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag tag, block_id_t block_id, FileBuffer &buffer,

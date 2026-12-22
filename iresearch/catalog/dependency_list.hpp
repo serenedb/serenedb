@@ -41,7 +41,7 @@ public:
 
 public:
 	explicit LogicalDependency(CatalogEntry &entry);
-	LogicalDependency(optional_ptr<Catalog> catalog, CatalogEntryInfo entry, Identifier catalog_str);
+	LogicalDependency(CatalogEntryInfo entry, Identifier catalog);
 
 public:
 	void Serialize(Serializer &serializer) const;

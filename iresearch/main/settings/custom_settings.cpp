@@ -14,11 +14,13 @@
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/enums/access_mode.hpp"
+#include "iresearch/common/enums/debug_verification_mode.hpp"
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/common/local_file_system.hpp"
 #include "iresearch/common/text_parse.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -180,7 +182,10 @@ Value DebugDeltaOnlyVariantEncodingEnabledSetting::GetSetting(const ClientContex
 // Allocator Flush Threshold
 //===----------------------------------------------------------------------===//
 void AllocatorFlushThresholdSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	StringUtil::ParseFormattedBytes(input.ToString());
+	const auto bytes = StringUtil::ParseFormattedBytes(input.ToString());
+	if (info.db) {
+		info.db->GetScheduler().SetFlushThreshold(bytes);
+	}
 }
 
 //===----------------------------------------------------------------------===//
@@ -361,19 +366,28 @@ void CustomUserAgentSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config)
 }
 
 //===----------------------------------------------------------------------===//
+// Debug Local File System Delay
+//===----------------------------------------------------------------------===//
+void DebugLocalFileSystemDelayMsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
+	RefuseNull(Name, input);
+	if (info.db) {
+		info.db->GetLocalFiles().SetDebugDelay(input.GetValue<idx_t>());
+	}
+}
+
+//===----------------------------------------------------------------------===//
 // Debug Verification Mode
 //===----------------------------------------------------------------------===//
 void DebugVerificationModeSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	config.options.global_verification_mode = EnumFromString<DebugVerificationMode>(input.ToString());
+	debug_verification_mode = EnumFromString<DebugVerificationMode>(input.ToString());
 }
 
 void DebugVerificationModeSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	config.options.global_verification_mode = DebugVerificationMode::NONE;
+	debug_verification_mode = DebugVerificationMode::NONE;
 }
 
 Value DebugVerificationModeSetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return magic_enum::enum_name(config.options.global_verification_mode);
+	return magic_enum::enum_name(debug_verification_mode.load());
 }
 
 //===----------------------------------------------------------------------===//
@@ -682,6 +696,16 @@ Value ExternalFileCacheMinMemorySetting::GetSetting(const ClientContext &context
 }
 
 //===----------------------------------------------------------------------===//
+// External File Cache Spill
+//===----------------------------------------------------------------------===//
+void ExternalFileCacheSpillSetting::OnSet(SettingCallbackInfo &info, Value &input) {
+	RefuseNull(Name, input);
+	if (info.db) {
+		info.db->GetBufferManager().SetKeepsCopies(input.GetValue<bool>());
+	}
+}
+
+//===----------------------------------------------------------------------===//
 // External File Cache Spill Size
 //===----------------------------------------------------------------------===//
 static constexpr const char *MAX_TEMP_DIRECTORY_SIZE = "max_temp_directory_size";
@@ -695,10 +719,16 @@ void ExternalFileCacheSpillSizeSetting::SetGlobal(DatabaseInstance *db, DBConfig
 		return;
 	}
 	config.options.external_file_cache_spill_size = ParseSizeOrZero(input);
+	if (db) {
+		db->GetBufferManager().SetCopyLimit(config.options.external_file_cache_spill_size);
+	}
 }
 
 void ExternalFileCacheSpillSizeSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 	config.options.external_file_cache_spill_size = DConstants::INVALID_INDEX;
+	if (db) {
+		db->GetBufferManager().SetCopyLimit(config.options.external_file_cache_spill_size);
+	}
 }
 
 Value ExternalFileCacheSpillSizeSetting::GetSetting(const ClientContext &context) {
@@ -1021,6 +1051,17 @@ void ForceCompressionSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 }
 
 //===----------------------------------------------------------------------===//
+// Fsync Mode
+//===----------------------------------------------------------------------===//
+void FsyncModeSetting::OnSet(SettingCallbackInfo &info, Value &input) {
+	RefuseNull(Name, input);
+	const auto mode = EnumFromString<FileSyncMode>(StringValue::Get(input));
+	if (info.db) {
+		info.db->GetLocalFiles().SetSyncMode(mode);
+	}
+}
+
+//===----------------------------------------------------------------------===//
 // Home Directory
 //===----------------------------------------------------------------------===//
 void HomeDirectorySetting::OnSet(SettingCallbackInfo &info, Value &input) {
@@ -1180,6 +1221,17 @@ void PerfectHtThresholdSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	auto bits = input.GetValue<int64_t>();
 	if (bits < 0 || bits > 32) {
 		throw ParserException("Perfect HT threshold out of range: should be within range 0 - 32");
+	}
+}
+
+//===----------------------------------------------------------------------===//
+// Pin Threads
+//===----------------------------------------------------------------------===//
+void PinThreadsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
+	RefuseNull(Name, input);
+	const auto mode = EnumFromString<ThreadPinMode>(StringValue::Get(input));
+	if (info.db) {
+		info.db->GetScheduler().SetPinThreads(mode);
 	}
 }
 

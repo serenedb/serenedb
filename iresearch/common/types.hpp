@@ -24,10 +24,9 @@ namespace duckdb {
 class Serializer;
 class Deserializer;
 class Value;
-class TypeCatalogEntry;
 class Vector;
+class CastFunctionSet;
 class ClientContext;
-class ParsedExpression;
 class CoordinateReferenceSystem;
 
 struct string_t; // NOLINT: mimic std casing
@@ -332,8 +331,11 @@ public:
 
 	bool Equals(const LogicalTypeInfo &other) const;
 
+	static inline constinit std::unique_ptr<LogicalTypeInfo> (*read_unbound)(Deserializer &source) = nullptr;
+
 	virtual void Serialize(Serializer &serializer) const;
 	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
+	virtual std::string ToString() const;
 	//! Creates an unshared copy of the info - nested types are shared with the original
 	virtual std::unique_ptr<LogicalTypeInfo> Copy() const;
 	//! Copy the base fields (alias, extension info) into "target" - used by Copy implementations that
@@ -460,12 +462,15 @@ struct LogicalType {
 	                                             const LogicalType &right);
 	DUCKDB_API static bool TryGetMaxLogicalType(ClientContext &context, const LogicalType &left,
 	                                            const LogicalType &right, LogicalType &result);
+	static bool TryGetMaxLogicalType(CastFunctionSet &casts, const LogicalType &left, const LogicalType &right,
+	                                 LogicalType &result);
 	DUCKDB_API static bool DefaultTryGetMaxLogicalType(const LogicalType &left, const LogicalType &right,
 	                                                   LogicalType &result);
 	//! Forcibly returns a maximum logical type - similar to MaxLogicalType but never throws. As a fallback either left
 	//! or right are returned.
 	DUCKDB_API static LogicalType ForceMaxLogicalType(ClientContext &context, const LogicalType &left,
 	                                                  const LogicalType &right);
+	static LogicalType ForceMaxLogicalType(CastFunctionSet &casts, const LogicalType &left, const LogicalType &right);
 	//! Variant of ForceMaxLogicalType for call-sites that have no ClientContext available; uses only the built-in
 	//! CastRules (no extension-registered casts).
 	DUCKDB_API static LogicalType DefaultForceMaxLogicalType(const LogicalType &left, const LogicalType &right);
@@ -572,7 +577,6 @@ public:
 	DUCKDB_API static LogicalType VARIANT();                                            // NOLINT
 	//! Integer literal of the specified value
 	DUCKDB_API static LogicalType INTEGER_LITERAL(const Value &constant); // NOLINT
-	DUCKDB_API static LogicalType UNBOUND(std::unique_ptr<ParsedExpression> expr);                            // NOLINT
 	DUCKDB_API static LogicalType TYPE();                                                                // NOLINT
 	//! A list of all NUMERIC types (integral and floating point types)
 	DUCKDB_API static const std::vector<LogicalType> Numeric();
@@ -603,14 +607,6 @@ struct StringType {
 
 struct ListType {
 	DUCKDB_API static const LogicalType &GetChildType(const LogicalType &type);
-};
-
-struct UnboundType {
-	// Try to bind the unbound type into a concrete type, using just the built in types
-	DUCKDB_API static LogicalType TryParseAndDefaultBind(const std::string &type_str);
-	DUCKDB_API static LogicalType TryDefaultBind(const LogicalType &unbound_type);
-	DUCKDB_API static LogicalType TryDefaultBind(const ParsedExpression &type_expr);
-	DUCKDB_API static const std::unique_ptr<ParsedExpression> &GetTypeExpression(const LogicalType &type);
 };
 
 struct EnumType {
@@ -691,10 +687,6 @@ struct GeoType {
 	DUCKDB_API static bool HasCRS(const LogicalType &type);
 	DUCKDB_API static const CoordinateReferenceSystem &GetCRS(const LogicalType &type);
 };
-
-DUCKDB_API LogicalTypeId TransformStringToLogicalTypeId(std::string_view str);
-
-DUCKDB_API LogicalType TransformStringToLogicalType(std::string_view str, ClientContext &context);
 
 //! The PhysicalType used by the row identifiers column
 extern const PhysicalType ROW_TYPE;

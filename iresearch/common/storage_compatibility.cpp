@@ -11,7 +11,6 @@ StorageCompatibility StorageCompatibility::FromIndex(StorageVersion storage_vers
 
 	result.storage_version = storage_version_p;
 	result.version_name = StorageVersionInfo::GetStorageVersionString(storage_version_p);
-	result.manually_set = false;
 	return result;
 }
 
@@ -35,16 +34,11 @@ StorageCompatibility StorageCompatibility::FromString(const std::string &input) 
 	StorageCompatibility result;
 	result.version_name = input;
 	result.storage_version = storage_version;
-	result.manually_set = true;
 	return result;
 }
 
 const StorageCompatibility &StorageCompatibility::SereneDBLatest() {
-	static const StorageCompatibility latest_compatibility = [] {
-		auto res = FromString("sdb_latest");
-		res.manually_set = false;
-		return res;
-	}();
+	static const auto latest_compatibility = FromString("sdb_latest");
 	return latest_compatibility;
 }
 

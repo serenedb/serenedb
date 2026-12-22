@@ -7,8 +7,7 @@
 
 namespace duckdb {
 
-ManagedAsyncMemoryGovernor::ManagedAsyncMemoryGovernor(ClientContext &client_context_p)
-    : client_context(client_context_p) {
+ManagedAsyncMemoryGovernor::ManagedAsyncMemoryGovernor(ClientContext &client_context) {
 	auto regular_threads = MaxValue<idx_t>(TaskScheduler::QueryThreads(client_context), 1);
 	auto async_threads = TaskScheduler::QueryAsyncThreads(client_context);
 	max_pending_bytes = ManagedAsyncMemoryConfig::MAX_PENDING_BYTES_PER_THREAD * regular_threads;
@@ -56,7 +55,7 @@ void ManagedAsyncMemoryGovernor::UpdateReservation(idx_t current_pending_bytes) 
 		}
 
 		auto previous_reservation = current_reservation;
-		memory_state->SetRemainingSizeAndUpdateReservation(client_context, next_request);
+		memory_state->SetRemainingSizeAndUpdateReservation(next_request);
 		memory_request_bytes = next_request;
 		current_reservation = memory_state->GetReservation();
 		if (current_reservation <= previous_reservation) {

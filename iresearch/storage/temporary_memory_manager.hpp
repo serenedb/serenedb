@@ -16,6 +16,7 @@
 
 namespace duckdb {
 
+class BufferManager;
 class ClientContext;
 class TemporaryMemoryManager;
 
@@ -25,7 +26,8 @@ class TemporaryMemoryState {
 	friend class TemporaryMemoryManager;
 
 private:
-	TemporaryMemoryState(TemporaryMemoryManager &temporary_memory_manager, idx_t minimum_reservation);
+	TemporaryMemoryState(TemporaryMemoryManager &temporary_memory_manager, const BufferManager &buffer_manager,
+	                     idx_t num_threads, idx_t num_connections, bool force_external);
 
 public:
 	~TemporaryMemoryState();
@@ -34,7 +36,7 @@ public:
 	//! Set the remaining size needed for this state (NOTE: does not update the reservation!)
 	void SetRemainingSize(idx_t new_remaining_size);
 	//! Set the remaining size needed for this state and update the reservation
-	void SetRemainingSizeAndUpdateReservation(ClientContext &context, idx_t new_remaining_size);
+	void SetRemainingSizeAndUpdateReservation(idx_t new_remaining_size);
 	//! Set the remaining size to 0 (NOTE: updates the reservation to 0 as well)
 	void SetZero();
 	//! Get the remaining size that was set for this state
@@ -44,7 +46,7 @@ public:
 	//! Get the minimum reservation for this state
 	idx_t GetMinimumReservation() const;
 	//! Updates the reservation based on current remaining size
-	void UpdateReservation(ClientContext &context);
+	void UpdateReservation();
 	//! Get the reservation of this state
 	idx_t GetReservation() const;
 	//! Set the materialization penalty for this state
@@ -55,6 +57,14 @@ public:
 private:
 	//! The TemporaryMemoryManager that owns this state
 	TemporaryMemoryManager &temporary_memory_manager;
+	//! The buffer manager of the query, whose limits bound the reservation
+	const BufferManager &buffer_manager;
+	//! Number of threads of the query
+	const idx_t num_threads;
+	//! Number of active connections when the state was registered
+	const idx_t num_connections;
+	//! Whether the query is made to process externally, for tests
+	const bool force_external;
 
 	//! The remaining size needed if it could fit fully in memory
 	std::atomic<idx_t> remaining_size;
@@ -98,21 +108,23 @@ public:
 	//! Get the TemporaryMemoryManager
 	static TemporaryMemoryManager &Get(ClientContext &context);
 	//! Register a TemporaryMemoryState
+	std::unique_ptr<TemporaryMemoryState> Register(const BufferManager &buffer_manager, idx_t num_threads,
+	                                               idx_t num_connections, bool force_external);
 	std::unique_ptr<TemporaryMemoryState> Register(ClientContext &context);
 
 private:
-	//! Get the default minimum reservation
-	idx_t DefaultMinimumReservation() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	//! Get the default minimum reservation of a query with this many threads
+	idx_t DefaultMinimumReservation(idx_t num_threads) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Cap a reservation by the current memory limit managed by TMM
 	idx_t CapReservation(idx_t reservation) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Get the effective minimum reservation for a state after applying TMM limits
 	idx_t MinimumReservation(const TemporaryMemoryState &temporary_memory_state) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Unregister a TemporaryMemoryState (called by the destructor of TemporaryMemoryState)
 	void Unregister(TemporaryMemoryState &temporary_memory_state);
-	//! Update memory_limit, has_temporary_directory, and num_threads (must hold the lock)
-	void UpdateConfiguration(ClientContext &context) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	//! Update memory_limit (must hold the lock)
+	void UpdateMemoryLimit(const BufferManager &buffer_manager) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Update the TemporaryMemoryState to the new remaining size, and updates the reservation (must hold the lock)
-	void UpdateState(ClientContext &context, TemporaryMemoryState &temporary_memory_state) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void UpdateState(TemporaryMemoryState &temporary_memory_state) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Set the remaining size of a TemporaryMemoryState (must hold the lock)
 	void SetRemainingSize(TemporaryMemoryState &temporary_memory_state, idx_t new_remaining_size) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Set the reservation of a TemporaryMemoryState (must hold the lock)
@@ -130,14 +142,6 @@ private:
 
 	//! Memory limit of the buffer pool
 	idx_t memory_limit ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
-	//! Whether there is a temporary directory that we can offload blocks to
-	bool has_temporary_directory ABSL_GUARDED_BY(lock) = false;
-	//! Number of threads
-	idx_t num_threads ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
-	//! Number of active connections
-	idx_t num_connections ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
-	//! Max memory per query
-	idx_t query_max_memory ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
 
 	//! Currently active states
 	reference_set_t<TemporaryMemoryState> active_states ABSL_GUARDED_BY(lock);

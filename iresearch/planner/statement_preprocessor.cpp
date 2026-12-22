@@ -381,9 +381,8 @@ std::vector<std::unique_ptr<SQLStatement>> StatementPreprocessor::ExpandImport(c
 std::vector<std::unique_ptr<SQLStatement>> StatementPreprocessor::TryReparsePragma(std::unique_ptr<SQLStatement> statement) const {
 	// Try reparsing
 	const auto info = statement->Cast<PragmaStatement>().info->Copy();
-	QueryErrorContext error_context(statement->stmt_location);
 	const auto binder = Binder::CreateBinder(context);
-	const auto bound_info = binder->BindPragma(*info, error_context);
+	const auto bound_info = binder->BindPragma(*info, statement->stmt_location);
 	if (bound_info->function.query) {
 		// Needs reparsing
 		FunctionParameters parameters {bound_info->parameters, bound_info->named_parameters};

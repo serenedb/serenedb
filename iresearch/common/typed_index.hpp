@@ -25,6 +25,9 @@ struct TypedIndex {
 	bool IsValid() const {
 		return index != DConstants::INVALID_INDEX;
 	}
+	idx_t SerializedValue() const {
+		return index;
+	}
 
 	friend bool operator==(const T &lhs, const T &rhs) {
 		return lhs.index == rhs.index;

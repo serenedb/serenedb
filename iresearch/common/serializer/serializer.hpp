@@ -9,14 +9,10 @@
 #pragma once
 
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/catalog/catalog_entry/table_column_type.hpp"
-#include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/serializer/serialization_traits.hpp"
-#include "iresearch/common/serializer/serialization_data.hpp"
 #include "iresearch/common/serializer/write_stream.hpp"
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/role_spec.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/uhugeint.hpp"
@@ -28,7 +24,6 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/optionally_owned_ptr.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/common/storage_compatibility.hpp"
 
@@ -44,7 +39,6 @@ public:
 class Serializer {
 protected:
 	SerializationOptions options;
-	SerializationData data;
 
 public:
 	virtual ~Serializer() {
@@ -106,13 +100,6 @@ public:
 	SerializationOptions GetOptions() {
 		return options;
 	}
-	SerializationData &GetSerializationData() {
-		return data;
-	}
-
-	void SetSerializationData(const SerializationData &other) {
-		data = other;
-	}
 
 	// Serialize a value
 	template <class T>
@@ -154,21 +141,6 @@ public:
 		}
 		self.OnOptionalPropertyBegin(field_id, tag, true);
 		self.WriteValue(value);
-		self.OnOptionalPropertyEnd(true);
-	}
-
-	// Specialization for Value (default Value comparison throws when comparing nulls)
-	template <class T>
-	void WritePropertyWithDefault(this auto &self, const field_id_t field_id, const char *tag,
-	                              const CSVOption<T> &value, const T &default_value) {
-		// If current value is default, don't write it
-		if (!self.options.serialize_default_values && (value == default_value)) {
-			self.OnOptionalPropertyBegin(field_id, tag, false);
-			self.OnOptionalPropertyEnd(false);
-			return;
-		}
-		self.OnOptionalPropertyBegin(field_id, tag, true);
-		self.WriteValue(value.GetValue());
 		self.OnOptionalPropertyEnd(true);
 	}
 
@@ -478,24 +450,15 @@ public:
 	void WriteValue(this auto &self, const Identifier &value) {
 		self.WriteValue(value.GetIdentifierName());
 	}
-	void WriteValue(this auto &self, const RoleSpec &value) {
-		if (value.type == RoleSpecType::NAME) {
-			self.WriteValue(value.name);
-		} else {
-			self.WriteValue(value.ToString());
-		}
+	template <has_serialized_value T>
+	void WriteValue(this auto &self, const T &value) {
+		self.WriteValue(value.SerializedValue());
 	}
 	void WriteValue(this auto &self, LogicalIndex value) {
 		self.WriteValue(value.index);
 	}
 	void WriteValue(this auto &self, PhysicalIndex value) {
 		self.WriteValue(value.index);
-	}
-	void WriteValue(this auto &self, TableIndex value) {
-		self.WriteValue(value.index);
-	}
-	void WriteValue(this auto &self, ProjectionIndex value) {
-		self.WriteValue(value.GetIndexUnsafe());
 	}
 	void WriteValue(this auto &self, optional_idx value) {
 		self.WriteValue(value.IsValid() ? value.GetIndex() : DConstants::INVALID_INDEX);

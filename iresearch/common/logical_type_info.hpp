@@ -15,8 +15,6 @@
 
 namespace duckdb {
 
-class ParsedExpression;
-
 struct DecimalTypeInfo : public LogicalTypeInfo {
 	DecimalTypeInfo(uint8_t width_p, uint8_t scale_p);
 
@@ -197,22 +195,6 @@ public:
 
 protected:
 	bool EqualsInternal(const LogicalTypeInfo *other_p) const override;
-};
-
-struct UnboundTypeInfo : public LogicalTypeInfo {
-	explicit UnboundTypeInfo(std::unique_ptr<ParsedExpression> expr_p);
-
-	std::unique_ptr<ParsedExpression> expr;
-
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
-	std::unique_ptr<LogicalTypeInfo> Copy() const override;
-
-protected:
-	bool EqualsInternal(const LogicalTypeInfo *other_p) const override;
-
-private:
-	UnboundTypeInfo();
 };
 
 } // namespace duckdb

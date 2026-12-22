@@ -34,8 +34,7 @@ LogicalType ExpressionBinder::BindTypeExpression(TypeExpression &type_expr) {
 	}
 	auto &type_name = type_expr.GetTypeName();
 
-	QueryErrorContext error_context(type_expr);
-	EntryLookupInfo type_lookup(CatalogType::TYPE_ENTRY, QualifiedName(type_name), error_context);
+	EntryLookupInfo type_lookup(CatalogType::TYPE_ENTRY, QualifiedName(type_name), type_expr);
 
 	optional_ptr<CatalogEntry> entry = nullptr;
 

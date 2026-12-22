@@ -1,0 +1,42 @@
+control substitution on
+
+statement ok
+SET preserve_insertion_order = true;
+
+foreach type DOUBLE REAL
+
+foreach shift 0 1
+
+statement ok
+COPY (
+  SELECT (CASE (i + ${shift}) % 3 WHEN 0 THEN '0' WHEN 1 THEN '-0' ELSE 'nan' END)::${type} AS value
+  FROM range(30000) t(i)
+) TO '${__TEST_DIR__}/signed_zero_${type}_${shift}.parquet' (FORMAT parquet);
+
+query
+SELECT count(*) FILTER (value = 0 AND NOT signbit(value)) AS zeros,
+       count(*) FILTER (value = 0 AND signbit(value)) AS negative_zeros,
+       count(*) FILTER (isnan(value)) AS nans
+FROM read_parquet('${__TEST_DIR__}/signed_zero_${type}_${shift}.parquet');
+----
+zeros	negative_zeros	nans
+10000	10000	10000
+
+query
+SELECT count(*) AS rows
+FROM read_parquet('${__TEST_DIR__}/signed_zero_${type}_${shift}.parquet')
+WHERE value = 0;
+----
+rows
+20000
+
+query
+SELECT DISTINCT encodings LIKE '%DICTIONARY%' AS dictionary
+FROM parquet_metadata('${__TEST_DIR__}/signed_zero_${type}_${shift}.parquet');
+----
+dictionary
+t
+
+endloop
+
+endloop

@@ -14,7 +14,7 @@
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/types/double_na_equal.hpp"
+#include "iresearch/common/types/float_bits.hpp"
 
 namespace duckdb {
 struct bignum_t;
@@ -80,9 +80,9 @@ PhysicalType GetTypeId() {
 		return PhysicalType::INT64;
 	} else if (std::is_same<TYPE, timestamp_tz_ns_t>()) {
 		return PhysicalType::INT64;
-	} else if (std::is_same<TYPE, float>() || std::is_same<TYPE, float_na_equal>()) {
+	} else if (std::is_same<TYPE, float>() || std::is_same<TYPE, FloatBits<float>>()) {
 		return PhysicalType::FLOAT;
-	} else if (std::is_same<TYPE, double>() || std::is_same<TYPE, double_na_equal>()) {
+	} else if (std::is_same<TYPE, double>() || std::is_same<TYPE, FloatBits<double>>()) {
 		return PhysicalType::DOUBLE;
 	} else if (std::is_same<TYPE, const char *>() || std::is_same<TYPE, char *>() || std::is_same<TYPE, string_t>() ||
 	           std::is_same<TYPE, bignum_t>()) {

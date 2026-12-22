@@ -66,23 +66,41 @@ public:
 	}
 
 protected:
+	struct Blocks {
+		idx_t task;
+		idx_t begin;
+		idx_t end;
+	};
+
 	virtual void Allocate(idx_t count) = 0;
-	virtual void BuildBlocks(idx_t begin, idx_t end) = 0;
+	virtual void BuildBlocks(const Blocks &blocks) = 0;
+	virtual void FinishBlocks(const Blocks &) {
+	}
 	virtual void Finish() {
 	}
 
+	idx_t Tasks() const {
+		return sinks.size();
+	}
 	column_t IndexColumn() const {
 		return types.size() - 1;
 	}
 
-	template <typename T, typename E>
-	void CopyColumn(const column_t column, const idx_t begin, const idx_t end, E *target) const {
-		WindowCollectionChunkScanner scanner(*sorted, {column}, begin);
-		target += scanner.Scanned();
-		for (auto block = begin; block < end; ++block) {
+	template <typename T, typename F>
+	void ScanColumn(const column_t column, const Blocks &blocks, F &&visit) const {
+		WindowCollectionChunkScanner scanner(*sorted, {column}, blocks.begin);
+		auto row = scanner.Scanned();
+		for (auto block = blocks.begin; block < blocks.end; ++block) {
 			scanner.Scan();
-			target = absl::c_copy(std::span {FlatVector::GetData<T>(scanner.chunk.data[0]), scanner.chunk.size()}, target);
+			const std::span values {FlatVector::GetData<T>(scanner.chunk.data[0]), scanner.chunk.size()};
+			visit(row, values);
+			row += values.size();
 		}
+	}
+	template <typename T, typename E>
+	void CopyColumn(const column_t column, const Blocks &blocks, E *target) const {
+		ScanColumn<T>(column, blocks,
+		              [&](const idx_t row, std::span<const T> values) { absl::c_copy(values, target + row); });
 	}
 
 	std::vector<column_t> columns;
@@ -91,9 +109,11 @@ protected:
 	std::unique_ptr<ColumnDataCollection> sorted;
 
 private:
-	enum Step : uint8_t { COMBINE, SORT, MATERIALIZE, COLLECT, BUILD, FINISH, STEPS };
+	enum Step : uint8_t { COMBINE, SORT, MATERIALIZE, COLLECT, BUILD_BLOCKS, FINISH_BLOCKS, FINISH, STEPS };
 
 	LocalSinkState &AddSink(ExecutionContext &context);
+	template <typename F>
+	void VisitBlocks(Step step, F &&visit);
 
 	const bool narrow;
 	std::vector<LogicalType> types;

@@ -1,6 +1,8 @@
 #include "iresearch/function/window/window_token_tree.hpp"
 #include "iresearch/function/window/window_collection.hpp"
 
+#include <numeric>
+#include <span>
 #include <type_traits>
 
 namespace duckdb {
@@ -8,15 +10,16 @@ namespace duckdb {
 void WindowTokenTree::Allocate(const idx_t count) {
 	WindowMergeSortTree::Allocate(count);
 	deltas.resize(count);
+	task_deltas.resize(Tasks());
 }
 
-void WindowTokenTree::BuildBlocks(const idx_t block_begin, const idx_t block_end) {
-	if (!block_begin) {
+void WindowTokenTree::BuildBlocks(const Blocks &blocks) {
+	if (!blocks.begin) {
 		// First block, so set up initial delta
 		deltas[0] = 0;
 	}
 
-	WindowDeltaScanner(*sorted, block_begin, block_end, key_columns, key_columns.size(),
+	WindowDeltaScanner(*sorted, blocks.begin, blocks.end, key_columns, key_columns.size(),
 	                   [&](const idx_t row_idx, DataChunk &prev, DataChunk &curr, const idx_t ndistinct,
 	                       SelectionVector &distinct, const SelectionVector &matching) {
 		                   //	Same as previous - token delta is 0
@@ -32,26 +35,27 @@ void WindowTokenTree::BuildBlocks(const idx_t block_begin, const idx_t block_end
 			                   auto scan_idx = distinct.get_index(j);
 			                   deltas[scan_idx + row_idx] = 1;
 		                   }
+		                   task_deltas[blocks.task] += ndistinct;
 	                   });
 }
 
-void WindowTokenTree::Finish() {
+void WindowTokenTree::FinishBlocks(const Blocks &blocks) {
 	//	Convert the deltas to tokens
 	ResolveTree([&]<typename E>(MergeSortTree<E, E> &tree) {
+		using Index = std::make_signed_t<E>;
 		const auto tokens = tree.LowestLevel().data();
-		auto differs = deltas.data();
-		WindowCollectionChunkScanner scanner(*sorted, {IndexColumn()}, 0);
-		E token = 0;
-		while (scanner.Scan()) {
-			const auto rows = FlatVector::GetData<std::make_signed_t<E>>(scanner.chunk.data[0]);
-			const auto count = scanner.chunk.size();
-			for (idx_t i = 0; i < count; ++i) {
+		auto token = static_cast<E>(std::accumulate(task_deltas.begin(), task_deltas.begin() + blocks.task, idx_t(0)));
+		ScanColumn<Index>(IndexColumn(), blocks, [&](const idx_t row, std::span<const Index> rows) {
+			const auto differs = deltas.data() + row;
+			for (idx_t i = 0; i < rows.size(); ++i) {
 				token += differs[i];
 				tokens[rows[i]] = token;
 			}
-			differs += count;
-		}
+		});
 	});
+}
+
+void WindowTokenTree::Finish() {
 	deltas = irs::ScratchVector<uint8_t> {};
 }
 

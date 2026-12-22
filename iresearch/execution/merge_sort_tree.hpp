@@ -23,6 +23,7 @@
 #include <type_traits>
 
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/ordering/loser_tree.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/ordering/unstable_sort.hpp"
@@ -179,6 +180,9 @@ struct MergeSortTree {
 protected:
 	static constexpr idx_t SUBTREE_LEVELS = 3;
 	static constexpr idx_t SUBTREE_ROWS = F * F * F;
+	static constexpr idx_t PART_ROWS = 8 * SUBTREE_ROWS;
+
+	using Bounds = std::array<std::pair<OffsetType, OffsetType>, F>;
 
 	void PrepareBuild(const idx_t step_count) {
 		count = LowestLevel().size();
@@ -186,7 +190,7 @@ protected:
 	}
 
 	template <typename V>
-	void VisitRuns(const idx_t first_level, V &&visit) {
+	void VisitRuns(const idx_t first_level, const idx_t most_rows, V &&visit) {
 		const auto levels = tree.size();
 		steps->Run(0, (count + SUBTREE_ROWS - 1) / SUBTREE_ROWS, [&](const idx_t subtree) {
 			const auto begin = subtree * SUBTREE_ROWS;
@@ -200,19 +204,21 @@ protected:
 		auto run_length = SUBTREE_ROWS;
 		for (idx_t level = SUBTREE_LEVELS + 1; level < levels; ++level) {
 			run_length *= FANOUT;
-			steps->Run(level - SUBTREE_LEVELS, (count + run_length - 1) / run_length, [&](const idx_t run) {
-				const auto begin = run * run_length;
-				visit(level, begin, MinValue<idx_t>(begin + run_length, count), run_length);
+			const auto rows = MinValue(run_length, most_rows);
+			steps->Run(level - SUBTREE_LEVELS, (count + rows - 1) / rows, [&](const idx_t part) {
+				const auto begin = part * rows;
+				visit(level, begin, MinValue<idx_t>(begin + rows, count), run_length);
 			});
 		}
 	}
 
 	void BuildRuns(const idx_t level_idx, const idx_t begin, const idx_t end, const idx_t run_length) {
-		for (auto run_begin = begin; run_begin < end; run_begin += run_length) {
-			BuildRun(level_idx, run_begin, run_length);
+		for (auto part_begin = begin; part_begin < end; part_begin += run_length) {
+			BuildPart(level_idx, part_begin, MinValue<idx_t>(part_begin + run_length, end), run_length);
 		}
 	}
-	void BuildRun(idx_t level_idx, idx_t run_begin, idx_t run_length);
+	void BuildPart(idx_t level_idx, idx_t begin, idx_t end, idx_t run_length);
+	void SkipFirst(const Elements &elements, Bounds &children, idx_t skipped) const;
 
 	idx_t count = 0;
 	std::unique_ptr<SharedSteps> steps;
@@ -315,14 +321,50 @@ template <typename E, typename O, typename CMP, uint64_t F, uint64_t C>
 void MergeSortTree<E, O, CMP, F, C>::Build(ClientContext &context) {
 	//	Fan in parent levels until we are at the top
 	//	Note that we don't build the top layer as that would just be all the data.
-	VisitRuns(1, [&](const idx_t level_idx, const idx_t begin, const idx_t end, const idx_t run_length) {
+	VisitRuns(1, PART_ROWS, [&](const idx_t level_idx, const idx_t begin, const idx_t end, const idx_t run_length) {
 		context.InterruptCheck();
 		BuildRuns(level_idx, begin, end, run_length);
 	});
 }
 
 template <typename E, typename O, typename CMP, uint64_t F, uint64_t C>
-void MergeSortTree<E, O, CMP, F, C>::BuildRun(const idx_t level_idx, const idx_t child_base, const idx_t run_length) {
+void MergeSortTree<E, O, CMP, F, C>::SkipFirst(const Elements &elements, Bounds &children, const idx_t skipped) const {
+	const auto narrower = [](const auto &lhs, const auto &rhs) {
+		return lhs.second - lhs.first < rhs.second - rhs.first;
+	};
+	auto undecided = children;
+	while (true) {
+		const idx_t widest = absl::c_max_element(undecided, narrower) - undecided.begin();
+		const auto [low, high] = undecided[widest];
+		if (low == high) {
+			break;
+		}
+		const idx_t middle = low + (high - low) / 2;
+		const RunElement pivot(elements[middle], widest);
+		std::array<idx_t, F> before;
+		idx_t before_pivot = 0;
+		for (idx_t child = 0; child < F; ++child) {
+			const auto precedes = [&](const idx_t i) {
+				return cmp(RunElement(elements[i], child), pivot);
+			};
+			const auto &[begin, end] = undecided[child];
+			before[child] = child == widest ? middle : irs::PartitionIndex(begin, end, precedes);
+			before_pivot += before[child] - children[child].first;
+		}
+		const auto is_skipped = before_pivot < skipped;
+		for (idx_t child = 0; child < F; ++child) {
+			(is_skipped ? undecided[child].first : undecided[child].second) = before[child];
+		}
+		undecided[widest].first += is_skipped;
+	}
+	for (idx_t child = 0; child < F; ++child) {
+		children[child].first = undecided[child].first;
+	}
+}
+
+template <typename E, typename O, typename CMP, uint64_t F, uint64_t C>
+void MergeSortTree<E, O, CMP, F, C>::BuildPart(const idx_t level_idx, const idx_t begin, const idx_t end,
+                                               const idx_t run_length) {
 	const auto fanout = F;
 	const auto cascading = C;
 
@@ -331,17 +373,16 @@ void MergeSortTree<E, O, CMP, F, C>::BuildRun(const idx_t level_idx, const idx_t
 	const auto &child_level = tree[level_idx - 1];
 
 	const auto child_run_length = run_length / fanout;
-	const auto run_end = MinValue<idx_t>(child_base + run_length, count);
+	const auto child_base = begin / run_length * run_length;
 	if constexpr (std::is_trivially_copyable_v<ElementType> && F <= C) {
 		if (child_run_length == 1) {
-			std::copy_n(child_level.first.data() + child_base, run_end - child_base, elements.data() + child_base);
-			irs::ordering::UnstableSort(elements.data() + child_base, run_end - child_base, cmp.cmp);
+			std::copy_n(child_level.first.data() + begin, end - begin, elements.data() + begin);
+			irs::ordering::UnstableSort(elements.data() + begin, end - begin, cmp.cmp);
 			return;
 		}
 	}
 
-	using Bounds = std::pair<OffsetType, OffsetType>;
-	std::array<Bounds, fanout> bounds;
+	Bounds bounds;
 	const auto ended = HeadOf(MergeSortTraits<ElementType>::SENTINEL(), MergeSortTraits<idx_t>::SENTINEL());
 	const auto head_of = [&](const idx_t child_run) {
 		const auto &child = bounds[child_run];
@@ -352,15 +393,19 @@ void MergeSortTree<E, O, CMP, F, C>::BuildRun(const idx_t level_idx, const idx_t
 		bounds[child_run] = {OffsetType(MinValue<idx_t>(child_idx, count)),
 		                     OffsetType(MinValue<idx_t>(child_idx + child_run_length, count))};
 	}
+	if (begin != child_base) {
+		SkipFirst(child_level.first, bounds, begin - child_base);
+	}
 
-	auto cascade_idx = fanout * (child_base / run_length) * (run_length / cascading + 2);
+	auto cascade_idx =
+	    fanout * (child_base / run_length * (run_length / cascading + 2) + (begin - child_base) / cascading);
 	const CompareHeads before {cmp};
 	std::array<RunHead, 2 * fanout> heads;
 	for (idx_t child_run = 0; child_run < fanout; ++child_run) {
 		heads[child_run] = head_of(child_run);
 	}
 	irs::ordering::BuildLosers(heads.data(), fanout, heads.data() + fanout, before);
-	for (auto element_idx = child_base; element_idx < run_end; ++element_idx) {
+	for (auto element_idx = begin; element_idx < end; ++element_idx) {
 		// Add fractional cascading pointers
 		// if we are on a fraction boundary
 		if (!cascades.empty() && element_idx % cascading == 0) {
@@ -375,7 +420,7 @@ void MergeSortTree<E, O, CMP, F, C>::BuildRun(const idx_t level_idx, const idx_t
 	}
 
 	// Add terminal cascade pointers to the end
-	if (!cascades.empty()) {
+	if (!cascades.empty() && end == MinValue<idx_t>(child_base + run_length, count)) {
 		for (idx_t j = 0; j < 2; ++j) {
 			for (idx_t i = 0; i < fanout; ++i) {
 				cascades[cascade_idx++] = bounds[i].first;

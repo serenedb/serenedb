@@ -285,10 +285,11 @@ struct MergeSortTreeIndex : duckdb::MergeSortTree<uint32_t, uint32_t> {
   explicit MergeSortTreeIndex(const Partition& partition) {
     absl::c_copy(partition.rows_by_rank,
                  Allocate(partition.rows_by_rank.size()).begin());
-    VisitRuns(1, [&](duckdb::idx_t level, duckdb::idx_t begin,
-                     duckdb::idx_t end, duckdb::idx_t run_length) {
-      BuildRuns(level, begin, end, run_length);
-    });
+    VisitRuns(1, PART_ROWS,
+              [&](duckdb::idx_t level, duckdb::idx_t begin, duckdb::idx_t end,
+                  duckdb::idx_t run_length) {
+                BuildRuns(level, begin, end, run_length);
+              });
   }
 
   size_t MemoryUsage() const {

@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace duckdb {
 
@@ -26,9 +27,6 @@ struct WindowAggregateStates {
 		return FlatVector::GetDataMutable<data_ptr_t>(*statef);
 	}
 	data_ptr_t GetStatePtr(idx_t idx) {
-		return states.data() + idx * state_size;
-	}
-	const_data_ptr_t GetStatePtr(idx_t idx) const {
 		return states.data() + idx * state_size;
 	}
 	//! Initialise all the states
@@ -49,7 +47,7 @@ struct WindowAggregateStates {
 	//! The allocator to use
 	ArenaAllocator allocator;
 	//! Data pointer that contains the state data
-	std::vector<data_t> states;
+	irs::ScratchVector<data_t> states;
 	//! Reused result state container for the window functions
 	std::unique_ptr<Vector> statef;
 };

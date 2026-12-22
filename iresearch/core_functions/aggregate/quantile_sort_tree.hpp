@@ -460,12 +460,12 @@ private:
 		});
 	}
 
-	void BuildBlocks(const idx_t begin, const idx_t end) final {
+	void BuildBlocks(const Blocks &blocks) final {
 		ResolveIndex([&]<typename E> {
-			CopyColumn<std::make_signed_t<E>>(IndexColumn(), begin, end, std::get<Ranks<E>>(ranks).rows.get());
+			CopyColumn<std::make_signed_t<E>>(IndexColumn(), blocks, std::get<Ranks<E>>(ranks).rows.get());
 		});
 		if constexpr (kKeepsValues) {
-			CopyColumn<T>(0, begin, end, values.get());
+			CopyColumn<T>(0, blocks, values.get());
 		}
 	}
 

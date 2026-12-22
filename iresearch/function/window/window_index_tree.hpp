@@ -21,7 +21,7 @@ public:
 	std::pair<idx_t, idx_t> SelectNth(const SubFrames &frames, idx_t n) const;
 
 private:
-	void BuildBlocks(idx_t begin, idx_t end) final;
+	void BuildBlocks(const Blocks &blocks) final;
 };
 
 } // namespace duckdb

@@ -17,9 +17,11 @@ add_library(
     duckdb_threads_test.cpp
     frame_stream_test.cpp
     loser_tree_test.cpp
+    merge_sort_tree_test.cpp
     presorted_merge_test.cpp
     key_columns_test.cpp
     sort_test.cpp
+    top_n_rows_test.cpp
     json_serde_test.cpp
     json_serde_types_test.cpp
     lifecycle_test.cpp

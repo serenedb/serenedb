@@ -6,16 +6,19 @@
 #include "iresearch/function/window/window_count_aggregator.hpp"
 #include "iresearch/function/window/window_counted_rows.hpp"
 #include "iresearch/function/window/window_index_sort.hpp"
+#include "iresearch/function/window/window_tree_states.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/dispatch.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/flat_hash_map.h>
 #include <absl/hash/hash.h>
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <type_traits>
 
 namespace duckdb {
@@ -90,7 +93,7 @@ private:
 
 	void Allocate(idx_t) final {
 	}
-	void BuildBlocks(idx_t block_begin, idx_t block_end) final;
+	void BuildBlocks(const Blocks &blocks) final;
 	template <bool COUNTS_LINKS, typename E>
 	void LinkRows(idx_t block_begin, idx_t block_end);
 
@@ -111,7 +114,7 @@ public:
 		LinkedRows rows;
 	};
 
-	using KeyRowsMap = absl::flat_hash_map<uint64_t, LinkedRows>;
+	using KeyRowsMap = irs::containers::FlatHashMap<uint64_t, LinkedRows>;
 
 	struct LinkRun {
 		idx_t begin;
@@ -144,13 +147,13 @@ public:
 	WindowDistinctSortTree merge_sort_tree;
 
 	//! The actual window segment tree: an array of aggregate states that represent all the intermediate nodes
-	WindowAggregateStates levels_flat_native;
+	WindowTreeStates levels_flat_native;
 	//! For each level, the starting location in the levels_flat_native array
 	std::vector<idx_t> levels_flat_start;
 
 private:
-	static constexpr idx_t LINK_PARTITION_BITS = 6;
-	static constexpr idx_t MAX_RUN_KEYS = 16384;
+	static constexpr idx_t MAX_LINK_PARTITIONS = 4096;
+	static constexpr idx_t MAX_MAP_KEYS = 16384;
 	enum LinkStep : uint8_t { ORDER_RUNS, SPLIT_RUNS, LINK_RUNS, LINK_STEPS };
 
 	void Link(KeyRowsMap &linked, uint64_t key, LinkedRows rows) const;
@@ -163,7 +166,7 @@ WindowDistinctAggregatorGlobalState::WindowDistinctAggregatorGlobalState(ClientC
                                                                          idx_t group_count)
     : WindowAggregatorGlobalState(client, aggregator, aggregator.counts_links ? 0 : group_count),
       links_by_key(aggregator.counts_links && irs::OrderedWordsOf(aggregator.arg_types[0].InternalType()) == 1),
-      link_partitions(group_count <= DEFAULT_ROW_GROUP_SIZE ? 1 : idx_t(1) << LINK_PARTITION_BITS),
+      link_partitions(std::bit_ceil(std::clamp<idx_t>(group_count / MAX_MAP_KEYS, 1, MAX_LINK_PARTITIONS))),
       merge_sort_tree(*this), levels_flat_native(client, aggr) {
 	if (aggregator.counts_links) {
 		previous = std::make_unique_for_overwrite<idx_t[]>(group_count);
@@ -183,13 +186,7 @@ WindowDistinctAggregatorGlobalState::WindowDistinctAggregatorGlobalState(ClientC
 
 	//	6:	prevIdcs ← []
 	//	7:	prevIdcs[0] ← “-”
-	auto &prev_idcs = zipped_tree.Allocate(group_count);
-
-	//	To handle FILTER clauses we make the missing elements
-	//	point to themselves so they won't be counted.
-	for (idx_t i = 0; i < group_count; ++i) {
-		prev_idcs[i] = ZippedTuple(i + 1, i);
-	}
+	zipped_tree.Allocate(group_count);
 
 	// compute space required to store aggregation states of merge sort tree
 	// this is one aggregate state per entry per level
@@ -199,7 +196,7 @@ WindowDistinctAggregatorGlobalState::WindowDistinctAggregatorGlobalState(ClientC
 		internal_nodes += zipped_tree.tree[level_nr].first.size();
 		levels_flat_start.push_back(internal_nodes);
 	}
-	levels_flat_native.Initialize(internal_nodes);
+	levels_flat_native.Allocate(internal_nodes);
 
 	merge_sort_tree.AllocateLike(zipped_tree);
 }
@@ -225,7 +222,7 @@ void WindowDistinctAggregatorGlobalState::Link(KeyRowsMap &linked, const uint64_
 
 void WindowDistinctAggregatorGlobalState::AddToPartition(LinkRun &run, const uint64_t key,
                                                          const LinkedRows rows) const {
-	const auto partition = link_partitions == 1 ? 0 : absl::HashOf(key) >> (64 - LINK_PARTITION_BITS);
+	const auto partition = (absl::HashOf(key) >> 48) & (link_partitions - 1);
 	run.partitions[partition].emplace_back(key, rows);
 }
 
@@ -248,7 +245,7 @@ void WindowDistinctAggregatorGlobalState::AddToRun(LinkRun &run, const uint64_t 
 			Link(run.linked, keys[row], rows);
 		}
 	}
-	if (run.linked.size() > MAX_RUN_KEYS) {
+	if (run.linked.size() > MAX_MAP_KEYS) {
 		run.values_differ = input_idx + input_count - run.begin < 2 * run.linked.size();
 		Split(run);
 	}
@@ -350,6 +347,13 @@ void WindowDistinctAggregator::Sink(ExecutionContext &context, DataChunk &sink_c
                                     OperatorSinkInput &sink) {
 	if (!counts_links) {
 		WindowAggregator::Sink(context, sink_chunk, coll_chunk, input_idx, filter_sel, filtered, sink);
+
+		//	To handle FILTER clauses we make the missing elements
+		//	point to themselves so they won't be counted.
+		auto &prev_idcs = sink.global_state.Cast<WindowDistinctAggregatorGlobalState>().zipped_tree.LowestLevel();
+		for (auto i = input_idx; i < input_idx + coll_chunk.size(); ++i) {
+			prev_idcs[i] = {i + 1, i};
+		}
 	}
 
 	auto &ldstate = sink.local_state.Cast<WindowDistinctAggregatorLocalState>();
@@ -421,9 +425,10 @@ void WindowDistinctAggregator::Finalize(ExecutionContext &context, CollectionPtr
 	++gdsink.finalized;
 }
 
-void WindowDistinctSort::BuildBlocks(const idx_t block_begin, const idx_t block_end) {
+void WindowDistinctSort::BuildBlocks(const Blocks &blocks) {
 	ResolveIndex([&]<typename E> {
-		irs::Resolve(gdstate.previous.get(), [&]<bool COUNTS_LINKS> { LinkRows<COUNTS_LINKS, E>(block_begin, block_end); });
+		irs::Resolve(gdstate.previous != nullptr,
+		             [&]<bool COUNTS_LINKS> { LinkRows<COUNTS_LINKS, E>(blocks.begin, blocks.end); });
 	});
 }
 
@@ -502,13 +507,15 @@ void WindowDistinctSortTree::AllocateLike(const ZippedTree &zipped_tree) {
 	for (const auto &level : zipped_tree.tree) {
 		tree.emplace_back(Elements(level.first.size()), Offsets());
 	}
-	PrepareBuild(tree.size() + 1);
+	PrepareBuild(tree.size() + 2);
 }
 
 void WindowDistinctSortTree::Build(ClientContext &context, WindowDistinctAggregatorLocalState &ldastate) {
+	gdastate.levels_flat_native.Initialize(*steps, tree.size() + 1);
+
 	//	Fan in parent levels until we are at the top
 	//	Note that we don't build the top layer as that would just be all the data.
-	VisitRuns(0, [&](const idx_t level_nr, const idx_t begin, const idx_t end, const idx_t run_length) {
+	VisitRuns(0, count, [&](const idx_t level_nr, const idx_t begin, const idx_t end, const idx_t run_length) {
 		context.InterruptCheck();
 		BuildRuns(level_nr, begin, end, run_length, ldastate);
 	});

@@ -80,8 +80,20 @@ LocalSinkState &WindowIndexSort::AddSink(ExecutionContext &context) {
 	return *sinks.emplace_back(std::move(sink));
 }
 
+template <typename F>
+void WindowIndexSort::VisitBlocks(const Step step, F &&visit) {
+	const auto tasks = Tasks();
+	steps.Run(step, tasks, [&](const idx_t task) {
+		const auto count = sorted->ChunkCount();
+		const Blocks blocks {task, task * count / tasks, (task + 1) * count / tasks};
+		if (blocks.begin < blocks.end) {
+			visit(blocks);
+		}
+	});
+}
+
 void WindowIndexSort::Finalize(ExecutionContext &context, InterruptState &interrupt) {
-	const auto tasks = sinks.size();
+	const auto tasks = Tasks();
 	steps.Run(COMBINE, tasks, [&](const idx_t task) {
 		OperatorSinkCombineInput combine {*global_sink, *sinks[task], interrupt};
 		sort->Combine(context, combine);
@@ -103,14 +115,8 @@ void WindowIndexSort::Finalize(ExecutionContext &context, InterruptState &interr
 		source.reset();
 		Allocate(sorted->Count());
 	});
-	steps.Run(BUILD, tasks, [&](const idx_t task) {
-		const auto blocks = sorted->ChunkCount();
-		const auto begin = task * blocks / tasks;
-		const auto end = (task + 1) * blocks / tasks;
-		if (begin < end) {
-			BuildBlocks(begin, end);
-		}
-	});
+	VisitBlocks(BUILD_BLOCKS, [&](const Blocks &blocks) { BuildBlocks(blocks); });
+	VisitBlocks(FINISH_BLOCKS, [&](const Blocks &blocks) { FinishBlocks(blocks); });
 	steps.Run(FINISH, 1, [&](idx_t) {
 		Finish();
 		for (auto &sink : sinks) {

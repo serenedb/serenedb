@@ -31,8 +31,7 @@ namespace {
 
 void HandOver(duckdb::ClientContext& context, const SearchSinkTable& table,
               SearchSinkWriter& writer, search::Writes& writes) {
-  writer.sink.reset();
-  const auto flushed = writer.trx->Flush(true);
+  const auto flushed = writer.Seal();
   writes.AddOwnSegments(context, table.store, std::move(writer.trx), flushed,
                         writer.version);
 }
@@ -80,7 +79,7 @@ void SearchSinkRows::Append(duckdb::ClientContext& context,
   }
   _rows->Append(rows);
   _bytes += rows.GetDataSize();
-  if (_rows->Count() <= STANDARD_VECTOR_SIZE && _bytes <= table.buffer_bytes) {
+  if (table.Inlines(_rows->Count(), _bytes)) {
     return;
   }
   _writer = OpenWriter(context, table);
@@ -90,11 +89,9 @@ void SearchSinkRows::Append(duckdb::ClientContext& context,
 }
 
 void SearchSinkRows::Seal() {
-  if (!_writer.sink) {
-    return;
+  if (_writer.sink) {
+    _flushed = _writer.Seal();
   }
-  _writer.sink.reset();
-  _flushed = _writer.trx->Flush(true);
 }
 
 void SearchSinkRows::Combine(duckdb::ClientContext& context,

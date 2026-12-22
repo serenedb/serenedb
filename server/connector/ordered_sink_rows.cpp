@@ -242,14 +242,14 @@ bool OrderedSinkRows::AddInline(duckdb::ClientContext& context,
   uint64_t bytes = 0;
   for (const auto& [_, waiting] : _waiting) {
     count += waiting.rows->Count();
-    if (count > STANDARD_VECTOR_SIZE) {
+    if (!_table.Inlines(count, bytes)) {
       return false;
     }
     for (auto& chunk : waiting.rows->Chunks()) {
       bytes += chunk.GetDataSize();
     }
   }
-  if (bytes > _table.buffer_bytes) {
+  if (!_table.Inlines(count, bytes)) {
     return false;
   }
   std::unique_ptr<duckdb::ColumnDataCollection> rows;
@@ -343,8 +343,7 @@ void OrderedSinkRows::Write(duckdb::ClientContext& context, Run&& run) {
 }
 
 void OrderedSinkRows::Close(OrderedPiece&& piece) {
-  piece.writer.sink.reset();
-  piece.flushed = piece.writer.trx->Flush(true);
+  piece.flushed = piece.writer.Seal();
   absl::MutexLock lock{&_mutex};
   _pieces.push_back(std::move(piece));
 }

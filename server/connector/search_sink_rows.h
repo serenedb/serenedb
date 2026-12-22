@@ -26,6 +26,7 @@
 #include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/vector_size.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <memory>
@@ -40,12 +41,21 @@
 namespace sdb::connector {
 
 struct SearchSinkWriter {
+  std::span<const irs::WrittenSegment> Seal() {
+    sink.reset();
+    return trx->Flush(true);
+  }
+
   std::unique_ptr<irs::SegmentSession> trx;
   std::unique_ptr<SearchSinkInsertBaseImpl> sink;
   uint64_t version = 0;
 };
 
 struct SearchSinkTable {
+  bool Inlines(duckdb::idx_t rows, uint64_t bytes) const noexcept {
+    return rows <= STANDARD_VECTOR_SIZE && bytes <= buffer_bytes;
+  }
+
   std::shared_ptr<search::Store> store;
   duckdb::Catalog* catalog = nullptr;
   duckdb::idx_t table_id = 0;

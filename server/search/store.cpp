@@ -228,6 +228,7 @@ irs::CompactionPolicy AmongNeighbours(const irs::CompactionPolicy& policy,
 std::vector<std::vector<uint64_t>> MergeBuckets(const StoreVersion& state,
                                                 size_t target) {
   const auto segments = state.Segments();
+  const auto total = std::max<uint64_t>(1, state.LiveDocs());
   std::vector<std::vector<uint64_t>> buckets(target);
   uint64_t live = 0;
   size_t bucket = 0;
@@ -236,8 +237,8 @@ std::vector<std::vector<uint64_t>> MergeBuckets(const StoreVersion& state,
       bucket = i % target;
     } else if (i != 0) {
       const auto left = std::min(target, segments.size() - i);
-      bucket = std::min(
-        bucket + 1, std::max(live * target / state.LiveDocs(), target - left));
+      bucket =
+        std::min(bucket + 1, std::max(live * target / total, target - left));
     }
     live += segments[i].LiveDocs();
     buckets[bucket].push_back(segments[i].Id());

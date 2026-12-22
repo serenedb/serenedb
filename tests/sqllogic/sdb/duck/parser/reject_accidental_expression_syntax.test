@@ -35,7 +35,7 @@ SELECT a[:-] FROM (SELECT [1, 2, 3] a);
 query
 SELECT a[:-:2], a[2:-1], a[:-2], a[-2:] FROM (SELECT [1, 2, 3] a);
 ----
-?column?	?column?	?column?	?column?
+a	a	a	a
 {1,3}	{2,3}	{1,2}	{2,3}
 
 # named arguments of a function call have no type

@@ -134,12 +134,13 @@ optional_ptr<SchemaCatalogEntry> ClickHouseCatalog::LookupSchema(
   CatalogTransaction transaction, const EntryLookupInfo& schema_lookup,
   OnEntryNotFound if_not_found) {
   const auto& name = schema_lookup.GetEntryName();
+  const bool nested = schema_lookup.IsNestedSchema();
   bool found = false;
-  {
+  if (!nested) {
     absl::MutexLock lock{&_schemas_mutex};
     found = _found.contains(name);
   }
-  if (!found) {
+  if (!found && !nested) {
     ReadClickHouse(
       *transaction.context, params, "probing database",
       absl::StrCat("SELECT name FROM system.databases WHERE name = ",

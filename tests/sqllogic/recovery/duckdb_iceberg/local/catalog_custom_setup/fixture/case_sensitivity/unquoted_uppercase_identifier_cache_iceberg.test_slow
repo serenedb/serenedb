@@ -160,25 +160,25 @@ statement ok
 SET preserve_identifier_case = 'preserve_case';
 
 query
-SELECT id FROM unquoted_cache.UNQUOTED_CASE.Orders;
+SELECT id FROM UNQUOTED_CACHE.UNQUOTED_CASE.Orders;
 ----
 id
 4
 
 query
-SELECT id FROM unquoted_cache.UNQUOTED_CASE.ORDERS;
+SELECT id FROM UNQUOTED_CACHE.UNQUOTED_CASE.ORDERS;
 ----
 id
 1
 
 query
-SELECT id FROM unquoted_cache.UNQUOTED_CASE.MixedCase;
+SELECT id FROM UNQUOTED_CACHE.UNQUOTED_CASE.MixedCase;
 ----
 id
 2
 
 query
-SELECT id FROM unquoted_cache.UNQUOTED_CASE.lower_t;
+SELECT id FROM UNQUOTED_CACHE.UNQUOTED_CASE.lower_t;
 ----
 id
 3

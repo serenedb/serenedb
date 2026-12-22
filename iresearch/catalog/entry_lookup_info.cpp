@@ -47,6 +47,10 @@ const std::string &EntryLookupInfo::GetEntryName() const {
 	return name.Name().GetIdentifierName();
 }
 
+bool EntryLookupInfo::IsNestedSchema() const {
+	return name.Path().size() > 2 && !name.Schema().empty();
+}
+
 const Identifier &EntryLookupInfo::GetCatalog() const {
 	return name.Catalog();
 }

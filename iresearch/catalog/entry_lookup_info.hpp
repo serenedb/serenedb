@@ -46,6 +46,8 @@ public:
 	const Identifier &GetCatalog() const;
 	//! The schema qualification of the entry being looked up (empty if unqualified)
 	const Identifier &GetSchema() const;
+	//! Whether a schema lookup names a schema inside another schema; the path leads with the catalog
+	bool IsNestedSchema() const;
 	const QueryErrorContext &GetErrorContext() const;
 	const optional_ptr<BoundAtClause> GetAtClause() const;
 	idx_t GetArgumentCount() const;

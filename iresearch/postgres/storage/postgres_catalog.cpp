@@ -239,7 +239,9 @@ optional_ptr<SchemaCatalogEntry> PostgresCatalog::LookupSchema(CatalogTransactio
 	if (schema_name == "pg_temp") {
 		schema_name = postgres_transaction.GetTemporarySchema();
 	}
-	auto entry = schemas.GetEntry(transaction.GetContext(), postgres_transaction, schema_name);
+	auto entry = schema_lookup.IsNestedSchema()
+	                 ? nullptr
+	                 : schemas.GetEntry(transaction.GetContext(), postgres_transaction, schema_name);
 	if (!entry && if_not_found != OnEntryNotFound::RETURN_NULL) {
 		throw BinderException("Schema with name \"%s\" not found", schema_name);
 	}

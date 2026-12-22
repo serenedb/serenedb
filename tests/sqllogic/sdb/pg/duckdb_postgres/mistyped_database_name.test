@@ -1,0 +1,51 @@
+control substitution on
+
+statement ok
+CREATE TABLE pgmdn_t (a INT);
+
+
+statement ok
+INSERT INTO pgmdn_t VALUES (1), (2), (3);
+
+
+statement ok
+ATTACH 'host=' || host(inet_server_addr()) || ' port=' || inet_server_port() || ' user=postgres password=postgres dbname=' || current_database() AS pgmdn_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+USE pgmdn_${__DATABASE__}.public;
+
+
+statement error does not exist
+DROP TABLE pgmdn_typo.public.pgmdn_t;
+
+
+statement error does not exist
+DELETE FROM pgmdn_typo.public.pgmdn_t;
+
+
+statement error does not exist
+INSERT INTO pgmdn_typo.public.pgmdn_t VALUES (4);
+
+
+statement error does not exist
+SELECT count(*) FROM pgmdn_${__DATABASE__}.nosuch.public.pgmdn_t;
+
+
+query
+SELECT count(*) AS n FROM pgmdn_${__DATABASE__}.public.pgmdn_t;
+----
+n
+3
+
+
+statement ok
+USE ${__DATABASE__}.public;
+
+
+statement ok
+DETACH pgmdn_${__DATABASE__};
+
+
+statement ok
+DROP TABLE pgmdn_t;

@@ -23,10 +23,13 @@
 #include <array>
 #include <cstdint>
 #include <iresearch/common/constants.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include <span>
 #include <string>
 #include <vector>
 
+#include "iresearch/formats/index/field_groups.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_prefixes.hpp"
 #include "iresearch/index/field_meta.hpp"
@@ -76,6 +79,11 @@ struct FieldHead {
   bool single_valued = false;
 };
 
+inline uint32_t OrdinalsOf(const FieldHead& head) noexcept {
+  return head.term_count == 1 ? 0
+                              : 1 + static_cast<uint32_t>(head.levels.size());
+}
+
 struct SpanningBlock {
   uint32_t block;
   uint32_t extra;
@@ -86,13 +94,23 @@ struct TermsMeta {
   uint64_t first_page = 0;
   std::vector<SpanningBlock> spans;
   uint64_t blocks_end = 0;
-  std::vector<FieldHead> fields;
+  FieldGroupsMeta fields;
   uint32_t ordinal_bytes = 1;
 };
 
+struct HeadGroup {
+  uint32_t ordinal = 0;
+  std::vector<FieldHead> heads;
+};
+
+FieldGroupsMeta WriteHeads(duckdb::MemoryStream& out,
+                           std::span<const FieldHead> heads);
+
+HeadGroup ReadHeads(duckdb::BinaryDeserializer& in,
+                    duckdb::InputFileReader& stream);
+
 void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms);
 
-TermsMeta ReadTerms(duckdb::BinaryDeserializer& in,
-                    duckdb::InputFileReader& stream, uint64_t data_size);
+TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size);
 
 }  // namespace irs::term_dict

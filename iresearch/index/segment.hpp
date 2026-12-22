@@ -95,7 +95,7 @@ class Segment {
   const ColumnReader* Column(field_id field) const {
     return Reader().Column(field);
   }
-  std::span<const field_id> FieldIds() const { return Reader().FieldIds(); }
+  const irs::FieldIds& FieldIds() const { return Reader().FieldIds(); }
   std::span<const TermReader* const> Fields(field_id field) const {
     return Reader().Fields(field);
   }

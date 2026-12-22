@@ -37,7 +37,8 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/formats/flush_state.hpp"
+#include "iresearch/store/storage.hpp"
+#include "iresearch/utils/assert.hpp"
 
 namespace irs::format_utils {
 

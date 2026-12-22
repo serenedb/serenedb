@@ -173,11 +173,14 @@ class FieldIdsItem final : public MergeItem {
     _opened = true;
     _cursors.reserve(_inputs.size());
     for (auto& input : _inputs) {
-      const auto ids = input.reader->FieldIds();
+      const auto& ids = input.reader->FieldIds();
       input.fields.clear();
       input.fields.reserve(ids.size());
       for (const auto id : ids) {
-        if (id < field_limits::kFirstPath && IsIndexField(_field_options, id)) {
+        if (id >= field_limits::kFirstPath) {
+          break;
+        }
+        if (IsIndexField(_field_options, id)) {
           input.fields.emplace_back(id, id);
         }
       }

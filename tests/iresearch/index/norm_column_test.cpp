@@ -388,7 +388,7 @@ TEST_F(NormColumnTest, FlushEmpty) {
       w.Commit(/*target_row=*/1);
       irs::IndexWriter idx{dir.Tracker("flush_empty_typed")};
       dir.Seal("flush_empty_typed", *w.TakeReader(),
-               idx.Commit({}, norms.Commit(1)).meta);
+               idx.Commit({}, norms.Commit(1)));
       index = dir.OpenIndex("flush_empty_typed");
     }
     irs::SegmentReader r = irs::tests::OpenColReader(dir, "flush_empty_typed");

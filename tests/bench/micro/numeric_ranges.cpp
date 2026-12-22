@@ -268,13 +268,8 @@ class TermsReader final : public irs::BasicTermReader {
 
 constexpr uint64_t kSegment = 1;
 
-struct WrittenIndex {
-  irs::SegmentFiles files;
-  irs::SegmentMeta index;
-};
-
-WrittenIndex Write(std::string_view root, const Terms& terms, Ladder ladder,
-                   bool ranges, uint32_t rows) {
+irs::SegmentFiles Write(std::string_view root, const Terms& terms,
+                        Ladder ladder, bool ranges, uint32_t rows) {
   auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, root, irs::FileName(kSegment)};
@@ -289,11 +284,12 @@ WrittenIndex Write(std::string_view root, const Terms& terms, Ladder ladder,
   writer.write(irs::NumericLayout::kNumbers,
                TermsReader{terms, ladder, ranges});
   writer.end();
-  auto index = idx.Commit({}, {});
-  return {
-    .files = tracker.Written(kSegment),
-    .index = std::move(index.meta),
-  };
+  const auto index = idx.Commit({}, {});
+  irs::WriteSegment(tracker, irs::format_utils::View(index.groups),
+                    [&](duckdb::BinarySerializer& out) {
+                      irs::WriteSegmentIndex(out, index.meta);
+                    });
+  return tracker.Written(kSegment);
 }
 
 std::string MemoryRoot() {
@@ -523,18 +519,13 @@ void Prepare(Data& data, const Shape& shape,
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
-  const auto written =
-    Write(data.root, data.terms, data.ladder, true, data.rows);
+  const auto files = Write(data.root, data.terms, data.ladder, true, data.rows);
   auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  auto meta = irs::ParseSegmentBody(
-    db, written.files,
-    irs::format_utils::View(
-      irs::format_utils::Serialized([&](duckdb::BinarySerializer& out) {
-        irs::WriteSegmentIndex(out, written.index);
-      })));
+  auto meta = irs::ReadSegment(
+    db, files, irs::OpenSegmentFile(fs, data.root, files, irs::kSegFile));
   data.fields = std::make_unique<irs::SegmentReader>(
-    db, fs, data.root, written.files, std::move(meta), data.hnsw);
+    db, fs, data.root, files, std::move(meta), data.hnsw);
   data.field = data.fields->Fields(1).front();
   data.error = Validate(data);
 }

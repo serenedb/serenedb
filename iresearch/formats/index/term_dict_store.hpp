@@ -42,10 +42,10 @@ class BlockStore {
 
   void Open(const duckdb::InputFile* in, duckdb::BufferManager& buffers);
   void Bind(const TermsMeta& terms);
-  void Account(uint64_t bytes) {
+  void Account(uint64_t bytes) const {
     if (bytes != 0) {
       _buffers->ReserveMemory(bytes);
-      _reserved += bytes;
+      _reserved.fetch_add(bytes, std::memory_order_relaxed);
     }
   }
 
@@ -67,7 +67,7 @@ class BlockStore {
   std::vector<uint32_t> _pages;
   uint64_t _first_page = 0;
   uint64_t _blocks_end = 0;
-  uint64_t _reserved = 0;
+  mutable std::atomic_uint64_t _reserved{0};
   uint32_t _block_count = 0;
 };
 

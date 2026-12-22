@@ -147,7 +147,7 @@ class TermIteratorImpl : public SeekTermIterator {
 
 }  // namespace
 
-TermReaderImpl::TermReaderImpl(SegmentReader& owner, FieldHead&& head,
+TermReaderImpl::TermReaderImpl(const SegmentReader& owner, FieldHead&& head,
                                bytes_view prefix,
                                std::span<const TermReaderImpl> levels)
   : _owner{&owner},
@@ -166,15 +166,12 @@ TermReaderImpl::TermReaderImpl(SegmentReader& owner, FieldHead&& head,
   _meta.norm = head.text.norm;
   _meta.dict = {.layout = head.layout, .member = head.member};
 
-  auto& store = owner.Store();
-  const auto corrupted = [&] { Corrupted("record", head.id); };
   SDB_ASSERT(head.term_count > 1);
   if (head.width > kMaxStride) {
-    corrupted();
+    Corrupted("record", head.id);
   }
   key_width = head.width;
   single_valued = head.single_valued;
-  uint64_t bytes = _index.MemoryBytes();
   _first_block = head.first_block;
   _first_entry = head.first_entry;
   _first_record = head.first_record;
@@ -186,9 +183,12 @@ TermReaderImpl::TermReaderImpl(SegmentReader& owner, FieldHead&& head,
     if (consumed != table.size()) {
       Corrupted("FSST table", head.id);
     }
-    bytes += sizeof(fsst::Decoder);
   }
-  store.Account(bytes);
+}
+
+uint64_t TermReaderImpl::MemoryBytes() const noexcept {
+  return sizeof(TermReaderImpl) + _index.MemoryBytes() +
+         (_fsst ? sizeof(fsst::Decoder) : 0);
 }
 
 uint64_t TermReaderImpl::CountTerms(bytes_view from, bytes_view to) const {

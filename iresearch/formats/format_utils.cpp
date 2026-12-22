@@ -48,7 +48,7 @@ void CheckSize(const duckdb::InputFile& file, std::string_view name,
   if (file.GetSize() != size) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-      ERR_MSG("index file '", name, "' is ", file.GetSize(),
+      ERR_MSG("segment file '", name, "' is ", file.GetSize(),
               " bytes, but its segment recorded it as ", size, " bytes"));
   }
 }

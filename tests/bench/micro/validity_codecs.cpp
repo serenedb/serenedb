@@ -193,12 +193,11 @@ Built Build(irs::FileTracker& tracker, size_t layout,
     }
   }
   if (meta) {
-    *meta =
-      irs::ParseSegmentBody(CsDb(), tracker.Written(0),
-                            irs::format_utils::View(irs::WriteSegment(
-                              tracker, [&](duckdb::BinarySerializer& out) {
-                                irs::WriteSegmentColumns(out, *reader);
-                              })));
+    auto seg_file =
+      irs::WriteSegment(tracker, {}, [&](duckdb::BinarySerializer& out) {
+        irs::WriteSegmentColumns(out, *reader);
+      });
+    *meta = irs::ReadSegment(CsDb(), tracker.Written(0), std::move(seg_file));
   }
   return out;
 }

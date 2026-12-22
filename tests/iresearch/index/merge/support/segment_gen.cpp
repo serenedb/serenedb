@@ -432,8 +432,10 @@ WithoutColumnStore::WithoutColumnStore(const irs::SegmentView& source)
       const auto& base = source.Base();
       const auto& directory = base.Directory();
       auto files = base.Files();
-      auto meta = irs::ReadSegment(directory.Db(), directory.Fs(),
-                                   directory.Root(), files);
+      auto meta =
+        irs::ReadSegment(directory.Db(), files,
+                         irs::OpenSegmentFile(directory.Fs(), directory.Root(),
+                                              files, irs::kSegFile));
       meta.columns.clear();
       meta.row_group_starts.clear();
       files.kinds &= ~irs::kColFile;

@@ -789,15 +789,15 @@ bool FieldWriter::StepIndexes(uint64_t& budget) {
 void FieldWriter::EndIndexes() {
   if (!_heads.empty()) {
     SDB_ASSERT(_indexes.gated == _sections.size());
-    TermsMeta terms{
-      .blocks = _blocks,
-      .first_page = _first_page,
-      .spans = std::move(_spans),
-      .blocks_end = _indexes.blocks_end,
-      .fields = std::move(_heads),
-      .ordinal_bytes = _ordinal_bytes,
-    };
-    _idx->SetTerms(std::move(terms));
+    _idx->SetTerms(
+      {
+        .blocks = _blocks,
+        .first_page = _first_page,
+        .spans = std::move(_spans),
+        .blocks_end = _indexes.blocks_end,
+        .ordinal_bytes = _ordinal_bytes,
+      },
+      _heads);
   }
   Reset();
   _idx = nullptr;

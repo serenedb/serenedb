@@ -2130,9 +2130,9 @@ TEST_P(IndexTestCase, ensure_no_empty_norms_written) {
 
     const auto ids = segment.FieldIds();
     ASSERT_EQ(1u, ids.size());
-    const auto* field_reader = segment.Field(ids.front());
+    const auto* field_reader = segment.Field(*ids.begin());
     ASSERT_NE(nullptr, field_reader);
-    ASSERT_EQ(ids.front(), field_reader->meta().id);
+    ASSERT_EQ(*ids.begin(), field_reader->meta().id);
     ASSERT_TRUE(irs::IsSubsetOf(irs::IndexFeatures::Norm,
                                 field_reader->meta().index_features));
     const auto norm = field_reader->meta().norm;

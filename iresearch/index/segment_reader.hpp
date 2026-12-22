@@ -34,6 +34,7 @@
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
+#include "iresearch/formats/index/field_groups.hpp"
 #include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_reader.hpp"
@@ -91,7 +92,7 @@ class SegmentReader final {
 
   uint64_t DecodedBytes(field_id id) const noexcept;
 
-  std::span<const field_id> FieldIds() const noexcept { return _ids; }
+  const irs::FieldIds& FieldIds() const noexcept { return _fields.Ids(); }
   std::span<const TermReader* const> Fields(field_id field) const;
   const HnswIndex* Hnsw(field_id field) const noexcept;
   const CentroidsTree* Centroids(field_id field) const noexcept;
@@ -111,15 +112,21 @@ class SegmentReader final {
   void OpenNorms(SegmentNorms norms) noexcept { _norms = std::move(norms); }
 
  private:
-  struct FieldDicts {
-    uint32_t first = 0;
-    uint32_t count = 0;
+  struct FieldGroup {
+    uint64_t MemoryBytes() const noexcept;
+
+    std::vector<term_dict::TermReaderImpl> keyed;
+    std::vector<term_dict::SingleTermReader> singles;
+    std::vector<const TermReader*> dicts;
+    std::vector<uint32_t> ends;
   };
 
   void AddColumn(std::unique_ptr<const ColumnReader> column);
   void MakeReaders();
   void Adopt(IndexInputs inputs, HnswBases& hnsw, std::string_view name);
-  void AddDict(field_id field, const TermReader& dict);
+  std::unique_ptr<FieldGroup> LoadFields(duckdb::BinaryDeserializer& in,
+                                         duckdb::InputFileReader& stream,
+                                         size_t first) const;
 
   duckdb::DatabaseInstance* _db;
   std::shared_ptr<duckdb::InputFile> _file;
@@ -132,12 +139,9 @@ class SegmentReader final {
   term_dict::BlockStore _store;
   PostingsReader _postings;
   SegmentNorms _norms;
-  std::vector<term_dict::TermReaderImpl> _keyed;
-  std::deque<term_dict::SingleTermReader> _singles;
+  FieldGroups<FieldGroup> _fields;
   std::deque<PieceTermReader> _pieces;
-  std::vector<const TermReader*> _dicts;
-  containers::FlatHashMap<field_id, FieldDicts> _by_field;
-  std::vector<field_id> _ids;
+  uint32_t _ordinal_bytes = 1;
 #ifndef IRESEARCH_NO_VECTOR
   containers::FlatHashMap<field_id, std::unique_ptr<HnswIndex>> _hnsw;
   containers::FlatHashMap<field_id, std::unique_ptr<CentroidsTree>> _centroids;

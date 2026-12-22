@@ -27,8 +27,8 @@
 namespace irs::term_dict {
 
 BlockStore::~BlockStore() {
-  if (_reserved != 0) {
-    _buffers->FreeReservedMemory(_reserved);
+  if (const auto reserved = _reserved.load(std::memory_order_relaxed)) {
+    _buffers->FreeReservedMemory(reserved);
   }
 }
 

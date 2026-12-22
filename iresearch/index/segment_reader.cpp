@@ -48,38 +48,27 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
                              duckdb::FileSystem& fs, std::string_view root,
                              const SegmentFiles& files, SegmentMeta&& meta,
                              HnswBases& hnsw)
-  : SegmentReader{db,
-                  format_utils::OpenInput(
-                    fs, root, FileName(FileName(files.Id(kColFile)), kColFile),
-                    files.Size(kColFile), files.Tag(kColFile),
-                    duckdb::MappedFileAccess::RANDOM),
+  : SegmentReader{db, OpenSegmentFile(fs, root, files, kColFile),
                   SegmentMeta{
                     .columns = std::move(meta.columns),
                     .row_group_starts = std::move(meta.row_group_starts),
                   }} {
   const auto open = [&](uint8_t kind) {
-    return format_utils::OpenInput(
-      fs, root, FileName(FileName(files.Id(kind)), kind), files.Size(kind),
-      files.Tag(kind), duckdb::MappedFileAccess::RANDOM);
+    return OpenSegmentFile(fs, root, files, kind);
   };
-  IndexInputs inputs{
-    .file = open(kIdxFile),
-    .meta =
-      {
-        .terms = std::move(meta.terms),
-        .norms = std::move(meta.norms),
-        .hnsw = std::move(meta.hnsw),
-        .ivf = std::move(meta.ivf),
-      },
-    .postings =
-      {
-        .doc = open(kDocFile),
-        .pos = open(kPosFile),
-        .pay = open(kPayFile),
-      },
-  };
-  inputs.norms = SegmentNorms{open(kNrmFile), inputs.meta.norms};
-  Adopt(std::move(inputs), hnsw, FileName(files.id));
+  Adopt(
+    {
+      .file = open(kIdxFile),
+      .meta = std::move(meta),
+      .postings =
+        {
+          .doc = open(kDocFile),
+          .pos = open(kPosFile),
+          .pay = open(kPayFile),
+        },
+      .norms = open(kNrmFile),
+    },
+    hnsw, FileName(files.id));
 }
 
 SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
@@ -167,8 +156,10 @@ void WriteSegmentColumns(duckdb::BinarySerializer& out,
 void SegmentReader::Adopt(IndexInputs inputs, HnswBases& hnsw,
                           std::string_view name) {
   _index_file = std::move(inputs.file);
-  OpenNorms(std::move(inputs.norms));
   auto& meta = inputs.meta;
+  _norms = SegmentNorms{std::move(inputs.norms), std::move(meta.norms.ids),
+                        StoredGroups{meta.file, meta.groups + meta.norms.offset,
+                                     std::move(meta.norms.ends)}};
   const auto missing = [&] {
     if (!_index_file) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
@@ -192,61 +183,94 @@ void SegmentReader::Adopt(IndexInputs inputs, HnswBases& hnsw,
 #endif
   auto& terms = meta.terms;
   _store.Open(_index_file.get(), duckdb::BufferManager::GetBufferManager(*_db));
-  auto& heads = terms.fields;
   if (terms.blocks != 0) {
     missing();
   }
-  if (!heads.empty()) {
+  if (!terms.fields.ids.empty()) {
     _store.Bind(terms);
   }
   OpenPostings(std::move(inputs.postings));
-  _by_field.reserve(heads.size());
-  _dicts.reserve(heads.size());
-  size_t keyed = 0;
-  for (const auto& head : heads) {
-    keyed += head.term_count == 1 ? 0 : 1 + head.levels.size();
-  }
-  _keyed.reserve(keyed);
-  bstring prefix;
-  uint32_t ordinal = 0;
-  for (auto& head : heads) {
-    const auto id = head.id;
-    if (head.term_count == 1) {
-      AddDict(id, _singles.emplace_back(*this, std::move(head)));
-      continue;
-    }
-    const uint32_t own = ordinal++;
-    const auto first = _keyed.size();
-    for (auto& level : head.levels) {
-      prefix.clear();
-      term_dict::AppendOrdinal(prefix, ordinal++, terms.ordinal_bytes);
-      _keyed.emplace_back(*this, std::move(level), prefix);
-    }
-    const std::span<const term_dict::TermReaderImpl> levels{
-      _keyed.data() + first, head.levels.size()};
-    prefix.clear();
-    term_dict::AppendOrdinal(prefix, own, terms.ordinal_bytes);
-    AddDict(id, _keyed.emplace_back(*this, std::move(head), prefix, levels));
-  }
+  _ordinal_bytes = terms.ordinal_bytes;
+  _fields = {
+    std::move(terms.fields.ids),
+    StoredGroups{std::move(meta.file), meta.groups + terms.fields.offset,
+                 std::move(terms.fields.ends)}};
 }
 
-void SegmentReader::AddDict(field_id field, const TermReader& dict) {
-  _dicts.push_back(&dict);
-  ++_by_field
-      .try_emplace(
-        field, FieldDicts{.first = static_cast<uint32_t>(_dicts.size() - 1)})
-      .first->second.count;
-  if (_ids.empty() || _ids.back() != field) {
-    _ids.push_back(field);
+uint64_t SegmentReader::FieldGroup::MemoryBytes() const noexcept {
+  uint64_t bytes =
+    sizeof(FieldGroup) + singles.size() * sizeof(term_dict::SingleTermReader) +
+    dicts.size() * sizeof(const TermReader*) + ends.size() * sizeof(uint32_t);
+  for (const auto& reader : keyed) {
+    bytes += reader.MemoryBytes();
   }
+  return bytes;
+}
+
+std::unique_ptr<SegmentReader::FieldGroup> SegmentReader::LoadFields(
+  duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
+  size_t first) const {
+  auto [ordinal, heads] = term_dict::ReadHeads(in, stream);
+  size_t keyed = 0;
+  size_t singles = 0;
+  for (const auto& head : heads) {
+    keyed += term_dict::OrdinalsOf(head);
+    singles += head.term_count == 1;
+  }
+  if (uint64_t{ordinal} + keyed > term_dict::OrdinalLimit(_ordinal_bytes)) {
+    term_dict::Corrupted("ordinal width");
+  }
+  auto group = std::make_unique<FieldGroup>();
+  group->keyed.reserve(keyed);
+  group->singles.reserve(singles);
+  group->dicts.reserve(heads.size());
+  const auto& ids = _fields.Ids();
+  const auto fields = std::min(kFieldsPerGroup, ids.size() - first);
+  group->ends.reserve(fields);
+  auto id = ids.From(first);
+  bstring prefix;
+  for (auto& head : heads) {
+    if (group->dicts.empty() || group->dicts.back()->meta().id != head.id) {
+      if (group->ends.size() == fields || *id++ != head.id) {
+        term_dict::Corrupted("field order", head.id);
+      }
+      group->ends.push_back(0);
+    }
+    if (head.term_count == 1) {
+      group->dicts.push_back(
+        &group->singles.emplace_back(*this, std::move(head)));
+    } else {
+      const uint32_t own = ordinal++;
+      const auto levels = group->keyed.size();
+      for (auto& level : head.levels) {
+        prefix.clear();
+        term_dict::AppendOrdinal(prefix, ordinal++, _ordinal_bytes);
+        group->keyed.emplace_back(*this, std::move(level), prefix);
+      }
+      prefix.clear();
+      term_dict::AppendOrdinal(prefix, own, _ordinal_bytes);
+      group->dicts.push_back(&group->keyed.emplace_back(
+        *this, std::move(head), prefix,
+        std::span{group->keyed.data() + levels, head.levels.size()}));
+    }
+    group->ends.back() = static_cast<uint32_t>(group->dicts.size());
+  }
+  if (group->ends.size() != fields) {
+    term_dict::Corrupted("field order", *id);
+  }
+  _store.Account(group->MemoryBytes());
+  return group;
 }
 
 std::span<const TermReader* const> SegmentReader::Fields(field_id field) const {
-  const auto it = _by_field.find(field);
-  if (it == _by_field.end()) {
+  const auto [group, at] = _fields.Find(
+    field, [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
+               size_t first) { return LoadFields(in, stream, first); });
+  if (!group) {
     return {};
   }
-  return std::span{_dicts}.subspan(it->second.first, it->second.count);
+  const auto begin = at == 0 ? 0 : group->ends[at - 1];
+  return std::span{group->dicts}.subspan(begin, group->ends[at] - begin);
 }
 
 const HnswIndex* SegmentReader::Hnsw(
@@ -277,11 +301,14 @@ void SegmentReader::SealPiece(PieceTermReader& reader, uint64_t docs,
                               uint64_t total_freq) {
   SDB_ASSERT(&reader == &_pieces.back() && reader.size() != 0);
   reader.Seal(docs, total_freq);
-  AddDict(reader.meta().id, reader);
+  auto& [keyed, singles, dicts, ends] = _fields.Append(reader.meta().id);
+  dicts.push_back(&reader);
+  ends.resize(_fields.Ids().size());
+  ends.back() = static_cast<uint32_t>(dicts.size());
 }
 
 size_t SegmentReader::PieceBytes() const noexcept {
-  size_t bytes = _dicts.capacity() * sizeof(const TermReader*);
+  size_t bytes = _pieces.size() * sizeof(const TermReader*);
   for (const auto& reader : _pieces) {
     bytes += sizeof(PieceTermReader) + reader.Bytes();
   }

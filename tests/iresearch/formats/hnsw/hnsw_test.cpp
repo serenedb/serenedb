@@ -589,18 +589,12 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheSegmentMeta) {
   }
   irs::SegmentFiles files{.id = segment.Id()};
   files.Add(irs::kIdxFile, segment.Id(), size, {});
-  auto meta =
-    irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), segment.Base().Files());
+  auto meta = dir.ReadMeta(segment.Base().Files());
   const irs::SegmentReader idx{zeroed.Db(),
                                zeroed.Fs(),
                                zeroed.Root(),
                                files,
-                               {
-                                 .terms = std::move(meta.terms),
-                                 .norms = std::move(meta.norms),
-                                 .hnsw = std::move(meta.hnsw),
-                                 .ivf = std::move(meta.ivf),
-                               },
+                               {.hnsw = std::move(meta.hnsw)},
                                zeroed.Directory()->Hnsw()};
   const auto& header = idx.Hnsw(kVec)->Header();
   EXPECT_EQ(kDim, header.d);
@@ -850,19 +844,14 @@ TEST(HnswGraphFormatTest, AnIndexThatEndsBeforeItsDataIsCorrupted) {
                irs::VectorQuantization::None);
   ASSERT_EQ(1U, reader.size());
   const auto& segment = reader[0].Base();
-  auto meta = irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), segment.Files());
+  auto meta = dir.ReadMeta(segment.Files());
   ASSERT_EQ(1U, meta.hnsw.size());
   --meta.hnsw.front().meta.size;
   const irs::SegmentReader shorter{dir.Db(),
                                    dir.Fs(),
                                    dir.Root(),
                                    segment.Files(),
-                                   {
-                                     .terms = std::move(meta.terms),
-                                     .norms = std::move(meta.norms),
-                                     .hnsw = std::move(meta.hnsw),
-                                     .ivf = std::move(meta.ivf),
-                                   },
+                                   {.hnsw = std::move(meta.hnsw)},
                                    dir.Directory()->Hnsw()};
   const auto message = Refusal([&] { shorter.Hnsw(kVec)->Load(irs::Serial); },
                                ERRCODE_INDEX_CORRUPTED);

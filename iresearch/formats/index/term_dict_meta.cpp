@@ -46,8 +46,11 @@ constexpr duckdb::field_id_t kTermsBlocks = 1;
 constexpr duckdb::field_id_t kTermsFirstPage = 2;
 constexpr duckdb::field_id_t kTermsSpans = 3;
 constexpr duckdb::field_id_t kTermsBlocksEnd = 4;
-constexpr duckdb::field_id_t kTermsFields = 5;
 constexpr duckdb::field_id_t kTermsOrdinalBytes = 6;
+constexpr duckdb::field_id_t kTermsFieldGroups = 7;
+
+constexpr duckdb::field_id_t kGroupOrdinal = 0;
+constexpr duckdb::field_id_t kGroupFields = 1;
 
 constexpr duckdb::field_id_t kSpanBlock = 0;
 constexpr duckdb::field_id_t kSpanExtraPages = 1;
@@ -420,31 +423,62 @@ void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms) {
     });
   out.WritePropertyWithDefault<uint64_t>(kTermsBlocksEnd, "blocks_end",
                                          terms.blocks_end, 0);
-  const std::span<const FieldHead> heads{terms.fields};
-  size_t fields = 0;
-  for (size_t i = 0; i != heads.size(); ++i) {
-    fields += i == 0 || heads[i - 1].id != heads[i].id;
-  }
-  duckdb::MemoryStream scratch;
-  out.WriteList(kTermsFields, "fields", fields,
-                [&, at = size_t{0}](duckdb::BinarySerializer::List& list,
-                                    duckdb::idx_t) mutable {
-                  auto end = at + 1;
-                  while (end != heads.size() && heads[end].id == heads[at].id) {
-                    SDB_ASSERT(heads[end - 1].member < heads[end].member);
-                    ++end;
-                  }
-                  list.WriteObject([&](duckdb::BinarySerializer& field) {
-                    WriteField(field, heads.subspan(at, end - at), scratch);
-                  });
-                  at = end;
-                });
   out.WritePropertyWithDefault<uint32_t>(kTermsOrdinalBytes, "ordinal_bytes",
                                          terms.ordinal_bytes, 1);
+  out.WriteObject(kTermsFieldGroups, "field_groups",
+                  [&](duckdb::BinarySerializer& groups) {
+                    WriteFieldGroupsMeta(groups, terms.fields);
+                  });
 }
 
-TermsMeta ReadTerms(duckdb::BinaryDeserializer& in,
-                    duckdb::InputFileReader& stream, uint64_t data_size) {
+FieldGroupsMeta WriteHeads(duckdb::MemoryStream& out,
+                           std::span<const FieldHead> heads) {
+  FieldIds ids;
+  for (const auto& head : heads) {
+    if (ids.empty() || ids.back() != head.id) {
+      [[maybe_unused]] const bool added = ids.Add(head.id);
+      SDB_ASSERT(added);
+    }
+  }
+  duckdb::MemoryStream scratch;
+  uint32_t ordinal = 0;
+  size_t at = 0;
+  return WriteFieldGroups(
+    out, std::move(ids), [&](duckdb::BinarySerializer& group, size_t fields) {
+      group.WritePropertyWithDefault<uint32_t>(kGroupOrdinal, "ordinal",
+                                               ordinal, 0);
+      group.WriteList(
+        kGroupFields, "fields", fields,
+        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+          auto end = at;
+          for (; end != heads.size() && heads[end].id == heads[at].id; ++end) {
+            SDB_ASSERT(end == at || heads[end - 1].member < heads[end].member);
+            ordinal += OrdinalsOf(heads[end]);
+          }
+          list.WriteObject([&](duckdb::BinarySerializer& field) {
+            WriteField(field, heads.subspan(at, end - at), scratch);
+          });
+          at = end;
+        });
+    });
+}
+
+HeadGroup ReadHeads(duckdb::BinaryDeserializer& in,
+                    duckdb::InputFileReader& stream) {
+  HeadGroup group{
+    .ordinal =
+      in.ReadPropertyWithExplicitDefault<uint32_t>(kGroupOrdinal, "ordinal", 0),
+  };
+  in.ReadList(kGroupFields, "fields",
+              [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+                list.ReadObject([&](duckdb::BinaryDeserializer& field) {
+                  ReadField(field, stream, group.heads);
+                });
+              });
+  return group;
+}
+
+TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size) {
   const auto restart =
     in.ReadProperty<uint32_t>(kTermsRestartInterval, "restart_interval");
   if (restart != kRestartInterval) {
@@ -467,24 +501,15 @@ TermsMeta ReadTerms(duckdb::BinaryDeserializer& in,
     });
   terms.blocks_end = in.ReadPropertyWithExplicitDefault<uint64_t>(
     kTermsBlocksEnd, "blocks_end", 0);
-  in.ReadList(kTermsFields, "fields",
-              [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-                list.ReadObject([&](duckdb::BinaryDeserializer& field) {
-                  ReadField(field, stream, terms.fields);
-                });
-              });
   terms.ordinal_bytes = in.ReadPropertyWithExplicitDefault<uint32_t>(
     kTermsOrdinalBytes, "ordinal_bytes", 1);
   if (terms.ordinal_bytes == 0 || terms.ordinal_bytes > kMaxOrdinalBytes) {
     Unsupported("ordinal width", terms.ordinal_bytes);
   }
-  uint64_t keyed = 0;
-  for (const auto& head : terms.fields) {
-    keyed += head.term_count > 1 ? 1 + head.levels.size() : 0;
-  }
-  if (keyed > OrdinalLimit(terms.ordinal_bytes)) {
-    Corrupted("ordinal width");
-  }
+  in.ReadObject(kTermsFieldGroups, "field_groups",
+                [&](duckdb::BinaryDeserializer& groups) {
+                  terms.fields = ReadFieldGroupsMeta(groups);
+                });
   if (terms.blocks_end > data_size) {
     Corrupted("block directory");
   }

@@ -22,6 +22,9 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
+#include <utility>
+
 #include "iresearch/formats/norm_reader_impl.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -96,8 +99,6 @@ NormRegionMeta DeserializeNormRegion(duckdb::BinaryDeserializer& d, field_id id,
   return r;
 }
 
-}  // namespace
-
 NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
                                      uint64_t file_size) {
   NormColumnSpec spec{
@@ -121,25 +122,52 @@ NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
   return spec;
 }
 
+}  // namespace
+
 SegmentNorms::SegmentNorms(std::shared_ptr<duckdb::InputFile> file,
                            std::span<const NormColumnSpec> specs)
   : _file{std::move(file)} {
-  _columns.reserve(specs.size());
   for (const auto& spec : specs) {
-    if (!_columns.emplace(spec.id, std::make_unique<LazyColumn>(spec.meta))
-           .second) [[unlikely]] {
-      ThrowCorruptedNorms(
-        absl::StrCat("duplicate norms of field id ", spec.id));
-    }
+    _columns.Append(spec.id).push_back(std::make_unique<LazyColumn>(spec.meta));
   }
 }
 
+SegmentNorms::SegmentNorms(std::shared_ptr<duckdb::InputFile> file,
+                           FieldIds&& ids, StoredGroups&& groups)
+  : _file{std::move(file)}, _columns{std::move(ids), std::move(groups)} {}
+
+std::unique_ptr<SegmentNorms::Columns> SegmentNorms::Load(
+  duckdb::BinaryDeserializer& in, size_t first) const {
+  auto columns = std::make_unique<Columns>();
+  const auto& ids = _columns.Ids();
+  const auto count = std::min(kFieldsPerGroup, ids.size() - first);
+  auto id = ids.From(first);
+  in.ReadList(
+    kNormGroupColumns, "columns",
+    [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+      list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
+        auto spec = DeserializeNormColumn(obj, _file ? _file->GetSize() : 0);
+        if (columns->size() == count || *id++ != spec.id) {
+          ThrowCorruptedNorms(
+            absl::StrCat("norms of field id ", spec.id, " are out of order"));
+        }
+        columns->push_back(std::make_unique<LazyColumn>(std::move(spec.meta)));
+      });
+    });
+  if (columns->size() != count) {
+    ThrowCorruptedNorms(absl::StrCat("no norms of field id ", *id));
+  }
+  return columns;
+}
+
 const NormColumnReader* SegmentNorms::Column(field_id id) const {
-  const auto it = _columns.find(id);
-  if (it == _columns.end()) {
+  const auto [columns, at] = _columns.Find(
+    id, [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&,
+            size_t first) { return Load(in, first); });
+  if (!columns) {
     return nullptr;
   }
-  const auto& column = *it->second;
+  const auto& column = *(*columns)[at];
   return &column.reader.Get(
     [&] { return NormColumnReader{id, column.meta, _file.get()}; });
 }

@@ -171,7 +171,6 @@ struct Data {
   std::vector<bstring> seek;
   std::vector<bstring> batches[std::size(kBatchKinds)][std::size(kBatchSizes)];
   std::string root;
-  duckdb::MemoryStream meta;
   irs::SegmentFiles files;
   irs::HnswBases hnsw;
   std::unique_ptr<irs::SegmentReader> fields;
@@ -206,17 +205,19 @@ void Write(Data& data, std::string_view dir) {
   writer.write(irs::StringLayout::kStrings, KeysReader{data.keys});
   writer.end();
   const auto index = idx.Commit({}, {});
-  data.meta = irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
-    irs::WriteSegmentIndex(out, index.meta);
-  });
+  irs::WriteSegment(tracker, irs::format_utils::View(index.groups),
+                    [&](duckdb::BinarySerializer& out) {
+                      irs::WriteSegmentIndex(out, index.meta);
+                    });
   data.files = tracker.Written(kSegment);
 }
 
 void Open(Data& data) {
   auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  auto meta =
-    irs::ParseSegmentBody(db, data.files, irs::format_utils::View(data.meta));
+  auto meta = irs::ReadSegment(
+    db, data.files,
+    irs::OpenSegmentFile(fs, data.root, data.files, irs::kSegFile));
   data.fields = std::make_unique<irs::SegmentReader>(
     db, fs, data.root, data.files, std::move(meta), data.hnsw);
   data.field = data.fields->Fields(1).front();
@@ -284,7 +285,9 @@ void OpenSegment(benchmark::State& state, const std::string& base) {
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::HnswBases hnsw;
   for (auto _ : state) {
-    auto meta = irs::ReadSegment(db, fs, data.root, data.files);
+    auto meta = irs::ReadSegment(
+      db, data.files,
+      irs::OpenSegmentFile(fs, data.root, data.files, irs::kSegFile));
     irs::SegmentReader fields{db,  fs, data.root, data.files, std::move(meta),
                               hnsw};
     benchmark::DoNotOptimize(fields.Fields(1).front());

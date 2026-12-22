@@ -116,6 +116,7 @@ add_library(
     formats/column/column_reader_test.cpp
     formats/columnstore2_test.cpp
     formats/docs_slack_test.cpp
+    formats/field_groups_test.cpp
     formats/formats_10_tests.cpp
     formats/formats_11_tests.cpp
     formats/formats_12_tests.cpp

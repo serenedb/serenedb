@@ -31,6 +31,25 @@ VACUUM (FLUSH_TABLE) jps;
 statement ok
 INSERT INTO jps VALUES (2000, '{"only": {"here": "last"}}');
 
+# 200 keys: the index reads what it keeps about them a few keys at a time.
+statement ok
+CREATE TEXT SEARCH DICTIONARY jps_words AS split_text() WITH (frequency, norm);
+
+statement ok
+CREATE TABLE jps_many (id INTEGER PRIMARY KEY, doc JSON)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX jps_many_idx ON jps_many USING inverted (id, doc jps_words);
+
+statement ok
+INSERT INTO jps_many
+SELECT i, ('{"k' || (i % 100) || '": "word", "n' || (i % 100) || '": ' || i || '}')::JSON
+FROM range(500) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) jps_many;
+
 statement ok
 SET sdb_faults = 'crash_on_packet';
 
@@ -88,6 +107,20 @@ SELECT count(*) AS n FROM jps_idx WHERE NOT ((doc->'a') @@ 'a7');
 ----
 n
 1999
+
+connection jps_crashed
+query
+SELECT id, BM25(jps_many_idx.tableoid) > 0 AS scored FROM jps_many_idx
+WHERE (doc->'k0') @@ 'word' AND id < 300 OR (doc->'n99')::DOUBLE = 299
+   OR (doc->'k42') @@ 'word' AND id > 400
+ORDER BY id;
+----
+id	scored
+0	t
+100	t
+200	t
+299	t
+442	t
 
 connection jps_crashed
 statement ok
@@ -155,6 +188,20 @@ n
 999
 
 connection jps_merged
+query
+SELECT id, BM25(jps_many_idx.tableoid) > 0 AS scored FROM jps_many_idx
+WHERE (doc->'k0') @@ 'word' AND id < 300 OR (doc->'n99')::DOUBLE = 299
+   OR (doc->'k42') @@ 'word' AND id > 400
+ORDER BY id;
+----
+id	scored
+0	t
+100	t
+200	t
+299	t
+442	t
+
+connection jps_merged
 statement ok
 INSERT INTO jps VALUES (3000, '{"a": "a7", "z": "new"}');
 
@@ -177,3 +224,17 @@ SELECT id FROM jps_idx WHERE (doc->'a') @@ 'a7' OR (doc->'z') @@ 'new' ORDER BY 
 id
 7
 3000
+
+connection jps_stopped
+query
+SELECT id, BM25(jps_many_idx.tableoid) > 0 AS scored FROM jps_many_idx
+WHERE (doc->'k0') @@ 'word' AND id < 300 OR (doc->'n99')::DOUBLE = 299
+   OR (doc->'k42') @@ 'word' AND id > 400
+ORDER BY id;
+----
+id	scored
+0	t
+100	t
+200	t
+299	t
+442	t

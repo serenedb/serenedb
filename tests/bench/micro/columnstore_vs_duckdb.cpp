@@ -148,11 +148,11 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
     }
     w.Commit(seg->rows);
     const auto reader = w.TakeReader();
-    meta = irs::ParseSegmentBody(CsDb(), tracker.Written(0),
-                                 irs::format_utils::View(irs::WriteSegment(
-                                   tracker, [&](duckdb::BinarySerializer& out) {
-                                     irs::WriteSegmentColumns(out, *reader);
-                                   })));
+    auto seg_file =
+      irs::WriteSegment(tracker, {}, [&](duckdb::BinarySerializer& out) {
+        irs::WriteSegmentColumns(out, *reader);
+      });
+    meta = irs::ReadSegment(CsDb(), tracker.Written(0), std::move(seg_file));
     col_size = tracker.Written(0).Size(irs::kColFile);
   }
   seg->reader = std::make_unique<irs::SegmentReader>(

@@ -20,6 +20,10 @@
 
 #include "iresearch/formats/column/norms_writer.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <utility>
+
 #include "iresearch/utils/assert.hpp"
 
 namespace irs {
@@ -54,8 +58,6 @@ void SerializeNormRegion(duckdb::BinarySerializer& s, const NormRegionMeta& r) {
   }
 }
 
-}  // namespace
-
 void SerializeNormColumn(duckdb::BinarySerializer& out,
                          const NormColumnSpec& norm) {
   const auto& meta = norm.meta;
@@ -66,6 +68,28 @@ void SerializeNormColumn(duckdb::BinarySerializer& out,
                     SerializeNormRegion(obj, meta.regions[i]);
                   });
                 });
+}
+
+}  // namespace
+
+FieldGroupsMeta WriteNormColumns(duckdb::MemoryStream& out,
+                                 std::span<const NormColumnSpec> specs) {
+  FieldIds ids;
+  for (const auto& spec : specs) {
+    [[maybe_unused]] const bool added = ids.Add(spec.id);
+    SDB_ASSERT(added);
+  }
+  return WriteFieldGroups(
+    out, std::move(ids), [&](duckdb::BinarySerializer& group, size_t columns) {
+      group.WriteList(
+        kNormGroupColumns, "columns", columns,
+        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+          list.WriteObject([&](duckdb::BinarySerializer& obj) {
+            SerializeNormColumn(obj, specs[i]);
+          });
+        });
+      specs = specs.subspan(columns);
+    });
 }
 
 SegmentNormsWriter::SegmentNormsWriter(FileTracker& tracker) {
@@ -137,10 +161,12 @@ WrittenNorms SegmentNormsWriter::Commit(uint64_t rows) {
       written.specs.push_back({.id = writer->Id(), .meta = writer->TakeMeta()});
     }
   }
-  if (!written.specs.empty()) {
-    written.norms =
-      SegmentNorms{_out.Opened() ? _out.Close() : nullptr, written.specs};
-  }
+  absl::c_sort(written.specs,
+               [](const NormColumnSpec& lhs, const NormColumnSpec& rhs) {
+                 return lhs.id < rhs.id;
+               });
+  written.file = _out.Opened() ? _out.Close() : nullptr;
+  written.norms = SegmentNorms{written.file, written.specs};
   _writers.clear();
   _by_id.clear();
   return written;

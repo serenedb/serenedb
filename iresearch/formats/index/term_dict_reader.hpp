@@ -51,7 +51,8 @@ struct PinnedRange {
 
 class TermReaderImpl final : public TermReader {
  public:
-  TermReaderImpl(SegmentReader& owner, FieldHead&& head, bytes_view prefix,
+  TermReaderImpl(const SegmentReader& owner, FieldHead&& head,
+                 bytes_view prefix,
                  std::span<const TermReaderImpl> levels = {});
 
   using TermReader::iterator;
@@ -92,6 +93,7 @@ class TermReaderImpl final : public TermReader {
 
   const BlockStore& Store() const noexcept;
   const DictIndex& Index() const noexcept { return _index; }
+  uint64_t MemoryBytes() const noexcept;
   uint32_t Blocks() const noexcept { return _index.Blocks(); }
   bool OneBlock() const noexcept { return _index.OneBlock(); }
   bytes_view KeyPrefix() const noexcept { return _index.KeyPrefix(); }

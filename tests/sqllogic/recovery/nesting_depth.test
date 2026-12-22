@@ -119,6 +119,18 @@ db error: ERROR: stack depth limit exceeded
 
 
 statement error
+SELECT i, TRY_CAST(j AS GEOMETRY) IS NULL AS missing FROM (VALUES (1, '{"type":"Point","coordinates":[1,2]}'::JSON), (2, (('"' || repeat('GEOMETRYCOLLECTION(', 100000) || 'POINT(1 2)' || repeat(')', 100000) || '"')::JSON))) t(i, j)
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT i, CAST(j AS GEOMETRY) IS NULL AS missing FROM (VALUES (1, '{"type":"Point","coordinates":[1,2]}'::JSON), (2, (('"' || repeat('GEOMETRYCOLLECTION(', 100000) || 'POINT(1 2)' || repeat(')', 100000) || '"')::JSON))) t(i, j)
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
 SELECT ST_GeomFromGeoJSON(repeat('{"type":"GeometryCollection","geometries":[', 100000) || '{"type":"Point","coordinates":[1,2]}' || repeat(']}', 100000))
 ----
 db error: ERROR: stack depth limit exceeded

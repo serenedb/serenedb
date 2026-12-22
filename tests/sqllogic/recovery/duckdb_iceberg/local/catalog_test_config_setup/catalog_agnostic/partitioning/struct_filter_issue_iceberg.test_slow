@@ -1,6 +1,6 @@
 control substitution on
 
-# This recovery test always runs on SereneDB. Preserve row order across the repeated scans.
+skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 

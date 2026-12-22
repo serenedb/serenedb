@@ -30,6 +30,7 @@
 #include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace irs::analysis {
 
@@ -98,7 +99,7 @@ struct EncodeConsumer final : TokenConsumer {
     for (const auto& term : batch.Terms()) {
       AppendEncodedTerm(*terms, term);
       if (track_ascii) {
-        ascii &= classify::IsAsciiValue(term.GetData(), term.GetSize());
+        ascii &= utf8_utils::IsAscii(term.GetData(), term.GetSize());
       }
     }
   }
@@ -162,7 +163,7 @@ bool WildcardTokenizer::FillTokens(std::span<const duckdb::string_t> tokens,
                         for (const auto& term : tokens) {
                           AppendEncodedTerm(_terms, term);
                           if constexpr (!ascii_tag()) {
-                            ascii = ascii && classify::IsAsciiValue(
+                            ascii = ascii && utf8_utils::IsAscii(
                                                term.GetData(), term.GetSize());
                           }
                         }

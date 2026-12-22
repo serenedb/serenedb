@@ -2250,9 +2250,38 @@ static void ScrubInlineCode(std::string_view line, std::string &scrubbed) {
 	}
 }
 
+struct LineRange {
+	idx_t begin;
+	idx_t end;
+};
+
+static std::vector<LineRange> CodeBlockLines(std::string_view markdown_str) {
+	std::vector<LineRange> blocks;
+	const CmarkArenaScope arena;
+	cmark_iter *iter = cmark_iter_new(ParseCmark(arena, markdown_str));
+	for (auto event = cmark_iter_next(iter); event != CMARK_EVENT_DONE; event = cmark_iter_next(iter)) {
+		cmark_node *node = cmark_iter_get_node(iter);
+		if (event != CMARK_EVENT_ENTER || cmark_node_get_type(node) != CMARK_NODE_CODE_BLOCK) {
+			continue;
+		}
+		const auto begin = NumericCast<idx_t>(cmark_node_get_start_line(node));
+		int length;
+		int offset;
+		char character;
+		auto end = begin + (cmark_node_get_fenced(node, &length, &offset, &character) ? 1 : 0);
+		const char *literal = cmark_node_get_literal(node);
+		std::string_view line;
+		for (size_t position = 0; literal && NextLine(literal, position, line);) {
+			end++;
+		}
+		blocks.push_back({begin, end});
+	}
+	return blocks;
+}
+
 std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
 	std::vector<MarkdownTag> tags;
-	if (markdown_str_in.empty()) {
+	if (!absl::StrContains(markdown_str_in, '#')) {
 		return tags;
 	}
 
@@ -2273,17 +2302,18 @@ std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
 	std::string_view line;
 	std::string scrubbed;
 	size_t line_position = 0;
-	idx_t line_number = body.LineOffset();
-	bool in_fence = false;
+	const auto code_blocks = CodeBlockLines(markdown_str);
+	auto code = code_blocks.begin();
+	idx_t body_line = 0;
 	while (NextLine(markdown_str, line_position, line)) {
-		line_number++;
-		if (IsCodeFenceLine(line)) {
-			in_fence = !in_fence;
+		body_line++;
+		while (code != code_blocks.end() && code->end <= body_line) {
+			++code;
+		}
+		if (code != code_blocks.end() && code->begin <= body_line) {
 			continue;
 		}
-		if (in_fence) {
-			continue;
-		}
+		const idx_t line_number = body_line + body.LineOffset();
 		ScrubInlineCode(line, scrubbed);
 		for (size_t k = 0; k < scrubbed.size(); k++) {
 			if (scrubbed[k] != '#') {

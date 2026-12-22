@@ -11,7 +11,7 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -77,7 +77,7 @@ static void AppendUnicodeEscape(std::string_view text, size_t &pos, std::string 
 	}
 	char utf8[4];
 	int size = 0;
-	Utf8Proc::CodepointToUtf8(static_cast<int>(code_point), size, utf8);
+	irs::utf8_utils::CodepointToUtf8(static_cast<int>(code_point), size, utf8);
 	out.append(utf8, static_cast<size_t>(size));
 }
 
@@ -177,12 +177,12 @@ std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 		if (escaped_result.find('\0') != std::string::npos) {
 			throw ParserException("Null character not permitted in escape string literal");
 		}
-		UnicodeInvalidReason reason;
+		irs::utf8_utils::UnicodeInvalidReason reason;
 		size_t pos;
-		auto utf_validity = Utf8Proc::Analyze(escaped_result.c_str(), escaped_result.size(), &reason, &pos);
-		if (utf_validity == UnicodeType::INVALID) {
+		auto utf_validity = irs::utf8_utils::Analyze(escaped_result.c_str(), escaped_result.size(), &reason, &pos);
+		if (utf_validity == irs::utf8_utils::UnicodeType::Invalid) {
 			const char *reason_str =
-			    reason == UnicodeInvalidReason::BYTE_MISMATCH ? "byte mismatch" : "invalid unicode codepoint";
+			    reason == irs::utf8_utils::UnicodeInvalidReason::ByteMismatch ? "byte mismatch" : "invalid unicode codepoint";
 			throw ParserException("Invalid UTF-8 in escape string literal at byte offset %d: %s", pos, reason_str);
 		}
 		return ConstantExpression::String(std::move(escaped_result));

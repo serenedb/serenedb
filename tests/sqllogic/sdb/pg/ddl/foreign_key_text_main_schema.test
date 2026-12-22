@@ -1,0 +1,70 @@
+# The text of a foreign key names the schema main of the table it references, so a job and an import tie the key to that table.
+
+control substitution on
+
+
+statement ok
+CREATE DATABASE fkm_src;
+
+
+statement ok
+USE fkm_src;
+
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS main;
+
+
+statement ok
+CREATE TABLE public.p (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE main.p (id INT PRIMARY KEY);
+
+
+statement count 1
+INSERT INTO main.p VALUES (7);
+
+
+statement ok
+CREATE TABLE main.c (pid INT REFERENCES main.p (id));
+
+
+statement count 1
+INSERT INTO main.c VALUES (7);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/fkm';
+
+
+statement ok
+CREATE DATABASE fkm_dst;
+
+
+statement ok
+USE fkm_dst;
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/fkm';
+
+
+query
+SELECT confrelid = 'main.p'::regclass AS to_main FROM pg_constraint WHERE conrelid = 'main.c'::regclass AND contype = 'f';
+----
+to_main
+t
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE fkm_src;
+
+
+statement ok
+DROP DATABASE fkm_dst;

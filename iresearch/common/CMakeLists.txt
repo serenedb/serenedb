@@ -39,7 +39,6 @@ add_library_unity(
   file_system.cpp
   filename_pattern.cpp
   path.cpp
-  fsst.cpp
   gzip_file_system.cpp
   handle_file_writer.cpp
   identifier.cpp

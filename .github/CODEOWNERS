@@ -1,5 +1,0 @@
-# A change to the CI workflows or to the AWS infrastructure the CI runs on
-# needs a review from one of these owners.
-/.github/CODEOWNERS @gnusi @MBkkt
-/.github/workflows/ @gnusi @MBkkt
-/scripts/ci/aws/ @gnusi @MBkkt

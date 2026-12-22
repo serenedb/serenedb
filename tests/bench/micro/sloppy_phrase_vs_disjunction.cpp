@@ -73,9 +73,9 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "test_resources.hpp"
 #include "text_chain.hpp"
-#include "utf8proc_wrapper.hpp"
 
 #ifdef SLOP_PROFILE
 #include <valgrind/callgrind.h>
@@ -249,7 +249,7 @@ class BreakIterator {
     while (it != _end) {
       const OctetIterator prev = it;
       int sz = 0;
-      const auto cp = duckdb::Utf8Proc::UTF8ToCodepoint(
+      const auto cp = irs::utf8_utils::Utf8ToCodepoint(
         &*it, sz, static_cast<size_t>(std::distance(it, _end)));
       it += sz > 0 ? sz : 1;
       if (static_cast<uint32_t>(cp) == _delim) {

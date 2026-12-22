@@ -34,7 +34,9 @@ std::string CreateSequenceInfo::ToString() const {
 	                    on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? " IF NOT EXISTS " : "",
 	                    QualifiedNameToString(), " INCREMENT BY ", increment, " MINVALUE ", min_value, " MAXVALUE ",
 	                    max_value, " START ", start_value, has_cache ? absl::StrCat(" CACHE ", cache) : "",
-	                    cycle ? " CYCLE;" : " NO CYCLE;");
+	                    cycle ? " CYCLE" : " NO CYCLE",
+	                    owned_by.empty() ? "" : absl::StrCat(" OWNED BY ", QualifiedName::FromPath(owned_by).ToString()),
+	                    ";");
 }
 
 } // namespace duckdb

@@ -83,7 +83,7 @@ count
 statement ok
 CALL truncate_sdb_logs();
 
-# Check the original OR filter and the equivalent IN list. Iceberg can prune manifests for IN.
+# Query partition_key IN (1, 2) - should skip 2 manifest files
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_manifest_skip where partition_key = 1 or partition_key = 2;
 ----

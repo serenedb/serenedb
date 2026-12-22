@@ -42,7 +42,6 @@ CREATE TABLE my_datalake.default_${__DATABASE__}.partitioned_paths_flat (
   'write.object-storage.partitioned-paths' = 'false'
 );
 
-# Iceberg table properties are strings. Compare the literal false supplied in the table definition.
 query
 SELECT * FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.partitioned_paths_flat')
 WHERE key = 'write.object-storage.partitioned-paths';

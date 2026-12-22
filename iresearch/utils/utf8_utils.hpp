@@ -22,11 +22,21 @@
 
 #pragma once
 
-#include <utf8proc_wrapper.hpp>
+#include <simdutf.h>
+
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
@@ -35,6 +45,230 @@ namespace irs::utf8_utils {
 inline constexpr uint8_t kMaxCharSize = 4;
 
 inline constexpr uint32_t kInvalidChar32 = 0x200000;
+
+inline constexpr uint32_t kMaxChar32 = 0x10FFFF;
+
+constexpr bool IsContinuation(uint8_t byte) noexcept {
+  return (byte & 0xC0) == 0x80;
+}
+
+constexpr bool IsLead(uint8_t byte) noexcept {
+  return !IsContinuation(byte) && byte < 0xF8;
+}
+
+struct Lead {
+  uint8_t claimed;
+  uint8_t low;
+  uint8_t high;
+};
+
+constexpr Lead ClassifyLead(uint8_t lead) noexcept {
+  if (lead < 0xC0) {
+    return {1, 0xFF, 0x00};
+  }
+  if (lead < 0xE0) {
+    return lead < 0xC2 ? Lead{2, 0xFF, 0x00} : Lead{2, 0x80, 0xBF};
+  }
+  if (lead < 0xF0) {
+    return {3, static_cast<uint8_t>(lead == 0xE0 ? 0xA0 : 0x80),
+            static_cast<uint8_t>(lead == 0xED ? 0x9F : 0xBF)};
+  }
+  if (lead < 0xF8) {
+    return lead > 0xF4
+             ? Lead{4, 0xFF, 0x00}
+             : Lead{4, static_cast<uint8_t>(lead == 0xF0 ? 0x90 : 0x80),
+                    static_cast<uint8_t>(lead == 0xF4 ? 0x8F : 0xBF)};
+  }
+  return {1, 0xFF, 0x00};
+}
+
+inline constexpr size_t kSimdAsciiBytes = 1024;
+inline constexpr size_t kShortAsciiBytes = 64;
+
+inline size_t AsciiPrefix(const char* s, size_t len) noexcept {
+  if (len >= kSimdAsciiBytes) {
+    const auto ascii = simdutf::validate_ascii_with_errors(s, len);
+    return ascii.error == simdutf::error_code::SUCCESS ? len : ascii.count;
+  }
+  constexpr uint64_t kMask = 0x8080808080808080ULL;
+  const auto word = [s](size_t at) {
+    uint64_t value;
+    std::memcpy(&value, s + at, sizeof(value));
+    return value;
+  };
+  const auto first = [](uint64_t high) {
+    return static_cast<size_t>(std::countr_zero(high)) / 8;
+  };
+  size_t i = 0;
+  for (; i + 2 * sizeof(simd::U8x32) <= len; i += 2 * sizeof(simd::U8x32)) {
+    if (simd::AnyHighBit(
+          simd::Load<simd::U8x32>(s + i) |
+          simd::Load<simd::U8x32>(s + i + sizeof(simd::U8x32)))) {
+      break;
+    }
+  }
+  for (; i + sizeof(uint64_t) <= len; i += sizeof(uint64_t)) {
+    if (const auto high = word(i) & kMask) {
+      return i + first(high);
+    }
+  }
+  if (i == len) {
+    return len;
+  }
+  if (len >= sizeof(uint64_t)) {
+    const auto high = word(len - sizeof(uint64_t)) & kMask;
+    return high ? len - sizeof(uint64_t) + first(high) : len;
+  }
+  while (i < len && !(static_cast<uint8_t>(s[i]) & 0x80)) {
+    i++;
+  }
+  return i;
+}
+
+IRS_FORCE_INLINE inline bool IsAsciiShort(const char* data,
+                                          size_t size) noexcept {
+  SDB_ASSERT(size <= 16);
+  uint64_t acc;
+  if (size >= 8) {
+    uint64_t lo;
+    uint64_t hi;
+    std::memcpy(&lo, data, sizeof lo);
+    std::memcpy(&hi, data + size - 8, sizeof hi);
+    acc = lo | hi;
+  } else if (size >= 4) {
+    uint32_t lo;
+    uint32_t hi;
+    std::memcpy(&lo, data, sizeof lo);
+    std::memcpy(&hi, data + size - 4, sizeof hi);
+    acc = uint64_t{lo} | hi;
+  } else if (size != 0) {
+    acc = static_cast<uint8_t>(data[0]) |
+          static_cast<uint8_t>(data[size >> 1]) |
+          static_cast<uint8_t>(data[size - 1]);
+  } else {
+    return true;
+  }
+  return (acc & UINT64_C(0x8080808080808080)) == 0;
+}
+
+bool IsAsciiLong(const char* s, size_t len) noexcept;
+
+IRS_FORCE_INLINE inline bool IsAscii(const char* s, size_t len) noexcept {
+  if (len <= 16) {
+    return IsAsciiShort(s, len);
+  }
+  if (len >= kSimdAsciiBytes) {
+    return simdutf::validate_ascii(s, len);
+  }
+  return IsAsciiLong(s, len);
+}
+
+inline bool IsValid(const char* s, size_t len) noexcept {
+  if (len <= kShortAsciiBytes && IsAscii(s, len)) {
+    return true;
+  }
+  return simdutf::validate_utf8(s, len);
+}
+
+inline size_t ValidPrefixLength(const char* s, size_t len) noexcept {
+  const auto result = simdutf::validate_utf8_with_errors(s, len);
+  return result.error == simdutf::error_code::SUCCESS ? len : result.count;
+}
+
+inline size_t DecodeWellFormed(const char* s, size_t len,
+                               uint32_t& cp) noexcept {
+  SDB_ASSERT(len != 0);
+  const auto lead = static_cast<uint8_t>(s[0]);
+  if (lead < 0x80) {
+    cp = lead;
+    return 1;
+  }
+  const auto [claimed, low, high] = ClassifyLead(lead);
+  if (low > high || len < claimed) {
+    return 0;
+  }
+  const auto second = static_cast<uint8_t>(s[1]);
+  if (second < low || second > high) {
+    return 0;
+  }
+  cp = (lead & (0x7Fu >> claimed)) << 6 | (second & 0x3Fu);
+  for (size_t i = 2; i < claimed; ++i) {
+    const auto next = static_cast<uint8_t>(s[i]);
+    if (!IsContinuation(next)) {
+      return 0;
+    }
+    cp = cp << 6 | (next & 0x3Fu);
+  }
+  return claimed;
+}
+
+size_t InvalidSequenceLength(const char* s, size_t len) noexcept;
+
+inline constexpr uint32_t kReplacementChar32 = 0xFFFD;
+
+inline uint32_t DecodeReplacing(const byte_type* data, size_t size,
+                                size_t& position) noexcept {
+  const auto* s = reinterpret_cast<const char*>(data) + position;
+  const auto len = size - position;
+  uint32_t cp;
+  if (const auto length = DecodeWellFormed(s, len, cp)) [[likely]] {
+    position += length;
+    return cp;
+  }
+  position += InvalidSequenceLength(s, len);
+  return kReplacementChar32;
+}
+
+inline void DecodeReplacing(std::string_view input,
+                            std::vector<uint32_t>& output) {
+  output.clear();
+  output.reserve(input.size());
+  const auto* data = reinterpret_cast<const byte_type*>(input.data());
+  for (size_t position = 0; position < input.size();) {
+    output.push_back(DecodeReplacing(data, input.size(), position));
+  }
+}
+
+template<typename Valid, typename Invalid>
+void ForEachValidRun(const char* s, size_t len, Valid&& valid,
+                     Invalid&& invalid) {
+  size_t i = 0;
+  while (i < len) {
+    const size_t run = ValidPrefixLength(s + i, len - i);
+    valid(s + i, run);
+    if (run == len - i) {
+      return;
+    }
+    invalid();
+    i += run;
+    i += InvalidSequenceLength(s + i, len - i);
+  }
+}
+
+enum class UnicodeType : uint8_t {
+  Invalid,
+  Ascii,
+  Utf8,
+};
+
+enum class UnicodeInvalidReason : uint8_t {
+  ByteMismatch,
+  InvalidUnicode,
+};
+
+UnicodeType Analyze(const char* s, size_t len,
+                    UnicodeInvalidReason* invalid_reason = nullptr,
+                    size_t* invalid_pos = nullptr);
+
+size_t MakeValid(char* s, size_t len, char special_flag = '?');
+
+std::string RemoveInvalid(const char* s, size_t len);
+
+bool FindNextLegalUtf8(std::string& str);
+
+bool ValidUpperBound(std::string_view str, std::string& result);
+
+bool ValidLowerBound(std::string_view str, std::string& result);
 
 // 0 -- return 0 for last invalid and intermediate
 // 1 -- return 1 for last invalid
@@ -80,7 +314,7 @@ IRS_FORCE_INLINE constexpr const byte_type* Prev(const byte_type* begin,
   SDB_ASSERT(begin < it);
   do {
     --it;
-  } while (duckdb::Utf8Proc::IsContinuation(*it) && begin < it);
+  } while (IsContinuation(*it) && begin < it);
   return it;
 }
 
@@ -105,6 +339,43 @@ IRS_FORCE_INLINE constexpr uint32_t LengthFromChar32(uint32_t cp) {
     return 3;
   }
   return 4;
+}
+
+template<typename Byte>
+IRS_FORCE_INLINE constexpr uint32_t FromChar32(uint32_t cp,
+                                               Byte* out) noexcept {
+  static_assert(sizeof(Byte) == 1);
+  if (cp < 0x80) {
+    out[0] = static_cast<Byte>(cp);
+    return 1;
+  }
+  if (cp < 0x800) {
+    out[0] = static_cast<Byte>(0xC0 | (cp >> 6));
+    out[1] = static_cast<Byte>(0x80 | (cp & 0x3F));
+    return 2;
+  }
+  if (cp < 0x10000) {
+    out[0] = static_cast<Byte>(0xE0 | (cp >> 12));
+    out[1] = static_cast<Byte>(0x80 | ((cp >> 6) & 0x3F));
+    out[2] = static_cast<Byte>(0x80 | (cp & 0x3F));
+    return 3;
+  }
+  out[0] = static_cast<Byte>(0xF0 | (cp >> 18));
+  out[1] = static_cast<Byte>(0x80 | ((cp >> 12) & 0x3F));
+  out[2] = static_cast<Byte>(0x80 | ((cp >> 6) & 0x3F));
+  out[3] = static_cast<Byte>(0x80 | (cp & 0x3F));
+  return 4;
+}
+
+inline void FromUTF32(std::span<const uint32_t> input, std::string& output) {
+  for (const auto cp : input) {
+    char buffer[kMaxCharSize];
+    output.append(buffer, FromChar32(cp, buffer));
+  }
+}
+
+IRS_FORCE_INLINE constexpr uint32_t Utf16LengthFromChar32(uint32_t cp) {
+  return cp < 0x10000 ? 1 : 2;
 }
 
 template<bool Checked>
@@ -166,5 +437,9 @@ inline bool ToUTF32(bytes_view data, OutputIterator&& out) {
   }
   return true;
 }
+
+bool CodepointToUtf8(int32_t cp, int32_t& sz, char* c) noexcept;
+
+int32_t Utf8ToCodepoint(const char* c, int32_t& sz, size_t length);
 
 }  // namespace irs::utf8_utils

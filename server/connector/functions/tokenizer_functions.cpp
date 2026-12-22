@@ -728,9 +728,8 @@ bool RenameParameter(std::unique_ptr<duckdb::ParsedExpression>& expr,
       (input && !absl::EqualsIgnoreCase(param, kInputColumn))) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG(input
-                ? absl::StrCat("column \"", kInputColumn, "\"")
-                : absl::StrCat("\"", expr->ToString(), "\""),
+      ERR_MSG(input ? absl::StrCat("column \"", kInputColumn, "\"")
+                    : absl::StrCat("\"", expr->ToString(), "\""),
               " is not available in an SQL stage"),
       ERR_HINT("the value is passed as the first argument, so "
                "write lower(); name it with a lambda when it is "
@@ -1430,16 +1429,15 @@ TokenizerValue SqlCallStage(duckdb::ClientContext& context,
     ThrowUnknownStage(context, fn);
   }
   auto& args = call->Cast<duckdb::FunctionExpression>().GetArgumentsMutable();
-  args.insert(
-    args.begin(),
-    duckdb::FunctionArgument{std::make_unique<duckdb::ColumnRefExpression>(
-      duckdb::Identifier{kInputColumn})});
+  args.insert(args.begin(), duckdb::FunctionArgument{
+                              std::make_unique<duckdb::ColumnRefExpression>(
+                                duckdb::Identifier{kInputColumn})});
   const auto expression = call->ToString();
   pg::Options options;
   Put(options, pg::tokenizer_options::kSqlExpression.name,
       duckdb::Value{expression});
-  auto definition = absl::StrCat("(lambda ", kInputColumn, ": ",
-                                 expression, ")");
+  auto definition =
+    absl::StrCat("(lambda ", kInputColumn, ": ", expression, ")");
   return {.definition = definition,
           .full_definition = std::move(definition),
           .options = pg::BuildStage(pg::tokenizer_options::kSqlGroup.name,

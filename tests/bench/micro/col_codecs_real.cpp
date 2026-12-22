@@ -328,8 +328,7 @@ irs::SegmentFiles ColFiles(duckdb::FileSystem& fs, std::string_view root) {
 void OpenReader(ColSeg& seg) {
   auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
   const auto files = ColFiles(fs, seg.path.string());
-  auto meta =
-    irs::ParseSegmentBody(files, irs::format_utils::View(seg.meta));
+  auto meta = irs::ParseSegmentBody(files, irs::format_utils::View(seg.meta));
   seg.reader = std::make_unique<irs::SegmentReader>(
     CsDb().GetBufferManager(),
     irs::format_utils::OpenInput(
@@ -961,9 +960,8 @@ void ColFilter(benchmark::State& state, const ColArm* arm, bool like) {
         sel.set_index(i, i);
       }
       out.ResetFromCache(cache);
-      kept +=
-        seg.col->GatherFilter(st, anchor, span, sel, span, *filter_state,
-                              irs::NullCheckKind::None, out);
+      kept += seg.col->GatherFilter(st, anchor, span, sel, span, *filter_state,
+                                    irs::NullCheckKind::None, out);
     }
     benchmark::DoNotOptimize(kept);
   }

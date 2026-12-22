@@ -155,10 +155,8 @@ class ColCodecsTest : public TestBase {
   void Write(const tests::IndexDir& dir, duckdb::CompressionType codec,
              irs::ColCodecParams params, uint64_t rows, uint32_t rg_size,
              const Value& value, const irs::codecs::CodecSet& disabled = {}) {
-    irs::ColWriter w{dir.Buffers(),
-                     dir.Tracker(kSeg),
-                     params.tier,
-                     {.disabled = disabled}};
+    irs::ColWriter w{
+      dir.Buffers(), dir.Tracker(kSeg), params.tier, {.disabled = disabled}};
     auto& cw = w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
                             {.row_group_size = rg_size,
                              .compression = codec,
@@ -2728,8 +2726,8 @@ TEST_F(ColCodecsTest, GatherFilterReleasesPassedSegments) {
       sel.set_index(i, i);
     }
     duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
-    kept += col->GatherFilter(state, anchor, span, sel, span,
-                              *filter_state, irs::NullCheckKind::None, out);
+    kept += col->GatherFilter(state, anchor, span, sel, span, *filter_state,
+                              irs::NullCheckKind::None, out);
     EXPECT_LE(state.segments.size(), 2u) << "window at row " << anchor;
     EXPECT_LE(state.st.previous_states.size(), 1u)
       << "window at row " << anchor;
@@ -3137,8 +3135,8 @@ TEST_F(ColCodecsTest, DictionaryFiltersMatchTheValues) {
             duckdb::Vector out{duckdb::LogicalType::VARCHAR,
                                STANDARD_VECTOR_SIZE};
             const auto kept =
-              col->GatherFilter(state, anchor, span, sel, span,
-                                *filter_state, irs::NullCheckKind::None, out);
+              col->GatherFilter(state, anchor, span, sel, span, *filter_state,
+                                irs::NullCheckKind::None, out);
             duckdb::idx_t next = 0;
             for (duckdb::idx_t i = 0; i < span; ++i) {
               const auto v = value(anchor + i);
@@ -3259,8 +3257,8 @@ TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
           duckdb::Vector out{duckdb::LogicalType::VARCHAR,
                              STANDARD_VECTOR_SIZE};
           const auto kept =
-            col->GatherFilter(state, anchor, span, sel, span,
-                              *filter_state, irs::NullCheckKind::None, out);
+            col->GatherFilter(state, anchor, span, sel, span, *filter_state,
+                              irs::NullCheckKind::None, out);
           duckdb::idx_t next = 0;
           for (duckdb::idx_t i = 0; i < span; ++i) {
             const auto v = value(anchor + i);
@@ -3364,8 +3362,8 @@ TEST_F(ColCodecsTest, SortedLeafDictionariesFollowAMovingTopNBound) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, span,
-                            *filter_state, irs::NullCheckKind::None, out);
+          col->GatherFilter(state, anchor, span, sel, span, *filter_state,
+                            irs::NullCheckKind::None, out);
         duckdb::idx_t next = 0;
         for (duckdb::idx_t i = 0; i < span; ++i) {
           const auto v = *clustered(anchor + i);
@@ -3428,8 +3426,8 @@ TEST_F(ColCodecsTest, FiltersOnAConstantTextRowGroupMatchItsValue) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, offered,
-                            *filter_state, irs::NullCheckKind::None, out);
+          col->GatherFilter(state, anchor, span, sel, offered, *filter_state,
+                            irs::NullCheckKind::None, out);
         ASSERT_EQ(kept, expected ? offered : 0)
           << key << " " << magic_enum::enum_name(cmp);
         for (duckdb::idx_t k = 0; k < kept; ++k) {
@@ -3485,8 +3483,8 @@ TEST_F(ColCodecsTest, SparseSelectionsFilterOnlyTheirEntries) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, offered,
-                            *filter_state, irs::NullCheckKind::None, out);
+          col->GatherFilter(state, anchor, span, sel, offered, *filter_state,
+                            irs::NullCheckKind::None, out);
         duckdb::idx_t next = 0;
         for (duckdb::idx_t i = 0; i < span; ++i) {
           const auto g = anchor + i;
@@ -3600,8 +3598,8 @@ TEST_F(ColCodecsTest,
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, offered,
-                            *filter_state, irs::NullCheckKind::None, out);
+          col->GatherFilter(state, anchor, span, sel, offered, *filter_state,
+                            irs::NullCheckKind::None, out);
         if (span == STANDARD_VECTOR_SIZE &&
             anchor + span <= *absl::c_upper_bound(segment_ends, anchor)) {
           EXPECT_EQ(out.GetVectorType(), pass.type) << "anchor " << anchor;
@@ -5061,8 +5059,8 @@ TEST_F(ColCodecsTest, NumericCodesFilterTheValues) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, span,
-                            *filter_state, irs::NullCheckKind::None, out);
+          col->GatherFilter(state, anchor, span, sel, span, *filter_state,
+                            irs::NullCheckKind::None, out);
         duckdb::idx_t next = 0;
         for (duckdb::idx_t i = 0; i < span; ++i) {
           const auto v = kTripledValues(anchor + i);
@@ -6092,8 +6090,8 @@ TEST_F(ColCodecsTest, AutoCutsLz4FramesIntoSegmentsWhenItIsTheOnlyTextCodec) {
   };
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   Write(
-    dir, COMPRESSION_AUTO, {.segment_target = 64, .tier = irs::WriteTier::Merge},
-    kRows, kRows, value,
+    dir, COMPRESSION_AUTO,
+    {.segment_target = 64, .tier = irs::WriteTier::Merge}, kRows, kRows, value,
     Codecs({COMPRESSION_DICT_FSST, COMPRESSION_DICT_LZ4, COMPRESSION_FSST}));
   {
     irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
@@ -6157,8 +6155,8 @@ TEST_F(ColCodecsTest, SparseAndDenseSelectionsOfEveryTextCodecMatchTheValues) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, offered,
-                            *filter_state, irs::NullCheckKind::None, out);
+          col->GatherFilter(state, anchor, span, sel, offered, *filter_state,
+                            irs::NullCheckKind::None, out);
         duckdb::idx_t next = 0;
         for (duckdb::idx_t i = 0; i < span; ++i) {
           const auto g = anchor + i;
@@ -6246,8 +6244,8 @@ TEST_F(ColCodecsTest, DictionaryInListsMatchTheValues) {
           duckdb::Vector out{duckdb::LogicalType::VARCHAR,
                              STANDARD_VECTOR_SIZE};
           const auto kept =
-            col->GatherFilter(state, anchor, span, sel, span,
-                              *filter_state, irs::NullCheckKind::None, out);
+            col->GatherFilter(state, anchor, span, sel, span, *filter_state,
+                              irs::NullCheckKind::None, out);
           duckdb::idx_t next = 0;
           for (duckdb::idx_t i = 0; i < span; ++i) {
             const auto v = value(anchor + i);
@@ -6281,10 +6279,9 @@ TEST_F(ColCodecsTest, DictionaryInListsMatchTheValues) {
         sel.set_index(i, i);
       }
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
-      ASSERT_EQ(
-        col->GatherFilter(state, anchor, span, sel, span,
-                          *filter_state, irs::NullCheckKind::None, out),
-        span);
+      ASSERT_EQ(col->GatherFilter(state, anchor, span, sel, span, *filter_state,
+                                  irs::NullCheckKind::None, out),
+                span);
     }
     const auto column = [] {
       return std::make_unique<duckdb::BoundReferenceExpression>(
@@ -6305,8 +6302,8 @@ TEST_F(ColCodecsTest, DictionaryInListsMatchTheValues) {
         }
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         const auto kept =
-          col->GatherFilter(state, anchor, span, sel, span,
-                            *filter_state, irs::NullCheckKind::None, out);
+          col->GatherFilter(state, anchor, span, sel, span, *filter_state,
+                            irs::NullCheckKind::None, out);
         duckdb::idx_t next = 0;
         for (duckdb::idx_t i = 0; i < span; ++i) {
           const auto v = value(anchor + i);

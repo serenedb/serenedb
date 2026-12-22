@@ -117,9 +117,9 @@ Tokenizer::ptr SqlTokenizer::Make(const Options& options,
 TokenizerOptions SqlTokenizer::Bind(Options def,
                                     const duckdb::LogicalType& input,
                                     BindContext& ctx) {
-  auto bound = ctx.bind_sql(type_name(), def.expression,
-                            duckdb::LogicalType{TextOrBytes(type_name(), input)},
-                            TokensOf);
+  auto bound = ctx.bind_sql(
+    type_name(), def.expression,
+    duckdb::LogicalType{TextOrBytes(type_name(), input)}, TokensOf);
   def.list = bound.type.id() == duckdb::LogicalTypeId::LIST;
   const auto term_type = ElementType(bound.type).id();
   def.bound = std::move(bound.expression);

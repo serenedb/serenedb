@@ -29,29 +29,31 @@
 namespace duckdb {
 
 struct UnboundTypeInfo final : public LogicalTypeInfo {
-	explicit UnboundTypeInfo(std::unique_ptr<ParsedExpression> expr_p);
+  explicit UnboundTypeInfo(std::unique_ptr<ParsedExpression> expr_p);
 
-	std::unique_ptr<ParsedExpression> expr;
+  std::unique_ptr<ParsedExpression> expr;
 
-	void Serialize(Serializer &serializer) const final;
-	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
-	std::unique_ptr<LogicalTypeInfo> Copy() const final;
-	std::string ToString() const final;
+  void Serialize(Serializer& serializer) const final;
+  static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer& source);
+  std::unique_ptr<LogicalTypeInfo> Copy() const final;
+  std::string ToString() const final;
 
-protected:
-	bool EqualsInternal(const LogicalTypeInfo *other_p) const final;
+ protected:
+  bool EqualsInternal(const LogicalTypeInfo* other_p) const final;
 
-private:
-	UnboundTypeInfo();
+ private:
+  UnboundTypeInfo();
 };
 
 struct UnboundType {
-	static LogicalType Create(std::unique_ptr<ParsedExpression> expr);
-	// Try to bind the unbound type into a concrete type, using just the built in types
-	static LogicalType TryParseAndDefaultBind(const std::string &type_str);
-	static LogicalType TryDefaultBind(const LogicalType &unbound_type);
-	static LogicalType TryDefaultBind(const ParsedExpression &type_expr);
-	static const std::unique_ptr<ParsedExpression> &GetTypeExpression(const LogicalType &type);
+  static LogicalType Create(std::unique_ptr<ParsedExpression> expr);
+  // Try to bind the unbound type into a concrete type, using just the built in
+  // types
+  static LogicalType TryParseAndDefaultBind(const std::string& type_str);
+  static LogicalType TryDefaultBind(const LogicalType& unbound_type);
+  static LogicalType TryDefaultBind(const ParsedExpression& type_expr);
+  static const std::unique_ptr<ParsedExpression>& GetTypeExpression(
+    const LogicalType& type);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

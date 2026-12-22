@@ -52,7 +52,6 @@ bool ListsWindowRows(const duckdb::SelectionVector& sel, duckdb::idx_t count,
                      duckdb::idx_t span);
 
 }  // namespace irs
-
 namespace duckdb {
 
 class ClientContext;
@@ -89,8 +88,9 @@ struct TableFilterState {
     return reinterpret_cast<const TARGET&>(*this);
   }
 
-  //! The filter's statistics check compiled once with the state: every scan-time
-  //! CheckStatistics probe routes through it instead of re-walking the expression
+  //! The filter's statistics check compiled once with the state: every
+  //! scan-time CheckStatistics probe routes through it instead of re-walking
+  //! the expression
   std::unique_ptr<ZonemapChecker> zonemap_checker;
   //! Whether evaluating the filter can throw. Such a filter must only ever be
   //! evaluated on the rows that are still selected - evaluating it on the

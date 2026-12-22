@@ -99,11 +99,11 @@ void NativeIndexSource::BindTable(
   // Registers the attached database with the meta transaction, keeping it
   // alive for the query even if it is detached concurrently.
   duckdb::Transaction::Get(context, table.ParentCatalog());
-  _source = BindTableScan(
-    context, table,
-    duckdb::EntryLookupInfo{duckdb::CatalogType::TABLE_ENTRY,
-                            duckdb::QualifiedName(table.name), nullptr,
-                            duckdb::QueryLocation{}});
+  _source =
+    BindTableScan(context, table,
+                  duckdb::EntryLookupInfo{duckdb::CatalogType::TABLE_ENTRY,
+                                          duckdb::QualifiedName(table.name),
+                                          nullptr, duckdb::QueryLocation{}});
   const auto& columns = table.GetColumns();
   auto& column_ids = _source->GetMutableColumnIds();
   const auto add_column = [&](duckdb::LogicalIndex index) {

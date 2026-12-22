@@ -959,11 +959,13 @@ bool ColumnReader::SelectNative(ScanState& s,
   return true;
 }
 
-duckdb::idx_t ColumnReader::GatherFilter(
-  ScanState& s, uint64_t anchor, duckdb::idx_t span,
-  duckdb::SelectionVector& sel, duckdb::idx_t sel_count,
-  duckdb::TableFilterState& filter_state, NullCheckKind null_check,
-  duckdb::Vector& result) const {
+duckdb::idx_t ColumnReader::GatherFilter(ScanState& s, uint64_t anchor,
+                                         duckdb::idx_t span,
+                                         duckdb::SelectionVector& sel,
+                                         duckdb::idx_t sel_count,
+                                         duckdb::TableFilterState& filter_state,
+                                         NullCheckKind null_check,
+                                         duckdb::Vector& result) const {
   NewOutputVector(s);
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
   SkipTo(s, anchor);
@@ -1047,11 +1049,13 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
   return kept;
 }
 
-duckdb::idx_t ColumnReader::FilterBlock(
-  ScanState& s, uint64_t anchor, duckdb::idx_t span,
-  duckdb::SelectionVector& sel, duckdb::idx_t sel_count,
-  duckdb::TableFilterState& filter_state, NullCheckKind null_check,
-  duckdb::Vector& result) const {
+duckdb::idx_t ColumnReader::FilterBlock(ScanState& s, uint64_t anchor,
+                                        duckdb::idx_t span,
+                                        duckdb::SelectionVector& sel,
+                                        duckdb::idx_t sel_count,
+                                        duckdb::TableFilterState& filter_state,
+                                        NullCheckKind null_check,
+                                        duckdb::Vector& result) const {
   const auto& seg = *s.segments.back();
   const auto& function = seg.function;
   duckdb::idx_t approved = sel_count;

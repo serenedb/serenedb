@@ -1712,9 +1712,8 @@ class WideDictionaryReader {
       _verdicts.assign(_count, 0);
       duckdb::SelectionVector accepted;
       idx_t accepted_count = _count;
-      filter_state.FilterSelection(accepted,
-                                   Dictionary(result.GetType())->data, _count,
-                                   accepted_count);
+      filter_state.FilterSelection(accepted, Dictionary(result.GetType())->data,
+                                   _count, accepted_count);
       for (idx_t i = 0; i < accepted_count; ++i) {
         _verdicts[accepted.get_index(i)] = 1;
       }

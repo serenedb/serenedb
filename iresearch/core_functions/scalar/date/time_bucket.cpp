@@ -10,6 +10,7 @@
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
 #include "iresearch/core_functions/scalar/date_functions.hpp"
+#include "iresearch/core_functions/scalar/zoned_date_functions.hpp"
 
 namespace duckdb {
 
@@ -406,6 +407,10 @@ static ScalarFunction NameBucketWidthTimestampOriginArguments(ScalarFunction fun
 	    .AddParameter("timestamp", type)
 	    .AddParameter("origin", type);
 	return fun;
+}
+
+timestamp_tz_t ZonedTimeBucket::FixedWidth(int64_t width, timestamp_tz_t instant, timestamp_tz_t origin) {
+	return timestamp_tz_t(TimeBucket::WidthConvertibleToMicrosCommon(width, instant.value, origin.value));
 }
 
 ScalarFunctionSet TimeBucketFun::GetFunctions() {

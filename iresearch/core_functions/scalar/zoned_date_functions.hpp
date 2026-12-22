@@ -52,6 +52,10 @@ struct ZonedDateSub {
 	static int64_t Count(DatePartSpecifier part, timestamp_tz_t start, timestamp_tz_t end, const TimestampTzZone *zone);
 };
 
+struct ZonedTimeBucket {
+	static timestamp_tz_t FixedWidth(int64_t width, timestamp_tz_t instant, timestamp_tz_t origin);
+};
+
 std::vector<DatePartSpecifier> BindDatePartStruct(BindScalarFunctionInput &input);
 
 } // namespace duckdb

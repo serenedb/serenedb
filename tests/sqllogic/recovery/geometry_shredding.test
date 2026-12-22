@@ -793,6 +793,118 @@ rows	mismatches
 4096	0
 
 
+# A merge that drops deleted rows keeps shapes of every type and their boxes,
+# also when one of its inputs was too small to be shredded.
+statement ok
+SET geometry_minimum_shredding_size = 1000;
+
+
+statement ok
+CREATE TABLE gs_kinds (id INT PRIMARY KEY, pt GEOMETRY, ln GEOMETRY, pg GEOMETRY, mp GEOMETRY, ml GEOMETRY, mpg GEOMETRY) WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+CREATE VIEW gs_kinds_expected AS
+SELECT i AS id,
+       (CASE WHEN i % 7 <> 3 THEN printf('POINT ZM (%d %d 1 2)', i, i % 90) END)::GEOMETRY AS pt,
+       printf('LINESTRING Z (%d 0 5, %d 1 6, %d %d 7)', i, i + 1, i + 2, i % 90)::GEOMETRY AS ln,
+       printf('POLYGON M ((%d 0 1, %d 0 1, %d 1 1, %d 0 1))', i, i + 1, i + 1, i)::GEOMETRY AS pg,
+       printf('MULTIPOINT (%d %d, %d 1)', i, i % 90, i + 1)::GEOMETRY AS mp,
+       printf('MULTILINESTRING ((%d 0, %d 1), (0 0, %d 1))', i, i + 1, i)::GEOMETRY AS ml,
+       printf('MULTIPOLYGON (((%d 0, %d 0, %d 1, %d 0)))', i, i + 1, i + 1, i)::GEOMETRY AS mpg
+FROM range(7000) t(i);
+
+
+statement ok
+INSERT INTO gs_kinds SELECT * FROM gs_kinds_expected WHERE id < 3000 ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_kinds;
+
+
+statement ok
+INSERT INTO gs_kinds SELECT * FROM gs_kinds_expected WHERE id BETWEEN 3000 AND 3499 ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_kinds;
+
+
+statement ok
+INSERT INTO gs_kinds SELECT * FROM gs_kinds_expected WHERE id >= 3500 ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_kinds;
+
+
+query
+SELECT segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_kinds')
+WHERE column_name = 'pt' AND segment_type IN ('DOUBLE', 'GEOMETRY')
+GROUP BY ALL
+ORDER BY ALL;
+----
+segment_type	rows
+DOUBLE	22192
+GEOMETRY	1452
+
+
+statement ok
+DELETE FROM gs_kinds WHERE id % 50 = 7;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) gs_kinds;
+
+
+query
+SELECT column_name, sum(count) AS blobs
+FROM pragma_storage_info('gs_kinds')
+WHERE segment_type = 'GEOMETRY'
+GROUP BY ALL
+ORDER BY ALL;
+----
+column_name	blobs
+ln	716
+ml	716
+mp	716
+mpg	716
+pg	716
+pt	716
+
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE t.pt::BLOB IS DISTINCT FROM e.pt::BLOB) AS pt,
+       count(*) FILTER (WHERE t.ln::BLOB IS DISTINCT FROM e.ln::BLOB) AS ln,
+       count(*) FILTER (WHERE t.pg::BLOB IS DISTINCT FROM e.pg::BLOB) AS pg,
+       count(*) FILTER (WHERE t.mp::BLOB IS DISTINCT FROM e.mp::BLOB) AS mp,
+       count(*) FILTER (WHERE t.ml::BLOB IS DISTINCT FROM e.ml::BLOB) AS ml,
+       count(*) FILTER (WHERE t.mpg::BLOB IS DISTINCT FROM e.mpg::BLOB) AS mpg
+FROM gs_kinds t JOIN gs_kinds_expected e USING (id);
+----
+rows	pt	ln	pg	mp	ml	mpg
+6860	0	0	0	0	0	0
+
+
+query
+SELECT (SELECT count(*) FROM gs_kinds WHERE pt && ST_MakeEnvelope(2990, 0, 3010, 50)) AS pt,
+       (SELECT count(*) FROM gs_kinds WHERE ln && ST_MakeEnvelope(2990, 0, 3010, 50)) AS ln,
+       (SELECT count(*) FROM gs_kinds WHERE pg && ST_MakeEnvelope(2990, 0, 3010, 50)) AS pg,
+       (SELECT count(*) FROM gs_kinds WHERE mp && ST_MakeEnvelope(2990, 0, 3010, 50)) AS mp,
+       (SELECT count(*) FROM gs_kinds WHERE ml && ST_MakeEnvelope(2990, 0, 3010, 50)) AS ml,
+       (SELECT count(*) FROM gs_kinds WHERE mpg && ST_MakeEnvelope(2990, 0, 3010, 50)) AS mpg;
+----
+pt	ln	pg	mp	ml	mpg
+17	22	21	21	3931	21
+
+
+statement ok
+SET geometry_minimum_shredding_size = 0;
+
+
 # An UPDATE of a VARIANT column keeps listing the column's row groups.
 statement ok
 UPDATE gs_variant SET v = printf('POINT (%d 0)', id)::GEOMETRY::VARIANT WHERE id % 100 = 0;

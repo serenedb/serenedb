@@ -45,6 +45,7 @@
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/column_writer.hpp"
+#include "iresearch/formats/column/geometry_column_reader.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
@@ -256,6 +257,7 @@ struct ColumnMerger::Batch {
   const duckdb::Vector* values = nullptr;
   duckdb::idx_t count = 0;
   size_t source = 0;
+  duckdb::GeometryShape shape;
 };
 
 class ColumnMerger::Cursor {
@@ -268,12 +270,13 @@ class ColumnMerger::Cursor {
 class ColumnMerger::RowsCursor final : public Cursor {
  public:
   RowsCursor(ColumnMerger& merger, field_id column, uint64_t begin,
-             uint64_t end)
+             uint64_t end, bool keep_numbers)
     : _merger{&merger},
       _column{column},
       _begin{begin},
       _end{end},
-      _scratch{merger.First(column).Type()} {}
+      _scratch{merger.First(column).Type()},
+      _keep_numbers{keep_numbers} {}
 
   bool Next(Batch& out) final {
     while (_col || Open()) {
@@ -301,6 +304,7 @@ class ColumnMerger::RowsCursor final : public Cursor {
       }
       SDB_ASSERT(col->Type() == _scratch.vector.GetType());
       _col = col;
+      _shapes = _keep_numbers ? col->ShreddedGeometry() : nullptr;
       _source = si;
       _source_begin = source_begin;
       _hi = hi;
@@ -324,18 +328,34 @@ class ColumnMerger::RowsCursor final : public Cursor {
     return false;
   }
 
+  duckdb::Vector& Read(uint64_t row, duckdb::idx_t count,
+                       duckdb::GeometryShape& shape) {
+    const auto* numbers = _shapes ? _shapes->NumbersOf(row, count) : nullptr;
+    if (!numbers) {
+      auto& batch = _scratch.Reset();
+      _col->Scan(_state, batch, count);
+      return batch;
+    }
+    shape = numbers->shape;
+    if (shape != _numbers_shape) {
+      _numbers.emplace(numbers->shredded->type);
+      _numbers_shape = shape;
+    }
+    auto& batch = _numbers->Reset();
+    _shapes->ScanNumbers(_state, batch, count);
+    return batch;
+  }
+
   bool NextPlain(Batch& out) {
     if (_pos >= _stop) {
       return false;
     }
-    const auto take =
-      std::min<duckdb::idx_t>(_stop - _pos, STANDARD_VECTOR_SIZE);
-    auto& batch = _scratch.Reset();
-    _col->Scan(_state, batch, take);
-    out = {.at = _source_begin + _pos,
-           .values = &batch,
-           .count = take,
-           .source = _source};
+    auto take = std::min<duckdb::idx_t>(_stop - _pos, STANDARD_VECTOR_SIZE);
+    if (_shapes) {
+      take = std::min(take, _shapes->RowGroupSpan(_pos).end - _pos);
+    }
+    out = {.at = _source_begin + _pos, .count = take, .source = _source};
+    out.values = &Read(_pos, take, out.shape);
     _pos += take;
     return true;
   }
@@ -356,11 +376,10 @@ class ColumnMerger::RowsCursor final : public Cursor {
       _to_skip = 0;
       _need -= kept;
       _col->Skip(_state, _pos - _scanned);
-      auto& batch = _scratch.Reset();
-      _col->Scan(_state, batch, take);
+      out = {.at = at, .count = kept, .source = _source};
+      _selected.emplace(Read(_pos, take, out.shape), sel, kept);
+      out.values = &*_selected;
       _scanned = _pos + take;
-      _selected.emplace(batch, sel, kept);
-      out = {.at = at, .values = &*_selected, .count = kept, .source = _source};
       _pos += STANDARD_VECTOR_SIZE;
       return true;
     }
@@ -372,8 +391,10 @@ class ColumnMerger::RowsCursor final : public Cursor {
   uint64_t _begin;
   uint64_t _end;
   ColumnReader::VectorScratch _scratch;
+  std::optional<ColumnReader::VectorScratch> _numbers;
   std::optional<duckdb::Vector> _selected;
   const ColumnReader* _col = nullptr;
+  const GeometryColumnReader* _shapes = nullptr;
   ColumnReader::ScanState _state;
   size_t _next_source = 0;
   size_t _source = 0;
@@ -386,6 +407,8 @@ class ColumnMerger::RowsCursor final : public Cursor {
   uint64_t _scanned = 0;
   uint64_t _to_skip = 0;
   uint64_t _need = 0;
+  duckdb::GeometryShape _numbers_shape;
+  bool _keep_numbers;
   bool _masked = false;
 };
 
@@ -699,7 +722,7 @@ class ColumnMerger::PermutedCursor final : public Cursor {
     : _permutation{merger._order->Permutation()},
       _rows{static_cast<duckdb::idx_t>(_permutation.size())},
       _all{merger.First(column).Type(), _rows},
-      _decode{merger, column, 0, _rows},
+      _decode{merger, column, 0, _rows, false},
       _sel{STANDARD_VECTOR_SIZE} {}
 
   bool Next(Batch& out) final {
@@ -806,7 +829,7 @@ class ColumnMerger::Filler {
     }
     if (_pending.values) {
       SDB_ASSERT(_cw->NextRow() == _pending.at);
-      _cw->Append(*_pending.values, _pending.count);
+      _cw->Append(*_pending.values, _pending.count, _pending.shape);
       _distinct->Count(_pending);
       _pending = {};
       return true;
@@ -1053,7 +1076,8 @@ std::unique_ptr<ColumnMerger::Cursor> ColumnMerger::RangeCursor(field_id column,
   if (_order) {
     return std::make_unique<OrderedCursor>(*this, column, begin, end);
   }
-  return std::make_unique<RowsCursor>(*this, column, begin, end);
+  return std::make_unique<RowsCursor>(
+    *this, column, begin, end, Options(column).distinct == DistinctStats::None);
 }
 
 std::unique_ptr<MergeItem> ColumnMerger::MergePart(
@@ -1085,7 +1109,8 @@ std::unique_ptr<MergeItem> ColumnMerger::MergeColumn(
     for (const auto& source : _sources) {
       rows += source.alive_count;
     }
-    cursor = std::make_unique<RowsCursor>(*this, column, 0, rows);
+    cursor = std::make_unique<RowsCursor>(
+      *this, column, 0, rows, Options(column).distinct == DistinctStats::None);
   }
   return std::make_unique<ColumnItem>(*this, column, output, cw,
                                       std::move(cursor), rows);

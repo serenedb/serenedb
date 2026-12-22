@@ -25,4 +25,14 @@ enum class GeometryType : uint8_t {
 
 enum class VertexType : uint8_t { XY = 0, XYZ = 1, XYM = 2, XYZM = 3 };
 
+struct GeometryShape {
+	GeometryType type = GeometryType::INVALID;
+	VertexType vertex = VertexType::XY;
+
+	explicit operator bool() const noexcept {
+		return type != GeometryType::INVALID;
+	}
+	bool operator==(const GeometryShape &) const = default;
+};
+
 } // namespace duckdb

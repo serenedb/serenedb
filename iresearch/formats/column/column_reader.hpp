@@ -126,8 +126,7 @@ struct RowGroupZone {
 
 struct RowGroupMeta {
   uint64_t row_count = 0;
-  duckdb::GeometryType geometry = duckdb::GeometryType::INVALID;
-  duckdb::VertexType vertex = duckdb::VertexType::XY;
+  duckdb::GeometryShape shape;
   std::unique_ptr<ColumnMeta> unshredded;
   std::unique_ptr<ColumnMeta> shredded;
   std::vector<RowGroupZone> zones;
@@ -150,6 +149,7 @@ ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d);
 
 struct RowGroupScanState;
 struct ListScanState;
+class GeometryColumnReader;
 
 class ColumnReader {
  public:
@@ -218,6 +218,10 @@ class ColumnReader {
   bool InMemory() const noexcept { return _in_memory; }
   const ColumnReader* PatchBase() const noexcept { return _patch_base; }
   bool Patched() const noexcept { return _patch_base != nullptr; }
+
+  virtual const GeometryColumnReader* ShreddedGeometry() const noexcept {
+    return nullptr;
+  }
   bool HasValidity() const noexcept { return _validity_view != nullptr; }
   const ColumnReader* Validity() const noexcept { return _validity_view; }
   std::span<const ColumnBlockMeta> DataBlocks() const noexcept {

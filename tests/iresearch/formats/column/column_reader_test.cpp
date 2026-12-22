@@ -7677,6 +7677,33 @@ TEST_F(ColumnReaderTest, GeometryZonesSplitShreddedRowGroups) {
                      [](const duckdb::Value& v) { return !v.IsNull(); });
 }
 
+void AddStoredBlocks(const irs::ColumnReader& col, std::string_view path,
+                     std::vector<std::string>& out) {
+  for (size_t b = 0; b != col.DataBlocks().size(); ++b) {
+    const auto& block = col.DataBlocks()[b];
+    out.push_back(
+      absl::StrCat(path, " ", col.DataBlockFirstRow(b), "+", block.tuple_count,
+                   " ", block.byte_size, " bytes ",
+                   duckdb::CompressionTypeToString(block.codec->type), " ",
+                   block.statistics.ToStruct().ToString()));
+  }
+  col.VisitSubColumns([&](const irs::ColumnReader::SubColumn& sub) {
+    AddStoredBlocks(
+      sub.column, absl::StrCat(path, "/", sub.first_row, ":", sub.index), out);
+  });
+}
+
+std::vector<std::string> StoredLayout(const irs::ColumnReader& col) {
+  std::vector<std::string> out;
+  AddStoredBlocks(col, "", out);
+  col.ForEachZone(0, col.RowCount(), [&](const auto& zone) {
+    out.push_back(absl::StrCat("zone ", zone.index, " ", zone.begin, "-",
+                               zone.end, " ",
+                               zone.statistics->ToStruct().ToString()));
+  });
+  return out;
+}
+
 TEST_F(ColumnReaderTest, GeometryMergeShredsDecodedRowsBeforeCopyingBlocks) {
   SetGeometryShreddingSize(Db(), -1);
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
@@ -7721,11 +7748,122 @@ TEST_F(ColumnReaderTest, GeometryMergeShredsDecodedRowsBeforeCopyingBlocks) {
     {1, 100, duckdb::LogicalType::GEOMETRY()},
   };
   EXPECT_EQ(GeometryParts(*col), parts);
+  col->VisitSubColumns([&](const irs::ColumnReader::SubColumn& sub) {
+    if (sub.index == 1) {
+      EXPECT_EQ(StoredLayout(sub.column), StoredLayout(*mixed_col));
+    }
+  });
   const auto actual = ScanValues(*col, dst.Ctx());
   ASSERT_EQ(actual.size(), expected.size());
   for (uint64_t i = 0; i < expected.size(); ++i) {
     ExpectSameGeometry(expected[i], actual[i], i);
   }
+}
+
+void CopyGeometry(duckdb::DatabaseInstance& db, const tests::IndexDir& dir,
+                  std::string_view segment, const irs::ColumnReader& col,
+                  irs::ReadContext& ctx, uint64_t first, uint64_t count) {
+  irs::ColWriter w{db, dir.Tracker(segment)};
+  auto& cw = w.OpenColumn(kGeometryId, col.Type(), {.row_group_size = 128});
+  irs::ColumnSource from{col, ctx};
+  ASSERT_TRUE(cw.CopyRows(0, from, first, count, [] { return true; }));
+  w.Commit(0);
+  dir.Seal(segment, *w.TakeReader());
+}
+
+TEST_F(ColumnReaderTest, GeometryMergeCopiesFinishedRowGroups) {
+  SetGeometryShreddingSize(Db(), 0);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "src", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              std::string{kGeometryRowGroups}, /*rg_size=*/128, expected);
+  irs::SegmentReader src = irs::tests::OpenColReader(dir, "src");
+  const auto& col = *src.Column(kGeometryId);
+  const auto expect_rows = [&](const irs::ColumnReader& copy,
+                               irs::ReadContext& ctx, uint64_t first,
+                               uint64_t count) {
+    const auto actual = ScanValues(copy, ctx);
+    ASSERT_EQ(actual.size(), count);
+    for (uint64_t i = 0; i < count; ++i) {
+      ExpectSameGeometry(expected[first + i], actual[i], first + i);
+    }
+  };
+
+  CopyGeometry(Db(), dir, "whole", col, src.Ctx(), 0, 800);
+  irs::SegmentReader whole = irs::tests::OpenColReader(dir, "whole");
+  EXPECT_EQ(StoredLayout(*whole.Column(kGeometryId)), StoredLayout(col));
+  expect_rows(*whole.Column(kGeometryId), whole.Ctx(), 0, 800);
+
+  CopyGeometry(Db(), dir, "part", col, src.Ctx(), 130, 570);
+  irs::SegmentReader part = irs::tests::OpenColReader(dir, "part");
+  expect_rows(*part.Column(kGeometryId), part.Ctx(), 130, 570);
+
+  for (const int64_t min_rows : {-1, 129}) {
+    SCOPED_TRACE(min_rows);
+    SetGeometryShreddingSize(Db(), min_rows);
+    CopyGeometry(Db(), dir, absl::StrCat("blobs", min_rows), col, src.Ctx(), 0,
+                 800);
+    irs::SegmentReader blobs =
+      irs::tests::OpenColReader(dir, absl::StrCat("blobs", min_rows));
+    EXPECT_EQ(blobs.Column(kGeometryId)->ShreddedGeometry(), nullptr);
+    expect_rows(*blobs.Column(kGeometryId), blobs.Ctx(), 0, 800);
+  }
+
+  SetGeometryShreddingSize(Db(), 0);
+  duckdb::Connection con{Db()};
+  ASSERT_FALSE(con.Query("SET force_compression = 'uncompressed'")->HasError());
+  CopyGeometry(Db(), dir, "forced", col, src.Ctx(), 0, 800);
+  con.Query("SET force_compression = 'auto'");
+  irs::SegmentReader forced = irs::tests::OpenColReader(dir, "forced");
+  EXPECT_EQ(GeometryParts(*forced.Column(kGeometryId)), GeometryParts(col));
+  for (const auto& block : StoredLayout(*forced.Column(kGeometryId))) {
+    EXPECT_TRUE(block.contains("Uncompressed") || block.contains("Constant") ||
+                block.contains("Empty") || block.contains("zone"))
+      << block;
+  }
+  expect_rows(*forced.Column(kGeometryId), forced.Ctx(), 0, 800);
+}
+
+TEST_F(ColumnReaderTest, GeometryCopyStopsWhenAMergeIsCancelled) {
+  SetGeometryShreddingSize(Db(), 0);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "src", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              std::string{kGeometryRowGroups}, /*rg_size=*/128, expected);
+  irs::SegmentReader src = irs::tests::OpenColReader(dir, "src");
+  const auto& col = *src.Column(kGeometryId);
+  int allowed = 0;
+  for (bool done = false; !done; ++allowed) {
+    int calls = 0;
+    irs::ColWriter w{Db(), dir.Tracker(absl::StrCat("stop", allowed))};
+    auto& cw = w.OpenColumn(kGeometryId, col.Type(), {.row_group_size = 128});
+    irs::ColumnSource from{col, src.Ctx()};
+    done = cw.CopyRows(0, from, 0, 800, [&] { return calls++ < allowed; });
+    EXPECT_EQ(calls, done ? allowed : allowed + 1);
+  }
+  EXPECT_GT(allowed, 20);
+}
+
+TEST_F(ColumnReaderTest, GeometryBlocksAreCopiedOnlyWhenNothingChanges) {
+  SetGeometryShreddingSize(Db(), 0);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  const auto type = duckdb::LogicalType::GEOMETRY();
+  std::vector<duckdb::Value> ignored;
+  WriteViaSql(Db(), dir, "nulls", kGeometryId, type,
+              "SELECT CASE WHEN i % 3 > 0 THEN printf('POINT (%d 1)', i) "
+              "END::GEOMETRY FROM range(256) t(i)",
+              /*rg_size=*/128, ignored);
+  irs::SegmentReader nulls = irs::tests::OpenColReader(dir, "nulls");
+  const auto& col = *nulls.Column(kGeometryId);
+  const auto copies = [&](irs::ColumnWriterOptions options, int64_t min_rows) {
+    return irs::ColumnWriter::CopiesBlocks(col, type, options, min_rows);
+  };
+  EXPECT_TRUE(copies({}, 0));
+  EXPECT_TRUE(copies({}, 128));
+  EXPECT_FALSE(copies({}, 129));
+  EXPECT_FALSE(copies({}, -1));
+  EXPECT_FALSE(copies({.skip_validity = true}, 0));
+  EXPECT_FALSE(copies({.distinct = irs::DistinctStats::Exact}, 0));
 }
 
 TEST_F(ColumnReaderTest, RowGroupColumnsWithoutTheirOwnZonesAnswerForAllRows) {

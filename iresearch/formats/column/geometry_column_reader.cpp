@@ -49,8 +49,8 @@ GeometryColumnReader::GeometryColumnReader(field_id id,
       });
     } else {
       parts.shredded = Make(*rg.shredded, cache_id);
-      SDB_ASSERT(parts.shredded->Type() ==
-                 duckdb::Geometry::GetVectorizedType(rg.geometry, rg.vertex));
+      SDB_ASSERT(parts.shredded->Type() == duckdb::Geometry::GetVectorizedType(
+                                             rg.shape.type, rg.shape.vertex));
       auto end = begin;
       irs::containers::ReserveMore(_zone_offsets, rg.zones.size());
       irs::containers::ReserveMore(_zone_stats, rg.zones.size());
@@ -79,6 +79,19 @@ ColumnReader::Zone GeometryColumnReader::ZoneAt(
   };
 }
 
+void GeometryColumnReader::ScanNumbers(ScanState& s, duckdb::Vector& result,
+                                       duckdb::idx_t count) const {
+  NewOutputVector(s);
+  auto& rgs = RowGroups(s);
+  const auto rg = RowGroupSpan(rgs.cursor);
+  SDB_ASSERT(NumbersOf(rgs.cursor, count));
+  SeekRowGroup(s, rg.block, rgs.cursor - rg.begin);
+  auto& rs = rgs.rgs[rg.block];
+  _rgs[rg.block].shredded->Scan(*rs.shredded, result, count);
+  rs.local_pos += count;
+  rgs.cursor += count;
+}
+
 void GeometryColumnReader::ScanRun(ScanState& s, size_t rg,
                                    duckdb::idx_t local_start, duckdb::idx_t run,
                                    duckdb::Vector& result,
@@ -89,11 +102,11 @@ void GeometryColumnReader::ScanRun(ScanState& s, size_t rg,
   if (parts.unshredded) {
     parts.unshredded->ScanCount(*rs.unshredded, result, run, out_off);
   } else {
-    const auto& meta = _metas[rg];
+    const auto shape = _metas[rg].shape;
     auto& values = ResetScratch(rs.intermediate, parts.shredded->Type(), run);
     parts.shredded->Scan(*rs.shredded, values, run);
-    duckdb::Geometry::FromVectorizedFormat(values, result, run, meta.geometry,
-                                           meta.vertex, out_off);
+    duckdb::Geometry::FromVectorizedFormat(values, result, run, shape.type,
+                                           shape.vertex, out_off);
   }
   rs.local_pos += run;
 }

@@ -23,6 +23,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <iresearch/common/fault_points.hpp>
@@ -41,6 +42,7 @@
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
+#include <iresearch/storage/statistics/geometry_stats.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
 #include <numeric>
@@ -1163,6 +1165,103 @@ TEST_F(ColumnSplitTest, GeometryColumnsKeepTheRowGroupsOfEveryPart) {
   }
 }
 
+void ExpectBoxesMatchShapes(const irs::SegmentView& segment, irs::field_id id) {
+  const auto& cs = segment.Base().Reader();
+  const auto& col = *cs.Column(id);
+  irs::ReadContext ctx{cs};
+  auto state = col.InitScan(ctx);
+  col.ForEachZone(0, col.RowCount(), [&](const auto& zone) {
+    auto expected = duckdb::BaseStatistics::CreateEmpty(col.Type());
+    for (auto row = zone.begin; row != zone.end;) {
+      const auto take =
+        std::min<uint64_t>(zone.end - row, STANDARD_VECTOR_SIZE);
+      duckdb::Vector shapes{col.Type(), STANDARD_VECTOR_SIZE};
+      col.Scan(state, shapes, take);
+      for (uint64_t k = 0; k != take; ++k) {
+        const auto shape = shapes.GetValue(k);
+        if (shape.IsNull()) {
+          expected.SetHasNull();
+          continue;
+        }
+        expected.SetHasNoNull();
+        duckdb::GeometryStats::Update(
+          expected, duckdb::string_t{duckdb::StringValue::Get(shape)});
+      }
+      row += take;
+    }
+    EXPECT_EQ(expected.ToStruct().ToString(),
+              zone.statistics->ToStruct().ToString())
+      << "rows " << zone.begin << " to " << zone.end;
+  });
+}
+
+TEST_F(ColumnSplitTest, GeometryMergesKeepShapesOfEveryType) {
+  constexpr size_t kLongSegment = 2000;
+  constexpr size_t kShortSegment = 450;
+  constexpr int64_t kMinRows = 400;
+  const auto geometry = duckdb::LogicalType::GEOMETRY();
+  struct Column {
+    std::string_view name;
+    std::string_view axes;
+    std::string_view open;
+    size_t vertices;
+    std::string_view close;
+  };
+  constexpr std::array kColumns = {
+    Column{"POINT", "", "(", 1, ")"},
+    Column{"POINT ZM", " 5 6", "(", 1, ")"},
+    Column{"LINESTRING Z", " 7", "(", 3, ")"},
+    Column{"POLYGON M", " 8", "((", 4, "))"},
+    Column{"MULTIPOINT", "", "(", 2, ")"},
+    Column{"MULTILINESTRING ZM", " 1 2", "((0 0 1 2, 1 1 1 2), (", 2, "))"},
+    Column{"MULTIPOLYGON", "", "(((", 4, ")))"},
+  };
+  constexpr irs::field_id kChanging = kFirstColumn + kColumns.size();
+  const auto shape = [&](const Column& column, size_t row) {
+    auto wkt = absl::StrCat(column.name, " ", column.open);
+    for (size_t v = 0; v != column.vertices; ++v) {
+      const auto x = row + (v + 1 == column.vertices ? 0 : v);
+      absl::StrAppend(&wkt, v == 0 ? "" : ", ", x, " ", x % 90, column.axes);
+    }
+    return GeometryValue(absl::StrCat(wkt, column.close));
+  };
+  SetGeometryShredding(kMinRows);
+  const absl::Cleanup restore = [] { ResetGeometryShredding(); };
+  FlushRowGroups(700);
+  std::vector<std::string> removed;
+  for (const auto rows : {kLongSegment, kShortSegment, kLongSegment}) {
+    const auto first = _next;
+    AddSegment(rows, [&](auto& doc, size_t row) {
+      for (size_t c = 0; c != kColumns.size(); ++c) {
+        if (row % 11 != c) {
+          WriteValue(doc, kFirstColumn + c, geometry, shape(kColumns[c], row));
+        }
+      }
+      WriteValue(doc, kChanging, geometry,
+                 shape(kColumns[(row - first) / 900 % 3 * 2], row));
+    });
+    for (auto row = first; rows == kLongSegment && row < _next; row += 13) {
+      removed.emplace_back(absl::StrCat("doc-", row));
+    }
+  }
+  RemoveTerms(*_writer, kIdField, removed);
+  for (const size_t threads : {1, 16}) {
+    SCOPED_TRACE(threads);
+    const auto out = MemoryDir();
+    const auto merged = Merge(out, 512, threads);
+    ASSERT_NE(nullptr, merged);
+    EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
+    for (auto id = kFirstColumn; id <= kChanging; ++id) {
+      SCOPED_TRACE(id);
+      const auto row_groups = RowGroupsOf(*merged->Column(id));
+      EXPECT_LT(1, row_groups.shredded);
+      EXPECT_EQ(id == kChanging, row_groups.binary > 1);
+      ExpectBoxesMatchShapes(*merged, id);
+      ExpectGathersMatchScans(*merged, id);
+    }
+  }
+}
+
 using Block = std::tuple<uint64_t, uint64_t, duckdb::CompressionType>;
 
 std::vector<Block> BlocksOf(const irs::SegmentView& segment, irs::field_id id) {
@@ -1658,6 +1757,64 @@ TEST_F(ColumnCopyTest, GeometryBlocksThatShredAreReencoded) {
     auto expected = BlocksOf(*a, kMixed);
     std::ranges::copy(BlocksOf(*b, kMixed), std::back_inserter(expected));
     EXPECT_EQ(expected, BlocksOf(*merged, kMixed));
+  }
+}
+
+void AddBlocks(const irs::ColumnReader& col, std::vector<Block>& out) {
+  for (const auto& block : col.DataBlocks()) {
+    out.emplace_back(block.tuple_count, block.byte_size, block.codec->type);
+  }
+  col.VisitSubColumns([&](const irs::ColumnReader::SubColumn& sub) {
+    AddBlocks(sub.column, out);
+  });
+}
+
+TEST_F(ColumnCopyTest, FinishedGeometryRowGroupsAreCopied) {
+  constexpr irs::field_id kPoint = kFirstColumn;
+  constexpr irs::field_id kLine = kFirstColumn + 1;
+  constexpr irs::field_id kChanging = kFirstColumn + 2;
+  const auto geometry = duckdb::LogicalType::GEOMETRY();
+  const auto fill = [&](auto& doc, size_t row) {
+    const auto point =
+      GeometryValue(absl::StrCat("POINT (", row, " ", row % 90, ")"));
+    const auto line = GeometryValue(
+      absl::StrCat("LINESTRING (0 0, ", row, " 1, ", row % 90, " 2)"));
+    if (row % 5 != 1) {
+      WriteValue(doc, kPoint, geometry, point);
+    }
+    WriteValue(doc, kLine, geometry, line);
+    WriteValue(doc, kChanging, geometry,
+               row / 400 % 2 == 0 || row % 2 == 0 ? point : line);
+  };
+  SetGeometryShredding(0);
+  const absl::Cleanup restore = [] { ResetGeometryShredding(); };
+  const auto dir_a = MemoryDir();
+  const auto dir_b = MemoryDir();
+  const auto a = MergeWritten(dir_a, fill);
+  const auto b = MergeWritten(dir_b, fill);
+  for (const size_t threads : {1, 16}) {
+    SCOPED_TRACE(threads);
+    const auto out = MemoryDir();
+    std::span<const irs::MergeUnit> units;
+    const auto merged =
+      MergeSegments(out, {a.get(), b.get()}, kRowGroup, threads, &units);
+    ASSERT_NE(nullptr, merged);
+    EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
+    for (const auto id : {kPoint, kLine, kChanging}) {
+      SCOPED_TRACE(id);
+      EXPECT_FALSE(UnitsOf(units, MergeUnitKind::ColumnCopy, id).empty());
+      EXPECT_TRUE(UnitsOf(units, MergeUnitKind::Column, id).empty());
+      std::vector<Block> expected;
+      AddBlocks(*a->Column(id), expected);
+      AddBlocks(*b->Column(id), expected);
+      std::vector<Block> actual;
+      AddBlocks(*merged->Column(id), actual);
+      EXPECT_EQ(expected, actual);
+      EXPECT_LT(1, RowGroupsOf(*merged->Column(id)).shredded);
+      ExpectBoxesMatchShapes(*merged, id);
+      ExpectGathersMatchScans(*merged, id);
+    }
+    EXPECT_LT(1, RowGroupsOf(*merged->Column(kChanging)).binary);
   }
 }
 

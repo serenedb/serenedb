@@ -34,6 +34,25 @@ class GeometryColumnReader final : public RowGroupColumnReader {
 
   Zone ZoneAt(uint64_t row, const Zone& hint) const noexcept final;
 
+  const GeometryColumnReader* ShreddedGeometry() const noexcept final {
+    return this;
+  }
+
+  std::span<const RowGroupMeta> Metas() const noexcept { return _metas; }
+
+  const ColumnReader& Blobs(size_t rg) const noexcept {
+    return *_rgs[rg].unshredded;
+  }
+
+  const RowGroupMeta* NumbersOf(uint64_t row, uint64_t count) const noexcept {
+    const auto rg = RowGroupSpan(row);
+    const auto& meta = _metas[rg.block];
+    return meta.shredded && row + count <= rg.end ? &meta : nullptr;
+  }
+
+  void ScanNumbers(ScanState& s, duckdb::Vector& result,
+                   duckdb::idx_t count) const;
+
  private:
   void ScanRun(ScanState& s, size_t rg, duckdb::idx_t local_start,
                duckdb::idx_t run, duckdb::Vector& result, duckdb::idx_t out_off,

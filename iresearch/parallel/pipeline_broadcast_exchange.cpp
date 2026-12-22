@@ -32,7 +32,7 @@ struct PipelineBroadcastExchange::ChunkPool : public std::enable_shared_from_thi
 	ChunkPool(Allocator &allocator_p, std::vector<LogicalType> types_p, idx_t max_threads_p)
 	    : allocator(allocator_p), types(std::move(types_p)),
 	      reset_mode(RequiresResetForReuse(types) ? ResetMode::RESET : ResetMode::CLEAR_CARDINALITY),
-	      max_cached_chunks(MaxValue<idx_t>(max_threads_p * 4, 16)) {
+	      max_cached_chunks(std::max<idx_t>(max_threads_p * 4, 16)) {
 	}
 
 	std::shared_ptr<DataChunk> Acquire(DataChunk &source) {
@@ -159,7 +159,7 @@ struct PipelineBroadcastExchange::BroadcastSpool {
 		while (rows_read < entry.row_count) {
 			row_idx = entry.row_offset + rows_read;
 			offset = SeekLocked(position, entry, row_idx, reader);
-			auto append_count = MinValue<idx_t>(reader.scan_chunk.size() - offset, entry.row_count - rows_read);
+			auto append_count = std::min<idx_t>(reader.scan_chunk.size() - offset, entry.row_count - rows_read);
 			auto sel = SelectionVector::Incremental(offset, append_count);
 			result.Append(reader.scan_chunk, sel, append_count);
 			rows_read += append_count;
@@ -408,7 +408,7 @@ struct PipelineBroadcastExchange::BufferState {
 			throw InternalException("Pipeline broadcast exchange emitted batch %llu after batch %llu",
 			                        local_batch_index, max_local_batch_index);
 		}
-		max_local_batch_index = MaxValue(max_local_batch_index, local_batch_index);
+		max_local_batch_index = std::max(max_local_batch_index, local_batch_index);
 		auto result = producer_pipeline_offset + local_batch_index - 1;
 		if (result >= PipelineBuildState::BATCH_INCREMENT - 1) {
 			throw InternalException("Pipeline broadcast exchange exceeded the batch index range");
@@ -528,12 +528,12 @@ struct PipelineBroadcastExchange::BufferState {
 	void RetireBefore(idx_t position) {
 		if (shared_spool) {
 			auto retired_chunks = shared_spool->RetireBefore(position);
-			buffered_chunks -= MinValue(buffered_chunks, retired_chunks);
-			base_position = MaxValue(base_position, position);
+			buffered_chunks -= std::min(buffered_chunks, retired_chunks);
+			base_position = std::max(base_position, position);
 			return;
 		}
 		while (!chunks.empty() && base_position < position) {
-			buffered_chunks -= MinValue<idx_t>(buffered_chunks, 1);
+			buffered_chunks -= std::min<idx_t>(buffered_chunks, 1);
 			chunks.pop_front();
 			base_position++;
 		}
@@ -1593,12 +1593,12 @@ SourceResultType PipelineBroadcastExchange::ReserveBatchScanLocked(
 					auto successor_batch_index = completed_batch_index + 1;
 					auto batch_floor = GetConsumerBatchFloorLocked(consumer);
 					if (batch_floor != DConstants::INVALID_INDEX) {
-						successor_batch_index = MaxValue(successor_batch_index, batch_floor);
+						successor_batch_index = std::max(successor_batch_index, batch_floor);
 					}
 					if (consumer.batch_index_floor == DConstants::INVALID_INDEX) {
 						consumer.batch_index_floor = successor_batch_index;
 					} else {
-						consumer.batch_index_floor = MaxValue(consumer.batch_index_floor, successor_batch_index);
+						consumer.batch_index_floor = std::max(consumer.batch_index_floor, successor_batch_index);
 					}
 					scan_state.reported_batch_index = successor_batch_index;
 					batch_index = successor_batch_index;
@@ -1670,17 +1670,17 @@ idx_t PipelineBroadcastExchange::GetConsumerBatchFloorLocked(const ConsumerState
 	if (consumer.next_batch_sequence < buffer->NextBatchSequence()) {
 		auto next_batch_index = buffer->GetBatchRange(consumer.next_batch_sequence).batch_index;
 		min_batch_index = min_batch_index == DConstants::INVALID_INDEX ? next_batch_index
-		                                                               : MaxValue(min_batch_index, next_batch_index);
+		                                                               : std::max(min_batch_index, next_batch_index);
 	}
 	idx_t active_min_batch_index = DConstants::INVALID_INDEX;
 	for (auto &batch_position : consumer.active_batch_positions) {
 		active_min_batch_index =
-		    MinValue(active_min_batch_index, buffer->GetBatchRange(batch_position.first).batch_index);
+		    std::min(active_min_batch_index, buffer->GetBatchRange(batch_position.first).batch_index);
 	}
 	if (active_min_batch_index != DConstants::INVALID_INDEX) {
 		min_batch_index = min_batch_index == DConstants::INVALID_INDEX
 		                      ? active_min_batch_index
-		                      : MaxValue(min_batch_index, active_min_batch_index);
+		                      : std::max(min_batch_index, active_min_batch_index);
 	}
 	return min_batch_index;
 }
@@ -1792,13 +1792,13 @@ ProgressData PipelineBroadcastExchange::ScanProgress(idx_t consumer_idx, idx_t e
 	if (producer_state == ProducerState::ACTIVE) {
 		static constexpr const idx_t MAX_PROGRESS_CARDINALITY = 1ULL << 48ULL;
 		if (estimated_cardinality > 0 && estimated_cardinality < MAX_PROGRESS_CARDINALITY) {
-			total = MaxValue<idx_t>(total, estimated_cardinality);
+			total = std::max<idx_t>(total, estimated_cardinality);
 		} else {
-			total = MaxValue<idx_t>(total, consumers[consumer_idx].rows_read + 1);
+			total = std::max<idx_t>(total, consumers[consumer_idx].rows_read + 1);
 		}
 	}
-	total = MaxValue<idx_t>(total, 1);
-	progress.done = MinValue<double>(double(consumers[consumer_idx].rows_read), double(total));
+	total = std::max<idx_t>(total, 1);
+	progress.done = std::min<double>(double(total), double(consumers[consumer_idx].rows_read));
 	progress.total = double(total);
 	return progress;
 }
@@ -1821,7 +1821,7 @@ ProgressData PipelineBroadcastExchange::SinkProgress(const ProgressData &source_
 	progress.done = produced;
 	static constexpr const idx_t MAX_PROGRESS_CARDINALITY = 1ULL << 48ULL;
 	if (estimated_cardinality > 0 && estimated_cardinality < MAX_PROGRESS_CARDINALITY) {
-		progress.total = double(MaxValue<idx_t>(estimated_cardinality, produced_count + 1));
+		progress.total = double(std::max<idx_t>(estimated_cardinality, produced_count + 1));
 	} else {
 		progress.total = produced + 1.0;
 	}
@@ -1832,7 +1832,7 @@ ProgressData PipelineBroadcastExchange::SinkProgress(const ProgressData &source_
 }
 
 idx_t PipelineBroadcastExchange::MaxThreads() const {
-	return order_mode == PipelineBroadcastExchangeOrderMode::SEQUENTIAL ? 1 : MaxValue<idx_t>(max_threads, 1);
+	return order_mode == PipelineBroadcastExchangeOrderMode::SEQUENTIAL ? 1 : std::max<idx_t>(max_threads, 1);
 }
 
 idx_t PipelineBroadcastExchange::RegisteredConsumerCount() const {
@@ -1919,23 +1919,23 @@ void PipelineBroadcastExchange::RetireChunksLocked() {
 	for (auto &consumer : consumers) {
 		if (!consumer.in_flight_reads.empty()) {
 			found_reader = true;
-			min_position = MinValue(min_position, *consumer.in_flight_reads.begin());
+			min_position = std::min(min_position, *consumer.in_flight_reads.begin());
 		}
 		if (consumer.lifecycle == ConsumerLifecycle::ACTIVE) {
 			found_reader = true;
 			if (consumer.scan_mode == PipelineBroadcastExchangeScanMode::BATCH) {
 				D_ASSERT(consumer.next_batch_sequence >= buffer->BaseBatchSequence());
-				min_batch_sequence = MinValue(min_batch_sequence, consumer.next_batch_sequence);
+				min_batch_sequence = std::min(min_batch_sequence, consumer.next_batch_sequence);
 				if (consumer.next_batch_sequence < buffer->NextBatchSequence()) {
 					auto &next_batch = buffer->GetBatchRange(consumer.next_batch_sequence);
-					min_position = MinValue(min_position, next_batch.begin_position);
+					min_position = std::min(min_position, next_batch.begin_position);
 				}
 				for (auto &batch_position : consumer.active_batch_positions) {
-					min_batch_sequence = MinValue(min_batch_sequence, batch_position.first);
-					min_position = MinValue(min_position, batch_position.second);
+					min_batch_sequence = std::min(min_batch_sequence, batch_position.first);
+					min_position = std::min(min_position, batch_position.second);
 				}
 			} else {
-				min_position = MinValue(min_position, consumer.position);
+				min_position = std::min(min_position, consumer.position);
 			}
 		}
 	}

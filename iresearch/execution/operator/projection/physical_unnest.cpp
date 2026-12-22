@@ -174,7 +174,7 @@ OperatorResultType PhysicalUnnest::ExecuteInternal(ExecutionContext &context, Da
 			state.null_counts[col_idx] = 0;
 		}
 		while (result_length < STANDARD_VECTOR_SIZE && state.current_row < input.size()) {
-			auto current_row_length = MinValue<idx_t>(STANDARD_VECTOR_SIZE - result_length,
+			auto current_row_length = std::min<idx_t>(STANDARD_VECTOR_SIZE - result_length,
 			                                          state.unnest_lengths[state.current_row] - state.list_position);
 
 			if (current_row_length > 0) {
@@ -196,8 +196,8 @@ OperatorResultType PhysicalUnnest::ExecuteInternal(ExecutionContext &context, Da
 						list_offset = list_entry.offset;
 					}
 					// unnest any entries we can
-					idx_t unnest_length = MinValue<idx_t>(
-					    list_length - MinValue<idx_t>(list_length, state.list_position), current_row_length);
+					idx_t unnest_length = std::min<idx_t>(
+					    list_length - std::min<idx_t>(list_length, state.list_position), current_row_length);
 					auto &unnest_sel = state.unnest_sels[col_idx];
 					for (idx_t r = 0; r < unnest_length; r++) {
 						unnest_sel.set_index(result_length + r, list_offset + state.list_position + r);

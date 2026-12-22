@@ -10,13 +10,13 @@ namespace duckdb {
 
 ManagedAsyncMemoryGovernor::ManagedAsyncMemoryGovernor(ClientContext &client_context_p)
     : client_context(client_context_p) {
-	auto regular_threads = MaxValue<idx_t>(TaskScheduler::QueryThreads(client_context), 1);
+	auto regular_threads = std::max<idx_t>(TaskScheduler::QueryThreads(client_context), 1);
 	auto async_threads = TaskScheduler::QueryAsyncThreads(client_context);
 	auto max_memory = BufferManager::GetBufferManager(client_context).GetMaxMemory();
-	max_pending_bytes = MinValue(ManagedAsyncMemoryConfig::MAX_PENDING_BYTES_PER_THREAD * regular_threads,
+	max_pending_bytes = std::min(ManagedAsyncMemoryConfig::MAX_PENDING_BYTES_PER_THREAD * regular_threads,
 	                             max_memory / ManagedAsyncMemoryConfig::MAX_PENDING_MEMORY_LIMIT_DIVISOR);
 	min_pending_bytes =
-	    MinValue(max_pending_bytes, MinValue(ManagedAsyncMemoryConfig::MIN_PENDING_BYTES_PER_THREAD * regular_threads,
+	    std::min(max_pending_bytes, std::min(ManagedAsyncMemoryConfig::MIN_PENDING_BYTES_PER_THREAD * regular_threads,
 	                                         max_memory / ManagedAsyncMemoryConfig::MIN_PENDING_MEMORY_LIMIT_DIVISOR));
 	// A reservation is only useful when drain tasks run asynchronously; synchronous draining bounds itself.
 	if (async_threads > 0 && max_pending_bytes > 0) {
@@ -38,7 +38,7 @@ void ManagedAsyncMemoryGovernor::UpdateReservation(idx_t current_pending_bytes) 
 	}
 
 	auto current_reservation = memory_state->GetReservation();
-	while (current_pending_bytes > MinValue(current_reservation, max_pending_bytes)) {
+	while (current_pending_bytes > std::min(current_reservation, max_pending_bytes)) {
 		idx_t next_request;
 		if (memory_request_bytes > current_reservation) {
 			// TMM did not fully grant the previous request. Keep retrying it on later growth checks.
@@ -54,7 +54,7 @@ void ManagedAsyncMemoryGovernor::UpdateReservation(idx_t current_pending_bytes) 
 		} else {
 			next_request = memory_request_bytes * 2;
 		}
-		next_request = MinValue(MaxValue(next_request, min_pending_bytes), max_pending_bytes);
+		next_request = std::min(std::max(next_request, min_pending_bytes), max_pending_bytes);
 		if (next_request <= memory_request_bytes) {
 			return;
 		}
@@ -76,7 +76,7 @@ idx_t ManagedAsyncMemoryGovernor::BackpressureBudget() const {
 	if (!memory_state) {
 		return NumericLimits<idx_t>::Maximum();
 	}
-	auto reservation = MinValue(memory_state->GetReservation(), max_pending_bytes);
+	auto reservation = std::min(memory_state->GetReservation(), max_pending_bytes);
 	// If TMM only grants a tiny reservation, do not retain an async backlog. This makes low-memory execution
 	// behave close to synchronous draining, but automatically allows overlap again if the reservation grows later.
 	if (reservation < ManagedAsyncMemoryConfig::MIN_RESERVATION_FOR_BACKLOG) {

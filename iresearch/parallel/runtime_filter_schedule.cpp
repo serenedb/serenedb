@@ -189,7 +189,7 @@ void AddRuntimeFilterDependencies(PipelineSchedule &schedule) {
 		for (auto &target : producer.filter_pushdown->probe_info) {
 			auto source = sources.find(*target.dynamic_filters);
 			if (publication.size() != 1 || source == sources.end() ||
-			    build_estimate >= MaxValue(probe_estimate, target.estimated_scan_cardinality)) {
+			    build_estimate >= std::max(probe_estimate, target.estimated_scan_cardinality)) {
 				continue;
 			}
 			for (auto &filter_source : source->second) {

@@ -82,7 +82,7 @@ static idx_t LevenshteinDistance(ExpressionState &state, const string_t &txt, co
 				cost_substitution += 1;
 			}
 
-			distances1[pos_tgt + 1] = MinValue(cost_deletion, MinValue(cost_substitution, cost_insertion));
+			distances1[pos_tgt + 1] = std::min(cost_deletion, std::min(cost_substitution, cost_insertion));
 		}
 		// since data in distances1 is always invalidated, a swap without copy is more efficient
 		std::swap(distances0, distances1);

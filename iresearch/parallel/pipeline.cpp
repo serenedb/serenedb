@@ -92,7 +92,7 @@ bool Pipeline::GetProgress(ProgressData &progress) {
 
 void Pipeline::GetDetailedProgress(PipelineProgress &progress) {
 	D_ASSERT(source);
-	idx_t source_cardinality = MinValue<idx_t>(source->estimated_cardinality, 1ULL << 48ULL);
+	idx_t source_cardinality = std::min<idx_t>(source->estimated_cardinality, 1ULL << 48ULL);
 	if (source_cardinality < 1) {
 		source_cardinality = 1;
 	}
@@ -149,7 +149,7 @@ bool Pipeline::TryGetMaxThreads(idx_t &max_threads) {
 		}
 		absl::MutexLock guard(op.lock);
 		if (op.op_state) {
-			max_threads = MinValue<idx_t>(max_threads, op.op_state->MaxThreads(max_threads));
+			max_threads = std::min<idx_t>(max_threads, op.op_state->MaxThreads(max_threads));
 		}
 	}
 
@@ -956,7 +956,7 @@ static idx_t EstimateMaterializationSize(const PhysicalCTE &cte) {
 	auto &producer = cte.children[0].get();
 	idx_t row_width = 0;
 	for (auto &type : producer.GetTypes()) {
-		row_width = SaturatingAdd(row_width, MaxValue<idx_t>(GetTypeIdSize(type.InternalType()), 1));
+		row_width = SaturatingAdd(row_width, std::max<idx_t>(GetTypeIdSize(type.InternalType()), 1));
 	}
 	if (row_width == 0 || producer.estimated_cardinality == 0) {
 		return 0;

@@ -76,7 +76,7 @@ void TrimPadding(Vector &vector, const PostgresType &type, idx_t begin, idx_t en
 		return;
 	case LogicalTypeId::STRUCT: {
 		auto &entries = StructVector::GetEntries(vector);
-		for (idx_t i = 0; i < MinValue<idx_t>(entries.size(), type.children.size()); i++) {
+		for (idx_t i = 0; i < std::min<idx_t>(entries.size(), type.children.size()); i++) {
 			TrimPadding(entries[i], type.children[i], begin, end);
 		}
 		return;
@@ -292,7 +292,7 @@ void PostgresRowsReader::BeginCopy(ClientContext &context, const std::string &sq
 PostgresReadResult PostgresRowsReader::Read(DataChunk &output) {
 	const auto &rows = result->result;
 	const auto at = output.size();
-	const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE - at, rows.Rows() - row);
+	const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE - at, rows.Rows() - row);
 	decoder.Decode(rows, 0, count, [&](idx_t i) { return row + i; }, output, at);
 	padding.Trim(output, at, at + count);
 	row += count;

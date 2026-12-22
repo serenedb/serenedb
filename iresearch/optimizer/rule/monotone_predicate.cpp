@@ -99,7 +99,8 @@ struct Domain {
 			return domain;
 		}
 		domain.has_infinity = type.IsTemporal() || domain.floating;
-		domain.min_key = domain.Key(Value::MinimumValue(type));
+		domain.min_key = type.id() == LogicalTypeId::TIMESTAMP_NS ? domain.Key(Value::NegativeInfinity(type)) + 1
+		                                                          : domain.Key(Value::MinimumValue(type));
 		domain.max_key = domain.Key(Value::MaximumValue(type));
 		return domain;
 	}

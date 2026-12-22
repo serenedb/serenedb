@@ -2967,13 +2967,17 @@ NumericBound ResolveNumericBound(const duckdb::LogicalType& type,
   auto cast = CastToColumn(value, type);
   if (cast.outside != 0) {
     const bool above = cast.outside > 0;
-    strict = above != upper;
-    if (strict && !type.IsTemporal()) {
+    if (type.IsTemporal()) {
+      strict = above == upper;
+      cast.value = above ? duckdb::Value::Infinity(type)
+                         : duckdb::Value::NegativeInfinity(type);
+    } else if (above != upper) {
       return {.kind = NumericBound::Kind::Empty};
+    } else {
+      strict = false;
+      cast.value = above ? duckdb::Value::MaximumValue(type)
+                         : duckdb::Value::MinimumValue(type);
     }
-    cast = CastToColumn(above ? duckdb::Value::MaximumValue(type)
-                              : duckdb::Value::MinimumValue(type),
-                        type);
   } else if (const int order = CastOrder(cast.value, value); order != 0) {
     strict = upper ? order > 0 : order < 0;
   }

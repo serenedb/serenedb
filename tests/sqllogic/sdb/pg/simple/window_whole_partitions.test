@@ -15,6 +15,10 @@ statement ok
 CREATE TABLE scrambled AS SELECT * FROM in_order ORDER BY i * 7919 % 200003;
 
 
+statement ok
+SET disabled_optimizers = 'window_self_join';
+
+
 foreach threads 1 8
 
 

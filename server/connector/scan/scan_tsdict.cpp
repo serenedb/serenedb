@@ -394,25 +394,27 @@ void TsDictLocalState::CountUnit(ScanGlobalState& g) {
   }
   while (NextField()) {
     auto* slot = CountsFor(g);
-    if (!slot || !_cursor) {
+    if (!slot) {
       continue;
     }
     const bool count_all =
       _field->slots[TsDictColumn::Count] != duckdb::DConstants::INVALID_INDEX;
-    uint32_t ordinal = 0;
-    while (_cursor->next()) {
-      const bool known =
-        !count_all && ordinal < slot->terms &&
-        slot->Term(ordinal).load(std::memory_order_relaxed) != 0;
-      if (!known) {
-        const auto live = LiveDocs(*_cursor, count_all, ordinal);
-        if (live != 0 && ordinal < slot->terms) {
-          slot->Term(ordinal).fetch_add(live, std::memory_order_relaxed);
+    if (_cursor) {
+      uint32_t ordinal = 0;
+      while (_cursor->next()) {
+        const bool known =
+          !count_all && ordinal < slot->terms &&
+          slot->Term(ordinal).load(std::memory_order_relaxed) != 0;
+        if (!known) {
+          const auto live = LiveDocs(*_cursor, count_all, ordinal);
+          if (live != 0 && ordinal < slot->terms) {
+            slot->Term(ordinal).fetch_add(live, std::memory_order_relaxed);
+          }
         }
+        ++ordinal;
       }
-      ++ordinal;
+      _cursor.reset();
     }
-    _cursor.reset();
     if (_null_pending) {
       const bool known =
         !count_all && slot->Nulls().load(std::memory_order_relaxed) != 0;
@@ -538,7 +540,7 @@ bool TsDictLocalState::NextField() {
     _cursor_mode = count_mode;
     _cursor.reset();
     _term_ordinal = 0;
-    _counts = nullptr;
+    _counts = emitting || counting ? CountsFor(*_g) : nullptr;
     _reader = nullptr;
     if (const auto* reader = _seg->Field(
           field.field_id,
@@ -546,7 +548,6 @@ bool TsDictLocalState::NextField() {
         reader && reader->size() != 0) {
       _reader = reader;
       if (emitting || counting) {
-        _counts = CountsFor(*_g);
         if (!emitting) {
           BindTermCounts(*reader);
         }

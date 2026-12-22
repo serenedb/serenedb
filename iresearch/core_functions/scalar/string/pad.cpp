@@ -11,13 +11,13 @@
 namespace duckdb {
 
 static idx_t CharacterOffset(const char *data, idx_t size, idx_t chars) {
-	auto ascii = Utf8Proc::AsciiPrefix(data, MinValue(size, chars));
+	auto ascii = irs::utf8_utils::AsciiPrefix(data, MinValue(size, chars));
 	if (ascii == chars) {
 		return chars;
 	}
 	idx_t seen = ascii;
 	for (idx_t i = ascii; i < size; i++) {
-		if (!Utf8Proc::IsContinuation(data[i])) {
+		if (!irs::utf8_utils::IsContinuation(data[i])) {
 			if (seen == chars) {
 				return i;
 			}
@@ -80,7 +80,8 @@ static string_t PadString(ExpressionState &state, Vector &result, const string_t
 template <bool LEFT>
 static void PadFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	TernaryExecutor::Execute<string_t, int32_t, string_t, string_t>(
-	    args.data[0], args.data[1], args.data[2], result, [&](string_t str, int32_t len, string_t pad) {
+	    args.data[0], args.data[1], args.data[2], result,
+	    [&](const string_t &str, int32_t len, const string_t &pad) {
 		    return PadString<LEFT>(state, result, str, UnsafeNumericCast<idx_t>(MaxValue<int32_t>(len, 0)), pad);
 	    });
 }

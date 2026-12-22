@@ -307,3 +307,17 @@ query
 SELECT list_resize([1, 2, 3]::BIGINT[], 5, 42);
 ----
 {1,2,3,42,42}
+
+
+onlyif duckdb
+statement error
+SELECT list_resize(l, s) FROM (VALUES ([1], 18446744073709551615::UBIGINT), ([1], 1::UBIGINT)) t(l, s);
+----
+Out of Range Error: Overflow in addition for CheckedInteger: 18446744073709551615 + 1 (valid range [0, 18446744073709551615])
+
+
+skipif duckdb
+statement error
+SELECT list_resize(l, s) FROM (VALUES ([1], 18446744073709551615::UBIGINT), ([1], 1::UBIGINT)) t(l, s);
+----
+db error: ERROR: Overflow in addition of UINT64 (18446744073709551615 + 1)!

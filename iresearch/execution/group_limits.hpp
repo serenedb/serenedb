@@ -57,10 +57,6 @@ class SharedGroups {
  public:
   SharedGroups(duckdb::Allocator& allocator, size_t most, size_t threads);
 
-  bool IsOpen() const {
-    return _size.load(std::memory_order_relaxed) < _most;
-  }
-
   size_t Select(std::span<const duckdb::hash_t> hashes,
                 duckdb::SelectionVector& sel);
 
@@ -78,15 +74,25 @@ class SharedGroups {
   static constexpr uint16_t kFree = 0;
   static constexpr uint16_t kRefused = 2;
 
+  static uint16_t TagOf(duckdb::hash_t hash) {
+    return static_cast<uint16_t>((hash >> 48) | 1);
+  }
+  static bool IsGroup(uint16_t held) { return (held & 1) != 0; }
+
+  bool IsOpen() const { return _size.load() < _most; }
   Answer Add(duckdb::hash_t hash, bool is_open);
   template<bool MostlyNew>
   void AddAll(size_t count, const auto& hash_of, const auto& use);
+  size_t SelectSealed(std::span<const duckdb::hash_t> hashes,
+                      duckdb::SelectionVector& sel) const;
 
   const size_t _most;
   const size_t _mask;
   duckdb::AllocatedData _data;
   Slot* const _slots;
+  std::atomic<bool> _is_sealed{false};
   ABSL_CACHELINE_ALIGNED std::atomic<size_t> _size{0};
+  std::atomic<size_t> _adding{0};
 };
 
 class KnownGroups {
@@ -253,6 +259,7 @@ class BoundedGroups {
   duckdb::Vector _addresses{duckdb::LogicalType::POINTER};
 
   const size_t _batch_rows;
+  const size_t _counted_rows;
   duckdb::DataChunk _new_groups;
   duckdb::DataChunk _new_keys;
   duckdb::DataChunk _keyed;

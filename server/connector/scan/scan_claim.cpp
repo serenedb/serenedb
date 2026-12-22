@@ -309,14 +309,10 @@ const duckdb::RowGroupOrderKey* OrderBound(const ScanGlobalState& g,
     return nullptr;
   }
   auto& bound = l.order_bound;
-  const auto version = dyn->version.load(std::memory_order_acquire);
+  const auto [version, newest] = dyn->Get();
   if (version != bound.version) {
-    duckdb::Value constant;
-    {
-      absl::ReaderMutexLock lock{dyn->lock};
-      constant = dyn->constant;
-    }
-    if (constant.type() != g.order_type) {
+    auto constant = newest ? *newest : duckdb::Value{};
+    if (newest && constant.type() != g.order_type) {
       auto cast = constant.DefaultTryCastAs(g.order_type, nullptr, true);
       constant = cast ? std::move(*cast) : duckdb::Value{};
     }

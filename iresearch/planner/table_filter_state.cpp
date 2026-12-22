@@ -652,7 +652,7 @@ public:
 	}
 
 	bool HasChanged() const override {
-		return filter_data->version.load(std::memory_order_acquire) != version;
+		return filter_data->Get().version != version;
 	}
 
 	bool FiltersValues() const override {
@@ -666,21 +666,17 @@ public:
 
 private:
 	void Refresh() {
-		if (!HasChanged()) {
+		const auto [newest, constant] = filter_data->Get();
+		if (newest == version) {
 			return;
 		}
-		Value constant;
-		{
-			absl::ReaderMutexLock guard(filter_data->lock);
-			constant = filter_data->constant;
-			version = filter_data->version.load(std::memory_order_relaxed);
-		}
-		if (version == 0 || constant.type() != column_type) {
+		version = newest;
+		if (!constant || constant->type() != column_type) {
 			comparison.reset();
 		} else if (comparison) {
-			comparison->SetConstant(std::move(constant));
+			comparison->SetConstant(*constant);
 		} else {
-			comparison = std::make_unique<ComparisonFilterExecutor>(filter_data->comparison_type, std::move(constant));
+			comparison = std::make_unique<ComparisonFilterExecutor>(filter_data->comparison_type, *constant);
 		}
 	}
 

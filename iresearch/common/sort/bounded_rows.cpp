@@ -62,13 +62,12 @@ void BoundedRows::SortBatch() {
 }
 
 size_t BoundedRows::DropRows() {
-  std::string last;
-  const bool is_bounded = _known.Boundary().Get(last);
+  const auto last = _known.Boundary().Get().value;
   size_t left = 0;
   for (auto& batch : _batches) {
     auto& quantiles = batch.quantiles;
     const auto behind = absl::c_find_if(quantiles, [&](const auto& quantile) {
-      return is_bounded && quantile.key > last;
+      return last && quantile.key > *last;
     });
     if (behind != quantiles.end()) {
       batch.rows.resize(behind->row);

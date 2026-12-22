@@ -18,6 +18,7 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/published.hpp"
 
 namespace duckdb {
 
@@ -264,15 +265,19 @@ struct PrefixRangeFunctionData : public FunctionData {
 //! Runtime dynamic-filter state shared by internal tablefilter functions.
 struct DynamicFilterData {
 public:
-	DynamicFilterData(ExpressionType comparison_type, Value constant);
+	explicit DynamicFilterData(ExpressionType comparison_type);
 
-	absl::Mutex lock;
-	ExpressionType comparison_type;
-	Value constant;
-	std::atomic<idx_t> version = {0};
+	const ExpressionType comparison_type;
 
+	irs::Published<Value>::Newest Get() const {
+		return constants.Get();
+	}
 	void SetValue(Value val);
 	void Reset();
+
+private:
+	absl::Mutex lock;
+	irs::Published<Value> constants;
 };
 
 //! FunctionData for dynamic filter internal function

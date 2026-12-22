@@ -163,9 +163,9 @@ std::vector<duckdb::sel_t> TopNRows::Sort() {
   Cut();
   ordering::RadixSortInPlace(std::span{_best}, _keys.SortKeys());
   size_t size = _best.size();
-  if (std::string last; _known.Boundary().Get(last)) {
+  if (const auto last = _known.Boundary().Get().value) {
     size = PartitionIndex(0, size, [&](size_t i) {
-      return _columns.SortKeyOf(_rows, _best[i].row) <= last;
+      return _columns.SortKeyOf(_rows, _best[i].row) <= *last;
     });
   }
   std::vector<duckdb::sel_t> order;

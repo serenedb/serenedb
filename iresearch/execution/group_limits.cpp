@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <functional>
 #include <memory>
 #include <numeric>
 #include <utility>
@@ -139,7 +140,7 @@ SharedGroups::SharedGroups(duckdb::Allocator& allocator, size_t most,
 }
 
 SharedGroups::Answer SharedGroups::Add(duckdb::hash_t hash, bool is_open) {
-  const auto tag = static_cast<uint16_t>((hash >> 48) | 1);
+  const uint16_t tag = TagOf(hash);
   for (size_t i = hash & _mask;; i = (i + 1) & _mask) {
     uint16_t held = _slots[i].load(std::memory_order_relaxed);
     if (held == kFree &&
@@ -183,6 +184,16 @@ void SharedGroups::AddAll(size_t count, const auto& hash_of, const auto& use) {
 
 size_t SharedGroups::Select(std::span<const duckdb::hash_t> hashes,
                             duckdb::SelectionVector& sel) {
+  if (_is_sealed.load(std::memory_order_acquire)) {
+    return SelectSealed(hashes, sel);
+  }
+  const bool may_add = IsOpen();
+  if (may_add) {
+    _adding.fetch_add(1);
+  } else if (_adding.load() == 0) {
+    _is_sealed.store(true, std::memory_order_release);
+    return SelectSealed(hashes, sel);
+  }
   size_t count = 0;
   AddAll<false>(
     hashes.size(), [&](size_t i) { return hashes[i]; },
@@ -190,6 +201,40 @@ size_t SharedGroups::Select(std::span<const duckdb::hash_t> hashes,
       sel.set_index(count, i);
       count += answer != Answer::Refused;
     });
+  if (may_add) {
+    _adding.fetch_sub(1);
+  }
+  return count;
+}
+
+size_t SharedGroups::SelectSealed(std::span<const duckdb::hash_t> hashes,
+                                  duckdb::SelectionVector& sel) const {
+  SDB_ASSERT(hashes.size() <= STANDARD_VECTOR_SIZE);
+  std::array<uint8_t, STANDARD_VECTOR_SIZE> is_known;
+  std::array<uint16_t, STANDARD_VECTOR_SIZE> left;
+  const auto probe = [&](size_t count, size_t step, const auto& row_of) {
+    size_t others = 0;
+    for (size_t i = 0; i < count; ++i) {
+      const size_t row = row_of(i);
+      const auto hash = hashes[row];
+      const uint16_t held =
+        _slots[(hash + step) & _mask].load(std::memory_order_relaxed);
+      const bool is_same = held == TagOf(hash);
+      is_known[row] = is_same;
+      left[others] = static_cast<uint16_t>(row);
+      others += !is_same & IsGroup(held);
+    }
+    return others;
+  };
+  size_t others = probe(hashes.size(), 0, std::identity{});
+  for (size_t step = 1; others != 0; ++step) {
+    others = probe(others, step, [&](size_t i) { return left[i]; });
+  }
+  size_t count = 0;
+  for (size_t row = 0; row < hashes.size(); ++row) {
+    sel.set_index(count, row);
+    count += is_known[row];
+  }
   return count;
 }
 
@@ -271,8 +316,8 @@ GroupBound::GroupBound(duckdb::Allocator& allocator,
     rows_by_hash{limit, boundary} {}
 
 bool GroupBound::Contains(const std::string& key) const {
-  std::string last;
-  return !boundary.Get(last) || key <= last;
+  const auto last = boundary.Get().value;
+  return !last || key <= *last;
 }
 
 void GroupBound::AddGroups(size_t count) {
@@ -423,6 +468,7 @@ BoundedGroups::BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
     _sample_rows{std::max<size_t>(4 * bound.limit, 64)},
     _batch_rows{std::clamp<size_t>(bound.limit / kBatchesPerLimit, 32,
                                    STANDARD_VECTOR_SIZE)},
+    _counted_rows{std::max(4 * bound.limit / threads, _batch_rows)},
     _sorter{bound.keys, bound.limit} {
   _sample.InitializeEmpty(group_types);
   _new_groups.InitializeEmpty(group_types);
@@ -542,11 +588,16 @@ void BoundedGroups::CountInRange(const SortedBatch& batch) {
 }
 
 void BoundedGroups::CountByHash(const SortedBatch& batch) {
+  using Quantile = SortedBatch::Quantile;
   auto quantiles = std::span{batch.quantiles};
-  if (std::string last; _bound.boundary.Get(last)) {
-    quantiles = quantiles.first(
-      std::ranges::upper_bound(quantiles, last, {}, &SortedBatch::Quantile::key) -
-      quantiles.begin());
+  if (const auto enough = std::ranges::lower_bound(quantiles, _counted_rows, {},
+                                                   &Quantile::row);
+      enough != quantiles.end()) {
+    quantiles = {quantiles.begin(), enough + 1};
+  }
+  if (const auto last = _bound.boundary.Get().value) {
+    quantiles = {quantiles.begin(), std::ranges::upper_bound(
+                                      quantiles, *last, {}, &Quantile::key)};
   }
   const size_t count = quantiles.empty() ? 0 : quantiles.back().row + 1;
   _counted.resize(count);
@@ -588,7 +639,7 @@ void BoundedGroups::ForgetTable() {
 }
 
 std::string BoundedGroups::TakeFirstKey() {
-  if (std::string last; !_bound.boundary.Get(last)) {
+  if (!_bound.boundary.Get().value) {
     return {};
   }
   if (_batch.size() != 0) {

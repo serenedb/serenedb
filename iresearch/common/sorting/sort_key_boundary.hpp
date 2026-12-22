@@ -8,12 +8,14 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
+#include "iresearch/utils/published.hpp"
 
 namespace duckdb {
 
@@ -22,19 +24,20 @@ public:
 	SortKeyBoundary(const LogicalType &first_type, OrderModifiers first_modifiers,
 	                std::shared_ptr<DynamicFilterData> dynamic_filter);
 
-	idx_t Version() const {
-		return version.load(std::memory_order_acquire);
+	irs::Published<std::string>::Newest Get() const {
+		return published.Get();
 	}
-	bool Get(std::string &result) const;
 	void Update(string_t key);
 	void Reset();
 
 private:
-	mutable absl::Mutex lock;
-	std::string key ABSL_GUARDED_BY(lock);
-	bool is_set ABSL_GUARDED_BY(lock) = false;
-	std::atomic<idx_t> version {0};
-	std::atomic<uint64_t> key_prefix {~uint64_t(0)};
+	void UpdateFilter() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+
+	irs::Published<std::string> published;
+	absl::Mutex lock;
+	std::string tightest ABSL_GUARDED_BY(lock);
+	idx_t updates ABSL_GUARDED_BY(lock) = 0;
+	idx_t held_back ABSL_GUARDED_BY(lock) = 0;
 	const std::shared_ptr<DynamicFilterData> dynamic_filter;
 	const OrderModifiers first_modifiers;
 	Vector first_value ABSL_GUARDED_BY(lock);
@@ -61,7 +64,6 @@ private:
 	VectorCache comparison_cache;
 	Vector comparison;
 	SelectionVector ties;
-	std::string key;
 	idx_t version = 0;
 	bool is_set = false;
 	std::unique_ptr<Vector> dictionary_orders;

@@ -127,7 +127,7 @@ std::unique_ptr<KeptGroups> GroupTopNRun::Finish() {
 	}
 	auto kept = std::make_unique<KeptGroups>();
 	kept->first_key = std::move(first_key);
-	kept->bound_version = bound.boundary.Version();
+	kept->bound_version = bound.boundary.Get().version;
 	kept->rows = bounded.Filter().RowsOf(*table);
 	kept->allocator = table->GetAggregateAllocator();
 	kept->data = table->TakePinnedData();
@@ -262,7 +262,7 @@ void GroupTopNGlobalSinkState::Sort(ClientContext &context, const GroupTopNTable
 
 void GroupTopNGlobalSinkState::Split() {
 	std::erase_if(runs, [&](const auto &run) { return !bound.Contains(run->first_key); });
-	const auto version = bound.boundary.Version();
+	const auto version = bound.boundary.Get().version;
 	for (const auto &run : runs) {
 		row_count += run->rows.size();
 		may_exceed_bound = may_exceed_bound || run->bound_version != version;

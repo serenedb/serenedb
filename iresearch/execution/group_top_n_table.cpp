@@ -30,7 +30,7 @@ public:
 	idx_t Count() const {
 		return rows.size();
 	}
-	void Scan(idx_t offset, Vector &locations, const std::vector<column_t> &column_ids, DataChunk &result,
+	void Scan(idx_t begin, idx_t count, Vector &locations, const std::vector<column_t> &column_ids, DataChunk &result,
 	          std::vector<std::unique_ptr<Vector>> &cast_vectors) const;
 
 private:
@@ -38,8 +38,7 @@ private:
 	const TupleDataCollection &Groups() const {
 		return *table->GetPartitionedData().GetPartitions()[0];
 	}
-	void CollectRows();
-	void DropDeadGroups();
+	void MakeRoom();
 
 	ClientContext &context;
 	const GroupTopNTable &top_n;
@@ -55,7 +54,6 @@ public:
 	GroupTopNGlobalSinkState(ClientContext &context, const GroupTopNTable &top_n)
 	    : bound(BufferAllocator::Get(context), top_n.group_types, top_n.op.group_limit,
 	            TaskScheduler::QueryThreads(context)) {
-		D_ASSERT(bound.limit <= STANDARD_VECTOR_SIZE);
 	}
 
 	irs::GroupBound bound;
@@ -71,46 +69,32 @@ GroupTopNRun::GroupTopNRun(ClientContext &context_p, const GroupTopNTable &top_n
 
 std::unique_ptr<GroupedAggregateHashTable> GroupTopNRun::CreateTable() const {
 	static constexpr idx_t DEAD_GROUP_FACTOR = 2;
-	const auto groups = DEAD_GROUP_FACTOR * (bound.limit + STANDARD_VECTOR_SIZE);
+	const auto groups = DEAD_GROUP_FACTOR * (MinValue<idx_t>(bound.limit, STANDARD_VECTOR_SIZE) + STANDARD_VECTOR_SIZE);
 	return top_n.CreateHT(context, GroupedAggregateHashTable::GetCapacityForCount(groups), 0);
 }
 
 void GroupTopNRun::Sink(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter) {
 	if (bounded.AddTo(*table, groups, payload, filter) &&
 	    table->Count() + STANDARD_VECTOR_SIZE > table->ResizeThreshold()) {
-		DropDeadGroups();
+		MakeRoom();
 	}
 }
 
-void GroupTopNRun::CollectRows() {
-	rows.resize(table->Count());
-	rows.resize(table->GroupRows(rows.data(), rows.size()));
-	bound_filter.Keep(Groups(), rows);
-}
-
-void GroupTopNRun::DropDeadGroups() {
-	static constexpr idx_t COMPACTION_FACTOR = 2;
-	CollectRows();
-	if (table->GetMaterializedCount() < COMPACTION_FACTOR * table->Capacity()) {
-		table->KeepRows(rows.data(), rows.size());
-	} else if (table->GetAggregateAllocator()->SizeInBytes() == 0) {
-		TupleDataChunkState moved;
-		table->CompactRows(moved, rows.data(), rows.size());
-	} else {
-		auto copy = CreateTable();
-		copy->CopyRows(*table, rows.data(), rows.size());
-		table = std::move(copy);
-	}
-	if (2 * rows.size() > table->ResizeThreshold()) {
+void GroupTopNRun::MakeRoom() {
+	if (!bounded.DropDead(*table)) {
 		table->Resize(2 * table->Capacity());
+	} else if (table->GetMaterializedCount() >= 2 * table->Capacity()) {
+		auto alive = bound_filter.RowsOf(*table);
+		auto copy = CreateTable();
+		copy->CopyRows(*table, alive.data(), alive.size());
+		table = std::move(copy);
 	}
 }
 
 void GroupTopNRun::Cut() {
-	rows.clear();
 	const auto first_key = bounded.TakeFirstKey();
 	if (!first_key.empty() && bound.Contains(first_key)) {
-		CollectRows();
+		rows = bound_filter.RowsOf(*table);
 	}
 }
 
@@ -144,14 +128,13 @@ void GroupTopNRun::Sort() {
 	rows = irs::FirstRows(BufferAllocator::Get(context), bound, Groups(), rows);
 }
 
-void GroupTopNRun::Scan(const idx_t offset, Vector &locations, const std::vector<column_t> &column_ids,
-                        DataChunk &result, std::vector<std::unique_ptr<Vector>> &cast_vectors) const {
-	const auto count = rows.size() - offset;
-	std::copy_n(rows.data() + offset, count, FlatVector::GetDataMutable<data_ptr_t>(locations));
+void GroupTopNRun::Scan(const idx_t begin, const idx_t count, Vector &locations,
+                        const std::vector<column_t> &column_ids, DataChunk &result,
+                        std::vector<std::unique_ptr<Vector>> &cast_vectors) const {
+	std::copy_n(rows.data() + begin, count, FlatVector::GetDataMutable<data_ptr_t>(locations));
 	FlatVector::SetSize(locations, count);
-	table->GetPartitionedData().GetPartitions()[0]->Gather(locations, *FlatVector::IncrementalSelectionVector(), count,
-	                                                       column_ids, result,
-	                                                       *FlatVector::IncrementalSelectionVector(), cast_vectors);
+	Groups().Gather(locations, *FlatVector::IncrementalSelectionVector(), count, column_ids, result,
+	                *FlatVector::IncrementalSelectionVector(), cast_vectors);
 	result.SetChildCardinality(count);
 }
 
@@ -168,11 +151,11 @@ public:
 class GroupTopNGlobalSourceState : public GlobalSourceState {
 public:
 	explicit GroupTopNGlobalSourceState(const GroupTopNTable &top_n)
-	    : column_ids(GroupedAggregateHashTable::GroupColumns(top_n.GetLayout())) {
+	    : column_ids(GroupedAggregateHashTable::GroupColumns(top_n.GetLayout())), next(top_n.Offset()) {
 	}
 
 	const std::vector<column_t> column_ids;
-	bool finished = false;
+	idx_t next;
 };
 
 class GroupTopNLocalSourceState : public LocalSourceState {
@@ -196,6 +179,11 @@ public:
 GroupTopNTable::GroupTopNTable(GroupingSet &grouping_set_p, const GroupedAggregateData &op_p,
                                TupleDataValidityType group_validity_p, idx_t offset_p)
     : GroupingSetTable(grouping_set_p, op_p, group_validity_p), offset(offset_p) {
+}
+
+bool GroupTopNTable::Fits(ClientContext &context, const idx_t limit) {
+	static constexpr idx_t MAXIMUM_THREADS = 2;
+	return limit <= STANDARD_VECTOR_SIZE || TaskScheduler::QueryThreads(context) <= MAXIMUM_THREADS;
 }
 
 void GroupTopNTable::AddParams(InsertionOrderPreservingMap<std::string> &result) const {
@@ -267,7 +255,7 @@ std::unique_ptr<LocalSourceState> GroupTopNTable::GetLocalSourceState(ExecutionC
 }
 
 void GroupTopNTable::ResetGlobalSourceState(ClientContext &, GlobalSourceState &gstate) const {
-	gstate.Cast<GroupTopNGlobalSourceState>().finished = false;
+	gstate.Cast<GroupTopNGlobalSourceState>().next = offset;
 }
 
 void GroupTopNTable::ResetLocalSourceState(ExecutionContext &, LocalSourceState &lstate_p) const {
@@ -282,20 +270,24 @@ SourceResultType GroupTopNTable::GetData(ExecutionContext &, DataChunk &chunk, G
 	auto &output = sink_p.Cast<GroupTopNGlobalSinkState>().output;
 	auto &gstate = input.global_state.Cast<GroupTopNGlobalSourceState>();
 	auto &lstate = input.local_state.Cast<GroupTopNLocalSourceState>();
-	if (gstate.finished || !output || output->Count() <= offset) {
+	if (!output || output->Count() <= gstate.next) {
 		return SourceResultType::FINISHED;
 	}
+	const auto count = MinValue<idx_t>(output->Count() - gstate.next, STANDARD_VECTOR_SIZE);
 	auto &scan_chunk = lstate.scan_chunk;
 	scan_chunk.Reset();
-	output->Scan(offset, lstate.rows, gstate.column_ids, scan_chunk, lstate.cast_vectors);
-	gstate.finished = true;
+	output->Scan(gstate.next, count, lstate.rows, gstate.column_ids, scan_chunk, lstate.cast_vectors);
+	gstate.next += count;
 	RowOperations::FinalizeStates(lstate.row_state, GetLayout(), lstate.rows, scan_chunk, group_types.size());
 	PopulateOutput(scan_chunk, chunk);
 	return SourceResultType::HAVE_MORE_OUTPUT;
 }
 
-ProgressData GroupTopNTable::GetProgress(ClientContext &, GlobalSinkState &, GlobalSourceState &) const {
-	return ProgressData {1.0, 1.0, false};
+ProgressData GroupTopNTable::GetProgress(ClientContext &, GlobalSinkState &sink, GlobalSourceState &gstate) const {
+	const auto &output = sink.Cast<GroupTopNGlobalSinkState>().output;
+	const auto rows = output ? output->Count() : 0;
+	const auto next = gstate.Cast<GroupTopNGlobalSourceState>().next;
+	return ProgressData {double(MinValue(next, rows)), double(MaxValue<idx_t>(rows, 1)), false};
 }
 
 idx_t GroupTopNTable::MaxThreads(GlobalSinkState &) const {

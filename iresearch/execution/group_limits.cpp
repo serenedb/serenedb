@@ -151,6 +151,9 @@ void SharedGroups::AddAll(std::span<const duckdb::hash_t> hashes,
   for (size_t begin = 0; begin < hashes.size(); begin += kSharedStep) {
     const size_t end = std::min(begin + kSharedStep, hashes.size());
     const bool is_open = IsOpen();
+    for (size_t row = begin; row < end; ++row) {
+      __builtin_prefetch(&_slots[hashes[row] & _mask], 1);
+    }
     size_t added = 0;
     for (size_t row = begin; row < end; ++row) {
       const auto answer = Add(hashes[row], is_open);
@@ -250,6 +253,14 @@ void GroupBoundFilter::Keep(const duckdb::TupleDataCollection& groups,
       }
     });
   rows = std::move(kept);
+}
+
+std::vector<duckdb::data_ptr_t> GroupBoundFilter::RowsOf(
+  const duckdb::GroupedAggregateHashTable& table) {
+  std::vector<duckdb::data_ptr_t> rows(table.Count());
+  rows.resize(table.GroupRows(rows.data(), rows.size()));
+  Keep(*table.GetPartitionedData().GetPartitions()[0], rows);
+  return rows;
 }
 
 std::vector<duckdb::data_ptr_t> FirstRows(
@@ -423,6 +434,21 @@ void BoundedGroups::CountShared(const SortedBatch& batch) {
     return _known->groups.CountNew(_counted);
   });
   _known->rows.Add(_points);
+}
+
+bool BoundedGroups::DropDead(duckdb::GroupedAggregateHashTable& table) {
+  auto rows = _filter.RowsOf(table);
+  if (2 * rows.size() > table.ResizeThreshold()) {
+    return false;
+  }
+  if (table.GetMaterializedCount() >= 2 * table.Capacity() &&
+      table.GetAggregateAllocator()->SizeInBytes() == 0) {
+    duckdb::TupleDataChunkState moved;
+    table.CompactRows(moved, rows.data(), rows.size());
+  } else {
+    table.KeepRows(rows.data(), rows.size());
+  }
+  return true;
 }
 
 void BoundedGroups::ForgetTable() {

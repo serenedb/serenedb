@@ -92,7 +92,7 @@ static bool CanUseLimitedDistinct(const PhysicalHashAggregate &hash_aggregate) {
 	return true;
 }
 
-static void TrySetGroupLimit(PhysicalOperator &plan, idx_t limit) {
+static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx_t limit) {
 	auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
 	if (!aggregate) {
 		return;
@@ -104,12 +104,15 @@ static void TrySetGroupLimit(PhysicalOperator &plan, idx_t limit) {
 		return;
 	}
 	group_limit.limit = limit;
-	if (limit > STANDARD_VECTOR_SIZE) {
-		if (group_limit.filter) {
-			group_limit.columns.push_back(group_limit.filter_column);
-		}
-	} else if (limit != 0 && (group_limit.filter || !GroupedAggregateData::HasNestedKeys(data.groups))) {
+	const auto is_small = limit <= STANDARD_VECTOR_SIZE;
+	const auto has_order = group_limit.filter || (is_small && !GroupedAggregateData::HasNestedKeys(data.groups));
+	if (limit == 0 || !has_order) {
+		return;
+	}
+	if (GroupTopNTable::Fits(context, limit)) {
 		aggregate->FuseTopN(0);
+	} else {
+		group_limit.columns.push_back(group_limit.filter_column);
 	}
 }
 
@@ -187,7 +190,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalLimit &op) {
 		if (limited_plan) {
 			limit_child = limited_plan;
 		} else {
-			TrySetGroupLimit(plan, total_limit.GetIndex());
+			TrySetGroupLimit(context, plan, total_limit.GetIndex());
 		}
 	}
 

@@ -12,7 +12,7 @@
 
 namespace duckdb {
 
-static bool TryLimitGroups(PhysicalOperator &plan, const LogicalTopN &op) {
+static bool TryLimitGroups(ClientContext &context, PhysicalOperator &plan, const LogicalTopN &op) {
 	auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
 	idx_t limit;
 	if (!aggregate || !TryAddOperator::Operation(op.limit, op.offset, limit) || limit == 0) {
@@ -41,7 +41,7 @@ static bool TryLimitGroups(PhysicalOperator &plan, const LogicalTopN &op) {
 		group_limit.filter_column = group_limit.columns[0];
 	}
 	data.group_limit = std::move(group_limit);
-	if (limit > STANDARD_VECTOR_SIZE || data.group_limit.RanksByAggregate(data.groups.size())) {
+	if (data.group_limit.RanksByAggregate(data.groups.size()) || !GroupTopNTable::Fits(context, limit)) {
 		return false;
 	}
 	aggregate->FuseTopN(op.offset);
@@ -98,7 +98,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalTopN &op) {
 	}
 	auto &plan = CreatePlan(*op.children[0]);
 	auto projections = PhysicalJoin::FillProjectionMap(plan, op.projection_map);
-	if (TryLimitGroups(plan, op)) {
+	if (TryLimitGroups(context, plan, op)) {
 		if (op.projection_map.empty()) {
 			return plan;
 		}

@@ -572,14 +572,16 @@ idx_t RadixHTConfig::SinkRadixBitsTarget(const idx_t width) const {
 }
 
 idx_t RadixHTConfig::SinkCapacity() const {
+	if (sink.number_of_threads <= GROW_STRATEGY_THREAD_THRESHOLD) {
+		// Grow strategy, start off a bit bigger
+		return 262144;
+	}
 	// Start off tiny, we can adapt with DecideAdaptation later
 	static constexpr idx_t CAPACITY = 32768;
-	// Grow strategy, start off a bit bigger
-	static constexpr idx_t GROW_CAPACITY = 262144;
 	static constexpr idx_t LIMITS_UNTIL_BOUNDED = 8;
 	const auto &op = sink.radix_ht.op;
 	if (!op.group_limit.LeadsByGroup(op.GroupCount())) {
-		return sink.number_of_threads <= GROW_STRATEGY_THREAD_THRESHOLD ? GROW_CAPACITY : CAPACITY;
+		return CAPACITY;
 	}
 	const auto limit = op.group_limit.limit.GetIndex();
 	const auto thread_limit = MinValue(limit, LIMITS_UNTIL_BOUNDED * limit / sink.number_of_threads);
@@ -1115,11 +1117,16 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 	}
 
 	const auto most_new_groups = lstate.bounded_groups ? 2 * STANDARD_VECTOR_SIZE : STANDARD_VECTOR_SIZE;
+	const auto under_state_pressure = gstate.spill_plan && StatePressureExceeded(gstate, ht);
 	if (ht.Count() + most_new_groups < GroupedAggregateHashTable::ResizeThreshold(lstate.local_sink_capacity) &&
-	    !(gstate.spill_plan && StatePressureExceeded(gstate, ht))) {
+	    !under_state_pressure) {
 		// We can fit another chunk, and the aggregate states are not under memory pressure either.
 		// The state check matters for few groups with large states: those never fill the hash
 		// table, but their arena must still be flushed and exported before it exhausts the limit.
+		return;
+	}
+	if (!under_state_pressure && lstate.bounded_groups && lstate.table_count == 1 &&
+	    lstate.bounded_groups->DropDead(ht)) {
 		return;
 	}
 

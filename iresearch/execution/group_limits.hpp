@@ -125,6 +125,8 @@ class GroupBoundFilter {
                 size_t count, duckdb::SelectionVector& sel);
   void Keep(const duckdb::TupleDataCollection& groups,
             std::vector<duckdb::data_ptr_t>& rows);
+  std::vector<duckdb::data_ptr_t> RowsOf(
+    const duckdb::GroupedAggregateHashTable& table);
 
  private:
   duckdb::Allocator& _allocator;
@@ -168,6 +170,7 @@ class BoundedGroups {
   bool AddTo(duckdb::GroupedAggregateHashTable& table,
              duckdb::DataChunk& groups, duckdb::DataChunk& payload,
              const std::vector<duckdb::idx_t>& filter);
+  bool DropDead(duckdb::GroupedAggregateHashTable& table);
   void ForgetTable();
   std::string TakeFirstKey();
 

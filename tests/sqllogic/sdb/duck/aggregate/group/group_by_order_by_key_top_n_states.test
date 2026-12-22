@@ -442,7 +442,7 @@ EXPLAIN SELECT CASE WHEN r < 150000 THEN 10000000 + r ELSE r - 150000 END AS k, 
        max(CASE WHEN r < 150000 THEN repeat('x', 20) || r END)
 FROM range(5000000) t(r) GROUP BY k ORDER BY k DESC LIMIT 16384
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 16384.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16384.*
 
 query
 SELECT count(*), min(k), max(k), bool_and(c = 1 AND s = repeat('x', 20) || (k - 10000000))
@@ -477,6 +477,38 @@ FROM (SELECT 200000 - r AS k, string_agg(repeat('x', 20) || r, ',' ORDER BY r) A
       FROM range(200000) t(r) GROUP BY k LIMIT 16384)
 ----
 16384	true
+
+statement ok
+SET threads = 4
+
+query
+EXPLAIN SELECT CASE WHEN r < 150000 THEN 10000000 + r ELSE r - 150000 END AS k, count(*),
+       max(CASE WHEN r < 150000 THEN repeat('x', 20) || r END)
+FROM range(5000000) t(r) GROUP BY k ORDER BY k DESC LIMIT 16384
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 16384.*
+
+query
+SELECT count(*), min(k), max(k), bool_and(c = 1 AND s = repeat('x', 20) || (k - 10000000))
+FROM (SELECT CASE WHEN r < 150000 THEN 10000000 + r ELSE r - 150000 END AS k, count(*) AS c,
+             max(CASE WHEN r < 150000 THEN repeat('x', 20) || r END) AS s
+      FROM range(5000000) t(r) GROUP BY k ORDER BY k DESC LIMIT 16384)
+----
+16384	10133616	10149999	true
+
+query
+SELECT count(*), min(k), max(k), bool_and(s = 'a key longer than twelve bytes ' || lpad(k::VARCHAR, 7, '0'))
+FROM (SELECT 'a key longer than twelve bytes ' || lpad((1000000 - r)::VARCHAR, 7, '0') AS s, max(1000000 - r) AS k
+      FROM range(1000000) t(r) GROUP BY s ORDER BY s LIMIT 5000)
+----
+5000	1	5000	true
+
+query
+SELECT count(*), min(k), max(k), bool_and(s = repeat('x', 20) || (1000000 - k))
+FROM (SELECT 1000000 - r AS k, string_agg(repeat('x', 20) || r, ',' ORDER BY r) AS s
+      FROM range(1000000) t(r) GROUP BY k ORDER BY k LIMIT 5000)
+----
+5000	1	5000	true
 
 statement ok
 SET threads = 32

@@ -978,3 +978,39 @@ SELECT E'\U00110000';
 
 statement error invalid Unicode escape value
 SELECT E'\u0000';
+
+
+# length, left and right count the characters of a short non-ASCII string
+
+query
+SELECT s, length(s) AS chars, octet_length(s) AS bytes, left(s, -1) AS but_last, right(s, 2) AS last_two, right(s, -1) AS but_first
+FROM (VALUES (1, 'hello'), (2, 'hé'), (3, 'héllo'), (4, '日本'), (5, 'héllo wörl'), (6, 'héllo wörld')) t(i, s)
+ORDER BY i;
+----
+s	chars	bytes	but_last	last_two	but_first
+hello	5	5	hell	lo	ello
+hé	2	3	h	hé	é
+héllo	5	6	héll	lo	éllo
+日本	2	6	日	日本	本
+héllo wörl	10	12	héllo wör	rl	éllo wörl
+héllo wörld	11	13	héllo wörl	ld	éllo wörld
+
+
+query
+SELECT i FROM (VALUES (1, 'hello'), (2, 'hé'), (3, 'héllo'), (4, 'héllo wörld')) t(i, s)
+WHERE left(s, 2) = 'hé' ORDER BY i;
+----
+i
+2
+3
+4
+
+
+query
+SELECT i FROM (VALUES (1, 'hello'), (2, 'hé'), (3, 'héllo'), (4, 'héllo wörld')) t(i, s)
+WHERE substring(s, 1, 2) = 'hé' ORDER BY i;
+----
+i
+2
+3
+4

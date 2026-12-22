@@ -34,15 +34,15 @@ statement ok
 ALTER TABLE my_datalake.default_${__DATABASE__}.sort_hour_timestamptz_ns
 SET SORTED BY (hour(ts) ASC NULLS LAST, id ASC NULLS LAST);
 
-# The transform is a VARIANT. SereneDB returns its name as a quoted JSON string.
+# A VARIANT reaches the client as JSON. The cast prints it as DuckDB does.
 query
-SELECT sort_order.fields[1].transform AS transform
+SELECT sort_order.fields[1].transform::VARCHAR
 FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.sort_hour_timestamptz_ns'),
 unnest(metadata."sort-orders"::VARIANT[]) AS t(sort_order)
 WHERE try_cast(sort_order."order-id" AS INTEGER) = metadata."default-sort-order-id";
 ----
 transform
-"hour"
+hour
 
 statement ok
 INSERT INTO my_datalake.default_${__DATABASE__}.sort_hour_timestamptz_ns VALUES

@@ -10,7 +10,9 @@
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/planner/binder.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+
+#include <span>
 
 namespace duckdb {
 
@@ -61,7 +63,7 @@ bool BoundWindowExpression::PartitionsAreEquivalent(const BoundWindowExpression 
 
 idx_t BoundWindowExpression::GetSharedOrders(const std::vector<BoundOrderByNode> &lhs, const std::vector<BoundOrderByNode> &rhs) {
 	const auto overlap = MinValue(lhs.size(), rhs.size());
-	return std::equal(lhs.begin(), lhs.begin() + overlap, rhs.begin()) ? overlap : 0;
+	return absl::c_equal(std::span(lhs).first(overlap), std::span(rhs).first(overlap)) ? overlap : 0;
 }
 
 idx_t BoundWindowExpression::GetSharedOrders(const BoundWindowExpression &other) const {

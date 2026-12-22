@@ -102,6 +102,7 @@ add_library(
     duckdb/hash_tests.cpp
     duckdb/immutable_strings_tests.cpp
     duckdb/parquet_decoder_tests.cpp
+    duckdb/partitioned_column_data_tests.cpp
     duckdb/row_lexer_tests.cpp
     duckdb/string_type_tests.cpp
     duckdb/table_function_tests.cpp

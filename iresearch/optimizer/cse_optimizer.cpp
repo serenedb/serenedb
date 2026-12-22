@@ -106,7 +106,7 @@ void CommonSubExpressionOptimizer::CountExpressions(const Expression &expr, cons
 	}
 	if (expr.GetExpressionClass() != ExpressionClass::BOUND_AGGREGATE) {
 		// we can't move aggregates to a projection, so we only consider the children of the aggregate
-		auto &info = state.nodes[position];
+		const auto &info = state.nodes[position];
 		if (!info.is_volatile) {
 			const ExpressionKey key(expr, info.hash);
 			auto node = state.expression_count.find(key);

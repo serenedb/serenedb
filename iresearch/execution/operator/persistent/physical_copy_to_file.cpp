@@ -1043,7 +1043,7 @@ struct DelayedPartitionState {
 
 struct PartitionValuesLess {
 	bool operator()(const std::vector<Value> &a, const std::vector<Value> &b) const {
-		return std::ranges::lexicographical_compare(a, b, ValueOperations::DistinctLessThan);
+		return absl::c_lexicographical_compare(a, b, ValueOperations::DistinctLessThan);
 	}
 };
 

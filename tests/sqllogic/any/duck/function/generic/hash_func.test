@@ -194,8 +194,8 @@ SELECT count(*), count(DISTINCT HASH(k)) FROM issue2498
 ----
 2	1
 
-# CombineHashScalar used to have an issue that made combining a hash with itself yield hashes that all have
-# a similar number of trailing zero's, so approx_count_distinct was off by a lot (and we had more collisions in HTs)
+# Hashing the same column twice used to yield hashes that all have a similar number of trailing zero's, so
+# approx_count_distinct was off by a lot (and we had more collisions in HTs)
 query
 select approx_count_distinct((range, range)) > 800_000 from range(1_000_000)
 ----

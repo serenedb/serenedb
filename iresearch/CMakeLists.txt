@@ -122,6 +122,7 @@ target_link_libraries(
         absl::stacktrace
         absl::symbolize
         lz4_static
+        zxc::zxc_lib
 )
 
 add_subdirectory(optimizer)

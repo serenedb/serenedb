@@ -137,7 +137,7 @@ idx_t StandardBufferManager::GetOperatorMemoryLimit() const {
 TempBufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(QueryContext context, MemoryTag tag,
                                                                     idx_t memory_delta, std::unique_ptr<FileBuffer> *buffer,
                                                                     const char *error_message) {
-	auto r = buffer_pool.EvictBlocks(context, tag, memory_delta, buffer_pool.maximum_memory, buffer);
+	auto r = buffer_pool.EvictBlocksExhaustively(context, tag, memory_delta, buffer_pool.maximum_memory, buffer);
 	if (!r.success) {
 		throw OutOfMemoryException(error_message, StringUtil::BytesToHumanReadableString(memory_delta),
 		                           absl::StrCat(" (", StringUtil::BytesToHumanReadableString(GetUsedMemory()), "/",

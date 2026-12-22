@@ -70,6 +70,11 @@ public:
 	}
 
 protected:
+	enum class MemoryUsageCaches {
+		FLUSH,
+		NO_FLUSH,
+	};
+
 	//! Evict blocks until the currently used memory + extra_memory fit, returns false if this was not possible
 	//! (i.e. not enough blocks could be evicted)
 	//! If the "buffer" argument is specified AND the system can find a buffer to re-use for the given allocation size
@@ -82,6 +87,11 @@ protected:
 	};
 	EvictionResult EvictBlocks(QueryContext context, MemoryTag tag, idx_t extra_memory, idx_t memory_limit,
 	                                   std::unique_ptr<FileBuffer> *buffer = nullptr);
+	EvictionResult EvictBlocksExhaustively(QueryContext context, MemoryTag tag, idx_t extra_memory, idx_t memory_limit,
+	                                               std::unique_ptr<FileBuffer> *buffer = nullptr);
+	EvictionResult TryReserve(MemoryTag tag, idx_t extra_memory, idx_t memory_limit, MemoryUsageCaches caches);
+	EvictionResult TryEvict(QueryContext context, MemoryTag tag, idx_t extra_memory, idx_t memory_limit,
+	                                std::unique_ptr<FileBuffer> *buffer);
 	EvictionResult EvictBlocksInternal(QueryContext context, EvictionQueue &queue, MemoryTag tag,
 	                                           idx_t extra_memory, idx_t memory_limit, idx_t keep,
 	                                           std::unique_ptr<FileBuffer> *buffer);
@@ -118,11 +128,6 @@ protected:
 	const std::array<idx_t, EVICTION_QUEUE_TYPES> eviction_queue_sizes;
 
 protected:
-	enum class MemoryUsageCaches {
-		FLUSH,
-		NO_FLUSH,
-	};
-
 	struct MemoryUsage {
 		//! The maximum difference between memory statistics and actual usage is 2MB (64 * 32k)
 		static constexpr idx_t MEMORY_USAGE_CACHE_COUNT = 64;
@@ -163,6 +168,7 @@ protected:
 
 	//! The lock for changing the memory limit
 	absl::Mutex limit_lock;
+	absl::Mutex eviction_lock;
 	//! The maximum amount of memory that the buffer manager can keep (in bytes)
 	std::atomic<idx_t> maximum_memory;
 	//! If bulk deallocation larger than this occurs, flush outstanding allocations

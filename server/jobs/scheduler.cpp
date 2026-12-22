@@ -279,6 +279,8 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
         return duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
                                  "Interrupted!"};
       }
+      ConnectionContext::Get(*context).SetInTransactionBlock(
+        !context->transaction.IsAutoCommit());
       auto result = context->Query(std::move(statement), parameters);
       if (result->HasError()) {
         return result->GetErrorObject();

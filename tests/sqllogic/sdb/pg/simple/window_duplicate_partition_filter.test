@@ -21,6 +21,20 @@ day	same_year	same_room
 
 
 query
+SELECT day, same_year, same_room FROM (
+  SELECT
+    day,
+    count(*) OVER (PARTITION BY year(day), year(CASE WHEN true THEN day END)) AS same_year,
+    count(*) OVER (PARTITION BY room) AS same_room
+  FROM visits
+)
+WHERE day >= '2021-06-01';
+----
+day	same_year	same_room
+2022-01-01	1	3
+
+
+query
 EXPLAIN (FORMAT compact) SELECT day, same_year, last_room FROM (
   SELECT
     day,

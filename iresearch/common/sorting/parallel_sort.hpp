@@ -1,0 +1,109 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <span>
+#include <vector>
+
+#include "iresearch/common/allocator.hpp"
+#include "iresearch/common/sorting/keyed_rows.hpp"
+#include "iresearch/common/sorting/row_format.hpp"
+#include "iresearch/common/sorting/row_merge.hpp"
+#include "iresearch/common/sorting/row_sorter.hpp"
+#include "iresearch/common/types.hpp"
+#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/function/create_sort_key.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/parallel_for.hpp"
+
+namespace irs {
+
+class ParallelSort {
+ public:
+  struct Key {
+    size_t column;
+    duckdb::OrderModifiers modifiers;
+  };
+
+  ParallelSort(duckdb::ClientContext& context,
+               std::span<const duckdb::LogicalType> types,
+               std::vector<Key> keys, std::span<const duckdb::idx_t> output);
+
+  ParallelSort(const ParallelSort&) = delete;
+  ParallelSort& operator=(const ParallelSort&) = delete;
+
+  template<typename Fill>
+  void Append(size_t tasks, const Fill& fill) {
+    ParallelFor(QueryWorkers(_context), tasks, [&](size_t task) {
+      RowSorter::Local local{_sorter};
+      duckdb::DataChunk keys;
+      keys.InitializeEmpty(_columns.OrderTypes());
+      duckdb::DataChunk rows;
+      _columns.Initialize(duckdb::BufferAllocator::Get(_context), rows);
+      fill(task, [&](const duckdb::DataChunk& input) {
+        _context.InterruptCheck();
+        for (size_t i = 0; i < _keys.size(); ++i) {
+          keys.data[i].Reference(input.data[_keys[i].column]);
+        }
+        _columns.Reference(input, keys, rows);
+        _sorter.Append(local, rows);
+      });
+      _sorter.Finish(local);
+    });
+  }
+
+  size_t Merge(size_t exact_rows) {
+    _merging = _sorter.StartMerge(exact_rows);
+    return _merging.merge->Parts();
+  }
+
+  template<typename Use>
+  void Read(const Use& use) const {
+    Workers workers = QueryWorkers(_context);
+    workers.width = std::min(workers.width, _merging.threads);
+    ParallelFor(workers, _merging.merge->Parts(), [&](size_t part) {
+      RowGatherer gatherer{_format};
+      duckdb::DataChunk rows;
+      rows.Initialize(duckdb::BufferAllocator::Get(_context),
+                      _columns.OutputTypes());
+      RowMerge::Scan scan{*_merging.merge, part};
+      for (size_t row = scan.First(); scan.Next(gatherer, rows) != 0;) {
+        _context.InterruptCheck();
+        use(part, row, rows);
+        row += rows.size();
+        rows.Reset();
+        scan.Forget();
+      }
+    });
+  }
+
+ private:
+  duckdb::ClientContext& _context;
+  const std::vector<Key> _keys;
+  const KeyedRows _columns;
+  const RowFormat _format;
+  RowSorter _sorter;
+  RowSorter::Merging _merging;
+};
+
+}  // namespace irs

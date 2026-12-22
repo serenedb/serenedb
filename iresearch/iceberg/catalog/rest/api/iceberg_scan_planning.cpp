@@ -5,6 +5,7 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception/http_exception.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/thread.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/logging/logger.hpp"
@@ -29,9 +30,6 @@
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <fast_float/fast_float.h>
-
-#include <chrono>
-#include <thread>
 
 namespace duckdb {
 
@@ -371,17 +369,6 @@ static idx_t GetPollDelay(ClientContext &context, const irs::http::Response &res
 	return NumericCast<idx_t>(std::min<uint64_t>(seconds, 60) * 1000);
 }
 
-static void WaitForPoll(ClientContext &context, idx_t delay_ms) {
-	while (delay_ms > 0) {
-		if (context.IsInterrupted()) {
-			throw InterruptException();
-		}
-		auto step_ms = std::min<idx_t>(delay_ms, 100);
-		std::this_thread::sleep_for(std::chrono::milliseconds(step_ms));
-		delay_ms -= step_ms;
-	}
-}
-
 static std::vector<IcebergManifestListEntry> MakeManifests(FileSystem &fs, const IcebergTableMetadata &metadata,
                                                       std::vector<PlannedContentFile> &&files,
                                                       IcebergManifestContentType content,
@@ -466,10 +453,7 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 			}
 			active_plan_id = GetRequiredString(root, "plan-id");
 			result.plan_id = active_plan_id;
-			if (context.IsInterrupted()) {
-				throw InterruptException();
-			}
-			WaitForPoll(context, GetPollDelay(context, response, poll_delay_ms));
+			ThreadUtil::SleepMs(GetPollDelay(context, response, poll_delay_ms), context);
 			poll_delay_ms = std::min<idx_t>(poll_delay_ms * 2, 1000);
 
 			endpoint = TableEndpoint(table_info);

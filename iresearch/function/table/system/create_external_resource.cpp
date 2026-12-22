@@ -4,6 +4,7 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/thread.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection.hpp"
@@ -18,7 +19,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <chrono>
-#include <thread>
 
 namespace duckdb {
 
@@ -319,14 +319,7 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 		if (ready) {
 			break;
 		}
-		// Interruptible wait: sleep the poll interval in short slices, checking for cancellation between them.
-		// The slice is small so InterruptCheck() is called often enough to honor max_execution_time promptly
-		// (its deadline check is throttled to run every Nth call).
-		auto poll_until = std::chrono::steady_clock::now() + std::chrono::seconds(bind_data.poll_interval_seconds);
-		while (std::chrono::steady_clock::now() < poll_until) {
-			context.InterruptCheck();
-			std::this_thread::sleep_for(std::chrono::milliseconds(5));
-		}
+		ThreadUtil::SleepMs(bind_data.poll_interval_seconds * 1000, context);
 	}
 
 	// Baseline enforcement: an catalog resource must expose 'uri' + 'attached_db_type' in its result.

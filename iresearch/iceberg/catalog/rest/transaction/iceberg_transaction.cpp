@@ -2,6 +2,7 @@
 
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/thread.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
@@ -18,7 +19,6 @@
 #include <chrono>
 #include <optional>
 #include <random>
-#include <thread>
 
 #include "iresearch/iceberg/common/iceberg_constants.hpp"
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
@@ -156,7 +156,7 @@ struct IcebergRetryBackoff {
 			return false;
 		}
 		if (wait_ms > 0) {
-			std::this_thread::sleep_for(std::chrono::milliseconds(wait_ms));
+			ThreadUtil::SleepMs(wait_ms);
 		}
 		return true;
 	}

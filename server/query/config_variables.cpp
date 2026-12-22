@@ -124,6 +124,7 @@ int64_t ParseDurationMillis(std::string_view name, std::string_view text,
   const auto unit = absl::StripLeadingAsciiWhitespace(
     trimmed.substr(static_cast<size_t>(ptr - trimmed.data())));
   double scale = unitless_ms;
+  double smaller_scale = 0;
   if (!unit.empty()) {
     const auto it = absl::c_find_if(
       kTimeUnits, [&](const std::pair<std::string_view, double>& time_unit) {
@@ -137,8 +138,15 @@ int64_t ParseDurationMillis(std::string_view name, std::string_view text,
                  "\"ms\", \"s\", \"min\", \"h\", and \"d\"."));
     }
     scale = it->second;
+    if (it != std::begin(kTimeUnits)) {
+      smaller_scale = std::prev(it)->second;
+    }
   }
-  const auto ms = std::rint((negative ? -number : number) * scale);
+  double ms = (negative ? -number : number) * scale;
+  if (smaller_scale != 0) {
+    ms = std::rint(ms / smaller_scale) * smaller_scale;
+  }
+  ms = std::rint(ms);
   if (ms < 0 || ms > std::numeric_limits<int32_t>::max()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(absl::StrFormat("%g", ms),

@@ -20,8 +20,6 @@
 
 #include "iresearch/index/json_paths.hpp"
 
-#include <fast_float/fast_float.h>
-
 #include <cstring>
 
 #include "iresearch/json/json_common.hpp"
@@ -45,11 +43,12 @@ void KeepLeaf(const duckdb::JSONNode& value, std::string_view json,
               duckdb::ArenaAllocator& strings, duckdb::JSONNode& leaf) {
   switch (value.type) {
     using enum duckdb::JSONValueType;
-    case STRING: {
-      const auto string = value.GetString();
-      if (!PointsInto(string, json)) {
-        auto* const copy = strings.Allocate(string.size());
-        std::memcpy(copy, string.data(), string.size());
+    case STRING:
+    case RAW: {
+      const auto text = value.GetString();
+      if (!PointsInto(text, json)) {
+        auto* const copy = strings.Allocate(text.size());
+        std::memcpy(copy, text.data(), text.size());
         leaf.str = reinterpret_cast<const char*>(copy);
       }
       return;
@@ -58,12 +57,6 @@ void KeepLeaf(const duckdb::JSONNode& value, std::string_view json,
       return MakeNumber(leaf, static_cast<double>(value.unsigned_integer));
     case SIGNED_INTEGER:
       return MakeNumber(leaf, static_cast<double>(value.signed_integer));
-    case RAW: {
-      const auto token = value.GetString();
-      double number = 0;
-      fast_float::from_chars(token.data(), token.data() + token.size(), number);
-      return MakeNumber(leaf, number);
-    }
     case DOUBLE:
     case BOOLEAN:
     case JSON_NULL:

@@ -304,8 +304,8 @@ SELECT id FROM prim_types_idx WHERE content->>'val' = 'hello';
 id
 1
 
-# A number leaf is queryable through ::double and a boolean leaf through
-# ::bool on the indexed path; a leaf of another kind matches neither.
+# ::double and ::bool on the indexed path match every leaf they convert; the
+# string 'hello' is neither.
 
 # Integer-valued leaf via ::double cast.
 query
@@ -342,6 +342,8 @@ query
 SELECT id FROM prim_types_idx WHERE (content->'val')::bool = true;
 ----
 id
+2
+3
 4
 
 query
@@ -430,8 +432,8 @@ WHERE content->>'val' = '[lit]';
 id
 2
 
-# Type dispatch keys off the JSON type of the leaf, not its textual shape:
-# `"42"` (string) and `42` (number) land in different fields.
+# `"42"` (string) and `42` (number) are the same number under ::double, and
+# `"true"`, `true` and `42` are all true under ::bool, as in the table.
 statement ok
 CREATE TABLE num_str_split (id INTEGER PRIMARY KEY, content JSON);
 
@@ -450,6 +452,7 @@ query
 SELECT id FROM num_str_split_idx WHERE (content->'val')::double = 42;
 ----
 id
+1
 2
 
 query
@@ -458,13 +461,17 @@ EXPLAIN (FORMAT compact) SELECT id FROM num_str_split_idx WHERE (content->'val')
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: num_str_split_idx; Lookup: search; Projections: id
   Index Filter:
-    Term {Field: "(\\"content\\" -> 'val')(numeric)"; Value: 42}
+    Or
+      Terms {Field: "(\\"content\\" -> 'val')(numeric)"; Values: 42}
+      Terms {Field: "(\\"content\\" -> 'val')(text numeric)"; Values: 42}
 
 
 query
 SELECT id FROM num_str_split_idx WHERE (content->'val')::bool = true;
 ----
 id
+2
+3
 4
 
 query
@@ -473,7 +480,11 @@ EXPLAIN (FORMAT compact) SELECT id FROM num_str_split_idx WHERE (content->'val')
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: num_str_split_idx; Lookup: search; Projections: id
   Index Filter:
-    Term {Field: "(\\"content\\" -> 'val')(bool)"; Value: true}
+    Or
+      Terms {Field: "(\\"content\\" -> 'val')(bool)"; Values: true}
+      Terms {Field: "(\\"content\\" -> 'val')(text bool)"; Values: true}
+      Granular Range {Field: "(\\"content\\" -> 'val')(numeric)"; Range: <0}
+      Granular Range {Field: "(\\"content\\" -> 'val')(numeric)"; Range: >0}
 
 query
 SELECT id FROM num_str_split_idx WHERE content->>'val' = '42' ORDER BY id;
@@ -531,8 +542,8 @@ SELECT id FROM mixed_tok_idx WHERE content->>'val' = 'hello';
 id
 1
 
-# Numeric side: ::double looks up the number leaves only, so the string
-# leaves never meet the cast.
+# Numeric side: ::double looks up the numbers, so the string leaves that are
+# no number raise no error.
 query
 SELECT id FROM mixed_tok_idx WHERE (content->'val')::double = 42;
 ----
@@ -596,7 +607,9 @@ query
 SELECT id FROM json_text_idx WHERE (content->'v')::bool = true;
 ----
 id
+1
 3
+5
 
 # String leaf is text-tokenized through the en_text analyzer; ts_tokenize
 # emits the same tokens, so terms / phrases work.
@@ -1092,6 +1105,7 @@ query
 SELECT id FROM jorder_idx WHERE (doc->'a')::bool = true ORDER BY id;
 ----
 id
+2
 3
 
 query

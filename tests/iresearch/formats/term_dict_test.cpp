@@ -76,9 +76,7 @@ struct Field {
   irs::DictRef dict = irs::StringLayout::kStrings;
 };
 
-bool IsNumbers(irs::DictRef dict) {
-  return dict.member == irs::DictMember::Numbers;
-}
+bool IsNumbers(irs::DictRef dict) { return irs::IsNumberMember(dict.member); }
 
 class OracleTerms final : public tests::MockTerms {
  public:
@@ -2961,6 +2959,9 @@ TEST_P(TermDictTest, layouts_resolve_members) {
     {.id = 2,
      .entries = MakeEntries(Words(100, 6)),
      .dict = irs::JsonLayout::kStrings},
+    {.id = 2,
+     .entries = NumericEntries({{int64_t{8}, irs::doc_id_t{3}}}),
+     .dict = irs::JsonLayout::Of(irs::DictMember::TextNumbers)},
     {.id = 3, .entries = MakeEntries(Words(100, 7))},
     {.id = 4,
      .entries = MakeEntries({slot_term}),
@@ -2983,6 +2984,15 @@ TEST_P(TermDictTest, layouts_resolve_members) {
     {.id = 4,
      .entries = MakeEntries(Words(100, 8)),
      .dict = irs::JsonListLayout::kStrings},
+    {.id = 4,
+     .entries = NumericEntries({{int64_t{10}, irs::doc_id_t{4}}}),
+     .dict = irs::JsonListLayout::Of(irs::DictMember::TextNumbers)},
+    {.id = 4,
+     .entries = MakeEntries({slot_term}),
+     .dict = irs::JsonListLayout::Of(irs::DictMember::TextFalse)},
+    {.id = 4,
+     .entries = MakeEntries({slot_term}),
+     .dict = irs::JsonListLayout::Of(irs::DictMember::TextTrue)},
   };
   Write(fields);
   ASSERT_EQ(irs::DictLayout::StringList, LayoutOf(1));
@@ -3003,8 +3013,10 @@ TEST_P(TermDictTest, layouts_resolve_members) {
   ASSERT_EQ(nullptr, Get(3, irs::StringLayout::Of(irs::DictMember::True)));
   ASSERT_TRUE(_reader->Fields(5).empty());
   AssertField(*Get(1, irs::StringListLayout::kNullElements), fields[1].entries);
-  AssertField(*Get(4, irs::JsonListLayout::kNumbers), fields[15].entries);
-  AssertField(*Get(4, irs::JsonListLayout::kStrings), fields[16].entries);
+  AssertField(*Get(4, irs::JsonListLayout::kNumbers), fields[16].entries);
+  AssertField(*Get(4, irs::JsonListLayout::kStrings), fields[17].entries);
+  AssertField(*Get(4, irs::JsonListLayout::Of(irs::DictMember::TextNumbers)),
+              fields[18].entries);
 }
 
 TEST_P(TermDictTest, ordinal_width_follows_the_bound) {

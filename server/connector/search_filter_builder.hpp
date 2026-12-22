@@ -140,8 +140,8 @@ inline irs::DictRef TextOf(const SearchColumnInfo& info) {
 
 inline irs::DictRef ValuesOf(const SearchColumnInfo& info,
                              duckdb::LogicalTypeId type_id) {
-  return RefOf(info, term_dict::IsNumeric(type_id) ? irs::DictMember::Numbers
-                                                   : irs::DictMember::Strings);
+  return term_dict::IsNumeric(type_id) ? irs::NumbersOf(info.layout)
+                                       : TextOf(info);
 }
 
 inline irs::FieldRef FieldOf(const SearchColumnInfo& info) {

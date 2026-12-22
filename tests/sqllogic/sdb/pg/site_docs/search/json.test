@@ -271,6 +271,7 @@ ORDER BY id;
 ----
 id
 1
+3
 
 query
 SELECT id

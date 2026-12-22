@@ -461,16 +461,16 @@ void AddBools(BoolTarget parent, const SearchColumnInfo& info,
     return;
   }
   if (accept_false != accept_true) {
-    AddTerm(parent, FieldOf(info), RefOf(info, irs::BoolMember(accept_true)),
+    AddTerm(parent, FieldOf(info), irs::BoolsOf(info.layout, accept_true),
             irs::kSlotTerm, boost, scorer);
     return;
   }
   auto& node = AddFilter<irs::BooleanFilter>(parent);
   const BoolTarget either{&node, irs::Occur::Should};
-  AddTerm(either, FieldOf(info), RefOf(info, irs::DictMember::False),
-          irs::kSlotTerm, irs::kNoBoost, scorer);
-  AddTerm(either, FieldOf(info), RefOf(info, irs::DictMember::True),
-          irs::kSlotTerm, irs::kNoBoost, scorer);
+  for (const bool value : {false, true}) {
+    AddTerm(either, FieldOf(info), irs::BoolsOf(info.layout, value),
+            irs::kSlotTerm, irs::kNoBoost, scorer);
+  }
   SetMinMatch(node, 1);
   node.SetBoost(boost);
 }
@@ -1406,7 +1406,7 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
       if (seen[value]) {
         node.Add(
           irs::TermClause{.field = FieldOf(*column_info),
-                          .dict = RefOf(*column_info, irs::BoolMember(value))},
+                          .dict = irs::BoolsOf(column_info->layout, value)},
           irs::Occur::Should);
       }
     }
@@ -3278,13 +3278,12 @@ bool TryEncodeTerm(irs::DictLayout layout, const duckdb::LogicalType& type,
     return true;
   }
   if (type_id == duckdb::LogicalTypeId::BOOLEAN) {
-    out.dict = {.layout = layout,
-                .member = irs::BoolMember(BoolConstant(value))};
+    out.dict = irs::BoolsOf(layout, BoolConstant(value));
     out.term.clear();
     return true;
   }
   if (term_dict::IsNumeric(type_id)) {
-    out.dict = {.layout = layout, .member = irs::DictMember::Numbers};
+    out.dict = irs::NumbersOf(layout);
     WithNumericValue(type, value,
                      [&](auto v) { irs::SetGranularNumericTerm(out.term, v); });
     return true;
@@ -3325,7 +3324,7 @@ void AddNumericRange(BoolTarget target, const FilterContext& ctx,
     return;
   }
   auto& range = AddFilter<irs::ByGranularRange>(target);
-  SetField(range, info, RefOf(info, irs::DictMember::Numbers));
+  SetField(range, info, irs::NumbersOf(info.layout));
   range.SetBoost(ctx.boost);
   SetLeafScorer(range, info);
   auto& bounds = range.mutable_options()->range;

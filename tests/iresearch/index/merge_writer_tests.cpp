@@ -2614,15 +2614,22 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
                 docs.Push(irs::DictMember::NullElements, d);
                 docs.Push(irs::DictMember::True, d + 1);
                 docs.Push(irs::DictMember::JsonNulls, d + 1);
+                docs.Push(irs::DictMember::TextFalse, d);
+                docs.Push(irs::DictMember::TextFalse, d + 2);
               }
+              docs.Push(irs::DictMember::TextTrue, d + segment);
             }));
-          ASSERT_TRUE(doc.WithField(
-            field, irs::JsonListLayout::kNumbers, irs::IndexFeatures::Ranges,
-            [&](irs::FieldInverter& fld) {
-              return fld.InvertNumerics<int64_t>([&](auto&& emit) {
-                emit(static_cast<int64_t>(segment), d + 1);
-              });
-            }));
+          for (const auto member :
+               {irs::DictMember::Numbers, irs::DictMember::TextNumbers}) {
+            const auto row = d + (member == irs::DictMember::Numbers ? 1 : 2);
+            ASSERT_TRUE(doc.WithField(
+              field, irs::JsonListLayout::Of(member),
+              irs::IndexFeatures::Ranges, [&](irs::FieldInverter& fld) {
+                return fld.InvertNumerics<int64_t>([&](auto&& emit) {
+                  emit(static_cast<int64_t>(segment), row);
+                });
+              }));
+          }
           const auto value = absl::StrCat("s", segment);
           ASSERT_TRUE(doc.WithField(
             field, irs::JsonListLayout::kStrings, irs::IndexFeatures::None,
@@ -2687,6 +2694,12 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
     EXPECT_EQ((Docs{4}), docs_of(irs::JsonListLayout::kTrue));
     EXPECT_EQ((Docs{1, 4}), docs_of(irs::JsonListLayout::kNumbers));
     EXPECT_EQ((Docs{2, 5}), docs_of(irs::JsonListLayout::kStrings));
+    EXPECT_EQ((Docs{2, 5}),
+              docs_of(irs::JsonListLayout::Of(irs::DictMember::TextNumbers)));
+    EXPECT_EQ((Docs{3, 5}),
+              docs_of(irs::JsonListLayout::Of(irs::DictMember::TextFalse)));
+    EXPECT_EQ((Docs{0, 4}),
+              docs_of(irs::JsonListLayout::Of(irs::DictMember::TextTrue)));
   }
 }
 

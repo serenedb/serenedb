@@ -227,12 +227,20 @@ class SearchSinkInsertBaseImpl {
   bool DispatchListBatch(duckdb::LogicalTypeId child_kind, const Field& field,
                          duckdb::idx_t count, duckdb::idx_t array_size);
 
+  struct JsonNumber {
+    double value;
+    irs::doc_id_t doc;
+  };
+
   bool InvertJsonLeaf(irs::MemberDocs& members, irs::TokenSink& sink,
                       irs::TokenLayout layout, irs::doc_id_t doc,
                       std::string_view json, irs::ColumnWriter* store_writer);
+  void AddTextScalar(irs::MemberDocs& members, irs::doc_id_t doc,
+                     std::string_view text);
   template<typename ForEach>
-  void InvertNumbers(ForEach&& for_each);
-  void InvertJsonNumbers();
+  void InvertNumbers(irs::DictMember member, ForEach&& for_each);
+  void InvertJsonNumbers(irs::DictMember member,
+                         std::span<const JsonNumber> numbers);
   template<bool Paths>
   void WriteJsonBatch(const duckdb::Vector& vec, duckdb::idx_t count);
 
@@ -343,8 +351,8 @@ class SearchSinkInsertBaseImpl {
   irs::containers::FlatHashMap<ColumnId, std::vector<irs::field_id>>
     _terms_by_column;
 
-  std::vector<double> _json_nums;
-  std::vector<irs::doc_id_t> _json_num_docs;
+  std::vector<JsonNumber> _json_numbers;
+  std::vector<JsonNumber> _json_text_numbers;
 
   std::unique_ptr<PathBatch> _paths;
 };

@@ -704,15 +704,15 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
                                     std::vector<connector::ColumnId>{col_id},
                                     std::move(entry_provider)};
   auto pk_vec =
-    MakeNumericVector<int64_t>(duckdb::LogicalType::BIGINT, {1, 2, 3, 4});
-  sink.Init(4, &pk_vec);
+    MakeNumericVector<int64_t>(duckdb::LogicalType::BIGINT, {1, 2, 3, 4, 5});
+  sink.Init(5, &pk_vec);
 
   const auto json = duckdb::LogicalType::JSON();
   const auto type = duckdb::LogicalType::LIST(json);
   const auto element = [&](std::string_view value) {
     return duckdb::Value{std::string{value}}.DefaultCastAs(json);
   };
-  duckdb::Vector vec{type, 4};
+  duckdb::Vector vec{type, 5};
   vec.SetValue(0, duckdb::Value::LIST(
                     json, {element(R"("a")"), element("1"), element("true")}));
   vec.SetValue(1, duckdb::Value{type});
@@ -720,7 +720,10 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
                                              duckdb::Value{json}}));
   vec.SetValue(3, duckdb::Value::LIST(json, {element("false"), element("2.5"),
                                              element(R"("a")")}));
-  sink.SwitchColumn(ColumnDescriptor{col_id, type}, vec, 4);
+  vec.SetValue(4, duckdb::Value::LIST(
+                    json, {element(R"("2.5")"), element(R"("yes")"),
+                           element(R"("F")"), element(R"("10 apples")")}));
+  sink.SwitchColumn(ColumnDescriptor{col_id, type}, vec, 5);
   sink.Finish();
   _dir.Commit(trx);
 
@@ -776,6 +779,15 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
   EXPECT_EQ((std::vector<int64_t>{2}), pks_of(irs::JsonListLayout::kNulls, {}));
   EXPECT_EQ((std::vector<int64_t>{3}),
             pks_of(irs::JsonListLayout::kNullElements, {}));
+  EXPECT_EQ((std::vector<int64_t>{5}),
+            pks_of(irs::JsonListLayout::kStrings, text("2.5")));
+  EXPECT_EQ(
+    (std::vector<int64_t>{5}),
+    pks_of(irs::JsonListLayout::Of(irs::DictMember::TextNumbers), number(2.5)));
+  EXPECT_EQ((std::vector<int64_t>{5}),
+            pks_of(irs::JsonListLayout::Of(irs::DictMember::TextTrue), {}));
+  EXPECT_EQ((std::vector<int64_t>{5}),
+            pks_of(irs::JsonListLayout::Of(irs::DictMember::TextFalse), {}));
 }
 
 TEST_F(DuckDBSearchSinkWriterTest, InsertJsonPathsBesideBlankText) {
@@ -892,6 +904,84 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonPathsKeepsTheRowsOfEachPath) {
   EXPECT_EQ((Rows{1}), rows_of(price));
   EXPECT_EQ(Rows{}, rows_of(elements));
   EXPECT_EQ(nullptr, segment.Field(col_id, irs::JsonLayout::kPresent));
+}
+
+TEST_F(DuckDBSearchSinkWriterTest, InsertJsonPathsKeepsWhatAStringCastsTo) {
+  auto trx = _dir.Session();
+  const connector::ColumnId col_id{1};
+  catalog::InvertedIndexField entry;
+  entry.text_dictionary = 1;
+  EntryInfoProvider entry_provider =
+    [&](irs::field_id id) -> const catalog::InvertedIndexField* {
+    return id == col_id ? &entry : nullptr;
+  };
+  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider,
+                                    std::vector<connector::ColumnId>{col_id},
+                                    std::move(entry_provider)};
+  const std::array<std::string_view, 10> documents{
+    R"({"v": "15", "w": "apple"})",
+    R"({"v": 15, "w": "infinite"})",
+    R"({"v": "yes"})",
+    R"({"v": "false"})",
+    R"({"v": "15 apples"})",
+    R"({"v": true})",
+    R"({"v": "1.5e1"})",
+    R"("15")",
+    R"("no")",
+    R"({"v": 18446744073709551616})",
+  };
+  auto pk_vec = MakeNumericVector<int64_t>(duckdb::LogicalType::BIGINT,
+                                           {1, 2, 3, 4, 5, 6, 7, 8, 9, 10});
+  sink.Init(documents.size(), &pk_vec);
+  const auto json = duckdb::LogicalType::JSON();
+  duckdb::Vector vec{json, documents.size()};
+  auto* const texts = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec);
+  for (size_t i = 0; i != documents.size(); ++i) {
+    texts[i] = duckdb::string_t{documents[i]};
+  }
+  sink.SwitchColumn(ColumnDescriptor{col_id, json}, vec, documents.size());
+  sink.Finish();
+  _dir.Commit(trx);
+
+  auto reader = _dir.Read();
+  ASSERT_EQ(1, reader.size());
+  auto& segment = reader[0];
+  using Rows = std::vector<irs::doc_id_t>;
+  const auto rows_of = [&](irs::field_id field, irs::DictMember member,
+                           irs::bytes_view term = irs::kSlotTerm) {
+    Rows rows;
+    if (const auto* dict = segment.Field(field, irs::JsonLayout::Of(member))) {
+      dict->ReadDocs(term, [&](irs::doc_id_t doc) {
+        rows.push_back(doc);
+        return true;
+      });
+    }
+    return rows;
+  };
+  const auto field_of = [&](std::string_view key) {
+    irs::bstring path;
+    irs::AppendKeyStep(path, key);
+    return segment.Base().PathField(col_id, path);
+  };
+  irs::byte_type buf[irs::numeric_utils::kNumericTermMaxSize];
+  const auto fifteen = irs::numeric_utils::EncodeNumericTerm(buf, 15.);
+  using enum irs::DictMember;
+  const auto v = field_of("v");
+  EXPECT_EQ((Rows{0, 6}), rows_of(v, TextNumbers, fifteen));
+  EXPECT_EQ((Rows{1}), rows_of(v, Numbers, fifteen));
+  irs::byte_type wide[irs::numeric_utils::kNumericTermMaxSize];
+  EXPECT_EQ((Rows{9}), rows_of(v, TextNumbers,
+                               irs::numeric_utils::EncodeNumericTerm(
+                                 wide, 18446744073709551616.)));
+  EXPECT_EQ((Rows{2}), rows_of(v, TextTrue));
+  EXPECT_EQ((Rows{3}), rows_of(v, TextFalse));
+  EXPECT_EQ((Rows{5}), rows_of(v, True));
+  EXPECT_EQ((Rows{7}), rows_of(col_id, TextNumbers, fifteen));
+  EXPECT_EQ((Rows{8}), rows_of(col_id, TextFalse));
+  const auto w = field_of("w");
+  for (const auto member : {TextNumbers, TextFalse, TextTrue}) {
+    EXPECT_EQ(nullptr, segment.Field(w, irs::JsonLayout::Of(member)));
+  }
 }
 
 // Corner case: string with leading null byte is preserved verbatim in the

@@ -70,6 +70,9 @@ TEST(search_filter_printer, a_path_is_named_after_its_root) {
   EXPECT_EQ("7$.user", field(path, irs::JsonLayout::kStrings));
   EXPECT_EQ("7$.user(Numbers)", field(path, kNumbers));
   EXPECT_EQ("7(Numbers)", field({.id = 7}, kNumbers));
+  EXPECT_EQ(
+    "7(TextNumbers)",
+    field({.id = 7}, irs::JsonLayout::Of(irs::DictMember::TextNumbers)));
 }
 
 }  // namespace

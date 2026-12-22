@@ -28,7 +28,10 @@ SELECT id FROM jpx_idx WHERE json_extract_path(doc, 'n')::DOUBLE = 1;
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: jpx_idx; Lookup: search; Projections: id
   Index Filter:
-    Term {Field: doc$.n(numeric); Value: 1}
+    Or
+      Terms {Field: doc$.n(numeric); Values: 1}
+      Terms {Field: doc$.n(bool); Values: true}
+      Terms {Field: doc$.n(text numeric); Values: 1}
 
 # The text of a whole document reads numbers and strings alike.
 query
@@ -194,7 +197,7 @@ FROM (SELECT id, ts_explain(jpx_idx.tableoid) AS e,
       FROM jpx_idx WHERE (doc->'t') @@ 'fox' AND (doc->'n')::DOUBLE = 1);
 ----
 id	first	second
-1	doc$.n	doc$.t
+1	doc$.t	doc$.n
 
 query
 SELECT id, e.clauses[1].column::VARCHAR AS first,

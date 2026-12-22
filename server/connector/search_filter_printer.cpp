@@ -174,8 +174,12 @@ std::string DictTermValue(DictRef dict, bytes_view term,
                           const LogicalType& type) {
   switch (dict.member) {
     case DictMember::False:
+    case DictMember::TextFalse:
+    case DictMember::CastFalse:
       return "false";
     case DictMember::True:
+    case DictMember::TextTrue:
+    case DictMember::CastTrue:
       return "true";
     default:
       return TermValue(term, type);

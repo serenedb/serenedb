@@ -156,6 +156,7 @@ query
 SELECT pk FROM m_jv_expr_kw WHERE (j->'val')::bool = true;
 ----
 pk
+2
 3
 
 # Expression source: a JSON null leaf is the JSON value null, not SQL NULL

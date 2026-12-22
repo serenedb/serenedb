@@ -498,6 +498,7 @@ TEST_P(PathFieldsTest, MergesPathFieldsByPath) {
         active, irs::DictLayout::Json, [&](irs::MemberDocs& docs) {
           docs.Push(irs::DictMember::False, row);
           docs.Push(irs::DictMember::True, row + 1);
+          docs.Push(irs::DictMember::TextTrue, row);
         }));
       Keyword(rows, kPlain, "second", row + 1);
     });
@@ -540,6 +541,9 @@ TEST_P(PathFieldsTest, MergesPathFieldsByPath) {
               MemberDocsOf(segment, active, irs::JsonLayout::kTrue));
     EXPECT_EQ((Docs{2}),
               MemberDocsOf(segment, active, irs::JsonLayout::kFalse));
+    EXPECT_EQ((Docs{2}),
+              MemberDocsOf(segment, active,
+                           irs::JsonLayout::Of(irs::DictMember::TextTrue)));
     EXPECT_EQ((Docs{0}), DocsOf(segment, kPlain, "first"));
     EXPECT_EQ((Docs{3}), DocsOf(segment, kPlain, "second"));
   }

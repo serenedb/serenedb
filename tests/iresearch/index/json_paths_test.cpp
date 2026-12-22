@@ -271,16 +271,20 @@ TEST(JsonPathsTest, ReadsWhatTheJsonTypeAccepts) {
                      "digits": 123456789012345678901234567890,
                      "uint": 18446744073709551615, "neg": -0.0})");
   ASSERT_EQ(6, walked.leaves.size());
-  for (const auto& leaf : walked.leaves) {
-    ASSERT_EQ(duckdb::JSONValueType::DOUBLE, leaf.value.type);
+  for (const size_t i : {0, 1, 4, 5}) {
+    ASSERT_EQ(duckdb::JSONValueType::DOUBLE, walked.leaves[i].value.type) << i;
   }
   constexpr auto kInfinity = std::numeric_limits<double>::infinity();
   EXPECT_TRUE(std::isnan(walked.leaves[0].value.real));
   EXPECT_EQ(-kInfinity, walked.leaves[1].value.real);
-  EXPECT_EQ(kInfinity, walked.leaves[2].value.real);
-  EXPECT_EQ(123456789012345678901234567890., walked.leaves[3].value.real);
   EXPECT_EQ(18446744073709551615., walked.leaves[4].value.real);
   EXPECT_EQ(0, walked.leaves[5].value.real);
+  for (const size_t i : {2, 3}) {
+    ASSERT_EQ(duckdb::JSONValueType::RAW, walked.leaves[i].value.type) << i;
+  }
+  EXPECT_EQ("1e400", walked.leaves[2].value.GetString());
+  EXPECT_EQ("123456789012345678901234567890",
+            walked.leaves[3].value.GetString());
 }
 
 TEST(JsonPathsTest, BorrowsStringsAndCopiesOnlyEscapedOnes) {

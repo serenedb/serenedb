@@ -172,6 +172,7 @@ add_library(
     search/boolean_window_test.cpp
     search/boost_attribute_test.cpp
     search/boost_query_test.cpp
+    search/cast_filter_test.cpp
     search/col_filter_leaf_test.cpp
     search/conjunction_leaves_test.cpp
     search/count_single_valued_test.cpp

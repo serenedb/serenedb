@@ -598,9 +598,9 @@ void MergePlan::PlanTermSplits() {
   }
   std::vector<Candidate> candidates;
   for (const auto& [id, field] : _field_meta_map) {
-    for (const auto member : {DictMember::Strings, DictMember::Numbers}) {
+    for (const auto member : LayoutMembers(field.layout)) {
       const auto& merged = Member(field, member);
-      if (!merged.present) {
+      if (!merged.present || !IsTermMember(member)) {
         continue;
       }
       Candidate candidate{

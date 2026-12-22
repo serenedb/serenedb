@@ -761,21 +761,32 @@ struct TermMember {
   uint32_t last_terms = 0;
 };
 
-inline constexpr size_t kTermMembers = 2;
-inline constexpr size_t kDocMembers = kDictMembers - kTermMembers;
+struct MemberIndexes {
+  std::array<uint8_t, kDictMembers> of{};
+  uint8_t terms = 0;
+  uint8_t docs = 0;
+};
 
-static_assert(IsTermMember(static_cast<DictMember>(0)) &&
-              IsTermMember(static_cast<DictMember>(kTermMembers - 1)) &&
-              !IsTermMember(static_cast<DictMember>(kTermMembers)));
+inline constexpr auto kMemberIndexes = [] {
+  MemberIndexes indexes;
+  for (size_t i = 0; i != kDictMembers; ++i) {
+    indexes.of[i] = IsTermMember(static_cast<DictMember>(i)) ? indexes.terms++
+                                                             : indexes.docs++;
+  }
+  return indexes;
+}();
+
+inline constexpr size_t kTermMembers = kMemberIndexes.terms;
+inline constexpr size_t kDocMembers = kMemberIndexes.docs;
 
 constexpr size_t TermIndex(DictMember member) noexcept {
   SDB_ASSERT(IsTermMember(member));
-  return static_cast<size_t>(member);
+  return kMemberIndexes.of[static_cast<size_t>(member)];
 }
 
 constexpr size_t DocIndex(DictMember member) noexcept {
   SDB_ASSERT(!IsTermMember(member));
-  return static_cast<size_t>(member) - kTermMembers;
+  return kMemberIndexes.of[static_cast<size_t>(member)];
 }
 
 struct FieldMembers {

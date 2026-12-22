@@ -83,9 +83,17 @@ std::string_view DictSuffix(irs::DictRef dict) {
       return "(present)";
     case irs::DictMember::False:
     case irs::DictMember::True:
+    case irs::DictMember::CastFalse:
+    case irs::DictMember::CastTrue:
       return json_leaves ? "(bool)" : "";
     case irs::DictMember::Numbers:
+    case irs::DictMember::CastNumbers:
       return json_leaves ? "(numeric)" : "";
+    case irs::DictMember::TextFalse:
+    case irs::DictMember::TextTrue:
+      return "(text bool)";
+    case irs::DictMember::TextNumbers:
+      return "(text numeric)";
     case irs::DictMember::Strings:
       return {};
   }
@@ -191,7 +199,14 @@ auto MakeFieldTypeResolver(const ScanBindData& bind_data) {
         return duckdb::LogicalType::SQLNULL;
       case irs::DictMember::False:
       case irs::DictMember::True:
+      case irs::DictMember::TextFalse:
+      case irs::DictMember::TextTrue:
+      case irs::DictMember::CastFalse:
+      case irs::DictMember::CastTrue:
         return duckdb::LogicalType::BOOLEAN;
+      case irs::DictMember::TextNumbers:
+      case irs::DictMember::CastNumbers:
+        return duckdb::LogicalType::DOUBLE;
       case irs::DictMember::Numbers:
         if (irs::IsJson(dict.layout)) {
           return duckdb::LogicalType::DOUBLE;

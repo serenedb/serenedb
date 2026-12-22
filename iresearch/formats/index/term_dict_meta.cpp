@@ -61,8 +61,9 @@ constexpr duckdb::field_id_t DictProperty(DictMember member) noexcept {
 }
 
 constexpr std::string_view kMemberTags[kDictMembers]{
-  "string",   "numeric",   "false",        "true",
-  "sql_null", "json_null", "null_element", "present",
+  "string",       "numeric",    "false",        "true",
+  "sql_null",     "json_null",  "null_element", "present",
+  "text_numeric", "text_false", "text_true",
 };
 
 constexpr const char* MemberTag(DictMember member) noexcept {
@@ -186,7 +187,7 @@ void WriteText(duckdb::BinarySerializer& out, const TextHead& text) {
 void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head,
                 duckdb::MemoryStream& scratch) {
   SDB_ASSERT(head.member == DictMember::Strings || Empty(head.text));
-  SDB_ASSERT(head.member == DictMember::Numbers || head.levels.empty());
+  SDB_ASSERT(IsNumberMember(head.member) || head.levels.empty());
   out.WritePropertyWithDefault<uint32_t>(
     kDictFeatures, "features", static_cast<uint32_t>(head.features), 0);
   out.WritePropertyWithDefault<uint64_t>(kDictTermCount, "term_count",
@@ -355,8 +356,8 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
   in.OnOptionalPropertyEnd(indexed);
   const bool ranged =
     IsSubsetOf(IndexFeatures::Ranges, head.features) && head.width != 0;
-  if ((!head.levels.empty() && (!ranged || head.term_count == 1 ||
-                                head.member != DictMember::Numbers)) ||
+  if ((!head.levels.empty() &&
+       (!ranged || head.term_count == 1 || !IsNumberMember(head.member))) ||
       ((head.term_count == 1 || head.first_block == head.last_block) ==
        indexed) ||
       (field_limits::valid(head.text.norm) &&

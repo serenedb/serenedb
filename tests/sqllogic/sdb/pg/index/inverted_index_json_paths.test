@@ -81,7 +81,9 @@ SELECT id FROM jp_docs_kw WHERE (doc->'price')::DOUBLE > 10;
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Projections: id
   Index Filter:
-    Granular Range {Field: doc$.price(numeric); Range: >10}
+    Or
+      Granular Range {Field: doc$.price(numeric); Range: >10}
+      Granular Range {Field: doc$.price(text numeric); Range: >10}
 
 query
 SELECT id FROM jp_docs_kw WHERE (doc #> '{price}')::DOUBLE = 7 ORDER BY id;
@@ -96,7 +98,9 @@ SELECT id FROM jp_docs_kw WHERE (doc #> '{price}')::DOUBLE = 7;
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Projections: id
   Index Filter:
-    Term {Field: doc$.price(numeric); Value: 7}
+    Or
+      Terms {Field: doc$.price(numeric); Values: 7}
+      Terms {Field: doc$.price(text numeric); Values: 7}
 
 # A cast of a path's text reads strings and numbers alike, so it is checked row
 # by row and returns what the table returns.
@@ -146,11 +150,12 @@ SELECT id FROM jp_prices_kw WHERE (doc->>'price')::DOUBLE > 10;
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: jp_prices_kw; Lookup: search; Projections: id; Column Filter: (CAST((doc ->> 'price') AS DOUBLE) > 10)
 
-# A cast of the path itself compares its numbers.
+# A cast of the path itself finds the same rows through the index.
 query
 SELECT id FROM jp_prices_kw WHERE (doc->'price')::DOUBLE > 10 ORDER BY id;
 ----
 id
+1
 2
 
 query
@@ -386,6 +391,7 @@ IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Projections: id
       Must Not
         Terms {Field: doc$.price(numeric); Values: 7}
         Terms {Field: doc$.price(json null)}
+        Terms {Field: doc$.price(text numeric); Values: 7}
 
 query
 SELECT id FROM jp_docs_kw WHERE (doc->'active')::BOOLEAN <> true ORDER BY id;

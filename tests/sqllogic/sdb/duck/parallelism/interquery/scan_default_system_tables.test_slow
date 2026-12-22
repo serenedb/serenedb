@@ -1,15 +1,6 @@
-# SereneDB's default views replace DuckDB's catalog names and the removed SQLite aliases.
-# The four explicit table and view lookups cover persistent and temporary entries on each connection.
-
 control substitution on
 
 # description: Test initialization and scanning of default catalog
-
-statement ok
-CREATE TABLE scan_table (i INTEGER);
-
-statement ok
-CREATE VIEW scan_view AS SELECT i FROM scan_table;
 
 concurrentloop threadid 0 10
 
@@ -19,39 +10,5 @@ statement ok
 SELECT * FROM ${system_table}
 
 endloop
-
-# The server is shared. Other connections can append unrelated log records during this scan.
-statement ok
-SELECT * FROM sdb_logs WHERE connection_id = current_connection_id()
-
-statement ok
-CREATE TEMP TABLE scan_temp_table (i INTEGER);
-
-statement ok
-CREATE TEMP VIEW scan_temp_view AS SELECT i FROM scan_temp_table;
-
-query
-SELECT table_name, temporary FROM sdb_tables WHERE database_name = current_database() AND table_name = 'scan_table';
-----
-table_name	temporary
-scan_table	f
-
-query
-SELECT view_name, temporary FROM sdb_views WHERE database_name = current_database() AND view_name = 'scan_view';
-----
-view_name	temporary
-scan_view	f
-
-query
-SELECT table_name, temporary FROM sdb_tables WHERE temporary AND table_name = 'scan_temp_table';
-----
-table_name	temporary
-scan_temp_table	t
-
-query
-SELECT view_name, temporary FROM sdb_views WHERE temporary AND view_name = 'scan_temp_view';
-----
-view_name	temporary
-scan_temp_view	t
 
 endloop

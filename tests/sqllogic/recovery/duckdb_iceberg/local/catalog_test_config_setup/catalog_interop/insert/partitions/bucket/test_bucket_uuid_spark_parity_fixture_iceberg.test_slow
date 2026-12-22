@@ -1,20 +1,16 @@
-# The Spark setup needs the local Iceberg REST catalog and MinIO.
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 system ok
-python3 fixtures/iceberg/spark.py $__DATABASE__ bucket_partitioned_uuid
-
-statement ok retry 20 backoff 250ms
-${ICEBERG_BOOTSTRAP}
+python3 fixtures/iceberg/spark.py default_$__DATABASE__ bucket_partitioned_uuid
 
 statement ok
-CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
 
 statement ok
-CREATE SCHEMA IF NOT EXISTS my_datalake.${__DATABASE__};
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
 
 # description: Verify DuckDB and Spark hash UUIDs into the same buckets (bucket(32, val))
 
@@ -23,17 +19,17 @@ CREATE SCHEMA IF NOT EXISTS my_datalake.${__DATABASE__};
 # ended up in, as recorded in the partition column of the avro manifest files.
 
 statement ok
-create schema if not exists my_datalake.${__DATABASE__};
+create schema if not exists my_datalake.default_${__DATABASE__};
 
 statement ok
-drop table if exists my_datalake.${__DATABASE__}.test_bucket_uuid_spark_parity;
+drop table if exists my_datalake.default_${__DATABASE__}.test_bucket_uuid_spark_parity;
 
 statement ok
-CREATE TABLE my_datalake.${__DATABASE__}.test_bucket_uuid_spark_parity (id int, val uuid)
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_bucket_uuid_spark_parity (id int, val uuid)
 PARTITIONED BY (bucket(32, val));
 
 statement ok
-insert into my_datalake.${__DATABASE__}.test_bucket_uuid_spark_parity values
+insert into my_datalake.default_${__DATABASE__}.test_bucket_uuid_spark_parity values
     (1,  'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'),
     (2,  'b1eebc99-9c0b-4ef8-bb6d-6bb9bd380a22'),
     (3,  'c2eebc99-9c0b-4ef8-bb6d-6bb9bd380a33'),
@@ -51,11 +47,11 @@ insert into my_datalake.${__DATABASE__}.test_bucket_uuid_spark_parity values
 
 # Both tables contain the same values
 query nosort uuid_values
-select id, val from my_datalake.${__DATABASE__}.bucket_partitioned_uuid order by id;
+select id, val from my_datalake.default_${__DATABASE__}.bucket_partitioned_uuid order by id;
 ----
 
 query nosort uuid_values
-select id, val from my_datalake.${__DATABASE__}.test_bucket_uuid_spark_parity order by id;
+select id, val from my_datalake.default_${__DATABASE__}.test_bucket_uuid_spark_parity order by id;
 ----
 
 # Start transaction to keep necessary credentials in scope
@@ -63,10 +59,10 @@ statement ok
 begin
 
 statement ok
-set variable spark_manifest = (select manifest_path from iceberg_metadata('my_datalake.${__DATABASE__}.bucket_partitioned_uuid') order by manifest_sequence_number desc limit 1);
+set variable spark_manifest = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.bucket_partitioned_uuid') order by manifest_sequence_number desc limit 1);
 
 statement ok
-set variable duckdb_manifest = (select manifest_path from iceberg_metadata('my_datalake.${__DATABASE__}.test_bucket_uuid_spark_parity') order by manifest_sequence_number desc limit 1);
+set variable duckdb_manifest = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.test_bucket_uuid_spark_parity') order by manifest_sequence_number desc limit 1);
 
 # The partition column of the manifest entries holds the bucket that Iceberg assigned to each file.
 # The partition field is accessed by position because Spark names it 'val_bucket' while DuckDB
@@ -85,13 +81,13 @@ from (select unnest(data_file) from read_avro(getvariable('duckdb_manifest')));
 statement ok
 create table spark_uuid_buckets as
 select t.id, t.val, p.bucket_id
-from my_datalake.${__DATABASE__}.bucket_partitioned_uuid t
+from my_datalake.default_${__DATABASE__}.bucket_partitioned_uuid t
 join spark_file_partitions p on t.filename = p.file_path;
 
 statement ok
 create table duckdb_uuid_buckets as
 select t.id, t.val, p.bucket_id
-from my_datalake.${__DATABASE__}.test_bucket_uuid_spark_parity t
+from my_datalake.default_${__DATABASE__}.test_bucket_uuid_spark_parity t
 join duckdb_file_partitions p on t.filename = p.file_path;
 
 statement ok
@@ -101,17 +97,20 @@ commit
 query
 select count(*) from spark_uuid_buckets;
 ----
+count
 14
 
 query
 select count(*) from duckdb_uuid_buckets;
 ----
+count
 14
 
 # The partition values written by Spark
 query
 select id, val, bucket_id from spark_uuid_buckets order by id;
 ----
+id	val	bucket_id
 1	a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11	26
 2	b1eebc99-9c0b-4ef8-bb6d-6bb9bd380a22	15
 3	c2eebc99-9c0b-4ef8-bb6d-6bb9bd380a33	26
@@ -131,6 +130,7 @@ select id, val, bucket_id from spark_uuid_buckets order by id;
 query
 select id, val, bucket_id from duckdb_uuid_buckets order by id;
 ----
+id	val	bucket_id
 1	a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11	26
 2	b1eebc99-9c0b-4ef8-bb6d-6bb9bd380a22	15
 3	c2eebc99-9c0b-4ef8-bb6d-6bb9bd380a33	26
@@ -154,12 +154,14 @@ select count(*) from (
     (select val, bucket_id from duckdb_uuid_buckets except select val, bucket_id from spark_uuid_buckets)
 );
 ----
+count
 0
 
 # The iceberg_bucket function agrees with the buckets Spark wrote
 query
 select count(*) from spark_uuid_buckets where bucket_id is distinct from iceberg_bucket(32, val);
 ----
+count
 0
 
 # Both writers produced the same set of occupied buckets
@@ -170,4 +172,5 @@ select count(*) from (
     (select distinct bucket_id from duckdb_file_partitions except select distinct bucket_id from spark_file_partitions)
 );
 ----
+count
 0

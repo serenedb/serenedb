@@ -1,20 +1,16 @@
-# The Spark setup needs the local Iceberg REST catalog and MinIO.
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 system ok
-python3 fixtures/iceberg/spark.py $__DATABASE__ filtering_on_bounds
-
-statement ok retry 20 backoff 250ms
-${ICEBERG_BOOTSTRAP}
+python3 fixtures/iceberg/spark.py default_$__DATABASE__ filtering_on_bounds
 
 statement ok
-CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
 
 statement ok
-CREATE SCHEMA IF NOT EXISTS my_datalake.${__DATABASE__};
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
 
 # description: Test time travel using both snapshot id and timestamp
 
@@ -28,7 +24,7 @@ set variable snapshot${i} = (
 		'snapshot_id': snapshot_id,
 		'timestamp_ms': timestamp_ms
 	} from iceberg_snapshots(
-		'my_datalake.${__DATABASE__}.filtering_on_bounds'
+		'my_datalake.default_${__DATABASE__}.filtering_on_bounds'
 	) order by timestamp_ms
 	offset ${i} limit 1
 );
@@ -43,7 +39,7 @@ statement ok
 set variable time_travel_snapshot_id = $$
 	select
 		count(*)
-	from my_datalake.${__DATABASE__}.filtering_on_bounds
+	from my_datalake.default_${__DATABASE__}.filtering_on_bounds
 		AT (VERSION => COMPONENT)
 $$
 
@@ -51,7 +47,7 @@ statement ok
 set variable time_travel_timestamp_ms = $$
 	select
 		count(*)
-	from my_datalake.${__DATABASE__}.filtering_on_bounds
+	from my_datalake.default_${__DATABASE__}.filtering_on_bounds
 		AT (TIMESTAMP => TIMESTAMP 'COMPONENT')
 $$
 
@@ -73,6 +69,7 @@ select * from query(
 	)
 )
 ----
+count
 1000
 
 query
@@ -83,6 +80,7 @@ select * from query(
 	)
 )
 ----
+count
 2000
 
 query
@@ -93,6 +91,7 @@ select * from query(
 	)
 )
 ----
+count
 3000
 
 query
@@ -103,6 +102,7 @@ select * from query(
 	)
 )
 ----
+count
 4000
 
 endloop

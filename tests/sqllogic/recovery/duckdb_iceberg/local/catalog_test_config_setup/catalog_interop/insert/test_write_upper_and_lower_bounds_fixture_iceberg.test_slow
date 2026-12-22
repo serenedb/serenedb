@@ -1,20 +1,16 @@
-# The Spark setup needs the local Iceberg REST catalog and MinIO.
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 system ok
-python3 fixtures/iceberg/spark.py $__DATABASE__ spark_written_upper_lower_bounds
-
-statement ok retry 20 backoff 250ms
-${ICEBERG_BOOTSTRAP}
+python3 fixtures/iceberg/spark.py default_$__DATABASE__ spark_written_upper_lower_bounds
 
 statement ok
-CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
 
 statement ok
-CREATE SCHEMA IF NOT EXISTS my_datalake.${__DATABASE__};
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
 
 statement ok
 set enable_logging=true
@@ -29,10 +25,10 @@ SET TimeZone = 'UTC';
 # - spark_written_upper_lower_bounds
 
 statement ok
-drop table if exists my_datalake.${__DATABASE__}.lower_upper_bounds_test;
+drop table if exists my_datalake.default_${__DATABASE__}.lower_upper_bounds_test;
 
 statement ok
-create table my_datalake.${__DATABASE__}.lower_upper_bounds_test (
+create table my_datalake.default_${__DATABASE__}.lower_upper_bounds_test (
 int_type int,
 long_type long,
 varchar_type varchar,
@@ -46,7 +42,7 @@ binary_type BINARY
 );
 
 statement ok
-insert into my_datalake.${__DATABASE__}.lower_upper_bounds_test values
+insert into my_datalake.default_${__DATABASE__}.lower_upper_bounds_test values
 (   -2147483648,
     -9223372036854775808,
     '',
@@ -88,10 +84,10 @@ statement ok
 begin
 
 statement ok
-set variable manifest_path_duckdb = (select manifest_path from iceberg_metadata('my_datalake.${__DATABASE__}.lower_upper_bounds_test') order by manifest_sequence_number desc limit 1);
+set variable manifest_path_duckdb = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.lower_upper_bounds_test') order by manifest_sequence_number desc limit 1);
 
 statement ok
-set variable manifest_path_spark = (select manifest_path from iceberg_metadata('my_datalake.${__DATABASE__}.spark_written_upper_lower_bounds') order by manifest_sequence_number desc limit 1);
+set variable manifest_path_spark = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds') order by manifest_sequence_number desc limit 1);
 
 # field ids 1, 2, 3 refer to int type, long type, and varchar type
 query nosort duckdb_vals

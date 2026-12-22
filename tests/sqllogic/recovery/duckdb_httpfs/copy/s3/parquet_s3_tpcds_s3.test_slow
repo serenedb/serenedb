@@ -1,7 +1,8 @@
-show-column-names false
 control comparemode duckdb
 
 control substitution on
+
+# description: Test all tpcds queries on tpch sf0.01 over s3
 
 # Require that these environment variables are also set
 
@@ -59,6 +60,9 @@ CREATE VIEW ${tbl} AS SELECT * FROM parquet_scan('s3://test-bucket/${__DATABASE_
 
 endloop
 
+# too slow queries:
+# 64, 85
+
 loop i 1 9
 
 query
@@ -68,20 +72,25 @@ PRAGMA tpcds(${i})
 
 endloop
 
-# The SF 0.01 answer files omit Q9. Its default and scaled thresholds choose opposite
-# branches for all five buckets.
-query
-PRAGMA tpcds(9)
-----
-359.00385262764166	1043.4335452686373	1711.0083180884824	2364.3500851378863	3119.924483585393
+loop i 10 64
 
 query
-PRAGMA tpcds(9, sf=0.01)
+PRAGMA tpcds(${i})
 ----
-39.36634514925373	104.90828900874094	199.25563233376792	250.3250544581872	345.94857590272665
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpcds/dsdgen/answers/sf0.01/${i}.csv
 
-# Queries 64 and 85 fit the slow test on local MinIO. The exclusive bound of 100 includes Q99.
-loop i 10 100
+endloop
+
+loop i 65 85
+
+query
+PRAGMA tpcds(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpcds/dsdgen/answers/sf0.01/${i}.csv
+
+endloop
+
+loop i 86 99
 
 query
 PRAGMA tpcds(${i})

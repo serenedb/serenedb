@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: test iceberg extension with the sf0.001 generated test set
@@ -8,7 +5,6 @@ control substitution on
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
-# Spark's local catalog uses versioned files, so snapshot checks must name the table path and v-prefixed version.
 # Define the iceberg table
 
 statement ok
@@ -54,7 +50,7 @@ DESCRIBE SELECT * FROM my_datalake.default.pyspark_iceberg_table_v1 ORDER BY uui
 ----
 
 query nosort q1-schema
-DESCRIBE SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/pyspark_iceberg_table_v1', allow_moved_paths=true, version='v10') ORDER BY uuid;
+DESCRIBE SELECT * FROM iceberg_scan('my_datalake.default.pyspark_iceberg_table_v1', version=10) ORDER BY uuid;
 ----
 
 query nosort q1-schema
@@ -78,6 +74,7 @@ SELECT * FROM intermediates.default.pyspark_iceberg_table_v1 ORDER BY uuid;
 query
 DESCRIBE SELECT schema_evol_added_col_1 FROM my_datalake.default.pyspark_iceberg_table_v1 ORDER BY uuid;
 ----
+column_name	column_type	null	key	default	extra
 schema_evol_added_col_1	BIGINT	YES	NULL	NULL	NULL
 
 ### Iceberg spec v2
@@ -98,7 +95,7 @@ DESCRIBE SELECT * FROM my_datalake.default.pyspark_iceberg_table_v2 ORDER BY uui
 ----
 
 query nosort q2-schema
-DESCRIBE SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/pyspark_iceberg_table_v2', allow_moved_paths=true, version='v10') ORDER BY uuid;
+DESCRIBE SELECT * FROM iceberg_scan('my_datalake.default.pyspark_iceberg_table_v2', version=10) ORDER BY uuid;
 ----
 
 query nosort q2-schema
@@ -123,19 +120,21 @@ SELECT * FROM intermediates.default.pyspark_iceberg_table_v2 ORDER BY uuid;
 
 # Latest metadata version has correct type
 query
-DESCRIBE SELECT schema_evol_added_col_1 FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/pyspark_iceberg_table_v2', allow_moved_paths=true, version='v10') ORDER BY uuid;
+DESCRIBE SELECT schema_evol_added_col_1 FROM iceberg_scan('my_datalake.default.pyspark_iceberg_table_v2', version=10) ORDER BY uuid;
 ----
+column_name	column_type	null	key	default	extra
 schema_evol_added_col_1	BIGINT	YES	NULL	NULL	NULL
 
 # One before has the old type
 query
-DESCRIBE SELECT schema_evol_added_col_1 FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/pyspark_iceberg_table_v2', allow_moved_paths=true, version='v8') ORDER BY uuid;
+DESCRIBE SELECT schema_evol_added_col_1 FROM iceberg_scan('my_datalake.default.pyspark_iceberg_table_v2', version=8) ORDER BY uuid;
 ----
+column_name	column_type	null	key	default	extra
 schema_evol_added_col_1	INTEGER	YES	NULL	NULL	NULL
 
 # Even older: it did not exist yet
 statement error
-DESCRIBE SELECT schema_evol_added_col_1 FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/pyspark_iceberg_table_v2', allow_moved_paths=true, version='v6') ORDER BY uuid;
+DESCRIBE SELECT schema_evol_added_col_1 FROM iceberg_scan('my_datalake.default.pyspark_iceberg_table_v2', version=6) ORDER BY uuid;
 
 # Check that there are injected cardinality
 statement ok
@@ -144,4 +143,5 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN SELECT count(*) FROM my_datalake.default.pyspark_iceberg_table_v2;
 ----
+explain_key	explain_value
 physical_plan	<REGEX>:.*ICEBERG_SCAN.*rows.*

@@ -1,15 +1,13 @@
-# DuckDB and SereneDB share read_csv type inference and ORDER BY ALL.
 control substitution on
 
 # description: Test for issue #14784
 
 query
-SELECT count(*) AS rows_read FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/drug_exposure.csv');
+SELECT count(*) AS count FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/drug_exposure.csv');
 ----
-rows_read
+count
 4113
 
-# The wire format prints whole quantities without a decimal point.
 query
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/drug_exposure.csv') ORDER BY ALL limit 5;
 ----

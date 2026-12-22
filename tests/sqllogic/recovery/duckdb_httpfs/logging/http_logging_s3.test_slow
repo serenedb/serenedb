@@ -1,8 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
-# The _s3 fixture serves the original 1,276-byte CSV without GitHub redirects.
-# A private recovery server keeps other requests out of the in-memory HTTP log.
 control substitution on
 
 statement ok
@@ -10,12 +5,6 @@ SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
 
 statement ok
 SET s3_use_ssl = false;
-
-statement ok
-SET s3_url_style = 'path';
-
-statement ok
-SET s3_region = 'eu-west-1';
 
 statement ok
 SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
@@ -33,7 +22,6 @@ CALL enable_logging('HTTP', storage='memory');
 statement ok
 FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/customer.csv'
 
-# The MinIO port and database prefix vary per run. Check the filename, method and status in method order.
 query
 SELECT
 	request.type,
@@ -42,6 +30,7 @@ SELECT
 	response.reason,
 FROM sdb_logs_parsed('HTTP') WHERE response.status != 'ServiceUnavailable_503' AND response.status != 'TooManyRequests_429' ORDER BY 1
 ----
+type	replace	status	reason
 GET	customer.csv	PartialContent_206	Partial Content
 HEAD	customer.csv	OK_200	OK
 
@@ -50,4 +39,5 @@ SELECT request.headers['Range'], response.headers['Content-Range']
 FROM sdb_logs_parsed('HTTP')
 WHERE request.type='GET'
 ----
+headers	headers
 bytes=0-1275	bytes 0-1275/1276

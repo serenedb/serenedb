@@ -1,22 +1,17 @@
-show-column-names false
-control comparemode duckdb
-
-# description: Test ClickBench and TPC-H BIGNUM sums
-
 control substitution on
 
-# The full hits file exceeds 14 GB. Generate IDs with residues 0, 1, 2 modulo 7
-# so both sign branches run and the sums exceed BIGINT. Read the results as text
-# because the wire protocol cannot carry BIGNUM (#2960).
 statement ok
 COPY (
     SELECT 4200000000000000000 + 14 * i + i % 3 AS UserID FROM range(300000) t(i)
 ) TO '${__TEST_DIR__}/hits.parquet' (FORMAT PARQUET);
 
+# description: Test TPC-H Bignum Sum
+
 query
 SELECT sum((CASE WHEN hits.UserId % 2 = 0 THEN -hits.UserId ELSE hits.UserId END)::BIGNUM)::TEXT AS res
 FROM '${__TEST_DIR__}/hits.parquet';
 ----
+res
 -420000000000209999400000
 
 query
@@ -26,18 +21,20 @@ SELECT sum(res + res2 + res2 + res2)::TEXT FROM (
     FROM '${__TEST_DIR__}/hits.parquet'
 ), range(10000);
 ----
+sum
 -8400000000004200048000000000
 
-# Keep the full reference totals on the shared data path for a runner with the complete file.
-mode skip full ClickBench Parquet fixture unavailable
+mode skip https://github.com/serenedb/serenedb/issues/4180
+
+
 query
 select sum((case when hits.UserId%2=0 then -hits.UserId else hits.UserId end)::BIGNUM)::TEXT AS res from '${TEST_RESOURCES}/duckdb/data/parquet/hits.parquet';
 ----
 401709002105338393903791
 
 query
-select sum(res + res2 + res2 + res2)::TEXT from (
-  select sum((case when hits.UserId%7=0 then -hits.UserId else hits.UserId end)::BIGNUM) AS res, sum((case when hits.UserId%7=0 then hits.UserId else -hits.UserId end)::BIGNUM) AS res2 from '${TEST_RESOURCES}/duckdb/data/parquet/hits.parquet'
+select sum(res + res2 + res2 + res2) from (
+  select sum((case when hits.UserId%7=0 then -hits.UserId else hits.UserId end)::BIGNUM) AS res, sum((case when hits.UserId%7=0 then hits.UserId else -hits.UserId end)::BIGNUM) AS res2 from '/Users/holanda/Desktop/hits.parquet'
   ), range(10000);
 ----
 -3606109359585005662547309500000
@@ -51,10 +48,12 @@ CALL dbgen(sf=1)
 query
 select sum(l_orderkey::bignum)::TEXT as l_orderkey from lineitem
 ----
+l_orderkey
 18005322964949
 
 # as above
 query
 select sum((select sum(l_orderkey::bignum) from lineitem))::TEXT from lineitem;
 ----
+sum
 108053814257096413035

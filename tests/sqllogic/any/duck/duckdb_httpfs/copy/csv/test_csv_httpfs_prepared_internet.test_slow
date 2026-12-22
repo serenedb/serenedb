@@ -1,4 +1,3 @@
-show-column-names false
 control substitution on
 
 # description: CSV Reading From HTTPFS in Prepared Statements
@@ -9,6 +8,7 @@ PREPARE boaz_bug AS from read_csv_auto('https://github.com/duckdb/duckdb/raw/mai
 query rowsort
 EXECUTE boaz_bug
 ----
+column00	column01	column02	column03	column04	column05	column06	column07	column08	column09	column10	column11	column12	column13	column14	column15	column16	column17
 1	AAAAAAAABAAAAAAA	980124	7135	32946	2452238	2452208	Mr.	Javier	Lewis	Y	9	12	1936	CHILE	NULL	Javier.Lewis@VFAxlnZEvOx.org	2452508
 10	AAAAAAAAKAAAAAAA	1207553	5143	19580	2451353	2451323	Ms.	Albert	Brunson	N	15	10	1973	JORDAN	NULL	Albert.Brunson@62.com	2452641
 2	AAAAAAAACAAAAAAA	819667	1461	31655	2452318	2452288	Dr.	Amy	Moses	Y	9	4	1966	TOGO	NULL	Amy.Moses@Ovk9KjHH.com	2452318
@@ -23,16 +23,24 @@ EXECUTE boaz_bug
 statement ok
 DEALLOCATE boaz_bug
 
-# Both engines report the same missing statement with different error prefixes.
+onlyif duckdb
 statement error
 EXECUTE boaz_bug
 ----
-<REGEX>:.*[Pp]repared statement "boaz_bug" does not exist.*
+Binder Error: Prepared statement "boaz_bug" does not exist
 
 
-# Reuse the name for the original French gas data. Its public URL returns HTTP 404.
-# The wire format omits a trailing .0 on whole numeric values.
 include fixture.inc
+
+# DUCKDB_ERROR: Binder Error: Prepared statement "boaz_bug" does not exist
+skipif duckdb
+statement error
+EXECUTE boaz_bug
+
+
+# Recreate prepared statement with different file
+
+#FIXME: FILE changed?
 
 statement ok
 PREPARE boaz_bug AS SELECT * from read_csv_auto(getvariable('fixture_url') || '/gas') order by all limit 5;
@@ -40,6 +48,7 @@ PREPARE boaz_bug AS SELECT * from read_csv_auto(getvariable('fixture_url') || '/
 query rowsort
 EXECUTE boaz_bug
 ----
+annee_de_reference	pays	label_en	part_du_gaz_naturel_dans_la_consommation_finale_d_energie0	consommation_finale_de_gaz_naturel_mtep	consommation_finale_d_energie_totale_mtep
 2020	Allemagne	Germany	26.1	53196.069	200601.2
 2020	Autriche	Austria	18	4723.5	26215.8
 2020	Belgique	Belgium	28.999999999999996	9436.1	32553

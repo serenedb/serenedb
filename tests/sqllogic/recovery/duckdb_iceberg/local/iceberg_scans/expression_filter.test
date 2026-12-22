@@ -1,9 +1,4 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
-
-# The snapshot and data files have moved together into the local fixture.
 
 statement ok
 CREATE DATABASE my_datalake;
@@ -18,6 +13,7 @@ create view my_datalake.default.expression_filter as select * from ICEBERG_SCAN(
 query
 SELECT * FROM my_datalake.default.expression_filter ORDER BY id ASC;
 ----
+id	value
 1	foo
 2	bar
 3	baz
@@ -26,6 +22,7 @@ SELECT * FROM my_datalake.default.expression_filter ORDER BY id ASC;
 query
 SELECT id, CASE WHEN value = 'foo' THEN 'not null' ELSE NULL END AS role FROM my_datalake.default.expression_filter WHERE role IS NULL ORDER BY id ASC;
 ----
+id	role
 2	NULL
 3	NULL
 
@@ -33,4 +30,5 @@ SELECT id, CASE WHEN value = 'foo' THEN 'not null' ELSE NULL END AS role FROM my
 query
 SELECT id, CASE WHEN value = 'foo' THEN 'not null' ELSE NULL END AS role FROM my_datalake.default.expression_filter WHERE role IS NOT NULL ORDER BY id ASC;
 ----
+id	role
 1	not null

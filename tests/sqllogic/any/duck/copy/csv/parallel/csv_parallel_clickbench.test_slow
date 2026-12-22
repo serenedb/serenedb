@@ -1,7 +1,6 @@
-# description: Test parallel read CSV function on Clickbench
-
-# The read_csv source uses DuckDB SQL and a per-test file.
 control substitution on
+
+# description: Test parallel read CSV function on Clickbench
 
 statement ok
 CREATE TABLE hits
@@ -114,8 +113,6 @@ CREATE TABLE hits
     PRIMARY KEY (CounterID, EventDate, UserID, EventTime, WatchID)
 );
 
-# The full compressed dataset exceeds 16 GB. Exercise the same 105 columns and
-# composite key with enough quoted records to cross many small input buffers.
 statement ok
 COPY (
     SELECT
@@ -152,16 +149,15 @@ rows_read	first_id	last_id	intact
 statement ok
 TRUNCATE hits;
 
-# Keep the original full-dataset check for a runner provisioned for the download.
-mode skip full ClickBench CSV needs 16 GB of network input
+mode skip https://github.com/serenedb/serenedb/issues/4180
+
 statement ok
 insert into hits from read_csv('https://datasets.clickhouse.com/hits_compatible/hits.csv.gz');
 
 #Q 01
 query
-SELECT COUNT(*) AS rows_read FROM hits;
+SELECT COUNT(*) FROM hits;
 ----
-rows_read
 99997497
 
 mode unskip

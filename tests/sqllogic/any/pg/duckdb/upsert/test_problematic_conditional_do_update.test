@@ -5,7 +5,8 @@ CREATE TABLE users (
 	email TEXT
 );
 
-# PostgreSQL and SereneDB reject a second update of the same key even with a WHERE clause.
+# FIXME: not consistent
+
 # The condition skips the last tuple
 statement error
 INSERT INTO users (id, username, email)

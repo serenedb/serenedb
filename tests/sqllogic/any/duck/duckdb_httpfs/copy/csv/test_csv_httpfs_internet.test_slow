@@ -1,15 +1,17 @@
-show-column-names false
 control substitution on
 
-# DuckDB and SereneDB support compressed HTTP CSV and Parquet COPY.
-# IMDb updates the export daily. Keep the original 12,783,090 rows as a
-# minimum and require the complete Parquet output to match today's source exactly.
+# description: This test triggers the http prefetch mechanism.
+
+#FIXME: remote changed?
+
+# Add test for 3731
 statement ok
 SET VARIABLE imdb_rows = (SELECT count(*) FROM read_csv_auto('https://datasets.imdbws.com/name.basics.tsv.gz', delim='\t', quote=''));
 
 query
-SELECT getvariable('imdb_rows') >= 12783090;
+SELECT getvariable('imdb_rows') >= 12783090 AS result;
 ----
+result
 t
 
 statement ok
@@ -25,7 +27,8 @@ statement ok
   ) to '${__TEST_DIR__}/name_basics.parquet' (FORMAT 'parquet', CODEC 'ZSTD')
 
 query
-SELECT count(*) = getvariable('imdb_rows')
+SELECT count(*) = getvariable('imdb_rows') AS result
 FROM '${__TEST_DIR__}/name_basics.parquet';
 ----
+result
 t

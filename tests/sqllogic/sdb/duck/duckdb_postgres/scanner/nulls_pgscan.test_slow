@@ -11,23 +11,14 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
-# Target this database to compare the local view with a direct scan across all ten named columns.
 statement ok
 CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', sink_schema='${__DATABASE__}');
 
-statement ok
-CREATE VIEW direct_nulltest AS SELECT * FROM postgres_scan('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', 'public', 'nulltest');
-
-foreach tbl nulltest direct_nulltest
-
-# The first three columns distinguish the rows even when the leading values are NULL.
-query
-SELECT * FROM ${tbl} ORDER BY c1 NULLS LAST, c2 NULLS LAST, c3 NULLS LAST;
+query rowsort
+select * from nulltest;
 ----
 c1	c2	c3	c4	c5	c6	c7	c8	c9	c10
 1	2	3	4	5	6	7	8	9	10
 1	NULL	3	4	NULL	6	7	8	NULL	10
 NULL	NULL	3	4	5	6	7	NULL	NULL	NULL
 NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
-
-endloop

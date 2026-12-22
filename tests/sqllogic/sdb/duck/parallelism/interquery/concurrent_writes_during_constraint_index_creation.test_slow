@@ -1,16 +1,13 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
-# description: Test concurrent writes during unique index creation
+# description: Test concurrent writes during unique and primary key index creation
 
 statement ok
 CREATE TABLE unique_keys AS SELECT range AS i FROM range (1_000_000)
 
 concurrentloop threadid 0 11
 
-# The build must see the writers' commits. A fixed snapshot can fail the build on the extended protocol (#3124).
+# a build on a fixed snapshot can fail on the extended protocol: https://github.com/serenedb/serenedb/issues/3124
 onlyif threadid=0
 statement ok
 SET default_transaction_isolation = 'read committed';
@@ -32,6 +29,7 @@ endloop
 query
 SELECT COUNT(*) FROM unique_keys
 ----
+count
 1020000
 
 query
@@ -42,9 +40,10 @@ SELECT (SELECT COUNT(*) FROM unique_keys WHERE i = 1_002_000)
      + (SELECT COUNT(*) FROM unique_keys WHERE i = 1_020_000)
      + (SELECT COUNT(*) FROM unique_keys WHERE i = 1_020_001)
 ----
+?column?
 6
 
-# A duplicate must name the index built during the writes and identify the conflicting key.
+# DUCKDB_ERROR: <REGEX>:.*Duplicate key.*
 statement error
 INSERT INTO unique_keys VALUES (1_002_000)
 ----
@@ -52,8 +51,41 @@ db error: ERROR: duplicate key value violates unique constraint "unique_index"
 DETAIL: Key (i)=(1002000) already exists.
 
 
+# DUCKDB_ERROR: <REGEX>:.*Duplicate key.*
 statement error
 INSERT INTO unique_keys VALUES (1_020_001)
 ----
 db error: ERROR: duplicate key value violates unique constraint "unique_index"
 DETAIL: Key (i)=(1020001) already exists.
+
+
+statement ok
+CREATE TABLE primary_keys AS SELECT range AS i FROM range (1_000_000)
+
+concurrentloop threadid 0 11
+
+onlyif threadid=0
+statement ok
+ALTER TABLE primary_keys ADD PRIMARY KEY (i)
+
+loop x 0 2000
+
+onlyif threadid<>0
+statement maybe (Transaction conflict|was altered by a concurrent transaction)
+INSERT INTO primary_keys VALUES (1_000_000 + ${threadid} * 2000 + ${x})
+
+endloop
+
+endloop
+
+query
+SELECT (SELECT COUNT(*) FROM primary_keys WHERE i = 1_002_000)
+     + (SELECT COUNT(*) FROM primary_keys WHERE i = 1_002_001)
+     + (SELECT COUNT(*) FROM primary_keys WHERE i = 1_010_000)
+     + (SELECT COUNT(*) FROM primary_keys WHERE i = 1_010_001)
+     + (SELECT COUNT(*) FROM primary_keys WHERE i = 1_020_000)
+     + (SELECT COUNT(*) FROM primary_keys WHERE i = 1_020_001)
+     = (SELECT COUNT(*) FROM primary_keys WHERE i::VARCHAR IN ('1002000', '1002001', '1010000', '1010001', '1020000', '1020001'))
+----
+?column?
+t

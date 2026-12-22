@@ -1,17 +1,16 @@
-# PostgreSQL lacks postgres_hstore_get. The SereneDB suite can check the specific hstore syntax errors.
+# description: test postgres hstore scalar functions
+
+onlyif duckdb
+statement ok
+LOAD postgres_scanner;
+
+# --- postgres_hstore_get: error cases ---
+
 statement error
 SELECT postgres_hstore_get(' =>null', 'x');
-----
-db error: ERROR: syntax error in hstore, near "=" at position 1
-
 
 statement error
 SELECT postgres_hstore_get('a=b', 'x');
-----
-db error: ERROR: syntax error in hstore, near "=" at position 1
-
 
 statement error
 SELECT postgres_hstore_get('aa=>"', 'x');
-----
-db error: ERROR: syntax error in hstore: unexpected end of string

@@ -1,10 +1,8 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: ENUM types used inside structs
 
+# FIXME: this test fails with the latest storage version due to the introduced dependencies
 # load the DB from disk
 statement ok
 CREATE TYPE mood AS ENUM (
@@ -31,9 +29,11 @@ INSERT INTO person VALUES (
 query
 FROM person
 ----
+id	c
 1	(Mark,happy)
 
-# SereneDB names the column that prevents dropping the enum.
+# FIXME: dependencies between enums and tables are currently disabled
+
 statement error
 DROP TYPE mood
 ----
@@ -54,6 +54,7 @@ SELECT 1;
 query
 FROM person
 ----
+id	c
 1	(Mark,happy)
 
 # after dropping the column we can drop the type
@@ -71,6 +72,8 @@ ALTER TABLE person ADD COLUMN c STRUCT(
 		name text,
 		current_mood mood
     )
+
+# FIXME: dependencies between enums and tables are currently disabled
 
 # we cannot drop the type after adding it back
 statement error
@@ -102,7 +105,10 @@ ALTER TABLE person ALTER c SET DATA TYPE STRUCT(
 query
 FROM person
 ----
+id	c
 1	NULL
+
+# FIXME: dependencies between enums and tables are currently disabled
 
 # we cannot drop the type after adding it using an alter type
 statement error
@@ -119,6 +125,7 @@ UPDATE person SET c=ROW('Mark', 'happy')
 query
 FROM person
 ----
+id	c
 1	(Mark,happy)
 
 statement ok

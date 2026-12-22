@@ -1,7 +1,8 @@
-show-column-names false
+control substitution on
 
 # description: Test parallel limit execution with nested types and nulls
 
+skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -11,44 +12,100 @@ PRAGMA threads=8
 statement ok
 CREATE TABLE other_table AS SELECT 337 i UNION ALL SELECT 94824 UNION ALL SELECT 177979 UNION ALL SELECT 477979;
 
-statement ok
-CREATE TABLE integers AS SELECT i, case when i%2=0 then [i, NULL, i + 2] else [NULL, i + 1, NULL] end AS k, {'i': case when i%2=0 then null else i end} AS l FROM range(1000000) tbl(i);
+foreach table_type TABLE VIEW
 
-# The shared LIMIT checks run on the view here and on a table in duck/limit/parallel_limit_tables.test_slow.
-# Search-table scans can return a later segment first even with preserve_insertion_order enabled.
-mode skip https://github.com/serenedb/serenedb/issues/2105
-include test_parallel_limit_nested_null.inc
-mode unskip
+statement ok
+CREATE ${table_type} integers AS SELECT i, case when i%2=0 then [i, NULL, i + 2] else [NULL, i + 1, NULL] end AS k, {'i': case when i%2=0 then null else i end} AS l FROM range(1000000) tbl(i);
+
+# SereneDB's tables don't keep the insertion order yet (https://github.com/serenedb/serenedb/issues/2105)
+skipif table_type=TABLE
+query rowsort
+SELECT k, l FROM integers LIMIT 5
+----
+k	l
+{0,NULL,2}	()
+{2,NULL,4}	()
+{4,NULL,6}	()
+{NULL,2,NULL}	(1)
+{NULL,4,NULL}	(3)
+
+skipif table_type=TABLE
+query rowsort
+SELECT k, l FROM integers WHERE i>197832 OR i=334 LIMIT 5
+----
+k	l
+{197834,NULL,197836}	()
+{197836,NULL,197838}	()
+{334,NULL,336}	()
+{NULL,197834,NULL}	(197833)
+{NULL,197836,NULL}	(197835)
+
+skipif table_type=TABLE
+query rowsort
+SELECT k, l FROM integers WHERE i>197832 LIMIT 5
+----
+k	l
+{197834,NULL,197836}	()
+{197836,NULL,197838}	()
+{NULL,197834,NULL}	(197833)
+{NULL,197836,NULL}	(197835)
+{NULL,197838,NULL}	(197837)
+
+skipif table_type=TABLE
+query rowsort
+SELECT k, l FROM integers WHERE i>497832 LIMIT 5
+----
+k	l
+{497834,NULL,497836}	()
+{497836,NULL,497838}	()
+{NULL,497834,NULL}	(497833)
+{NULL,497836,NULL}	(497835)
+{NULL,497838,NULL}	(497837)
+
+# large offset
+skipif table_type=TABLE
+query rowsort
+SELECT k, l FROM integers WHERE i>497832 LIMIT 5 OFFSET 100000;
+----
+k	l
+{597834,NULL,597836}	()
+{597836,NULL,597838}	()
+{NULL,597834,NULL}	(597833)
+{NULL,597836,NULL}	(597835)
+{NULL,597838,NULL}	(597837)
 
 query
 SELECT k, l FROM integers WHERE i>497832 LIMIT 5 OFFSET 1000000;
 ----
+k	l
 
-# The semi-join must return the same four rows from the table and the view in any scan order.
-query rowsort matches
+# IN-clause (semi join)
+query rowsort
 SELECT k, l FROM integers WHERE i IN (SELECT * FROM other_table)
 ----
+k	l
 {94824,NULL,94826}	()
 {NULL,177980,NULL}	(177979)
 {NULL,338,NULL}	(337)
 {NULL,477980,NULL}	(477979)
 
-statement ok
-DROP TABLE integers
-
-# A view reads range() directly, so the shared LIMIT checks can use its batch order.
-statement ok
-CREATE VIEW integers AS SELECT i, case when i%2=0 then [i, NULL, i + 2] else [NULL, i + 1, NULL] end AS k, {'i': case when i%2=0 then null else i end} AS l FROM range(1000000) tbl(i);
-
-include test_parallel_limit_nested_null.inc
-
-query
-SELECT k, l FROM integers WHERE i>497832 LIMIT 5 OFFSET 1000000;
+skipif table_type=TABLE
+query rowsort
+(SELECT k, l FROM integers WHERE i>197832 LIMIT 5) UNION ALL (SELECT k, l FROM integers WHERE i>497832 LIMIT 5)
 ----
-
-query rowsort matches
-SELECT k, l FROM integers WHERE i IN (SELECT * FROM other_table)
-----
+k	l
+{197834,NULL,197836}	()
+{197836,NULL,197838}	()
+{497834,NULL,497836}	()
+{497836,NULL,497838}	()
+{NULL,197834,NULL}	(197833)
+{NULL,197836,NULL}	(197835)
+{NULL,197838,NULL}	(197837)
+{NULL,497834,NULL}	(497833)
+{NULL,497836,NULL}	(497835)
+{NULL,497838,NULL}	(497837)
 
 statement ok
-DROP VIEW integers
+DROP ${table_type} integers
+
+endloop

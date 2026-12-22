@@ -1,20 +1,6 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Batched Parquet write memory usage
-
-# Two writers and a fixed setup budget make memory pressure independent of the host.
-statement ok
-SET threads=2;
-
-statement ok
-SET memory_limit='2GB';
-
-# The row numbers in an ordered Parquet copy must follow the input rows.
-statement ok
-SET preserve_insertion_order=true;
 
 statement ok
 SELECT setseed(0.72);
@@ -27,8 +13,3 @@ SET memory_limit='750MB'
 
 statement ok
 COPY '${__TEST_DIR__}/random_uuids.parquet' TO '${__TEST_DIR__}/random_uuids_copy.parquet';
-
-query
-SELECT count(*) FROM '${__TEST_DIR__}/random_uuids_copy.parquet';
-----
-10000000

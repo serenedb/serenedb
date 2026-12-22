@@ -1,12 +1,7 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
-# Read the original day partitions from the relocated Spark table.
-
 statement ok
-CALL enable_logging('Iceberg', storage='memory');
+CALL enable_logging('Iceberg');
 
 statement ok
 set enable_logging=false;
@@ -23,6 +18,7 @@ set enable_logging=true;
 query
 select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths=true) ORDER BY partition_col;
 ----
+partition_col	user_id	event_type
 2020-05-15 14:30:45	12345	click
 2021-08-22 09:15:20	67890	purchase
 2022-03-10 11:45:30	54321	view
@@ -34,20 +30,23 @@ statement ok
 CALL truncate_sdb_logs();
 
 query
-select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths=true)
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp')
 WHERE partition_col = NULL::TIMESTAMP
 ----
+user_id
 
 # Comparing against a NULL doesn't filter any manifests
 query
 SELECT message FROM sdb_logs
 WHERE type = 'duckdb.Extensions.Iceberg' and message.contains('data_file')
 ----
+message
 
 query
 select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths=true)
 WHERE partition_col IS NULL
 ----
+user_id
 99999
 
 # We can skip 5 records (at the manifest level) by filtering on IS NULL
@@ -60,6 +59,7 @@ FROM (
 JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths=true) meta
 ON logs.msg = meta.manifest_path;
 ----
+total_record_count
 5
 
 statement ok
@@ -69,6 +69,7 @@ query
 select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths=true)
 WHERE partition_col IS NOT NULL ORDER BY user_id
 ----
+user_id
 12345
 54321
 67890
@@ -85,6 +86,7 @@ FROM (
 JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths=true) meta
 ON logs.msg = meta.file_path;
 ----
+total_record_count
 1
 
 statement ok
@@ -95,6 +97,7 @@ query
 select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths=true)
 WHERE partition_col = '2020-05-15 14:30:45'
 ----
+user_id
 12345
 
 query
@@ -106,6 +109,7 @@ FROM (
 JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths=true) meta
 ON logs.msg = meta.file_path;
 ----
+total_record_count
 3
 
 statement ok
@@ -115,6 +119,7 @@ query
 select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths=true)
 WHERE partition_col = '2021-08-22 09:15:20'
 ----
+user_id
 67890
 
 query
@@ -126,6 +131,7 @@ FROM (
 JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths=true) meta
 ON logs.msg = meta.file_path;
 ----
+total_record_count
 3
 
 statement ok
@@ -135,6 +141,7 @@ query
 select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths=true)
 WHERE partition_col = '2022-03-10 11:45:30'
 ----
+user_id
 54321
 
 query
@@ -146,6 +153,7 @@ FROM (
 JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths=true) meta
 ON logs.msg = meta.file_path;
 ----
+total_record_count
 3
 
 statement ok
@@ -156,6 +164,7 @@ query
 select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths=true)
 WHERE partition_col >= '2021-01-01' AND partition_col < '2022-01-01';
 ----
+user_id
 67890
 
 query
@@ -167,6 +176,7 @@ FROM (
 JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths=true) meta
 ON logs.msg = meta.file_path;
 ----
+total_record_count
 3
 
 statement ok
@@ -176,10 +186,12 @@ query
 select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths=true)
 WHERE partition_col is null;
 ----
+user_id
 99999
 
 # 2 manifest files are skipped because their partition information indicates they do not have nulls
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message.contains('manifest_file');
 ----
+count
 2

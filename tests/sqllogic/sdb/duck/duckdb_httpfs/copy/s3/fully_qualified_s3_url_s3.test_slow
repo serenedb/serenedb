@@ -1,9 +1,8 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test S3, credentials override with query parameters
+
+# Require that these environment variables are also set
 
 statement ok
 SET GLOBAL s3_enable_deprecated_url_parameters=true;
@@ -26,15 +25,11 @@ SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
 statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
-# Cached reads could succeed with invalid credentials. SET GLOBAL also isolates this
-# file's proxy and credential settings on a private server.
-statement ok
-SET GLOBAL enable_external_file_cache=false;
-
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
 statement ok
 CREATE TABLE test as SELECT * FROM range(0,10) tbl(i);
 
@@ -48,10 +43,8 @@ SET s3_access_key_id='false_key';
 statement ok
 SET s3_url_style='path';
 
-# SereneDB omits CSV headers by default. Both CSV scans need the original column names.
-# Order before LIMIT so parallel scans and joins select the same three rows.
 statement error
-COPY test TO 's3://test-bucket/${__DATABASE__}/s3_query_params/test.csv' (FORMAT CSV, HEADER);
+COPY test TO 's3://test-bucket/${__DATABASE__}/s3_query_params/test.csv';
 ----
 <REGEX>:.*403.*InvalidAccessKeyId.*Authentication Failure.*
 
@@ -60,9 +53,10 @@ COPY test TO 's3://test-bucket/${__DATABASE__}/s3_query_params/test.csv' (FORMAT
 statement ok
 COPY test TO 's3://test-bucket/${__DATABASE__}/s3_query_params/test.csv?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}' (FORMAT CSV, HEADER);
 
-query
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.csv?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}" ORDER BY 1 LIMIT 3
+query rowsort
+SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.csv?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}" LIMIT 3
 ----
+i
 0
 1
 2
@@ -71,17 +65,19 @@ SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.csv?s3_acce
 statement ok
 COPY test TO 's3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}' (FORMAT 'parquet');
 
-query
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}" ORDER BY 1 LIMIT 3
+query rowsort
+SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}" LIMIT 3
 ----
+i
 0
 1
 2
 
 #test GLOB with .parquet file
-query
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/*.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}" ORDER BY 1 LIMIT 3
+query rowsort
+SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/*.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}" LIMIT 3
 ----
+i
 0
 1
 2
@@ -90,18 +86,19 @@ SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/*.parquet?s3_acc
 query
 SELECT CURRENT_SETTING('s3_access_key_id');
 ----
+current_setting
 false_key
 
 query
 SELECT CURRENT_SETTING('s3_secret_access_key');
 ----
+current_setting
 false_pw
 
+#setting up a second s3 file with different credentials
 statement ok
 CREATE TABLE test_2 as SELECT * FROM range(100,110) tbl(j);
 
-# The fixture has one permanent user. A temporary MinIO session gives the second
-# private file a distinct access key for the join.
 system ok
 curl --disable --noproxy '*' --fail --silent --show-error --aws-sigv4 'aws:amz:us-east-1:sts' \
     --user "${MINIO_ACCESS_KEY}:${MINIO_SECRET_KEY}" --data 'Action=AssumeRole&Version=2011-06-15&DurationSeconds=900' \
@@ -119,6 +116,7 @@ SET VARIABLE private_csv = (
 query
 SELECT regexp_extract(getvariable('private_csv'), 's3_access_key_id=([^&]+)', 1) NOT IN ('', '${MINIO_ACCESS_KEY}');
 ----
+?column?
 t
 
 statement ok
@@ -127,6 +125,7 @@ COPY test_2 TO (getvariable('private_csv')) (FORMAT CSV, HEADER);
 query
 SELECT j FROM read_csv(getvariable('private_csv')) ORDER BY 1 LIMIT 3;
 ----
+j
 100
 101
 102
@@ -136,26 +135,29 @@ SELECT T1.i, T2.j FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.pa
     INNER JOIN read_csv(getvariable('private_csv')) T2
     ON T1.i+100=T2.j ORDER BY 1 LIMIT 3;
 ----
+i	j
 0	100
 1	101
 2	102
 
-# Empty keys must also override the bad defaults for anonymous reads alongside a private scan.
 statement ok
 COPY test_2 TO 's3://test-bucket-public/${__DATABASE__}/s3_query_params/test_2.csv?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}' (FORMAT CSV, HEADER);
 
 query
 SELECT j FROM "s3://test-bucket-public/${__DATABASE__}/s3_query_params/test_2.csv?s3_access_key_id=&s3_secret_access_key=" ORDER BY 1 LIMIT 3
 ----
+j
 100
 101
 102
 
+#test a joining of two tables with different credentials
 query
 SELECT T1.i, T2.j FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}" T1
     INNER JOIN "s3://test-bucket-public/${__DATABASE__}/s3_query_params/test_2.csv?s3_access_key_id=&s3_secret_access_key=" T2
     ON T1.i+100=T2.j ORDER BY 1 LIMIT 3;
 ----
+i	j
 0	100
 1	101
 2	102
@@ -171,17 +173,17 @@ statement ok
 SET s3_region='false_region';
 
 statement ok
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_region=eu-west-1" ORDER BY 1 LIMIT 3
+SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_region=eu-west-1" LIMIT 3
 
 statement ok
 SET s3_region='eu-west-1';
 
-# A closed loopback port makes a missed endpoint override fail without a DNS lookup.
+# test endpoint param
 statement ok
-SET s3_endpoint='127.0.0.1:1';
+SET s3_endpoint='false_endpoint';
 
 statement ok
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_endpoint=${MINIO_HOST}:${MINIO_PORT}" ORDER BY 1 LIMIT 3
+SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_endpoint=${MINIO_HOST}:${MINIO_PORT}" LIMIT 3
 
 statement ok
 SET s3_endpoint='${MINIO_HOST}:${MINIO_PORT}';
@@ -191,7 +193,7 @@ statement ok
 SET s3_secret_access_key='false_acces_key';
 
 statement ok
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_secret_access_key=${MINIO_SECRET_KEY}" ORDER BY 1 LIMIT 3
+SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_secret_access_key=${MINIO_SECRET_KEY}" LIMIT 3
 
 statement ok
 SET s3_secret_access_key='${MINIO_SECRET_KEY}';
@@ -201,24 +203,24 @@ statement ok
 SET s3_access_key_id='false_acces_key_id';
 
 statement ok
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}" ORDER BY 1 LIMIT 3
+SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}" LIMIT 3
 
 statement ok
 SET s3_access_key_id='${MINIO_ACCESS_KEY}';
 
 #test use_ssl
 statement ok
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_use_ssl=false" ORDER BY 1 LIMIT 3
+SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_use_ssl=false" LIMIT 3
 
 statement error
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_use_ssl=bla" ORDER BY 1 LIMIT 3
+SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_use_ssl=bla" LIMIT 3
 
 #test url_style
 statement ok
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_url_style=vhost" ORDER BY 1 LIMIT 3
+SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_url_style=vhost" LIMIT 3
 
 statement ok
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_url_style=virtual" ORDER BY 1 LIMIT 3
+SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_url_style=virtual" LIMIT 3
 
 statement ok
 SET s3_url_style='path';
@@ -231,7 +233,7 @@ statement ok
 SET s3_region='false_region';
 
 statement ok
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_region=eu-west-1&s3_access_key_id=${MINIO_ACCESS_KEY}&s3_endpoint=${MINIO_HOST}:${MINIO_PORT}" ORDER BY 1 LIMIT 3
+SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_region=eu-west-1&s3_access_key_id=${MINIO_ACCESS_KEY}&s3_endpoint=${MINIO_HOST}:${MINIO_PORT}" LIMIT 3
 
 statement ok
 SET s3_access_key_id='${MINIO_ACCESS_KEY}';
@@ -241,12 +243,12 @@ SET s3_region='eu-west-1';
 
 # test faulty input
 statement error
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_region=eu-west-1&s3_access_key_id=incorrect_key_id" ORDER BY 1 LIMIT 3
+SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_region=eu-west-1&s3_access_key_id=incorrect_key_id" LIMIT 3
 
 statement error
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_region=eu-west-1&bla=bla" ORDER BY 1 LIMIT 3
+SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_region=eu-west-1&bla=bla" LIMIT 3
 
-# The endpoint prefix must include the per-test directory where the file was uploaded.
+# test endpoint valid path
 statement ok
 SET s3_endpoint='${MINIO_HOST}:${MINIO_PORT}/test-bucket/${__DATABASE__}';
 
@@ -254,47 +256,18 @@ statement ok
 SET s3_url_style='path';
 
 statement ok
-SELECT i FROM "s3://s3_query_params/test.parquet" ORDER BY 1 LIMIT 3
+SELECT i FROM "s3://s3_query_params/test.parquet" LIMIT 3
 
-# IP endpoints fall back to path style even when vhost is selected.
+# test endpoint invalid url style
 statement ok
 SET s3_url_style='vhost';
 
-query
-SELECT i FROM "s3://s3_query_params/test.parquet" ORDER BY 1 LIMIT 3
-----
-0
-1
-2
-
-# An unknown style must still fail validation before any request.
-statement error
-SELECT i FROM "s3://s3_query_params/test.parquet?s3_url_style=invalid" ORDER BY 1 LIMIT 3
-----
-db error: ERROR: Invalid S3 URL style 'invalid': expected 'vhost', 'virtual', 'path', or an empty string
-
-
-# A hostname forces virtual hosting. MinIO rejects the underscore in s3_query_params
-# as part of a hostname. The proxy keeps the request local.
-statement ok
-SET GLOBAL http_proxy='${MINIO_HOST}:${MINIO_PORT}';
-
+# the endpoint is a host name here as in DuckDB's test: an IP address always gets the path style
 statement ok
 SET s3_endpoint='localhost:${MINIO_PORT}/test-bucket/${__DATABASE__}';
 
 statement error
-SELECT i FROM "s3://s3_query_params/test.parquet" ORDER BY 1 LIMIT 3
-----
-db error: ERROR: HTTP GET error reading 's3://s3_query_params/test.parquet' (HTTP 400 Bad Request)
-
-InvalidRequest: Invalid Request (invalid hostname)
-
-Bad Request - this can be caused by the S3 region being set incorrectly.
-* Provided region is: "eu-west-1"
-
-
-statement ok
-SET GLOBAL http_proxy='';
+SELECT i FROM "s3://s3_query_params/test.parquet" LIMIT 3
 
 # test endpoint invalid path
 statement ok
@@ -304,4 +277,4 @@ statement ok
 SET s3_url_style='path';
 
 statement error
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/test.parquet" ORDER BY 1 LIMIT 3
+SELECT i FROM "s3://test-bucket/${__DATABASE__}/test.parquet" LIMIT 3

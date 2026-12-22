@@ -1,9 +1,4 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
-
-# Resolve the relocated files locally so their paths match the file pruning log.
 
 statement ok
 CREATE DATABASE my_datalake;
@@ -21,6 +16,7 @@ CALL enable_logging('Iceberg', storage='memory');
 query
 select count(*) from my_datalake.default.filtering_on_bounds;
 ----
+count
 5000
 
 statement ok
@@ -29,6 +25,7 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default.filtering_on_bounds where col1 > 500;
 ----
+count
 4499
 
 # Using the logs (which contains the data_file path), join it against the iceberg metadata to sum the record_counts of the skipped data files
@@ -41,6 +38,7 @@ FROM (
 JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/filtering_on_bounds', allow_moved_paths=true) meta
 ON logs.msg = meta.file_path;
 ----
+total_record_count
 500
 
 statement ok
@@ -49,6 +47,7 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default.filtering_on_bounds where col1 > 1500;
 ----
+count
 3499
 
 query
@@ -60,6 +59,7 @@ FROM (
 JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/filtering_on_bounds', allow_moved_paths=true) meta
 ON logs.msg = meta.file_path;
 ----
+total_record_count
 1500
 
 statement ok
@@ -68,6 +68,7 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default.filtering_on_bounds where col1 >= 2300 and col1 < 3500;
 ----
+count
 1200
 
 query
@@ -82,4 +83,5 @@ WITH result as (
 )
 select total_record_count >= 3500 AND total_record_count <= 3800 from result
 ----
+?column?
 t

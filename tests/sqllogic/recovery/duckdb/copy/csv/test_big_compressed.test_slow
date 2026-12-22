@@ -1,12 +1,6 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
-# description: Test scan over multiple compressed big csv files
 
-# The SF100 round trip below materializes 600,037,902 rows twice. Keep all columns and the
-# no-spill load at SF0.01 for CI and check every value in addition to the count.
 statement ok
 CALL dbgen(sf=0.01, suffix='_small');
 
@@ -25,17 +19,24 @@ INSERT INTO lineitem_reload FROM '${__TEST_DIR__}/lineitem_small.csv.gz';
 query
 SELECT count(*) FROM lineitem_reload;
 ----
+count
 60175
 
 query
 SELECT * FROM lineitem_small EXCEPT ALL SELECT * FROM lineitem_reload;
 ----
+l_orderkey	l_partkey	l_suppkey	l_linenumber	l_quantity	l_extendedprice	l_discount	l_tax	l_returnflag	l_linestatus	l_shipdate	l_commitdate	l_receiptdate	l_shipinstruct	l_shipmode	l_comment
 
 statement ok
 RESET temp_directory;
 
-# Keep the original SF100 scale and count for hosts with room for both tables.
-mode skip instable
+mode skip https://github.com/serenedb/serenedb/issues/4180
+
+# description: Test scan over multiple compressed big csv files
+
+# This test is way too slow to run on CI, generating a SF100 TPC-H lineitem file takes a LOT of time.
+# Still useful to check for problems locally.
+
 statement ok
 CALL dbgen(sf=100);
 
@@ -56,3 +57,5 @@ query
 select count(*) from lineitem_2
 ----
 600037902
+
+mode unskip

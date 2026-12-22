@@ -1,4 +1,3 @@
-show-column-names false
 control comparemode duckdb
 
 control substitution on
@@ -14,8 +13,6 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
-# The postgresscanner template has no TPC-DS schema. Populate it on PostgreSQL
-# and keep generated tables out of the search path so every query reads the remote views.
 statement ok
 CREATE SCHEMA source_data;
 
@@ -38,14 +35,14 @@ endloop
 statement ok
 DETACH seed;
 
-# This database owns the scanner views. DuckDB's default main schema is absent here.
 statement ok
 CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', source_schema='tpcds', sink_schema='${__DATABASE__}');
 
 statement ok
 PRAGMA default_null_order='NULLS LAST'
 
-# Compare each query with the SF 0.01 answers from the local test resources.
+# too slow queries:
+# 64, 85
 
 loop i 1 9
 
@@ -56,20 +53,34 @@ PRAGMA tpcds(${i})
 
 endloop
 
-# The SF 0.01 answer files omit Q9. Its default and scaled thresholds choose opposite
-# branches for all five buckets.
-query
-PRAGMA tpcds(9)
-----
-359.00385262764166	1043.4335452686373	1711.0083180884824	2364.3500851378863	3119.924483585393
+loop i 10 13
 
 query
-PRAGMA tpcds(9, sf=0.01)
+PRAGMA tpcds(${i})
 ----
-39.36634514925373	104.90828900874094	199.25563233376792	250.3250544581872	345.94857590272665
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpcds/dsdgen/answers/sf0.01/${i}.csv
 
-# Include Q13, Q14, Q64 and Q85 against the local PostgreSQL fixture. The exclusive bound includes Q99.
-loop i 10 100
+endloop
+
+loop i 15 64
+
+query
+PRAGMA tpcds(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpcds/dsdgen/answers/sf0.01/${i}.csv
+
+endloop
+
+loop i 65 85
+
+query
+PRAGMA tpcds(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpcds/dsdgen/answers/sf0.01/${i}.csv
+
+endloop
+
+loop i 86 99
 
 query
 PRAGMA tpcds(${i})

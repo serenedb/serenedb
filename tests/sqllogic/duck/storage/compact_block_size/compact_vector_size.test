@@ -1,5 +1,4 @@
 control substitution on
-show-column-names false
 
 # DuckDB files require a DuckDB reader. The reference build uses vectors of 2048,
 # so the upstream 512 and 2048 fixtures swap roles for the compatibility check.
@@ -22,6 +21,7 @@ ATTACH '${__TEST_DIR__}/index_0-9-1.db' AS v2048 (TYPE DUCKDB, READONLY);
 query
 SELECT count(*), min(i), max(i) FROM v2048.idx_tbl
 ----
+count_star()	min(i)	max(i)
 3	10	110
 
 statement ok
@@ -43,6 +43,7 @@ ATTACH '${__TEST_DIR__}/matching.db' AS matching (TYPE DUCKDB, READONLY);
 query
 SELECT * FROM matching.tbl;
 ----
+i
 42
 
 statement ok

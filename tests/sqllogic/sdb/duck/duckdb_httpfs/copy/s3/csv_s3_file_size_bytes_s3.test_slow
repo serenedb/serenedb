@@ -1,9 +1,8 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test FILE_SIZE_BYTES parameter for csv copy over s3
+
+# Require that these environment variables are also set
 
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
@@ -27,6 +26,7 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
 # different vector sizes result in different number of files
 statement ok
 CREATE TABLE bigdata AS SELECT i AS col_a, i AS col_b FROM range(0,10000) tbl(i);
@@ -34,14 +34,14 @@ CREATE TABLE bigdata AS SELECT i AS col_a, i AS col_b FROM range(0,10000) tbl(i)
 statement ok
 set threads=1
 
-# The default row group can hold all 10,000 rows. Smaller groups let COPY check the byte
-# limit between writes and split the CSV.
+# parameter in bytes
 statement ok
 COPY (FROM bigdata) TO 's3://test-bucket/${__DATABASE__}/file_size_bytes_csv1' (FORMAT CSV, FILE_SIZE_BYTES 1000, ROW_GROUP_SIZE 2048);
 
 query
 SELECT COUNT(*) FROM read_csv_auto('s3://test-bucket/${__DATABASE__}/file_size_bytes_csv1/*.csv')
 ----
+count
 10000
 
 # FILE_SIZE_BYTES must split the output into multiple files. The exact file count
@@ -51,4 +51,5 @@ SELECT COUNT(*) FROM read_csv_auto('s3://test-bucket/${__DATABASE__}/file_size_b
 query
 SELECT count(*) > 1 FROM glob('s3://test-bucket/${__DATABASE__}/file_size_bytes_csv1/*.csv')
 ----
+?column?
 t

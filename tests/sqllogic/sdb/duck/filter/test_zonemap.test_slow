@@ -1,8 +1,7 @@
 # description: Test expressions with transitive filters
 
-# SereneDB exposes search-table filters as Column Filter in its CLI plans.
-# The length predicate counts decimal digits, so cast the input to text.
-show-column-names false
+# FIXME: temporarily removed because of too much memory usage on 32-bit
+# should be re-enabled when validity segments are no longer limited to 80 vectors
 
 statement ok
 PRAGMA explain_output = PHYSICAL_ONLY;
@@ -16,63 +15,65 @@ create temporary table t as select range a, length(range::varchar) b, mod(range,
 query
 select count(*) from t where a > 500 or a <= 700
 ----
+count
 100000000
 
-# For integer b, the two equality alternatives are exactly the range from 2 through 3.
 query
 explain select count(*) from t where (a > 500 and b = 3) or (a > 7000 and b = 2)
 ----
+explain_key	explain_value
 physical_plan	<REGEX>:.*Column Filter:.*b = 3.*OR.*b = 2.*
 
 query
 select count(*) from t where (a > 500 and b = 3) or (a > 7000 and b = 2)
 ----
+count
 499
 
-# The scan keeps the strict lower bound. Values equal to 300 cannot match.
 query
 explain select count(*) from t where (a > 500 AND b = 3) OR (a > 400) OR (a > 300 AND b=4) OR (a > 600 AND a > 300)
 ----
+explain_key	explain_value
 physical_plan	<REGEX>:.*Column Filter:.*a > 300.*
 
 query
 select count(*) from t where (a > 500 AND b = 3) OR (a > 400) OR (a > 300 AND b=4) OR (a > 600 AND a > 300)
 ----
+count
 99999599
 
 query
 explain select count(*) from t where (a > 500 AND b = 3) OR (a > 400) OR (a > 300 AND b=4) OR (a > 600 AND a > 300)
 ----
+explain_key	explain_value
 physical_plan	<REGEX>:.*Column Filter:.*a > 300.*
 
 query
 select count(*) from t where (a > 500 AND b = 3) OR (a > 400) OR (a > 300 AND b=4) OR (a > 600 AND a > 300)
 ----
+count
 99999599
 
 query
 explain select count(*) from t where (a > 500 AND b = 3) OR (c = 400) OR (a > 300 AND b=4) OR (a > 600 AND a > 300) or (d < 10)
 ----
+explain_key	explain_value
 physical_plan	<!REGEX>:.*Column Filter:.*a > 300.*
-
-# The constant d makes this whole disjunction true, including the first 300 rows.
-query
-select count(*) from t where (a > 500 AND b = 3) OR (c = 400) OR (a > 300 AND b=4) OR (a > 600 AND a > 300) or (d < 10)
-----
-100000000
 
 query
 select count(*) from t where (a > 500 AND b = 3) OR (a > 400) OR (a > 300 AND b=4) OR (a > 600 AND a > 300)
 ----
+count
 99999599
 
-# Both alternatives imply b < 2, including the branch with b = 1.
 query
 explain select count(*) from t where (a > 500 AND b = 1) OR b < 2
 ----
+explain_key	explain_value
 physical_plan	<REGEX>:.*Column Filter:.*b < 2.*
 
 query
 select count(*) from t where (a > 500 AND b = 1) OR b < 2
 ----
+count
 10

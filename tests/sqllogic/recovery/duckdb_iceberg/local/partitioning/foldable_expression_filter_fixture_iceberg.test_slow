@@ -1,11 +1,7 @@
-# The Spark setup needs the local Iceberg REST catalog and MinIO.
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 system ok
-python3 fixtures/iceberg/spark.py $__DATABASE__ lineitem_partitioned_l_shipmode
+python3 fixtures/iceberg/spark.py default_$__DATABASE__ lineitem_partitioned_l_shipmode
 
 statement ok
 set enable_logging=true
@@ -13,7 +9,11 @@ set enable_logging=true
 statement ok
 set logging_level='debug'
 
-# SereneDB registers the built-in Iceberg logger without loading an extension.
+#FIXME: logging types are not registered to extensions
+onlyif duckdb
+statement ok
+LOAD iceberg;
+
 statement ok
 CALL enable_logging('Iceberg', storage='memory');
 
@@ -40,15 +40,17 @@ query
 select
 	count(*)
 from
-	my_datalake.${__DATABASE__}.lineitem_partitioned_l_shipmode
+	my_datalake.default_${__DATABASE__}.lineitem_partitioned_l_shipmode
 where
 	lower(l_shipmode) = 'rail'
 ----
+count
 8566
 
 query
 select count(*) FROM sdb_logs() where type = 'Iceberg' and message.contains('data_file')
 ----
+count
 0
 
 statement ok
@@ -59,13 +61,15 @@ query
 select
 	count(*)
 from
-	my_datalake.${__DATABASE__}.lineitem_partitioned_l_shipmode
+	my_datalake.default_${__DATABASE__}.lineitem_partitioned_l_shipmode
 where
 	'rail' = lower(l_shipmode)
 ----
+count
 8566
 
 query
 select count(*) FROM sdb_logs() where type = 'Iceberg' and message.contains('data_file')
 ----
+count
 0

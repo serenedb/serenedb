@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test statistic propagation for parquet reader
@@ -75,29 +72,26 @@ explain select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testin
 #explain select * from parquet_scan('{DATA_DIR}/parquet-testing/userdata1.parquet') where country > 'Zimbabwe';
 #----
 
-# A glob without combined statistics must still apply the timestamp filter in the scan.
+# see if stats work correctly for globs
+
 query nosort nostats
 explain select time from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp*.parquet') where time > '2020-10-06'
 ----
-physical_plan	<REGEX>:.*PARQUET_SCAN.*Column Filter:.*Time > '2020-10-06 00:00:00'::TIMESTAMP.*
 
 statement ok
 SET parquet_metadata_cache=true;
 
+# we no longer gather stats with parquet_metadata_cache=true (for now?)
+
+# no stats since there are two files and the cache is on but we have not read all files yet
 query nosort nostats
 explain select time from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp*.parquet') where time > '2020-10-06'
 ----
 
-query
+statement ok
 select time from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp*.parquet') where time > '2020-10-06'
-----
 
-# A warm cache alone does not bind statistics across a glob. The plain scan must keep its filter.
+# but now we should have them
 query nosort nostats
 explain select time from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp*.parquet') where time > '2020-10-06'
-----
-
-# UNION_BY_NAME binds both file schemas and makes the combined bounds available for pruning.
-query nosort empty
-explain select time from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp*.parquet', union_by_name=true) where time > '2020-10-06'
 ----

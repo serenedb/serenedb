@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test batch insert with small batches
@@ -17,13 +14,12 @@ COPY (FROM range(10000000)) TO '${__TEST_DIR__}/many_small_batches.parquet' (row
 statement ok
 CREATE TABLE test AS FROM '${__TEST_DIR__}/many_small_batches.parquet' t(i) WHERE (i // 6144) % 3 = 0;
 
-# Each full group of three contributes 6,144 values. Check the last partial group too.
 query
 SELECT count(*), sum(i), min(i), max(i) FROM test
 ----
+count	sum	min	max
 3336192	16674766359552	0	9996287
 
-# A parallel table scan can return filtered row groups out of input order.
 mode skip https://github.com/serenedb/serenedb/issues/2105
 
 query rowsort

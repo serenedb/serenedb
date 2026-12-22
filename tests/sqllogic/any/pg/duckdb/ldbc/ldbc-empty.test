@@ -197,6 +197,8 @@ SELECT messageYear, isComment, lengthCategory
 ;
 
 # Q2. Top tags for country, age, gender, time
+# FIXME: date_part from interval
+
 statement ok
 SELECT co.pl_name AS "country.name"
      , extract(MONTH FROM p.m_creationdate) as messageMonth
@@ -512,8 +514,8 @@ SELECT p.personid AS "person.id"
  LIMIT 100
 ;
 
+# not supported: several array/string array stuff
 #  Q11. Unrelated replies
-# Both blacklist strategies need the same array literal outside psql.
 statement ok
 WITH replies_w_tags AS (
     SELECT p.p_personid AS creatorid
@@ -625,6 +627,7 @@ HAVING count(*) > 400
 ;
 
 # Q13. Popular Tags per month in a country
+# unsupported: ARRAY syntax
 statement ok
 WITH detail AS (
 SELECT extract(YEAR FROM m.m_creationdate) as year
@@ -744,12 +747,11 @@ SELECT personid AS "person.id"
  LIMIT 100
 ;
 
-# Q16. Experts in social circle
-# The two person IDs give the path a concrete row type on both engines.
 statement ok
 CREATE TYPE ldbc_edge AS (p1 bigint, p2 bigint);
 
-# Supply a concrete starting person in place of the psql variable.
+# Q16. Experts in social circle
+# FIXME: array syntax, ROW syntax
 statement ok
 WITH RECURSIVE friends(startPerson, path, friend) AS (
     SELECT p_personid, ARRAY[]::ldbc_edge[], p_personid

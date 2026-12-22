@@ -11,7 +11,6 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
-# Create the local view in this database so both paths must expose the original range and its column name.
 statement ok
 CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', sink_schema='${__DATABASE__}');
 
@@ -24,7 +23,7 @@ USE s;
 loop i 0 2
 
 query
-SELECT * FROM daterange;
+SELECT * from daterange;
 ----
 room	during
 1108	["2010-01-01 14:30:00","2010-01-01 15:30:00")

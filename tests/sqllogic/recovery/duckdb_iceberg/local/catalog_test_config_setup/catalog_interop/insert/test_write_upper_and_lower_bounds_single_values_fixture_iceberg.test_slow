@@ -1,20 +1,16 @@
-# The Spark setup needs the local Iceberg REST catalog and MinIO.
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 system ok
-python3 fixtures/iceberg/spark.py $__DATABASE__ spark_written_upper_lower_bounds_single_value
-
-statement ok retry 20 backoff 250ms
-${ICEBERG_BOOTSTRAP}
+python3 fixtures/iceberg/spark.py default_$__DATABASE__ spark_written_upper_lower_bounds_single_value
 
 statement ok
-CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
 
 statement ok
-CREATE SCHEMA IF NOT EXISTS my_datalake.${__DATABASE__};
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
 
 statement ok
 set enable_logging=true
@@ -26,10 +22,10 @@ statement ok
 SET TimeZone = 'UTC';
 
 statement ok
-drop table if exists my_datalake.${__DATABASE__}.duckdb_written_upper_lower_bounds_single_value;
+drop table if exists my_datalake.default_${__DATABASE__}.duckdb_written_upper_lower_bounds_single_value;
 
 statement ok
-create table my_datalake.${__DATABASE__}.duckdb_written_upper_lower_bounds_single_value (
+create table my_datalake.default_${__DATABASE__}.duckdb_written_upper_lower_bounds_single_value (
 int_type int,
 long_type long,
 varchar_type varchar,
@@ -44,8 +40,8 @@ binary_type BINARY
 
 # Insert 1000 rows with constant values for each column
 statement ok
-insert into my_datalake.${__DATABASE__}.duckdb_written_upper_lower_bounds_single_value
-select
+insert into my_datalake.default_${__DATABASE__}.duckdb_written_upper_lower_bounds_single_value
+select 
     42,
     9223372036854775807,
     'constant_string',
@@ -63,10 +59,10 @@ statement ok
 begin
 
 statement ok
-set variable manifest_path_duckdb = (select manifest_path from iceberg_metadata('my_datalake.${__DATABASE__}.duckdb_written_upper_lower_bounds_single_value') order by manifest_sequence_number desc limit 1);
+set variable manifest_path_duckdb = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.duckdb_written_upper_lower_bounds_single_value') order by manifest_sequence_number desc limit 1);
 
 statement ok
-set variable manifest_path_spark = (select manifest_path from iceberg_metadata('my_datalake.${__DATABASE__}.spark_written_upper_lower_bounds_single_value') order by manifest_sequence_number desc limit 1);
+set variable manifest_path_spark = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds_single_value') order by manifest_sequence_number desc limit 1);
 
 # field ids 1-10 refer to all column types
 query nosort duckdb_vals
@@ -80,18 +76,19 @@ from (select unnest(map_keys(lower_bounds)) lower_keys, unnest(map_values(lower_
 # Verify that lower_bounds = upper_bounds for single value columns
 query
 select count(*) from (
-    select lower_keys, lower_vals, upper_vals
+    select lower_keys, lower_vals, upper_vals 
     from (
-        select
-            unnest(map_keys(lower_bounds)) lower_keys,
-            unnest(map_values(lower_bounds)) lower_vals,
-            unnest(map_keys(upper_bounds)) upper_keys,
-            unnest(map_values(upper_bounds)) upper_vals
+        select 
+            unnest(map_keys(lower_bounds)) lower_keys, 
+            unnest(map_values(lower_bounds)) lower_vals, 
+            unnest(map_keys(upper_bounds)) upper_keys, 
+            unnest(map_values(upper_bounds)) upper_vals 
         from (select unnest(data_file) from read_avro(getvariable('manifest_path_duckdb')))
-    )
+    ) 
     where lower_keys in (1, 2, 3, 5, 6, 7, 8, 9, 10) and lower_vals != upper_vals
 );
 ----
+count
 0
 
 # check null counts - should be 0 for all columns
@@ -110,6 +107,7 @@ select count(*) from (
     from (select unnest(data_file) from read_avro(getvariable('manifest_path_duckdb')))
 ) where null_count != 0;
 ----
+count
 0
 
 statement ok

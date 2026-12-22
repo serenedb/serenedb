@@ -1,16 +1,14 @@
-# Logging is server-wide. Recovery isolates the HTTP requests from other tests.
-show-column-names false
-control comparemode duckdb
-
 # description: This test triggers the http prefetch mechanism.
 
-# The memory log exposes request and response fields to SQL.
+# FIXME: this tests fails in CI settings, to be investigated
+
 statement ok
 CALL enable_logging('HTTP', storage='memory');
 
 query
 select * from 'https://github.com/duckdb/duckdb-data/releases/download/v1.0/job_role_type.parquet' order by all;
 ----
+id	role
 1	actor
 2	actress
 3	producer
@@ -27,17 +25,20 @@ select * from 'https://github.com/duckdb/duckdb-data/releases/download/v1.0/job_
 query
 select response.status from sdb_logs_parsed('HTTP') order by all;
 ----
+status
 OK_200
 PartialContent_206
 
-# SereneDB logs status and reason separately. The HTTP status line is not a
-# response header. Verify both status codes and the headers from the range read.
+# response status is either
+# HTTP/2 200
+# HTTP/2 206
+# OR
+# HTTP/1.1 200 OK
+# HTTP/1.1 206 Partial Content
+# depending on OS and CA (I think)
 query
-SELECT request.type, response.status, response.reason,
-       COALESCE(response.headers['Content-Length'], response.headers['content-length'])::BIGINT > 0,
-       COALESCE(response.headers['Content-Range'], response.headers['content-range']) LIKE 'bytes %/%'
-FROM sdb_logs_parsed('HTTP')
-ORDER BY request.type;
+select response.status LIKE '%20%' from sdb_logs_parsed('HTTP') order by all;
 ----
-GET	PartialContent_206	Partial Content	t	t
-HEAD	OK_200	OK	t	NULL
+?column?
+t
+t

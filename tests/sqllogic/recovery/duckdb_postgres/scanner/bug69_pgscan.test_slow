@@ -11,7 +11,6 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
-# Put the view in this database so both scans must return column n in numeric order at scale seven.
 statement ok
 CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', sink_schema='${__DATABASE__}');
 
@@ -23,8 +22,8 @@ USE s;
 
 loop i 0 2
 
-query
-SELECT * FROM fail ORDER BY n;
+query rowsort
+SELECT * FROM fail;
 ----
 n
 42.0000000

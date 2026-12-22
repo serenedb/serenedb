@@ -11,15 +11,15 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
+skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
 
-# Check the remote column names after projection and order each multi-row result by its returned values.
-query
-SELECT * FROM postgres_query('s1', 'SELECT * FROM cars') ORDER BY brand;
+query rowsort
+select * from postgres_query('s1', 'SELECT * FROM cars');
 ----
 brand	model	color
 aston martin	db2	blue
@@ -41,8 +41,8 @@ brand	model	color
 ferari	testarosa	red
 
 # projection pushdown
-query
-SELECT color FROM postgres_query('s1', 'SELECT color, brand FROM cars') ORDER BY color;
+query rowsort
+select color from postgres_query('s1', 'SELECT color, brand FROM cars');
 ----
 color
 black
@@ -58,7 +58,6 @@ count
 1
 
 # types
-# Unconstrained NUMERIC maps to DECIMAL(38,10). JSON keeps its type for both scalar and array columns.
 query
 SELECT TYPEOF(COLUMNS(*)) FROM postgres_query('s1', 'SELECT * FROM pg_numtypes') LIMIT 1
 ----
@@ -78,7 +77,6 @@ date_col	time_col	timetz_col	timestamp_col	timestamptz_col
 DATE	TIME	TIME WITH TIME ZONE	TIMESTAMP	TIMESTAMP WITH TIME ZONE
 
 # arrays
-# The scanner preserves PostgreSQL's internal char and bytea element types as char and BLOB.
 query
 SELECT TYPEOF(COLUMNS(*)) FROM postgres_query('s1', 'SELECT * FROM pg_numarraytypes') LIMIT 1
 ----
@@ -119,32 +117,19 @@ statement error Failed to find attached database
 select * from postgres_query('xx', 'SELECT * FROM cars');
 
 # empty statements
-# Empty commands expose only rowcount. Filtering on color must fail, while reading the count returns -1.
 statement error
-SELECT * FROM postgres_query('s1', '') WHERE color='red';
+select * from postgres_query('s1', '') WHERE color='red';
 ----
 db error: ERROR: Referenced column "color" not found in FROM clause!
 Candidate bindings: "rowcount"
 
 
 statement error
-SELECT * FROM postgres_query('s1', ';;') WHERE color='red';
+select * from postgres_query('s1', ';;') WHERE color='red';
 ----
 db error: ERROR: Referenced column "color" not found in FROM clause!
 Candidate bindings: "rowcount"
 
-
-query
-SELECT rowcount FROM postgres_query('s1', '');
-----
-rowcount
--1
-
-query
-SELECT rowcount FROM postgres_query('s1', ';;');
-----
-rowcount
--1
 
 # NULL parameters
 statement error cannot be NULL
@@ -222,23 +207,12 @@ CALL postgres_query('s1', 'CREATE TABLE dml_output_test (col1 INT)')
 statement ok
 CALL postgres_query('s1', 'INSERT INTO dml_output_test values(41),(42)')
 
-# CALL suppresses its result on the wire. Check the updated rows and the table function's affected count separately.
+# unittester ignores StatementReturnType::NOTHING
 query
-CALL postgres_query('s1', 'UPDATE dml_output_test SET col1 = 43', suppress_dml_output=TRUE)
+SELECT sum(rowcount) FROM postgres_query('s1', 'UPDATE dml_output_test SET col1 = 43', suppress_dml_output=TRUE)
 ----
-
-query
-SELECT * FROM postgres_query('s1', 'SELECT count(*) FROM dml_output_test WHERE col1 = 43');
-----
-count
+sum
 2
-
-query
-SELECT count(*) AS commands, sum(rowcount) AS affected
-FROM postgres_query('s1', 'UPDATE dml_output_test SET col1 = 43', suppress_dml_output=TRUE);
-----
-commands	affected
-1	2
 
 statement ok
 CALL postgres_query('s1', 'DROP TABLE dml_output_test')

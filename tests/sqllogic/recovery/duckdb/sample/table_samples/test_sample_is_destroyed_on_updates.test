@@ -1,88 +1,100 @@
-show-column-names false
-control comparemode duckdb
 control substitution on
 
-# A live reservoir replaces the removed optimizer sample. After a mutation its rows and
-# column types must reflect the current table, even when a previous sample was taken.
+# description: Test sampling of larger relations
+
+# required when testing table samples. See basic_sample_test.test
 statement ok
 CREATE TABLE integers_1 AS SELECT range a, range + 1 b FROM range(102400);
 
+# no sample collected yet. There are only 5
 query
 SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
+count
 1024
 
 statement ok
-DELETE FROM integers_1 WHERE a = 3;
+delete from integers_1 where a = 3;
 
-# Request the full population to catch a stale copy of the deleted row.
 query
 SELECT count(*), count(*) FILTER (WHERE a = 3)
 FROM integers_1 USING SAMPLE reservoir(102400 ROWS) REPEATABLE (42);
 ----
+count	count
 102399	0
 
 statement ok
-CREATE OR REPLACE TABLE integers_1 AS SELECT range a, range + 1 b FROM range(102400);
+create or replace table integers_1 as select range a, range+1 b  from range(102400);
 
 query
 SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
+count
 1024
 
 statement ok
-UPDATE integers_1 SET a = 5 WHERE a = 1;
+update integers_1 set a = 5 where a = 1;
 
 query
 SELECT count(*), count(*) FILTER (WHERE a = 1), count(*) FILTER (WHERE a = 5 AND b = 2)
 FROM integers_1 USING SAMPLE reservoir(102400 ROWS) REPEATABLE (42);
 ----
+count	count	count
 102400	0	1
 
+# test adding columns destroys the sample.
 statement ok
-CREATE OR REPLACE TABLE integers_1 AS SELECT range a, range + 1 b FROM range(204800);
+create or replace table integers_1 as select range a, range+1 b  from range(204800);
 
 query
 SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
+count
 2048
 
 statement ok
-ALTER TABLE integers_1 ADD COLUMN c DOUBLE;
+Alter table integers_1 add column c DOUBLE;
 
 query
 SELECT count(*), count(c), min(typeof(c))
 FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
+count	count	min
 2048	0	DOUBLE
 
+# test altering types destroys the sample
 statement ok
-CREATE OR REPLACE TABLE integers_1 AS SELECT range a, range + 1 b FROM range(102400);
+create or replace table integers_1 as select range a, range+1 b  from range(102400);
 
+# don't have enough smaples yet.
 query
 SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
+count
 1024
 
 statement ok
-ALTER TABLE integers_1 ALTER b TYPE VARCHAR;
+Alter table integers_1 alter b TYPE VARCHAR
 
 query
 SELECT count(*), min(typeof(b)), count(*) FILTER (WHERE b = (a + 1)::VARCHAR)
 FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
+count	min	count
 1024	VARCHAR	1024
 
+# test dropping a columns
 statement ok
-CREATE OR REPLACE TABLE integers_1 AS SELECT range a, range + 1 b FROM range(102400);
+create or replace table integers_1 as select range a, range+1 b  from range(102400);
 
 query
 SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
+count
 1024
 
 statement ok
-ALTER TABLE integers_1 DROP b;
+Alter table integers_1 drop b;
 
 statement error
 SELECT b FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
@@ -95,18 +107,21 @@ query
 SELECT count(*), min(a) >= 0, max(a) < 102400
 FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
-1024	true	true
+count	?column?	?column?
+1024	t	t
 
+# test sample is destroyed after a restart
 statement ok
-CREATE OR REPLACE TABLE integers_1 AS SELECT range a, range + 1 b FROM range(500);
+create or replace table integers_1 as select range a, range+1 b  from range(500);
 
 query
 SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
+count
 5
 
 statement ok
-ALTER TABLE integers_1 DROP b;
+Alter table integers_1 drop b;
 
 statement error
 SELECT b FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
@@ -118,6 +133,7 @@ Candidate bindings: "a"
 query
 SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
+count
 5
 
 statement ok
@@ -130,11 +146,11 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
-INSERT INTO integers_1 SELECT range a FROM range(500);
+insert into integers_1 select range a from range(500);
 
-# The live sample now covers both batches under the one-column schema.
 query
 SELECT count(*), min(a) >= 0, max(a) < 500
 FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
-10	true	true
+count	?column?	?column?
+10	t	t

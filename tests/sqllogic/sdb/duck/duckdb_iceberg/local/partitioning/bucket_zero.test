@@ -1,7 +1,6 @@
 control substitution on
 
-# PostgreSQL rejects the function name. SereneDB must reject the zero bucket count before pruning.
 statement error
-select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_bucket_zero', allow_moved_paths=true) WHERE partition_col = 42;
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_bucket_zero') WHERE partition_col = 42;
 ----
 db error: ERROR: Invalid partition transform 'bucket[0]': its parameter must be a positive integer

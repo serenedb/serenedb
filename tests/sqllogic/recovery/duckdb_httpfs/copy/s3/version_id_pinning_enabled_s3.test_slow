@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test S3 version ID pinning when it's enabled
@@ -27,6 +24,7 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
 # enable s3 version id pinning
 # Header names arrive in whatever case the server sends them (MinIO: x-amz-version-id, SeaweedFS: X-Amz-Version-Id).
 statement ok
@@ -39,27 +37,28 @@ set s3_version_id_pinning=true;
 statement ok
 CREATE TABLE T1 AS SELECT i FROM range(100) tbl(i);
 
-# Keep the Parquet schema identical across versions so only the values distinguish them.
 statement ok
-CREATE TABLE T2 AS SELECT i*i AS i FROM range(200) tbl(i);
+CREATE TABLE T2 AS SELECT i*i FROM range(200) tbl(i);
 
 # Write T1 to S3 (bucket must have versioning enabled)
 statement ok
 COPY T1 TO 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet';
 
-# The version checks need response headers from the in-memory HTTP log.
 statement ok
 CALL enable_logging('HTTP', storage='memory');
 
 # Read the file. This performs a HEAD request that captures version_id V1
+# and stores it in the global metadata cache.
 query
 SELECT COUNT(*) FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet';
 ----
+count
 100
 
-query
-SELECT request.type FROM sdb_logs_parsed('HTTP') WHERE http_header(response.headers, 'x-amz-version-id') IS NOT NULL ORDER BY 1;
+query rowsort
+SELECT request.type FROM sdb_logs_parsed('HTTP') WHERE http_header(response.headers, 'x-amz-version-id') IS NOT NULL
 ----
+type
 GET
 HEAD
 
@@ -69,38 +68,40 @@ HEAD
 statement ok
 COPY T2 TO 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet';
 
-# The overwrite invalidates the old pin. Order numerically before LIMIT so 16 follows 9.
-query
-SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet' ORDER BY 1 LIMIT 5;
+# Read the file again. The global cache now has been cleaned by write provides the V2 version_id
+query rowsort
+SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet' LIMIT 5;
 ----
+?column?
 0
 1
+16
 4
 9
-16
 
-# Two GETs could both read the stale version. Each overwrite must supply a distinct version ID.
-query
-SELECT request.type, count(*), count(DISTINCT http_header(response.headers, 'x-amz-version-id'))
-FROM sdb_logs_parsed('HTTP')
-WHERE request.url ILIKE '%versionId=%'
-GROUP BY 1 ORDER BY 1;
+query rowsort
+SELECT request.type FROM (FROM sdb_logs_parsed('HTTP') WHERE request.url ILIKE '%versionId=%');
 ----
-GET	2	2
+type
+GET
+GET
 
-# The external file cache can serve the same squares again without another GET.
-query
-SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet' ORDER BY 1 LIMIT 5;
+# Read the file again. The global cache provides the V1 version_id,
+# so the GET request includes ?versionId=V1 and returns the original T1 data.
+query rowsort
+SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet' LIMIT 5;
 ----
+?column?
 0
 1
+16
 4
 9
-16
 
-query
-SELECT request.type FROM sdb_logs_parsed('HTTP') WHERE http_header(response.headers, 'x-amz-version-id') IS NOT NULL ORDER BY 1;
+query rowsort
+SELECT request.type FROM (FROM sdb_logs_parsed('HTTP') WHERE http_header(response.headers, 'x-amz-version-id') IS NOT NULL);
 ----
+type
 GET
 GET
 HEAD
@@ -109,30 +110,30 @@ HEAD
 HEAD
 PUT
 
-query
-SELECT request.type, count(*), count(DISTINCT http_header(response.headers, 'x-amz-version-id'))
-FROM sdb_logs_parsed('HTTP')
-WHERE request.url ILIKE '%versionId=%'
-GROUP BY 1 ORDER BY 1;
+query rowsort
+SELECT request.type FROM (FROM sdb_logs_parsed('HTTP') WHERE request.url ILIKE '%versionId=%');
 ----
-GET	2	2
+type
+GET
+GET
 
 statement ok
 COPY T1 TO 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet';
 
-query
-SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet' ORDER BY 1 LIMIT 5;
+query rowsort
+SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet' LIMIT 5;
 ----
+i
 0
 1
 2
 3
 4
 
-query
-SELECT request.type, count(*), count(DISTINCT http_header(response.headers, 'x-amz-version-id'))
-FROM sdb_logs_parsed('HTTP')
-WHERE request.url ILIKE '%versionId=%'
-GROUP BY 1 ORDER BY 1;
+query rowsort
+SELECT request.type FROM (FROM sdb_logs_parsed('HTTP') WHERE request.url ILIKE '%versionId=%');
 ----
-GET	3	3
+type
+GET
+GET
+GET

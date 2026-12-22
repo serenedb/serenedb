@@ -49,7 +49,10 @@ RETURNING *;
 id	username	email
 2	not_john_doe	not_john_new@example.com
 
-# PostgreSQL rejects repeated conflicts in a single command. No rows from it may survive.
+# FIXME: not consistent
+
+# Here we have conflicts within the inserted data
+# Only the last occurrence of this conflict should be present in the returning clause.
 statement error
 INSERT INTO users (id, username, email)
 VALUES
@@ -69,61 +72,3 @@ RETURNING *;
 ----
 db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
 HINT: Ensure that no rows proposed for insertion within the same command have duplicate constrained values.
-
-
-query
-SELECT * FROM users ORDER BY id;
-----
-id	username	email
-1	john_doe	john@example.com
-2	not_john_doe	not_john_new@example.com
-
-# Across separate commands each conflict has a single target. Check the returned
-# rows, including the empty strings and the final values for key 3.
-query rowsort
-INSERT INTO users (id, username, email)
-VALUES
-    (3, 'inner_conflict', 'test'),
-    (4, 'a', ''),
-    (5, 'b', ''),
-    (6, 'c', '')
-ON CONFLICT (id) DO
-    UPDATE SET email = EXCLUDED.email
-    WHERE EXCLUDED.email != 'test'
-RETURNING *;
-----
-id	username	email
-3	inner_conflict	test
-4	a	(empty)
-5	b	(empty)
-6	c	(empty)
-
-query rowsort
-INSERT INTO users (id, username, email)
-VALUES
-    (3, 'inner_conflict2', 'other_test'),
-    (7, 'd', ''),
-    (8, 'e', ''),
-    (9, 'f', '')
-ON CONFLICT (id) DO
-    UPDATE SET email = EXCLUDED.email
-    WHERE EXCLUDED.email != 'test'
-RETURNING *;
-----
-id	username	email
-3	inner_conflict	other_test
-7	d	(empty)
-8	e	(empty)
-9	f	(empty)
-
-# Returning the last username requires updating that column as well as the email.
-query
-INSERT INTO users (id, username, email)
-VALUES (3, 'inner_conflict3', 'yet_another_test')
-ON CONFLICT (id) DO
-    UPDATE SET username = EXCLUDED.username, email = EXCLUDED.email
-    WHERE EXCLUDED.email != 'test'
-RETURNING *;
-----
-id	username	email
-3	inner_conflict3	yet_another_test

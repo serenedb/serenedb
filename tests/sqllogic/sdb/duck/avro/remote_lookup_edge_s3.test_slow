@@ -1,10 +1,5 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
-# description: a lookup over HTTP returns NULLs for null root records and skips them, reads a block that starts at the end of its window or of the file, reuses the buffer of an earlier block, and reports corrupt data that the scan before it did not decode
-# The _s3 fixture serves the original Avro bytes over HTTP so corrupt blocks stay at the same offsets.
 
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
@@ -13,16 +8,12 @@ statement ok
 SET s3_use_ssl = false;
 
 statement ok
-SET s3_url_style = 'path';
-
-statement ok
-SET s3_region = 'eu-west-1';
-
-statement ok
 SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
 
 statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+# description: a lookup over HTTP returns NULLs for null root records and skips them, reads a block that starts at the end of its window or of the file, reuses the buffer of an earlier block, and reports corrupt data that the scan before it did not decode
 
 skipif postgres
 statement ok
@@ -51,11 +42,13 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN SELECT a FROM read_avro('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/lookup_edge_root_union.avro') ORDER BY file_row_number LIMIT 4
 ----
+explain_key	explain_value
 physical_plan	<REGEX>:.*LOOKUP_JOIN.*
 
 query
 SELECT a FROM read_avro('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/lookup_edge_root_union.avro') ORDER BY file_row_number LIMIT 4
 ----
+a
 NULL
 1
 NULL
@@ -64,6 +57,7 @@ NULL
 query
 SELECT b FROM read_avro('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/lookup_edge_root_union.avro') ORDER BY file_row_number DESC LIMIT 1
 ----
+b
 z
 
 statement ok
@@ -72,6 +66,7 @@ COPY (SELECT content FROM read_blob('${TEST_RESOURCES}/duckdb/data/avro/reader/l
 query
 SELECT id FROM read_avro('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/lookup_edge_tail.avro') ORDER BY file_row_number DESC LIMIT 2
 ----
+id
 5
 4
 
@@ -92,6 +87,7 @@ COPY (
 query
 SELECT id, octet_length(b) FROM read_avro('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/lookup_edge_window.avro') ORDER BY file_row_number DESC LIMIT 2
 ----
+id	octet_length
 1	1
 0	65506
 
@@ -104,11 +100,13 @@ COPY (SELECT i AS id, CASE WHEN i = 0 THEN repeat('x', 300000)::BLOB END AS pad,
 query
 EXPLAIN SELECT id, v FROM read_avro('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/lookup_edge_reuse.avro') ORDER BY id LIMIT 3000
 ----
+explain_key	explain_value
 physical_plan	<REGEX>:.*LOOKUP_JOIN.*
 
 query
 SELECT count(*), sum(v) FROM (SELECT id, v FROM read_avro('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/lookup_edge_reuse.avro') ORDER BY id LIMIT 3000)
 ----
+count	sum
 3000	8997000
 
 statement ok
@@ -117,6 +115,7 @@ COPY (SELECT content FROM read_blob('${TEST_RESOURCES}/duckdb/data/avro/reader/c
 query
 SELECT count(*) FROM read_avro('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/lookup_edge_corrupt_deflate.avro')
 ----
+count
 10
 
 statement error

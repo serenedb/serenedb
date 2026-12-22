@@ -1,10 +1,6 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
-# This recovery test runs only on SereneDB. The deletion vectors and data files moved together.
-
+skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -18,41 +14,48 @@ statement ok
 create view my_datalake.default.deletion_vectors as select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/deletion_vectors', allow_moved_paths=true);
 
 statement ok
-CALL enable_logging('Iceberg', storage='memory');
+CALL enable_logging('Iceberg');
 
 query
 select count(*) from my_datalake.default.deletion_vectors
 ----
+count
 50000
 
 query
 select count(*) from my_datalake.default.deletion_vectors where col > 25_000
 ----
+count
 37500
 
 query
 select count(*) from my_datalake.default.deletion_vectors where col > 50_000
 ----
+count
 25000
 
 query
 select count(*) from my_datalake.default.deletion_vectors where col > 75_000
 ----
+count
 12500
 
 query
 select count(*) from my_datalake.default.deletion_vectors where col > 25_000 and col < 75_000
 ----
+count
 25000
 
 query
 select count(*) from my_datalake.default.deletion_vectors where col < 25_000
 ----
+count
 12500
 
 query rowsort
 select * from my_datalake.default.deletion_vectors where col > 25_000 limit 10;
 ----
+col
 25001
 25003
 25005

@@ -1,8 +1,18 @@
+query
+select distinct i::varchar::bignum = i::bignum AS result from range(0, 2147483646, 1009) t(i);
+----
+result
+t
+
+mode skip the full integer range is only meant for a local run on a release build
+
 # description: Test INT Varchar produces same blobs
 
-# DuckDB and SereneDB support BIGNUM. Both return t for a true wire boolean.
+# We skip this test since it tests a full integer range, only meant for local - release execution
+
 query
-select distinct i::varchar::bignum = i::bignum AS same_value from range(0, 2147483646) t(i);
+select distinct i::varchar::bignum = i::bignum from range(0, 2147483646) t(i);
 ----
-same_value
-t
+true
+
+mode unskip

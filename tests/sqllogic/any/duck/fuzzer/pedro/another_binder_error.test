@@ -1,4 +1,3 @@
-# DuckDB and SereneDB allow references to earlier SELECT aliases.
 # description: Issue #4978 (issue 48): Another Binder Issue
 
 statement error Correlated columns not supported in LIMIT/OFFSET
@@ -13,11 +12,9 @@ SELECT 1 c0, (SELECT 0 OFFSET c0 - 1) AS val;
 c0	val
 1	0
 
-# The binder names the subquery alias before attempting to copy its expression.
 statement error Alias "c0" referenced in a SELECT clause - but the expression has a subquery\. This is not yet supported\.
 SELECT (SELECT avg(0)) c0, (SELECT 0 OFFSET c0 + 1);
 
-# The wire format prints zero without a decimal point.
 query
 select avg(0) AS c0, (SELECT c0) AS val;
 ----

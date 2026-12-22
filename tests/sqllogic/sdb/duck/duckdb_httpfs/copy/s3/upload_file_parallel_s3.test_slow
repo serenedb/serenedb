@@ -1,9 +1,8 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Copy large parquet files from and to S3 in parallel.
+
+# Require that these environment variables are also set
 
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
@@ -27,6 +26,7 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
 statement ok
 CALL DBGEN(sf=1)
 
@@ -49,23 +49,17 @@ WHERE
     AND 0.07
     AND l_quantity < 24;
 ----
+revenue
 123141078.2283
 
 # We do this in parallel to also test synchronization of s3fs between 2 connections
-# Each worker in both loops opens its own session and needs its own MinIO credentials and URL settings.
 concurrentloop threadid 0 2
 
 statement ok
-SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+SET s3_endpoint='${MINIO_HOST}:${MINIO_PORT}';
 
 statement ok
-SET s3_use_ssl = false;
-
-statement ok
-SET s3_url_style = 'path';
-
-statement ok
-SET s3_region = 'eu-west-1';
+SET s3_use_ssl=false;
 
 statement ok
 SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
@@ -89,6 +83,7 @@ WHERE
     AND 0.07
     AND l_quantity < 24;
 ----
+revenue
 123141078.2283
 
 endloop
@@ -108,28 +103,26 @@ WHERE
     AND 0.07
     AND l_quantity < 24;
 ----
+revenue
 1193053.2253
 
 # Upload and query 100 tiny files in parallel
 concurrentloop threadid 0 100
 
 statement ok
-SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+SET s3_secret_access_key='${MINIO_SECRET_KEY}';
 
 statement ok
-SET s3_use_ssl = false;
+SET s3_access_key_id='${MINIO_ACCESS_KEY}';
 
 statement ok
-SET s3_url_style = 'path';
+SET s3_region='eu-west-1';
 
 statement ok
-SET s3_region = 'eu-west-1';
+SET s3_endpoint='${MINIO_HOST}:${MINIO_PORT}';
 
 statement ok
-SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
-
-statement ok
-SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+SET s3_use_ssl=false;
 
 # Parquet file
 statement ok
@@ -147,6 +140,7 @@ WHERE
     AND 0.07
     AND l_quantity < 24;
 ----
+revenue
 1193053.2253
 
 endloop

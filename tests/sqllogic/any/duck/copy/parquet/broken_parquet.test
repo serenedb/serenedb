@@ -1,4 +1,3 @@
-# These failures must come from the Parquet reader. PostgreSQL rejects the function itself.
 control substitution on
 
 # description: Read several broken parquet files
@@ -21,7 +20,6 @@ select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parque
 statement error Footer length error in file
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/hugefooter.parquet')
 
-# The two Thrift readers report a malformed metadata structure differently.
 statement error
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/garbledfooter.parquet')
 ----

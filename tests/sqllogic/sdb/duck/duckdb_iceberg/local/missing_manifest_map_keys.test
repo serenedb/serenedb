@@ -1,8 +1,5 @@
 control substitution on
 
-# PostgreSQL has no Iceberg manifest reader. Check each missing key by field ID on SereneDB.
-# Resolve the imported table first so a missing file cannot satisfy the error checks.
-
 # Unmappable key in the manifest column_sizes map.
 
 statement error

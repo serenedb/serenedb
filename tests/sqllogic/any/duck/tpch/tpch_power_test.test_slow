@@ -1,20 +1,15 @@
-show-column-names false
-
 control substitution on
 
-# description: Test TPC-H power test
 
-# The SF100 database and refresh files below are local to the original author.
-# Generate all 99 distinct refresh sets at SF0.01 for the same eight connections.
 statement ok
 CALL dbgen(sf=0.01);
 
 query
-SELECT COUNT(*) FROM lineitem
+SELECT COUNT(*) AS count FROM lineitem
 ----
+count
 60175
 
-# TPC-H numbers orders in groups of eight every 32 keys. Pick an existing key from each group.
 loop i 1 100
 
 statement ok
@@ -32,7 +27,6 @@ endloop
 
 concurrentloop threadid 0 8
 
-# Thread 0 replaces one order and all its line items in each transaction.
 loop i 1 100
 
 onlyif threadid=0
@@ -61,7 +55,6 @@ COMMIT
 
 endloop
 
-# Each of the seven readers runs TPC-H queries 1 through 21.
 loop qnr 1 22
 
 skipif threadid=0
@@ -73,24 +66,31 @@ endloop
 endloop
 
 query
-SELECT count(*), count(*) FILTER (WHERE o_orderkey BETWEEN 1000001 AND 1000099)
+SELECT count(*) AS count, count(*) FILTER (WHERE o_orderkey BETWEEN 1000001 AND 1000099) AS count
 FROM orders;
 ----
+count	count
 15000	99
 
 query
-SELECT count(*), count(DISTINCT l_orderkey) FILTER (WHERE l_orderkey BETWEEN 1000001 AND 1000099)
+SELECT count(*) AS count, count(DISTINCT l_orderkey) FILTER (WHERE l_orderkey BETWEEN 1000001 AND 1000099) AS count
 FROM lineitem;
 ----
+count	count
 60175	99
 
 query
-SELECT count(*) FROM lineitem ANTI JOIN orders ON l_orderkey = o_orderkey;
+SELECT count(*) AS count FROM lineitem ANTI JOIN orders ON l_orderkey = o_orderkey;
 ----
+count
 0
 
-# The full SF100 run needs the external database and refresh sets at these paths.
-mode skip instable
+mode skip https://github.com/serenedb/serenedb/issues/4180
+
+# description: Test TPC-H power test
+
+# TPC-H power test
+
 statement ok
 ATTACH '/Users/myth/Programs/duckdb-tpch-power-test/gen/sf100/tpch.duckdb' AS tpch
 
@@ -144,3 +144,5 @@ PRAGMA tpch(${qnr})
 endloop
 
 endloop
+
+mode unskip

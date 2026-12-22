@@ -1,11 +1,8 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Merging a string update over a NULL base row read from DICT_FSST storage
 
-# Keep the five thousand values in one input list so rowids 0 and 2 select the NULLs after restart.
+# rows 0 and 2 are NULL
 # the rest are low-cardinality strings so DICT_FSST is used
 statement ok
 create table t as select case when i = 0 or i = 2 then NULL else 'value_' || (i % 50) end s from (select unnest(range(5000)) as i) t
@@ -40,6 +37,7 @@ COMMIT
 query
 select s from t where rowid < 3 order by rowid
 ----
+s
 merge_value
 seedseedseed
 NULL
@@ -47,4 +45,5 @@ NULL
 query
 select count(*), count(s) from t
 ----
+count	count
 5000	4999

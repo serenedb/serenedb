@@ -1,7 +1,4 @@
-show-column-names false
-
 # description: Test force_download when the incorrect S3 region is specified
-# The _internet suffix selects the live AWS test because MinIO cannot reproduce regional redirects.
 
 skipif postgres
 statement ok
@@ -25,9 +22,10 @@ SET force_download=true;
 
 # Full download path with wrong region exercises retrying after a failed cached-file download.
 query
-SELECT COUNT(*) > 0 FROM (
+SELECT COUNT(*) > 0 AS result FROM (
 	FROM read_parquet('s3://coiled-datasets/timeseries/20-years/parquet/part.0.parquet')
 	LIMIT 1
 );
 ----
+result
 t

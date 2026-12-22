@@ -1,11 +1,8 @@
-show-column-names false
-
 # description: Test concurrent writes during index creation
 
 statement ok
 CREATE TABLE integers AS SELECT range AS i FROM range (1_000_000)
 
-# Each autocommit insert fits in the inline buffer. Larger transactions are tracked in #2208.
 concurrentloop threadid 0 11
 
 onlyif threadid=0
@@ -23,11 +20,13 @@ endloop
 endloop
 
 query
-SELECT i, COUNT(*) FROM integers GROUP BY i ORDER BY i LIMIT 1 OFFSET 1
+SELECT i, COUNT(*) AS count FROM integers GROUP BY i ORDER BY i LIMIT 1 OFFSET 1
 ----
+i	count
 1	20001
 
 query
-SELECT COUNT(*) FROM integers WHERE i = 1
+SELECT COUNT(*) AS count FROM integers WHERE i = 1
 ----
+count
 20001

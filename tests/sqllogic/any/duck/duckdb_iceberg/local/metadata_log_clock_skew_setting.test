@@ -1,38 +1,40 @@
-show-column-names false
-
-# This setting is global. Explicit scope gives these checks an isolated server.
+# description: Metadata-log clock-skew allowance defaults, validation, and reset
 
 query
-select current_setting('iceberg_metadata_log_clock_skew_ms');
+select current_setting('iceberg_metadata_log_clock_skew_ms') AS current_setting;
 ----
+current_setting
 0
 
 statement ok
-set global iceberg_metadata_log_clock_skew_ms = 0;
+set iceberg_metadata_log_clock_skew_ms = 0;
 
 query
-select current_setting('iceberg_metadata_log_clock_skew_ms');
+select current_setting('iceberg_metadata_log_clock_skew_ms') AS current_setting;
 ----
+current_setting
 0
 
 statement error must be a non-negative number of milliseconds
-set global iceberg_metadata_log_clock_skew_ms = -1;
+set iceberg_metadata_log_clock_skew_ms = -1;
 
 statement error must be a non-negative number of milliseconds
-set global iceberg_metadata_log_clock_skew_ms = NULL;
+set iceberg_metadata_log_clock_skew_ms = NULL;
 
 statement ok
-set global iceberg_metadata_log_clock_skew_ms = 250;
+set iceberg_metadata_log_clock_skew_ms = 250;
 
 query
-select current_setting('iceberg_metadata_log_clock_skew_ms');
+select current_setting('iceberg_metadata_log_clock_skew_ms') AS current_setting;
 ----
+current_setting
 250
 
 statement ok
-reset global iceberg_metadata_log_clock_skew_ms;
+reset iceberg_metadata_log_clock_skew_ms;
 
 query
-select current_setting('iceberg_metadata_log_clock_skew_ms');
+select current_setting('iceberg_metadata_log_clock_skew_ms') AS current_setting;
 ----
+current_setting
 0

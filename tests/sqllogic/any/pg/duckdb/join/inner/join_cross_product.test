@@ -1,4 +1,3 @@
-# PostgreSQL needs the explicit LATERAL form. The implicit form runs in any/duck/join/inner/.
 # description: Test column binding in cross product of multiple joins
 
 statement ok
@@ -32,6 +31,7 @@ i	j	k	l
 1	1	2	2
 1	1	3	3
 
+# postgres syntax
 query rowsort
 select * from t1 join t2 on (i=j), lateral (select * from t3 join t4 on (i+k=j+l)) t(x);
 ----

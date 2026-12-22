@@ -1,20 +1,16 @@
-# The Spark setup needs the local Iceberg REST catalog and MinIO.
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 system ok
-python3 fixtures/iceberg/spark.py $__DATABASE__ row_lineage_test_upgraded_insert
-
-statement ok retry 20 backoff 250ms
-${ICEBERG_BOOTSTRAP}
+python3 fixtures/iceberg/spark.py default_$__DATABASE__ row_lineage_test_upgraded_insert
 
 statement ok
-CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
 
 statement ok
-CREATE SCHEMA IF NOT EXISTS my_datalake.${__DATABASE__};
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
 
 # description: test integration with iceberg catalog read
 
@@ -32,7 +28,7 @@ set variable snapshot${i} = (
 		'snapshot_id': snapshot_id,
 		'timestamp_ms': timestamp_ms
 	} from iceberg_snapshots(
-		'my_datalake.${__DATABASE__}.row_lineage_test_upgraded_insert'
+		'my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert'
 	) order by timestamp_ms
 	offset ${i} limit 1
 );
@@ -40,8 +36,9 @@ set variable snapshot${i} = (
 endloop
 
 query
-select _last_updated_sequence_number, _row_id, id, data from my_datalake.${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot0').snapshot_id) order by id;
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot0').snapshot_id) order by id;
 ----
+_last_updated_sequence_number	_row_id	id	data
 1	NULL	1	a
 1	NULL	2	b
 1	NULL	3	c
@@ -49,8 +46,9 @@ select _last_updated_sequence_number, _row_id, id, data from my_datalake.${__DAT
 1	NULL	5	e
 
 query
-select _last_updated_sequence_number, _row_id, id, data from my_datalake.${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot1').snapshot_id) order by id;
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot1').snapshot_id) order by id;
 ----
+_last_updated_sequence_number	_row_id	id	data
 1	NULL	1	a
 2	NULL	2	b_u1
 1	NULL	3	c
@@ -58,16 +56,18 @@ select _last_updated_sequence_number, _row_id, id, data from my_datalake.${__DAT
 1	NULL	5	e
 
 query
-select _last_updated_sequence_number, _row_id, id, data from my_datalake.${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot2').snapshot_id) order by id;
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot2').snapshot_id) order by id;
 ----
+_last_updated_sequence_number	_row_id	id	data
 1	NULL	1	a
 2	NULL	2	b_u1
 2	NULL	4	d_u1
 
 # Insert 2 new rows (because of various rewrites this starts with a much higher row_id)
 query
-select _last_updated_sequence_number, _row_id, id, data from my_datalake.${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot3').snapshot_id) order by id;
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot3').snapshot_id) order by id;
 ----
+_last_updated_sequence_number	_row_id	id	data
 1	NULL	1	a
 2	NULL	2	b_u1
 2	NULL	4	d_u1
@@ -76,8 +76,9 @@ select _last_updated_sequence_number, _row_id, id, data from my_datalake.${__DAT
 
 # UPDATE row_ids 0 and 11
 query
-select _last_updated_sequence_number, _row_id, id, data from my_datalake.${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot4').snapshot_id) order by id;
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot4').snapshot_id) order by id;
 ----
+_last_updated_sequence_number	_row_id	id	data
 5	NULL	1	replaced
 2	NULL	2	b_u1
 2	NULL	4	d_u1
@@ -86,8 +87,9 @@ select _last_updated_sequence_number, _row_id, id, data from my_datalake.${__DAT
 
 # DELETE row_id 12
 query
-select _last_updated_sequence_number, _row_id, id, data from my_datalake.${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot5').snapshot_id) order by id;
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot5').snapshot_id) order by id;
 ----
+_last_updated_sequence_number	_row_id	id	data
 5	NULL	1	replaced
 2	NULL	2	b_u1
 2	NULL	4	d_u1
@@ -95,8 +97,9 @@ select _last_updated_sequence_number, _row_id, id, data from my_datalake.${__DAT
 
 # INSERT row_id 16 (again, because of various rewrites this starts with a much higher row_id)
 query
-select _last_updated_sequence_number, _row_id, id, data from my_datalake.${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot6').snapshot_id) order by id;
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot6').snapshot_id) order by id;
 ----
+_last_updated_sequence_number	_row_id	id	data
 5	NULL	1	replaced
 2	NULL	2	b_u1
 2	NULL	4	d_u1
@@ -104,12 +107,14 @@ select _last_updated_sequence_number, _row_id, id, data from my_datalake.${__DAT
 7	NULL	7	g_new
 
 query
-select id, data from my_datalake.${__DATABASE__}.row_lineage_test_upgraded_insert where _row_id is NULL order by id;
+select id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert where _row_id is NULL order by id;
 ----
+id	data
 
 query
-select id, data from my_datalake.${__DATABASE__}.row_lineage_test_upgraded_insert where _row_id is NOT NULL order by id;
+select id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert where _row_id is NOT NULL order by id;
 ----
+id	data
 1	replaced
 2	replaced_again
 4	d_u1

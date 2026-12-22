@@ -1,6 +1,6 @@
 # description: Test LATERAL UNNEST
 
-# PostgreSQL needs typed, numbered parameters to resolve the arrays before execution.
+# FIXME: this causes an internal exception to be thrown
 statement ok
 PREPARE v1(int, int, int, int, int, int) AS SELECT l, (SELECT SUM(k) FROM UNNEST(l) t(k)) AS sum FROM (SELECT ARRAY [$1, $2, $3] UNION ALL SELECT ARRAY[$4, $5, $6] UNION ALL SELECT ARRAY[]::INT[]) t(l) ORDER BY sum NULLS LAST
 

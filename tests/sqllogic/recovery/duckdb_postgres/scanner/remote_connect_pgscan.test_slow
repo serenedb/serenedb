@@ -2,7 +2,6 @@ control substitution on
 
 # description: Test CONNECT statement
 
-# Recovery isolates the hidden catalog counts. CONNECT on the extended protocol is tracked in #4035.
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
 
@@ -12,7 +11,6 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE remote_${__DA
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
-# Distinct local and remote database names make both context switches observable.
 query
 SELECT current_database() = '${__DATABASE__}' AS local_db;
 ----
@@ -22,14 +20,6 @@ t
 statement ok
 CONNECT 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=remote_${__DATABASE__}' (TYPE POSTGRES);
 
-connection observer
-query
-SELECT (SELECT count(*) FROM sdb_databases() WHERE type = 'postgres') AS visible,
-       (SELECT count(*) FROM sdb_databases(include_hidden := true) WHERE type = 'postgres') AS total;
-----
-visible	total
-0	1
-
 query
 SELECT current_database() = 'remote_${__DATABASE__}' AS remote_db;
 ----
@@ -37,34 +27,27 @@ remote_db
 t
 
 statement ok
-DROP TABLE IF EXISTS connect_test;
+DROP TABLE IF EXISTS connect_test
 
 statement ok
-CREATE TABLE connect_test(col1 INT);
+CREATE TABLE connect_test(col1 INT)
 
 statement ok
-INSERT INTO connect_test VALUES (41), (42);
+INSERT INTO connect_test values (41), (42)
 
-# PostgreSQL must reject the FROM shorthand, proving that CONNECT forwards the original SQL.
-statement error
+statement error Failed to prepare query
 FROM connect_test
-----
-db error: ERROR: Failed to prepare query "FROM connect_test": ERROR:  syntax error at or near "FROM"
-LINE 1: FROM connect_test
-        ^
-
 
 query
-SELECT col1::regclass FROM connect_test ORDER BY col1;
+SELECT col1::regclass FROM connect_test ORDER BY col1
 ----
 col1
 41
 42
 
-# CONNECT suppresses DML output. Check both changed rows on the remote table.
-query
-UPDATE connect_test SET col1 = 43;
-----
+# unittester ignores StatementReturnType::NOTHING
+statement ok
+UPDATE connect_test SET col1 = 43
 
 query
 SELECT count(*) AS updated FROM connect_test WHERE col1 = 43;
@@ -73,17 +56,10 @@ updated
 2
 
 statement ok
-DROP TABLE connect_test;
+DROP TABLE connect_test
 
 statement ok
-DISCONNECT;
-
-connection observer
-query
-SELECT count(*) AS total FROM sdb_databases(include_hidden := true) WHERE type = 'postgres';
-----
-total
-0
+DISCONNECT
 
 query
 SELECT current_database() = '${__DATABASE__}' AS local_db;

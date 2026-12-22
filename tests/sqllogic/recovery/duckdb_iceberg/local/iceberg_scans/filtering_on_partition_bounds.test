@@ -1,9 +1,4 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
-
-# Resolve the relocated manifests locally so their paths match the partition pruning log.
 
 statement ok
 CREATE DATABASE my_datalake;
@@ -21,6 +16,7 @@ CALL enable_logging('Iceberg', storage='memory');
 query
 select count(*) from my_datalake.default.filtering_on_partition_bounds;
 ----
+count
 5000
 
 statement ok
@@ -29,6 +25,7 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default.filtering_on_partition_bounds where seq = 1
 ----
+count
 1000
 
 # Using the logs (which contains the manifest_path), join it against the iceberg metadata to sum the record_counts of the skipped data files
@@ -41,6 +38,7 @@ FROM (
 JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/filtering_on_partition_bounds', allow_moved_paths=true) meta
 ON logs.msg = meta.manifest_path;
 ----
+total_record_count
 4000
 
 statement ok
@@ -49,6 +47,7 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default.filtering_on_partition_bounds where seq > 1 and seq < 4;
 ----
+count
 2000
 
 query
@@ -60,6 +59,7 @@ FROM (
 JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/filtering_on_partition_bounds', allow_moved_paths=true) meta
 ON logs.msg = meta.manifest_path;
 ----
+total_record_count
 3000
 
 statement ok
@@ -68,6 +68,7 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default.filtering_on_partition_bounds where seq >= 2 and seq <= 3;
 ----
+count
 2000
 
 query
@@ -82,4 +83,5 @@ WITH result as (
 )
 select total_record_count from result;
 ----
+total_record_count
 3000

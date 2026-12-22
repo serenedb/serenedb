@@ -1,5 +1,8 @@
-# DuckDB and SereneDB support direct Parquet file scans.
 control substitution on
+
+
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 # description: Issue #2261: TPC-H Q6 fails on Parquet input
 
@@ -17,9 +20,7 @@ control substitution on
 # ref2.write.parquet("p2strings.parquet")
 # ref2.write.csv("p2strings.csv")
 
-# The fixture was shuffled before writing. Check its first ten stored strings in file order.
-statement ok
-SET SESSION preserve_insertion_order = true;
+# for now
 
 query
 SELECT id_string FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/p2strings.parquet' limit 10;

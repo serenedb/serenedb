@@ -1,9 +1,8 @@
-# GEOMETRY and POLYGON_2D have different wire formats. WKT makes the selected hole's
-# coordinates comparable while a missing hole still has to return NULL.
-
-show-column-names false
-
 control substitution on
+
+onlyif duckdb
+statement ok
+LOAD spatial
 
 foreach TYPE GEOMETRY POLYGON_2D
 
@@ -15,6 +14,7 @@ select st_astext(st_interiorringn(
     2
 ));
 ----
+st_astext
 LINESTRING (6 6, 8 6, 8 8, 6 8, 6 6)
 
 query
@@ -25,6 +25,7 @@ select st_interiorringn(
     3
 );
 ----
+st_interiorringn
 NULL
 
 query
@@ -33,6 +34,7 @@ select st_interiorringn(
     3
 );
 ----
+st_interiorringn
 NULL
 
 query
@@ -41,6 +43,7 @@ select st_interiorringn(
     0
 );
 ----
+st_interiorringn
 NULL
 
 endloop

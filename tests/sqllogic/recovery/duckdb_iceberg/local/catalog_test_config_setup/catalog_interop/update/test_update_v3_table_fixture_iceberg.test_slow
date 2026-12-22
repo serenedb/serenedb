@@ -1,28 +1,24 @@
-# The Spark setup needs the local Iceberg REST catalog and MinIO.
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 system ok
-python3 fixtures/iceberg/spark.py $__DATABASE__ pyspark_iceberg_table_v1 simple_v3_table
-
-statement ok retry 20 backoff 250ms
-${ICEBERG_BOOTSTRAP}
+python3 fixtures/iceberg/spark.py default_$__DATABASE__ pyspark_iceberg_table_v1 simple_v3_table
 
 statement ok
-CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
 
 statement ok
-CREATE SCHEMA IF NOT EXISTS my_datalake.${__DATABASE__};
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
 
 statement ok
 CALL enable_logging('Iceberg', storage='memory');
 
 statement ok
-update my_datalake.${__DATABASE__}.simple_v3_table set c_name = 'new_customer_key' where c_custkey %2 = 0;
+update my_datalake.default_${__DATABASE__}.simple_v3_table set c_name = 'new_customer_key' where c_custkey %2 = 0;
 
 statement error
-update my_datalake.${__DATABASE__}.pyspark_iceberg_table_v1 set l_suppkey_long = 100000 where l_suppkey_long%2 = 0;
+update my_datalake.default_${__DATABASE__}.pyspark_iceberg_table_v1 set l_suppkey_long = 100000 where l_suppkey_long%2 = 0;
 ----
 <REGEX>:.*V1.*

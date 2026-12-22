@@ -1,17 +1,13 @@
-# The REST request assertions need the local catalog URL.
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
-statement ok retry 20 backoff 250ms
-${ICEBERG_BOOTSTRAP}
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
 
 statement ok
-CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 statement ok
-CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+Create schema if not exists my_datalake.default_${__DATABASE__};
 
 # description: test integration with iceberg catalog read
 
@@ -68,12 +64,12 @@ select * from my_datalake.default_${__DATABASE__}.table_unpartitioned order by a
 statement ok
 select * from my_datalake.default_${__DATABASE__}.refresh_second order by all;
 
-# Strip only the exact REST endpoint and private namespace. An unexpected request still fails the table check.
 query
-SELECT replace(request.url, '${ICEBERG_REST_URL}/v1/namespaces/default_${__DATABASE__}/tables/', ''), response.reason FROM sdb_logs_parsed('HTTP') WHERE request.type='GET' AND (request.url).contains('/v1/') order by timestamp
+SELECT replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default'), response.reason FROM sdb_logs_parsed('HTTP') WHERE request.type='GET' AND (request.url).contains('/v1/') order by timestamp
 ----
-table_unpartitioned	OK
-refresh_second	OK
+replace	reason
+<REGEX>:.*v1/.*namespaces/default/tables/table_unpartitioned	OK
+<REGEX>:.*v1/.*namespaces/default/tables/refresh_second	OK
 
 statement ok
 CALL truncate_sdb_logs();
@@ -83,8 +79,9 @@ select * from my_datalake.default_${__DATABASE__}.refresh_second order by all;
 
 # No extra logs are created because all the metadata was already cached
 query
-SELECT replace(request.url, '${ICEBERG_REST_URL}/v1/namespaces/default_${__DATABASE__}/tables/', ''), response.reason FROM sdb_logs_parsed('HTTP') WHERE request.type='GET' AND (request.url).contains('/v1/') order by timestamp
+SELECT replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default'), response.reason FROM sdb_logs_parsed('HTTP') WHERE request.type='GET' AND (request.url).contains('/v1/') order by timestamp
 ----
+replace	reason
 
 statement ok
 commit
@@ -100,7 +97,8 @@ select * from my_datalake.default_${__DATABASE__}.refresh_second order by all;
 # The catalog is hit every time, to get a potential refresh of the state of the schemas/tables in it
 
 query
-SELECT replace(request.url, '${ICEBERG_REST_URL}/v1/namespaces/default_${__DATABASE__}/tables/', ''), response.reason FROM sdb_logs_parsed('HTTP') WHERE request.type='GET' AND (request.url).contains('/v1/') order by timestamp
+SELECT replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default'), response.reason FROM sdb_logs_parsed('HTTP') WHERE request.type='GET' AND (request.url).contains('/v1/') order by timestamp
 ----
-refresh_second	OK
-refresh_second	OK
+replace	reason
+<REGEX>:.*v1/.*namespaces/default/tables/refresh_second	OK
+<REGEX>:.*v1/.*namespaces/default/tables/refresh_second	OK

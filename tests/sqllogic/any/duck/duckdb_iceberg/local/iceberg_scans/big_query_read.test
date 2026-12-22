@@ -1,16 +1,13 @@
-show-column-names false
 control substitution on
 
-# PostgreSQL lacks iceberg_scan. Both Iceberg readers must reject the missing map key ID.
+# FIXME: the checked in avro file is missing field-ids, which the MultiFileReader doesn't forgive.
+
 statement error
-SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/big_query_error', allow_moved_paths=true);
+select * from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/big_query_error', allow_moved_paths=true);
 ----
 <REGEX>:.*Field "key" \(field id 119\) is missing from the file schema and has no default expression.*
 
 
-# The imported Avro manifest omitted the Iceberg header and nested IDs on four metric maps.
-# Restore them on a private copy so the scan still reads the original BigQuery data.
-# Drop the checkout prefix because DuckDB treats its first data/ as the table data directory.
 system ok
 cp -R "$TEST_RESOURCES/duckdb_iceberg/data/persistent/big_query_error" '$__TEST_DIR__/big_query_error'
 
@@ -43,5 +40,6 @@ COPY (
 query
 SELECT * FROM iceberg_scan('${__TEST_DIR__}/big_query_error', allow_moved_paths=true) ORDER BY id;
 ----
+id	name	created_at
 1	Alice	2024-01-01 10:00:00
 2	Bob	2024-02-01 11:30:00

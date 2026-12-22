@@ -1,10 +1,6 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
-# Despite the upstream SF1 filename, Spark builds this v1 table and its Parquet reference from dbgen(sf=0.001).
-# Compare every non-null UUID, including rows changed by Spark's updates.
+# description: test iceberg extension with the sf1 generated test set
 
 # Define the iceberg table
 

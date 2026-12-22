@@ -1,0 +1,31 @@
+control substitution on
+
+statement ok
+BEGIN TRANSACTION;
+
+
+statement ok
+CREATE TABLE ecn (id INT, a TEXT COLLATE "default", b TEXT COLLATE "is", c TEXT COLLATE "C", d TEXT COLLATE nocase.noaccent, e TEXT);
+
+
+statement ok
+INSERT INTO ecn VALUES (1, 'x', 'y', 'z', 'É', 'w');
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/export_collation_names';
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/export_collation_names';
+
+
+query
+SELECT id, a, b, c, d, e, d = 'e' AS same_letter FROM ecn;
+----
+id	a	b	c	d	e	same_letter
+1	x	y	z	É	w	t

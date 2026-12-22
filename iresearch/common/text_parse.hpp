@@ -635,10 +635,12 @@ private:
 		uint8_t width;
 		uint8_t scale;
 		uint8_t digit_count = 0;
-		uint8_t decimal_count = 0;
 		bool round_set = false;
 		bool should_round = false;
-		uint8_t excessive_decimals = 0;
+		bool cut = false;
+		bool cut_rounds = false;
+		int64_t decimal_count = 0;
+		int64_t excessive_decimals = 0;
 		ExponentType exponent_type = ExponentType::NONE;
 		StoreType limit;
 	};
@@ -678,11 +680,11 @@ private:
 
 		template <class S, bool NEGATIVE>
 		static bool HandleExponent(S &state, int32_t exponent) {
-			auto decimal_excess = (state.decimal_count > state.scale) ? state.decimal_count - state.scale : 0;
+			const auto decimal_excess = std::max<int64_t>(state.decimal_count - state.scale, 0);
 			if (exponent > 0) {
 				state.exponent_type = ExponentType::POSITIVE;
 				if (decimal_excess > exponent) {
-					state.excessive_decimals = UnsafeNumericCast<uint8_t>(decimal_excess - exponent);
+					state.excessive_decimals = decimal_excess - exponent;
 					exponent = 0;
 				} else {
 					exponent -= decimal_excess;
@@ -709,12 +711,19 @@ private:
 				}
 				return true;
 			}
-			for (idx_t i = 0; i < idx_t(exponent); i++) {
-				if (!HandleDigit<S, NEGATIVE>(state, 0)) {
-					return false;
+			if (state.result != 0) {
+				for (; exponent > 0; exponent--) {
+					if (!AppendDigit<typename S::StoreType, NEGATIVE>(state.result, 0)) {
+						return false;
+					}
 				}
 			}
-			return true;
+			return FitsWidth<S, NEGATIVE>(state);
+		}
+
+		template <class S, bool NEGATIVE>
+		static bool FitsWidth(const S &state) {
+			return NEGATIVE ? state.result > -state.limit : state.result < state.limit;
 		}
 
 		template <class S, bool NEGATIVE>
@@ -723,9 +732,18 @@ private:
 				state.round_set = true;
 				state.should_round = digit >= 5;
 			}
-			if (state.digit_count + state.decimal_count >= DecimalWidth<decltype(state.result)>::max) {
+			if (state.result == 0 && digit == 0) {
+				state.decimal_count++;
 				return true;
 			}
+			if (state.digit_count == state.width) {
+				if (!state.cut) {
+					state.cut = true;
+					state.cut_rounds = digit >= 5;
+				}
+				return true;
+			}
+			state.digit_count++;
 			state.decimal_count++;
 			if (NEGATIVE) {
 				state.result = state.result * 10 - digit;
@@ -739,7 +757,11 @@ private:
 		static void TruncateExcessiveDecimals(S &state) {
 			D_ASSERT(state.excessive_decimals);
 			bool round_up = false;
-			for (idx_t i = 0; i < state.excessive_decimals; i++) {
+			for (int64_t i = 0; i < state.excessive_decimals; i++) {
+				if (state.result == 0) {
+					round_up = false;
+					break;
+				}
 				auto mod = state.result % 10;
 				round_up = NEGATIVE ? mod <= -5 : mod >= 5;
 				state.result /= static_cast<typename S::StoreType>(10.0);
@@ -758,17 +780,16 @@ private:
 			}
 			if (state.excessive_decimals) {
 				TruncateExcessiveDecimals<S, NEGATIVE>(state);
+			} else if (state.exponent_type == ExponentType::POSITIVE && state.cut_rounds) {
+				RoundUpResult<S, NEGATIVE>(state);
 			}
 			if (state.exponent_type == ExponentType::NONE && state.round_set && state.should_round) {
 				RoundUpResult<S, NEGATIVE>(state);
 			}
-			for (uint8_t i = state.decimal_count; i < state.scale; i++) {
+			for (auto i = state.decimal_count; i < state.scale; i++) {
 				state.result *= 10;
 			}
-			if (NEGATIVE) {
-				return state.result > -state.limit;
-			}
-			return state.result < state.limit;
+			return FitsWidth<S, NEGATIVE>(state);
 		}
 	};
 

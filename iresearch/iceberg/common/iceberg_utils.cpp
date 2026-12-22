@@ -282,12 +282,9 @@ std::string IcebergUtils::GzFileToString(const std::string &path, FileSystem &fs
 
 std::string IcebergUtils::GetFullPath(const std::string &iceberg_path, const std::string &relative_file_path, FileSystem &fs) {
 	auto lpath = absl::AsciiStrToLower(relative_file_path);
-	auto found = lpath.rfind("/metadata/");
-	if (found != std::string::npos) {
-		return fs.JoinPath(iceberg_path, relative_file_path.substr(found + 1));
-	}
-
-	found = lpath.rfind("/data/");
+	const auto metadata = lpath.rfind("/metadata/");
+	const auto data = lpath.rfind("/data/");
+	const auto found = metadata == std::string::npos || (data != std::string::npos && data > metadata) ? data : metadata;
 	if (found != std::string::npos) {
 		return fs.JoinPath(iceberg_path, relative_file_path.substr(found + 1));
 	}

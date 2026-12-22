@@ -1,0 +1,37 @@
+# allow_moved_paths finds the files of a table whose own directory is named metadata or data.
+
+control substitution on
+
+
+foreach directory metadata data orders metadata/data data/metadata
+
+
+statement ok
+COPY (SELECT 42::BIGINT AS a) TO '${__TEST_DIR__}/moved_paths/${directory}/t' (FORMAT ICEBERG);
+
+
+query
+SELECT a FROM iceberg_scan('${__TEST_DIR__}/moved_paths/${directory}/t', allow_moved_paths = true);
+----
+a
+42
+
+
+endloop
+
+
+foreach directory metadata data
+
+
+statement ok
+COPY (SELECT 43::BIGINT AS a) TO '${__TEST_DIR__}/moved_paths_own/${directory}' (FORMAT ICEBERG);
+
+
+query
+SELECT a FROM iceberg_scan('${__TEST_DIR__}/moved_paths_own/${directory}', allow_moved_paths = true);
+----
+a
+43
+
+
+endloop

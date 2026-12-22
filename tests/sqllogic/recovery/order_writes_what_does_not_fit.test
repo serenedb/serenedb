@@ -1,0 +1,91 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: a sort writes to disk only what doesn't fit in its memory
+
+statement ok
+PRAGMA temp_directory = '${__TEST_DIR__}/order_writes_what_does_not_fit';
+
+statement ok
+SET threads = 4;
+
+statement ok
+CREATE TABLE numbers AS SELECT hash(i)::UBIGINT AS k, hash(i + 1)::UBIGINT AS v FROM range(16000000) t(i);
+
+statement ok
+CREATE TABLE points AS SELECT hash(i) % 1000000 AS x, i FROM range(1000000) t(i);
+
+statement ok
+CREATE TABLE spans AS SELECT hash(i + 1) % 1000000 AS s, hash(i + 1) % 1000000 + 2 AS e, i FROM range(1000000) t(i);
+
+statement ok
+SET disabled_optimizers = 'row_group_pruner';
+
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+SET tracked_metrics = ['system.total_bytes_spilled'];
+
+statement ok
+PRAGMA memory_limit = '200MB';
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/order_writes_the_rest.json';
+
+query
+SELECT k IS NOT NULL FROM numbers ORDER BY k OFFSET 15999999;
+----
+t
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/order_of_two_inputs.json';
+
+query
+SELECT count(*), max(r) FROM (SELECT row_number() OVER (ORDER BY k) AS r FROM (SELECT k FROM numbers UNION ALL SELECT v FROM numbers)) t;
+----
+32000000	32000000
+
+statement ok
+PRAGMA memory_limit = '1GB';
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/order_that_fits.json';
+
+query
+SELECT v IS NOT NULL FROM numbers ORDER BY k OFFSET 15999999;
+----
+t
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/join_that_fits.json';
+
+query
+SELECT count(*) > 1000000 FROM points JOIN spans ON x >= s AND x < e;
+----
+t
+
+statement ok
+PRAGMA disable_profiling;
+
+query
+SELECT prof.system.total_bytes_spilled BETWEEN 1 AND 170000000 FROM read_json('${__TEST_DIR__}/order_writes_the_rest.json') prof;
+----
+t
+
+query
+SELECT prof.system.total_bytes_spilled > 0 FROM read_json('${__TEST_DIR__}/order_of_two_inputs.json') prof;
+----
+t
+
+query
+SELECT prof.system.total_bytes_spilled FROM read_json('${__TEST_DIR__}/order_that_fits.json') prof;
+----
+0
+
+query
+SELECT prof.system.total_bytes_spilled FROM read_json('${__TEST_DIR__}/join_that_fits.json') prof;
+----
+0

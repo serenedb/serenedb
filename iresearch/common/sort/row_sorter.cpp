@@ -63,18 +63,18 @@ size_t RowSorter::WideUnitBytes() const {
 }
 
 size_t RowSorter::PageBytes() const {
-  return std::clamp<size_t>(_memory->GetReservation() / (128 * _threads),
+  return std::clamp<size_t>(_memory->GetReservation() / (256 * _threads),
                             tuning::kLeastPage, tuning::kPage);
 }
 
 size_t RowSorter::CollectingBytes() const {
-  return _threads *
+  return _collecting.load(std::memory_order_relaxed) *
          (RowUnit::MostBytes(_format, UnitBytes(), WideUnitBytes()) +
           2 * PageBytes());
 }
 
 size_t RowSorter::PartRowsOf(size_t runs) const {
-  return std::max(tuning::kPartRows, 4 * runs * PageBytes() / _format.Width());
+  return std::max(tuning::kPartRows, 8 * runs * PageBytes() / _format.Width());
 }
 
 MergeParts RowSorter::PartsOf(size_t exact_rows) const {
@@ -89,12 +89,11 @@ MergeParts RowSorter::PartsOf(size_t exact_rows) const {
   return {.count = std::max<size_t>(rows / part_rows, 1)};
 }
 
-size_t RowSorter::MergingBytes() const {
+size_t RowSorter::MergingBytes(size_t runs) const {
   return 4 *
-           ordering::RoundRows(_pieces.size() + _runs.size(),
-                               RoundLeast(_pieces)) *
+           ordering::RoundRows(_pieces.size() + runs, RoundLeast(_pieces)) *
            sizeof(ordering::WordRow) +
-         _runs.size() * tuning::kPagesPerRun * PageBytes();
+         runs * tuning::kPagesPerRun * PageBytes();
 }
 
 size_t RowSorter::RoomForPieces() const {
@@ -106,10 +105,23 @@ size_t RowSorter::RoomForPieces() const {
   return memory > 2 * collecting ? memory - collecting : memory / 2;
 }
 
+size_t RowSorter::SpillStep(size_t runs) const {
+  return RoomForPieces() *
+         std::min(tuning::kFirstSpill + runs, tuning::kMostSpill) /
+         tuning::kSpillShares;
+}
+
+void RowSorter::AskFor(size_t bytes) {
+  const size_t limit =
+    duckdb::TemporaryMemoryManager::Get(_context).GetMemoryLimit(_context);
+  _memory->SetRemainingSizeAndUpdateReservation(_context,
+                                                std::min(bytes, limit));
+}
+
 void RowSorter::AskForMemory() {
   const size_t wanted = _used + _spilling + CollectingBytes();
   if (wanted > _memory->GetRemainingSize()) {
-    _memory->SetRemainingSizeAndUpdateReservation(_context, 2 * wanted);
+    AskFor(2 * wanted);
   } else {
     _memory->UpdateReservation(_context);
   }
@@ -129,17 +141,20 @@ void RowSorter::Finish(Local& local) {
     last.emplace(local.unit->Sort());
   }
   local.unit.reset();
+  _collecting.fetch_sub(1, std::memory_order_relaxed);
   if (last) {
     AddPiece(local, *std::move(last));
   }
   {
     const absl::MutexLock lock{&_mutex};
-    if (!_runs.empty() || !_jobs.empty()) {
+    if (const size_t runs = _runs.size() + _jobs.size();
+        runs != 0 && !_pieces.empty()) {
       const size_t memory = _memory->GetReservation();
-      const size_t wanted = std::min(_threads * MergingBytes(), memory / 2);
-      const size_t free = memory - std::min(memory, _used + _spilling);
-      if (wanted > free && !_pieces.empty()) {
-        StartSpill(wanted - free);
+      const size_t wanted =
+        std::min(_threads * MergingBytes(runs), memory / 2);
+      const size_t free = memory - std::min(memory, _used);
+      if (wanted > free) {
+        StartSpill(wanted - free + SpillStep(0));
       }
     }
   }
@@ -161,7 +176,7 @@ void RowSorter::AddPiece(Local& local, SortedPiece piece) {
     _pieces.push_back(std::move(added));
     AskForMemory();
     if (const size_t room = RoomForPieces(); _can_spill && _used > room) {
-      StartSpill(room * std::min<size_t>(_started_runs + 1, 4) / 4);
+      StartSpill(std::max(_used - room, SpillStep(_started_runs)));
     }
   }
   JoinLevels(local);
@@ -340,15 +355,17 @@ void RowSorter::FinishJob(const std::shared_ptr<SpillJob>& job) {
   }
 }
 
-RowSorter::Merging RowSorter::StartMerge(size_t exact_rows) {
+RowSorter::Merging RowSorter::StartMerge(size_t exact_rows,
+                                         size_t held_bytes) {
   const absl::MutexLock lock{&_mutex};
   SDB_ASSERT(_jobs.empty());
-  AskForMemory();
   const MergeParts parts = PartsOf(exact_rows);
+  const size_t page_bytes = PageBytes();
+  const size_t merging_bytes = MergingBytes(_runs.size());
+  AskFor(_used + held_bytes + _threads * merging_bytes);
   const size_t memory = _memory->GetReservation();
   const size_t free = memory - std::min(memory, _used);
-  const size_t threads = std::clamp<size_t>(free / MergingBytes(), 1, _threads);
-  const size_t page_bytes = PageBytes();
+  const size_t threads = std::clamp<size_t>(free / merging_bytes, 1, _threads);
   return {
     .merge =
       std::make_unique<RowMerge>(_context, _format, std::exchange(_pieces, {}),

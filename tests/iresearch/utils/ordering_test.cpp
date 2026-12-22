@@ -287,6 +287,51 @@ TEST(OrderingTest, SortedBlocksInAnyOrderArePutTogether) {
   }
 }
 
+TEST(OrderingTest, StretchesOfOtherValuesInAnyOrderArePutTogether) {
+  std::vector<uint64_t> words;
+  const auto add = [&](uint64_t least, size_t size, bool falls) {
+    for (size_t i = 0; i < size; ++i) {
+      words.push_back(least + (falls ? size - 1 - i : i));
+    }
+  };
+  const auto check = [&] {
+    ASSERT_NO_FATAL_FAILURE(CheckSorts(
+      words, irs::ordering::OneWord{[](uint64_t word) { return word; }},
+      std::less<>{}));
+    std::vector<KeyAndPlace> rows(words.size());
+    for (size_t i = 0; i < rows.size(); ++i) {
+      rows[i] = {words[i], i};
+    }
+    ASSERT_NO_FATAL_FAILURE(CheckSorts(
+      rows,
+      irs::ordering::OneWord{[](const KeyAndPlace& row) { return row.key; }},
+      [](const KeyAndPlace& lhs, const KeyAndPlace& rhs) {
+        return lhs.key < rhs.key;
+      }));
+  };
+  add(0, 1000, false);
+  add(2001, 1000, true);
+  add(5000, 1000, false);
+  add(4000, 1000, false);
+  ASSERT_NO_FATAL_FAILURE(check());
+  Rng rng{30};
+  for (size_t round = 0; round != 400; ++round) {
+    SCOPED_TRACE(round);
+    words.clear();
+    std::vector<uint64_t> places(2 + rng() % 6);
+    absl::c_iota(places, uint64_t{0});
+    std::shuffle(places.begin() + rng() % 2, places.end(), rng);
+    for (const uint64_t place : places) {
+      add(place * 10'000, 100 + rng() % 2000, rng() % 2 == 0);
+    }
+    for (size_t stray = round % 2 == 0 ? 0 : rng() % 5; stray != 0; --stray) {
+      words.insert(words.begin() + static_cast<ptrdiff_t>(rng() % words.size()),
+                   rng() % 70'000);
+    }
+    ASSERT_NO_FATAL_FAILURE(check());
+  }
+}
+
 TEST(OrderingTest, ManyNeighbouringWordsAreSorted) {
   Rng rng{25};
   constexpr size_t kRows = size_t{1} << 19;

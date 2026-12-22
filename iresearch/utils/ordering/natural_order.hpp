@@ -31,7 +31,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/ordering/merge_two.hpp"
 #include "iresearch/utils/ordering/moves.hpp"
@@ -386,9 +385,11 @@ T* JoinPieces(T* items, T* spare, size_t n, std::span<const Piece> pieces,
   const Piece& first = pieces.front();
   size_t kept = 0;
   if (!first.backwards && first.begin == 0) {
-    SDB_ASSERT(rest.Size() != 0);
-    kept = static_cast<size_t>(
-      std::upper_bound(items, items + first.size, *rest.next, less) - items);
+    kept = rest.Size() == 0
+             ? first.size
+             : static_cast<size_t>(
+                 std::upper_bound(items, items + first.size, *rest.next, less) -
+                 items);
   }
   const bool stays = kept > n / 2;
   T* out = spare;

@@ -126,6 +126,12 @@ std::unique_ptr<TemporaryMemoryState> TemporaryMemoryManager::Register(ClientCon
 	return result;
 }
 
+idx_t TemporaryMemoryManager::GetMemoryLimit(ClientContext &context) {
+	const absl::MutexLock guard(lock);
+	UpdateConfiguration(context);
+	return memory_limit;
+}
+
 void TemporaryMemoryManager::UpdateState(ClientContext &context, TemporaryMemoryState &temporary_memory_state) {
 	UpdateConfiguration(context);
 

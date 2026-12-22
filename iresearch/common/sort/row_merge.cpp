@@ -89,6 +89,8 @@ RowMerge::RowMerge(duckdb::ClientContext& context, const RowFormat& format,
     _parts = std::max<size_t>(math::DivCeil64(_rows, _exact_rows), 1);
   }
   if (_parts > 1) {
+    static_assert(ordering::tuning::kMostRuns <
+                  ordering::tuning::kExactSamples);
     const size_t step = step_for(_parts * ordering::tuning::kExactSamples);
     _samples = SamplesEvery(step);
     ordering::RankSamples(std::span{_samples}, less);

@@ -120,20 +120,25 @@ RowUnit::RowUnit(const RowFormat& format, duckdb::Allocator& allocator)
 
 size_t RowUnit::MostBytes(const RowFormat& format, size_t unit_bytes,
                           size_t wide_bytes) {
-  const bool can_be_wide =
-    !format.Layout().AllConstant() || format.Width() > MostMoved(format.Columns());
-  const size_t most = can_be_wide ? wide_bytes : unit_bytes;
-  const size_t most_rows = most / format.Width();
-  const size_t rows =
-    STANDARD_VECTOR_SIZE +
-    (can_be_wide ? most_rows
-                 : std::min(most_rows, ordering::tuning::kUnitRows));
-  const size_t heap = format.Layout().AllConstant() ? 0 : most;
   size_t sorting = KeyColumns::kSortingBytes + sizeof(uint32_t);
   for (const auto& type : format.Columns().KeyTypes()) {
     sorting += 2 * KeyColumns::ColumnBytes(type);
   }
-  return rows * (format.Width() + sorting) + heap;
+  const size_t width = format.Width();
+  const size_t most_moved = MostMoved(format.Columns());
+  const size_t least_wide = std::max(width, most_moved);
+  const auto filled = [&](size_t bytes, size_t rows) {
+    return bytes + rows * sorting +
+           STANDARD_VECTOR_SIZE * (least_wide + sorting);
+  };
+  if (width > most_moved) {
+    return filled(wide_bytes, wide_bytes / least_wide);
+  }
+  const size_t moved = filled(
+    unit_bytes, std::min(unit_bytes / width, ordering::tuning::kUnitRows));
+  return format.Layout().AllConstant()
+           ? moved
+           : std::max(moved, filled(wide_bytes, wide_bytes / least_wide));
 }
 
 bool RowUnit::IsWide() const {

@@ -99,6 +99,7 @@ public:
 	static TemporaryMemoryManager &Get(ClientContext &context);
 	//! Register a TemporaryMemoryState
 	std::unique_ptr<TemporaryMemoryState> Register(ClientContext &context);
+	idx_t GetMemoryLimit(ClientContext &context);
 
 private:
 	//! Get the default minimum reservation

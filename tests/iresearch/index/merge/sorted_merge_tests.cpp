@@ -1057,6 +1057,25 @@ TEST_F(SortedMergeTest, FullyDeletedInputsAddNoRows) {
   EXPECT_TRUE(ExecutePlan(plan));
 }
 
+TEST_F(SortedMergeTest, AKeyThatOnlyADeletedInputHasSortsAsNull) {
+  AddSegment(Keys(0, 2, 100));
+  AddSegment(Keys(1, 2, 10), false, false);
+  AddSegment(Keys(0, 2, 10), false, false);
+  auto inputs = Snapshot();
+  const auto with_key = absl::c_find_if(
+    inputs, [](const auto* input) { return input->LiveDocs() == 100; });
+  ASSERT_NE(inputs.end(), with_key);
+  const auto deleted = AllDeleted(**with_key);
+  *with_key = deleted.get();
+  const std::vector<irs::SortKey> spec{{.column = kDouble},
+                                       {.column = kBigint}};
+  const auto out = MemoryDir();
+  auto& plan = MakePlan(out, inputs, spec);
+  ASSERT_TRUE(PreparePlan(plan, 1));
+  ASSERT_TRUE(ExecutePlan(plan));
+  EXPECT_EQ("", MergedDifference(out, inputs, spec));
+}
+
 TEST_F(SortedMergeTest, LargeInputsSpanWindowsAndCheckpoints) {
   AddSegment(Keys(0, 3, 45000), true);
   AddSegment(Keys(1, 3, 45000), true);

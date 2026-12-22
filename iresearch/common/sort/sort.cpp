@@ -39,7 +39,7 @@ public:
 class SortLocalSinkState : public LocalSinkState {
 public:
 	SortLocalSinkState(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &order_expressions,
-	                   const irs::KeyedRows &columns, const irs::RowSorter &sorter)
+	                   const irs::KeyedRows &columns, irs::RowSorter &sorter)
 	    : executor(context, order_expressions), sorter_local(sorter) {
 		order_values.Initialize(context, columns.OrderTypes());
 		columns.Initialize(BufferAllocator::Get(context), rows);
@@ -126,7 +126,7 @@ class SortGlobalSourceState : public GlobalSourceState {
 public:
 	SortGlobalSourceState(irs::RowSorter &sorter, idx_t exact_rows)
 	    : total_rows(sorter.Rows()),
-	      merging(total_rows == 0 ? irs::RowSorter::Merging {} : sorter.StartMerge(exact_rows)),
+	      merging(total_rows == 0 ? irs::RowSorter::Merging {} : sorter.StartMerge(exact_rows, 0)),
 	      parts(merging.merge ? merging.merge->Parts() : 0), unfinished_parts(parts) {
 	}
 

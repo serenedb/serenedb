@@ -97,6 +97,9 @@ inline constexpr size_t kLeastPage = size_t{1} << 14;
 inline constexpr size_t kPagesPerRun = 3;
 inline constexpr size_t kPagesHeld = 32;
 inline constexpr size_t kMostRuns = 96;
+inline constexpr size_t kFirstSpill = 4;
+inline constexpr size_t kMostSpill = 16;
+inline constexpr size_t kSpillShares = 32;
 
 inline constexpr size_t kMaskedPartition = 256;
 inline constexpr size_t kSampledSelect = 600;

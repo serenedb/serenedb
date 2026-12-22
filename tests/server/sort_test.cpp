@@ -48,6 +48,7 @@
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parallel/interrupt.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parallel/thread_context.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/runtime/runtime.hpp>
@@ -388,6 +389,7 @@ class SortTest : public ::testing::Test {
   void TearDown() final {
     Run("RESET debug_force_external");
     Run("RESET memory_limit");
+    Run("RESET threads");
     _connection.context->config.verify_parallelism = false;
     EXPECT_EQ(0, Run("SELECT count(*) FROM sdb_temporary_files() "
                      "WHERE path LIKE '%sort_%'"));
@@ -945,6 +947,19 @@ TEST_F(SortTest, StatisticsThatDontHoldStopTheSort) {
   ExpectStatisticsToStop(known, table_of(Value{std::string(24, 'x')}));
   ExpectStatisticsToStop(known, table_of(Value{std::string(300, 'x')}));
   ExpectStatisticsToStop(known, table_of(Value{LogicalType::VARCHAR}));
+}
+
+TEST_F(SortTest, AllThreadsMergeASortThatFits) {
+  Run("SET threads = 8");
+  std::mt19937_64 rng{7};
+  const auto table =
+    MakeTable({LogicalType::UBIGINT, LogicalType::BIGINT}, 300000, rng);
+  const auto sorted = SortTable(
+    table,
+    {{1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}},
+    {0, 1}, 3);
+  EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(*_connection.context),
+            sorted.source->MaxThreads());
 }
 
 TEST_F(SortTest, PartsHoldTheRowsThatASinkAsksFor) {

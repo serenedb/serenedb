@@ -46,9 +46,11 @@ class RowSorter {
   RowSorter& operator=(const RowSorter&) = delete;
 
   struct Local {
-    explicit Local(const RowSorter& sorter)
+    explicit Local(RowSorter& sorter)
       : unit{std::in_place, sorter._format, sorter._allocator},
-        copier{sorter._format} {}
+        copier{sorter._format} {
+      sorter._collecting.fetch_add(1, std::memory_order_relaxed);
+    }
 
     std::optional<RowUnit> unit;
     RowCopier copier;
@@ -74,7 +76,7 @@ class RowSorter {
     size_t room = 0;
   };
 
-  Merging StartMerge(size_t exact_rows = 0);
+  Merging StartMerge(size_t exact_rows, size_t held_bytes);
 
  private:
   struct SpillJob {
@@ -95,7 +97,8 @@ class RowSorter {
   size_t WideUnitBytes() const;
   size_t PageBytes() const;
   size_t CollectingBytes() const;
-  size_t MergingBytes() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  size_t MergingBytes(size_t runs) const
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t PartRowsOf(size_t runs) const;
   MergeParts PartsOf(size_t exact_rows) const
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
@@ -104,8 +107,10 @@ class RowSorter {
   void JoinLevels(Local& local);
   SortedPieces TakeJoined(std::vector<std::weak_ptr<SortedPiece>>& level,
                           size_t& bytes);
+  void AskFor(size_t bytes) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void AskForMemory() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t RoomForPieces() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  size_t SpillStep(size_t runs) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void StartSpill(size_t wanted) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void JoinRuns() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes)
@@ -125,6 +130,7 @@ class RowSorter {
   std::unique_ptr<duckdb::TemporaryMemoryState> _memory;
   std::atomic<size_t> _rows{0};
   std::atomic<size_t> _sorted_rows{0};
+  std::atomic<size_t> _collecting{0};
 
   mutable absl::Mutex _mutex;
   SortedPieces _pieces ABSL_GUARDED_BY(_mutex);

@@ -293,7 +293,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
 		return group_by;
 	}
 
-	if (CanUsePerfectHashAggregate(context, op, required_bits)) {
+	if (!op.group_limit.beats_perfect_hash && CanUsePerfectHashAggregate(context, op, required_bits)) {
 		auto &group_by = Make<PhysicalPerfectHashAggregate>(context, op.types, std::move(op.expressions),
 		                                                    std::move(op.groups), std::move(op.group_stats),
 		                                                    std::move(required_bits), op.estimated_cardinality);

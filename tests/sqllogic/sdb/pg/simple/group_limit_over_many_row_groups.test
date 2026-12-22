@@ -1,0 +1,205 @@
+# A grouped aggregate over millions of groups is split into ranges of its key when the row groups of the table are in the order of
+# that key. Under a limit it stays whole: the scan stops once it has read the row groups that hold the groups of the result.
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+
+statement ok
+SET threads = 1
+
+
+statement ok
+CREATE TABLE many_groups AS
+SELECT i * 1000000007 AS k, i % 7 AS v, i * 7919 % 8000009 AS mixed, DATE '2000-01-01' + (i // 100000)::INTEGER AS day,
+       TIMESTAMP '2000-01-01' + INTERVAL 1 SECOND * i AS ts
+FROM range(8000000) t(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, count(*) FROM many_groups GROUP BY k;
+----
+QUERY PLAN
+UNION
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star()
+    IRESEARCH_SCAN (est=3932160) Table: many_groups; Projections: k; Column Filter: (k < 3932160027525120)
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star()
+    IRESEARCH_SCAN (est=4067840) Table: many_groups; Projections: k; Column Filter: (k >= 3932160027525120)
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, count(*) FROM many_groups GROUP BY k LIMIT 10;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10
+      HASH_GROUP_BY (est=5056964, rows=10, time=0.000000s) Groups: #0; Aggregates: count_star(); Group Limit: 10
+        TABLE_SCAN (est=8000000, rows=2048, time=0.000000s) Table: many_groups; Projections: k
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, sum(v) FROM many_groups GROUP BY k LIMIT 300000;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=300000, time=0.000000s) Limit: 300000
+      HASH_GROUP_BY (est=5056964, rows=300000, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1); Group Limit: 300000
+        TABLE_SCAN (est=8000000, rows=301056, time=0.000000s) Table: many_groups; Projections: k, v
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
+
+
+query
+SELECT count(*), min(k), max(k), bool_and(v = k / 1000000007 % 7) FROM (SELECT k, sum(v) AS v FROM many_groups GROUP BY k LIMIT 300000) q;
+----
+count	min	max	bool_and
+300000	0	299999002099993	t
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, sum(v) FROM many_groups GROUP BY k ORDER BY k DESC LIMIT 3;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    HASH_GROUP_BY (est=5056964, rows=3, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1); Top: 3; Order By: #0 DESC
+      TABLE_SCAN (est=8000000, rows=12800, time=0.000000s) Table: many_groups; Projections: k, v
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Column Filter:
+          Dynamic Column {Field: k; Check: optional: Dynamic Filter (k >= ?)}
+
+
+query
+SELECT k, sum(v) FROM many_groups GROUP BY k ORDER BY k DESC LIMIT 3;
+----
+k	sum
+7999999055999993	0
+7999998055999986	6
+7999997055999979	5
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k FROM many_groups GROUP BY k LIMIT 10;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10
+      LIMITED_DISTINCT (rows=2048, time=0.000000s) Groups: #0; Limit: 10
+        TABLE_SCAN (est=8000000, rows=2048, time=0.000000s) Table: many_groups; Projections: k
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+
+query
+SELECT count(*), count(DISTINCT k) FROM (SELECT k FROM many_groups GROUP BY k LIMIT 10) q;
+----
+count	count
+10	10
+
+
+# The row groups are in the order of the second key only
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT mixed, k, count(*) FROM many_groups GROUP BY mixed, k LIMIT 10;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10
+      PROJECTION (est=7999999, rows=10, time=0.000000s) Projections: CAST(#0 AS BIGINT), #1, #2
+        HASH_GROUP_BY (est=7999999, rows=10, time=0.000000s) Groups: #0, #1; Aggregates: count_star(); Group Limit: 10
+          PROJECTION (est=8000000, rows=2048, time=0.000000s) Projections: CAST(mixed AS INTEGER), k
+            TABLE_SCAN (est=8000000, rows=2048, time=0.000000s) Table: many_groups; Projections: mixed, k
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
+
+
+query
+SELECT count(*), max(k), bool_and(mixed = k / 1000000007 * 7919 % 8000009), max(c) FROM (SELECT mixed, k, count(*) AS c FROM many_groups GROUP BY mixed, k LIMIT 10) q;
+----
+count	max	bool_and	max
+10	9000000063	t	1
+
+
+# The last days of many are read without the rest of the table, but most of them are counted in one pass over it
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT day, count(*) FROM many_groups GROUP BY day ORDER BY day DESC LIMIT 3;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    HASH_GROUP_BY (est=80, rows=3, time=0.000000s) Groups: #0; Aggregates: count_star(); Top: 3; Order By: #0 DESC
+      TABLE_SCAN (est=8000000, rows=300000, time=0.000000s) Table: many_groups; Projections: day
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Column Filter:
+          Dynamic Column {Field: day; Check: optional: Dynamic Filter (day >= ?)}
+
+
+query
+SELECT day, count(*), max(k) FROM many_groups GROUP BY day ORDER BY day DESC LIMIT 3;
+----
+day	count	max
+2000-03-20	100000	7999999055999993
+2000-03-19	100000	7899999055299993
+2000-03-18	100000	7799999054599993
+
+
+query
+EXPLAIN (FORMAT compact) SELECT day, count(*) FROM many_groups GROUP BY day ORDER BY day DESC LIMIT 60;
+----
+QUERY PLAN
+TOP_N (est=60) Top: 60; Order By: day DESC
+  PERFECT_HASH_GROUP_BY (est=80) Groups: #0; Aggregates: count_star()
+    IRESEARCH_SCAN (est=8000000) Table: many_groups; Projections: day; Column Filter: optional: Dynamic Filter (day >= ?)
+
+
+# The month follows from the hour, so only the other two are grouped by
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT date_trunc('hour', ts) AS hour, date_trunc('month', ts) AS month, day, count(*) FROM many_groups GROUP BY ALL LIMIT 3;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=3, time=0.000000s) Limit: 3
+      HASH_GROUP_BY (est=80, rows=3, time=0.000000s) Groups: #0, #1, #2; Aggregates: count_star(); Group Limit: 3
+        PROJECTION (est=8000000, rows=122880, time=0.000000s) Projections: hour, month, day
+          TABLE_SCAN (est=8000000, rows=122880, time=0.000000s) Table: many_groups; Projections: ts, day
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Column Filter:
+              Dynamic Column {Field: day; Check: optional: Dynamic Filter (day <= ?)}
+
+
+query
+SELECT date_trunc('hour', ts) AS hour, date_trunc('month', ts) AS month, day, count(*) FROM many_groups GROUP BY ALL LIMIT 3;
+----
+hour	month	day	count
+2000-01-01 02:00:00	2000-01-01 00:00:00	2000-01-01	3600
+2000-01-01 00:00:00	2000-01-01 00:00:00	2000-01-01	3600
+2000-01-01 01:00:00	2000-01-01 00:00:00	2000-01-01	3600
+
+
+statement ok
+RESET threads
+
+
+statement ok
+RESET profiling_renderer_settings

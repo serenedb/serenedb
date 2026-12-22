@@ -22,12 +22,20 @@ struct GroupLimit {
 	std::vector<OrderModifiers> order;
 	std::shared_ptr<DynamicFilterData> filter;
 	idx_t filter_column = 0;
+	bool beats_perfect_hash = false;
 
 	void AddColumn(idx_t column, OrderType order_type, OrderByNullType null_type) {
 		if (!absl::c_linear_search(columns, column)) {
 			columns.push_back(column);
 			order.emplace_back(order_type, null_type);
 		}
+	}
+	void RemoveGroup(idx_t group) {
+		const auto move_up = [&](idx_t &column) {
+			column -= column > group;
+		};
+		absl::c_for_each(columns, move_up);
+		move_up(filter_column);
 	}
 	bool LeadsByGroup(idx_t group_count) const {
 		return !columns.empty() && columns[0] < group_count;

@@ -121,6 +121,26 @@ TEST(KnownGroupsTest, CountsEachGroupOnceInOneSetAndInMany) {
   }
 }
 
+TEST(KnownRangesTest, OnlyRangesWithoutCommonKeysAreTaken) {
+  irs::KnownRanges ranges;
+  EXPECT_TRUE(ranges.Take("d", "g"));
+  EXPECT_FALSE(ranges.Take("d", "g"));
+  EXPECT_FALSE(ranges.Take("a", "da"));
+  EXPECT_FALSE(ranges.Take("e", "f"));
+  EXPECT_FALSE(ranges.Take("fz", "z"));
+  EXPECT_FALSE(ranges.Take("a", "z"));
+  EXPECT_TRUE(ranges.Take("g", "h"));
+  EXPECT_TRUE(ranges.Take("b", "d"));
+  EXPECT_FALSE(ranges.Take("c", "ca"));
+  EXPECT_TRUE(ranges.Take("k", "m"));
+  EXPECT_TRUE(ranges.Take("h", "k"));
+  EXPECT_TRUE(ranges.Take("m", "n"));
+  EXPECT_TRUE(ranges.Take("a", "b"));
+  EXPECT_FALSE(ranges.Take("lz", "mz"));
+  ranges.Reset();
+  EXPECT_TRUE(ranges.Take("a", "z"));
+}
+
 TEST(SharedGroupsTest, SelectsEveryRowOfAtLeastAsManyGroupsAsTheLimit) {
   constexpr size_t kThreads = 6;
   Rng rng{10};
@@ -259,18 +279,27 @@ TEST(BoundedGroupsTest, ThreadsKeepTheFirstGroupsAndFewMore) {
   }
 }
 
-TEST(BoundedGroupsTest, TheFirstOfManyThreadsWithRowsInOrderStopsAtTheLimit) {
-  constexpr size_t kRowsPerThread = 60 * STANDARD_VECTOR_SIZE;
+TEST(BoundedGroupsTest,
+     ThreadsWithRowsInOrderStopWhenTheyHaveTheLimitTogether) {
+  constexpr size_t kVectorsPerThread = 60;
+  constexpr size_t kRowsPerThread = kVectorsPerThread * STANDARD_VECTOR_SIZE;
   auto& context = sdb::test::EngineContext();
   auto& allocator = duckdb::BufferAllocator::Get(context);
   const std::vector<LogicalType> types{LogicalType::BIGINT};
   struct Worker {
     std::unique_ptr<duckdb::GroupedAggregateHashTable> table;
     std::unique_ptr<irs::BoundedGroups> groups;
+    size_t vectors = 0;
+    bool is_done = false;
   };
   for (const size_t threads : {1, 2, 32, 192}) {
-    for (const size_t limit : {10, 1000, 10000}) {
+    for (const size_t limit : {10, 1000, 10000, 300000}) {
       for (const size_t rows_per_group : {1, 10}) {
+        const size_t needed =
+          (limit * rows_per_group - 1) / STANDARD_VECTOR_SIZE + 1;
+        if (needed > threads * kVectorsPerThread) {
+          continue;
+        }
         SCOPED_TRACE(absl::StrCat("threads ", threads, ", limit ", limit, ", ",
                                   rows_per_group, " rows per group"));
         duckdb::GroupLimit group_limit;
@@ -289,29 +318,37 @@ TEST(BoundedGroupsTest, TheFirstOfManyThreadsWithRowsInOrderStopsAtTheLimit) {
         duckdb::DataChunk chunk;
         chunk.Initialize(allocator, types);
         duckdb::DataChunk payload;
-        const auto add = [&](size_t worker, size_t vectors) {
-          chunk.Reset();
-          const size_t row =
-            worker * kRowsPerThread + vectors * STANDARD_VECTOR_SIZE;
-          auto* const data = FlatVector::GetDataMutable<int64_t>(chunk.data[0]);
-          for (size_t i = 0; i != STANDARD_VECTOR_SIZE; ++i) {
-            data[i] = static_cast<int64_t>((row + i) / rows_per_group);
+        for (size_t vector = 0; vector != kVectorsPerThread; ++vector) {
+          for (size_t i = 0; i != threads; ++i) {
+            auto& [table, groups, vectors, is_done] = workers[i];
+            if (is_done) {
+              continue;
+            }
+            chunk.Reset();
+            auto* const data =
+              FlatVector::GetDataMutable<int64_t>(chunk.data[0]);
+            const size_t row =
+              i * kRowsPerThread + vector * STANDARD_VECTOR_SIZE;
+            for (size_t j = 0; j != STANDARD_VECTOR_SIZE; ++j) {
+              data[j] = static_cast<int64_t>((row + j) / rows_per_group);
+            }
+            chunk.SetChildCardinality(STANDARD_VECTOR_SIZE);
+            is_done = !groups->AddTo(*table, chunk, payload, {});
+            vectors += !is_done;
           }
-          chunk.SetChildCardinality(STANDARD_VECTOR_SIZE);
-          return workers[worker].groups->AddTo(*workers[worker].table, chunk,
-                                               payload, {});
-        };
-        size_t vectors = 0;
-        while (add(0, vectors)) {
-          for (size_t i = 1; i != threads; ++i) {
-            add(i, vectors);
-          }
-          ++vectors;
         }
-        const size_t needed =
-          (limit * rows_per_group - 1) / STANDARD_VECTOR_SIZE + 1;
-        EXPECT_GE(vectors, needed);
-        EXPECT_LE(vectors, needed + needed / 10 + 1);
+        size_t all_vectors = 0;
+        size_t most_vectors = 0;
+        for (size_t i = 0; i != threads; ++i) {
+          all_vectors += workers[i].vectors;
+          most_vectors +=
+            std::min(kVectorsPerThread,
+                     needed / (i + 1) + std::min<size_t>(needed / 4, 8) + 2);
+        }
+        const size_t needed_of_first = std::min(needed, kVectorsPerThread);
+        EXPECT_GE(workers[0].vectors, needed_of_first);
+        EXPECT_LE(workers[0].vectors, needed_of_first + needed / 10 + 1);
+        EXPECT_LE(all_vectors, most_vectors);
       }
     }
   }

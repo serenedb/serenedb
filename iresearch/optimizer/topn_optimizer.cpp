@@ -3,7 +3,9 @@
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
+#include "iresearch/execution/perfect_hash_budget.hpp"
 #include "iresearch/optimizer/row_group_pruner.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
@@ -176,6 +178,17 @@ static std::shared_ptr<DynamicFilterData> PushGroupFilter(LogicalAggregate &aggr
 	                       aggregate.groups[group]->GetReturnType(), comparison_type, nulls_first);
 }
 
+static double PartOfGroups(const idx_t limit, const idx_t groups) {
+	return static_cast<double>(limit) / static_cast<double>(MaxValue<idx_t>(groups, 1));
+}
+
+static bool BeatsPerfectHash(ClientContext &context, const GroupLimitOrder &order) {
+	static constexpr double COST_OF_HASHING = 3;
+	const auto row_groups = static_cast<double>(order.row_groups);
+	const auto threads = static_cast<double>(TaskScheduler::QueryThreads(context));
+	return COST_OF_HASHING * MaxValue(order.part_read * row_groups, threads) < row_groups;
+}
+
 void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 	if (limit.limit_val.Type() != LimitNodeType::CONSTANT_VALUE ||
 	    (limit.offset_val.Type() != LimitNodeType::CONSTANT_VALUE && limit.offset_val.Type() != LimitNodeType::UNSET)) {
@@ -187,29 +200,36 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 		return;
 	}
 	auto aggregate = GroupLimitAggregate(limit);
-	if (total == 0 || !aggregate || aggregate->expressions.empty()) {
+	if (total == 0 || !aggregate) {
+		return;
+	}
+	auto &group_limit = aggregate->group_limit;
+	if (aggregate->expressions.empty()) {
+		if (total <= GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS) {
+			group_limit.limit = total;
+		}
 		return;
 	}
 	const auto groups = aggregate->EstimateCardinality(context);
 	if (!GroupedAggregateData::LimitCutsGroups(context, total, groups, false)) {
 		return;
 	}
-	const auto key = GroupReference(*aggregate, 0);
-	const auto end = RowGroupPruner::GroupLimitEnd(context, *aggregate, key);
-	if (!GroupedAggregateData::LimitCutsGroups(context, total, groups, true) &&
-	    !RowGroupPruner::SkipsHalfOfScan(context, *aggregate, key, end,
-	                                     static_cast<double>(total) / static_cast<double>(groups))) {
+	const auto order = RowGroupPruner::FindGroupLimitOrder(context, *aggregate, PartOfGroups(total, groups));
+	if (order.part_read >= 0.5 && !GroupedAggregateData::LimitCutsGroups(context, total, groups, true)) {
 		return;
 	}
-	auto filter = PushGroupFilter(*aggregate, 0, BoundComparison(end), false);
+	const auto [order_type, null_type] = order.modifiers;
+	auto filter = PushGroupFilter(*aggregate, order.group, BoundComparison(order_type), false);
 	if (!filter) {
 		return;
 	}
-	auto &group_limit = aggregate->group_limit;
 	group_limit.limit = total;
-	group_limit.order = {OrderModifiers(end, OrderByNullType::NULLS_LAST)};
+	group_limit.columns = {order.group};
+	group_limit.order = {order.modifiers};
 	group_limit.filter = std::move(filter);
-	RowGroupPruner::OrderScan(context, *aggregate, key, end, OrderByNullType::NULLS_LAST);
+	group_limit.filter_column = order.group;
+	group_limit.beats_perfect_hash = BeatsPerfectHash(context, order);
+	RowGroupPruner::OrderScan(context, *aggregate, GroupReference(*aggregate, order.group), order_type, null_type);
 }
 
 bool TopN::PushdownDistinctOrderBound(LogicalTopN &op) {
@@ -264,12 +284,19 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 		}
 	}
 	const auto group = leading.GetIndex();
-	if (group < aggregate->groups.size()) {
-		auto &first = op.orders[0];
+	const auto limit = op.limit + op.offset;
+	const auto groups = aggregate->EstimateCardinality(context);
+	if (group < aggregate->groups.size() && GroupedAggregateData::LimitCutsGroups(context, limit, groups, false)) {
+		const OrderModifiers modifiers(op.orders[0].type, op.orders[0].null_order);
 		auto &group_limit = aggregate->group_limit;
 		group_limit.filter_column = group;
-		group_limit.filter = PushGroupFilter(*aggregate, group, BoundComparison(first.type),
-		                                     first.null_order == OrderByNullType::NULLS_FIRST);
+		group_limit.filter = PushGroupFilter(*aggregate, group, BoundComparison(modifiers.order_type),
+		                                     modifiers.null_type == OrderByNullType::NULLS_FIRST);
+		if (group_limit.filter && groups <= idx_t(1) << PerfectHashBudget::MAX_BITS) {
+			group_limit.beats_perfect_hash =
+			    BeatsPerfectHash(context, RowGroupPruner::EstimateGroupLimitOrder(context, *aggregate, group, modifiers,
+			                                                                      PartOfGroups(limit, groups)));
+		}
 	}
 	return true;
 }

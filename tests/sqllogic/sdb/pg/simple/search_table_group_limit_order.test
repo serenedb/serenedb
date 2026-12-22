@@ -54,7 +54,7 @@ statement ok
 SET profiling_output = '${__TEST_DIR__}/glo_plain.json'
 
 
-query
+query rowsort
 SELECT k, count(*) AS n FROM glo GROUP BY k LIMIT 3
 ----
 k	n
@@ -97,7 +97,7 @@ EXPLAIN (FORMAT compact) SELECT k, count(*) FROM gls GROUP BY k LIMIT 10
 ----
 QUERY PLAN
 STREAMING_LIMIT (est=0) Limit: 10
-  HASH_GROUP_BY (est=25891) Groups: #0; Aggregates: count_star(); Top: 10; Order By: #0 DESC
+  HASH_GROUP_BY (est=25891) Groups: #0; Aggregates: count_star(); Group Limit: 10
     IRESEARCH_SCAN (est=40960) Table: gls; Projections: k; Column Filter: optional: Dynamic Filter (k >= ?)
 
 
@@ -114,7 +114,7 @@ EXPLAIN (FORMAT compact) SELECT k, count(*) FROM glo GROUP BY k LIMIT 10
 ----
 QUERY PLAN
 STREAMING_LIMIT (est=0) Limit: 10
-  HASH_GROUP_BY (est=25891) Groups: #0; Aggregates: count_star(); Top: 10; Order By: #0 ASC
+  HASH_GROUP_BY (est=25891) Groups: #0; Aggregates: count_star(); Group Limit: 10
     IRESEARCH_SCAN (est=40960) Table: glo; Projections: k; Column Filter: optional: Dynamic Filter (k <= ?)
 
 

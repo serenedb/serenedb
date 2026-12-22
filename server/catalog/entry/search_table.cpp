@@ -1143,23 +1143,48 @@ duckdb::ColumnList ColumnsWithout(
   return result;
 }
 
+duckdb::LogicalIndex ShiftedAfterDrop(
+  duckdb::LogicalIndex index, std::span<const duckdb::LogicalIndex> dropped) {
+  return duckdb::LogicalIndex{
+    index.index -
+    static_cast<duckdb::idx_t>(absl::c_count_if(
+      dropped, [&](duckdb::LogicalIndex gone) { return gone < index; }))};
+}
+
+void ShiftIndexColumns(duckdb::ClientContext& context,
+                       duckdb::TableCatalogEntry& table,
+                       std::span<const duckdb::LogicalIndex> dropped) {
+  std::vector<std::unique_ptr<duckdb::CreateInfo>> shifted;
+  table.catalog.ScanIndexes(
+    context, table, [&](duckdb::IndexCatalogEntry& index) {
+      auto columns = index.column_ids;
+      for (auto& column : columns) {
+        column = ShiftedAfterDrop(duckdb::LogicalIndex{column}, dropped).index;
+      }
+      if (columns != index.column_ids) {
+        auto& info = shifted.emplace_back(index.GetInfo());
+        info->Cast<duckdb::CreateIndexInfo>().column_ids = std::move(columns);
+      }
+    });
+  auto& schema = table.ParentSchema(context);
+  for (auto& info : shifted) {
+    duckdb::ReplaceDefinitionInfo replace{std::move(info)};
+    replace.allow_internal = true;
+    schema.Alter(table.catalog.GetCatalogTransaction(context), replace);
+  }
+}
+
 std::unique_ptr<duckdb::Constraint> ShiftedAfterDrop(
   const duckdb::Constraint& constraint,
   std::span<const duckdb::LogicalIndex> dropped) {
-  const auto shift = [&](duckdb::LogicalIndex index) {
-    return duckdb::LogicalIndex{
-      index.index -
-      static_cast<duckdb::idx_t>(absl::c_count_if(
-        dropped, [&](duckdb::LogicalIndex gone) { return gone < index; }))};
-  };
   auto copy = constraint.Copy();
   if (copy->type == duckdb::ConstraintType::NOT_NULL) {
     auto& not_null = copy->Cast<duckdb::NotNullConstraint>();
-    not_null.index = shift(not_null.index);
+    not_null.index = ShiftedAfterDrop(not_null.index, dropped);
   } else if (copy->type == duckdb::ConstraintType::UNIQUE) {
     auto& unique = copy->Cast<duckdb::UniqueConstraint>();
     if (unique.HasIndex()) {
-      unique.SetIndex(shift(unique.GetIndex()));
+      unique.SetIndex(ShiftedAfterDrop(unique.GetIndex(), dropped));
     }
   }
   return copy;
@@ -1680,6 +1705,7 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterDropColumn(
   }
   std::vector<duckdb::Identifier> cleared;
   if (!IsReplay(info)) {
+    ShiftIndexColumns(context, *this, dropped);
     cleared = DropOwnedSequences(catalog.GetCatalogTransaction(context), *this,
                                  dropped, info.cascade);
   }

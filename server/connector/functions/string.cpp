@@ -1653,8 +1653,7 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
     loader.AddFunction(func);
   }
 
-  // format(text, ...) -> text  (PG-compatible, overrides DuckDB's fmt-style
-  // format)
+  // format(text, ...) -> text
   {
     duckdb::ScalarFunction func{"format",
                                 {duckdb::LogicalType::VARCHAR},
@@ -1663,9 +1662,7 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
                                 PgFormatBind};
     func.GetSignature().AddArgs("args", duckdb::LogicalType::ANY);
     func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-    duckdb::CreateScalarFunctionInfo info{std::move(func)};
-    info.on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
-    loader.AddFunction(std::move(info));
+    loader.AddFunction(std::move(func));
   }
 
   // normalize(text [, form]) -> text

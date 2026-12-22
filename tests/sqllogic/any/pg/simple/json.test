@@ -248,3 +248,27 @@ SELECT json_strip_nulls('{"a": 1 , "b": null , "c": "x y" , "d": [true , 2.5 , n
 ----
 spaced	scalar	string
 {"a":1,"c":"x y","d":[true,2.5,null]}	7	"z"
+
+
+query
+SELECT json_strip_nulls('{"\u0062":"\u0063","d":null,"e":1.50,"f":100000000000000000000000000,"g":1e400,"h":1E+2}'::json);
+----
+json_strip_nulls
+{"b":"c","e":1.50,"f":100000000000000000000000000,"g":1e400,"h":1E+2}
+
+
+query
+SELECT json_strip_nulls('[1,null,{"a":null,"b":[null,2,[null]]}]'::json, true) AS nested, json_strip_nulls('[null,null]'::json, strip_in_arrays => true) AS empty,
+       json_strip_nulls('null'::json, true) AS scalar, json_strip_nulls('[1,null,{"a":null}]'::json, false) AS objects_only;
+----
+nested	empty	scalar	objects_only
+[1,{"b":[2,[]]}]	[]	null	[1,null,{}]
+
+
+query
+SELECT arrays, json_strip_nulls('[null,{"a":null}]'::json, arrays) AS stripped FROM (VALUES (true), (false), (NULL)) t(arrays) ORDER BY arrays;
+----
+arrays	stripped
+f	[null,{}]
+t	[{}]
+NULL	NULL

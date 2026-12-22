@@ -205,7 +205,7 @@ PostgreSQL also accepts `to_json(orders.*)`, which fails in SereneDB with `STAR 
 
 <SqlLogicTest id="reference/sql/functions/json/json_object" />
 
-To leave out the keys without a value, pass the result to `json_strip_nulls`.
+To leave out the keys without a value, pass the result to `json_strip_nulls`. It keeps the nulls of an array. With `true` as its second argument it leaves those out too: `json_strip_nulls('[1, null]'::JSON, true)` is `[1]`.
 
 Each key is text. Cast a key of another type, which PostgreSQL's `json_build_object` converts by itself:
 

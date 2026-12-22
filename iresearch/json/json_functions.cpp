@@ -202,8 +202,8 @@ std::vector<ScalarFunctionSet> JSONFunctions::GetScalarFunctions() {
 	std::vector<ScalarFunctionSet> functions;
 
 	// Extract functions
-	AddAliases({"json_extract", "json_extract_path"}, GetExtractFunction(), functions);
-	AddAliases({"json_extract_string", "json_extract_path_text", "->>"}, GetExtractStringFunction(), functions);
+	functions.push_back(GetExtractFunction());
+	AddAliases({"json_extract_string", "->>"}, GetExtractStringFunction(), functions);
 
 	// Create functions
 	functions.push_back(GetArrayFunction());

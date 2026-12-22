@@ -48,6 +48,7 @@ template<typename T>
 class SortBuffer {
  public:
   T* Start(size_t most) { return RoomFor(_items, 2 * most); }
+  T* Items() { return _items.data(); }
   size_t Bytes() const { return _items.capacity() * sizeof(T); }
 
   template<typename Keys>

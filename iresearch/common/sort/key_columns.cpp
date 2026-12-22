@@ -64,7 +64,9 @@ void FillWords(const duckdb::UnifiedVectorFormat& format, size_t count,
 
 std::span<const ordering::WordRow> SortRows(
   const ordering::KeyPlan<KeyArrays>& plan, RowBuffer& rows, size_t n) {
-  return rows.Sort(n, plan.SortKeys());
+  const auto keys = plan.SortKeys();
+  keys.Load(rows.Items(), n, 0);
+  return rows.Sort(n, keys);
 }
 
 std::span<const ordering::WordRow> SortTexts(const duckdb::string_t* texts,

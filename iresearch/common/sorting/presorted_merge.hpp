@@ -138,6 +138,7 @@ class PresortedMergeState {
   };
 
   Source _source;
+  ordering::SortedMerge<Source>::Buffers _buffers;
   std::optional<ordering::SortedMerge<Source>> _merge;
   ordering::MergedRows<ordering::WordRow> _next;
   bool _done;

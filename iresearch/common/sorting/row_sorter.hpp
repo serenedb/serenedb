@@ -53,6 +53,7 @@ class RowSorter {
 
     std::optional<RowUnit> unit;
     std::shared_ptr<duckdb::TemporaryRunFile> file;
+    RowMerge::Scan::Buffers buffers;
   };
 
   bool HasRoomFor(size_t thread_bytes);
@@ -95,7 +96,8 @@ class RowSorter {
   };
 
   size_t ThreadShare() const { return _memory->GetReservation() / _threads; }
-  size_t UnitBytes(bool is_wide) const;
+  size_t UnitBytes() const;
+  SortedPiece SortUnit(Local& local) const;
   size_t PageBytes() const;
   size_t CollectingBytes() const;
   size_t MergingBytes(size_t runs) const

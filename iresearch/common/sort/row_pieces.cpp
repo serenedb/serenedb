@@ -20,6 +20,8 @@
 
 #include "iresearch/common/sorting/row_pieces.hpp"
 
+#include <absl/base/optimization.h>
+
 #include <algorithm>
 #include <iterator>
 #include <span>
@@ -63,21 +65,9 @@ void RowHeap::Restart() {
   _used = 0;
 }
 
-size_t SortedPiece::Bytes() const {
-  size_t bytes = heap.Bytes();
-  for (const auto& block : rows) {
-    bytes += block.GetSize();
-  }
-  if (IsKept()) {
-    bytes += 2 * size * sizeof(uint64_t);
-  }
-  return bytes;
-}
-
 RowUnit::RowUnit(const RowFormat& format, duckdb::Allocator& allocator)
   : _format{format},
     _allocator{allocator},
-    _most_moved{MostMoved(format.Columns())},
     _sorted_row_bytes{SortedRowBytes(format)},
     _keys{format.Columns().KeyTypes(), format.Columns().KeyModifiers(), 0,
           KeyColumns::TextOwner::Caller},
@@ -97,11 +87,6 @@ RowUnit::RowUnit(const RowFormat& format, duckdb::Allocator& allocator)
   _key_values.Initialize(allocator, types, is_text);
 }
 
-bool RowUnit::CanBeWide(const RowFormat& format) {
-  return !format.Layout().AllConstant() ||
-         format.Width() > MostMoved(format.Columns());
-}
-
 size_t RowUnit::SortedRowBytes(const RowFormat& format) {
   size_t bytes = format.Width() + KeyColumns::kSortingBytes + sizeof(uint32_t);
   for (const auto& type : format.Columns().KeyTypes()) {
@@ -110,15 +95,14 @@ size_t RowUnit::SortedRowBytes(const RowFormat& format) {
   return bytes;
 }
 
-bool RowUnit::IsWide() const {
-  return _size * _format.Width() + _heap.Used() > _size * _most_moved;
-}
-
 void RowUnit::MakeRoom(size_t rows) {
-  const size_t page_rows = size_t{1} << _format.PageShift();
-  while (_pages.size() * page_rows < rows) {
-    _pages.push_back(_allocator.Allocate(page_rows * _format.Width()));
+  if (rows * _format.Width() <= _rows.GetSize()) {
+    return;
   }
+  auto more = _allocator.Allocate(
+    std::max(rows * _format.Width(), 2 * _rows.GetSize()));
+  std::copy_n(_rows.get(), _size * _format.Width(), more.get());
+  _rows = std::move(more);
 }
 
 void RowUnit::Append(duckdb::DataChunk& rows) {
@@ -136,9 +120,10 @@ void RowUnit::Append(duckdb::DataChunk& rows) {
 void RowUnit::LocateRows(size_t begin, size_t count) {
   auto* const locations =
     FlatVector::GetDataMutable<data_ptr_t>(_state.row_locations);
-  const auto place = Places();
+  const data_ptr_t first = RowAt(Row(begin));
+  const size_t width = _format.Width();
   for (size_t i = 0; i < count; ++i) {
-    locations[i] = RowAt(place(begin + i));
+    locations[i] = first + i * width;
   }
 }
 
@@ -187,21 +172,16 @@ void RowUnit::AppendKeys(duckdb::DataChunk& rows) {
   _keys.Append(_key_values);
 }
 
-SortedPiece RowUnit::Sort() {
+SortedPiece RowUnit::Sort(bool streams) {
   uint32_t* const order = RoomFor(_order, _size);
-  const bool in_order = KeyColumns::Sorter{_keys}.Sort(0, _size, order);
-  const bool keeps = IsWide();
-  SortedPiece piece = keeps || in_order ? TakeRows() : CopyRows(order);
+  KeyColumns::Sorter{_keys}.Sort(0, _size, order);
+  const bool holds_words =
+    _size * _format.Width() + _heap.Used() > _size * ABSL_CACHELINE_SIZE;
+  SortedPiece piece = CopyRows(order, streams);
   piece.size = _size;
   piece.width = _format.Width();
-  piece.page_shift = _format.PageShift();
   piece.ranges = _keys.Ranges();
-  if (keeps) {
-    piece.order = std::make_unique_for_overwrite<uint64_t[]>(_size);
-    const RowPlaces places = piece.Places();
-    for (size_t i = 0; i < _size; ++i) {
-      piece.order[i] = places(order[i]);
-    }
+  if (holds_words) {
     piece.words = _keys.StartWords(order);
     piece.fields = _format.StartFields(piece.ranges);
   }
@@ -210,32 +190,29 @@ SortedPiece RowUnit::Sort() {
   return piece;
 }
 
-SortedPiece RowUnit::TakeRows() {
+SortedPiece RowUnit::CopyRows(const uint32_t* order, bool streams) {
+  constexpr size_t kMostMoved = 512;
+  const bool moves_texts = _heap.Used() <= _size * kMostMoved;
   SortedPiece piece;
-  const size_t used = ((_size - 1) >> _format.PageShift()) + 1;
-  const auto end = _pages.begin() + static_cast<ptrdiff_t>(used);
-  piece.rows.assign(std::make_move_iterator(_pages.begin()),
-                    std::make_move_iterator(end));
-  _pages.erase(_pages.begin(), end);
-  piece.heap = std::exchange(_heap, {});
-  return piece;
-}
-
-SortedPiece RowUnit::CopyRows(const uint32_t* order) {
-  SortedPiece piece;
-  const size_t page = size_t{1} << _format.PageShift();
-  for (size_t begin = 0; begin < _size; begin += page) {
-    piece.rows.push_back(_copier.Page(
-      _allocator, std::min(_size - begin, page),
-      [&](size_t at, std::span<ordering::WordRow> rows) {
-        const uint32_t* const from = order + begin + at;
-        const RowPlaces places = Places();
-        for (size_t i = 0; i < rows.size(); ++i) {
-          rows[i].row = places(from[i]);
+  piece.rows = _copier.Block(
+    _allocator, _size, moves_texts ? _heap.Used() : 0, streams,
+    [&](size_t begin, std::span<ordering::WordRow> rows) {
+      for (size_t i = 0; i < rows.size(); ++i) {
+        rows[i].row = Row(order[begin + i]);
+      }
+      const size_t width = _format.Width();
+      if (width > ABSL_CACHELINE_SIZE) {
+        for (const auto& row : rows) {
+          __builtin_prefetch(RowAt(row.row));
+          __builtin_prefetch(RowAt(row.row) + width - 1);
         }
-      }));
+      }
+    });
+  if (moves_texts) {
+    _heap.Restart();
+  } else {
+    piece.texts = std::exchange(_heap, {});
   }
-  _heap.Restart();
   return piece;
 }
 

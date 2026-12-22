@@ -174,7 +174,7 @@ void PresortedMergeState::Merge(std::vector<PresortedRun>& runs,
     return;
   }
   if (!_merge) {
-    _merge.emplace(_source);
+    _merge.emplace(_source, _buffers);
     _next = _merge->Next();
   }
   while (!_next.Empty()) {

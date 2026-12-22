@@ -64,7 +64,8 @@ class SortedRows {
   class Reader;
 
  private:
-  void MergePart(size_t part, std::shared_ptr<duckdb::TemporaryRunFile>& file);
+  void MergePart(size_t part, RowMerge::Scan::Buffers& buffers,
+                 std::shared_ptr<duckdb::TemporaryRunFile>& file);
   Item FirstOf(size_t page) const;
 
   duckdb::ClientContext& _context;

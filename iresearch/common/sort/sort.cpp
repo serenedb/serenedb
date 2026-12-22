@@ -183,6 +183,7 @@ public:
 	}
 
 	irs::RowGatherer gatherer;
+	irs::RowMerge::Scan::Buffers buffers;
 	idx_t part = 0;
 	std::optional<irs::RowMerge::Scan> scan;
 	std::unique_ptr<irs::PartsAhead> ahead;
@@ -228,7 +229,7 @@ static bool NextRows(SortGlobalSourceState &gstate, SortLocalSourceState &lstate
 			if (lstate.part >= gstate.parts) {
 				return false;
 			}
-			lstate.scan.emplace(*gstate.merging.merge, lstate.part);
+			lstate.scan.emplace(*gstate.merging.merge, lstate.part, lstate.buffers);
 		}
 		lstate.scan->Forget();
 		if (lstate.scan->Next(lstate.gatherer, chunk) != 0) {

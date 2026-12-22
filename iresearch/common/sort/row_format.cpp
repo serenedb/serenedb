@@ -79,11 +79,7 @@ void CopyFixed(std::span<const ordering::WordRow> rows, data_ptr_t to,
 RowFormat::RowFormat(duckdb::ClientContext& context, const KeyedRows& rows)
   : _columns{rows},
     _rows{context, LayoutOf(rows), duckdb::MemoryTag::ORDER_BY},
-    _width{_rows.GetLayout().GetRowWidth()} {
-  constexpr size_t kPageBytes = size_t{1} << 18;
-  _page_shift = static_cast<uint32_t>(
-    std::bit_width(std::max<size_t>(kPageBytes / _width, 1)) - 1);
-}
+    _width{_rows.GetLayout().GetRowWidth()} {}
 
 RowFormat::Plan RowFormat::PlanFor(std::span<const KeyRange> ranges) const {
   const auto keys = _columns.Keys().first(ranges.size());
@@ -174,14 +170,6 @@ void RowFormat::StoreTextWords(const duckdb::DataChunk& rows, size_t begin,
   }
 }
 
-size_t MostMoved(const KeyedRows& rows) {
-  constexpr size_t kMost = 96;
-  constexpr size_t kMostOfTexts = 512;
-  return rows.KeyTypes().front().InternalType() == duckdb::PhysicalType::VARCHAR
-           ? kMostOfTexts
-           : kMost;
-}
-
 RowGatherer::RowGatherer(const RowFormat& format,
                          std::vector<duckdb::column_t> columns)
   : _format{format} {
@@ -216,7 +204,8 @@ void RowGatherer::Gather(size_t count, duckdb::DataChunk& to) {
 
 void RowGatherer::GatherSlice(size_t begin, size_t count,
                               duckdb::DataChunk& to) {
-  if (const size_t width = _format.Width(); width > ABSL_CACHELINE_SIZE) {
+  if (const size_t width = _format.Width();
+      width > ABSL_CACHELINE_SIZE || !_format.Layout().AllConstant()) {
     const data_ptr_t* const rows = Rows() + begin;
     for (size_t i = 0; i < count; ++i) {
       for (size_t at = 0; at < width; at += ABSL_CACHELINE_SIZE) {
@@ -287,7 +276,7 @@ size_t RowCopier::Copy(std::span<const ordering::WordRow> rows, data_ptr_t to,
   SDB_ASSERT(rows.size() <= STANDARD_VECTOR_SIZE);
   const size_t width = _format.Width();
   CopyFixed(rows, to, width);
-  if (_format.Layout().AllConstant()) {
+  if (!heap || _format.Layout().AllConstant()) {
     return 0;
   }
   const data_ptr_t first_heap = heap;
@@ -305,7 +294,8 @@ size_t RowCopier::Copy(std::span<const ordering::WordRow> rows, data_ptr_t to,
   for (size_t i = 0; i < rows.size(); ++i) {
     moved[i] = RowAt(heap_address);
     if (sizes[i] != 0) {
-      std::memcpy(heap, from[i], sizes[i]);
+      duckdb::CopyBytesWithSlack(
+        heap, reinterpret_cast<const char*>(from[i]), sizes[i]);
       heap += sizes[i];
       heap_address += sizes[i];
     }

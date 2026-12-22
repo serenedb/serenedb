@@ -47,7 +47,6 @@ using SpilledRuns = std::vector<SpilledRun>;
 
 std::vector<KeyRange> RangesOf(size_t keys, const SortedPieces& pieces,
                                const SpilledRuns& runs);
-bool ReadsInPlace(const SortedPieces& pieces);
 size_t RoundRowsOf(const RowFormat& format, const SortedPieces& pieces,
                    size_t inputs);
 
@@ -91,6 +90,19 @@ class RowMerge {
 
   using Slices = std::vector<Slice>;
 
+  struct Search : Slice {
+    uint64_t low = 0;
+    uint64_t high = ~uint64_t{0};
+
+    size_t Middle() const { return begin + (end - begin) / 2; }
+    size_t Guess(uint64_t word) const;
+  };
+
+  struct GuideRow {
+    uint64_t word;
+    size_t row;
+  };
+
   struct Edge {
     Border border;
     std::vector<size_t> rows;
@@ -113,11 +125,11 @@ class RowMerge {
     size_t Inputs() const { return _inputs.size(); }
     size_t Known(size_t input) const {
       const Input& from = _inputs[input];
-      return from.reader ? from.reader->Known() : from.size;
+      return from.run ? from.run->reader.Known() : from.size;
     }
     bool Ended(size_t input) const {
       const Input& from = _inputs[input];
-      return !from.reader || from.reader->Ended();
+      return !from.run || from.run->reader.Ended();
     }
     size_t Size(size_t input) const { return _inputs[input].size; }
     size_t Number(size_t input) const { return _inputs[input].number; }
@@ -126,29 +138,40 @@ class RowMerge {
     }
     size_t First() const;
     size_t RoundRows() const;
-    std::vector<Border> Borders() const;
+    void Borders(std::vector<Border>& borders) const;
     Item Least(size_t input) const;
-    void Expect(size_t input, size_t begin, size_t count) const;
-    void Prefetch(size_t input, const Item* items, size_t count) const;
+    void Prefetch(const Item* items, size_t count) const;
     void Forget();
 
     size_t RowsFrom(size_t input, size_t begin, size_t count, Item* to) const;
     Item At(size_t input, size_t row) const;
-    size_t Load(size_t input, size_t kept, size_t begin, size_t count,
-                Item* to);
+    void Load(std::span<ordering::InputRows> rows, Item* to);
 
    private:
-    struct Input {
-      size_t number;
-      size_t size;
-      const SortedPiece* piece = nullptr;
-      size_t begin = 0;
-      const SpilledRun* run = nullptr;
-      size_t first_page = 0;
-      size_t end_page = 0;
-      std::unique_ptr<RunReader> reader;
+    struct RunPages {
+      RunPages(const SpilledRun& run, size_t first, size_t end,
+               duckdb::ClientContext& context, duckdb::Allocator& allocator,
+               const RowFormat& format)
+        : run{run},
+          first{first},
+          end{end},
+          reader{context, allocator, format, run, first, end} {}
+
+      const SpilledRun& run;
+      size_t first;
+      size_t end;
+      RunReader reader;
     };
 
+    struct Input {
+      size_t number;
+      size_t begin;
+      size_t size;
+      const SortedPiece* piece = nullptr;
+      std::unique_ptr<RunPages> run;
+    };
+
+    void ReadPages(Input& from, size_t kept, size_t begin);
     RunReader::Cut CutPage(const Input& from, size_t page, uint64_t rows) const;
 
     const RowMerge& _merge;
@@ -163,9 +186,12 @@ class RowMerge {
   }
   template<typename Row, typename ItemOf>
   void LoadKeys(std::span<Row> rows, ItemOf item_of) const;
-  bool HoldsStartTexts(const SortedPiece& piece) const;
-  void LoadWords(const SortedPiece* piece, size_t at, size_t count,
-                 Item* to) const;
+  bool HoldsWords(const SortedPiece& piece) const;
+  void KeepGuide(std::span<const Sample> samples);
+  Search SearchByGuide(size_t input, uint64_t word) const;
+  void LoadHeldWords(const SortedPiece& piece, size_t at, size_t count,
+                     Item* to) const;
+  void LoadWords(Item* items, size_t count) const;
   bool IsBefore(const Border& row, const Border& border) const;
   Slices AllRows() const;
   static size_t CountRows(const Slices& slices);
@@ -179,7 +205,9 @@ class RowMerge {
   std::vector<size_t> RowsBefore(const Border& border) const;
   std::vector<size_t> RowsBefore(const Border& border, const Slices& around,
                                  HeldPages& pages) const;
-  void SearchPieces(const Border& border, Slices open,
+  void LoadScattered(std::span<const Search> searches,
+                     std::span<const size_t> rows, Item* to) const;
+  void SearchPieces(const Border& border, std::vector<Search> open,
                     std::vector<size_t>& rows) const;
   size_t RowsBefore(size_t input, uint64_t rows, const SpilledPage& page,
                     const Border& border) const;
@@ -200,12 +228,17 @@ class RowMerge {
   std::optional<Edge> _first;
   std::optional<Edge> _last;
   std::vector<Border> _borders;
+  std::vector<GuideRow> _guide;
+  std::vector<size_t> _guide_ends;
+  bool _holds_words;
   std::unique_ptr<SharedEdge[]> _edges;
 };
 
 class RowMerge::Scan {
  public:
-  Scan(const RowMerge& merge, size_t part);
+  using Buffers = ordering::SortedMerge<PartSource>::Buffers;
+
+  Scan(const RowMerge& merge, size_t part, Buffers& buffers);
 
   size_t First() const { return _source.First(); }
   size_t Next(std::span<ordering::WordRow> rows);
@@ -214,7 +247,8 @@ class RowMerge::Scan {
 
  private:
   bool Fetch();
-  size_t Take(std::span<ordering::WordRow> to);
+  template<typename Use>
+  size_t Take(size_t count, Use use);
 
   PartSource _source;
   std::optional<ordering::SortedMerge<PartSource>> _merge;

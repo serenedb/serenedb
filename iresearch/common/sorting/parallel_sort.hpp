@@ -82,7 +82,8 @@ class ParallelSort {
       duckdb::DataChunk rows;
       rows.Initialize(duckdb::BufferAllocator::Get(_context),
                       _columns.OutputTypes());
-      RowMerge::Scan scan{*merging.merge, part};
+      RowMerge::Scan::Buffers buffers;
+      RowMerge::Scan scan{*merging.merge, part, buffers};
       for (size_t row = scan.First(); scan.Next(gatherer, rows) != 0;) {
         _context.InterruptCheck();
         use(row, rows);

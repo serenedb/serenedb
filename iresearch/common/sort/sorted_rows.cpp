@@ -55,13 +55,14 @@ SortedRows::SortedRows(duckdb::ClientContext& context, const RowFormat& format,
 }
 
 bool SortedRows::Merge() {
+  RowMerge::Scan::Buffers buffers;
   std::shared_ptr<duckdb::TemporaryRunFile> file;
   while (true) {
     const size_t part = _next_part.fetch_add(1, std::memory_order_relaxed);
     if (part >= _parts) {
       return false;
     }
-    MergePart(part, file);
+    MergePart(part, buffers, file);
     if (_parts_left.fetch_sub(1, std::memory_order_acq_rel) == 1) {
       break;
     }
@@ -75,9 +76,9 @@ bool SortedRows::Merge() {
   return true;
 }
 
-void SortedRows::MergePart(size_t part,
+void SortedRows::MergePart(size_t part, RowMerge::Scan::Buffers& buffers,
                            std::shared_ptr<duckdb::TemporaryRunFile>& file) {
-  RowMerge::Scan scan{*_merging.merge, part};
+  RowMerge::Scan scan{*_merging.merge, part, buffers};
   if (!_on_disk) {
     const auto keys = _plan.SortKeys();
     Item* items = reinterpret_cast<Item*>(_items.get()) + scan.First();

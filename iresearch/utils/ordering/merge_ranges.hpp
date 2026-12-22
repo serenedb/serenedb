@@ -55,7 +55,8 @@ class RangeSource {
 template<typename T, typename Keys>
 void MergeRanges(std::span<const std::span<T>> ranges, T* to, Keys keys) {
   RangeSource<T, Keys> source{ranges, keys};
-  SortedMerge<RangeSource<T, Keys>> merge{source};
+  typename SortedMerge<RangeSource<T, Keys>>::Buffers buffers;
+  SortedMerge<RangeSource<T, Keys>> merge{source, buffers};
   for (auto rows = merge.Next(); !rows.Empty(); rows = merge.Next()) {
     to = rows.count != 0
            ? std::copy_n(ranges[rows.input].data() + rows.begin, rows.count, to)

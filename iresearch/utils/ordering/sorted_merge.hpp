@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <span>
 #include <utility>
 #include <vector>
@@ -40,10 +41,17 @@
 namespace irs::ordering {
 
 inline size_t RoundRows(size_t inputs, size_t row_bytes) {
-  constexpr size_t kCachedBytes = size_t{1} << 20;
-  constexpr size_t kLeastPerInput = 16;
+  constexpr size_t kCachedBytes = size_t{1} << 18;
+  constexpr size_t kLeastPerInput = 4;
   return std::max(kCachedBytes / row_bytes, inputs * kLeastPerInput);
 }
+
+struct InputRows {
+  size_t input;
+  size_t kept;
+  size_t begin;
+  size_t count;
+};
 
 template<typename Item>
 struct MergedRows {
@@ -61,8 +69,16 @@ class SortedMerge {
   using Item = typename Source::Item;
   using Keys = typename Source::Keys;
 
-  explicit SortedMerge(Source& source)
+  struct Buffers;
+
+  SortedMerge(Source& source, Buffers& buffers)
     : _source{source},
+      _cursors{buffers.cursors},
+      _borders{buffers.borders},
+      _round{buffers.round},
+      _loads{buffers.loads},
+      _taken{buffers.taken},
+      _spare{buffers.spare},
       _keys{source.SortKeys()},
       _round_rows{RoundSize()},
       _less{_keys.LessFrom(0)},
@@ -73,11 +89,13 @@ class SortedMerge {
       rows += SizeOf(input);
     }
     const size_t rounds = std::max<size_t>(rows / _round_rows, 1);
-    if constexpr (requires { source.Borders(); }) {
-      _borders = source.Borders();
+    _borders.clear();
+    if constexpr (requires { source.Borders(_borders); }) {
+      source.Borders(_borders);
       _has_borders = true;
       _in_rounds = true;
     }
+    _cursors.clear();
     _cursors.reserve(inputs);
     for (size_t input = 0; input < inputs; ++input) {
       const double mean =
@@ -87,11 +105,8 @@ class SortedMerge {
         .input = input,
         .expected = static_cast<size_t>(mean + 2 * std::sqrt(mean)) + 1,
       });
-      Expect(_cursors.back());
     }
-    for (Cursor& cursor : _cursors) {
-      FindHead(cursor);
-    }
+    FindHeads();
     DropFinished();
   }
 
@@ -121,7 +136,6 @@ class SortedMerge {
 
  private:
   static constexpr size_t kSamplesPerRound = 4;
-  static constexpr size_t kInputsAhead = 4;
   static constexpr size_t kLongStretch = 8;
   static constexpr size_t kStretchesWatched = size_t{1} << 6;
   static constexpr size_t kStretchesTogether = size_t{1} << 11;
@@ -180,11 +194,6 @@ class SortedMerge {
     size_t place = 0;
   };
 
-  struct Share {
-    uint32_t cursor;
-    uint32_t rows;
-  };
-
   size_t RoundSize() const {
     if constexpr (requires { _source.RoundRows(); }) {
       return _source.RoundRows();
@@ -217,28 +226,29 @@ class SortedMerge {
     }
   }
 
-  void Expect(const Cursor& cursor) const {
-    if constexpr (requires {
-                    _source.Expect(cursor.input, cursor.row, cursor.expected);
-                  }) {
-      _source.Expect(cursor.input, cursor.row, cursor.expected);
+  void FindHeads() {
+    uint32_t* const unknown = RoomFor(_round, _cursors.size());
+    size_t count = 0;
+    for (size_t i = 0; i < _cursors.size(); ++i) {
+      Cursor& cursor = _cursors[i];
+      if constexpr (requires { _source.Least(cursor.input); }) {
+        if (_source.Known(cursor.input) == 0 && !_source.Ended(cursor.input)) {
+          cursor.head = _source.Least(cursor.input);
+          continue;
+        }
+      }
+      unknown[count++] = static_cast<uint32_t>(i);
     }
-  }
-
-  void Prefetch(const Cursor& cursor, const Item* items, size_t count) const {
-    if constexpr (requires { _source.Prefetch(cursor.input, items, count); }) {
-      _source.Prefetch(cursor.input, items, count);
-    }
-  }
-
-  void FindHead(Cursor& cursor) {
-    if constexpr (requires { _source.Least(cursor.input); }) {
-      if (_source.Known(cursor.input) == 0 && !_source.Ended(cursor.input)) {
-        cursor.head = _source.Least(cursor.input);
-        return;
+    const Item* head =
+      LoadRound({unknown, count}, [](const Cursor&) { return size_t{1}; });
+    for (size_t i = 0; i < count; ++i) {
+      Cursor& cursor = _cursors[unknown[i]];
+      cursor.is_known = true;
+      cursor.is_finished = _loads[i].count == 0;
+      if (!cursor.is_finished) {
+        cursor.head = *head++;
       }
     }
-    LoadHead(cursor);
   }
 
   void LoadHead(Cursor& cursor) {
@@ -246,13 +256,44 @@ class SortedMerge {
     cursor.is_finished = Load(cursor, 0, 1, &cursor.head) == 0;
   }
 
-  size_t Load(Cursor& cursor, size_t taken, size_t count, Item* to) {
+  InputRows RowsOf(Cursor& cursor, size_t taken, size_t count) const {
     if (cursor.call != _call) {
       cursor.call = _call;
       cursor.kept = cursor.row;
     }
-    return _source.Load(cursor.input, cursor.kept, cursor.row + taken, count,
-                        to);
+    return {cursor.input, cursor.kept, cursor.row + taken, count};
+  }
+
+  void Load(std::span<InputRows> rows, Item* to) {
+    if constexpr (requires { _source.Load(rows, to); }) {
+      _source.Load(rows, to);
+    } else {
+      for (InputRows& each : rows) {
+        each.count =
+          _source.Load(each.input, each.kept, each.begin, each.count, to);
+        to += each.count;
+      }
+    }
+  }
+
+  size_t Load(Cursor& cursor, size_t taken, size_t count, Item* to) {
+    InputRows rows = RowsOf(cursor, taken, count);
+    Load({&rows, 1}, to);
+    return rows.count;
+  }
+
+  template<typename Wanted>
+  const Item* LoadRound(std::span<const uint32_t> round, Wanted wanted) {
+    InputRows* const loads = RoomFor(_loads, round.size());
+    size_t rows = 0;
+    for (size_t i = 0; i < round.size(); ++i) {
+      Cursor& cursor = _cursors[round[i]];
+      loads[i] = RowsOf(cursor, 0, wanted(cursor));
+      rows += loads[i].count;
+    }
+    Item* const items = RoomFor(_spare, rows);
+    Load({loads, round.size()}, items);
+    return items;
   }
 
   void DropFinished() {
@@ -310,39 +351,23 @@ class SortedMerge {
     return items.data() + at;
   }
 
-  size_t FindInputs(const Limit& limit) {
-    Share* const round = RoomFor(_round, _cursors.size());
-    size_t inputs = 0;
+  std::span<const uint32_t> FindInputs(const Limit& limit) {
+    uint32_t* const round = RoomFor(_round, _cursors.size());
     if (!limit.item) {
-      for (size_t i = 0; i < _cursors.size(); ++i) {
-        round[inputs++].cursor = static_cast<uint32_t>(i);
-      }
-      return inputs;
+      std::iota(round, round + _cursors.size(), uint32_t{0});
+      return {round, _cursors.size()};
     }
+    size_t inputs = 0;
     const auto most = _keys.Word(*limit.item, 0);
     for (size_t i = 0; i < _cursors.size(); ++i) {
       const Cursor& cursor = _cursors[i];
       const auto word = _keys.Word(cursor.head, 0);
-      round[inputs].cursor = static_cast<uint32_t>(i);
+      round[inputs] = static_cast<uint32_t>(i);
       inputs += word == most
                   ? GoesBefore(cursor, cursor.head, cursor.row, limit)
                   : word < most;
     }
-    return inputs;
-  }
-
-  void LoadRound(std::span<Share> round) {
-    size_t placed = 0;
-    for (size_t i = 0; i < round.size(); ++i) {
-      if (i + kInputsAhead < round.size()) {
-        Expect(_cursors[round[i + kInputsAhead].cursor]);
-      }
-      Cursor& cursor = _cursors[round[i].cursor];
-      const size_t rows = Load(cursor, 0, cursor.expected,
-                               RoomAt(_spare, placed, cursor.expected));
-      round[i].rows = static_cast<uint32_t>(rows);
-      placed += rows;
-    }
+    return {round, inputs};
   }
 
   size_t TakeMore(Cursor& cursor, size_t at, size_t taken, const Limit& limit) {
@@ -367,18 +392,21 @@ class SortedMerge {
   }
 
   size_t TakeRound(const Limit& limit) {
-    const std::span round{RoomFor(_round, _cursors.size()), FindInputs(limit)};
-    LoadRound(round);
+    const auto round = FindInputs(limit);
+    const Item* items =
+      LoadRound(round, [](const Cursor& cursor) { return cursor.expected; });
     _largest_share = 0;
     size_t size = 0;
     size_t finished = 0;
-    size_t from = 0;
-    for (const Share& share : round) {
-      Cursor& cursor = _cursors[share.cursor];
-      const Item* const items = _spare.data() + from;
-      size_t taken = CountBefore(cursor, items, share.rows, 0, limit);
-      std::copy_n(items, taken, RoomAt(_taken, size, taken));
-      if (taken == share.rows) {
+    for (size_t i = 0; i < round.size(); ++i) {
+      Cursor& cursor = _cursors[round[i]];
+      const size_t loaded = _loads[i].count;
+      size_t taken = CountBefore(cursor, items, loaded, 0, limit);
+      Item* const to = RoomAt(_taken, size, loaded);
+      for (size_t row = 0; row < loaded; ++row) {
+        to[row] = items[row];
+      }
+      if (taken == loaded) {
         taken += TakeMore(cursor, size + taken, taken, limit);
       } else {
         cursor.head = items[taken];
@@ -386,15 +414,15 @@ class SortedMerge {
       cursor.row += taken;
       cursor.is_known = true;
       finished += cursor.is_finished;
-      from += share.rows;
-      if (taken != 0) {
-        Prefetch(cursor, _taken.data() + size, taken);
-        size += taken;
-        _largest_share = std::max(_largest_share, taken);
-      }
+      items += loaded;
+      size += taken;
+      _largest_share = std::max(_largest_share, taken);
     }
     if (finished != 0) {
       DropFinished();
+    }
+    if constexpr (requires { _source.Prefetch(_taken.data(), size); }) {
+      _source.Prefetch(_taken.data(), size);
     }
     return size;
   }
@@ -544,6 +572,12 @@ class SortedMerge {
   }
 
   Source& _source;
+  std::vector<Cursor>& _cursors;
+  std::vector<Border<Item>>& _borders;
+  ScratchVector<uint32_t>& _round;
+  ScratchVector<InputRows>& _loads;
+  ScratchVector<Item>& _taken;
+  ScratchVector<Item>& _spare;
   [[no_unique_address]] Keys _keys;
   size_t _round_rows;
   [[no_unique_address]] decltype(std::declval<const Keys&>().LessFrom(
@@ -552,18 +586,23 @@ class SortedMerge {
   bool _has_borders = false;
   bool _in_rounds = false;
   bool _has_tree = false;
-  std::vector<Cursor> _cursors;
-  std::vector<Border<Item>> _borders;
   size_t _next_border = 0;
-  ScratchVector<Share> _round;
-  ScratchVector<Item> _taken;
-  ScratchVector<Item> _spare;
   size_t _largest_share = 0;
   LoserTree<RunHead, HeadOrder> _tree{HeadOrder{*this}};
   StretchWatch _watch;
   size_t _run = 0;
   size_t _given = 0;
   size_t _call = 0;
+};
+
+template<typename Source>
+struct SortedMerge<Source>::Buffers {
+  std::vector<Cursor> cursors;
+  std::vector<Border<Item>> borders;
+  ScratchVector<uint32_t> round;
+  ScratchVector<InputRows> loads;
+  ScratchVector<Item> taken;
+  ScratchVector<Item> spare;
 };
 
 }  // namespace irs::ordering

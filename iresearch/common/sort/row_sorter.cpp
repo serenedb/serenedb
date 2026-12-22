@@ -38,6 +38,7 @@
 namespace irs {
 namespace {
 
+constexpr size_t kSharedCaches = size_t{1} << 25;
 constexpr size_t kPagesPerThread = 256;
 constexpr size_t kPagesPerRun = 3;
 constexpr size_t kMostRuns = kPagesPerThread / kPagesPerRun;
@@ -63,14 +64,16 @@ RowSorter::RowSorter(duckdb::ClientContext& context, const RowFormat& format)
       duckdb::Settings::Get<duckdb::DebugForceExternalSetting>(context)},
     _memory{duckdb::TemporaryMemoryManager::Get(context).Register(context)} {}
 
-size_t RowSorter::UnitBytes(bool is_wide) const {
+size_t RowSorter::UnitBytes() const {
   constexpr size_t kLeast = size_t{1} << 16;
-  constexpr size_t kCached = size_t{1} << 21;
+  constexpr size_t kLeastCached = size_t{1} << 20;
+  constexpr size_t kMostCached = size_t{1} << 21;
   constexpr size_t kMost = size_t{1} << 25;
   constexpr size_t kUnits = 512;
+  const size_t cached =
+    std::clamp(kSharedCaches / _threads, kLeastCached, kMostCached);
   const size_t sorted = _sorted_bytes.load(std::memory_order_relaxed);
-  const size_t wanted =
-    is_wide ? kMost : std::clamp(sorted / kUnits, kCached, kMost);
+  const size_t wanted = std::clamp(sorted / kUnits, cached, kMost);
   return std::clamp(ThreadShare() / 16, kLeast, wanted);
 }
 
@@ -82,9 +85,8 @@ size_t RowSorter::PageBytes() const {
 
 size_t RowSorter::CollectingBytes() const {
   return _collecting.load(std::memory_order_relaxed) *
-         (UnitBytes(RowUnit::CanBeWide(_format)) +
-          STANDARD_VECTOR_SIZE * RowUnit::SortedRowBytes(_format) +
-          2 * PageBytes());
+         (2 * UnitBytes() +
+          STANDARD_VECTOR_SIZE * RowUnit::SortedRowBytes(_format));
 }
 
 size_t RowSorter::MergingBytes(size_t runs) const {
@@ -98,20 +100,29 @@ size_t RowSorter::RowBytes() const {
 }
 
 size_t RowSorter::PartRows(size_t pieces, size_t runs) const {
-  constexpr size_t kBytesOfPiece = size_t{1} << 12;
+  constexpr size_t kLeast = size_t{1} << 20;
+  constexpr size_t kOfPiece = size_t{1} << 12;
+  constexpr size_t kRowOverhead = 64;
   constexpr size_t kPagesOfRun = 8;
   if (_context.config.verify_parallelism) {
     return STANDARD_VECTOR_SIZE;
   }
-  const size_t page = PageBytes();
-  const size_t bytes =
-    std::max({page, pieces * kBytesOfPiece, runs * kPagesOfRun * page});
-  return std::max<size_t>(bytes / RowBytes(), STANDARD_VECTOR_SIZE);
+  const size_t row = RowBytes();
+  const size_t in_memory =
+    std::max(kLeast, pieces * kOfPiece) / (row + kRowOverhead);
+  const size_t in_pages = runs * kPagesOfRun * PageBytes() / row;
+  return std::max<size_t>({in_memory, in_pages, 1});
 }
 
 size_t RowSorter::CountParts(size_t rows, size_t part_rows) const {
-  constexpr size_t kMostPerThread = 16;
-  return std::clamp<size_t>(rows / part_rows, 1, kMostPerThread * _threads);
+  constexpr size_t kMostPerThread = 8;
+  const size_t most = _threads == 1 ? 1 : kMostPerThread * _threads;
+  return std::clamp<size_t>(rows / part_rows, 1, most);
+}
+
+SortedPiece RowSorter::SortUnit(Local& local) const {
+  const size_t sorted = _sorted_bytes.load(std::memory_order_relaxed);
+  return local.unit->Sort(sorted >= kSharedCaches);
 }
 
 size_t RowSorter::RoomForPieces() const {
@@ -149,15 +160,15 @@ bool RowSorter::HasRoomFor(size_t thread_bytes) {
 
 void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
   local.unit->Append(rows);
-  if (local.unit->Bytes() >= UnitBytes(local.unit->IsWide())) {
-    AddPiece(local, local.unit->Sort());
+  if (local.unit->Bytes() >= UnitBytes()) {
+    AddPiece(local, SortUnit(local));
   }
 }
 
 void RowSorter::Finish(Local& local) {
   std::optional<SortedPiece> last;
   if (local.unit->Size() != 0) {
-    last.emplace(local.unit->Sort());
+    last.emplace(SortUnit(local));
   }
   local.unit.reset();
   _collecting.fetch_sub(1, std::memory_order_relaxed);
@@ -288,7 +299,7 @@ void RowSorter::WritePart(Local& local, const SpillPart& part) {
         duckdb::MemoryTag::ORDER_BY);
   }
   PageWriter writer{_context, _format, local.file, part.job->page_bytes};
-  RowMerge::Scan scan{*part.job->merge, part.part};
+  RowMerge::Scan scan{*part.job->merge, part.part, local.buffers};
   std::array<ordering::WordRow, STANDARD_VECTOR_SIZE> rows;
   while (const size_t count = scan.Next(rows)) {
     _context.InterruptCheck();

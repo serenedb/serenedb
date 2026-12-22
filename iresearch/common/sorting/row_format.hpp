@@ -33,14 +33,17 @@
 #include "iresearch/common/sorting/keyed_rows.hpp"
 #include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/common/type_util.hpp"
+#include "iresearch/common/types/string_copy.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/row/tuple_data_states.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/ordering/key_plan.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/stream_copy.hpp"
 
 namespace irs {
 
@@ -137,7 +140,6 @@ class RowFormat {
   const duckdb::TupleDataCollection& Rows() const { return _rows; }
   const duckdb::TupleDataLayout& Layout() const { return _rows.GetLayout(); }
   size_t Width() const { return _width; }
-  uint32_t PageShift() const { return _page_shift; }
 
   Plan PlanFor(std::span<const KeyRange> ranges) const;
   std::vector<ordering::KeyBits::Field> StartFields(
@@ -157,10 +159,7 @@ class RowFormat {
   const KeyedRows& _columns;
   duckdb::TupleDataCollection _rows;
   size_t _width;
-  uint32_t _page_shift;
 };
-
-size_t MostMoved(const KeyedRows& rows);
 
 class RowSlices {
  public:
@@ -206,37 +205,48 @@ class RowCopier {
   size_t Copy(std::span<const ordering::WordRow> rows, duckdb::data_ptr_t to,
               duckdb::data_ptr_t heap, uint64_t heap_address);
 
-  template<typename Fill>
-  duckdb::AllocatedData Page(duckdb::Allocator& allocator, size_t count,
-                             const Fill& fill) {
-    std::array<ordering::WordRow, STANDARD_VECTOR_SIZE> rows;
-    const auto visit = [&](auto use) {
-      for (size_t at = 0; at < count; at += rows.size()) {
-        const auto chunk =
-          std::span{rows}.first(std::min(count - at, rows.size()));
-        fill(at, chunk);
-        use(at, chunk);
-      }
-    };
-    size_t heap_bytes = 0;
-    if (!_format.Layout().AllConstant()) {
-      visit([&](size_t, auto chunk) { heap_bytes += HeapBytes(chunk); });
-    }
+  template<typename Locate>
+  duckdb::AllocatedData Block(duckdb::Allocator& allocator, size_t count,
+                              size_t heap_bytes, bool streams,
+                              const Locate& locate) {
     const size_t width = _format.Width();
-    auto page = allocator.Allocate(count * width + heap_bytes);
-    duckdb::data_ptr_t heap = page.get() + count * width;
-    visit([&](size_t at, auto chunk) {
-      heap += Copy(chunk, page.get() + at * width, heap,
-                   reinterpret_cast<uintptr_t>(heap));
-    });
-    VerifyRows(_format, page.get(), count);
-    return page;
+    const size_t slack = heap_bytes == 0 ? 0 : duckdb::STRING_COPY_SLACK;
+    auto block = allocator.Allocate(count * width + heap_bytes + slack);
+    duckdb::data_ptr_t to = block.get();
+    duckdb::data_ptr_t heap =
+      heap_bytes == 0 ? nullptr : to + count * width;
+    std::array<ordering::WordRow, STANDARD_VECTOR_SIZE> rows;
+    for (size_t begin = 0; begin < count;) {
+      const auto chunk = std::span{rows}.first(
+        std::min(count - begin, _format.RowsTogether()));
+      locate(begin, chunk);
+      const size_t row_bytes = chunk.size() * width;
+      const auto heap_address = reinterpret_cast<uintptr_t>(heap);
+      if (streams) {
+        const size_t moved = heap ? HeapBytes(chunk) : 0;
+        auto* const stage = RoomFor(_stage, row_bytes + moved + slack);
+        Copy(chunk, stage, moved == 0 ? nullptr : stage + row_bytes,
+             heap_address);
+        StreamCopy(to, stage, row_bytes);
+        if (moved != 0) {
+          StreamCopy(heap, stage + row_bytes, moved);
+          heap += moved;
+        }
+      } else {
+        heap += Copy(chunk, to, heap, heap_address);
+      }
+      to += row_bytes;
+      begin += chunk.size();
+    }
+    VerifyRows(_format, block.get(), count);
+    return block;
   }
 
  private:
   const RowFormat& _format;
   duckdb::TupleDataChunkState _state;
   duckdb::Vector _moved{duckdb::LogicalType::POINTER};
+  ScratchVector<duckdb::data_t> _stage;
 };
 
 void PointHeaps(const RowFormat& format, duckdb::data_ptr_t rows, size_t count,

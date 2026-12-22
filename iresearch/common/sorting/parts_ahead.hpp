@@ -55,6 +55,11 @@ class PartsAhead {
  private:
   using Chunks = std::vector<std::unique_ptr<duckdb::DataChunk>>;
 
+  struct Merger {
+    RowGatherer gatherer;
+    RowMerge::Scan::Buffers buffers;
+  };
+
   struct Slot {
     std::optional<RowMerge::Scan> scan;
     Chunks chunks;
@@ -69,14 +74,14 @@ class PartsAhead {
   std::optional<size_t> TakePart() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_reader.lock);
   void StartHelpers() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_reader.lock);
   void Help();
-  void Fill(size_t part, RowGatherer& gatherer);
+  void Fill(size_t part, Merger& merger);
   void Advance();
 
   duckdb::ClientContext& _context;
   duckdb::StateWithBlockableTasks& _reader;
   const RowMerge& _merge;
   const RowFormat& _format;
-  RowGatherer _gatherer;
+  Merger _merger;
   std::optional<RowMerge::Scan> _own;
   size_t _part = 0;
   size_t _given = 0;

@@ -935,7 +935,8 @@ class SlicedRuns {
 
 template<typename Source, typename OnStretch, typename OnItems>
 void MergeAll(Source& source, OnStretch on_stretch, OnItems on_items) {
-  irs::ordering::SortedMerge<Source> merge{source};
+  typename irs::ordering::SortedMerge<Source>::Buffers buffers;
+  irs::ordering::SortedMerge<Source> merge{source, buffers};
   for (auto rows = merge.Next(); !rows.Empty(); rows = merge.Next()) {
     if (rows.count != 0) {
       on_stretch(rows.input, rows.begin, rows.count);

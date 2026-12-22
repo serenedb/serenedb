@@ -98,10 +98,13 @@ class SortedRuns {
   struct Merging {
     Merging(const KeyColumns::Parts& parts, const uint32_t* order,
             std::span<const size_t> ends)
-      : plan{RunArrays{order}, parts}, source{plan, ends}, merge{source} {}
+      : plan{RunArrays{order}, parts},
+        source{plan, ends},
+        merge{source, buffers} {}
 
     Plan plan;
     Source source;
+    ordering::SortedMerge<Source>::Buffers buffers;
     ordering::SortedMerge<Source> merge;
     ordering::MergedRows<ordering::WordRow> next;
   };

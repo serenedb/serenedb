@@ -38,7 +38,7 @@ PartsAhead::PartsAhead(duckdb::ClientContext& context,
     _reader{reader},
     _merge{merge},
     _format{format},
-    _gatherer{format},
+    _merger{RowGatherer{format}, {}},
     _slots(window),
     _executor{context} {}
 
@@ -47,7 +47,7 @@ duckdb::SourceResultType PartsAhead::Next(
   while (_part != _merge.Parts()) {
     if (_own) {
       _own->Forget();
-      if (_own->Next(_gatherer, to) != 0) {
+      if (_own->Next(_merger.gatherer, to) != 0) {
         return duckdb::SourceResultType::HAVE_MORE_OUTPUT;
       }
       _own.reset();
@@ -71,9 +71,9 @@ duckdb::SourceResultType PartsAhead::Next(
       }
     }
     if (part == _part) {
-      _own.emplace(_merge, _part);
+      _own.emplace(_merge, _part, _merger.buffers);
     } else if (part) {
-      Fill(*part, _gatherer);
+      Fill(*part, _merger);
     } else if (_given != slot.size) {
       to.Reference(*slot.chunks[_given++]);
       return duckdb::SourceResultType::HAVE_MORE_OUTPUT;
@@ -105,7 +105,7 @@ void PartsAhead::StartHelpers() {
 
 void PartsAhead::Help() {
   try {
-    RowGatherer gatherer{_format};
+    Merger merger{RowGatherer{_format}, {}};
     while (true) {
       std::optional<size_t> part;
       {
@@ -116,7 +116,7 @@ void PartsAhead::Help() {
           return;
         }
       }
-      Fill(*part, gatherer);
+      Fill(*part, merger);
     }
   } catch (const std::exception& error) {
     const absl::MutexLock lock{&_reader.lock};
@@ -125,9 +125,9 @@ void PartsAhead::Help() {
   }
 }
 
-void PartsAhead::Fill(size_t part, RowGatherer& gatherer) {
+void PartsAhead::Fill(size_t part, Merger& merger) {
   Slot& slot = SlotOf(part);
-  slot.scan.emplace(_merge, part);
+  slot.scan.emplace(_merge, part, merger.buffers);
   slot.size = 0;
   while (true) {
     _context.InterruptCheck();
@@ -141,7 +141,7 @@ void PartsAhead::Fill(size_t part, RowGatherer& gatherer) {
     }
     duckdb::DataChunk& chunk = *slot.chunks[slot.size];
     chunk.Reset();
-    if (slot.scan->Next(gatherer, chunk) == 0) {
+    if (slot.scan->Next(merger.gatherer, chunk) == 0) {
       break;
     }
     ++slot.size;

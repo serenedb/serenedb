@@ -713,6 +713,14 @@ TEST_F(SortTest, RowsMovedWithTheirTexts) {
                                                      number, " and a rest")};
                 }),
         orders, {0, 1, 3}, 1);
+  Check(TableOf(types, 3000,
+                [&](size_t row, size_t i) {
+                  return i == 2
+                           ? Value::HUGEINT(static_cast<int64_t>(row))
+                           : Value{absl::StrCat(rng() % 1000, " and ",
+                                                std::string(900 + row, 'y'))};
+                }),
+        orders, {0, 1, 3}, 2);
   constexpr size_t kLongTexts = 14;
   Check(TableOf({LogicalType::UBIGINT, LogicalType::VARCHAR},
                 40 * STANDARD_VECTOR_SIZE,
@@ -815,7 +823,7 @@ TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
     nullptr};
   auto& context = *_connection.context;
   auto& manager = duckdb::BufferManager::GetBufferManager(context);
-  const auto check = [&](const Table& table) {
+  const auto check = [&](const Table& table, bool streams) {
     const auto nodes = NodesOf(table, {{1, duckdb::OrderType::ASCENDING,
                                         duckdb::OrderByNullType::NULLS_LAST}});
     std::vector<duckdb::idx_t> projection(table.types.size());
@@ -835,7 +843,7 @@ TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
       columns.Reference(*chunk, keys, rows);
       unit.Append(rows);
     }
-    const auto piece = unit.Sort();
+    const auto piece = unit.Sort(streams);
     std::vector<irs::ordering::WordRow> sorted(piece.size);
     for (size_t row = 0; row != sorted.size(); ++row) {
       sorted[row].row = piece.Row(row);
@@ -857,14 +865,16 @@ TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
   };
   std::mt19937_64 rng{12};
   constexpr size_t kRows = 2 * STANDARD_VECTOR_SIZE + 100;
-  std::vector<LogicalType> all{LogicalType::UBIGINT};
-  for (const auto& type : AllTypes()) {
-    SCOPED_TRACE(type.ToString());
-    ASSERT_NO_FATAL_FAILURE(
-      check(MakeTable({LogicalType::UBIGINT, type}, kRows, rng)));
-    all.push_back(type);
+  for (const bool streams : {false, true}) {
+    std::vector<LogicalType> all{LogicalType::UBIGINT};
+    for (const auto& type : AllTypes()) {
+      SCOPED_TRACE(type.ToString());
+      ASSERT_NO_FATAL_FAILURE(
+        check(MakeTable({LogicalType::UBIGINT, type}, kRows, rng), streams));
+      all.push_back(type);
+    }
+    ASSERT_NO_FATAL_FAILURE(check(MakeTable(all, kRows, rng), streams));
   }
-  ASSERT_NO_FATAL_FAILURE(check(MakeTable(all, kRows, rng)));
 }
 
 TEST_F(SortTest, LongRunsOfFewKeysInPiecesOfOneThread) {
@@ -1000,6 +1010,22 @@ TEST_F(SortTest, AllThreadsMergeASortThatFits) {
     {0, 1}, 3);
   EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(*_connection.context),
             sorted.source->MaxThreads());
+}
+
+TEST_F(SortTest, AllThreadsMergeAFewLongRows) {
+  Run("SET threads = 8");
+  std::mt19937_64 rng{16};
+  const std::vector<LogicalType> types{
+    LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::VARCHAR};
+  const auto table = TableOf(types, 100, [&](size_t row, size_t i) {
+    return i == 1 ? Value::BIGINT(static_cast<int64_t>(rng() % 50))
+                  : Value{std::string(200000 + row, 'x')};
+  });
+  const std::vector<Order> orders{
+    {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(*_connection.context),
+            SortTable(table, orders, {0, 1, 2}, 3).source->MaxThreads());
+  Check(table, orders, {0, 1, 2}, 3);
 }
 
 TEST_F(SortTest, PartsHoldWholeBatchesOfTheSink) {

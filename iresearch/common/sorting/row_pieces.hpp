@@ -53,46 +53,25 @@ class RowHeap {
   size_t _used = 0;
 };
 
-struct RowPlaces {
-  const duckdb::AllocatedData* blocks;
-  size_t width;
-  uint32_t shift;
-
-  uint64_t operator()(size_t row) const {
-    const size_t within = row & ((size_t{1} << shift) - 1);
-    return reinterpret_cast<uintptr_t>(blocks[row >> shift].get()) +
-           within * width;
-  }
-};
-
 struct SortedPiece {
-  std::vector<duckdb::AllocatedData> rows;
-  std::unique_ptr<uint64_t[]> order;
+  duckdb::AllocatedData rows;
+  RowHeap texts;
   std::unique_ptr<uint64_t[]> words;
   std::vector<ordering::KeyBits::Field> fields;
-  RowHeap heap;
+  std::vector<KeyRange> ranges;
   size_t size = 0;
   size_t width = 0;
-  uint32_t page_shift = 0;
-  std::vector<KeyRange> ranges;
 
-  bool IsKept() const { return order != nullptr; }
-
-  RowPlaces Places() const { return {rows.data(), width, page_shift}; }
-
-  uint64_t Row(size_t at) const { return order ? order[at] : Places()(at); }
-
-  void Prefetch(size_t at) const {
-    if (order) {
-      __builtin_prefetch(order.get() + at);
-      __builtin_prefetch(words.get() + at);
-    } else {
-      __builtin_prefetch(RowAt(Places()(at)));
-    }
+  uint64_t Row(size_t at) const {
+    return reinterpret_cast<uintptr_t>(rows.get()) + at * width;
   }
 
-  size_t PageEnd(size_t at) const {
-    return std::min(size, ((at >> page_shift) + 1) << page_shift);
+  void Prefetch(size_t at) const {
+    if (words) {
+      __builtin_prefetch(words.get() + at);
+    } else {
+      __builtin_prefetch(RowAt(Row(at)));
+    }
   }
 
   template<typename Use>
@@ -120,7 +99,10 @@ struct SortedPiece {
     });
   }
 
-  size_t Bytes() const;
+  size_t Bytes() const {
+    return rows.GetSize() + texts.Bytes() +
+           (words ? size * sizeof(uint64_t) : 0);
+  }
 };
 
 class RowUnit {
@@ -130,32 +112,28 @@ class RowUnit {
   RowUnit(const RowUnit&) = delete;
   RowUnit& operator=(const RowUnit&) = delete;
 
-  static bool CanBeWide(const RowFormat& format);
   static size_t SortedRowBytes(const RowFormat& format);
 
   size_t Size() const { return _size; }
   size_t Bytes() const { return _size * _sorted_row_bytes + _heap.Used(); }
-  bool IsWide() const;
 
   void Append(duckdb::DataChunk& rows);
-  SortedPiece Sort();
+  SortedPiece Sort(bool streams);
 
  private:
-  RowPlaces Places() const {
-    return {_pages.data(), _format.Width(), _format.PageShift()};
+  uint64_t Row(size_t at) const {
+    return reinterpret_cast<uintptr_t>(_rows.get()) + at * _format.Width();
   }
   void MakeRoom(size_t rows);
   void LocateRows(size_t begin, size_t count);
   void AppendSlice(duckdb::DataChunk& rows, size_t begin, size_t count);
   void AppendKeys(duckdb::DataChunk& rows);
-  SortedPiece TakeRows();
-  SortedPiece CopyRows(const uint32_t* order);
+  SortedPiece CopyRows(const uint32_t* order, bool streams);
 
   const RowFormat& _format;
   duckdb::Allocator& _allocator;
-  const size_t _most_moved;
   const size_t _sorted_row_bytes;
-  std::vector<duckdb::AllocatedData> _pages;
+  duckdb::AllocatedData _rows;
   size_t _size = 0;
   RowHeap _heap;
   duckdb::TupleDataChunkState _state;

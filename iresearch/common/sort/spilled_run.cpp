@@ -79,7 +79,8 @@ void PageWriter::Add(std::span<const ordering::WordRow> rows) {
       Flush();
       continue;
     }
-    if (const size_t needed = _heap_bytes + heap; needed > _heap.size()) {
+    if (const size_t needed = _heap_bytes + heap + duckdb::STRING_COPY_SLACK;
+        heap != 0 && needed > _heap.size()) {
       _heap.resize(std::max(needed, 2 * _heap.size()));
     }
     _copier.Copy(rows.first(count), _page.data() + _rows * width,

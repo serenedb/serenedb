@@ -189,18 +189,6 @@ class KeyPlan {
     LoadFields(_steps.front(), items, n, words_of);
   }
 
-  void LoadFromMemory(WordRow* items, size_t n) const {
-    constexpr size_t kAtOnce = 64;
-    if (!_steps.front().is_text) {
-      return LoadWords(items, n, 0);
-    }
-    for (size_t begin = 0; begin < n; begin += kAtOnce) {
-      const size_t count = std::min(n - begin, kAtOnce);
-      PrefetchWords(items + begin, count, 0);
-      LoadWords(items + begin, count, 0);
-    }
-  }
-
   void PrefetchWords(const WordRow* items, size_t n, size_t depth) const {
     const Step& step = _steps[StepOf(depth)];
     if (!step.is_text) {

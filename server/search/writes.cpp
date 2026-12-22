@@ -482,6 +482,42 @@ void DropSegments(StoreWrites& w) noexcept {
   w.own_segment_rows = 0;
 }
 
+struct OwnRun {
+  const irs::SegmentView* segment = nullptr;
+  uint64_t begin = 0;
+  uint64_t end = 0;
+  uint64_t place = 0;
+};
+
+std::vector<OwnRun> OwnRunsByPlace(const StoreWrites& w,
+                                   const StoreVersion& version) {
+  std::vector<OwnRun> placed;
+  for (const auto& segment : version.Segments()) {
+    if (segment.Id() == OwnRowsId(w.rows_generation)) {
+      placed.push_back({.segment = &segment,
+                        .end = segment.Docs(),
+                        .place = w.own_segment_rows});
+      continue;
+    }
+    const auto own =
+      absl::c_find_if(w.own_segments, [&](const irs::WrittenSegment& written) {
+        return written.segment->Id() == segment.Id();
+      });
+    if (own != w.own_segments.end()) {
+      ForEachRun(
+        w.own_runs[own - w.own_segments.begin()], segment.Docs(),
+        [&](uint64_t begin, uint64_t end, uint64_t place) {
+          placed.push_back(
+            {.segment = &segment, .begin = begin, .end = end, .place = place});
+        });
+    }
+  }
+  absl::c_sort(placed, [](const OwnRun& lhs, const OwnRun& rhs) {
+    return lhs.place < rhs.place;
+  });
+  return placed;
+}
+
 void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
   auto& store = *w.store;
   auto& changes = w.changes;
@@ -741,38 +777,7 @@ void Writes::RewriteOwn(
       const auto made =
         connector::MakeSearchTableInsertSink(*trx, *store, catalog, context);
       w.version = made.version;
-      struct OwnRun {
-        const irs::SegmentView* segment = nullptr;
-        uint64_t begin = 0;
-        uint64_t end = 0;
-        uint64_t place = 0;
-      };
-      std::vector<OwnRun> rows;
-      for (const auto& sub : read.Version().Segments()) {
-        const auto at =
-          static_cast<size_t>(absl::c_find(own, sub.Id()) - own.begin());
-        if (at == own.size()) {
-          continue;
-        }
-        if (at == 0) {
-          rows.push_back(
-            {.segment = &sub, .end = sub.Docs(), .place = w.own_segment_rows});
-          continue;
-        }
-        const auto& runs = w.own_runs[at - 1];
-        for (size_t i = 0; i != runs.size(); ++i) {
-          rows.push_back({
-            .segment = &sub,
-            .begin = runs[i].row,
-            .end = i + 1 != runs.size() ? runs[i + 1].row : sub.Docs(),
-            .place = runs[i].place,
-          });
-        }
-      }
-      absl::c_sort(rows, [](const OwnRun& lhs, const OwnRun& rhs) {
-        return lhs.place < rhs.place;
-      });
-      for (const auto& run : rows) {
+      for (const auto& run : OwnRunsByPlace(w, read.Version())) {
         feed(*run.segment, run.begin, run.end, *made.sink);
       }
     }

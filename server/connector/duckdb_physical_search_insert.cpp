@@ -104,13 +104,6 @@ void ReportProgress(duckdb::ExecutionContext& context,
   }
 }
 
-void StoreRows(duckdb::ExecutionContext& context,
-               SearchInsertGlobalState& gstate, SearchInsertLocalState& lstate,
-               duckdb::DataChunk& chunk) {
-  lstate.rows.Append(context.client, gstate.table, chunk,
-                     lstate.partition_info.batch_index);
-}
-
 void CountRows(SearchInsertLocalState& lstate, duckdb::DataChunk& chunk) {
   if (lstate.returned) {
     // The chunk is the whole row in table-column order -- the defaults and the
@@ -126,7 +119,8 @@ void CountRows(SearchInsertLocalState& lstate, duckdb::DataChunk& chunk) {
 void AppendRows(duckdb::ExecutionContext& context,
                 SearchInsertGlobalState& gstate, SearchInsertLocalState& lstate,
                 duckdb::DataChunk& chunk) {
-  StoreRows(context, gstate, lstate, chunk);
+  lstate.rows.Append(context.client, gstate.table, chunk,
+                     lstate.partition_info.batch_index);
   CountRows(lstate, chunk);
 }
 
@@ -430,7 +424,8 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
   }
   if (inserted != 0) {
     chunk.Slice(lstate.kept, inserted);
-    StoreRows(context, gstate, lstate, chunk);
+    lstate.rows.Append(context.client, gstate.table, chunk,
+                       lstate.partition_info.batch_index);
   }
   return duckdb::SinkResultType::NEED_MORE_INPUT;
 }

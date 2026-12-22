@@ -372,6 +372,7 @@ struct ScanSegment {
   irs::BlockingOnce prepare;
   bool skips = false;
   bool split = false;
+  bool planned = false;
 };
 
 class ScanBarrier {
@@ -707,10 +708,11 @@ struct ColScanLocalState final : public ScanLocalState {
   uint64_t doc_end = 0;
   uint64_t counted_end = 0;
   uint64_t counted_rows = 0;
-  std::optional<FullScanner> scanner;
-  uint32_t scanner_seg = std::numeric_limits<uint32_t>::max();
+  FullScanner* scanner = nullptr;
   irs::GenericDocsMask mask = irs::MakeGenericDocsMask(nullptr);
+  uint32_t scanner_seg = std::numeric_limits<uint32_t>::max();
   bool has_mask = false;
+  std::vector<std::unique_ptr<FullScanner>> full_scanners;
   duckdb::buffer_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
 };

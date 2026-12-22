@@ -389,7 +389,7 @@ class RunsReplay {
     object.End();
   }
 
-  Runs Segments() const {
+  Runs Segments() {
     Runs runs;
     for (const auto& [id, segment] : _replay.Segments()) {
       auto& places = runs[id];

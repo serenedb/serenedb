@@ -30,16 +30,27 @@ namespace sdb::connector {
 namespace {
 
 void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
-  if (l.scanner && l.scanner_seg == l.unit.seg &&
-      l.doc_cursor >= l.scanner->ScannedEnd()) {
-    return;
+  const auto& reader = g.reader;
+  if (l.full_scanners.size() < reader.size()) {
+    l.full_scanners.resize(reader.size());
   }
-  const auto& segment = g.reader[l.unit.seg];
-  std::vector<MultiColumnCheck> multi;
-  BuildMultiColumnChecks(g, segment, multi);
-  l.scanner.emplace(segment, g.cs_projections, l.seg_cls.active, multi,
-                    g.client_context, l.filter_states, g.Bind().share_payloads);
+  if (l.scanner && l.scanner_seg != l.unit.seg && !g.Ordered()) {
+    l.full_scanners[l.scanner_seg].reset();
+  }
   l.scanner_seg = l.unit.seg;
+  auto& slot = l.full_scanners[l.unit.seg];
+  if (slot && l.doc_cursor < slot->ScannedEnd()) {
+    slot.reset();
+  }
+  if (!slot) {
+    const auto& segment = reader[l.unit.seg];
+    std::vector<MultiColumnCheck> multi;
+    BuildMultiColumnChecks(g, segment, multi);
+    slot = std::make_unique<FullScanner>(
+      segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
+      l.filter_states, g.Bind().share_payloads);
+  }
+  l.scanner = slot.get();
 }
 
 uint64_t RowsBeforeCursor(const ScanGlobalState& g, ColScanLocalState& l) {

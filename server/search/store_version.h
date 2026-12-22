@@ -63,6 +63,14 @@ using RowRuns = std::vector<RowRun>;
 
 std::shared_ptr<const RowRuns> OneRun(uint64_t place);
 
+template<typename Visit>
+void ForEachRun(const RowRuns& runs, uint64_t rows, Visit&& visit) {
+  for (size_t i = 0; i != runs.size(); ++i) {
+    const auto end = i + 1 != runs.size() ? runs[i + 1].row : rows;
+    visit(runs[i].row, end, runs[i].place);
+  }
+}
+
 struct StoreEntry {
   irs::SegmentView View() const noexcept {
     return {*segment, deleted.get(), patches.get(), first};

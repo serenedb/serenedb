@@ -504,76 +504,69 @@ struct CarriedRun {
 
 void CarryRuns(const StoreEntry& source, std::span<const irs::DocMap> maps,
                std::vector<CarriedRun>& carried) {
-  const auto& runs = *source.runs;
   const auto* mask = maps.front().mask.get();
   auto map = maps.begin();
   uint64_t first = 0;
-  for (size_t i = 0; i != runs.size() && map != maps.end(); ++i) {
-    const auto begin = runs[i].row;
-    const uint64_t end = i + 1 != runs.size() ? runs[i + 1].row : source.Docs();
-    const auto last =
-      first + (end - begin) - (mask ? mask->CountInRange(begin, end) : 0);
-    for (; map != maps.end() && map->rank_begin < last; ++map) {
-      const auto from = std::max<uint64_t>(first, map->rank_begin);
-      const auto to = std::min<uint64_t>(last, map->rank_end);
-      if (from < to) {
-        carried.push_back({
-          .target = map->target,
-          .row = irs::TargetOf(*map, static_cast<uint32_t>(from)),
-          .rows = to - from,
-          .place = runs[i].place + (from - first),
-        });
-      }
-      if (map->rank_end > last) {
-        break;
-      }
-    }
-    first = last;
-  }
+  ForEachRun(*source.runs, source.Docs(),
+             [&](uint64_t begin, uint64_t end, uint64_t place) {
+               const auto last = first + (end - begin) -
+                                 (mask ? mask->CountInRange(begin, end) : 0);
+               for (; map != maps.end() && map->rank_begin < last; ++map) {
+                 const auto from = std::max<uint64_t>(first, map->rank_begin);
+                 const auto to = std::min<uint64_t>(last, map->rank_end);
+                 if (from < to) {
+                   carried.push_back({
+                     .target = map->target,
+                     .row = irs::TargetOf(*map, static_cast<uint32_t>(from)),
+                     .rows = to - from,
+                     .place = place + (from - first),
+                   });
+                 }
+                 if (map->rank_end > last) {
+                   break;
+                 }
+               }
+               first = last;
+             });
 }
 
 irs::containers::FlatHashMap<uint64_t, RowRuns> JoinRuns(
   const StoreVersion& state, std::span<const uint64_t> replaced,
   std::vector<CarriedRun> carried) {
-  absl::c_sort(carried, [](const CarriedRun& lhs, const CarriedRun& rhs) {
+  const auto by_place = [](const CarriedRun& lhs, const CarriedRun& rhs) {
     return lhs.place < rhs.place;
-  });
-  std::vector<bool> apart(carried.size(), true);
-  bool gaps = false;
-  for (size_t i = 1; i < carried.size(); ++i) {
-    const auto& before = carried[i - 1];
-    const auto& run = carried[i];
-    if (before.target == run.target && before.row + before.rows == run.row) {
-      apart[i] = false;
-      gaps = gaps || before.place + before.rows != run.place;
-    }
-  }
-  if (gaps) {
+  };
+  const auto follows = [](const CarriedRun& before, const CarriedRun& run) {
+    return before.rows != 0 && before.target == run.target &&
+           before.row + before.rows == run.row;
+  };
+  absl::c_sort(carried, by_place);
+  const auto gap = absl::c_adjacent_find(
+    carried, [&](const CarriedRun& before, const CarriedRun& run) {
+      return follows(before, run) && before.place + before.rows != run.place;
+    });
+  if (gap != carried.end()) {
     const irs::containers::FlatHashSet<uint64_t> gone{replaced.begin(),
                                                       replaced.end()};
     for (const auto& entry : state.entries) {
       if (gone.contains(entry->Id())) {
         continue;
       }
+      irs::containers::ReserveMore(carried, entry->runs->size());
       for (const auto& run : *entry->runs) {
-        const auto behind = absl::c_upper_bound(
-          carried, run.place, [](uint64_t place, const CarriedRun& next) {
-            return place < next.place;
-          });
-        if (behind != carried.end()) {
-          apart[static_cast<size_t>(behind - carried.begin())] = true;
-        }
+        carried.push_back({.place = run.place});
       }
     }
+    absl::c_sort(carried, by_place);
   }
   irs::containers::FlatHashMap<uint64_t, RowRuns> joined;
   for (size_t i = 0; i != carried.size(); ++i) {
-    if (apart[i]) {
-      joined[carried[i].target].push_back(
-        {.row = carried[i].row, .place = carried[i].place});
+    const auto& run = carried[i];
+    if (run.rows != 0 && (i == 0 || !follows(carried[i - 1], run))) {
+      joined[run.target].push_back({.row = run.row, .place = run.place});
     }
   }
-  for (auto& [target, runs] : joined) {
+  for (auto& [_, runs] : joined) {
     absl::c_sort(runs, [](const RowRun& lhs, const RowRun& rhs) {
       return lhs.row < rhs.row;
     });

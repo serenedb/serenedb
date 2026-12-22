@@ -96,17 +96,18 @@ bool ScanUnits::Add(uint32_t seg, const SegmentRowGroups& groups, UnitRows rows,
   if (whole) {
     run.rows.end = groups.docs;
   } else {
-    run.first_rg = groups.Of(rows.begin);
-    const auto end_rg = groups.Of(rows.end - 1) + 1;
+    run.first_rg = rows.begin == 0 ? 0 : groups.Of(rows.begin);
+    const auto end_rg =
+      rows.end == groups.docs ? groups.Count() : groups.Of(rows.end - 1) + 1;
     run.count = end_rg - run.first_rg;
     if (!live.empty()) {
-      const auto from = absl::c_lower_bound(live, run.first_rg);
-      run.live = std::to_address(from);
-      run.count = static_cast<uint32_t>(
-        std::lower_bound(from, live.end(), end_rg) - from);
-      if (run.count == 0) {
+      const auto from = absl::c_lower_bound(live, run.first_rg) - live.begin();
+      const auto end = absl::c_lower_bound(live, end_rg) - live.begin();
+      if (from == end) {
         return false;
       }
+      run.live = live.data() + from;
+      run.count = static_cast<uint32_t>(end - from);
     }
   }
   _runs.push_back(run);
@@ -451,24 +452,33 @@ std::optional<uint64_t> UniqueBound(const ScanGlobalState& g,
   return bound;
 }
 
-struct PlannedRun {
+struct PlacedRun {
   uint32_t seg = 0;
   UnitRows rows;
   uint64_t place = 0;
 };
 
-void AddRuns(uint32_t seg, const search::StoreEntry& entry,
-             std::vector<PlannedRun>& out) {
-  const std::span runs{*entry.runs};
-  irs::containers::ReserveMore(out, runs.size());
-  for (size_t i = 0; i != runs.size(); ++i) {
-    out.push_back({
-      .seg = seg,
-      .rows = {.begin = runs[i].row,
-               .end = i + 1 != runs.size() ? runs[i + 1].row : entry.Docs()},
-      .place = runs[i].place,
-    });
+std::vector<PlacedRun> RunsByPlace(const ScanGlobalState& g) {
+  std::vector<PlacedRun> placed;
+  for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
+    if (!g.segments[seg].planned && !g.NumbersRows()) {
+      continue;
+    }
+    const auto& entry = *g.view.version->entries[seg];
+    irs::containers::ReserveMore(placed, entry.runs->size());
+    search::ForEachRun(*entry.runs, entry.Docs(),
+                       [&](uint64_t begin, uint64_t end, uint64_t place) {
+                         placed.push_back({
+                           .seg = seg,
+                           .rows = {.begin = begin, .end = end},
+                           .place = place,
+                         });
+                       });
   }
+  absl::c_sort(placed, [](const PlacedRun& l, const PlacedRun& r) {
+    return l.place < r.place;
+  });
+  return placed;
 }
 
 bool EveryRowQualifies(const ScanGlobalState& g) {
@@ -574,21 +584,37 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
   irs::ColFilterStateCache states;
   irs::ColFilterClassification cls;
-  const auto& entries = g.view.version->entries;
+  std::vector<duckdb::RowGroupOrderKey> keys;
+  if (ordered) {
+    keys.reserve(g.segment_order.size());
+  }
+  g.units.Reserve(g.segment_order.size());
+  const auto add = [&](uint32_t seg, UnitRows rows, uint64_t rows_before) {
+    const auto& segment = g.segments[seg];
+    if (g.units.Add(seg, segment.groups, rows,
+                    segment.skips ? live_rgs[seg] : std::span<const uint32_t>{},
+                    !segment.split, rows_before) &&
+        ordered) {
+      keys.push_back(SegmentKey(g, seg));
+    }
+  };
+  const auto& version = *g.view.version;
   const bool by_place =
-    g.view.version->insertion_order && (g.in_order || g.NumbersRows());
-  std::vector<bool> planned(g.total_segments);
+    version.insertion_order && (g.in_order || g.NumbersRows());
   uint64_t parallel = 0;
   uint64_t rgs = 0;
   uint64_t whole = 0;
   uint64_t whole_docs = 0;
+  uint64_t rows = 0;
   for (const auto seg : g.segment_order) {
     auto& segment = g.segments[seg];
     const auto& sub = g.reader[seg];
+    const auto rows_before = rows;
+    rows += sub.LiveDocs();
     const auto count = segment.groups.Count();
     const bool split =
       g.splittable &&
-      (count > 1 || (by_place && entries[seg]->runs->size() > 1)) &&
+      (count > 1 || (by_place && version.entries[seg]->runs->size() > 1)) &&
       !(constant_count && !segment.skips && sub.LiveDocs() == sub.Docs());
     SDB_ASSERT(split || !segment.skips || !bind.partitions_to_scan);
     if (split && !ordered && !g.col_filters.empty() && threads > 1) {
@@ -597,50 +623,28 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
         continue;
       }
     }
-    planned[seg] = true;
     rgs += count;
     segment.split = split;
+    segment.planned = true;
     if (count > 1 && split) {
       parallel += live_count(seg);
     } else {
       ++whole;
       whole_docs += sub.Docs();
     }
+    if (!by_place) {
+      add(seg, {.end = sub.Docs()}, rows_before);
+    }
   }
-  std::vector<PlannedRun> runs;
   if (by_place) {
-    for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
-      if (planned[seg] || g.NumbersRows()) {
-        AddRuns(seg, *entries[seg], runs);
+    uint64_t rows_before = 0;
+    for (const auto& [seg, run, place] : RunsByPlace(g)) {
+      if (g.segments[seg].planned) {
+        add(seg, run, rows_before);
       }
+      rows_before +=
+        run.end - run.begin - DeletedRows(g.reader[seg], run.begin, run.end);
     }
-    absl::c_sort(runs, [](const PlannedRun& l, const PlannedRun& r) {
-      return l.place < r.place;
-    });
-  } else {
-    runs.reserve(g.segment_order.size());
-    for (const auto seg : g.segment_order) {
-      runs.push_back({.seg = seg, .rows = {.end = g.reader[seg].Docs()}});
-    }
-  }
-  std::vector<duckdb::RowGroupOrderKey> keys;
-  if (ordered) {
-    keys.reserve(runs.size());
-  }
-  g.units.Reserve(runs.size());
-  uint64_t rows = 0;
-  for (const auto& run : runs) {
-    const auto& segment = g.segments[run.seg];
-    if (planned[run.seg] &&
-        g.units.Add(
-          run.seg, segment.groups, run.rows,
-          segment.skips ? live_rgs[run.seg] : std::span<const uint32_t>{},
-          !segment.split, rows) &&
-        ordered) {
-      keys.push_back(SegmentKey(g, run.seg));
-    }
-    rows += run.rows.end - run.rows.begin -
-            DeletedRows(g.reader[run.seg], run.rows.begin, run.rows.end);
   }
   g.units.KeepLive(std::move(live));
   parallel += std::min(whole, (whole_docs + g.rg_size - 1) / g.rg_size);

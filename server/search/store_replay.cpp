@@ -52,17 +52,14 @@ void StoreReplay::KeepInsertionOrder(uint64_t place) {
 }
 
 uint64_t StoreReplay::MemoryEnd() const noexcept {
-  auto end = _memory_end;
+  auto memory_end = _memory_end;
   for (const auto& [_, segment] : _segments) {
-    for (size_t i = 0; i != segment.runs.size(); ++i) {
-      const auto& run = segment.runs[i];
-      const uint64_t next = i + 1 != segment.runs.size()
-                              ? segment.runs[i + 1].row
-                              : segment.logged.rows;
-      end = std::max(end, run.place + (next - run.row));
-    }
+    ForEachRun(segment.runs, segment.logged.rows,
+               [&](uint64_t begin, uint64_t end, uint64_t place) {
+                 memory_end = std::max(memory_end, place + (end - begin));
+               });
   }
-  return end;
+  return memory_end;
 }
 
 void StoreReplay::Drop(std::span<const uint64_t> segments,

@@ -57,6 +57,12 @@ struct BatchRows {
   search::PlacedRows rows;
 };
 
+struct SearchSinkPool {
+  std::unique_ptr<duckdb::ColumnDataCollection> rows;
+  std::vector<BatchStart> batches;
+  uint64_t bytes = 0;
+};
+
 struct SearchSinkTable {
   std::shared_ptr<search::Store> store;
   duckdb::Catalog* catalog = nullptr;
@@ -65,10 +71,7 @@ struct SearchSinkTable {
   std::vector<duckdb::LogicalType> types;
   uint64_t buffer_bytes = 0;
   absl::Mutex pool_mutex;
-  std::unique_ptr<duckdb::ColumnDataCollection> pool
-    ABSL_GUARDED_BY(pool_mutex);
-  uint64_t pool_bytes ABSL_GUARDED_BY(pool_mutex) = 0;
-  std::vector<BatchStart> pool_batches ABSL_GUARDED_BY(pool_mutex);
+  SearchSinkPool pool ABSL_GUARDED_BY(pool_mutex);
   std::vector<BatchRows> batches ABSL_GUARDED_BY(pool_mutex);
 };
 

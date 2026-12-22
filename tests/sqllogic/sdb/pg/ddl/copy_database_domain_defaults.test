@@ -4,15 +4,23 @@ control substitution on
 
 
 statement ok
-CREATE DATABASE cdd_src;
+DROP DATABASE IF EXISTS cdd_src_${__DATABASE__};
 
 
 statement ok
-CREATE DATABASE cdd_dst;
+DROP DATABASE IF EXISTS cdd_dst_${__DATABASE__};
 
 
 statement ok
-USE cdd_src;
+CREATE DATABASE cdd_src_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE cdd_dst_${__DATABASE__};
+
+
+statement ok
+USE cdd_src_${__DATABASE__};
 
 
 statement ok
@@ -56,14 +64,14 @@ USE ${__DATABASE__};
 
 
 statement ok
-COPY FROM DATABASE cdd_src TO cdd_dst;
+COPY FROM DATABASE cdd_src_${__DATABASE__} TO cdd_dst_${__DATABASE__};
 
 
-foreach database cdd_src cdd_dst
+foreach side src dst
 
 
 statement ok
-USE ${database};
+USE cdd_${side}_${__DATABASE__};
 
 
 statement count 1
@@ -85,8 +93,8 @@ USE ${__DATABASE__};
 
 
 statement ok
-DROP DATABASE cdd_src;
+DROP DATABASE cdd_src_${__DATABASE__};
 
 
 statement ok
-DROP DATABASE cdd_dst;
+DROP DATABASE cdd_dst_${__DATABASE__};

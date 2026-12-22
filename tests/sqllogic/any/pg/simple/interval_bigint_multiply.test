@@ -25,13 +25,16 @@ SELECT INTERVAL '2 days' * 1000::bigint AS d, INTERVAL '-1 day' * 2147483648::bi
 d	d_min
 2000 days	-2147483648 days
 
-statement error out of range
+statement error interval out of range
 SELECT INTERVAL '1 day' * 2147483648::bigint;
 
-statement error out of range
+statement error interval out of range
 SELECT INTERVAL '1 month' * 2147483648::bigint;
 
-statement error (out of range|Overflow in multiplication of INT64)
+statement error interval out of range
+SELECT INTERVAL '2 days' * 4611686018427387904::bigint;
+
+statement error interval out of range
 SELECT INTERVAL '1 millisecond' * 9223372036854775807::bigint;
 
 statement ok

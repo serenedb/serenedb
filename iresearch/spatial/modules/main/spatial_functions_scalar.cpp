@@ -23,6 +23,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/function/scalar/geometry_functions.hpp"
 
 #include "iresearch/spatial/util/distance_extract.hpp"
 #include "iresearch/spatial/spatial_settings.hpp"
@@ -1225,7 +1226,6 @@ struct ST_CollectionExtract {
 
 		BinaryExecutor::Execute<string_t, int32_t, string_t>(
 		    args.data[0], args.data[1], result, args.size(), [&](const string_t &blob, int32_t requested_type) {
-			    sgl::geometry geom;
 			    if (requested_type < 1 || requested_type > 3) {
 				    throw InvalidInputException("Invalid requested type parameter for collection extract, must be 1 "
 				                                "(POINT), 2 (LINESTRING) or 3 (POLYGON)");
@@ -1233,17 +1233,18 @@ struct ST_CollectionExtract {
 			    const auto single_type = static_cast<sgl::geometry_type>(requested_type);
 			    const auto multi_type = sgl::get_multi_type(single_type);
 
+			    sgl::geometry geom;
 			    lstate.Deserialize(blob, geom);
-
 			    if (geom.get_type() == single_type || geom.get_type() == multi_type) {
 				    return blob;
 			    }
+
 			    sgl::geometry output(geom.is_multi_geom() ? multi_type : single_type, geom.has_z(), geom.has_m());
 			    if (geom.get_type() == sgl::geometry_type::GEOMETRY_COLLECTION) {
 				    sgl::ops::extract_parts(geom, single_type, output);
 			    }
-		    });
 			    return lstate.Serialize(result, output);
+		    });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -1271,8 +1272,8 @@ struct ST_CollectionExtract {
 			if (dim != -1) {
 				sgl::ops::extract_parts(geom, static_cast<sgl::geometry_type>(dim + 1), output);
 			}
-		});
 			return lstate.Serialize(result, output);
+		});
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -2185,8 +2186,8 @@ struct ST_Expand {
 				                                 extent.y_min - distance, extent.x_max + distance,
 				                                 extent.y_max + distance, expanded);
 			    }
-		    });
 			    return lstate.Serialize(result, expanded);
+		    });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -4260,6 +4261,24 @@ struct ST_Distance_Sphere {
 //======================================================================================================================
 struct ST_Hilbert {
 
+	template <typename T>
+	static uint32_t Encode(const T x, const T y, const StructTypeQuaternary<T, T, T, T> &bounds) {
+		constexpr auto max_hilbert = std::numeric_limits<uint16_t>::max();
+		const auto hilbert_width = max_hilbert / (bounds.c_val - bounds.a_val);
+		const auto hilbert_height = max_hilbert / (bounds.d_val - bounds.b_val);
+
+		// TODO: Check for overflow
+		const auto hilbert_x = static_cast<uint32_t>((x - bounds.a_val) * hilbert_width);
+		const auto hilbert_y = static_cast<uint32_t>((y - bounds.b_val) * hilbert_height);
+		return sgl::math::hilbert_encode(16, hilbert_x, hilbert_y);
+	}
+
+	static float GetFiniteCenter(const float min, const float max) {
+		constexpr auto limit = std::numeric_limits<float>::max();
+		const auto start = std::clamp(min, -limit, limit);
+		return start + (std::clamp(max, -limit, limit) - start) / 2;
+	}
+
 	//------------------------------------------------------------------------------------------------------------------
 	// BOX_2D / BOX_2F
 	//------------------------------------------------------------------------------------------------------------------
@@ -4301,8 +4320,8 @@ struct ST_Hilbert {
 				                                           return std::nullopt;
 			                                           }
 
-			                                           const auto dx = bounds.min.x + (bounds.max.x - bounds.min.x) / 2;
-			                                           const auto dy = bounds.min.y + (bounds.max.y - bounds.min.y) / 2;
+			                                           const auto dx = GetFiniteCenter(bounds.min.x, bounds.max.x);
+			                                           const auto dy = GetFiniteCenter(bounds.min.y, bounds.max.y);
 
 			                                           const auto hx = sgl::math::hilbert_f32_to_u32(dx);
 			                                           const auto hy = sgl::math::hilbert_f32_to_u32(dy);
@@ -4318,12 +4337,11 @@ struct ST_Hilbert {
 		GenericExecutor::ExecuteBinary<GEOM_TYPE, BOX_TYPE, PrimitiveType<uint32_t>>(
 		    args.data[0], args.data[1], result, args.size(), [](const GEOM_TYPE &geom, const BOX_TYPE &bounds) {
 			    auto extent = GeometryExtent::Empty();
-			    Geometry::GetExtent<NanOrdinate::MISSING>(geom.val, extent);
-			    if (extent.IsEmptyXY()) {
+			    if (Geometry::GetExtent<NanOrdinate::MISSING>(geom.val, extent) == 0) {
 				    throw InvalidInputException("ST_Hilbert(geom, bounds) does not support empty geometries");
 			    }
-			    const auto x = extent.x_min + (extent.x_max - extent.x_min) / 2;
-			    const auto y = extent.y_min + (extent.y_max - extent.y_min) / 2;
+			    const auto x = extent.HasX() ? extent.x_min + (extent.x_max - extent.x_min) / 2 : bounds.a_val;
+			    const auto y = extent.HasY() ? extent.y_min + (extent.y_max - extent.y_min) / 2 : bounds.b_val;
 			    return Encode(x, y, bounds);
 		    });
 	}
@@ -5864,90 +5882,14 @@ struct ST_Perimeter {
 
 struct ST_Point {
 
-	//------------------------------------------------------------------------------
-	// POINT_2D
-	//------------------------------------------------------------------------------
-	static void ExecutePoint2D(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 2);
-		auto count = args.size();
-
-		auto &x = args.data[0];
-		auto &y = args.data[1];
-
-		x.Flatten();
-		y.Flatten();
-
+	//------------------------------------------------------------------------------------------------------------------
+	// Execute (POINT_2D / POINT_3D / POINT_4D)
+	//------------------------------------------------------------------------------------------------------------------
+	static void ExecutePoint(DataChunk &args, ExpressionState &, Vector &result) {
 		auto &children = StructVector::GetEntries(result);
-		auto &x_child = children[0];
-		auto &y_child = children[1];
-
-		x_child.Reference(x);
-		y_child.Reference(y);
-
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
-	}
-
-	//------------------------------------------------------------------------------
-	// POINT_3D
-	//------------------------------------------------------------------------------
-	static void ExecutePoint3D(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 3);
-		auto count = args.size();
-
-		auto &x = args.data[0];
-		auto &y = args.data[1];
-		auto &z = args.data[2];
-
-		x.Flatten();
-		y.Flatten();
-		z.Flatten();
-
-		auto &children = StructVector::GetEntries(result);
-		auto &x_child = children[0];
-		auto &y_child = children[1];
-		auto &z_child = children[2];
-
-		x_child.Reference(x);
-		y_child.Reference(y);
-		z_child.Reference(z);
-
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
-	}
-
-	//------------------------------------------------------------------------------
-	// POINT_4D
-	//------------------------------------------------------------------------------
-	static void ExecutePoint4D(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 4);
-		auto count = args.size();
-
-		auto &x = args.data[0];
-		auto &y = args.data[1];
-		auto &z = args.data[2];
-		auto &m = args.data[3];
-
-		x.Flatten();
-		y.Flatten();
-		z.Flatten();
-		m.Flatten();
-
-		auto &children = StructVector::GetEntries(result);
-		auto &x_child = children[0];
-		auto &y_child = children[1];
-		auto &z_child = children[2];
-		auto &m_child = children[3];
-
-		x_child.Reference(x);
-		y_child.Reference(y);
-		z_child.Reference(z);
-		m_child.Reference(m);
-
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
+		for (idx_t i = 0; i < args.data.size(); i++) {
+			args.data[i].Flatten();
+			children[i].Reference(args.data[i]);
 		}
 	}
 
@@ -6015,94 +5957,28 @@ struct ST_Point {
 			func.SetTag("category", "construction");
 		});
 
-		FunctionBuilder::RegisterScalar(loader, "ST_Point2D", [](ScalarFunctionBuilder &func) {
-			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
-				variant.AddParameter("x", LogicalType::DOUBLE);
-				variant.AddParameter("y", LogicalType::DOUBLE);
-				variant.SetReturnType(GeoTypes::POINT_2D());
-				variant.SetFunction(ExecutePoint2D);
+		RegisterPoint(loader, "ST_Point2D", GeoTypes::POINT_2D(), "Creates a POINT_2D");
+		RegisterPoint(loader, "ST_MakePoint", GeoTypes::POINT_2D(), DESCRIPTION_MAKE_POINT, EXAMPLE_MAKE_POINT);
+		RegisterPoint(loader, "ST_Point3D", GeoTypes::POINT_3D(), "Creates a POINT_3D");
+		RegisterPoint(loader, "ST_MakePoint", GeoTypes::POINT_3D(), "Creates a POINT_3D.");
+		RegisterPoint(loader, "ST_Point4D", GeoTypes::POINT_4D(), "Creates a POINT_4D");
+		RegisterPoint(loader, "ST_MakePoint", GeoTypes::POINT_4D(), "Creates a POINT_4D.");
+	}
 
-				variant.SetDescription("Creates a POINT_2D");
+private:
+	static void RegisterPoint(BuiltinFunctions &loader, const char *name, const LogicalType &type,
+	                          const char *description, const char *example = "") {
+		FunctionBuilder::RegisterScalar(loader, name, [&](ScalarFunctionBuilder &func) {
+			func.AddVariant([&](ScalarFunctionVariantBuilder &variant) {
+				for (const auto &[axis, axis_type] : StructType::GetChildTypes(type)) {
+					variant.AddParameter(axis.c_str(), axis_type);
+				}
+				variant.SetReturnType(type);
+				variant.SetFunction(ExecutePoint);
 			});
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
-		});
-
-		FunctionBuilder::RegisterScalar(loader, "ST_MakePoint", [](ScalarFunctionBuilder &func) {
-			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
-				variant.AddParameter("x", LogicalType::DOUBLE);
-				variant.AddParameter("y", LogicalType::DOUBLE);
-				variant.SetReturnType(GeoTypes::POINT_2D());
-
-				variant.SetFunction(ExecutePoint2D);
-				variant.SetInit(LocalState::Init);
-			});
-
-			func.SetDescription(DESCRIPTION_MAKE_POINT);
-			func.SetExample(EXAMPLE_MAKE_POINT);
-
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
-		});
-
-		FunctionBuilder::RegisterScalar(loader, "ST_Point3D", [](ScalarFunctionBuilder &func) {
-			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
-				variant.AddParameter("x", LogicalType::DOUBLE);
-				variant.AddParameter("y", LogicalType::DOUBLE);
-				variant.AddParameter("z", LogicalType::DOUBLE);
-				variant.SetReturnType(GeoTypes::POINT_3D());
-				variant.SetFunction(ExecutePoint3D);
-
-				variant.SetDescription("Creates a POINT_3D");
-			});
-
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
-		});
-
-		FunctionBuilder::RegisterScalar(loader, "ST_MakePoint", [](ScalarFunctionBuilder &func) {
-			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
-				variant.AddParameter("x", LogicalType::DOUBLE);
-				variant.AddParameter("y", LogicalType::DOUBLE);
-				variant.AddParameter("z", LogicalType::DOUBLE);
-				variant.SetReturnType(GeoTypes::POINT_3D());
-				variant.SetFunction(ExecutePoint3D);
-
-				variant.SetDescription("Creates a POINT_3D.");
-			});
-
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
-		});
-
-		FunctionBuilder::RegisterScalar(loader, "ST_Point4D", [](ScalarFunctionBuilder &func) {
-			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
-				variant.AddParameter("x", LogicalType::DOUBLE);
-				variant.AddParameter("y", LogicalType::DOUBLE);
-				variant.AddParameter("z", LogicalType::DOUBLE);
-				variant.AddParameter("m", LogicalType::DOUBLE);
-				variant.SetReturnType(GeoTypes::POINT_4D());
-				variant.SetFunction(ExecutePoint4D);
-
-				variant.SetDescription("Creates a POINT_4D");
-			});
-
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
-		});
-
-		FunctionBuilder::RegisterScalar(loader, "ST_MakePoint", [](ScalarFunctionBuilder &func) {
-			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
-				variant.AddParameter("x", LogicalType::DOUBLE);
-				variant.AddParameter("y", LogicalType::DOUBLE);
-				variant.AddParameter("z", LogicalType::DOUBLE);
-				variant.AddParameter("m", LogicalType::DOUBLE);
-				variant.SetReturnType(GeoTypes::POINT_4D());
-				variant.SetFunction(ExecutePoint4D);
-
-				variant.SetDescription("Creates a POINT_4D.");
-			});
+			func.SetDescription(description);
+			func.SetExample(example);
 
 			func.SetTag("ext", "spatial");
 			func.SetTag("category", "construction");
@@ -6635,24 +6511,6 @@ struct ST_EndPoint {
 			    }
 
 			    const auto vertex_count = geom.get_vertex_count();
-		return OP::IS_MIN ? min : max;
-	}
-
-	static void Execute(DataChunk &args, ExpressionState &, Vector &result) {
-		UnaryExecutor::Execute<string_t, double>(args.data[0], result, args.size(), [](const string_t &blob) {
-			auto extent = GeometryExtent::Empty();
-			Geometry::GetExtent<NanOrdinate::MISSING>(blob, extent);
-			switch (OP::ORDINATE) {
-			case VertexOrdinate::X:
-				return GetBound(extent.x_min, extent.x_max);
-			case VertexOrdinate::Y:
-				return GetBound(extent.y_min, extent.y_max);
-			case VertexOrdinate::Z:
-				return GetBound(extent.z_min, extent.z_max);
-			case VertexOrdinate::M:
-				return GetBound(extent.m_min, extent.m_max);
-			}
-		});
 			    const auto vertex_width = geom.get_vertex_width();
 			    const auto vertex_array = geom.get_vertex_array();
 
@@ -6698,6 +6556,7 @@ struct ST_EndPoint {
 				variant.SetReturnType(LogicalType::GEOMETRY());
 				variant.SetBind(GeoTypes::PropagateCRS);
 
+				variant.SetInit(LocalState::Init);
 				variant.SetFunction(ExecuteGeometry);
 			});
 
@@ -6749,7 +6608,6 @@ struct ST_Within {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", GeoTypes::POINT_2D());
 				variant.AddParameter("geom2", GeoTypes::POLYGON_2D());
-	static auto constexpr IS_MIN = false;
 				variant.SetReturnType(LogicalType::BOOLEAN);
 
 				variant.SetFunction(Execute);
@@ -6757,7 +6615,6 @@ struct ST_Within {
 
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
-	static constexpr auto IS_MIN = true;
 
 			func.SetTag("ext", "spatial");
 			func.SetTag("category", "relation");
@@ -6767,12 +6624,16 @@ struct ST_Within {
 
 enum class VertexOrdinate { X, Y, Z, M };
 
+template <size_t FIELD>
+void ReferenceField(DataChunk &args, ExpressionState &, Vector &result) {
+	result.Reference(StructVector::GetEntries(args.data[0])[FIELD]);
+}
+
 template <class OP>
 struct PointAccessFunctionBase {
 	static size_t GetOrdinateOffset(const sgl::geometry &geom) {
 		switch (OP::ORDINATE) {
 		case VertexOrdinate::X:
-	static constexpr auto IS_MIN = false;
 			return 0;
 		case VertexOrdinate::Y:
 			return 1;
@@ -6780,7 +6641,6 @@ struct PointAccessFunctionBase {
 			return 2;
 		case VertexOrdinate::M:
 			return geom.has_z() ? 3 : 2;
-	static constexpr auto IS_MIN = true;
 		default:
 			return 0;
 		}
@@ -6795,7 +6655,6 @@ struct PointAccessFunctionBase {
 			    lstate.Deserialize(blob, geom);
 
 			    if (geom.get_type() != sgl::geometry_type::POINT) {
-	static auto constexpr IS_MIN = false;
 				    throw InvalidInputException("%s only supports POINT geometries", OP::NAME);
 			    }
 
@@ -6803,7 +6662,6 @@ struct PointAccessFunctionBase {
 				    return std::nullopt;
 			    }
 
-	static constexpr auto IS_MIN = true;
 			    if (OP::ORDINATE == VertexOrdinate::Z && !geom.has_z()) {
 				    return std::nullopt;
 			    }
@@ -6818,7 +6676,6 @@ struct PointAccessFunctionBase {
 			    double res = 0.0;
 			    memcpy(&res, vertex_data + offset * sizeof(double), sizeof(double));
 			    return res;
-	static constexpr auto IS_MIN = false;
 		    });
 	}
 
@@ -6826,7 +6683,6 @@ struct PointAccessFunctionBase {
 		FunctionBuilder::RegisterScalar(loader, OP::NAME, [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
-	static constexpr auto IS_MIN = true;
 				variant.SetReturnType(LogicalType::DOUBLE);
 
 				variant.SetInit(LocalState::Init);
@@ -6864,6 +6720,24 @@ struct VertexAggFunctionBase {
 		if (!(min <= max)) {
 			return std::nullopt;
 		}
+		return OP::IS_MIN ? min : max;
+	}
+
+	static void Execute(DataChunk &args, ExpressionState &, Vector &result) {
+		UnaryExecutor::Execute<string_t, double>(args.data[0], result, args.size(), [](const string_t &blob) {
+			auto extent = GeometryExtent::Empty();
+			Geometry::GetExtent<NanOrdinate::MISSING>(blob, extent);
+			switch (OP::ORDINATE) {
+			case VertexOrdinate::X:
+				return GetBound(extent.x_min, extent.x_max);
+			case VertexOrdinate::Y:
+				return GetBound(extent.y_min, extent.y_max);
+			case VertexOrdinate::Z:
+				return GetBound(extent.z_min, extent.z_max);
+			case VertexOrdinate::M:
+				return GetBound(extent.m_min, extent.m_max);
+			}
+		});
 	}
 
 	static std::optional<double> Aggregate(const sgl::vertex_columns<2> &vertices) {
@@ -6896,7 +6770,6 @@ struct VertexAggFunctionBase {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
 				variant.SetReturnType(LogicalType::DOUBLE);
 
-				variant.SetInit(LocalState::Init);
 				variant.SetFunction(Execute);
 			});
 
@@ -6961,6 +6834,7 @@ struct ST_XMax : VertexAggFunctionBase<ST_XMax> {
 	static auto constexpr DESCRIPTION = "Returns the maximum X coordinate of a geometry";
 	static auto constexpr EXAMPLE = "SELECT ST_XMax(ST_Point(1, 2))";
 	static auto constexpr ORDINATE = VertexOrdinate::X;
+	static auto constexpr IS_MIN = false;
 };
 
 struct ST_XMin : VertexAggFunctionBase<ST_XMin> {
@@ -6968,6 +6842,7 @@ struct ST_XMin : VertexAggFunctionBase<ST_XMin> {
 	static constexpr auto DESCRIPTION = "Returns the minimum X coordinate of a geometry";
 	static constexpr auto EXAMPLE = "SELECT ST_XMin(ST_Point(1, 2))";
 	static constexpr auto ORDINATE = VertexOrdinate::X;
+	static constexpr auto IS_MIN = true;
 };
 
 struct ST_Y : PointAccessFunctionBase<ST_Y> {
@@ -6982,6 +6857,7 @@ struct ST_YMax : VertexAggFunctionBase<ST_YMax> {
 	static constexpr auto DESCRIPTION = "Returns the maximum Y coordinate of a geometry";
 	static constexpr auto EXAMPLE = "SELECT ST_YMax(ST_Point(1, 2))";
 	static constexpr auto ORDINATE = VertexOrdinate::Y;
+	static constexpr auto IS_MIN = false;
 };
 
 struct ST_YMin : VertexAggFunctionBase<ST_YMin> {
@@ -6989,6 +6865,7 @@ struct ST_YMin : VertexAggFunctionBase<ST_YMin> {
 	static constexpr auto DESCRIPTION = "Returns the minimum Y coordinate of a geometry";
 	static constexpr auto EXAMPLE = "SELECT ST_YMin(ST_Point(1, 2))";
 	static constexpr auto ORDINATE = VertexOrdinate::Y;
+	static constexpr auto IS_MIN = true;
 };
 
 struct ST_Z : PointAccessFunctionBase<ST_Z> {
@@ -7003,6 +6880,7 @@ struct ST_ZMax : VertexAggFunctionBase<ST_ZMax> {
 	static auto constexpr DESCRIPTION = "Returns the maximum Z coordinate of a geometry";
 	static auto constexpr EXAMPLE = "SELECT ST_ZMax(ST_Point(1, 2, 3))";
 	static auto constexpr ORDINATE = VertexOrdinate::Z;
+	static auto constexpr IS_MIN = false;
 };
 
 struct ST_ZMin : VertexAggFunctionBase<ST_ZMin> {
@@ -7010,6 +6888,7 @@ struct ST_ZMin : VertexAggFunctionBase<ST_ZMin> {
 	static constexpr auto DESCRIPTION = "Returns the minimum Z coordinate of a geometry";
 	static constexpr auto EXAMPLE = "SELECT ST_ZMin(ST_Point(1, 2, 3))";
 	static constexpr auto ORDINATE = VertexOrdinate::Z;
+	static constexpr auto IS_MIN = true;
 };
 
 struct ST_M : PointAccessFunctionBase<ST_M> {
@@ -7024,6 +6903,7 @@ struct ST_MMax : VertexAggFunctionBase<ST_MMax> {
 	static constexpr auto DESCRIPTION = "Returns the maximum M coordinate of a geometry";
 	static constexpr auto EXAMPLE = "SELECT ST_MMax(ST_Point(1, 2, 3, 4))";
 	static constexpr auto ORDINATE = VertexOrdinate::M;
+	static constexpr auto IS_MIN = false;
 };
 
 struct ST_MMin : VertexAggFunctionBase<ST_MMin> {
@@ -7031,6 +6911,7 @@ struct ST_MMin : VertexAggFunctionBase<ST_MMin> {
 	static constexpr auto DESCRIPTION = "Returns the minimum M coordinate of a geometry";
 	static constexpr auto EXAMPLE = "SELECT ST_MMin(ST_Point(1, 2, 3, 4))";
 	static constexpr auto ORDINATE = VertexOrdinate::M;
+	static constexpr auto IS_MIN = true;
 };
 
 constexpr const char *ST_M::NAME;

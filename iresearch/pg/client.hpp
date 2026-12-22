@@ -151,7 +151,8 @@ class Connection {
   const std::string& PeerAddress() const noexcept { return _address; }
   const ConnHost& Host() const noexcept { return _host; }
 
-  bool Execute(std::string_view sql, Result* result);
+  bool Execute(std::string_view sql, Result* result,
+               std::string_view select = {}, Result* described = nullptr);
   bool Execute(std::string_view sql, std::vector<Result>& results);
   bool Execute(std::string_view sql, const Parameters& parameters,
                int16_t result_format, Result& result,
@@ -172,7 +173,8 @@ class Connection {
   }
   void UsePool(duckdb::message::ChunkPool* pool) noexcept { _in.UsePool(pool); }
 
-  bool StartCopyIn(std::string_view sql);
+  bool StartCopyIn(std::string_view sql, std::string_view select = {},
+                   Result* described = nullptr);
   bool PutCopyData(std::string_view data);
   duckdb::message::Buffer& SendBuffer() noexcept { return _out; }
   bool FlushBacklog();
@@ -190,7 +192,8 @@ class Connection {
   Outcome CheckSession(const ConnInfo& conninfo, const ConnHost& host);
   void Configure(const ConnInfo& conninfo);
   bool Begin();
-  bool StartCopy(std::string_view sql, char expected);
+  bool SendQuery(std::string_view sql, std::string_view select = {},
+                 Result* described = nullptr);
   bool AwaitCopy(std::string_view query, char expected,
                  Result* described = nullptr);
   bool TakeFrame(char& type, std::string_view& payload);

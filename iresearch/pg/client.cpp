@@ -866,12 +866,36 @@ bool Connection::Collect(std::string_view query, Result* result,
   }
 }
 
-bool Connection::Execute(std::string_view sql, Result* result) {
+bool Connection::SendQuery(std::string_view sql, std::string_view select,
+                           Result* described) {
   if (!Begin()) {
     return false;
   }
+  if (!select.empty()) {
+    WriteParse(_out, {}, select, {});
+    WriteDescribe(_out, 'S', {});
+    WriteEmptyFrame(_out, PQ_MSG_SYNC);
+  }
   WriteQuery(_out, sql);
   if (!Flush()) {
+    return false;
+  }
+  if (select.empty()) {
+    return true;
+  }
+  described->Clear();
+  if (Collect(select, described, nullptr, nullptr)) {
+    return true;
+  }
+  const auto mark = _text.size();
+  Collect({}, nullptr, nullptr, nullptr);
+  _text.resize(mark);
+  return false;
+}
+
+bool Connection::Execute(std::string_view sql, Result* result,
+                         std::string_view select, Result* described) {
+  if (!SendQuery(sql, select, described)) {
     return false;
   }
   if (result) {
@@ -881,11 +905,7 @@ bool Connection::Execute(std::string_view sql, Result* result) {
 }
 
 bool Connection::Execute(std::string_view sql, std::vector<Result>& results) {
-  if (!Begin()) {
-    return false;
-  }
-  WriteQuery(_out, sql);
-  if (!Flush()) {
+  if (!SendQuery(sql)) {
     return false;
   }
   results.clear();
@@ -927,14 +947,6 @@ bool Connection::Describe(std::string_view sql, Result& result) {
   return Collect(sql, &result, nullptr, nullptr);
 }
 
-bool Connection::StartCopy(std::string_view sql, char expected) {
-  if (!Begin()) {
-    return false;
-  }
-  WriteQuery(_out, sql);
-  return Flush() && AwaitCopy(sql, expected);
-}
-
 bool Connection::AwaitCopy(std::string_view query, char expected,
                            Result* described) {
   _query = query;
@@ -956,7 +968,7 @@ bool Connection::AwaitCopy(std::string_view query, char expected,
 }
 
 bool Connection::StartCopyOut(std::string_view sql) {
-  return StartCopy(sql, PQ_MSG_COPY_OUT_RESPONSE);
+  return SendQuery(sql) && AwaitCopy(sql, PQ_MSG_COPY_OUT_RESPONSE);
 }
 
 bool Connection::StartCopyOut(std::string_view select, std::string_view sql,
@@ -975,11 +987,13 @@ bool Connection::StartCopyOut(std::string_view select, std::string_view sql,
 }
 
 bool Connection::StartCopyBoth(std::string_view sql) {
-  return StartCopy(sql, PQ_MSG_COPY_BOTH_RESPONSE);
+  return SendQuery(sql) && AwaitCopy(sql, PQ_MSG_COPY_BOTH_RESPONSE);
 }
 
-bool Connection::StartCopyIn(std::string_view sql) {
-  return StartCopy(sql, PQ_MSG_COPY_IN_RESPONSE);
+bool Connection::StartCopyIn(std::string_view sql, std::string_view select,
+                             Result* described) {
+  return SendQuery(sql, select, described) &&
+         AwaitCopy(sql, PQ_MSG_COPY_IN_RESPONSE);
 }
 
 CopyStatus Connection::NextCopyData(std::string_view& data, Deadline until) {

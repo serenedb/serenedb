@@ -54,8 +54,7 @@ void PostgresConnection::LogQuery(optional_ptr<ClientContext> context, const std
 	DUCKDB_LOG(*context, PostgresQueryLogType, query, duration);
 }
 
-void PostgresConnection::ThrowRefused(ClientContext &context, const std::string &message) {
-	const auto code = GetConn().Error().errcode;
+void PostgresConnection::ThrowRefused(ClientContext &context, int code, const std::string &message) {
 	if (ERRCODE_TO_CATEGORY(code) == ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION &&
 	    code != ERRCODE_INSUFFICIENT_PRIVILEGE) {
 		PostgresClearCacheFunction::ClearPostgresCaches(context);
@@ -105,6 +104,26 @@ std::unique_ptr<PostgresResult> PostgresConnection::Query(optional_ptr<ClientCon
 void PostgresConnection::Execute(optional_ptr<ClientContext> context, const std::string &query,
                                  const PostgresParameters &params) {
 	Query(context, query, params);
+}
+
+void PostgresConnection::Execute(ClientContext &context, const std::string &query, const std::string &select,
+                                 irs::pg::Result &described) {
+	int code;
+	std::string error;
+	{
+		TaskScheduler::BlockingScope blocking;
+		absl::MutexLock guard(connection->connection_lock);
+		const auto start = std::chrono::steady_clock::now();
+		irs::pg::Result result;
+		const bool ok = GetConn().Execute(query, &result, select, &described);
+		LogQuery(context, query, start);
+		if (ok) {
+			return;
+		}
+		code = GetConn().Error().errcode;
+		error = absl::StrCat("Failed to execute query \"", query, "\": ", GetConn().ErrorText());
+	}
+	ThrowRefused(context, code, error);
 }
 
 std::vector<std::unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientContext &context, const std::string &queries) {

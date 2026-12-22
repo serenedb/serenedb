@@ -44,6 +44,7 @@ public:
 	static PostgresConnection Open(const std::string &dsn, const std::string &attach_path);
 	void Execute(optional_ptr<ClientContext> context, const std::string &query,
 	             const PostgresParameters &params = PostgresParameters());
+	void Execute(ClientContext &context, const std::string &query, const std::string &select, irs::pg::Result &described);
 	std::unique_ptr<PostgresResult> TryQuery(optional_ptr<ClientContext> context, const std::string &query,
 	                                    optional_ptr<std::string> error_message = nullptr,
 	                                    const PostgresParameters &params = PostgresParameters(), int result_format = 0,
@@ -83,7 +84,7 @@ public:
 
 	static void LogQuery(optional_ptr<ClientContext> context, const std::string &query,
 	                     std::chrono::steady_clock::time_point start);
-	[[noreturn]] void ThrowRefused(ClientContext &context, const std::string &message);
+	[[noreturn]] static void ThrowRefused(ClientContext &context, int code, const std::string &message);
 
 private:
 	bool Run(optional_ptr<ClientContext> context, const std::string &query, const PostgresParameters &params,

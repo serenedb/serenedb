@@ -1,3 +1,6 @@
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -13,6 +16,7 @@
 #include "iresearch/postgres/postgres_scanner.hpp"
 #include "iresearch/pg/serialize.hpp"
 #include "iresearch/pg/types/mapping.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -169,6 +173,48 @@ std::vector<irs::pg::RemoteType> PostgresTableEntry::GetRemoteTypes() const {
 		result.push_back(ToRemoteType(pg_type));
 	}
 	return result;
+}
+
+std::string PostgresTableEntry::SelectColumns(std::span<const PhysicalIndex> written) const {
+	return absl::StrCat("SELECT ", written.empty() ? "*" : "",
+	                    absl::StrJoin(written, ", ",
+	                                  [&](std::string *out, const PhysicalIndex &column) {
+		                                  absl::StrAppend(out,
+		                                                  PostgresUtils::WriteIdentifier(postgres_names[column.index]));
+	                                  }),
+	                    " FROM ", PostgresUtils::WriteIdentifier(ParentSchemaName().GetIdentifierName()), ".",
+	                    PostgresUtils::WriteIdentifier(name.GetIdentifierName()));
+}
+
+[[noreturn]] static void ThrowColumnsChanged(ClientContext &context, const PostgresTableEntry &table,
+                                             std::string_view changed_type) {
+	PostgresClearCacheFunction::ClearPostgresCaches(context);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+	                ERR_MSG(changed_type.empty() ? "the columns" : "the type of column \"", changed_type,
+	                        changed_type.empty() ? "" : "\"", " of \"", table.name.GetIdentifierName(), "\" changed"),
+	                ERR_HINT("Repeat the query."));
+}
+
+void PostgresTableEntry::CheckColumns(ClientContext &context, const irs::pg::Result &described,
+                                      std::span<const PhysicalIndex> written) const {
+	const auto fields = described.Fields();
+	if (fields.empty()) {
+		return;
+	}
+	const auto count = written.empty() ? postgres_names.size() : written.size();
+	if (fields.size() != count) [[unlikely]] {
+		ThrowColumnsChanged(context, *this, {});
+	}
+	for (idx_t i = 0; i < count; i++) {
+		const auto column = written.empty() ? i : written[i].index;
+		if (fields[i].name != postgres_names[column]) [[unlikely]] {
+			ThrowColumnsChanged(context, *this, {});
+		}
+		if (!PostgresUtils::KeepsType(columns.GetColumn(LogicalIndex(column)).GetType(), postgres_types[column],
+		                              fields[i])) [[unlikely]] {
+			ThrowColumnsChanged(context, *this, postgres_names[column]);
+		}
+	}
 }
 
 PostgresCopyFormat PostgresTableEntry::GetCopyFormat(ClientContext &context) {

@@ -99,6 +99,8 @@ SereneDB reads the definition of an attached table once. After an `ALTER TABLE` 
 - **A dropped or renamed column:** the first query that names the column fails with the error of PostgreSQL. The next query knows the columns the table has.
 - **An added column:** `SELECT *` leaves it out until `CALL pg_clear_cache()`, which makes SereneDB read the definitions of all attached PostgreSQL tables again.
 
+An `INSERT` that meets such a change, an added column too, writes nothing and fails with SQLSTATE `40001`; repeat it. The same goes for an `UPDATE` of a column that has another type.
+
 With [`pg_staleness_query_enabled`](../../reference/settings.md#database-connectors) on, SereneDB asks PostgreSQL for changed types and added columns before every query.
 
 ## Write to PostgreSQL tables {#write-to-the-attached-database}

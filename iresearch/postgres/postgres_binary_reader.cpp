@@ -205,7 +205,8 @@ void PostgresBinaryReader::BeginCopy(ClientContext &context, const std::string &
 	const bool ok = types_checked ? conn.StartCopyOut(copy) : conn.StartCopyOut(sql, copy, described);
 	PostgresConnection::LogQuery(context, copy, start);
 	if (!ok) {
-		con.ThrowRefused(context, absl::StrCat("Failed to prepare COPY \"", copy, "\": ", conn.ErrorText()));
+		PostgresConnection::ThrowRefused(
+		    context, conn.Error().errcode, absl::StrCat("Failed to prepare COPY \"", copy, "\": ", conn.ErrorText()));
 	}
 	if (!types_checked) {
 		bind_data.CheckTypes(context, con, column_ids, described.Fields());
@@ -314,7 +315,7 @@ void PostgresRowsReader::BeginCopy(ClientContext &context, const std::string &sq
 	result = con.TryQuery(context, absl::StrCat(sql, ";"), &error, bind_data.params,
 	                      format == irs::pg::VarFormat::Binary ? 1 : 0);
 	if (!result) {
-		con.ThrowRefused(context, error);
+		PostgresConnection::ThrowRefused(context, con.GetConn().Error().errcode, error);
 	}
 	bind_data.CheckTypes(context, con, column_ids, result->result.Fields());
 	row = 0;

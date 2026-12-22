@@ -81,6 +81,7 @@ std::unique_ptr<GlobalSinkState> PostgresUpdate::GetGlobalSinkState(ClientContex
 	// create a temporary table to stream the update data into
 	result->update_table_name = absl::StrCat("update_data_", UUID::ToString(UUID::GenerateRandomUUID()));
 	connection.Execute(context, CreateUpdateTable(result->update_table_name, postgres_table, columns));
+	result->copy_state.select = postgres_table.SelectColumns(columns);
 	// generate the final UPDATE sql
 	result->update_sql = GetUpdateSQL(result->update_table_name, postgres_table, columns);
 	// initialize the insertion chunk
@@ -140,6 +141,7 @@ SinkResultType PostgresUpdate::Sink(ExecutionContext &context, DataChunk &chunk,
 		connection.BeginCopyTo(context.client, gstate.copy_state, PostgresCopyFormat::TEXT, schema_name,
 		                       gstate.update_table_name, column_names);
 		gstate.copy_is_active = true;
+		gstate.table.CheckColumns(context.client, gstate.copy_state.described, columns);
 	}
 	connection.CopyChunk(context.client, gstate.copy_state, gstate.insert_chunk);
 	if (!keep_copy_alive) {

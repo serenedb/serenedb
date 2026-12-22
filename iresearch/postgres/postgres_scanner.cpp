@@ -675,7 +675,7 @@ static OperatorResultType PostgresTableLookup(ExecutionContext &context, TableFu
 	const auto response = lstate.connection.TryQuery(context.client, lstate.sql, &error, lstate.keys->Encode(input), 1,
 	                                                 &lstate.described);
 	if (!response) {
-		lstate.connection.ThrowRefused(context.client, error);
+		PostgresConnection::ThrowRefused(context.client, lstate.connection.GetConn().Error().errcode, error);
 	}
 	if (const auto fields = lstate.described.Fields(); !fields.empty()) {
 		bind_data.CheckTypes(context.client, lstate.connection, gstate.column_ids, fields.subspan(1));

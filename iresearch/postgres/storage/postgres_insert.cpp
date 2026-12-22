@@ -2,6 +2,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <utility>
+
 #include "iresearch/pg/serialize.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
@@ -67,6 +69,7 @@ public:
 
 	PostgresTableEntry &table;
 	idx_t insert_count;
+	std::string select;
 	std::string base_insert_query;
 	std::unique_ptr<irs::pg::SerializationContext> serialization;
 	std::unique_ptr<irs::pg::ChunkSerializer> serializer;
@@ -86,7 +89,9 @@ public:
 		query.pop_back();
 		flushed = values.TotalCommitted();
 		values.Clear();
-		connection.Execute(context, query);
+		irs::pg::Result described;
+		connection.Execute(context, query, std::exchange(select, {}), described);
+		table.CheckColumns(context, described);
 	}
 };
 
@@ -102,7 +107,11 @@ std::unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStateCopy(ClientCo
 	auto &transaction = PostgresTransaction::Get(context, insert_table->catalog);
 	auto &connection = transaction.GetConnection();
 	auto format = insert_table->GetCopyFormat(context);
-	return std::make_unique<PostgresInsertCopyGlobalState>(context, *insert_table, format);
+	auto result = std::make_unique<PostgresInsertCopyGlobalState>(context, *insert_table, format);
+	if (table) {
+		result->copy_state.select = insert_table->SelectColumns();
+	}
+	return std::move(result);
 }
 
 static std::string GetBaseInsertQuery(const PostgresTableEntry &table) {
@@ -121,6 +130,9 @@ std::unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStatePlain(ClientC
 	}
 	auto result = std::make_unique<PostgresInsertPlainGlobalState>(*insert_table);
 	result->base_insert_query = GetBaseInsertQuery(*insert_table);
+	if (table) {
+		result->select = insert_table->SelectColumns();
+	}
 	return std::move(result);
 }
 
@@ -137,6 +149,7 @@ SinkResultType PostgresInsert::SinkCopy(ExecutionContext &context, DataChunk &ch
 		                       gstate.table.ParentSchemaName().GetIdentifierName(),
 		                       gstate.table.name.GetIdentifierName(), {});
 		gstate.copy_is_active = true;
+		gstate.table.CheckColumns(context.client, gstate.copy_state.described);
 	}
 	connection.CopyChunk(context.client, gstate.copy_state, chunk);
 	gstate.insert_count += chunk.size();

@@ -73,10 +73,11 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 	}
 	state.header = state.format == PostgresCopyFormat::BINARY;
 	auto start = std::chrono::steady_clock::now();
-	const bool ok = GetConn().StartCopyIn(query);
+	const bool ok = GetConn().StartCopyIn(query, state.select, &state.described);
 	LogQuery(context, query, start);
 	if (!ok) {
-		throw std::runtime_error(absl::StrCat("Failed to prepare COPY \"", query, "\": ", GetConn().ErrorText()));
+		ThrowRefused(context, GetConn().Error().errcode,
+		             absl::StrCat("Failed to prepare COPY \"", query, "\": ", GetConn().ErrorText()));
 	}
 }
 

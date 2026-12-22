@@ -68,6 +68,8 @@ struct PostgresCopyState {
 	std::unique_ptr<irs::pg::SerializationContext> context;
 	std::unique_ptr<irs::pg::ChunkSerializer> serializer;
 	std::vector<irs::pg::RemoteType> remote_types;
+	std::string select;
+	irs::pg::Result described;
 	std::vector<int32_t> srids;
 	DataChunk wire;
 	bool header = false;

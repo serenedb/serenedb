@@ -329,6 +329,8 @@ static bool BuildColumnIsComputed(const PhysicalOperator &op, idx_t column_idx) 
 		return column_idx < op.Cast<PhysicalHashJoin>().lhs_output_columns.col_idxs.size();
 	case PhysicalOperatorType::UNNEST:
 	case PhysicalOperatorType::CROSS_PRODUCT:
+	case PhysicalOperatorType::BLOCKWISE_NL_JOIN:
+	case PhysicalOperatorType::POSITIONAL_JOIN:
 	case PhysicalOperatorType::INOUT_FUNCTION:
 		// input columns are forwarded either sliced (keeping the dictionary) or as a constant of a single row
 		return true;

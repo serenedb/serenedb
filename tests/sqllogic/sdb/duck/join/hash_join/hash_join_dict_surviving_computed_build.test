@@ -57,5 +57,15 @@ SELECT max(y.name), count(*) FROM q JOIN (SELECT b.name, 'r' || b.id AS r FROM (
 ----
 b999	20730000
 
+query
+SELECT max(y.name), count(*) FROM q JOIN (SELECT b.name, 'r' || b.id AS r FROM (SELECT * FROM p_small JOIN b USING (id)) b JOIN range(100) t(k) ON (b.id + t.k) % 7 <> 9) y USING (r);
+----
+b999	20730000
+
+query
+SELECT max(y.name), count(*) FROM q JOIN (SELECT b.name, 'r' || b.id AS r FROM (SELECT * FROM p_small JOIN b USING (id)) b POSITIONAL JOIN range(5000) t(k)) y USING (r);
+----
+b999	207300
+
 statement ok
 RESET disabled_optimizers

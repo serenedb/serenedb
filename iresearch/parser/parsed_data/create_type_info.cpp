@@ -49,8 +49,7 @@ std::string CreateTypeInfo::ToString() const {
 		}
 		std::string not_valid;
 		for (auto &constraint : domain_info->constraints) {
-			auto definition = absl::StrCat(" CONSTRAINT ", SQLIdentifier::ToString(constraint->constraint_name), " ",
-			                               constraint->ToString());
+			auto definition = absl::StrCat(" ", constraint->NameToString(), constraint->ToString());
 			if (constraint->validated) {
 				absl::StrAppend(&result, definition);
 			} else {

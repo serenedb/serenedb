@@ -996,7 +996,7 @@ std::unique_ptr<AlterInfo> AddConstraintInfo::Copy() const {
 
 std::string AddConstraintInfo::ToString() const {
 	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
-	                    " ADD ", constraint->ToString(), ";");
+	                    " ADD ", constraint->NameToString(), constraint->ToString(), ";");
 }
 
 //===--------------------------------------------------------------------===//

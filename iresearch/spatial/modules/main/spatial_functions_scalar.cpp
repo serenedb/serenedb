@@ -4163,65 +4163,17 @@ struct ST_ZMFlag {
 struct ST_Distance_Sphere {
 
 	//------------------------------------------------------------------------------------------------------------------
-	// Bind
-	//------------------------------------------------------------------------------------------------------------------
-	struct BindData final : public FunctionData {
-
-		bool always_xy = false;
-
-		std::unique_ptr<FunctionData> Copy() const override {
-			auto copy = std::make_unique<BindData>();
-			copy->always_xy = always_xy;
-			return copy;
-		}
-		bool Equals(const FunctionData &other) const override {
-			auto &other_bind = other.Cast<BindData>();
-			return always_xy == other_bind.always_xy;
-		}
-	};
-
-	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
-		auto &context = input.GetClientContext();
-		auto &func = input.GetBoundFunction();
-
-		auto bind_data = std::make_unique<BindData>();
-
-		bool is_set = false;
-		bind_data->always_xy = SpatialSettings::AlwaysXY(context, is_set);
-
-		if (!is_set) {
-			context.WarnUser(absl::StrCat(
-			    "The '", func.GetName().GetIdentifierName(),
-			    "' function is sensitive to the coordinate axis order of the input geometry.\n"
-			    "The current default for this function is to assume [LATITUDE, LONGITUDE] axis order.\n"
-			    "This is expected to change to [LONGITUDE, LATITUDE] in the future.\n "
-			    "Please explicitly set the 'geometry_always_xy' setting to avoid unexpected changes in behavior.\n"
-			    " * 'SET geometry_always_xy = true' to make this function assume all geometries are (LONGITUDE, "
-			    "LATITUDE)\n"
-			    " * 'SET geometry_always_xy = false' to keep the current behavior and make this warning go away."));
-		}
-
-		return std::move(bind_data);
-	}
-
-	//------------------------------------------------------------------------------------------------------------------
 	// GEOMETRY
 	//------------------------------------------------------------------------------------------------------------------
-	template <bool ALWAYS_XY>
-	static double ComputeDistance(const sgl::vertex_xy &v1, const sgl::vertex_xy &v2) {
-		if (ALWAYS_XY) {
-			return sgl::math::haversine_distance(v1.y, v1.x, v2.y, v2.x);
-		} else {
-			return sgl::math::haversine_distance(v1.x, v1.y, v2.x, v2.y);
-		}
+	static double GetDistance(const AxisOrder &order, const sgl::vertex_xy &lhs, const sgl::vertex_xy &rhs) {
+		const auto lhs_position = order.ToLatLon(lhs);
+		const auto rhs_position = order.ToLatLon(rhs);
+		return sgl::math::haversine_distance(lhs_position.x, lhs_position.y, rhs_position.x, rhs_position.y);
 	}
 
 	static void ExecuteGeometry(DataChunk &args, ExpressionState &state, Vector &result) {
 		auto &lstate = LocalState::ResetAndGet(state);
-		auto &bdata = state.expr.Cast<BoundFunctionExpression>().BindInfo()->Cast<BindData>();
-
-		// Depending on the axis order setting, switch the order of coordinates for the haversine distance calculation
-		const auto compute = bdata.always_xy ? ComputeDistance<true> : ComputeDistance<false>;
+		const auto &order = AxisOrder::Get(state);
 
 		BinaryExecutor::Execute<string_t, string_t, double>(
 		    args.data[0], args.data[1], result, args.size(), [&](const string_t &l_blob, const string_t &r_blob) {
@@ -4239,10 +4191,7 @@ struct ST_Distance_Sphere {
 				    throw InvalidInputException("ST_Distance_Sphere does not accept empty geometries");
 			    }
 
-			    const auto lv = lhs.get_vertex_xy(0);
-			    const auto rv = rhs.get_vertex_xy(0);
-
-			    return compute(lv, rv);
+			    return GetDistance(order, lhs.get_vertex_xy(0), rhs.get_vertex_xy(0));
 		    });
 	}
 
@@ -4250,40 +4199,11 @@ struct ST_Distance_Sphere {
 	// POINT_2D
 	//------------------------------------------------------------------------------------------------------------------
 	static void ExecutePoint(DataChunk &args, ExpressionState &state, Vector &result) {
-		D_ASSERT(args.data.size() == 2);
+		const auto &order = AxisOrder::Get(state);
 
-		const auto &bdata = state.expr.Cast<BoundFunctionExpression>().BindInfo()->Cast<BindData>();
-
-		auto &left = args.data[0];
-		auto &right = args.data[1];
-		auto count = args.size();
-
-		using POINT_TYPE = StructTypeBinary<double, double>;
-		using DISTANCE_TYPE = PrimitiveType<double>;
-
-	template <typename T>
-	static uint32_t Encode(const T x, const T y, const StructTypeQuaternary<T, T, T, T> &bounds) {
-		constexpr auto max_hilbert = std::numeric_limits<uint16_t>::max();
-		const auto hilbert_width = max_hilbert / (bounds.c_val - bounds.a_val);
-		const auto hilbert_height = max_hilbert / (bounds.d_val - bounds.b_val);
-
-		// TODO: Check for overflow
-		const auto hilbert_x = static_cast<uint32_t>((x - bounds.a_val) * hilbert_width);
-		const auto hilbert_y = static_cast<uint32_t>((y - bounds.b_val) * hilbert_height);
-		return sgl::math::hilbert_encode(16, hilbert_x, hilbert_y);
-	}
-
-		if (bdata.always_xy) {
-			GenericExecutor::ExecuteBinary<POINT_TYPE, POINT_TYPE, DISTANCE_TYPE>(
-			    left, right, result, count, [&](const POINT_TYPE &left, const POINT_TYPE &right) {
-				    return sgl::math::haversine_distance(left.b_val, left.a_val, right.b_val, right.a_val);
-			    });
-		} else {
-			GenericExecutor::ExecuteBinary<POINT_TYPE, POINT_TYPE, DISTANCE_TYPE>(
-			    left, right, result, count, [&](const POINT_TYPE &left, const POINT_TYPE &right) {
-				    return sgl::math::haversine_distance(left.a_val, left.b_val, right.a_val, right.b_val);
-			    });
-		}
+		GenericExecutor::ExecuteBinary<PointType, PointType, PrimitiveType<double>>(
+		    args.data[0], args.data[1], result, args.size(),
+		    [&](const PointType &lhs, const PointType &rhs) { return GetDistance(order, lhs, rhs); });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -4311,7 +4231,7 @@ struct ST_Distance_Sphere {
 				variant.SetReturnType(LogicalType::DOUBLE);
 
 				variant.SetInit(LocalState::Init);
-				variant.SetBind(GeoTypes::PropagateCRS<Bind>);
+				variant.SetBind(GeoTypes::PropagateCRS<AxisOrder::Bind>);
 				variant.SetFunction(ExecuteGeometry);
 
 				variant.CanThrowErrors();
@@ -4322,7 +4242,7 @@ struct ST_Distance_Sphere {
 				variant.AddParameter("point2", GeoTypes::POINT_2D());
 				variant.SetReturnType(LogicalType::DOUBLE);
 
-				variant.SetBind(Bind);
+				variant.SetBind(AxisOrder::Bind);
 				variant.SetFunction(ExecutePoint);
 			});
 

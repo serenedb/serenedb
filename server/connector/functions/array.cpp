@@ -88,8 +88,8 @@ struct SimpleIntBindData : public duckdb::FunctionData {
 
 std::unique_ptr<duckdb::FunctionData> ArrayDepthBind(
   duckdb::BindScalarFunctionInput& input) {
-  const auto type =
-    duckdb::ArrayType::ConvertToList(input.GetArguments()[0]->GetReturnType());
+  const auto type = duckdb::ArrayType::ConvertDimensionsToList(
+    input.GetArguments()[0]->GetReturnType());
   if (type.id() == duckdb::LogicalTypeId::LIST) {
     input.GetBoundFunction().GetArguments()[0] = type;
   }

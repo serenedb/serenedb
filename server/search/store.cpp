@@ -228,11 +228,12 @@ irs::CompactionPolicy AmongNeighbours(const irs::CompactionPolicy& policy,
 std::vector<std::vector<uint64_t>> MergeBuckets(const StoreVersion& state,
                                                 size_t target) {
   const auto segments = state.Segments();
-  const auto total = std::max<uint64_t>(1, state.LiveDocs());
+  const auto total = state.LiveDocs();
   std::vector<std::vector<uint64_t>> buckets(target);
   uint64_t live = 0;
   size_t bucket = 0;
   for (size_t i = 0; i != segments.size(); ++i) {
+    SDB_ASSERT(live < total);
     if (!state.insertion_order) {
       bucket = i % target;
     } else if (i != 0) {

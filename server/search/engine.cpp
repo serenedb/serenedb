@@ -30,7 +30,6 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/main/client_config.hpp>
 #include <iresearch/main/config.hpp>
-#include <iresearch/main/settings.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
@@ -115,8 +114,7 @@ MergeContexts::Lease::Lease(MergeContexts& pool, const MergeWorkers& workers)
       irs::Runtime::Get().Db(),
       {.user = irs::StaticStrings::kDefaultUser, .role = pg::kRootUser});
     auto& context = *_idle.connection->context;
-    duckdb::Settings::Set<duckdb::MaxExecutionTimeSetting>(
-      context, duckdb::SetScope::SESSION, duckdb::Value::BIGINT(0));
+    duckdb::ClientConfig::GetConfig(context).statement_timeout_ms = 0;
     _idle.account = context.GetSchedulerAccount();
   }
   auto& context = **this;

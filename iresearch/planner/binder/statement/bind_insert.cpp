@@ -517,12 +517,14 @@ static bool ReadsOnly(const ParsedExpression &expr, TableCatalogEntry &table, co
 	case ExpressionClass::SUBQUERY:
 		return everything;
 	case ExpressionClass::COLUMN_REF: {
-		auto &name = expr.Cast<ColumnRefExpression>().GetColumnName();
-		if (!table.ColumnExists(name)) {
-			return false;
-		}
-		auto &column = table.GetColumn(name);
-		return column.Generated() ? everything : columns.count(column.Physical().index) != 0;
+		auto &names = expr.Cast<ColumnRefExpression>().ColumnNames();
+		return table.ColumnExists(names.back()) && absl::c_all_of(names, [&](const Identifier &name) {
+			if (!table.ColumnExists(name)) {
+				return true;
+			}
+			auto &column = table.GetColumn(name);
+			return column.Generated() ? everything : columns.contains(column.Physical().index);
+		});
 	}
 	default:
 		break;

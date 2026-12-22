@@ -1061,6 +1061,9 @@ PipelineBroadcastExchange::PrepareAppendLocked(const InterruptState &interrupt_s
 		CreateSharedSpoolLocked(log_entries);
 	}
 	if (ShouldThrottleProducerLocked()) {
+		RetireChunksLocked();
+	}
+	if (ShouldThrottleProducerLocked()) {
 		if (watermark_state == WatermarkState::BELOW_HIGH_WATERMARK) {
 			watermark_state = WatermarkState::ABOVE_HIGH_WATERMARK;
 			log_entries.push_back(

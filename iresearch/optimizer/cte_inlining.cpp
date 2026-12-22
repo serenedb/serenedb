@@ -11,6 +11,7 @@
 
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/logical_operator_deep_copy.hpp"
+#include "iresearch/planner/logical_operator_repeatability.hpp"
 #include "iresearch/planner/operator/logical_prepare.hpp"
 
 #include "iresearch/function/scalar/generic_functions.hpp"
@@ -33,6 +34,7 @@ void CTEInlining::SubtreeInfo::Add(const SubtreeInfo &other, idx_t times) {
 	has_side_effects |= other.has_side_effects;
 	contains_delim_get |= other.contains_delim_get;
 	prevents_inlining |= other.prevents_inlining;
+	draws_sample |= other.draws_sample;
 	base_table_references += other.base_table_references * times;
 }
 
@@ -207,6 +209,8 @@ CTEInlining::SubtreeInfo CTEInlining::TryInlining(std::unique_ptr<LogicalOperato
 	}
 	info.has_side_effects |= op->HasOwnSideEffects();
 	info.contains_delim_get |= op->type == LogicalOperatorType::LOGICAL_DELIM_GET;
+	info.draws_sample |= op->type == LogicalOperatorType::LOGICAL_SAMPLE &&
+	                     ClassifyLogicalOperatorRepeatability(*op) == LogicalOperatorRepeatability::NON_REPEATABLE;
 	if (op->type == LogicalOperatorType::LOGICAL_GET) {
 		info.base_table_references++;
 	}
@@ -285,7 +289,8 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(std::unique_ptr<LogicalOper
 		return inline_copies();
 	}
 	// check if we can inline this CTE
-	if (knows_volatility ? definition.prevents_inlining : PreventsInlining(*cte.children[0])) {
+	if (definition.draws_sample ||
+	    (knows_volatility ? definition.prevents_inlining : PreventsInlining(*cte.children[0]))) {
 		// we cannot inline this CTE, we have to keep it materialized
 		return kept;
 	}

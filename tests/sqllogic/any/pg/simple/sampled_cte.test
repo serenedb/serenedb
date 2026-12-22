@@ -1,0 +1,22 @@
+statement ok
+CREATE TABLE sampled_cte AS SELECT i AS k FROM generate_series(1, 100000) t(i);
+
+
+query
+WITH s AS (SELECT k FROM sampled_cte TABLESAMPLE BERNOULLI (50))
+SELECT count(*) AS unmatched FROM s a FULL JOIN s b USING (k) WHERE a.k IS NULL OR b.k IS NULL LIMIT 1;
+----
+unmatched
+0
+
+
+query
+WITH s AS (SELECT k FROM sampled_cte TABLESAMPLE BERNOULLI (50))
+SELECT count(*) AS unmatched FROM s a FULL JOIN s b USING (k) WHERE a.k IS NULL OR b.k IS NULL ORDER BY unmatched LIMIT 1;
+----
+unmatched
+0
+
+
+statement ok
+DROP TABLE sampled_cte;

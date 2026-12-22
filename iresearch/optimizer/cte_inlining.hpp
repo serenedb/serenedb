@@ -38,6 +38,7 @@ private:
 		bool has_side_effects = false;
 		bool contains_delim_get = false;
 		bool prevents_inlining = false;
+		bool draws_sample = false;
 		idx_t base_table_references = 0;
 
 		void Add(const SubtreeInfo &other, idx_t times = 1);

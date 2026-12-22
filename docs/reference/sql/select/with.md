@@ -40,7 +40,7 @@ materialized and its definition is duplicated in each place it is referenced.
 Inlining is done using the following heuristics:
 
 -   The CTE is not referenced more than once.
--   The CTE does not contain a `VOLATILE` function.
+-   The CTE does not contain a `VOLATILE` function or a sample without a `REPEATABLE` seed, which could give each reference other rows.
 -   The CTE is using `AS NOT MATERIALIZED` and does not use `AS MATERIALIZED`.
 -   The CTE does not perform a grouped aggregation.
 

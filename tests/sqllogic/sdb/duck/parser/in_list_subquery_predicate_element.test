@@ -148,3 +148,10 @@ id	r
 5	f
 6	t
 7	f
+
+# more parentheses around the subquery change nothing
+query
+SELECT 1 IN ((SELECT unnest([2, 1]))) AS found, 3 IN ((SELECT unnest([2, 1]))) AS missing, 1 IN (((SELECT 1))) AS twice, 1 IN ((SELECT 1), 2) AS in_list
+----
+found	missing	twice	in_list
+t	f	t	t

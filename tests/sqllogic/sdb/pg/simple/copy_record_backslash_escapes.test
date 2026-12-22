@@ -1,0 +1,44 @@
+# In a record's text a backslash protects the next character outside quotes too.
+
+control substitution on
+
+
+statement count 5
+COPY (SELECT * FROM (VALUES (1, '(a\,b,c)'), (2, '("a,b",c)'), (3, '(a\"b,c)'), (4, '(a\\,c)'), (5, '(\,,)')) v(id, r)) TO '${__TEST_DIR__}/crb.txt';
+
+
+statement ok
+CREATE TABLE crb (id INTEGER, r STRUCT(x TEXT, y TEXT));
+
+
+statement count 5
+COPY crb FROM '${__TEST_DIR__}/crb.txt';
+
+
+query
+SELECT id, replace((r).x, '\', '<bs>') AS x, (r).y AS y FROM crb ORDER BY id;
+----
+id	x	y
+1	a,b	c
+2	a,b	c
+3	a"b	c
+4	a<bs>	c
+5	,	NULL
+
+
+statement count 1
+COPY (SELECT '(a\,b)') TO '${__TEST_DIR__}/crb_short.txt';
+
+
+statement ok
+CREATE TABLE crb_short (r STRUCT(x TEXT, y TEXT));
+
+
+statement error
+COPY crb_short FROM '${__TEST_DIR__}/crb_short.txt';
+----
+<REGEX>:.*invalid input syntax.*
+
+
+statement ok
+DROP TABLE crb, crb_short;

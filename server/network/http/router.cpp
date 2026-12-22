@@ -22,8 +22,10 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_split.h>
+#include <simdutf.h>
 
 #include <algorithm>
+#include <iresearch/icu/text/text_utf8.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <string>
@@ -48,7 +50,13 @@ std::string_view Decode(std::string_view raw, bool plus_is_space,
     value = ada::unicode::percent_decode(value, percent);
   }
   const size_t begin = decoded.size();
-  decoded.append(value);
+  if (simdutf::validate_utf8(value.data(), value.size())) {
+    decoded.append(value);
+  } else {
+    std::vector<uint32_t> characters;
+    duckdb::text::DecodeUtf8(value, characters);
+    duckdb::text::AppendUtf8(characters.data(), characters.size(), decoded);
+  }
   return std::string_view{decoded}.substr(begin);
 }
 

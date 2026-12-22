@@ -561,6 +561,7 @@ public:
 	static void AddPivotEntry(PEGTransformer &transformer, std::string enum_name, std::unique_ptr<SelectNode> base,
 	                          std::unique_ptr<ParsedExpression> column, std::unique_ptr<QueryNode> subquery, bool has_parameters);
 	static Value GetConstantExpressionValue(std::unique_ptr<ParsedExpression> &expr);
+	static Value ConstantOptionValue(const ParsedExpression &value, std::string_view option_kind);
 	static void SplitGenericOptions(const std::vector<GenericCopyOption> &options_in,
 	                                case_insensitive_map_t<std::unique_ptr<ParsedExpression>> &parsed_options,
 	                                irs::containers::NodeHashMap<std::string, Value> &options, const char *statement_name);

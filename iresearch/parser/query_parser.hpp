@@ -275,18 +275,22 @@ struct ParserContext {
 
   void SetGap(size_t min, size_t max) {
     if (has_gap) {
-      min = std::max<size_t>(offs_min + min, 1) - 1;
-      max =
-        irs::pos_limits::IsOpenGap(offs_max) || irs::pos_limits::IsOpenGap(max)
-          ? irs::pos_limits::kOpenGap
-          : std::max<size_t>(offs_max + max, 1) - 1;
-      if (min > irs::pos_limits::max() ||
-          (max > irs::pos_limits::max() && !irs::pos_limits::IsOpenGap(max))) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("phrase gaps around a word without tokens add "
-                                "up to more than ",
-                                irs::pos_limits::max()));
-      }
+      const auto join = [](size_t before, size_t after) -> size_t {
+        if (irs::pos_limits::IsOpenGap(before) ||
+            irs::pos_limits::IsOpenGap(after)) {
+          return irs::pos_limits::kOpenGap;
+        }
+        const auto gap = std::max<size_t>(before + after, 1) - 1;
+        if (gap > irs::pos_limits::max()) {
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("phrase gaps around a word without tokens "
+                                  "add up to more than ",
+                                  irs::pos_limits::max()));
+        }
+        return gap;
+      };
+      min = join(offs_min, min);
+      max = join(offs_max, max);
     }
     offs_min = min;
     offs_max = max;

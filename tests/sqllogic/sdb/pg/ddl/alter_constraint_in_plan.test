@@ -504,6 +504,38 @@ statement ok
 DROP TABLE acip_column
 
 
+# The same with a key column, which the writer's buffered rows lack.
+statement ok
+CREATE TABLE acip_key_column (a int)
+
+
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+INSERT INTO acip_key_column VALUES (1)
+
+
+connection default
+statement ok
+ALTER TABLE acip_key_column ADD COLUMN id int PRIMARY KEY
+
+
+connection writer
+statement error
+COMMIT
+----
+db error: ERROR: table "acip_key_column" was altered by a concurrent transaction
+HINT: Retry the transaction.
+
+
+statement ok
+DROP TABLE acip_key_column
+
+
 # A writer that writes again after the constraint committed still checks at
 # its commit the rows it wrote before it.
 statement ok

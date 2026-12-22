@@ -865,6 +865,9 @@ class ColumnRewriter {
         if (join.condition) {
           scope.conditions.push_back(join.condition.get());
         }
+        if (join.ranking_expression) {
+          scope.conditions.push_back(join.ranking_expression.get());
+        }
         if (scope.qualifiers.size() != ours &&
             (join.ref_type == duckdb::JoinRefType::NATURAL ||
              absl::c_any_of(join.using_columns, [&](const auto& column) {

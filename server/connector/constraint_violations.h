@@ -25,24 +25,15 @@
 #include <iresearch/planner/logical_operator.hpp>
 #include <iresearch/planner/operator/logical_transaction.hpp>
 #include <memory>
-#include <span>
 
 #include "catalog/entry/search_table.h"
 
 namespace sdb::connector {
 
-// The query that looks for a row of `table` violating one of the
-// `row_constraints`: it yields at most one row, the number of the first
-// constraint the row violates, counted from `first_constraint_number` in the
-// order given.
-std::unique_ptr<duckdb::LogicalOperator> PlanViolations(
+std::unique_ptr<duckdb::LogicalOperator> PlanViolation(
   duckdb::Binder& binder, const catalog::SearchTableEntry& table,
-  std::span<const std::unique_ptr<duckdb::Constraint>> row_constraints,
-  duckdb::idx_t first_constraint_number);
+  const duckdb::Constraint& row_constraint);
 
-// Gives `commit` the plan that checks the rows other transactions committed
-// since the constraints this one added were checked; the commit fails with
-// the first violation it finds.
 void AttachCommitChecks(duckdb::Binder& binder,
                         duckdb::LogicalTransaction& commit);
 

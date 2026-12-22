@@ -115,8 +115,6 @@ struct StoreWrites {
     const catalog::SearchTableEntry* table = nullptr;
   };
   std::vector<VerifiedKey> verified_keys;
-  // A row constraint this transaction added: its COMMIT checks the rows
-  // `checked_version` does not hold.
   struct PendingConstraintCheck {
     duckdb::idx_t constraint_oid = 0;
     const catalog::SearchTableEntry* table = nullptr;
@@ -349,9 +347,7 @@ class Writes {
                        duckdb::idx_t constraint_oid);
 
   bool HasPendingChecks() const;
-  void ForEachPendingCheck(
-    absl::FunctionRef<void(const StoreWrites::PendingConstraintCheck&)> visit)
-    const;
+  std::vector<StoreWrites::PendingConstraintCheck> PendingChecks() const;
   // The segments of `read`, the latest version of `store`, that some pending
   // check of the table has not checked yet.
   std::unique_ptr<const StoreVersion> UncheckedPart(

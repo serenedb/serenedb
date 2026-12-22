@@ -38,6 +38,7 @@
 #include <iresearch/transaction/transaction.hpp>
 #include <iresearch/transaction/transaction_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -162,7 +163,7 @@ class SessionTransaction final {
 
   void AcquireTableGatesForChecks(
     duckdb::ClientContext& context,
-    std::span<const std::shared_ptr<search::Store>> checked_tables);
+    const irs::containers::FlatHashSet<search::Store*>& checked_tables);
   void PrepareCommit(duckdb::ClientContext& context);
   void Commit(duckdb::ClientContext& context);
   void Rollback(duckdb::optional_ptr<duckdb::ClientContext> context) noexcept;

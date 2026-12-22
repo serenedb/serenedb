@@ -100,7 +100,7 @@ std::unique_ptr<duckdb::LogicalOperator> BindConstraintAlter(
   auto alter = std::make_unique<duckdb::LogicalAlter>(
     std::unique_ptr<duckdb::AlterInfo>{std::move(info)});
   if (added) {
-    alter->AddChild(PlanViolations(binder, table, {&added, 1}, 0));
+    alter->AddChild(PlanViolation(binder, table, *added));
   }
   return alter;
 }

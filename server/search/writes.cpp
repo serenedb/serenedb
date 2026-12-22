@@ -1941,15 +1941,13 @@ bool Writes::HasPendingChecks() const {
   return false;
 }
 
-void Writes::ForEachPendingCheck(
-  absl::FunctionRef<void(const StoreWrites::PendingConstraintCheck&)> visit)
-  const {
+std::vector<StoreWrites::PendingConstraintCheck> Writes::PendingChecks() const {
+  std::vector<StoreWrites::PendingConstraintCheck> checks;
   for (const auto& [store_id, w] : _writes) {
     absl::MutexLock lock{&w.mutex};
-    for (const auto& check : w.pending_constraint_checks) {
-      visit(check);
-    }
+    absl::c_copy(w.pending_constraint_checks, std::back_inserter(checks));
   }
+  return checks;
 }
 
 std::unique_ptr<const StoreVersion> Writes::UncheckedPart(

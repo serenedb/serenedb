@@ -688,7 +688,7 @@ QUERY PLAN
 ╭─ ALTER ────────────────────╮
 ╰──────────────┬─────────────╯
 ╭─ PROJECTION ─┴─────────────╮
-│ Projections: 0             │
+│ Projections: 1             │
 │ ~0 rows                    │
 ╰──────────────┬─────────────╯
 ╭─ STREAMING_LIMIT ──────────╮

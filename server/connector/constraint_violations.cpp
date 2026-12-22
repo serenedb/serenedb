@@ -20,6 +20,8 @@
 
 #include "connector/constraint_violations.h"
 
+#include <absl/algorithm/container.h>
+
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/execution/physical_operator.hpp>
 #include <iresearch/execution/physical_plan_generator.hpp>
@@ -27,17 +29,15 @@
 #include <iresearch/main/valid_checker.hpp>
 #include <iresearch/parser/constraints/check_constraint.hpp>
 #include <iresearch/parser/constraints/not_null_constraint.hpp>
-#include <iresearch/parser/expression/case_expression.hpp>
 #include <iresearch/parser/expression/cast_expression.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/comparison_expression.hpp>
-#include <iresearch/parser/expression/conjunction_expression.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/expression/operator_expression.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/planner/bound_result_modifier.hpp>
-#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression_binder.hpp>
 #include <iresearch/planner/expression_binder/where_binder.hpp>
 #include <iresearch/planner/operator/logical_extension_operator.hpp>
@@ -47,7 +47,6 @@
 #include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/planner/operator/logical_set_operation.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <string>
 #include <vector>
@@ -95,8 +94,18 @@ std::unique_ptr<duckdb::LogicalOperator> LimitOne(
   return first;
 }
 
-// The violation with the smallest constraint number among `violations`, the
-// plans of several tables.
+std::unique_ptr<duckdb::LogicalOperator> ProjectConstant(
+  duckdb::Binder& binder, std::unique_ptr<duckdb::LogicalOperator> plan,
+  int32_t value) {
+  std::vector<std::unique_ptr<duckdb::Expression>> projections;
+  projections.push_back(std::make_unique<duckdb::BoundConstantExpression>(
+    duckdb::Value::INTEGER(value)));
+  auto projection = std::make_unique<duckdb::LogicalProjection>(
+    binder.GenerateTableIndex(), std::move(projections));
+  projection->AddChild(std::move(plan));
+  return projection;
+}
+
 std::unique_ptr<duckdb::LogicalOperator> FirstViolation(
   duckdb::Binder& binder,
   std::vector<std::unique_ptr<duckdb::LogicalOperator>> violations) {
@@ -117,24 +126,50 @@ std::unique_ptr<duckdb::LogicalOperator> FirstViolation(
   return LimitOne(std::move(order));
 }
 
-// Fails the commit with the violation of the constraint whose number the
-// COMMIT's checks yield.
+struct AddedConstraint {
+  const catalog::SearchTableEntry& table;
+  const duckdb::Constraint& constraint;
+};
+
+std::vector<AddedConstraint> AddedConstraints(duckdb::ClientContext& context,
+                                              const search::Writes& writes) {
+  std::vector<AddedConstraint> added_constraints;
+  for (const auto& check : writes.PendingChecks()) {
+    auto& base = check.table->catalog.Cast<catalog::BaseCatalog>();
+    const auto entry =
+      base.FindRelation(base.GetCatalogTransaction(context), check.table->oid);
+    if (!entry) {
+      continue;
+    }
+    const auto& table = entry->Cast<catalog::SearchTableEntry>();
+    const auto& constraints = table.GetConstraints();
+    const auto added =
+      absl::c_find_if(constraints, [&](const auto& constraint) {
+        return constraint->oid == check.constraint_oid;
+      });
+    if (added != constraints.end()) {
+      added_constraints.emplace_back(table, **added);
+    }
+  }
+  return added_constraints;
+}
+
 class SereneDBCommitChecks final : public duckdb::PhysicalOperator {
  public:
   SereneDBCommitChecks(duckdb::PhysicalPlan& plan,
-                       std::vector<search::RowConstraint> constraints_by_number,
+                       std::vector<search::RowConstraint> constraints_to_check,
                        duckdb::idx_t estimated_cardinality)
     : duckdb::PhysicalOperator(plan, duckdb::PhysicalOperatorType::EXTENSION,
                                {duckdb::LogicalType::BOOLEAN},
                                estimated_cardinality),
-      _constraints_by_number{std::move(constraints_by_number)} {}
+      _constraints_to_check{std::move(constraints_to_check)} {}
 
   std::string GetName() const final { return "COMMIT CHECKS"; }
 
   duckdb::SinkResultType Sink(duckdb::ExecutionContext&,
                               duckdb::DataChunk& violation,
                               duckdb::OperatorSinkInput&) const final {
-    _constraints_by_number[violation.GetValue(0, 0).GetValue<int32_t>()]
+    _constraints_to_check[violation.GetValue(0, 0).GetValue<int32_t>()]
       .ThrowViolation();
   }
 
@@ -148,20 +183,20 @@ class SereneDBCommitChecks final : public duckdb::PhysicalOperator {
   bool IsSource() const final { return true; }
 
  private:
-  std::vector<search::RowConstraint> _constraints_by_number;
+  std::vector<search::RowConstraint> _constraints_to_check;
 };
 
 class LogicalCommitChecks final : public duckdb::LogicalExtensionOperator {
  public:
   explicit LogicalCommitChecks(
-    std::vector<search::RowConstraint> constraints_by_number)
-    : _constraints_by_number{std::move(constraints_by_number)} {}
+    std::vector<search::RowConstraint> constraints_to_check)
+    : _constraints_to_check{std::move(constraints_to_check)} {}
 
   duckdb::PhysicalOperator& CreatePlan(
     duckdb::ClientContext&, duckdb::PhysicalPlanGenerator& planner) final {
     auto& child = planner.CreatePlan(*children[0]);
     auto& checks = planner.Make<SereneDBCommitChecks>(
-      std::move(_constraints_by_number), estimated_cardinality);
+      std::move(_constraints_to_check), estimated_cardinality);
     checks.children.emplace_back(child);
     return checks;
   }
@@ -170,129 +205,63 @@ class LogicalCommitChecks final : public duckdb::LogicalExtensionOperator {
   void ResolveTypes() final { types = {duckdb::LogicalType::BOOLEAN}; }
 
  private:
-  std::vector<search::RowConstraint> _constraints_by_number;
+  std::vector<search::RowConstraint> _constraints_to_check;
 };
 
 }  // namespace
 
-std::unique_ptr<duckdb::LogicalOperator> PlanViolations(
+std::unique_ptr<duckdb::LogicalOperator> PlanViolation(
   duckdb::Binder& binder, const catalog::SearchTableEntry& table,
-  std::span<const std::unique_ptr<duckdb::Constraint>> row_constraints,
-  duckdb::idx_t first_constraint_number) {
-  SDB_ASSERT(!row_constraints.empty());
+  const duckdb::Constraint& constraint) {
   auto scan_binder = duckdb::Binder::CreateBinder(binder.context, &binder);
   duckdb::BaseTableRef ref{
     duckdb::TableDescription{table.GetQualifiedName(table.name)}};
   auto scan = scan_binder->Bind(static_cast<duckdb::TableRef&>(ref));
 
-  std::vector<std::unique_ptr<duckdb::ParsedExpression>> predicates;
-  for (const auto& constraint : row_constraints) {
-    predicates.push_back(ViolationPredicate(*scan_binder, table, *constraint));
-  }
-
-  auto number = [&] -> std::unique_ptr<duckdb::ParsedExpression> {
-    if (predicates.size() == 1) {
-      return duckdb::ConstantExpression::Integer(first_constraint_number);
-    }
-    auto first_violated = std::make_unique<duckdb::CaseExpression>();
-    for (size_t i = 0; i != predicates.size(); ++i) {
-      first_violated->CaseChecksMutable().emplace_back(
-        predicates[i]->Copy(),
-        duckdb::ConstantExpression::Integer(first_constraint_number + i));
-    }
-    first_violated->ElseMutable() = duckdb::ConstantExpression::Null();
-    return first_violated;
-  }();
-
-  std::unique_ptr<duckdb::ParsedExpression> predicate =
-    predicates.size() == 1
-      ? std::move(predicates.front())
-      : std::make_unique<duckdb::ConjunctionExpression>(
-          duckdb::ExpressionType::CONJUNCTION_OR, std::move(predicates));
+  auto predicate = ViolationPredicate(*scan_binder, table, constraint);
   auto filter = std::make_unique<duckdb::LogicalFilter>(
     duckdb::WhereBinder{*scan_binder, binder.context}.Bind(predicate));
   filter->AddChild(std::move(scan.plan));
-
-  std::vector<std::unique_ptr<duckdb::Expression>> projections;
-  projections.push_back(duckdb::BoundCastExpression::AddCastToType(
-    binder.context,
-    duckdb::ExpressionBinder{*scan_binder, binder.context}.Bind(number),
-    duckdb::LogicalType::INTEGER));
-  auto projection = std::make_unique<duckdb::LogicalProjection>(
-    binder.GenerateTableIndex(), std::move(projections));
-  projection->AddChild(std::move(filter));
-  return LimitOne(std::move(projection));
+  return LimitOne(ProjectConstant(binder, std::move(filter), 1));
 }
 
 void AttachCommitChecks(duckdb::Binder& binder,
                         duckdb::LogicalTransaction& commit) {
   auto& context = binder.context;
   if (commit.info->type != duckdb::TransactionType::COMMIT ||
-      context.transaction.IsAutoCommit() ||
+      !context.CommitRequiresStatement() ||
       duckdb::ValidChecker::IsInvalidated(
         context.transaction.ActiveTransaction())) {
     return;
   }
-  auto* transaction = ConnectionContext::Get(context).CurrentTransaction();
-  if (!transaction || !transaction->SearchTxn().HasPendingChecks()) {
-    return;
-  }
+  // A failed COMMIT must end the transaction, not leave it open and aborted.
   context.transaction.SetAutoRollback(true);
   SDB_PARK_ONCE_ON_FAILURE("pause_before_commit_checks");
-  irs::containers::FlatHashSet<duckdb::idx_t> added_oids;
-  irs::containers::FlatHashMap<duckdb::idx_t, const catalog::SearchTableEntry*>
-    tables_by_oid;
-  transaction->SearchTxn().ForEachPendingCheck([&](const auto& check) {
-    added_oids.insert(check.constraint_oid);
-    tables_by_oid.try_emplace(check.table->oid, check.table);
-  });
-  std::vector<search::RowConstraint> constraints_by_number;
-  std::vector<std::shared_ptr<search::Store>> stores_to_check;
-  std::vector<std::pair<const catalog::SearchTableEntry*,
-                        std::vector<std::unique_ptr<duckdb::Constraint>>>>
-    checked_tables;
-  for (const auto& [oid, entry] : tables_by_oid) {
-    auto& base = entry->catalog.Cast<catalog::BaseCatalog>();
-    // The constraints as the transaction leaves them: one it dropped again is
-    // not checked.
-    const auto* table = dynamic_cast<const catalog::SearchTableEntry*>(
-      base.FindRelation(base.GetCatalogTransaction(context), oid).get());
-    if (!table) {
-      continue;
-    }
-    std::vector<std::unique_ptr<duckdb::Constraint>> row_constraints;
-    for (const auto& constraint : table->GetConstraints()) {
-      if (added_oids.contains(constraint->oid)) {
-        row_constraints.push_back(constraint->Copy());
-      }
-    }
-    if (!row_constraints.empty()) {
-      stores_to_check.push_back(table->Storage());
-      checked_tables.emplace_back(table, std::move(row_constraints));
-    }
-  }
-  if (checked_tables.empty()) {
+  auto& transaction = ConnectionContext::Get(context).Transaction();
+  const auto added_constraints =
+    AddedConstraints(context, transaction.SearchTxn());
+  if (added_constraints.empty()) {
     return;
   }
+  irs::containers::FlatHashSet<search::Store*> stores_to_check;
+  for (const auto& [table, constraint] : added_constraints) {
+    stores_to_check.insert(table.Storage().get());
+  }
   // Before the scans are bound: they read the rows it takes.
-  transaction->AcquireTableGatesForChecks(context, stores_to_check);
+  transaction.AcquireTableGatesForChecks(context, stores_to_check);
+  std::vector<search::RowConstraint> constraints_to_check;
   std::vector<std::unique_ptr<duckdb::LogicalOperator>> violations;
-  for (const auto& [table, row_constraints] : checked_tables) {
-    const auto first_constraint_number = constraints_by_number.size();
-    auto table_binder =
-      duckdb::Binder::CreateTableBinder(context, table->ParentSchema(context));
-    for (const auto& constraint : row_constraints) {
-      constraints_by_number.emplace_back(
-        *table,
-        table_binder->BindConstraint(*constraint, table->name,
-                                     table->GetColumns()),
-        constraint->oid);
-    }
+  for (const auto& [table, constraint] : added_constraints) {
     violations.push_back(
-      PlanViolations(binder, *table, row_constraints, first_constraint_number));
+      ProjectConstant(binder, PlanViolation(binder, table, constraint),
+                      static_cast<int32_t>(constraints_to_check.size())));
+    constraints_to_check.emplace_back(
+      table,
+      duckdb::Binder::CreateTableBinder(context, table.ParentSchema(context))
+        ->BindConstraint(constraint, table.name, table.GetColumns()));
   }
   auto checks =
-    std::make_unique<LogicalCommitChecks>(std::move(constraints_by_number));
+    std::make_unique<LogicalCommitChecks>(std::move(constraints_to_check));
   checks->AddChild(FirstViolation(binder, std::move(violations)));
   commit.AddChild(std::move(checks));
 }

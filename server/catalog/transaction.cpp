@@ -1014,26 +1014,24 @@ void SessionTransaction::ReleaseVersions(
 
 void SessionTransaction::AcquireTableGatesForChecks(
   duckdb::ClientContext& context,
-  std::span<const std::shared_ptr<search::Store>> checked_tables) {
+  const irs::containers::FlatHashSet<search::Store*>& checked_tables) {
   SDB_ASSERT(_table_gates.empty());
   SDB_ASSERT(_commit_check_reads.empty());
   absl::btree_map<duckdb::idx_t, search::Store*> gated_tables;
   for (auto* store : _search.CommittingStores()) {
     gated_tables.emplace(store->GetId(), store);
   }
-  for (const auto& store : checked_tables) {
-    gated_tables.emplace(store->GetId(), store.get());
+  for (auto* store : checked_tables) {
+    gated_tables.emplace(store->GetId(), store);
   }
   for (const auto& [store_id, store] : gated_tables) {
-    if (absl::c_any_of(checked_tables, [&](const auto& checked) {
-          return checked.get() == store;
-        })) {
+    if (checked_tables.contains(store)) {
       _table_gates.emplace_back(store->TableCommitGate().Close(context));
     } else {
       _table_gates.emplace_back(store->TableCommitGate().Enter(context));
     }
   }
-  for (const auto& store : checked_tables) {
+  for (auto* store : checked_tables) {
     auto latest = _search.LatestView(context, *store, true);
     auto unchecked = _search.UncheckedPart(*store, latest);
     _commit_check_reads.emplace(store->GetId(),

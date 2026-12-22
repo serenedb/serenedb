@@ -67,7 +67,7 @@ db error: ERROR: relation "t" does not exist
 statement error
 VACUUM (COMPACT_TABLE) vns_nope.vns_inner.t;
 ----
-db error: ERROR: database "vns_nope" does not exist
+db error: ERROR: relation "t" does not exist
 
 
 statement error
@@ -86,3 +86,33 @@ VACUUM (COMPACT_TABLE) ${__DATABASE__}.public.vns_plain;
 
 statement ok
 VACUUM (COMPACT_TABLE) public.vns_plain;
+
+
+statement ok
+CREATE SCHEMA vns_both_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA vns_both_${__DATABASE__}.vns_inner;
+
+
+statement ok
+CREATE TABLE vns_both_${__DATABASE__}.vns_inner.t (id INTEGER);
+
+
+statement ok
+CREATE DATABASE vns_both_${__DATABASE__};
+
+
+statement error
+VACUUM (COMPACT_TABLE) vns_both_${__DATABASE__}.vns_inner.t;
+----
+db error: ERROR: Ambiguous reference to catalog or schema "vns_both_<slt:ignore>
+
+
+statement ok
+DROP DATABASE vns_both_${__DATABASE__};
+
+
+statement ok
+VACUUM (COMPACT_TABLE) vns_both_${__DATABASE__}.vns_inner.t;

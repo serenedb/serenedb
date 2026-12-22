@@ -145,20 +145,9 @@ BoundStatement Binder::BindVacuumMaintenance(VacuumStatement &stmt) {
 			const auto resolved = BindTableName(name);
 			auto entry = entry_retriever.GetEntry(AclMode::NoRights, EntryLookupInfo(type, resolved),
 			                                      OnEntryNotFound::RETURN_NULL);
-			const auto database = [&] {
-				if (entry) {
-					return entry->ParentCatalog().GetName();
-				}
-				auto current = DatabaseManager::GetDefaultDatabase(context);
-				if (path.size() > 2 &&
-				    !entry_retriever.GetSchema(
-				        AclMode::NoRights,
-				        EntryLookupInfo(CatalogType::SCHEMA_ENTRY, QualifiedName(current, Identifier(), path[0])),
-				        OnEntryNotFound::RETURN_NULL)) {
-					return path[0];
-				}
-				return resolved.Catalog().empty() ? current : resolved.Catalog();
-			}();
+			const auto database = entry                        ? entry->ParentCatalog().GetName()
+			                      : resolved.Catalog().empty() ? DatabaseManager::GetDefaultDatabase(context)
+			                                                   : resolved.Catalog();
 			catalog = VacuumDatabase(context, entry_retriever, database);
 			if (!entry || (table && entry->type != CatalogType::TABLE_ENTRY)) {
 				THROW_SQL_ERROR(ERR_CODE(table ? ERRCODE_UNDEFINED_TABLE : ERRCODE_UNDEFINED_OBJECT),
